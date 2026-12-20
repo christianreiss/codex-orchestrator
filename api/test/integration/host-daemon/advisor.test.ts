@@ -381,6 +381,113 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     await advisor.close(caller, { advisor_session_id: low.advisor_session_id });
   });
 
+  it('switches kind, model and effort on a follow-up, never the engine', async () => {
+    const status = (await advisor.status(caller, {})) as { availability: { models: { engine: string; model: string }[] } };
+    const codexModels = status.availability.models.filter((m) => m.engine === 'codex').map((m) => m.model);
+    const opened = await advisor.ask(caller, { question: 'First look', kind: 'verify', client_message_id: randomUUID() });
+    const first = (await daemon.offer(hostId, generation))!;
+    await daemon.accept(hostId, first.operation_id, first.claim_id);
+    const address = await insertAddress('Advisor');
+    await daemon.bind(hostId, first.operation_id, first.claim_id, (await insertNative(address)).id, address);
+    await daemon.complete(hostId, first.operation_id, first.claim_id, { status: 'completed', reply: 'Ok.', upstream_session_id: `upstream-${address}` });
+
+    await expect(
+      advisor.ask(caller, { question: 'On Claude?', engine: 'claude', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'advisor_engine_switch', status: 409 });
+    await expect(
+      advisor.ask(caller, { question: 'Too hard?', effort: 'turbo', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'advisor_effort_unavailable' });
+
+    const other = codexModels.find((m) => m !== first.model) ?? first.model;
+    await advisor.ask(caller, {
+      question: 'Which tier?',
+      kind: 'tier_check',
+      model: other,
+      effort: 'low',
+      advisor_session_id: opened.advisor_session_id,
+      client_message_id: randomUUID(),
+    });
+    const second = (await daemon.offer(hostId, generation))!;
+    expect(second).toMatchObject({ model: other, effort: 'low' });
+    expect(second.prompt).toContain('Request kind for this question: tier_check');
+    expect(second.prompt).toContain(`Your concrete session model is now codex/${other} at effort low`);
+    await runTurn('Tier 2.', address);
+    const latest = decrypt((await inbox()).at(-1)!.contentEnc, keyring);
+    expect(latest).toContain(`advisor_session_id=${opened.advisor_session_id} turn=2 kind=tier_check`);
+    expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({
+      kind: 'tier_check', model: other, effort: 'low', last_turn: { turn: 2, kind: 'tier_check' },
+    });
+
+    // Without kind/model/effort the next turn keeps what the last one set.
+    await advisor.ask(caller, { question: 'And now?', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() });
+    const third = (await daemon.offer(hostId, generation))!;
+    expect(third).toMatchObject({ model: other, effort: 'low' });
+    expect(third.prompt).toContain('Request kind remains tier_check.');
+    expect(third.prompt).not.toContain('Your concrete session model is now');
+    await runTurn('Still tier 2.', address);
+    await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
+  });
+
+  it('names the context bundles in the prompt and caps all transfers at ten', async () => {
+    await expect(
+      advisor.ask(caller, {
+        question: 'q',
+        transfer_ids: Array.from({ length: 9 }, (_, i) => `t${i}`),
+        context_transfers: { transcript: 'ctx-t', git: 'ctx-g' },
+        client_message_id: randomUUID(),
+      }),
+    ).rejects.toThrow(/At most 10 transfers/);
+    // An older cxx-agent forwards `context` verbatim; it must fail loudly, not attach nothing.
+    await expect(advisor.ask(caller, { question: 'q', context: ['git'], client_message_id: randomUUID() })).rejects.toThrow();
+    const opened = await advisor.ask(caller, {
+      question: 'Is my fix right?',
+      transfer_ids: ['extra-1'],
+      context_transfers: { transcript: 'ctx-t', git: 'ctx-g' },
+      client_message_id: randomUUID(),
+    });
+    const op = (await daemon.offer(hostId, generation))!;
+    expect(op.prompt).toContain('Attached transfers: extra-1');
+    expect(op.prompt).toContain('- transcript excerpt, transfer ctx-t:');
+    expect(op.prompt).toContain('- git snapshot, transfer ctx-g:');
+    await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
+  });
+
+  it('tells the caller when an operator stops its advisor mid-turn, and shows the session to the console', async () => {
+    const admin = advisor.admin();
+    const opened = await advisor.ask(caller, { question: 'Is this safe?', kind: 'verify', client_message_id: randomUUID() });
+    const op = (await daemon.offer(hostId, generation))!;
+    await daemon.accept(hostId, op.operation_id, op.claim_id);
+    const address = await insertAddress('Advisor');
+    await daemon.bind(hostId, op.operation_id, op.claim_id, (await insertNative(address)).id, address);
+
+    const health = await admin.health();
+    // Live presence needs the daemon's socket, which this suite does not open.
+    expect(health).toMatchObject({ host: { id: hostId }, daemon: { enabled: true, connected: false, max_parallel: 2 }, availability: { enabled: true } });
+    expect(health.daemon!.busy).toBeGreaterThanOrEqual(1);
+    const listed = await admin.sessions({ status: 'active' });
+    expect(listed.sessions.find((row) => row.advisor_session_id === opened.advisor_session_id)).toMatchObject({
+      status: 'open', busy: true, kind: 'verify', turns: 0, caller: { address_id: callerAddress },
+    });
+    await expect(admin.sessions({ status: 'bogus' })).rejects.toThrow();
+
+    const before = (await inbox()).length;
+    const detail = await admin.close(opened.advisor_session_id, 'admin:1');
+    expect(detail).toMatchObject({ status: 'closed', close_reason: 'stopped', turns: 1 });
+    expect(detail.turn_log).toMatchObject([{ turn: 1, kind: 'verify', status: 'abandoned', question: 'Is this safe?', reply: null, diagnostic: { code: 'stopped' } }]);
+    const told = await inbox();
+    expect(told).toHaveLength(before + 1);
+    expect(decrypt(told.at(-1)!.contentEnc, keyring)).toContain(`advisor_session_id=${opened.advisor_session_id} turn=1 kind=verify failed reason=stopped`);
+
+    // The native turn ends after the stop; its result reaches nobody and changes nothing.
+    await daemon.complete(hostId, op.operation_id, op.claim_id, { status: 'failed', reply: 'interrupted', upstream_session_id: `upstream-${address}` });
+    expect(await inbox()).toHaveLength(before + 1);
+    expect((await turnsOf(opened.advisor_session_id))[0]).toMatchObject({ status: 'abandoned' });
+    // Closing again is a no-op.
+    await admin.close(opened.advisor_session_id, 'admin:1');
+    expect(await inbox()).toHaveLength(before + 1);
+    expect((await admin.sessions({ status: 'closed', caller: callerAddress })).sessions[0]).toMatchObject({ advisor_session_id: opened.advisor_session_id, close_reason: 'stopped' });
+  });
+
   it('rejects new asks with advisor_busy when every slot is taken', async () => {
     const [a, b] = [randomUUID(), randomUUID()];
     await advisor.ask(caller, { question: 'one', client_message_id: a });

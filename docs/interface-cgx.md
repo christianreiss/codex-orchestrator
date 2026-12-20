@@ -1782,17 +1782,22 @@ SIGTERM and ten seconds later by SIGKILL to the owned process group. Offline
 stops stay pending until the host reports exit. Host disable rejects new work,
 drains accepted turns, closes idle sessions and stops the optional daemon.
 
-Fleet Advisor tools: `advisor_ask` (`question`, `kind`
-verify|tier_check|classify|general, optional `transfer_ids`, optional `engine`/`model`
-(default: strongest available; see `advisor_status`), optional
-`advisor_session_id` for a follow-up, stable UUID `client_message_id`),
+Fleet Advisor tools: `advisor_ask` (`question`, optional `kind`
+verify|tier_check|classify|general, optional `transfer_ids`, optional
+`context` `["transcript", "git"]` (cxx 1.1.9+: the cxx-agent uploads a redacted
+excerpt of this session's transcript and a git snapshot of its working directory as
+transfers; a bundle it cannot build is named in `context_errors` and never fails
+the ask), optional `engine`/`model`/`effort` (default: strongest available model at
+its strongest persisted effort; see `advisor_status`), optional
+`advisor_session_id` for a follow-up, which may change `kind`, `model` and `effort`
+but not `engine`, stable UUID `client_message_id`),
 `advisor_close` (`advisor_session_id`; the caller's done confirmation) and
 `advisor_status`. They post to `advisor/ask|close|status` under the session's
 agent-messaging routes. Each advisor is a daemon session in the stack's hidden
 `advisor` container; its answers arrive as ordinary peer messages headed `ADVISOR/1`.
 The tools are served by the `cxx-agent` stdio server, not by the
 orchestrator MCP. The managed `## Fleet Advisor` block is withheld while the installed cxx
-or an executing host daemon's private copy is older than 0.9.100.
+or an executing host daemon's private copy is older than 1.1.9.
 Terminal advisor status includes nullable bounded `diagnostic` metadata: native
 exit status and vetted startup stage/code/HTTP status. Missing, legacy or ambiguous
 evidence stays null; raw stderr is never forwarded and no verdict is fabricated.

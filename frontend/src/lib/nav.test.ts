@@ -34,7 +34,7 @@ describe("route registry", () => {
       ["hosts", ["hosts"]],
       ["agents", ["agents"]],
       ["projects", ["projects", "project-questions", "project-changelog"]],
-      ["coordination", ["agent-messaging", "schedules", "git-director", "transfers", "workflows", "plans"]],
+      ["coordination", ["agent-messaging", "schedules", "git-director", "transfers", "advisor", "workflows", "plans"]],
       ["activity", ["activity", "reports"]],
       ["providers", ["provider-accounts", "engines", "limits"]],
       ["library", ["library"]],

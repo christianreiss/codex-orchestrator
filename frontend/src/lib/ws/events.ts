@@ -221,7 +221,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   'feedback.changed': [['feedback'], ['agents']],
   "chatty.settings": [["chatty"]],
   "chatty.changed": [["chatty"]],
- "host.daemon.changed": [["host-daemons"], ["daemon-sessions"], ["topology"]],
+ "host.daemon.changed": [["host-daemons"], ["daemon-sessions"], ["topology"], ["advisor"]],
  "host.daemon.configured": [["host-daemons"]],
  "host.daemon.start_requested": [["host-daemons"], ["daemon-sessions"]],
  "host.daemon.stop_requested": [["host-daemons"], ["daemon-sessions"], ["topology"]],

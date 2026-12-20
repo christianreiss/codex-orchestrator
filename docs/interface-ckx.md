@@ -382,6 +382,29 @@ path also passes `-S`) and treats any non-zero exit as a failed run. Nothing
 prevents the receiver from targeting a session that a live interactive process
 holds.
 
+### Fleet Advisor
+
+Kimi sessions use the same Fleet Advisor tools as every engine: `advisor_ask`
+(`question`, optional `kind` verify|tier_check|classify|general, optional
+`transfer_ids`, optional `context` `["transcript", "git"]`, optional
+`engine`/`model`/`effort`, optional `advisor_session_id` for a follow-up, stable
+UUID `client_message_id`), `advisor_close` and `advisor_status`. They are served by
+the session's `cxx-agent` stdio server (cxx 1.1.9+ for `context` and `effort`) and
+post to `advisor/ask|close|status` under the session's agent-messaging routes;
+answers arrive as ordinary peer messages headed `ADVISOR/1`. For `context:
+["transcript"]` the cxx-agent reads this session's `agents/main/wire.jsonl` (see
+above), keeps only user and assistant text plus tool calls and results, redacts
+secrets and uploads the newest ~200 KB as a transfer. The managed `## Fleet Advisor`
+block is withheld while the installed cxx or an executing host daemon's private
+copy is older than 1.1.9.
+
+A Kimi **advisor** (the advisor container runs Kimi for the turn) is bound by the
+100000-byte argv ceiling above. A question over 80000 UTF-8 bytes is stored by the
+server as a 6-hour transfer that the prompt names, instead of being cut; with File
+Transfer off that ask returns 422 `advisor_question_too_large`. Effort for a Kimi
+advisor: see [engine-parity.md](engine-parity.md) (Fleet Advisor effort).
+See [interface-api.md](interface-api.md#fleet-advisor).
+
 ### Per-launch identity
 
 `agentportal.AppendKimiIdentityArgs` writes the current launch identity into

@@ -168,7 +168,7 @@
     "name": "agent_stop"
    },
    {
-    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids.",
+    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids. context [\"transcript\"] attaches a redacted excerpt of this conversation so the advisor sees what you saw; \"git\" attaches branch, HEAD, status and diff of your working directory; both go up as short-lived transfers.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -178,6 +178,21 @@
       },
       "client_message_id": {
        "description": "Stable UUID for idempotent retries",
+       "type": "string"
+      },
+      "context": {
+       "items": {
+        "enum": [
+         "transcript",
+         "git"
+        ],
+        "type": "string"
+       },
+       "maxItems": 2,
+       "type": "array"
+      },
+      "effort": {
+       "description": "Optional reasoning effort for the advisor's model, e.g. high; default is the model's strongest supported effort",
        "type": "string"
       },
       "engine": {
@@ -4545,7 +4560,7 @@
     "name": "agent_stop"
    },
    {
-    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids.",
+    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids. context [\"transcript\"] attaches a redacted excerpt of this conversation so the advisor sees what you saw; \"git\" attaches branch, HEAD, status and diff of your working directory; both go up as short-lived transfers.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -4555,6 +4570,21 @@
       },
       "client_message_id": {
        "description": "Stable UUID for idempotent retries",
+       "type": "string"
+      },
+      "context": {
+       "items": {
+        "enum": [
+         "transcript",
+         "git"
+        ],
+        "type": "string"
+       },
+       "maxItems": 2,
+       "type": "array"
+      },
+      "effort": {
+       "description": "Optional reasoning effort for the advisor's model, e.g. high; default is the model's strongest supported effort",
        "type": "string"
       },
       "engine": {
@@ -8885,7 +8915,7 @@
     "name": "agent_stop"
    },
    {
-    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids.",
+    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids. context [\"transcript\"] attaches a redacted excerpt of this conversation so the advisor sees what you saw; \"git\" attaches branch, HEAD, status and diff of your working directory; both go up as short-lived transfers.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -8895,6 +8925,21 @@
       },
       "client_message_id": {
        "description": "Stable UUID for idempotent retries",
+       "type": "string"
+      },
+      "context": {
+       "items": {
+        "enum": [
+         "transcript",
+         "git"
+        ],
+        "type": "string"
+       },
+       "maxItems": 2,
+       "type": "array"
+      },
+      "effort": {
+       "description": "Optional reasoning effort for the advisor's model, e.g. high; default is the model's strongest supported effort",
        "type": "string"
       },
       "engine": {

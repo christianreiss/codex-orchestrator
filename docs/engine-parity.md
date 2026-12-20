@@ -53,6 +53,18 @@ Before landing an engine-agnostic feature, add Codex (`cdx`), Claude (`clx`), Gr
   Until a mechanism is verified per engine, children keep loading the main document and follow its Child lane.
 - ChatGPT quota lanes / `--lane` / `POST /host/lane` — Codex/ChatGPT-only concept. The Spark lane itself is retired (2026-09-29): `spark` heals to a cleared preference.
 - Claude native advisor (2026-12-20, `NATIVE_ADVISOR_REMOVED` in `api/src/services/claude-native-settings.ts`, `docs/interface-clx.md` → *`settings.json` deep merge*): Claude-only. Claude Code deprecated its native advisor (`advisorModel`, `/advisor`, `--advisor`; deprecated in 2.1.353, off for subscriptions on 2027-01-05) and the fleet keeps it permanently off: every host render owns `advisorModel` without a value (the deep merge deletes a local one), authoring rejects it and the three advisor env names with a 422, and cxx 1.1.8 sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` in the `--settings` overlay, blanks the two ENABLE switches and strips `--advisor`. Codex, Grok and Kimi have no native advisor. All four engines use the server-hosted fleet advisor (`advisor_ask`, `docs/interface-api.md` → *Fleet Advisor*).
+- Fleet Advisor effort and caller context (2026-12-20, cxx 1.1.9, `wrappers/cxx/internal/agentbus/headless_engines.go`, `advisor_transcript.go`; `docs/interface-api.md` → *Fleet Advisor*). The server pins an advisor's effort only on a daemon whose hello carries `effort_version >= 1`. Each engine applies it differently, and an empty effort leaves argv unchanged:
+  - Codex: `-c model_reasoning_effort=<v>` at the root. `--config` cannot be used, because the wrapper parses it as its own config path.
+  - Claude: `--effort <v>`, from the pinned CLI's `--help`. A `CLAUDE_CODE_EFFORT_LEVEL` in the daemon's environment still wins.
+  - Grok: `--reasoning-effort <v>`, from the native argument grammar and model policy. It has not been verified against a Grok binary in headless mode.
+  - Kimi has no effort flag. The headless run sets `CKX_LAUNCH_EFFORT=<v>`, which ckx already writes into the launch's private config as `thinking.effort`. Kimi accepts only `low`/`high`/`max`, a host's Kimi effort override wins, and a value outside that set is dropped.
+
+  Model policy still replaces an effort the signed catalog does not list for the model. For `context: ["transcript"]`, the cxx-agent reads the native transcript of the calling session:
+  - Claude has a dedicated parser, checked against a real transcript.
+  - Codex rollouts are parsed from `response_item` and `turn_context`. A `.jsonl.zst` rollout is reported as unsupported.
+  - Kimi `wire.jsonl` and Grok session files go through a best-effort generic reader, which falls back to raw lines. It has not been verified against either CLI.
+
+  A bundle that cannot be built is named in `context_errors` and never fails the ask.
 - Effort naming and persistence differ by engine: Codex writes `model_reasoning_effort` to `config.toml`. Claude's fleet field is `effortLevel`, rendered into `settings.json` as `modelSettings[canonicalModel].effortLevel`; only older models also receive the compatible top-level key. Newer models ignore top-level user effort. Do not send the Codex key to Claude or confuse either CLI setting with the Anthropic API's `effort` request parameter.
 - GitHub-release CLI download — Claude CLI ships via npm; `clx update` / `clx cron run` install a pinned private copy with `npm install --prefix` under `~/.cxx/engines/claude` (no global npm, no sudo), or, when npm is absent, the pinned native binary from the registry's platform package (sha512-verified).
 - SSH alt-screen suppression — Claude CLI handles its own terminal state.

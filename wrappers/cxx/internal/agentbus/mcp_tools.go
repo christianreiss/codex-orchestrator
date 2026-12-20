@@ -196,10 +196,24 @@ func toolWatchdogGet(ctx context.Context, client *sessionClient, channelState *c
 	return out, err
 }
 
-// toolAdvisorAsk serves advisor_ask, advisor_close, advisor_status.
+// toolAdvisorAsk serves advisor_ask, advisor_close, advisor_status. An
+// advisor_ask `context` is replaced by uploaded bundles (withAdvisorContext).
 func toolAdvisorAsk(ctx context.Context, client *sessionClient, channelState *channelTracker, name string, args map[string]any) (map[string]any, error) {
 	var out map[string]any
+	var contextErrors map[string]string
+	if name == "advisor_ask" {
+		var err error
+		if args, contextErrors, err = withAdvisorContext(ctx, client, args); err != nil {
+			return nil, err
+		}
+	}
 	err := client.post(ctx, "advisor/"+strings.TrimPrefix(name, "advisor_"), args, &out)
+	if err == nil && len(contextErrors) > 0 {
+		if out == nil {
+			out = map[string]any{}
+		}
+		out["context_errors"] = contextErrors
+	}
 	return out, err
 }
 

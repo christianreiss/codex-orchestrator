@@ -26,6 +26,7 @@ type headlessRun struct {
 	Upstream       string // native session to resume; empty starts a new one
 	Model          string
 	PermissionMode string
+	Effort         string // session-pinned reasoning effort; empty passes none
 	Prompt         string
 	Dir            string
 	Executable     string
@@ -77,7 +78,7 @@ func (h headlessRun) run(ctx context.Context) headlessResult {
 			return fail(err)
 		}
 	}
-	args := nativeArgsWithPermissionMode(h.Engine, h.Upstream, h.Model, h.PermissionMode)
+	args := nativeArgsWithPermissionMode(h.Engine, h.Upstream, h.Model, h.PermissionMode, h.Effort)
 	var stdin io.Reader
 	switch engine.prompt {
 	case promptOnStdin:
@@ -121,6 +122,7 @@ func (h headlessRun) run(ctx context.Context) headlessResult {
 		// this turn with it (feedback 4ecdca3a).
 		"CXX_BACKGROUND_MAINTENANCE=0",
 	)
+	cmd.Env = append(cmd.Env, headlessEffortEnv(h.Engine, h.Effort)...)
 	cmd.Env = append(cmd.Env, h.Env...)
 	if h.BeforeStart != nil {
 		if err := h.BeforeStart(); err != nil {

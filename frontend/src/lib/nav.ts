@@ -26,6 +26,7 @@ import {
   Gauge,
   History,
   KeyRound,
+  Lightbulb,
   LayoutDashboard,
   Library,
   ListChecks,
@@ -170,6 +171,10 @@ export const NAV: NavItem[] = [
     id: "transfers", group: "coordination", route: "/transfers", label: "Shared files",
     description: "Files agents hand each other, and when they expire", keywords: ["transfers", "file transfer", "file", "upload", "download", "artifact", "ttl", "expiry"], icon: FileUp,
   },
+  {
+    id: "advisor", group: "coordination", route: "/advisor", label: "Advisor",
+    description: "Second opinions agents ask the fleet advisor for", keywords: ["advisor", "fleet advisor", "second opinion", "advisor_ask", "verdict", "review", "tier check"], icon: Lightbulb,
+  },
   { id: "workflows", group: "coordination", route: "/workflows", label: "Workflows", description: "Reusable instructions, shared runs and reports", keywords: ["tasks", "runs", "evaluation", "reports"], icon: Workflow },
   {
     id: "plans", group: "coordination", route: "/plans", label: "Plans",
@@ -247,7 +252,7 @@ const HUB_DEFINITIONS: HubDefinition[] = [
   { id: "hosts", section: "Operate", label: "Hosts", description: "Machines and their access", icon: Server, mobilePriority: 2 },
   { id: "agents", section: "Operate", label: "Agents", description: "Running agents, live", icon: RadioTower, mobilePriority: 4 },
   { id: "projects", section: "Operate", label: "Projects", description: "Boards, documents and reports", icon: FolderKanban, mobilePriority: 3 },
-  { id: "coordination", section: "Operate", label: "Coordination", description: "Messaging, wake-ups, git merges, shared files and workflows", icon: Waypoints },
+  { id: "coordination", section: "Operate", label: "Coordination", description: "Messaging, wake-ups, git merges, shared files, the advisor and workflows", icon: Waypoints },
   { id: "activity", section: "Operate", label: "Activity", description: "What changed, and feedback about the orchestrator", icon: Activity },
   { id: "providers", section: "Configure", label: "Providers", description: "Provider accounts, engine defaults and usage limits", icon: Cpu },
   { id: "library", section: "Configure", label: "Library", description: "Skills, agent rules, memories and reply styles", icon: Library },

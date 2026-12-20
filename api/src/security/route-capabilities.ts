@@ -95,6 +95,10 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/daemon-sessions/:id/messages': cap('agent_messaging.manage'),
   'POST /admin/daemon-sessions/:id/permission-mode': cap('agent_messaging.manage'),
   'PUT /admin/daemon-sessions/:id/standing': cap('agent_messaging.manage'),
+  'GET /admin/advisor/health': cap('admin.read'),
+  'GET /admin/advisor/sessions': cap('admin.read'),
+  'GET /admin/advisor/sessions/:id': cap('agent_portal.reveal_transcript'),
+  'POST /admin/advisor/sessions/:id/close': cap('agent_messaging.manage'),
 
   // ── Pre-authentication surface ───────────────────────────────────────────
   // The caller is by definition not yet authenticated on any of these. Each

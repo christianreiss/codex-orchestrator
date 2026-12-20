@@ -4,6 +4,8 @@ import { advisorSessions, agentBusAddresses, agentBusMessages, hostDaemons, host
 import { decrypt, encrypt } from '../../../src/security/secret-box.js';
 import { ADVISOR_GUIDANCE_OFFLINE_MS, AdvisorService, advisorDaemonOfflineMs, advisorEffort } from '../../../src/services/advisor.js';
 import { registryEntry } from '../../../src/services/model-registry/index.js';
+import { AgentTransfersService } from '../../../src/services/agent-transfers.js';
+import { KIMI_PROMPT_MAX_BYTES } from '../../../src/services/headless-prompt.js';
 import { parseAdvisorVerdict, stageAdvisorTurnCompleted } from '../../../src/services/advisor-delivery.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { buildModelPolicy } from '../../../src/services/model-policy.js';
@@ -221,5 +223,53 @@ describe('Advisor guidance gate', () => {
     // A disconnect this process recorded starts the clock there.
     const disconnected = new Date(started + 3_600_000).toISOString();
     expect(advisorDaemonOfflineMs({ updatedAt: disconnected }, false, started + 2 * 3_600_000, started)).toBe(3_600_000);
+  });
+});
+
+describe('Advisor Kimi question offload', () => {
+  const callerId = randomUUID();
+  const kimiService = () => {
+    const db = createDbFake(new Map<unknown, Record<string, unknown>[]>([
+      [hosts, [storedRow(hosts, { id: 264, fqdn: 'advisor.internal', apiKey: 'advisor-host-key', internalRole: 'advisor', status: 'active', secure: 1, engines: 'kimi' })]],
+      [hostDaemons, [storedRow(hostDaemons, { hostId: 264, settings: daemonSettingsSchema.parse({ enabled: true }) })]],
+      [versions, [{ name: 'agent_messaging_enabled', version: '1' }]],
+      [agentBusAddresses, [busAddress(callerId, 264, { launchName: 'Caller', engine: 'kimi' })]],
+    ]));
+    const service = new AdvisorService({ db, env: loadTestEnv(), keyring } as never);
+    vi.spyOn(service, 'availability').mockResolvedValue({ enabled: true, reason: 'ok', host_id: 264, engines: ['kimi'], models: [{ engine: 'kimi', model: 'kimi-for-coding', tier: 2 }], default: { engine: 'kimi', model: 'kimi-for-coding' } });
+    return { db, service };
+  };
+  const caller = { session: { agentBusAddressId: callerId }, host: { fqdn: 'caller.test' } } as never;
+  // 45,000 two-byte characters: 90,000 bytes, within the 90,000-character cap but over the Kimi inline share.
+  const long = 'ä'.repeat(45_000);
+
+  it('moves a question too long for the Kimi argv into a transfer the prompt names', async () => {
+    const { db, service } = kimiService();
+    vi.spyOn(AgentTransfersService.prototype, 'getEnabled').mockResolvedValue(true);
+    const put = vi.spyOn(AgentTransfersService.prototype, 'put').mockResolvedValue({ transfer: { id: 'tr-question' } } as never);
+    await service.ask(caller, { question: long, client_message_id: randomUUID() });
+    expect(Buffer.from(String(put.mock.calls[0]![0].content_b64), 'base64').toString('utf8')).toBe(long);
+    const prompt = decrypt(String(db.tables.get(hostDaemonOperations)![0]!.promptEnc), keyring);
+    expect(prompt).toContain('it is in transfer tr-question (question.md)');
+    expect(prompt).toContain('Attached transfers: tr-question');
+    expect(prompt).not.toContain('ääää');
+    expect(Buffer.byteLength(prompt, 'utf8')).toBeLessThan(KIMI_PROMPT_MAX_BYTES);
+  });
+
+  it('refuses with a clear error when File Transfer is off', async () => {
+    const { service } = kimiService();
+    vi.spyOn(AgentTransfersService.prototype, 'getEnabled').mockResolvedValue(false);
+    await expect(service.ask(caller, { question: long, client_message_id: randomUUID() })).rejects.toMatchObject({
+      status: 422,
+      code: 'advisor_question_too_large',
+    });
+  });
+
+  it('keeps a question that fits inline', async () => {
+    const { db, service } = kimiService();
+    const put = vi.spyOn(AgentTransfersService.prototype, 'put');
+    await service.ask(caller, { question: 'Short question', client_message_id: randomUUID() });
+    expect(put).not.toHaveBeenCalled();
+    expect(decrypt(String(db.tables.get(hostDaemonOperations)![0]!.promptEnc), keyring)).toContain('Short question');
   });
 });

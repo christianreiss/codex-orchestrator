@@ -589,6 +589,7 @@ func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, deliver
 	run := headlessRun{
 		Engine: stringArg(delivery.Target, "engine"), Upstream: upstream, Executable: exe,
 		Model: stringArg(delivery.Target, "daemon_model"), PermissionMode: stringArg(delivery.Target, "daemon_permission_mode"),
+		Effort: stringArg(delivery.Target, "daemon_effort"),
 		Prompt: prompt, Dir: stringArg(delivery.Target, "cwd"),
 		Env: []string{
 			"CXX_AGENT_MESSAGING_ADDRESS=" + stringArg(delivery.Target, "address"),

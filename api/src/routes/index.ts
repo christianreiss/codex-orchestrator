@@ -54,6 +54,7 @@ import { registerAdminEngineRoutes } from './admin/engines/index.js';
 import { registerAdminSecretsRoutes } from './admin/secrets/index.js';
 import { registerAdminGitDirectorRoutes } from './admin/git-director/index.js';
 import { registerAdminTransfersRoutes } from './admin/transfers/index.js';
+import { registerAdminAdvisorRoutes } from './admin/advisor/index.js';
 import { registerAdminFeedbackRoutes } from './admin/feedback/index.js';
 import { registerAdminWorkflowRoutes } from './admin/workflows.js';
 import { registerAdminPlanRoutes } from './admin/plans.js';
@@ -137,6 +138,7 @@ export async function registerAllRoutes(app: FastifyInstance, ctx: RouteContext)
   await registerAdminEngineRoutes(app, ctx);
   await registerAdminGitDirectorRoutes(app, ctx);
   await registerAdminTransfersRoutes(app, ctx);
+  await registerAdminAdvisorRoutes(app, ctx);
   await registerAdminFeedbackRoutes(app, ctx);
   await registerAdminWorkflowRoutes(app, ctx);
   await registerAdminPlanRoutes(app, ctx);

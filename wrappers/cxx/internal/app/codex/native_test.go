@@ -205,3 +205,25 @@ func TestNativeUtilitiesBypassManagedLifecycle(t *testing.T) {
 		}
 	}
 }
+
+// A Fleet Advisor daemon turn pins effort with `-c model_reasoning_effort=…`
+// at the root, beside --model (agentbus codexArgs). The wrapper's own
+// --config would take the pair as its config path; -c must reach native
+// Codex unchanged and still count as a headless exec (resume) turn.
+func TestHeadlessEffortOverrideReachesNativeCodex(t *testing.T) {
+	for _, tail := range [][]string{
+		{"exec", "--json", "--skip-git-repo-check", "-"},
+		{"exec", "resume", "--json", "--skip-git-repo-check", "thread", "-"},
+	} {
+		argv := append([]string{"--skip-boot", "run", "--model", "gpt-fixture", "-c", "model_reasoning_effort=high"}, tail...)
+		f, positional, passthrough := invocationFlags(argv, false)
+		if f.configPath != "" || !f.skipBoot {
+			t.Fatalf("wrapper consumed a native option: %+v", f)
+		}
+		sub, rest := resolveCommand(f, positional)
+		got, conversation := sessionCommandArgs(sub, rest, passthrough)
+		if sub != "run" || !conversation || !reflect.DeepEqual(got, argv[2:]) || !nativeHeadless(got) {
+			t.Fatalf("headless effort args changed: %q -> %s %q (conversation=%v)", argv, sub, got, conversation)
+		}
+	}
+}

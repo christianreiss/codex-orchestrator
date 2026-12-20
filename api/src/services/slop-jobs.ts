@@ -184,7 +184,7 @@ export class SlopJobsService {
     const principal = currentNativePrincipal();
     if (!principal)
       throw new ForbiddenError(
-        'Full slop runs need an agent identity: call from a managed session (cdx/clx/cgx with agent messaging).',
+        'Full slop runs need an agent identity: call from a managed session (cdx/clx/cgx/ckx with agent messaging).',
         'slop_agent_identity_required',
       );
     const messaging = createAgentMessagingService(this.ctx.db, this.ctx.env, this.ctx.keyring);

@@ -1535,10 +1535,12 @@ SIGTERM and ten seconds later by SIGKILL to the owned process group. Offline
 stops stay pending until the host reports exit. Host disable rejects new work,
 drains accepted turns, closes idle sessions and stops the optional daemon.
 
-Fleet Advisor tools: `advisor_ask` (`question`, `kind`
-verify|tier_check|classify|general, optional `transfer_ids`, optional `engine`/`model`
-(default: strongest available; see `advisor_status`), optional
-`advisor_session_id` for a follow-up, stable UUID `client_message_id`),
+Fleet Advisor tools: `advisor_ask` (`question`, optional `kind`
+verify|tier_check|classify|general, optional `transfer_ids`, optional
+`context` `["transcript", "git"]` (cxx 1.1.9+), optional `engine`/`model`/`effort`
+(default: strongest available model at its strongest persisted effort; see
+`advisor_status`), optional `advisor_session_id` for a follow-up, which may change
+`kind`, `model` and `effort` but not `engine`, stable UUID `client_message_id`),
 `advisor_close` (`advisor_session_id`; the caller's done confirmation) and
 `advisor_status`. They post to `advisor/ask|close|status` under the session's
 agent-messaging routes. Each advisor is a daemon session in the stack's hidden
@@ -1562,7 +1564,9 @@ custom CA paths and TLS verification are preserved. This does not hot-reload a
 later trust change into running native processes.
 The tools are served by the `cxx-agent` stdio server, not by the
 orchestrator MCP. The managed `## Fleet Advisor` block is withheld while the installed cxx
-or an executing host daemon's private copy is older than 0.9.100.
+or an executing host daemon's private copy is older than 1.1.9.
+Operators see the advisor's health, every session and each turn on the console page
+**Coordination → Advisor** (`/admin/advisor`, `api/src/routes/admin/advisor/`).
 See [interface-api.md](interface-api.md#fleet-advisor).
 
 Hosts show the daemon indicator only when enabled. Green means connected and

@@ -225,7 +225,13 @@ This advisor session has ended as failed. Check advisor_status for its availabil
 export function stageAdvisorSessionStopped(c:OwnerMutationContext,keyring:Keyring,session:DaemonSession,actor:string){
   const row=c.draft.table('advisorSessions').by('daemonSessionId',session.id)[0];if(!row||row.status==='closed')return;
   const reason=actor==='timeout'?'idle':actor.startsWith('advisor:')?'done':'stopped',at=new Date().toISOString();
+  // A stop ends the turn the caller may still be waiting for; its late result finds the row closed and is dropped.
+  const pending=c.draft.table('advisorTurns').by('advisorSessionId',row.id).find((t)=>t.status==='pending');
   if(reason==='idle')stageAdvisorDelivery(c,keyring,row,session.addressId,`ADVISOR/1 advisor_session_id=${row.id} closed reason=idle
 The Fleet Advisor session closed after its idle timeout. Open a new one with advisor_ask if you still need advice. No reply required; finish with agent_listen once and yield.`,'notice');
-  stageUpdate(c,'advisorSessions',row.id,{status:'closed',closeReason:row.closeReason??reason,closedAt:at,updatedAt:at});
+  // An operator stop (console, daemon disable) is told too: the caller holds this session id.
+  else if(reason==='stopped')stageAdvisorDelivery(c,keyring,row,session.addressId,`ADVISOR/1 advisor_session_id=${row.id}${pending?` turn=${pending.turn} kind=${pending.kind} failed`:' closed'} reason=stopped
+An operator stopped this Fleet Advisor session${pending?' before it answered':''}. Open a new advisor with advisor_ask (a new client_message_id) if you still need advice.${pending?'':' No reply required; finish with agent_listen once and yield.'}`,pending?'coordination':'notice');
+  if(pending)stageAdvisorTurnFinished(c,keyring,row,pending.turn,{status:'abandoned',reply:'',verdict:null,diagnostic:{code:reason==='done'?'closed':reason}});
+  stageUpdate(c,'advisorSessions',row.id,{status:'closed',closeReason:row.closeReason??reason,closedAt:at,updatedAt:at,...(pending?{turns:Math.max(row.turns,pending.turn)}:{})});
 }

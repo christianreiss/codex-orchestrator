@@ -36,6 +36,7 @@ const ICON_NAMES = [
   "HelpCircle",
   "Keyboard",
   "KeyRound",
+  "Lightbulb",
   "KeySquare",
   "Layers",
   "LayoutDashboard",

@@ -290,7 +290,9 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('ADV-MODELS', 'advisor model list (advisor_status description)', 'also reports availability and the engines/models you may pick', 'proposal §9 M4 (card #6, 2026-12-16): stated where it is used, so the core no longer repeats it', {
     place: 'source:wrappers/cxx/internal/agentbus/mcp_catalog.go',
   }),
-  c('ADV-CONTEXT', 'advisor cannot see the checkout', 'Include the diff, error and constraints'),
+  c('ADV-CONTEXT', 'advisor sees the conversation and diff through context', 'With `context: ["transcript", "git"]` it sees this conversation and diff; add error and constraints.', 'cxx 1.1.9 advisor_ask context bundles (2026-12-20): the cxx-agent uploads the transcript and git state, so the agent no longer pastes them', {
+    released: 'Include the diff, error and constraints: it cannot see your checkout.',
+  }),
   c('ADV-FOLLOWUP', 'advisor follow-ups and retries (every ADVISOR/1 delivery)', 'client_message_id: <new UUID; reuse on retry>', 'proposal §9 M4 (card #6, 2026-12-16): stated where it is used, so the core no longer repeats it', {
     place: 'source:api/src/services/advisor-delivery.ts',
     released: 'Follow up via `advisor_ask` with that session id and a new client_message_id per question; reuse it on retry.',

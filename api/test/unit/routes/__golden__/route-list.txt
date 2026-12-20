@@ -52,6 +52,9 @@ GET /admin/accounts/pace/chart
 GET /admin/accounts/policy/:engine
 GET /admin/accounts/scopes
 GET /admin/address-form
+GET /admin/advisor/health
+GET /admin/advisor/sessions
+GET /admin/advisor/sessions/:id
 GET /admin/agent-chat/limits
 GET /admin/agent-messaging
 GET /admin/agent-messaging/addresses
@@ -317,6 +320,9 @@ HEAD /admin/accounts/pace/chart
 HEAD /admin/accounts/policy/:engine
 HEAD /admin/accounts/scopes
 HEAD /admin/address-form
+HEAD /admin/advisor/health
+HEAD /admin/advisor/sessions
+HEAD /admin/advisor/sessions/:id
 HEAD /admin/agent-chat/limits
 HEAD /admin/agent-messaging
 HEAD /admin/agent-messaging/addresses
@@ -602,6 +608,7 @@ POST /admin/accounts/logins/:id/retry
 POST /admin/accounts/policy/:engine
 POST /admin/accounts/scopes/switch
 POST /admin/address-form
+POST /admin/advisor/sessions/:id/close
 POST /admin/agent-messaging/addresses/:id/enabled
 POST /admin/agent-messaging/chats/:roomId/attachments
 POST /admin/agent-messaging/chats/:roomId/attachments/:attachmentId/chunks

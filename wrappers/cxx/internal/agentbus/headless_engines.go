@@ -3,6 +3,7 @@ package agentbus
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
@@ -19,7 +20,7 @@ const (
 
 // headlessEngine is everything a headless turn needs to know about one engine.
 type headlessEngine struct {
-	args   func(upstream, model string) []string
+	args   func(upstream, model, effort string) []string
 	prompt promptChannel
 	parse  func(raw []byte) (reply, sessionID string)
 }
@@ -36,15 +37,49 @@ var headlessEngines = map[string]headlessEngine{
 // rendering would corrupt it. A session-pinned model (Fleet Advisor) is passed
 // on every turn and wins over the host's model override.
 func nativeArgs(engine, upstream string, model ...string) []string {
+	pinned := ""
+	if len(model) > 0 {
+		pinned = model[0]
+	}
+	return nativeArgsWithEffort(engine, upstream, pinned, "")
+}
+
+// nativeArgsWithEffort also passes a session-pinned reasoning effort, the way
+// each CLI takes one per invocation. Like an explicit --model it wins over the
+// host's effort overrides; the fleet model policy still replaces a level the
+// signed catalog does not list. Kimi has no effort flag: see headlessEffortEnv.
+func nativeArgsWithEffort(engine, upstream, model, effort string) []string {
 	adapter, ok := headlessEngines[engine]
 	if !ok {
 		return nil
 	}
-	pinned := ""
-	if len(model) > 0 {
-		pinned = strings.TrimSpace(model[0])
+	return adapter.args(upstream, strings.TrimSpace(model), headlessEffort(effort))
+}
+
+// effortPattern admits a plain level name only. The server sends the values
+// the engine's catalog lists; anything else is dropped, never forwarded.
+var effortPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+func headlessEffort(effort string) string {
+	effort = strings.ToLower(strings.TrimSpace(effort))
+	if !effortPattern.MatchString(effort) {
+		return ""
 	}
-	return adapter.args(upstream, pinned)
+	return effort
+}
+
+// headlessEffortEnv carries a pinned effort for Kimi Code, whose CLI has no
+// effort option: ckx writes CKX_LAUNCH_EFFORT into the launch's private
+// runtime config (thinking.effort), as the launchpad does; a host's
+// Kimi-specific effort override still wins there. Kimi's runtime refuses every
+// level but low, high and max, so any other value is dropped rather than
+// failing the turn.
+func headlessEffortEnv(engine, effort string) []string {
+	effort = headlessEffort(effort)
+	if engine != config.EngineKimi || effort != "low" && effort != "high" && effort != "max" {
+		return nil
+	}
+	return []string{"CKX_LAUNCH_EFFORT=" + effort}
 }
 
 // option returns the flag with its value, or nothing for an empty value.
@@ -55,15 +90,20 @@ func option(flag, value string) []string {
 	return []string{flag, value}
 }
 
-func codexArgs(upstream, model string) []string {
+func codexArgs(upstream, model, effort string) []string {
 	args := append([]string{"codex", "--skip-boot", "run"}, option("--model", model)...)
+	if effort != "" {
+		// -c, never --config: the wrapper takes --config as its own config
+		// path. Root options apply to exec and exec resume alike.
+		args = append(args, "-c", "model_reasoning_effort="+effort)
+	}
 	if upstream != "" {
 		return append(args, "exec", "resume", "--json", "--skip-git-repo-check", upstream, "-")
 	}
 	return append(args, "exec", "--json", "--skip-git-repo-check", "-")
 }
 
-func claudeArgs(upstream, model string) []string {
+func claudeArgs(upstream, model, effort string) []string {
 	// Use the wrapper's resume subcommand. Passing --resume after `run` would be
 	// consumed as a wrapper-owned flag and turn the preceding `run` token into
 	// native prompt text.
@@ -73,15 +113,17 @@ func claudeArgs(upstream, model string) []string {
 	}
 	// stream-json (which needs --verbose) instead of json: only it prints the
 	// run's rate_limit_event lines, the one usage signal a headless run has.
-	return append(append(args, "-p", "--output-format", "stream-json", "--verbose"), option("--model", model)...)
+	args = append(append(args, "-p", "--output-format", "stream-json", "--verbose"), option("--model", model)...)
+	return append(args, option("--effort", effort)...)
 }
 
-func grokArgs(upstream, model string) []string {
+func grokArgs(upstream, model, effort string) []string {
 	args := append([]string{"grok", "--skip-boot", "run", "--no-leader", "--output-format", "json"}, option("--model", model)...)
+	args = append(args, option("--reasoning-effort", effort)...)
 	return append(args, option("--resume", upstream)...)
 }
 
-func kimiArgs(upstream, model string) []string {
+func kimiArgs(upstream, model, _ string) []string {
 	args := append([]string{"kimi", "--skip-boot", "run", "--output-format", "stream-json"}, option("-m", model)...)
 	return append(args, option("-S", upstream)...)
 }
@@ -90,12 +132,21 @@ func kimiArgs(upstream, model string) []string {
 // daemon session's permission mode on every turn (server gates plan on it).
 const daemonPermissionModeVersion = 1
 
+// daemonEffortVersion is the hello capability (effort_version): this wrapper
+// passes a daemon session's pinned effort on every turn (server pins on it).
+const daemonEffortVersion = 1
+
 // nativeArgsWithPermissionMode adds a session-pinned native permission mode.
 // Only "plan" emits a flag, for engines whose CLI accepts it per invocation
 // (Claude, Grok); "default" relies on the host's posture-clamped settings, and
-// Codex has no per-invocation plan mode, so it never gets the flag.
-func nativeArgsWithPermissionMode(engine, upstream, model, mode string) []string {
-	args := nativeArgs(engine, upstream, model)
+// Codex has no per-invocation plan mode, so it never gets the flag. An optional
+// pinned effort is passed as nativeArgsWithEffort does.
+func nativeArgsWithPermissionMode(engine, upstream, model, mode string, effort ...string) []string {
+	pinned := ""
+	if len(effort) > 0 {
+		pinned = effort[0]
+	}
+	args := nativeArgsWithEffort(engine, upstream, model, pinned)
 	if strings.TrimSpace(mode) != "plan" || (engine != config.EngineClaude && engine != config.EngineGrok) {
 		return args
 	}

@@ -101,6 +101,8 @@ type daemonOperation struct {
 	// PermissionMode "plan" runs every turn in native plan mode (Claude, Grok);
 	// empty or "default" passes no flag, so the host's rendered mode applies.
 	PermissionMode string `json:"permission_mode,omitempty"`
+	// Effort is pinned per daemon session like Model; empty passes no effort.
+	Effort string `json:"effort,omitempty"`
 }
 type daemonResult struct {
 	Status   string `json:"status"`
@@ -480,7 +482,7 @@ func runHostDaemon(parent context.Context, version string, stdout, stderr io.Wri
 		var hello struct {
 			Settings daemonSettings `json:"settings"`
 		}
-		err = c.rpc(ctx, "hello", map[string]any{"instance_id": instance, "username": settings.Username, "version": version, "engines": engines, "error": nil, "permission_mode_version": daemonPermissionModeVersion}, &hello)
+		err = c.rpc(ctx, "hello", map[string]any{"instance_id": instance, "username": settings.Username, "version": version, "engines": engines, "error": nil, "permission_mode_version": daemonPermissionModeVersion, "effort_version": daemonEffortVersion}, &hello)
 		if err != nil {
 			fmt.Fprintln(stderr, "daemon registration rejected:", err)
 			ws.Close()
@@ -810,7 +812,7 @@ func runDaemonOperation(ctx context.Context, op daemonOperation) daemonResult {
 		env = append(env, "CXX_DAEMON_NATIVE_WRITER_ID="+op.Upstream)
 	}
 	native := headlessRun{
-		Engine: op.Engine, Upstream: op.Upstream, Model: op.Model, PermissionMode: op.PermissionMode,
+		Engine: op.Engine, Upstream: op.Upstream, Model: op.Model, PermissionMode: op.PermissionMode, Effort: op.Effort,
 		Prompt: op.Prompt + "\n\nSession title: " + op.Title, Dir: op.Cwd, Executable: exe, Env: env,
 	}.run(ctx)
 	switch {
