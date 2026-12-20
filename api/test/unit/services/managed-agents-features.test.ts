@@ -415,7 +415,9 @@ describe('served document byte invariance', () => {
 
     // 2026-12-18: the Operating Contract gains its time-estimate paragraph (rule M-ESTIMATE, operator
     // decision): estimates in the agent's own execution time, not human person-days.
-    expect(base.sha256).toBe('9d659950c90ea0fae08724dc441916d0abbf43d84652f969ede030ae8a8a50ae');
+    // 2026-12-20: and a shell-command paragraph (rule M-SHELL, operator decision): one directory per
+    // command, absolute paths, so no overnight job stops at a prompt no rule can approve.
+    expect(base.sha256).toBe('185f9efef65b9b56e0ef7bbd06013fa94121211fd0ff11c55a0bb8bf9407b09c');
     // 2026-11-11: ca8c23e1 intentionally scoped the policy to managed sessions;
     // desktop apps without agent_self/skill_list are exempt. Pin that reviewed
     // scope addition, rather than removing it to restore the earlier digest.
@@ -489,9 +491,9 @@ describe('served document byte invariance', () => {
     // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
     expect(out.features_sha256).toBe('d6fd26a9e37f0a54b827ad9acb6951b0fd8cf8e6884cefd652322c5b5a4f8fde');
     expect(out.managed_sha256).toBe('04bbc1e69cbb0eeebedc97771353a9c64fe2687a5d70d5a656de4f4cbfb522dd');
-    // 2026-12-18: the whole body follows the base digest above (time-estimate paragraph, M-ESTIMATE);
+    // 2026-12-18/20: the whole body follows the base digest above (time-estimate and shell-command paragraphs, M-ESTIMATE, M-SHELL);
     // the policy, feature and managed blocks are unchanged.
-    expect(sha256(out.body)).toBe('056452df352612353da2090bb5a9a705fdb1d1d94a5aa43680e04106619090bc');
+    expect(sha256(out.body)).toBe('defd88b3e5158a6beb4dce62e7dcba2e8800fcc4c61e171a99a6a768d62f6668');
   });
 });
 

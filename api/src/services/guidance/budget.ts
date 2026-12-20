@@ -63,12 +63,17 @@
  * of the human person-days models default to, waits named apart, plans ordered by dependency. Core
  * because the question arrives in plain conversation: no tool call precedes it, so no tool response,
  * tool description, delivery prompt or Skill pointer is present to carry it. fleet/claude 30,683 B.
+ * 2026-12-20: +363 B on every engine and profile for the shell-command paragraph of the Operating
+ * Contract (rule M-SHELL, operator decision): an overnight job stopped at a Claude Code prompt
+ * ("Dangerous rm operation") for `cd … && rm -rf ./*`, which no allow rule, hook or mode can
+ * approve, so agents keep each command to one directory with absolute paths. Core because the
+ * prompt is hit mid-run with no tool response or Skill in front of it. fleet/claude 31,046 B.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 30_800, claude: 30_700, grok: 30_300, kimi: 30_300 },
-  'fleet-vip': { codex: 31_700, claude: 31_500, grok: 31_100, kimi: 31_000 },
-  'all-on': { codex: 33_000, claude: 32_800, grok: 32_400, kimi: 32_400 },
-  'all-on-standard': { codex: 33_900, claude: 33_700, grok: 33_300, kimi: 33_200 },
+  fleet: { codex: 31_200, claude: 31_100, grok: 30_700, kimi: 30_700 },
+  'fleet-vip': { codex: 32_100, claude: 31_900, grok: 31_500, kimi: 31_400 },
+  'all-on': { codex: 33_400, claude: 33_200, grok: 32_800, kimi: 32_800 },
+  'all-on-standard': { codex: 34_300, claude: 34_100, grok: 33_700, kimi: 33_600 },
 };

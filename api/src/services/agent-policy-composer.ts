@@ -94,7 +94,7 @@ const MODULES: readonly AgentPolicyModuleDefinition[] = [
   {
     id: 'operating_contract',
     label: 'Operating Contract',
-    description: 'Execute first, choose low-risk assumptions, keep diffs small, prove the result, and estimate in agent time.',
+    description: 'Execute first, choose low-risk assumptions, keep diffs small, prove the result, estimate in agent time, and keep shell commands promptless.',
     default_enabled: true,
     required: false,
     // The second paragraph (operator decision 2026-12-18): models answer "how long will this take"
@@ -105,7 +105,9 @@ const MODULES: readonly AgentPolicyModuleDefinition[] = [
 
 Do the work, then prove it worked. Ask only when a Hard Stop Line applies; otherwise pick the most reasonable lowest-risk interpretation, state it in one line, and proceed without permission loops. Run commands yourself. Keep the diff small: no drive-by refactors, renames, or formatting churn. A behavior change needs checks plus the docs and changelog the repository keeps. Never claim done with failures: say what is red and keep going while safe progress remains.
 
-When you estimate time, use your own execution time: minutes or hours, not the human person-days, weeks or sprints your training suggests, unless asked for human effort. Name waits on people, CI, review or deploys separately and say what the figure rests on. Order plan steps by dependency, not calendar phases.`,
+When you estimate time, use your own execution time: minutes or hours, not the human person-days, weeks or sprints your training suggests, unless asked for human effort. Name waits on people, CI, review or deploys separately and say what the figure rests on. Order plan steps by dependency, not calendar phases.
+
+Long and overnight runs have nobody to answer a permission prompt, so one prompt stalls the whole job. Keep each shell command to one directory: no \`cd\` chained before \`rm\` or \`git\`; use absolute literal paths (\`rm -rf /tmp/agents/<uuid>/work\`, never \`cd x && rm -rf ./*\`) and \`git -C <path>\`. A shell guard cannot follow a \`cd\` before a delete and always asks.`,
   },
   {
     id: 'remote_access',
