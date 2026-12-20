@@ -379,5 +379,17 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!launchPicker.includes("'ALTER TABLE hosts ADD COLUMN launch_picker_override TINYINT NULL'"))
     throw new Error('Migration 0229 must declare hosts.launch_picker_override; cannot project the bootstrap schema');
   tables.get('hosts')!.add('launch_picker_override');
+  // Migration 0230 adds Fleet Advisor session detail and creates advisor_turns.
+  const advisorDetail = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0230_advisor_session_detail.sql'), 'utf8');
+  for (const [table, column] of [['advisor_sessions', 'engine'], ['advisor_sessions', 'model'], ['advisor_sessions', 'effort'], ['host_daemon_sessions', 'effort']] as const) {
+    if (!new RegExp(`'ALTER TABLE ${table} ADD COLUMN ${column} VARCHAR\\(\\d+\\) NULL'`).test(advisorDetail))
+      throw new Error(`Migration 0230 must declare ${table}.${column}; cannot project the bootstrap schema`);
+    tables.get(table)!.add(column);
+  }
+  const turnTable = /CREATE TABLE IF NOT EXISTS advisor_turns \(([\s\S]*?)\n\) ENGINE/.exec(advisorDetail)?.[1] ?? '';
+  const turnColumns = [...turnTable.matchAll(/^\s+([a-z_]+)\s+(?:char|varchar|int|bigint|longtext)\b/gim)].map((m) => m[1]!);
+  if (turnColumns.length !== 15)
+    throw new Error('Migration 0230 advisor_turns inventory changed; cannot project the bootstrap schema');
+  tables.set('advisor_turns', new Set(turnColumns));
   return tables;
 }

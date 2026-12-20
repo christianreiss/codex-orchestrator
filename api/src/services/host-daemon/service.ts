@@ -88,6 +88,7 @@ export class HostDaemonService {
       access,
       engines: runtime?.engines ?? [],
       permission_mode_version: row.runtime?.permission_mode_version ?? 0,
+      effort_version: row.runtime?.effort_version ?? 0,
       sessions: work,
     };
   }

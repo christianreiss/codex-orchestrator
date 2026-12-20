@@ -140,6 +140,7 @@ export const TABLE_POLICY = {
   hostDaemonSessions: 'owned',
   hostDaemonOperations: 'owned',
   advisorSessions: 'owned',
+  advisorTurns: 'owned',
   hostDaemonPortalBindings: 'owned',
   companionDaemonFollows: 'owned',
   chattySessions: 'owned',

@@ -36,6 +36,8 @@ export interface DaemonRuntime {
   error: string | null;
   /** Hello capability (cxx 0.9.146+): the wrapper passes per-session permission modes. */
   permission_mode_version?: number;
+  /** Hello capability (cxx 1.1.9+): the wrapper passes a per-session reasoning effort. */
+  effort_version?: number;
 }
 export interface DaemonHealth {
   state: 'disabled' | 'green' | 'yellow' | 'red';

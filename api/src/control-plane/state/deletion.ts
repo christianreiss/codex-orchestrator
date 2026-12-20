@@ -19,6 +19,7 @@ export function projectHostDeletion(draft: OwnerStateDraft, hostId: number): voi
     'hostDaemonOperations',
     'sessionHousekeepingReservations',
     'advisorSessions',
+    'advisorTurns',
     'engineDestroyHosts',
     'insecureAgentGrants',
   ] as const) {

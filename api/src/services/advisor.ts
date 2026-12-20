@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RouteContext } from '../routes/index.js';
-import { advisorSessions, hostDaemonOperations, type Host, type AgentSession } from '../db/schema.js';
+import { advisorSessions, advisorTurns, hostDaemonOperations, type Host, type AgentSession } from '../db/schema.js';
 import { ApiError, ConflictError, ForbiddenError, NotFoundError } from '../http/errors.js';
 import { decrypt } from '../security/secret-box.js';
 import { ENGINES, type Engine } from '../util/engine.js';
@@ -36,7 +36,9 @@ import type { Database } from '../db/client.js';
 import { advisorHost } from './internal-hosts.js';
 import { buildModelPolicy, modelPolicyKey } from './model-policy.js';
 import { buildModelTierTable, MODEL_TIER_OVERRIDES_KEY, modelTier, tierResolver } from './model-tiers.js';
-import { ADVISOR_KINDS, advisorFailureDiagnostic, type AdvisorKind } from './advisor-delivery.js';
+import { ADVISOR_KINDS, advisorFailureDiagnostic, stageAdvisorTurnStarted, type AdvisorKind } from './advisor-delivery.js';
+import { registryEntry } from './model-registry/index.js';
+import { ownerPresence } from '../control-plane/presence.js';
 import { compareWrapperVersions, highestVersion } from './wrapper-rollout.js';
 import { advisorStartupDiagnostic, advisorViewStatus } from './advisor-startup.js';
 
@@ -50,10 +52,50 @@ export const advisorAskSchema = z
     advisor_session_id: z.guid().optional(),
     engine: z.enum(ENGINES as unknown as [Engine, ...Engine[]]).optional(),
     model: z.string().trim().min(1).max(128).optional(),
+    effort: z.string().trim().min(1).max(16).optional(),
     client_message_id: z.guid(),
   })
   .strict();
 export type AdvisorAsk = z.infer<typeof advisorAskSchema>;
+
+/**
+ * The reasoning effort an advisor runs at: the caller's, if the model offers it
+ * (a launch-only effort such as Claude `max` included), else the model's
+ * strongest persisted effort. A model without an effort control gets none.
+ */
+export function advisorEffort(engine: Engine, model: string, requested?: string): string | null {
+  const entry = registryEntry(engine, model);
+  const allowed = entry ? [...entry.efforts, ...(entry.sessionEfforts ?? [])] : [];
+  if (requested !== undefined) {
+    if (!allowed.includes(requested))
+      throw new ApiError(
+        `Effort ${requested} is not available for ${engine}/${model}; allowed: ${allowed.join(', ') || 'none'}`,
+        { status: 409, code: 'advisor_effort_unavailable' },
+      );
+    return requested;
+  }
+  return entry?.efforts.at(-1) ?? null;
+}
+
+/** Guidance stops naming the advisor tools once its daemon has been offline this long. */
+export const ADVISOR_GUIDANCE_OFFLINE_MS = 6 * 3600_000;
+// Offline time counts only what this process saw. Daemon connect and disconnect
+// are memory-only, so a restarted API cannot know how long a daemon was gone.
+// The clock restarts at boot, and a daemon that reconnects after an API restart
+// never changes the served AGENTS.md.
+const PROCESS_STARTED_AT = Date.now();
+
+/** Milliseconds the advisor daemon has been offline as far as this process knows; 0 while it is live. */
+export function advisorDaemonOfflineMs(
+  daemon: { updatedAt: string } | undefined,
+  live: boolean,
+  now = Date.now(),
+  processStartedAt = PROCESS_STARTED_AT,
+): number {
+  if (live) return 0;
+  const since = Math.max(Date.parse(daemon?.updatedAt ?? '') || 0, processStartedAt);
+  return Math.max(0, now - since);
+}
 
 // Read owned policy from one immutable snapshot, then fence its relevant rows.
 // Unrelated wrapper/runner writes do not change those row identities. A missing
@@ -131,6 +173,10 @@ export async function advisorConfigured(db: Database): Promise<{ enabled: boolea
   const daemon = owner.state.snapshot().daemons.get(host.id);
   if (!daemon || !daemonExecutionEnabled(daemon.settings))
     return { enabled: false, reason: 'advisor_daemon_disabled' };
+  const runtime = daemon.runtime,
+    live = Boolean(runtime?.connected && ownerPresence(owner).hasDaemon(host.id, runtime.instance_id));
+  if (advisorDaemonOfflineMs(daemon, live) > ADVISOR_GUIDANCE_OFFLINE_MS)
+    return { enabled: false, reason: 'advisor_daemon_offline' };
   if (!activeHostEngines(host.engines, await readFleetEngineState(db)).length)
     return { enabled: false, reason: 'advisor_engine_unavailable' };
   return { enabled: true, reason: 'ok' };
@@ -142,6 +188,8 @@ export interface AdvisorCaller {
 }
 
 const now = () => new Date().toISOString();
+/** advisor_status shows this much of the latest answer; the full answer arrives as the ADVISOR/1 message. */
+const ADVISOR_REPLY_EXCERPT = 600;
 
 const KIND_GUIDANCE: Record<AdvisorKind, string> = {
   verify:
@@ -326,7 +374,8 @@ export class AdvisorService {
         'advisor_unavailable',
       );
     const hostId = availability.host_id!,
-      choice = this.choose(availability, input);
+      choice = this.choose(availability, input),
+      requestedEffort = advisorEffort(choice.engine, choice.model, input.effort);
     const result = (await mutateOwnerState(owner, {
       kind: 'advisor.open',
       payload: { callerId, input, hostId, choice },
@@ -351,6 +400,8 @@ export class AdvisorService {
         const address = c.draft.table('agentBusAddresses').get(callerId);
         if (!address) throw new ForbiddenError('Agent identity required');
         const callerName = address.launchName ?? `agent:${callerId}`;
+        // Pin only what the daemon applies; an older one runs at the native default.
+        const effort = (daemon.runtime?.effort_version ?? 0) >= 1 ? requestedEffort : null;
         const started = new DaemonOperations(this.ctx, owner).stageStart(
           c,
           {
@@ -373,7 +424,7 @@ export class AdvisorService {
           },
           `agent:${callerId}`,
           undefined,
-          { internal: true, model: choice.model },
+          { internal: true, model: choice.model, ...(effort ? { effort } : {}) },
         );
         const at = now(),
           row = {
@@ -391,10 +442,23 @@ export class AdvisorService {
             closedAt: null,
             createdAt: at,
             updatedAt: at,
+            engine: choice.engine,
+            model: choice.model,
+            effort,
           };
         c.draft.upsert('advisorSessions', row);
         c.write(async (tx) => {
           await tx.insert(advisorSessions).values(row);
+        });
+        stageAdvisorTurnStarted(c, this.ctx.keyring, {
+          advisorSessionId: row.id,
+          hostId,
+          turn: 1,
+          operationId: started.operation_id,
+          kind: input.kind,
+          model: choice.model,
+          effort,
+          question: input.question,
         });
         return { id: row.id };
       },
@@ -433,12 +497,45 @@ export class AdvisorService {
           } catch { /* Malformed historical diagnostics do not change advisor state. */ }
       }
     }
+    const last = [...snapshot.table('advisorTurns').by('advisorSessionId', row.id)].sort((a, b) => b.turn - a.turn)[0];
+    let lastTurn: Record<string, unknown> | null = null;
+    if (last) {
+      let excerpt: string | null = null;
+      if (last.status !== 'pending') {
+        const [cold] = await this.ctx.db
+          .select({ replyEnc: advisorTurns.replyEnc })
+          .from(advisorTurns)
+          .where(eq(advisorTurns.id, last.id));
+        if (cold?.replyEnc) {
+          const reply = decrypt(cold.replyEnc, this.ctx.keyring).trim();
+          excerpt = reply.length > ADVISOR_REPLY_EXCERPT ? `${reply.slice(0, ADVISOR_REPLY_EXCERPT)}…` : reply;
+        }
+      }
+      let lastDiagnostic: unknown = null;
+      try {
+        lastDiagnostic = last.diagnostic ? JSON.parse(last.diagnostic) : null;
+      } catch { /* A truncated historical diagnostic stays hidden. */ }
+      lastTurn = {
+        turn: last.turn,
+        kind: last.kind,
+        status: last.status,
+        verdict: last.verdict,
+        reply_excerpt: excerpt,
+        diagnostic: lastDiagnostic,
+        started_at: last.startedAt,
+        finished_at: last.finishedAt,
+      };
+    }
     return {
       advisor_session_id: row.id,
       kind: row.kind,
       status,
       busy: daemon ? ['queued', 'running', 'stopping'].includes(daemon.status) : false,
+      engine: row.engine ?? daemon?.engine ?? null,
+      model: row.model ?? daemon?.model ?? null,
+      effort: row.effort ?? null,
       turns: row.turns,
+      last_turn: lastTurn,
       advisor_address: daemon?.addressId ? `agent:${daemon.addressId}` : null,
       conversation_id: row.conversationId,
       verdict,
@@ -480,8 +577,21 @@ export class AdvisorService {
               )
                 throw new ConflictError('Advisor session is closed; open a new one', 'advisor_closed');
             },
+            (c, operationId) => {
+              const current = c.draft.table('advisorSessions').get(row.id)!;
+              stageAdvisorTurnStarted(c, this.ctx.keyring, {
+                advisorSessionId: row.id,
+                hostId: row.hostId,
+                turn: current.turns + 1,
+                operationId,
+                kind: current.kind,
+                model: current.model ?? null,
+                effort: current.effort ?? null,
+                question: input.question,
+              });
+            },
           );
-      return { ...(await this.view(row)), operation_id: turn.operation_id, asked: true };
+      return { ...(await this.view(await this.owned(callerId, row.id))), operation_id: turn.operation_id, asked: true };
     } catch (error) {
       if (error instanceof ConflictError && /busy/i.test(error.message))
         throw new ConflictError('The advisor is still answering; wait for its reply', 'advisor_busy');

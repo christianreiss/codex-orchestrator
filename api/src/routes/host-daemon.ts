@@ -332,6 +332,8 @@ export function attachHostDaemonSocket(socket: DaemonSocket, req: FastifyRequest
                     error: z.string().max(200).nullable().default(null),
                     // cxx 0.9.146+: per-session --permission-mode support.
                     permission_mode_version: z.number().int().min(0).max(1000).optional(),
+                    // cxx 1.1.9+: per-session reasoning effort (Fleet Advisor).
+                    effort_version: z.number().int().min(0).max(1000).optional(),
                   })
                   .strict()
                   .parse(msg.payload);

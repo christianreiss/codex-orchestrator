@@ -326,6 +326,8 @@ describe('migrations against the test baseline', () => {
       'plan_revisions',
       // 0227: agent insecure-window grants (feedback 4a9fae94).
       'insecure_agent_grants',
+      // 0230: one row per Fleet Advisor turn.
+      'advisor_turns',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',
@@ -535,6 +537,11 @@ describe('migrations against the test baseline', () => {
       'git_merge_requests.outcome',
       // 0229: the host's own launch-picker choice.
       'hosts.launch_picker_override',
+      // 0230: what a Fleet Advisor runs on, and the effort a daemon session pins.
+      'advisor_sessions.engine',
+      'advisor_sessions.model',
+      'advisor_sessions.effort',
+      'host_daemon_sessions.effort',
     ]);
   });
 

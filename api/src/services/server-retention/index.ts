@@ -202,6 +202,12 @@ export class ServerRetentionService {
       let purged = 0;
       for (const { id } of candidates) {
         await tx.execute(sql`UPDATE agent_chat_attachments SET status = 'retired' WHERE session_id = ${id}`);
+        // By id, not by subquery: advisor_turns and advisor_sessions may differ in collation.
+        const advisors = new Set(
+          this.projection.draft.table('advisorSessions').by('daemonSessionId', id).map((row) => row.id),
+        );
+        if (advisors.size)
+          await tx.execute(sql`DELETE FROM advisor_turns WHERE advisor_session_id IN (${sql.join([...advisors].map((a) => sql`${a}`), sql`, `)})`);
         await tx.execute(sql`DELETE FROM advisor_sessions WHERE daemon_session_id = ${id}`);
         await tx.execute(sql`DELETE FROM companion_daemon_follows WHERE daemon_session_id = ${id}`);
         await tx.execute(sql`DELETE FROM host_daemon_portal_bindings WHERE daemon_session_id = ${id}`);
@@ -210,6 +216,7 @@ export class ServerRetentionService {
         this.projection.patchWhere('agentChatAttachments', (row) => row.sessionId === id, {
           status: 'retired',
         });
+        this.projection.removeWhere('advisorTurns', (row) => advisors.has(row.advisorSessionId));
         this.projection.removeWhere('advisorSessions', (row) => row.daemonSessionId === id);
         this.projection.removeWhere('companionDaemonFollows', (row) => row.daemonSessionId === id);
         this.projection.removeWhere('hostDaemonPortalBindings', (row) => row.daemonSessionId === id);

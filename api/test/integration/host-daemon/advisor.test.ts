@@ -3,10 +3,12 @@ import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   advisorSessions,
+  advisorTurns,
   agentBusAddresses,
   agentBusConversations,
   agentBusMessages,
   agentSessions,
+  hostDaemonOperations,
   hosts,
 } from '../../../src/db/schema.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
@@ -15,6 +17,8 @@ import { ensureAdvisorHost } from '../../../src/ops/ensure-advisor-host.js';
 import { ADVISOR_FQDN, visibleHost } from '../../../src/services/internal-hosts.js';
 import { pruneHosts } from '../../../src/services/host-lifecycle.js';
 import { parseAdvisorVerdict } from '../../../src/services/advisor-delivery.js';
+import { SERVER_ADDRESS_ID } from '../../../src/services/agent-messaging/groups.js';
+import { registryEntry } from '../../../src/services/model-registry/index.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import { addRow, bridgeSession, busAddress, changeRow } from '../../helpers/owner-rows.js';
 import { getTestDb } from '../../helpers/test-db.js';
@@ -88,6 +92,7 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
   afterAll(async () => {
     owner.close();
     // Other suites count bus rows globally (master-off cancel totals); leave none behind.
+    await handle!.db.delete(advisorTurns).where(eq(advisorTurns.hostId, hostId));
     await handle!.db.delete(advisorSessions).where(eq(advisorSessions.hostId, hostId));
     await handle!.db.delete(agentBusMessages).where(or(inArray(agentBusMessages.senderAddressId, created), inArray(agentBusMessages.targetAddressId, created)));
     await handle!.db.delete(agentBusConversations).where(or(inArray(agentBusConversations.addressAId, created), inArray(agentBusConversations.addressBId, created)));
@@ -276,6 +281,104 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
       close_reason: 'idle',
       verdict: { tier: 3 },
     });
+  });
+
+  const turnsOf = (id: string) =>
+    handle!.db.select().from(advisorTurns).where(eq(advisorTurns.advisorSessionId, id)).orderBy(advisorTurns.turn);
+
+  it('tells the caller from the server address when the advisor fails before it binds', async () => {
+    const opened = await advisor.ask(caller, { question: 'Launch me', client_message_id: randomUUID() });
+    const op = (await daemon.offer(hostId, generation))!;
+    await daemon.accept(hostId, op.operation_id, op.claim_id);
+    const reply = 'Native process exited unsuccessfully; exit_status=1; startup stage=registration code=failed';
+    await daemon.complete(hostId, op.operation_id, op.claim_id, { status: 'failed', reply });
+    const latest = (await inbox()).at(-1)!;
+    expect(latest).toMatchObject({ senderAddressId: SERVER_ADDRESS_ID, kind: 'message', deliveryClass: 'coordination' });
+    const content = decrypt(latest.contentEnc, keyring);
+    expect(content).toContain(`ADVISOR/1 advisor_session_id=${opened.advisor_session_id} turn=1`);
+    expect(content).toContain(reply);
+    const [row] = await handle!.db.select().from(advisorSessions).where(eq(advisorSessions.id, opened.advisor_session_id));
+    // The server's conversation is not the advisor's; a later advisor answer must not land in it.
+    expect(row).toMatchObject({ status: 'failed', conversationId: null });
+    expect(await turnsOf(opened.advisor_session_id)).toMatchObject([
+      { turn: 1, status: 'failed', diagnostic: JSON.stringify({ code: 'native_exit', exit_status: 1, startup_stage: 'registration', startup_code: 'failed' }) },
+    ]);
+  });
+
+  it('tells the caller when no runtime picks up a turn within its offer window', async () => {
+    const opened = await advisor.ask(caller, { question: 'Anyone there?', client_message_id: randomUUID() });
+    const [row] = await handle!.db.select().from(advisorSessions).where(eq(advisorSessions.id, opened.advisor_session_id));
+    const [op] = await handle!.db.select().from(hostDaemonOperations).where(eq(hostDaemonOperations.sessionId, row!.daemonSessionId));
+    await changeRow(owner.db, 'hostDaemonOperations', op!.id, { createdAt: new Date(Date.now() - 11 * 60_000).toISOString() });
+    await daemon.sweep(hostId);
+    const latest = (await inbox()).at(-1)!;
+    expect(latest.senderAddressId).toBe(SERVER_ADDRESS_ID);
+    expect(decrypt(latest.contentEnc, keyring)).toContain(`advisor_session_id=${opened.advisor_session_id} turn=1 kind=general failed reason=offer_expired`);
+    expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({
+      status: 'failed',
+      close_reason: 'offer_expired',
+      turns: 1,
+      last_turn: { turn: 1, status: 'abandoned', diagnostic: { code: 'offer_expired' }, reply_excerpt: null },
+    });
+    // The sweep runs again without telling the caller twice.
+    const count = (await inbox()).length;
+    await daemon.sweep(hostId);
+    expect(await inbox()).toHaveLength(count);
+  });
+
+  it('pins the strongest effort only on a daemon that applies it and records every turn', async () => {
+    const plain = await advisor.ask(caller, { question: 'No effort yet', client_message_id: randomUUID() });
+    const unpinned = (await daemon.offer(hostId, generation))!;
+    expect(unpinned.effort).toBe('');
+    expect(await advisor.status(caller, { advisor_session_id: plain.advisor_session_id })).toMatchObject({ engine: 'codex', effort: null });
+    await daemon.accept(hostId, unpinned.operation_id, unpinned.claim_id);
+    await daemon.complete(hostId, unpinned.operation_id, unpinned.claim_id, { status: 'failed', reply: 'x' });
+
+    generation = (
+      await daemon.connect(hostId, { instance_id: randomUUID(), username: 'advisor', version: 'test', engines: ['codex'], error: null, effort_version: 1 })
+    ).generation;
+    await expect(
+      advisor.ask(caller, { question: 'q', effort: 'turbo', client_message_id: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'advisor_effort_unavailable', status: 409 });
+    const opened = await advisor.ask(caller, { question: 'Verify the retry loop', kind: 'verify', client_message_id: randomUUID() });
+    const op = (await daemon.offer(hostId, generation))!;
+    const strongest = registryEntry('codex', op.model)!.efforts.at(-1)!;
+    expect(op.effort).toBe(strongest);
+    let turns = await turnsOf(opened.advisor_session_id);
+    expect(turns).toMatchObject([{ turn: 1, status: 'pending', kind: 'verify', model: op.model, effort: strongest, operationId: op.operation_id, replyEnc: null }]);
+    expect(decrypt(turns[0]!.questionEnc!, keyring)).toBe('Verify the retry loop');
+    await daemon.accept(hostId, op.operation_id, op.claim_id);
+    const address = await insertAddress('Advisor');
+    await daemon.bind(hostId, op.operation_id, op.claim_id, (await insertNative(address)).id, address);
+    await daemon.complete(hostId, op.operation_id, op.claim_id, {
+      status: 'completed',
+      reply: 'The loop retries forever.\n```json\n{"verdict":"disagree","summary":"Unbounded retry."}\n```',
+      upstream_session_id: `upstream-${address}`,
+    });
+    expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({
+      engine: 'codex',
+      model: op.model,
+      effort: strongest,
+      turns: 1,
+      last_turn: { turn: 1, status: 'completed', verdict: 'disagree', reply_excerpt: expect.stringContaining('The loop retries forever.') },
+    });
+
+    const followClient = randomUUID();
+    await advisor.ask(caller, { question: 'Bounded at 3?', advisor_session_id: opened.advisor_session_id, client_message_id: followClient });
+    // A retried follow-up records no second turn.
+    await advisor.ask(caller, { question: 'Bounded at 3?', advisor_session_id: opened.advisor_session_id, client_message_id: followClient });
+    const second = (await daemon.offer(hostId, generation))!;
+    expect(second.effort).toBe(strongest);
+    turns = await turnsOf(opened.advisor_session_id);
+    expect(turns.map((t) => [t.turn, t.status])).toEqual([[1, 'completed'], [2, 'pending']]);
+    expect(decrypt(turns[1]!.questionEnc!, keyring)).toBe('Bounded at 3?');
+    await runTurn('Fine now.\n```json\n{"verdict":"agree","summary":"Bounded."}\n```', address);
+    expect((await turnsOf(opened.advisor_session_id))[1]).toMatchObject({ status: 'completed', verdict: 'agree' });
+    await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
+
+    const low = await advisor.ask(caller, { question: 'Quick one', effort: 'low', client_message_id: randomUUID() });
+    expect((await daemon.offer(hostId, generation))!.effort).toBe('low');
+    await advisor.close(caller, { advisor_session_id: low.advisor_session_id });
   });
 
   it('rejects new asks with advisor_busy when every slot is taken', async () => {

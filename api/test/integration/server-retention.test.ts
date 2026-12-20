@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHATTY_HISTORY_MS } from '../../src/services/chatty/contracts.js';
-import { adminSessions, adminUsers, chattySessions, chattyRuns, chattyEvents, agentBusGroups, agentBusConferences, agentBusSubscriptions, agentRoomEvents, hostDaemonSessions, hostDaemonOperations, advisorSessions, agentChatAttachments, agentBusAddresses, agentBusRelays, agentBusConversations, agentBusMessages, agentSchedules, agentSessions, hosts, mcpSessionTokens, versions } from '../../src/db/schema.js';
+import { adminSessions, adminUsers, chattySessions, chattyRuns, chattyEvents, agentBusGroups, agentBusConferences, agentBusSubscriptions, agentRoomEvents, hostDaemonSessions, hostDaemonOperations, advisorSessions, advisorTurns, agentChatAttachments, agentBusAddresses, agentBusRelays, agentBusConversations, agentBusMessages, agentSchedules, agentSessions, hosts, mcpSessionTokens, versions } from '../../src/db/schema.js';
 import { AgentMessagingService } from '../../src/services/agent-messaging.js';
 import { maintainOwnedMessaging } from '../../src/services/agent-messaging/owned-maintenance.js';
 import { hostPresenceViews } from '../../src/services/host-presence.js';
@@ -242,10 +242,11 @@ describe.skipIf(!handle)('24h server history retention', { timeout: 120_000 }, (
   });
   it('purges disconnected remote/Advisor history and retries retired attachment cleanup', async () => {
     const a = await agent();
-    const remote = randomUUID(), operation = randomUUID(), advisor = randomUUID(), attachment = randomUUID();
+    const remote = randomUUID(), operation = randomUUID(), advisor = randomUUID(), turn = randomUUID(), attachment = randomUUID();
     await db!.insert(hostDaemonSessions).values({ id: remote, hostId: host.id, owner: 'test', engine: 'codex', username: 'test', cwd: '/tmp/retention', title: 'old remote', addressId: a.address.id, sessionId: a.id, status: 'running', lastActivityAt: old, createdAt: old });
     await db!.insert(hostDaemonOperations).values({ id: operation, sessionId: remote, hostId: host.id, clientKey: randomUUID(), requestHash: 'f'.repeat(64), promptEnc: 'private', status: 'accepted', createdAt: old, updatedAt: old });
     await db!.insert(advisorSessions).values({ id: advisor, callerAddressId: a.address.id, clientKey: randomUUID(), daemonSessionId: remote, hostId: host.id, kind: 'general', status: 'open', createdAt: old, updatedAt: old });
+    await db!.insert(advisorTurns).values({ id: turn, advisorSessionId: advisor, hostId: host.id, turn: 1, kind: 'general', status: 'completed', questionEnc: 'private', replyEnc: 'private', startedAt: old });
     await db!.insert(agentChatAttachments).values({ id: attachment, sessionId: remote, owner: 'test', metadataEnc: 'redacted', sizeBytes: 4, status: 'linked', createdAt: old, updatedAt: old });
     await purge(instant);
     expect(await exists('host_daemon_sessions', remote)).toBe(true);
@@ -261,6 +262,8 @@ describe.skipIf(!handle)('24h server history retention', { timeout: 120_000 }, (
     expect(await exists('host_daemon_sessions', remote)).toBe(false);
     expect(await exists('host_daemon_operations', operation)).toBe(false);
     expect(await exists('advisor_sessions', advisor)).toBe(false);
+    // The question and answer bodies go with their session.
+    expect(await exists('advisor_turns', turn)).toBe(false);
     expect((await db!.select().from(agentChatAttachments).where(eq(agentChatAttachments.id, attachment)))[0]?.status).toBe('retired');
     const root = await mkdtemp(join(tmpdir(), 'retention-attachments-'));
     try {

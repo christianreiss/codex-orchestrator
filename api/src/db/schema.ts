@@ -2938,6 +2938,8 @@ export const hostDaemonSessions = mysqlTable('host_daemon_sessions', {
   activeMessageId: char('active_message_id', { length: 36 }),
   /** Native model pinned for every turn of this session (migration 0077). */
   model: varchar('model', { length: 128 }),
+  /** Native reasoning effort pinned for every turn (migration 0230); NULL keeps the native default. */
+  effort: varchar('effort', { length: 16 }),
   /** Native permission mode pinned per session (0118): 'plan' | 'default'; NULL = default. */
   permissionMode: varchar('permission_mode', { length: 16 }),
   /** Standing agent (0182): the reserved launch name; NULL = ordinary helper. See services/host-daemon/standing.ts. */
@@ -2977,10 +2979,39 @@ export const advisorSessions = mysqlTable('advisor_sessions', {
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
   closedAt: varchar('closed_at', { length: 100 }),
+  /** Engine, model and effort the advisor runs on (migration 0230); NULL on older rows. */
+  engine: varchar('engine', { length: 16 }),
+  model: varchar('model', { length: 128 }),
+  effort: varchar('effort', { length: 16 }),
 }, t => [
   uniqueIndex('uq_advisor_client').on(t.clientKey),
   uniqueIndex('uq_advisor_daemon_session').on(t.daemonSessionId),
   index('idx_advisor_caller').on(t.callerAddressId, t.status),
+]);
+
+// Fleet Advisor turns (migration 0230): one row per question, its answer and verdict.
+// No FK to advisor_sessions (CHAR collation); host_id cascades, retention deletes by session.
+export const advisorTurns = mysqlTable('advisor_turns', {
+  id: char('id', { length: 36 }).primaryKey(),
+  advisorSessionId: char('advisor_session_id', { length: 36 }).notNull(),
+  hostId: bigint('host_id', { mode: 'number', unsigned: true }).notNull().references(() => hosts.id, { onDelete: 'cascade' }),
+  turn: int('turn', { unsigned: true }).notNull(),
+  operationId: char('operation_id', { length: 36 }),
+  kind: varchar('kind', { length: 24 }).notNull(),
+  model: varchar('model', { length: 128 }),
+  effort: varchar('effort', { length: 16 }),
+  /** pending, completed, failed, abandoned */
+  status: varchar('status', { length: 16 }).notNull(),
+  questionEnc: longtext('question_enc'),
+  replyEnc: longtext('reply_enc'),
+  verdict: varchar('verdict', { length: 16 }),
+  /** Bounded JSON diagnostic (wrapper metadata or a server reason), never native output. */
+  diagnostic: varchar('diagnostic', { length: 512 }),
+  startedAt: varchar('started_at', { length: 100 }).notNull(),
+  finishedAt: varchar('finished_at', { length: 100 }),
+}, t => [
+  uniqueIndex('uq_advisor_turn').on(t.advisorSessionId, t.turn),
+  index('idx_advisor_turns_host').on(t.hostId),
 ]);
 
 export const hostDaemonPortalBindings = mysqlTable('host_daemon_portal_bindings', {

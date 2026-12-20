@@ -132,6 +132,7 @@ export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
   hostDaemonOperations: ["host.daemon.changed"],
   hostDaemonPortalBindings: ["host.daemon.changed"],
   advisorSessions: ["host.daemon.changed"],
+  advisorTurns: ["host.daemon.changed"],
   // Messaging and schedules
   agentNamePool: ["agent_messaging.queue.changed", "schedules.changed"],
   agentNameLeases: ["agent_messaging.queue.changed", "schedules.changed"],

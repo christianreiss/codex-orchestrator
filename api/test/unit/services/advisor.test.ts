@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { advisorSessions, agentBusAddresses, agentBusMessages, hostDaemons, hostDaemonSessions, hostDaemonOperations, hosts, versions } from '../../../src/db/schema.js';
 import { decrypt, encrypt } from '../../../src/security/secret-box.js';
-import { AdvisorService } from '../../../src/services/advisor.js';
+import { ADVISOR_GUIDANCE_OFFLINE_MS, AdvisorService, advisorDaemonOfflineMs, advisorEffort } from '../../../src/services/advisor.js';
+import { registryEntry } from '../../../src/services/model-registry/index.js';
 import { parseAdvisorVerdict, stageAdvisorTurnCompleted } from '../../../src/services/advisor-delivery.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { buildModelPolicy } from '../../../src/services/model-policy.js';
@@ -190,5 +191,35 @@ describe('Advisor terminal diagnostics', () => {
     // DbFake preserves seeded ordering; put the newest operation first.
     operations.unshift({ ...operations[0], id: randomUUID(), createdAt: '2026-10-21T14:00:01.000Z', status: 'queued', resultEnc: null });
     expect(await f.status()).toMatchObject({ diagnostic: null });
+  });
+});
+
+describe('Advisor effort', () => {
+  it('defaults to the strongest persisted effort and accepts a launch-only one on request', () => {
+    const opus = registryEntry('claude', 'claude-opus-5-5')!;
+    expect(advisorEffort('claude', 'claude-opus-5-5')).toBe(opus.efforts.at(-1));
+    expect(advisorEffort('claude', 'claude-opus-5-5', 'max')).toBe('max');
+    expect(advisorEffort('codex', 'gpt-6.3-astra')).toBe('ultra');
+  });
+  it('refuses an effort the model does not offer, naming the allowed ones', () => {
+    expect(() => advisorEffort('claude', 'claude-opus-5-5', 'ultra')).toThrow(/allowed: low, medium, high, xhigh, max/);
+  });
+  it('pins nothing for a model the registry does not know', () => {
+    expect(advisorEffort('codex', 'gpt-unknown')).toBeNull();
+  });
+});
+
+describe('Advisor guidance gate', () => {
+  const started = Date.parse('2026-12-20T00:00:00.000Z');
+  it('counts nothing while the daemon is live', () => {
+    expect(advisorDaemonOfflineMs({ updatedAt: '2026-12-01T00:00:00.000Z' }, true, started + 10 * 3_600_000, started)).toBe(0);
+  });
+  it('counts offline time from what this process saw, never from before its start', () => {
+    // A stale row from before the restart does not hide guidance at boot.
+    expect(advisorDaemonOfflineMs({ updatedAt: '2026-12-01T00:00:00.000Z' }, false, started + 60_000, started)).toBe(60_000);
+    expect(advisorDaemonOfflineMs(undefined, false, started + ADVISOR_GUIDANCE_OFFLINE_MS + 1, started)).toBeGreaterThan(ADVISOR_GUIDANCE_OFFLINE_MS);
+    // A disconnect this process recorded starts the clock there.
+    const disconnected = new Date(started + 3_600_000).toISOString();
+    expect(advisorDaemonOfflineMs({ updatedAt: disconnected }, false, started + 2 * 3_600_000, started)).toBe(3_600_000);
   });
 });

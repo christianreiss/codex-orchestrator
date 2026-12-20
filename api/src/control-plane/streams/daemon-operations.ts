@@ -32,7 +32,11 @@ import { encrypt, decrypt } from '../../security/secret-box.js';
 import type { PortalDaemonInput } from '../../services/host-daemon/service.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import type { Json } from '../commands.js';
-import { stageAdvisorSessionStopped, stageAdvisorTurnCompleted } from '../../services/advisor-delivery.js';
+import {
+  stageAdvisorSessionStopped,
+  stageAdvisorTurnAbandoned,
+  stageAdvisorTurnCompleted,
+} from '../../services/advisor-delivery.js';
 import { stageAttachmentLink } from './attachments.js';
 import { ChatAttachments } from '../../services/agent-chat/attachments.js';
 import { validAnswer } from '../../services/agent-chat/contracts.js';
@@ -147,7 +151,7 @@ export class DaemonOperations extends DaemonState {
     },
     actor: string,
     portalInput?: PortalDaemonInput,
-    options: { internal?: boolean; model?: string } = {},
+    options: { internal?: boolean; model?: string; effort?: string } = {},
   ) {
     const result = await mutateOwnerState(this.owner, {
       kind: 'daemon.operation.start',
@@ -171,7 +175,7 @@ export class DaemonOperations extends DaemonState {
     },
     actor: string,
     portalInput?: PortalDaemonInput,
-    options: { internal?: boolean; model?: string } = {},
+    options: { internal?: boolean; model?: string; effort?: string } = {},
   ) {
     assertHeadlessPrompt(input.engine, input.prompt);
     // A replay answers the original operation before any startability check:
@@ -215,6 +219,7 @@ export class DaemonOperations extends DaemonState {
       cwd,
       title: input.title,
       model: options.model ?? null,
+      effort: options.effort ?? null,
       permissionMode: storedPermissionMode(input.permission_mode),
       status: 'queued',
       lastActivityAt: at,
@@ -317,6 +322,7 @@ export class DaemonOperations extends DaemonState {
         if (Date.now() >= offerDeadline(row.createdAt)) {
           stageUpdate(c, 'hostDaemonOperations', row.id, { status: 'expired', updatedAt: now() });
           stageUpdate(c, 'hostDaemonSessions', session.id, { status: 'failed' });
+          stageAdvisorTurnAbandoned(c, this.ctx.keyring, session, 'offer_expired');
           return null;
         }
         if (
@@ -340,6 +346,8 @@ export class DaemonOperations extends DaemonState {
           cwd: session.cwd,
           title: session.title,
           model: session.model ?? '',
+          // An older wrapper would ignore the effort; it runs at the native default instead.
+          effort: (config.runtime.effort_version ?? 0) >= 1 ? (session.effort ?? '') : '',
           permission_mode: session.permissionMode ?? '',
           prompt: planModePrompt(decrypt(cold.promptEnc, this.ctx.keyring), session.permissionMode),
           address: address ? `agent:${address.id}` : '',
@@ -355,6 +363,7 @@ export class DaemonOperations extends DaemonState {
       cwd: string;
       title: string;
       model: string;
+      effort: string;
       permission_mode: string;
       prompt: string;
       address: string;
@@ -397,6 +406,8 @@ export class DaemonOperations extends DaemonState {
     actor?: string,
     portalInput?: PortalDaemonInput,
     guard?: (context: OwnerMutationContext) => void,
+    /** Runs once, inside the command, when a new operation was staged (never on a replay). */
+    created?: (context: OwnerMutationContext, operationId: string) => void,
   ) {
     const questionCold = portalInput?.promptId
       ? (
@@ -508,6 +519,7 @@ export class DaemonOperations extends DaemonState {
         c.draft.upsert('hostDaemonOperations', operation);
         c.write((tx) => tx.insert(hostDaemonOperations).values(operation));
         stageUpdate(c, 'hostDaemonSessions', id, { status: 'queued', lastActivityAt: at });
+        created?.(c, opId);
         adminAudit(
           c,
           'host.daemon.start_requested',
@@ -984,6 +996,7 @@ export class DaemonOperations extends DaemonState {
             ) {
               stageUpdate(c, 'hostDaemonOperations', row.id, { status: 'expired', updatedAt: now() });
               stageUpdate(c, 'hostDaemonSessions', session.id, { status: 'failed', lastActivityAt: now() });
+              stageAdvisorTurnAbandoned(c, this.ctx.keyring, session, 'offer_expired');
             }
           }
           return null;

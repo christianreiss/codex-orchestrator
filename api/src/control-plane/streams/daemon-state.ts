@@ -16,6 +16,7 @@ import {
   type DaemonRuntime,
 } from '../../services/host-daemon/policy.js';
 import { assertEngine } from './authorization.js';
+import { stageAdvisorSessionStopped, stageAdvisorTurnAbandoned } from '../../services/advisor-delivery.js';
 import type { Engine } from '../../util/engine.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import type { Json } from '../commands.js';
@@ -86,8 +87,12 @@ export class DaemonState {
     for (const session of c.draft
       .table('hostDaemonSessions')
       .by('hostId', id)
-      .filter((s) => ['idle', 'waiting', 'queued'].includes(s.status)))
+      .filter((s) => ['idle', 'waiting', 'queued'].includes(s.status))) {
+      // A queued advisor turn will never run; an idle advisor just closes (its caller may ask again elsewhere).
+      if (session.status === 'queued') stageAdvisorTurnAbandoned(c, this.ctx.keyring, session, 'daemon_disabled');
+      else stageAdvisorSessionStopped(c, this.ctx.keyring, session, 'operator');
       stageUpdate(c, 'hostDaemonSessions', session.id, { status: 'closed', lastActivityAt: now() });
+    }
   }
   async configure(id: number, resolve: (settings: DaemonSettings) => DaemonSettings) {
     const requested = resolve(this.settings(id).settings);
