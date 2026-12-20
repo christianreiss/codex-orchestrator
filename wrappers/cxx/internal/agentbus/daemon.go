@@ -829,11 +829,24 @@ func runDaemonOperation(ctx context.Context, op daemonOperation) daemonResult {
 	case native.Reply == "" || native.NativeID == "":
 		return daemonResult{Status: "unknown", Reply: "Native process ended without a verifiable session result"}
 	}
-	reply := native.Reply
-	if len([]rune(reply)) > 99_000 {
-		reply = string([]rune(reply)[:99_000]) + "\n[Remote result truncated; see native session for full output.]"
+	return daemonResult{Status: "completed", Reply: truncateDaemonReply(native.Reply), Upstream: native.NativeID}
+}
+
+// daemonReplyMaxRunes bounds a reply; daemonReplyTailRunes of it come from the end, where
+// a Fleet Advisor answer carries its verdict block.
+const (
+	daemonReplyMaxRunes  = 99_000
+	daemonReplyTailRunes = 8_000
+)
+
+func truncateDaemonReply(reply string) string {
+	runes := []rune(reply)
+	if len(runes) <= daemonReplyMaxRunes {
+		return reply
 	}
-	return daemonResult{Status: "completed", Reply: reply, Upstream: native.NativeID}
+	head := runes[:daemonReplyMaxRunes-daemonReplyTailRunes]
+	tail := runes[len(runes)-daemonReplyTailRunes:]
+	return string(head) + "\n[Remote result truncated; the end follows. See the native session for the full output.]\n" + string(tail)
 }
 
 func daemonReadyEngines(configs map[string]*config.Config) []string {

@@ -4,6 +4,7 @@ import type { OwnerWorkObligation } from '../../ops/owner-worker.js';
 import { offerDeadline } from '../../services/host-daemon/offer-receipt.js';
 import { daemonExecutionEnabled } from '../../services/host-daemon/policy.js';
 import { sha256Hex } from '../../security/hash.js';
+import { advisorSessionDeadline } from '../../services/advisor-delivery.js';
 
 /** Exact deadlines consumed by DaemonOperations.sweep; no idle scan obligation. */
 export function daemonSweepObligations(
@@ -34,7 +35,13 @@ export function daemonSweepObligations(
     }
     const promptInputs: unknown[] = [];
     const peerInputs: unknown[] = [];
+    const advisorInputs: unknown[] = [];
     for (const session of work) {
+      const advisor = advisorSessionDeadline(snapshot, session);
+      if (advisor) {
+        add(advisor.at);
+        advisorInputs.push([session.id, advisor.kind, advisor.at]);
+      }
       const prompts = session.sessionId
         ? snapshot
             .table('agentPrompts')
@@ -65,7 +72,7 @@ export function daemonSweepObligations(
         );
     }
     if (!dates.length) return [];
-    const revision = sha256Hex(JSON.stringify([config.settings, work, operations, promptInputs, peerInputs]));
+    const revision = sha256Hex(JSON.stringify([config.settings, work, operations, promptInputs, peerInputs, advisorInputs]));
     // Immediate transitions use a stable dueAt, otherwise each rescan would
     // replace the obligation before its callback could run.
     return [{ key: String(config.hostId), dueAt: Math.min(...dates), revision }];

@@ -3510,11 +3510,16 @@ transfers; a bundle it cannot build is named in `context_errors` and never fails
 the ask), optional `engine`/`model`/`effort` (default: strongest available model at
 its strongest persisted effort; see `advisor_status`), optional
 `advisor_session_id` for a follow-up, which may change `kind`, `model` and `effort`
-but not `engine`, stable UUID `client_message_id`),
+but not `engine`, optional UUID `client_message_id`, generated per call when
+omitted and reused only to retry the same question),
 `advisor_close` (`advisor_session_id`; the caller's done confirmation) and
-`advisor_status`. They post to `advisor/ask|close|status` under the session's
+`advisor_status` (`wait_seconds` 0-25 with an `advisor_session_id` waits for the
+answer and returns it in full). They post to `advisor/ask|close|status` under the session's
 agent-messaging routes. Each advisor is a daemon session in the stack's hidden
-`advisor` container; its answers arrive as ordinary peer messages headed `ADVISOR/1`.
+`advisor` container; its answers arrive as ordinary peer messages headed `ADVISOR/1`,
+inside the running turn when the receiver takes immediate mail. The `advisor_ask`
+result's `next_step` says which applies and how to wait. An idle close is silent; a
+turn not answered within 60 minutes fails with `reason=timeout`.
 The tools are served by the `cxx-agent` stdio server (in Claude Code
 `mcp__plugin_cxx-receiver_cxx-agent__advisor_*`), not by the orchestrator MCP. The managed `## Fleet Advisor` block is withheld while the installed cxx
 or an executing host daemon's private copy is older than 1.1.9.

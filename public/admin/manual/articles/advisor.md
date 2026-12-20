@@ -20,8 +20,11 @@ Claude Code's built-in advisor (`advisorModel`, `/advisor`) is switched off on e
   - `general`: the default.
 - `context: ["transcript", "git"]` (cxx 1.1.9 or newer) lets the agent's own cxx upload a redacted excerpt of its conversation and a snapshot of its working directory: branch, HEAD, `git status`, a capped `git diff HEAD`. The advisor reads both, so the agent does not have to paste them. A bundle that cannot be built is named in the tool result and does not block the question.
 - The advisor runs on the strongest available model at its strongest effort, unless the agent names `engine`, `model` or `effort`.
-- A follow-up with `advisor_session_id` continues the same advisor. It may switch `kind`, `model` and `effort`, but not the engine.
-- `advisor_close` ends the advisor; an idle one closes by itself after the daemon's idle time.
+- `advisor_status` lists the models with their efforts, so an agent can choose without a failed question.
+- The answer comes as a message. An agent whose session takes messages mid-turn (Codex, Claude, Grok) reads it at its next step; otherwise it arrives when the turn ends. The `advisor_ask` result says which applies. An agent that needs the answer before going on calls `advisor_status` with `wait_seconds`, which waits up to 25 seconds per call and returns the whole answer.
+- A follow-up with `advisor_session_id` continues the same advisor. It may switch `kind`, `model` and `effort`, but not the engine. It is refused at once when every other slot is busy.
+- Each question gets its own `client_message_id`; the tool generates one when the agent leaves it out. Reusing an id for a different question is refused instead of silently returning the old answer.
+- `advisor_close` ends the advisor; an idle one closes by itself after the daemon's idle time, without a message.
 
 ## The page
 
@@ -37,7 +40,7 @@ The **Sessions** table lists every advisor of the fleet, newest first and at mos
 
 Opening a row shows the session. Its **Turns** section shows each question exactly as the agent asked it, the advisor's full answer, the verdict, any failure diagnostic and the timing. Questions and answers need `agent_portal.reveal_transcript`; without it the sheet shows the metadata only.
 
-**Stop advisor** (`agent_messaging.manage`) ends a live advisor after a confirmation. Its caller is told. If a question was still waiting, the caller gets a `failed reason=stopped` message and the turn is recorded as never answered.
+**Stop advisor** (`agent_messaging.manage`) ends a live advisor after a confirmation. Its caller is told. If a question was still waiting, the caller gets a `failed reason=stopped` message and the turn is recorded as never answered. Stopping an advisor that already failed keeps its failure and tells nobody again.
 
 ## Failures always reach the caller
 
@@ -45,6 +48,7 @@ An agent never waits for an answer that will not come. The caller gets an `ADVIS
 - the advisor's launch failed before it came up (sent from the server's own address);
 - no runtime picked up the turn within ten minutes (`offer_expired`, typically a stopped advisor container);
 - the advisor daemon was disabled while the turn was queued (`daemon_disabled`);
-- an operator stopped the advisor (`stopped`).
+- an operator stopped the advisor (`stopped`);
+- the advisor took a turn but did not answer within 60 minutes (`timeout`, for example a hung CLI or a vanished container). The server stops it; if the container never confirms the stop, the server closes the session after five more minutes and frees its slot.
 
-Each of these appears on this page as a failed session or an abandoned turn.
+A message that ends the session says so in its first line, so the agent opens a new advisor instead of following up. Each of these appears on this page as a failed session or an abandoned turn.

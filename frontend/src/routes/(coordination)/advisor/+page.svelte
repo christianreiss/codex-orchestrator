@@ -26,10 +26,12 @@
   const canReveal = $derived($authStore.can("agent_portal.reveal_transcript"));
   const canManage = $derived($authStore.can("agent_messaging.manage"));
 
-  let selected = $state<AdvisorSessionRow | null>(null);
+  let picked = $state<AdvisorSessionRow | null>(null);
   let stopTarget = $state<AdvisorSessionRow | null>(null);
 
   const all = $derived(list.data?.sessions);
+  // The open sheet follows the live list, so a session that ends meanwhile loses its Stop action.
+  const selected = $derived(picked ? (all?.find((row) => row.advisor_session_id === picked!.advisor_session_id) ?? picked) : null);
   const needle = $derived(filterState.values.q.trim().toLowerCase());
   const rows = $derived(all?.filter((row) => !needle || [row.caller.name, row.caller.host, row.caller.address_id, row.model, row.kind].join(" ").toLowerCase().includes(needle)));
 
@@ -37,7 +39,7 @@
     onSuccess: (data) => {
       toast.success("Advisor stopped; its caller was told");
       stopTarget = null;
-      if (selected?.advisor_session_id === data.advisor_session_id) selected = { ...selected, status: data.status, busy: false, close_reason: data.close_reason, closed_at: data.closed_at };
+      if (picked?.advisor_session_id === data.advisor_session_id) picked = { ...picked, status: data.status, busy: false, close_reason: data.close_reason, closed_at: data.closed_at };
     },
     onError: (err) => toast.error(err.message),
   });
@@ -108,13 +110,13 @@
         <Table.Head class="text-right">Duration</Table.Head>
       {/snippet}
       {#snippet row(item)}
-        <Table.Row class="cursor-pointer" onclick={() => (selected = item)}>
+        <Table.Row class="cursor-pointer" onclick={() => (picked = item)}>
           <Table.Cell class="max-w-[16rem]">
-            <button type="button" class="block max-w-full truncate text-left font-medium underline-offset-4 hover:underline" onclick={(event) => { event.stopPropagation(); selected = item; }}>{item.caller.name ?? item.caller.address_id}</button>
+            <button type="button" class="block max-w-full truncate text-left font-medium underline-offset-4 hover:underline" onclick={(event) => { event.stopPropagation(); picked = item; }}>{item.caller.name ?? item.caller.address_id}</button>
             <span class="block truncate text-caption text-muted-foreground">{item.caller.host ?? "unknown host"}{item.caller.engine ? ` · ${item.caller.engine}` : ""}</span>
           </Table.Cell>
           <Table.Cell>{item.kind}</Table.Cell>
-          <Table.Cell class="max-w-[14rem] truncate">{item.engine && item.model ? `${item.engine}/${item.model}` : "—"}{#if item.effort}<span class="text-muted-foreground"> · {item.effort}</span>{/if}</Table.Cell>
+          <Table.Cell class="max-w-[14rem] truncate">{item.engine && item.model ? `${item.engine}/${item.model}` : "—"}{#if item.effort}{" "}<span class="text-muted-foreground">· {item.effort}</span>{/if}</Table.Cell>
           <Table.Cell class="text-right">{item.turns}</Table.Cell>
           <Table.Cell>{item.verdict ?? "—"}</Table.Cell>
           <Table.Cell class={item.status === "failed" ? "text-destructive" : item.status === "closed" ? "text-muted-foreground" : ""}>
@@ -140,7 +142,7 @@
 </PageShell>
 
 {#key selected?.advisor_session_id}
-  <AdvisorSessionSheet row={selected} {canReveal} {canManage} onOpenChange={(open) => { if (!open) selected = null; }} onStop={(row) => (stopTarget = row)} />
+  <AdvisorSessionSheet row={selected} {canReveal} {canManage} onOpenChange={(open) => { if (!open) picked = null; }} onStop={(row) => (stopTarget = row)} />
 {/key}
 
 <ConfirmDialog

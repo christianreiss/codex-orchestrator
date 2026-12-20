@@ -60,6 +60,20 @@ describe('owner history candidates', () => {
     expect(candidates.conversations().map((c) => c.id)).toEqual([idleConversation]);
   });
 
+  it('takes an unknown daemon session as history only when it was an advisor', () => {
+    const [advisor, helper, failed] = [randomUUID(), randomUUID(), randomUUID()];
+    const session = (id: string, status: string) => ({ id, hostId: 1, status, lastActivityAt: old, standingName: null, addressId: null });
+    const op = (sessionId: string, status: string) => ({ id: randomUUID(), hostId: 1, sessionId, status });
+    const state = snapshot({
+      hostDaemonSessions: [session(advisor, 'unknown'), session(helper, 'unknown'), session(failed, 'failed')],
+      // A daemon restart mid-turn leaves the operation unknown too.
+      hostDaemonOperations: [op(advisor, 'unknown'), op(helper, 'unknown'), op(failed, 'unknown')],
+      advisorSessions: [{ id: randomUUID(), daemonSessionId: advisor, status: 'failed', conversationId: null }],
+    });
+    // An advisor is never resumed; a remote helper's unknown end may still be reconciled.
+    expect(ownerHistoryCandidates(state, cutoff, now, presence).daemons().map((d) => d.id)).toEqual([advisor]);
+  });
+
   it('judges the server address per conversation, so its queued notice keeps only its own thread', () => {
     const server = '00000000-0000-4000-8000-000000000001';
     const [agent, other, pendingThread, oldThread, agentThread, otherThread] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];

@@ -84,7 +84,7 @@ export class AdvisorAdmin {
             max_parallel: daemon.settings.max_parallel,
             idle_minutes: daemon.settings.idle_minutes,
             busy: sessions.filter((s) => ['queued', 'running', 'stopping'].includes(s.status)).length,
-            open: sessions.filter((s) => s.status !== 'closed').length,
+            open: sessions.filter((s) => !['closed', 'failed', 'unknown'].includes(s.status)).length,
           }
         : null,
       availability: { enabled: availability.enabled, reason: availability.reason, default: availability.default, models: availability.models },
@@ -108,12 +108,17 @@ export class AdvisorAdmin {
       .filter((row) => since === null || Date.parse(row.createdAt) >= since)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const out = [];
+    let truncated = false;
     for (const row of rows) {
       const daemon = snapshot.table('hostDaemonSessions').get(row.daemonSessionId);
       const status = advisorViewStatus(row.status, daemon);
       if (filter.status && (filter.status === 'active' ? !ACTIVE.has(status) : status !== filter.status)) continue;
       const who = caller(snapshot, row.callerAddressId);
       if (needle && !`${who.name ?? ''} ${who.host ?? ''} ${row.callerAddressId}`.toLowerCase().includes(needle)) continue;
+      if (out.length >= LIST_LIMIT) {
+        truncated = true;
+        break;
+      }
       const turns = [...snapshot.table('advisorTurns').by('advisorSessionId', row.id)].sort((a, b) => b.turn - a.turn);
       out.push({
         advisor_session_id: row.id,
@@ -131,9 +136,8 @@ export class AdvisorAdmin {
         closed_at: row.closedAt,
         duration_seconds: seconds(row.createdAt, row.closedAt),
       });
-      if (out.length >= LIST_LIMIT) break;
     }
-    return { sessions: out, truncated: out.length >= LIST_LIMIT };
+    return { sessions: out, truncated };
   }
 
   async session(id: string) {
@@ -176,7 +180,7 @@ export class AdvisorAdmin {
     };
   }
 
-  /** Stop an advisor from the console; its caller is told (`closed|failed reason=stopped`). */
+  /** Stop an advisor from the console; its caller is told (`closed|failed reason=stopped`). A failed one stays failed, silently. */
   async close(id: string, actor: string) {
     const { owner, snapshot } = this.snapshot();
     const row = snapshot.table('advisorSessions').get(id);

@@ -36,6 +36,8 @@ import {
   stageAdvisorSessionStopped,
   stageAdvisorTurnAbandoned,
   stageAdvisorTurnCompleted,
+  advisorSessionDeadline,
+  ADVISOR_TURN_TIMEOUT_ACTOR,
 } from '../../services/advisor-delivery.js';
 import { stageAttachmentLink } from './attachments.js';
 import { ChatAttachments } from '../../services/agent-chat/attachments.js';
@@ -321,7 +323,7 @@ export class DaemonOperations extends DaemonState {
         if (!session) throw new ConflictError('Daemon session unavailable');
         if (Date.now() >= offerDeadline(row.createdAt)) {
           stageUpdate(c, 'hostDaemonOperations', row.id, { status: 'expired', updatedAt: now() });
-          stageUpdate(c, 'hostDaemonSessions', session.id, { status: 'failed' });
+          stageUpdate(c, 'hostDaemonSessions', session.id, { status: 'failed', lastActivityAt: now() });
           stageAdvisorTurnAbandoned(c, this.ctx.keyring, session, 'offer_expired');
           return null;
         }
@@ -809,7 +811,9 @@ export class DaemonOperations extends DaemonState {
             throw new ConflictError('Result already stored');
           return null;
         }
-        if (['canceled', 'expired'].includes(op.status) && result.status === 'unknown') return null;
+        // The server gave up on this operation (a stop the daemon never finished, an
+        // expired offer): a late result is dropped, so the daemon's journal stops retrying it.
+        if (['canceled', 'expired'].includes(op.status)) return null;
         if (op.status === 'offered' && result.status !== 'unknown')
           throw new ConflictError('Operation was not accepted');
         if (!['accepted', 'offered'].includes(op.status))
@@ -1002,6 +1006,7 @@ export class DaemonOperations extends DaemonState {
           return null;
         },
       });
+    await this.sweepAdvisorDeadlines(hostId);
     for (const previous of this.owner.state.snapshot().table('hostDaemonSessions').by('hostId', hostId)) {
       let session = previous;
       const state = this.owner.state.snapshot();
@@ -1053,6 +1058,42 @@ export class DaemonOperations extends DaemonState {
         (!isStanding(session) && Date.now() - Date.parse(session.lastActivityAt) >= minutes * 60000)
       )
         await this.stop(session.id, undefined, session, 'timeout');
+    }
+  }
+
+  /**
+   * Advisor turns end even when nothing answers: a running turn past its
+   * deadline is stopped (its caller hears `failed reason=timeout`), and a stop
+   * the daemon never finished, because its container is gone, is closed here so
+   * the slot frees. A late result of that operation is dropped by `complete`.
+   */
+  private async sweepAdvisorDeadlines(hostId: number) {
+    const snapshot = this.owner.state.snapshot(),
+      at = Date.now();
+    for (const session of snapshot.table('hostDaemonSessions').by('hostId', hostId)) {
+      const deadline = advisorSessionDeadline(snapshot, session);
+      if (!deadline || at < deadline.at) continue;
+      if (deadline.kind === 'turn_timeout') {
+        await this.stop(session.id, undefined, session, ADVISOR_TURN_TIMEOUT_ACTOR);
+        continue;
+      }
+      await mutateOwnerState(this.owner, {
+        kind: 'daemon.session.stop_abandoned',
+        payload: { id: session.id },
+        prepare: (c) => {
+          const row = c.snapshot.table('hostDaemonSessions').get(session.id);
+          if (!row || row.status !== 'stopping' || row.lastActivityAt !== session.lastActivityAt) return null;
+          for (const op of c.snapshot
+            .table('hostDaemonOperations')
+            .by('sessionId', row.id)
+            .filter((o) => ['queued', 'offered', 'accepted'].includes(o.status)))
+            stageUpdate(c, 'hostDaemonOperations', op.id, { status: 'canceled', updatedAt: now() });
+          stageUpdate(c, 'hostDaemonSessions', row.id, { status: 'closed', lastActivityAt: now() });
+          // Audited as the stop it completes: the daemon never confirmed it.
+          adminAudit(c, 'host.daemon.stop_requested', { session_id: row.id, actor: 'server', abandoned: true }, now(), hostId);
+          return null;
+        },
+      });
     }
   }
 }

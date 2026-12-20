@@ -1540,13 +1540,21 @@ verify|tier_check|classify|general, optional `transfer_ids`, optional
 `context` `["transcript", "git"]` (cxx 1.1.9+), optional `engine`/`model`/`effort`
 (default: strongest available model at its strongest persisted effort; see
 `advisor_status`), optional `advisor_session_id` for a follow-up, which may change
-`kind`, `model` and `effort` but not `engine`, stable UUID `client_message_id`),
+`kind`, `model` and `effort` but not `engine`, optional UUID `client_message_id`,
+generated per call when omitted),
 `advisor_close` (`advisor_session_id`; the caller's done confirmation) and
-`advisor_status`. They post to `advisor/ask|close|status` under the session's
+`advisor_status` (`wait_seconds` 0-25 waits for the answer and returns it in full).
+They post to `advisor/ask|close|status` under the session's
 agent-messaging routes. Each advisor is a daemon session in the stack's hidden
-`advisor` container; its answers arrive as ordinary peer messages headed `ADVISOR/1`.
-Follow-ups keep the original request kind and pinned model, with a new `client_message_id`
-per question (reuse it only for retries). The prompt identifies the actual advisor model,
+`advisor` container; its answers arrive as ordinary peer messages headed `ADVISOR/1`,
+inside the running turn when the caller's receiver takes immediate mail, and
+`advisor_ask` returns a `next_step` saying when and how to wait.
+Each question takes a new `client_message_id` (reuse it only for retries; the same id
+with another question is 409 `advisor_idempotency_conflict`). A follow-up is refused
+up front when the advisor is unavailable or every other slot is taken. A turn the
+daemon accepted but did not finish within 60 minutes fails with `reason=timeout`,
+and a stop the daemon never confirms is closed by the server after 5 minutes.
+An idle close sends nothing. The prompt identifies the actual advisor model,
 defines verdict meanings and lists allowed model tiers. Status reflects only the latest
 turn's verdict (null for missing/invalid JSON or failed turns); failures retain their
 diagnostic reply. Terminal status also includes nullable bounded `diagnostic`

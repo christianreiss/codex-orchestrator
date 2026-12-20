@@ -24,7 +24,7 @@ export interface AdvisorHealth {
     enabled: boolean;
     reason: string;
     default: { engine: string; model: string } | null;
-    models: { engine: string; model: string; tier: number | null }[];
+    models: { engine: string; model: string; tier: number | null; efforts?: string[]; default_effort?: string | null }[];
   };
   guidance: { enabled: boolean; reason: string };
   last_24h: { opened: number; failed: number; turns: number };

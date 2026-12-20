@@ -278,14 +278,18 @@ export function ownerHistoryCandidates(
       .filter(
         (d) =>
           d.lastActivityAt <= cutoff &&
-          ['closed', 'failed'].includes(d.status) &&
+          // An advisor is never resumed, so an unknown end (a daemon restart mid-turn) is history too.
+          (['closed', 'failed'].includes(d.status) ||
+            (d.status === 'unknown' && state.table('advisorSessions').by('daemonSessionId', d.id).length > 0)) &&
           // A standing agent's row is its identity; it outlives every history window.
           !d.standingName &&
           !facts.blockedAddress(d.addressId) &&
           !state
             .table('hostDaemonOperations')
             .by('sessionId', d.id)
-            .some((o) => ['queued', 'offered', 'accepted', 'running', 'unknown'].includes(o.status)),
+            .some((o) =>
+              ['queued', 'offered', 'accepted', 'running', ...(d.status === 'unknown' ? [] : ['unknown'])].includes(o.status),
+            ),
       )
       .slice(0, limit);
   // Chatty content follows its own history window, not history_hours.

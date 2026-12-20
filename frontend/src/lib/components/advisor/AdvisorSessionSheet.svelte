@@ -16,6 +16,7 @@
     advisorSessionQuery,
     durationWords,
     type AdvisorSessionRow,
+    type AdvisorTurn,
   } from "#lib/api/advisor.ts";
 
   type Props = {
@@ -31,6 +32,10 @@
   const detail = $derived(query.data);
   const live = $derived(row !== null && (row.status === "open" || row.status === "starting"));
   const who = $derived(row ? (row.caller.name ?? row.caller.address_id) : "");
+  const turnFacts = (turn: AdvisorTurn) =>
+    ["", turn.kind, ADVISOR_TURN_WORDS[turn.status], turn.verdict ? `verdict ${turn.verdict}` : "", turn.model ? `${turn.model}${turn.effort ? ` (${turn.effort})` : ""}` : ""]
+      .filter((part, index) => index === 0 || part)
+      .join(" · ");
   const diagnosticText = (value: Record<string, unknown> | null) => (value ? Object.entries(value).map(([k, v]) => `${k}: ${String(v)}`).join(" · ") : null);
 </script>
 
@@ -47,13 +52,13 @@
       <div class="mt-4 space-y-5">
         <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-caption">
           <dt class="text-muted-foreground">Caller</dt>
-          <dd>{who}{#if row.caller.host}<span class="text-muted-foreground"> on {row.caller.host}</span>{/if}{#if row.caller.engine}<span class="text-muted-foreground"> · {row.caller.engine}</span>{/if}</dd>
+          <dd>{who}{#if row.caller.host}{" "}<span class="text-muted-foreground">on {row.caller.host}</span>{/if}{#if row.caller.engine}{" "}<span class="text-muted-foreground">· {row.caller.engine}</span>{/if}</dd>
           <dt class="text-muted-foreground">Model</dt>
-          <dd>{row.engine && row.model ? `${row.engine}/${row.model}` : "not recorded"}{#if row.effort}<span class="text-muted-foreground"> · effort {row.effort}</span>{/if}</dd>
+          <dd>{row.engine && row.model ? `${row.engine}/${row.model}` : "not recorded"}{#if row.effort}{" "}<span class="text-muted-foreground">· effort {row.effort}</span>{/if}</dd>
           <dt class="text-muted-foreground">Turns</dt>
-          <dd>{row.turns}{#if row.verdict}<span class="text-muted-foreground"> · last verdict {row.verdict}</span>{/if}</dd>
+          <dd>{row.turns}{#if row.verdict}{" "}<span class="text-muted-foreground">· last verdict {row.verdict}</span>{/if}</dd>
           <dt class="text-muted-foreground">Duration</dt>
-          <dd>{durationWords(row.duration_seconds)}{#if row.close_reason}<span class="text-muted-foreground"> · ended: {row.close_reason}</span>{/if}</dd>
+          <dd>{durationWords(row.duration_seconds)}{#if row.close_reason}{" "}<span class="text-muted-foreground">· ended: {row.close_reason}</span>{/if}</dd>
           {#if detail?.diagnostic}
             <dt class="text-muted-foreground">Diagnostic</dt>
             <dd class="break-words font-mono">{diagnosticText(detail.diagnostic)}</dd>
@@ -78,9 +83,7 @@
                 <li class="space-y-2 border-b border-border pb-4">
                   <p class="text-caption text-muted-foreground">
                     <span class="font-medium text-foreground">Turn {turn.turn}</span>
-                    · {turn.kind} · {ADVISOR_TURN_WORDS[turn.status]}{#if turn.verdict} · verdict {turn.verdict}{/if}
-                    {#if turn.model} · {turn.model}{#if turn.effort} ({turn.effort}){/if}{/if}
-                    · <Timestamp value={turn.started_at} />{#if turn.duration_seconds !== null} · {durationWords(turn.duration_seconds)}{/if}
+                    {turnFacts(turn)} · <Timestamp value={turn.started_at} />{turn.duration_seconds !== null ? ` · ${durationWords(turn.duration_seconds)}` : ""}
                   </p>
                   {#if turn.diagnostic}<p class="break-words font-mono text-caption text-muted-foreground">{diagnosticText(turn.diagnostic)}</p>{/if}
                   <div>

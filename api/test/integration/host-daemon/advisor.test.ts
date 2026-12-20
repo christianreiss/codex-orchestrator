@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   advisorSessions,
   advisorTurns,
@@ -9,6 +9,7 @@ import {
   agentBusMessages,
   agentSessions,
   hostDaemonOperations,
+  hostDaemonSessions,
   hosts,
 } from '../../../src/db/schema.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
@@ -185,6 +186,9 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     const clientId = randomUUID();
     const opened = await advisor.ask(caller, { question: 'Verify this fix', kind: 'verify', client_message_id: clientId });
     expect(opened).toMatchObject({ status: 'starting', kind: 'verify', turns: 0 });
+    // This caller's receiver takes no immediate mail: the answer waits for its turn to end.
+    expect(opened.next_step).toContain('once your current turn ends');
+    expect(opened.next_step).toContain(`advisor_status {advisor_session_id: "${opened.advisor_session_id}", wait_seconds: 25}`);
     // A retried ask returns the same advisor instead of opening a second one.
     expect((await advisor.ask(caller, { question: 'Verify this fix', kind: 'verify', client_message_id: clientId })).advisor_session_id)
       .toBe(opened.advisor_session_id);
@@ -192,9 +196,11 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     const advisorAddress = await runTurn('Looks right.\n```json\n{"verdict":"agree","summary":"Correct."}\n```');
     let messages = await fresh();
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ senderAddressId: advisorAddress, deliveryClass: 'coordination', status: 'queued' });
+    expect(messages[0]).toMatchObject({ senderAddressId: advisorAddress, deliveryClass: 'coordination', status: 'queued', deliveryTiming: 'after_turn' });
     const first = decrypt(messages[0]!.contentEnc, keyring);
-    expect(first).toContain(`ADVISOR/1 advisor_session_id=${opened.advisor_session_id} turn=1 kind=verify`);
+    expect(first).toContain(`ADVISOR/1 advisor_session_id=${opened.advisor_session_id} turn=1 kind=verify\n`);
+    expect(first).toContain('Resume your task with it');
+    expect(first).toContain(`Follow up only with advisor_ask {advisor_session_id: "${opened.advisor_session_id}", question}, never agent_reply.`);
     expect(first).toContain('advisor_close');
     let status = await advisor.status(caller, { advisor_session_id: opened.advisor_session_id });
     expect(status).toMatchObject({ status: 'open', turns: 1, verdict: { verdict: 'agree' }, advisor_address: `agent:${advisorAddress}` });
@@ -233,10 +239,17 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({ turns: 2, verdict: null });
     await advisor.ask(caller, { question: 'Retry review', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() });
     await runTurn('Provider rejected the configured model.', address, 'failed');
-    const latest = (await inbox()).at(-1)!;
-    expect(decrypt(latest.contentEnc, keyring)).toContain('Provider rejected the configured model.');
+    const latest = decrypt((await inbox()).at(-1)!.contentEnc, keyring);
+    expect(latest).toContain('Provider rejected the configured model.');
+    // The session ended with this turn: the header says so, and no follow-up is offered.
+    expect(latest).toContain(`ADVISOR/1 advisor_session_id=${opened.advisor_session_id} turn=3 kind=verify failed reason=error`);
+    expect(latest).toContain('This advisor session has ended (error).');
+    expect(latest).not.toContain('Follow up only with advisor_ask');
     expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({ turns: 3, verdict: null, status: 'failed' });
-    await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
+    // Closing a failed advisor keeps its failure on record and tells nobody.
+    const told = (await inbox()).length;
+    expect(await advisor.close(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({ status: 'failed', close_reason: 'error' });
+    expect(await inbox()).toHaveLength(told);
   });
 
   it('refuses strangers and advisors calling advisors', async () => {
@@ -264,18 +277,15 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
   });
 
-  it('tells the caller when the idle sweep closes an advisor', async () => {
+  it('closes an idle advisor without a message', async () => {
     const opened = await advisor.ask(caller, { question: 'Tier?', kind: 'tier_check', client_message_id: randomUUID() });
     await runTurn('Tier 3.\n```json\n{"verdict":"n/a","tier":3,"summary":"Concurrency."}\n```');
     const before = (await inbox()).length;
     const [row] = await handle!.db.select().from(advisorSessions).where(eq(advisorSessions.id, opened.advisor_session_id));
     await changeRow(owner.db, 'hostDaemonSessions', row!.daemonSessionId, { lastActivityAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
     await daemon.sweep(hostId);
-    const after = await inbox();
-    expect(after).toHaveLength(before + 1);
-    const notice = after.at(-1)!;
-    expect(notice.deliveryClass).toBe('notice');
-    expect(decrypt(notice.contentEnc, keyring)).toContain('closed reason=idle');
+    // A message would start a turn in the caller's terminal an hour after its last answer.
+    expect(await inbox()).toHaveLength(before);
     expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({
       status: 'closed',
       close_reason: 'idle',
@@ -397,6 +407,16 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     await expect(
       advisor.ask(caller, { question: 'Too hard?', effort: 'turbo', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() }),
     ).rejects.toMatchObject({ code: 'advisor_effort_unavailable' });
+    // A model only another engine offers is an engine switch too.
+    const live = await advisor.availability();
+    vi.spyOn(advisor, 'availability').mockResolvedValueOnce({
+      ...live,
+      engines: [...live.engines, 'claude'],
+      models: [...live.models, { engine: 'claude', model: 'claude-elsewhere', tier: 4, efforts: [], default_effort: null }],
+    });
+    await expect(
+      advisor.ask(caller, { question: 'Elsewhere?', model: 'claude-elsewhere', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'advisor_engine_switch', status: 409 });
 
     const other = codexModels.find((m) => m !== first.model) ?? first.model;
     await advisor.ask(caller, {
@@ -486,6 +506,109 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     await admin.close(opened.advisor_session_id, 'admin:1');
     expect(await inbox()).toHaveLength(before + 1);
     expect((await admin.sessions({ status: 'closed', caller: callerAddress })).sessions[0]).toMatchObject({ advisor_session_id: opened.advisor_session_id, close_reason: 'stopped' });
+  });
+
+  it('answers an immediate receiver mid-turn, waits in advisor_status and refuses a reused id for another question', async () => {
+    const quickAddress = await insertAddress('Quick', callerHostId);
+    const receiver = { generation: randomUUID(), delivery_timing_v1: true, heartbeat_at: new Date().toISOString(), probes: { peer: {} } };
+    const native = await insertNative(quickAddress, callerHostId);
+    await changeRow(owner.db, 'agentSessions', native.id, { receiver });
+    await changeRow(owner.db, 'agentBusAddresses', quickAddress, { currentSessionId: native.id });
+    // The bridge hands the service the session row as stored, receiver included.
+    const quick = { session: (await handle!.db.select().from(agentSessions).where(eq(agentSessions.id, native.id)))[0]!, host: caller.host };
+    const clientId = randomUUID();
+    const opened = await advisor.ask(quick, { question: 'Is the lock order safe?', kind: 'verify', client_message_id: clientId });
+    expect(opened.next_step).toContain('at your next native boundary, also during this turn');
+    await expect(advisor.ask(quick, { question: 'Something else entirely', client_message_id: clientId })).rejects.toMatchObject({
+      code: 'advisor_idempotency_conflict',
+      status: 409,
+    });
+
+    // The wait returns at its deadline while the turn is unanswered.
+    const started = Date.now();
+    expect(await advisor.status(quick, { advisor_session_id: opened.advisor_session_id, wait_seconds: 1 })).toMatchObject({ busy: true, last_turn: { status: 'pending', reply: null } });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+    await expect(advisor.status(quick, { wait_seconds: 5 })).rejects.toThrow(/advisor_session_id/);
+
+    const answer = `${'Lock A before B everywhere. '.repeat(40)}\n\`\`\`json\n{"verdict":"agree","summary":"Consistent order."}\n\`\`\``;
+    const address = await runTurn(answer);
+    const delivered = (
+      await handle!.db.select().from(agentBusMessages).where(eq(agentBusMessages.targetAddressId, quickAddress))
+    ).at(-1)!;
+    expect(delivered).toMatchObject({ senderAddressId: address, deliveryClass: 'coordination', deliveryTiming: 'immediate' });
+    // Answered: the wait returns at once, with the whole answer.
+    const waited = Date.now();
+    const status = (await advisor.status(quick, { advisor_session_id: opened.advisor_session_id, wait_seconds: 20 })) as unknown as Record<string, unknown> & {
+      last_turn: { reply_excerpt: string };
+    };
+    expect(Date.now() - waited).toBeLessThan(5000);
+    expect(status).toMatchObject({ busy: false, verdict: { verdict: 'agree' }, last_turn: { status: 'completed', reply: answer.trim() } });
+    expect(status.last_turn.reply_excerpt.length).toBeLessThan(answer.length);
+
+    const follow = randomUUID();
+    await advisor.ask(quick, { question: 'And the retry path?', advisor_session_id: opened.advisor_session_id, client_message_id: follow });
+    await expect(
+      advisor.ask(quick, { question: 'A different follow-up', advisor_session_id: opened.advisor_session_id, client_message_id: follow }),
+    ).rejects.toMatchObject({ code: 'advisor_idempotency_conflict' });
+    expect(await advisor.ask(quick, { question: 'And the retry path?', advisor_session_id: opened.advisor_session_id, client_message_id: follow })).toMatchObject({ asked: true });
+    await runTurn('Fine.', address);
+
+    const listing = (await advisor.status(quick, {})) as { availability: Record<string, unknown> & { models: { efforts: string[]; default_effort: string | null }[] } };
+    expect(listing.availability).not.toHaveProperty('host_id');
+    // Each model names the efforts a caller may pin and what it gets without one.
+    expect(listing.availability.models.some((m) => m.efforts.length > 0)).toBe(true);
+    expect(listing.availability.models.every((m) => m.default_effort === null || m.efforts.includes(m.default_effort))).toBe(true);
+    await advisor.close(quick, { advisor_session_id: opened.advisor_session_id });
+  });
+
+  it('refuses a follow-up while every other slot is taken instead of letting it expire', async () => {
+    const opened = await advisor.ask(caller, { question: 'First', client_message_id: randomUUID() });
+    const address = await runTurn('Done.');
+    const others = [
+      await advisor.ask(caller, { question: 'Other one', client_message_id: randomUUID() }),
+      await advisor.ask(caller, { question: 'Other two', client_message_id: randomUUID() }),
+    ];
+    await expect(
+      advisor.ask(caller, { question: 'Follow-up', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'advisor_busy', message: 'All advisor slots are taken; retry shortly' });
+    for (const other of others) await advisor.close(caller, { advisor_session_id: other.advisor_session_id });
+    await advisor.ask(caller, { question: 'Follow-up', advisor_session_id: opened.advisor_session_id, client_message_id: randomUUID() });
+    await runTurn('Now answered.', address);
+    await advisor.close(caller, { advisor_session_id: opened.advisor_session_id });
+  });
+
+  it('stops a turn past its deadline and closes a stop its daemon never finishes', async () => {
+    const opened = await advisor.ask(caller, { question: 'This will hang', kind: 'classify', client_message_id: randomUUID() });
+    const op = (await daemon.offer(hostId, generation))!;
+    await daemon.accept(hostId, op.operation_id, op.claim_id);
+    const address = await insertAddress('Advisor');
+    await daemon.bind(hostId, op.operation_id, op.claim_id, (await insertNative(address)).id, address);
+    const [row] = await handle!.db.select().from(advisorSessions).where(eq(advisorSessions.id, opened.advisor_session_id));
+    const daemonSession = async () =>
+      (await handle!.db.select().from(hostDaemonSessions).where(eq(hostDaemonSessions.id, row!.daemonSessionId)))[0]!;
+
+    const before = (await inbox()).length;
+    await daemon.sweep(hostId);
+    expect(await inbox()).toHaveLength(before);
+    await changeRow(owner.db, 'hostDaemonOperations', op.operation_id, { updatedAt: new Date(Date.now() - 61 * 60_000).toISOString() });
+    await daemon.sweep(hostId);
+    const told = await inbox();
+    expect(told).toHaveLength(before + 1);
+    expect(decrypt(told.at(-1)!.contentEnc, keyring)).toContain(`advisor_session_id=${opened.advisor_session_id} turn=1 kind=classify failed reason=timeout`);
+    expect(await advisor.status(caller, { advisor_session_id: opened.advisor_session_id })).toMatchObject({
+      status: 'failed', close_reason: 'timeout', last_turn: { status: 'abandoned', diagnostic: { code: 'timeout' } },
+    });
+    expect((await daemonSession()).status).toBe('stopping');
+
+    // The container never confirms the stop; after the grace the server closes it and frees the slot.
+    await changeRow(owner.db, 'advisorSessions', opened.advisor_session_id, { closedAt: new Date(Date.now() - 6 * 60_000).toISOString() });
+    await daemon.sweep(hostId);
+    expect((await daemonSession()).status).toBe('closed');
+    const [stale] = await handle!.db.select().from(hostDaemonOperations).where(eq(hostDaemonOperations.id, op.operation_id));
+    expect(stale!.status).toBe('canceled');
+    // A late result is dropped quietly, so the daemon's journal stops retrying it.
+    await expect(daemon.complete(hostId, op.operation_id, op.claim_id, { status: 'completed', reply: 'Too late.', upstream_session_id: `upstream-${address}` })).resolves.toMatchObject({ stored: true });
+    expect(await inbox()).toHaveLength(before + 1);
   });
 
   it('rejects new asks with advisor_busy when every slot is taken', async () => {

@@ -1089,7 +1089,7 @@ describe('owned advisor composition', () => {
         reason: 'ok',
         host_id: 1,
         engines: ['codex'],
-        models: [{ engine: 'codex', model: 'model', tier: 4 }],
+        models: [{ engine: 'codex', model: 'model', tier: 4, efforts: [], default_effort: null }],
         default: { engine: 'codex', model: 'model' },
       };
     });
@@ -1130,7 +1130,7 @@ describe('owned advisor composition', () => {
         reason: 'ok',
         host_id: 1,
         engines: [engine],
-        models: [{ engine, model: 'model', tier: 4 }],
+        models: [{ engine, model: 'model', tier: 4, efforts: [], default_effort: null }],
         default: { engine, model: 'model' },
       });
       const select = vi.spyOn(h.fake, 'select'),
@@ -1139,6 +1139,7 @@ describe('owned advisor composition', () => {
       const before = h.state.revision().sequence,
         opened = await service.ask(caller, request);
       expect(h.state.revision().sequence).toBe(before + 1n);
+      expect(select).not.toHaveBeenCalled();
       const advisor = h.state.snapshot().table('advisorSessions').all()[0]!;
       expect(h.state.snapshot().table('hostDaemonSessions').has(advisor.daemonSessionId)).toBe(true);
       expect(
@@ -1146,7 +1147,8 @@ describe('owned advisor composition', () => {
       ).toHaveLength(1);
       expect(await service.ask(caller, request)).toEqual(opened);
       expect(h.state.revision().sequence).toBe(before + 1n);
-      expect(select).not.toHaveBeenCalled();
+      // The replay reads only the stored question, to refuse a reused id for another one.
+      expect(select).toHaveBeenCalledTimes(1);
       await service.close(caller, { advisor_session_id: advisor.id });
       expect(h.state.snapshot().table('advisorSessions').get(advisor.id)?.status).toBe('closed');
       expect(h.state.snapshot().table('hostDaemonSessions').get(advisor.daemonSessionId)?.status).toBe(
@@ -1184,7 +1186,7 @@ describe('owned advisor composition', () => {
       reason: 'ok',
       host_id: 1,
       engines: ['codex'],
-      models: [{ engine: 'codex', model: 'model', tier: 4 }],
+      models: [{ engine: 'codex', model: 'model', tier: 4, efforts: [], default_effort: null }],
       default: { engine: 'codex', model: 'model' },
     });
     const caller = { session: { agentBusAddressId: callerId }, host: { fqdn: 'caller.test' } } as never;

@@ -168,7 +168,7 @@
     "name": "agent_stop"
    },
    {
-    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids. context [\"transcript\"] attaches a redacted excerpt of this conversation so the advisor sees what you saw; \"git\" attaches branch, HEAD, status and diff of your working directory; both go up as short-lived transfers.",
+    "description": "Ask the server-hosted Fleet Advisor for a second opinion; it is never authority. kind: verify (check a fix, claim or diff), classify (diagnose a failure: cause, risk, next discriminating check), tier_check (rate a task's tier, name the lowest fitting model) or general (default). Without advisor_session_id it opens a new advisor (default: the strongest available model at its strongest effort; advisor_status lists engines, models and efforts); with it, asks a follow-up on the same engine, where kind, model and effort may change. The answer is asynchronous: next_step in the result says when the ADVISOR/1 message reaches you, and advisor_status with wait_seconds waits for it and returns it in full. Put the error, constraints and what you tried in question. context [\"transcript\"] attaches a redacted excerpt of this conversation (a native subagent sends its root conversation) and \"git\" the branch, HEAD, status and diff of your working directory, both as short-lived transfers; larger files go in transfer_ids. A native subagent's answer reaches its root session, so ask from the root. Follow up only with advisor_ask, never agent_reply.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -177,7 +177,7 @@
        "type": "string"
       },
       "client_message_id": {
-       "description": "Stable UUID for idempotent retries",
+       "description": "Optional UUID; reuse it only to retry the same question. Omitted: one is generated for this call",
        "type": "string"
       },
       "context": {
@@ -192,7 +192,7 @@
        "type": "array"
       },
       "effort": {
-       "description": "Optional reasoning effort for the advisor's model, e.g. high; default is the model's strongest supported effort",
+       "description": "Optional reasoning effort; advisor_status lists each model's efforts and its default (the strongest)",
        "type": "string"
       },
       "engine": {
@@ -232,15 +232,14 @@
       }
      },
      "required": [
-      "question",
-      "client_message_id"
+      "question"
      ],
      "type": "object"
     },
     "name": "advisor_ask"
    },
    {
-    "description": "Confirm you are done with an advisor and close it. Advisors also close after their idle timeout.",
+    "description": "Close an advisor when you are done with it; a failed one keeps its failure on record. Advisors also close silently after their idle timeout; advisor_status shows it.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -256,12 +255,18 @@
     "name": "advisor_close"
    },
    {
-    "description": "List your advisors with state and latest verdict, or read one by advisor_session_id; also reports availability and the engines/models you may pick.",
+    "description": "With advisor_session_id: that advisor's state, busy flag, verdict and its last answer in full; wait_seconds (up to 25) holds the read until a pending answer arrives (repeat while busy is true). Without it: your recent advisors with answer excerpts, plus availability: engines, models, tiers, efforts and the default.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
       "advisor_session_id": {
        "type": "string"
+      },
+      "wait_seconds": {
+       "description": "Wait up to this long for a pending answer; needs advisor_session_id",
+       "maximum": 25,
+       "minimum": 0,
+       "type": "integer"
       }
      },
      "type": "object"
@@ -4560,7 +4565,7 @@
     "name": "agent_stop"
    },
    {
-    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids. context [\"transcript\"] attaches a redacted excerpt of this conversation so the advisor sees what you saw; \"git\" attaches branch, HEAD, status and diff of your working directory; both go up as short-lived transfers.",
+    "description": "Ask the server-hosted Fleet Advisor for a second opinion; it is never authority. kind: verify (check a fix, claim or diff), classify (diagnose a failure: cause, risk, next discriminating check), tier_check (rate a task's tier, name the lowest fitting model) or general (default). Without advisor_session_id it opens a new advisor (default: the strongest available model at its strongest effort; advisor_status lists engines, models and efforts); with it, asks a follow-up on the same engine, where kind, model and effort may change. The answer is asynchronous: next_step in the result says when the ADVISOR/1 message reaches you, and advisor_status with wait_seconds waits for it and returns it in full. Put the error, constraints and what you tried in question. context [\"transcript\"] attaches a redacted excerpt of this conversation (a native subagent sends its root conversation) and \"git\" the branch, HEAD, status and diff of your working directory, both as short-lived transfers; larger files go in transfer_ids. A native subagent's answer reaches its root session, so ask from the root. Follow up only with advisor_ask, never agent_reply.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -4569,7 +4574,7 @@
        "type": "string"
       },
       "client_message_id": {
-       "description": "Stable UUID for idempotent retries",
+       "description": "Optional UUID; reuse it only to retry the same question. Omitted: one is generated for this call",
        "type": "string"
       },
       "context": {
@@ -4584,7 +4589,7 @@
        "type": "array"
       },
       "effort": {
-       "description": "Optional reasoning effort for the advisor's model, e.g. high; default is the model's strongest supported effort",
+       "description": "Optional reasoning effort; advisor_status lists each model's efforts and its default (the strongest)",
        "type": "string"
       },
       "engine": {
@@ -4624,15 +4629,14 @@
       }
      },
      "required": [
-      "question",
-      "client_message_id"
+      "question"
      ],
      "type": "object"
     },
     "name": "advisor_ask"
    },
    {
-    "description": "Confirm you are done with an advisor and close it. Advisors also close after their idle timeout.",
+    "description": "Close an advisor when you are done with it; a failed one keeps its failure on record. Advisors also close silently after their idle timeout; advisor_status shows it.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -4648,12 +4652,18 @@
     "name": "advisor_close"
    },
    {
-    "description": "List your advisors with state and latest verdict, or read one by advisor_session_id; also reports availability and the engines/models you may pick.",
+    "description": "With advisor_session_id: that advisor's state, busy flag, verdict and its last answer in full; wait_seconds (up to 25) holds the read until a pending answer arrives (repeat while busy is true). Without it: your recent advisors with answer excerpts, plus availability: engines, models, tiers, efforts and the default.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
       "advisor_session_id": {
        "type": "string"
+      },
+      "wait_seconds": {
+       "description": "Wait up to this long for a pending answer; needs advisor_session_id",
+       "maximum": 25,
+       "minimum": 0,
+       "type": "integer"
       }
      },
      "type": "object"
@@ -8915,7 +8925,7 @@
     "name": "agent_stop"
    },
    {
-    "description": "Ask the server-hosted Fleet Advisor for a second opinion (verify, tier_check, classify, general). Without advisor_session_id it opens a new advisor on the engine/model you pick (default: strongest available); with it, asks a follow-up. The answer arrives later as a peer message headed ADVISOR/1. Put diffs and errors in question; pass larger files as cxx transfer ids. context [\"transcript\"] attaches a redacted excerpt of this conversation so the advisor sees what you saw; \"git\" attaches branch, HEAD, status and diff of your working directory; both go up as short-lived transfers.",
+    "description": "Ask the server-hosted Fleet Advisor for a second opinion; it is never authority. kind: verify (check a fix, claim or diff), classify (diagnose a failure: cause, risk, next discriminating check), tier_check (rate a task's tier, name the lowest fitting model) or general (default). Without advisor_session_id it opens a new advisor (default: the strongest available model at its strongest effort; advisor_status lists engines, models and efforts); with it, asks a follow-up on the same engine, where kind, model and effort may change. The answer is asynchronous: next_step in the result says when the ADVISOR/1 message reaches you, and advisor_status with wait_seconds waits for it and returns it in full. Put the error, constraints and what you tried in question. context [\"transcript\"] attaches a redacted excerpt of this conversation (a native subagent sends its root conversation) and \"git\" the branch, HEAD, status and diff of your working directory, both as short-lived transfers; larger files go in transfer_ids. A native subagent's answer reaches its root session, so ask from the root. Follow up only with advisor_ask, never agent_reply.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -8924,7 +8934,7 @@
        "type": "string"
       },
       "client_message_id": {
-       "description": "Stable UUID for idempotent retries",
+       "description": "Optional UUID; reuse it only to retry the same question. Omitted: one is generated for this call",
        "type": "string"
       },
       "context": {
@@ -8939,7 +8949,7 @@
        "type": "array"
       },
       "effort": {
-       "description": "Optional reasoning effort for the advisor's model, e.g. high; default is the model's strongest supported effort",
+       "description": "Optional reasoning effort; advisor_status lists each model's efforts and its default (the strongest)",
        "type": "string"
       },
       "engine": {
@@ -8979,15 +8989,14 @@
       }
      },
      "required": [
-      "question",
-      "client_message_id"
+      "question"
      ],
      "type": "object"
     },
     "name": "advisor_ask"
    },
    {
-    "description": "Confirm you are done with an advisor and close it. Advisors also close after their idle timeout.",
+    "description": "Close an advisor when you are done with it; a failed one keeps its failure on record. Advisors also close silently after their idle timeout; advisor_status shows it.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -9003,12 +9012,18 @@
     "name": "advisor_close"
    },
    {
-    "description": "List your advisors with state and latest verdict, or read one by advisor_session_id; also reports availability and the engines/models you may pick.",
+    "description": "With advisor_session_id: that advisor's state, busy flag, verdict and its last answer in full; wait_seconds (up to 25) holds the read until a pending answer arrives (repeat while busy is true). Without it: your recent advisors with answer excerpts, plus availability: engines, models, tiers, efforts and the default.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
       "advisor_session_id": {
        "type": "string"
+      },
+      "wait_seconds": {
+       "description": "Wait up to this long for a pending answer; needs advisor_session_id",
+       "maximum": 25,
+       "minimum": 0,
+       "type": "integer"
       }
      },
      "type": "object"

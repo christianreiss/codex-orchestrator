@@ -217,3 +217,53 @@ func TestAdvisorContextUploadNeedsTheSignedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAdvisorAskGeneratesTheClientMessageID(t *testing.T) {
+	var f advisorFixture
+	f.stubUpload(t, nil)
+	if _, err := toolAdvisorAsk(context.Background(), f.client(headlessUUID, "/", `{}`), nil, "advisor_ask", map[string]any{"question": "q"}); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := f.ask(t).body["client_message_id"].(string)
+	if !publicationUUIDPattern.MatchString(id) {
+		t.Fatalf("generated client_message_id = %q", id)
+	}
+	// A caller's own id is kept.
+	var g advisorFixture
+	g.stubUpload(t, nil)
+	if _, err := toolAdvisorAsk(context.Background(), g.client(headlessUUID, "/", `{}`), nil, "advisor_ask", map[string]any{"question": "q", "client_message_id": "c"}); err != nil || g.ask(t).body["client_message_id"] != "c" {
+		t.Fatal(err, g.requests)
+	}
+}
+
+func TestAdvisorAskRefusesTooManyTransfersBeforeUploading(t *testing.T) {
+	advisorStores(t)
+	var f advisorFixture
+	f.stubUpload(t, nil)
+	ids := make([]any, 9)
+	for i := range ids {
+		ids[i] = "t"
+	}
+	_, err := toolAdvisorAsk(context.Background(), f.client(headlessUUID, "/", `{}`), nil, "advisor_ask", map[string]any{"question": "q", "transfer_ids": ids, "context": []any{"transcript", "git"}})
+	if err == nil || !strings.Contains(err.Error(), "at most 10 transfers") || len(f.uploads) != 0 || len(f.requests) != 0 {
+		t.Fatalf("err=%v uploads=%d requests=%d", err, len(f.uploads), len(f.requests))
+	}
+}
+
+func TestAdvisorAskNamesUnattachedBundlesInItsError(t *testing.T) {
+	advisorStores(t)
+	var f advisorFixture
+	f.stubUpload(t, nil)
+	client := f.client("44444444-4444-4444-8444-444444444444", t.TempDir(), `{}`)
+	base := client.http.Transport
+	client.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/advisor/ask") {
+			return &http.Response{StatusCode: 409, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"advisor_busy","message":"All advisor slots are taken; retry shortly"}}`))}, nil
+		}
+		return base.RoundTrip(req)
+	})
+	_, err := toolAdvisorAsk(context.Background(), client, nil, "advisor_ask", map[string]any{"question": "q", "context": []any{"transcript", "git"}})
+	if err == nil || !strings.Contains(err.Error(), "context bundles not attached: git: not a git repository; transcript: no transcript found") {
+		t.Fatalf("err = %v", err)
+	}
+}

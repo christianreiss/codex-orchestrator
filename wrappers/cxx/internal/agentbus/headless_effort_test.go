@@ -176,3 +176,18 @@ func TestDaemonAndBusTurnsPassThePinnedEffort(t *testing.T) {
 		}
 	}
 }
+
+func TestTruncateDaemonReplyKeepsTheVerdictAtTheEnd(t *testing.T) {
+	short := "answer"
+	if truncateDaemonReply(short) != short {
+		t.Fatal("a short reply changed")
+	}
+	long := strings.Repeat("a", daemonReplyMaxRunes) + "\n```json\n{\"verdict\":\"agree\"}\n```"
+	got := truncateDaemonReply(long)
+	if n := len([]rune(got)); n > daemonReplyMaxRunes+200 {
+		t.Fatalf("truncated reply has %d runes", n)
+	}
+	if !strings.HasSuffix(got, "{\"verdict\":\"agree\"}\n```") || !strings.Contains(got, "[Remote result truncated; the end follows.") {
+		t.Fatalf("verdict block lost: %q", got[len(got)-200:])
+	}
+}

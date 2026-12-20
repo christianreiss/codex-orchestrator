@@ -202,12 +202,20 @@ func toolAdvisorAsk(ctx context.Context, client *sessionClient, channelState *ch
 	var out map[string]any
 	var contextErrors map[string]string
 	if name == "advisor_ask" {
+		// Like agent_send: an omitted id is generated once per call, so this call's
+		// own retries stay idempotent and a new question never reuses an old id.
+		if _, present := args["client_message_id"]; !present || stringArg(args, "client_message_id") == "" {
+			args = withArg(args, "client_message_id", newUUID())
+		}
 		var err error
 		if args, contextErrors, err = withAdvisorContext(ctx, client, args); err != nil {
 			return nil, err
 		}
 	}
 	err := client.post(ctx, "advisor/"+strings.TrimPrefix(name, "advisor_"), args, &out)
+	if err != nil && len(contextErrors) > 0 {
+		return nil, fmt.Errorf("%w (context bundles not attached: %s)", err, advisorContextErrorText(contextErrors))
+	}
 	if err == nil && len(contextErrors) > 0 {
 		if out == nil {
 			out = map[string]any{}
@@ -215,6 +223,16 @@ func toolAdvisorAsk(ctx context.Context, client *sessionClient, channelState *ch
 		out["context_errors"] = contextErrors
 	}
 	return out, err
+}
+
+// withArg returns a copy of args with key set; the caller's map stays untouched.
+func withArg(args map[string]any, key string, value any) map[string]any {
+	out := make(map[string]any, len(args)+1)
+	for k, v := range args {
+		out[k] = v
+	}
+	out[key] = value
+	return out
 }
 
 // toolHostInsecureEnable serves host_insecure_enable, host_insecure_revoke, agent_spawn, agent_spawn_status, agent_stop.

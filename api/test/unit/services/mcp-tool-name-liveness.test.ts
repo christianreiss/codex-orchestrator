@@ -91,6 +91,7 @@ const NON_TOOL_TOKENS: Record<string, string> = {
  adapter_upgrade_required: 'queued delivery reason when its adapter lacks contract v2',
 
   next_cursor: 'schedule_list pagination response field, not a tool',
+  wait_seconds: 'advisor_status argument that waits for the answer, not a tool',
   // The board write contract #coco teaches (card #3): arguments, answer fields and error codes.
   cursor_expired: 'board_changes_since error code that asks for a fresh sync, not a tool',
   lease_id: 'the lease proof field board_claim_acquire returns, not a tool',

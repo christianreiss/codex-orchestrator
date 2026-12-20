@@ -3,8 +3,10 @@ package agentbus
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,8 +27,8 @@ const advisorContextTTL = 7200
 var advisorContextBudget = 15 * time.Second
 
 // advisorContextUpload stores one bundle file as a fleet transfer and returns
-// its id. A failed upload leaves its resume journal beside the file, in the
-// caller's temporary directory.
+// its id. The bundle's temporary directory, resume journal included, is removed
+// afterwards either way: a failed bundle is reported, never resumed.
 var advisorContextUpload = func(ctx context.Context, engine, path string) (string, error) {
 	if engine == "" {
 		return "", errors.New("engine unknown")
@@ -233,6 +235,23 @@ func bundleFailure(ctx context.Context, err error) string {
 // withAdvisorContext replaces `context` by context_transfers in a copy of
 // the advisor_ask arguments. Only bundles that were uploaded are named; the
 // key is omitted when none was.
+// advisorMaxTransfers mirrors the server's ADVISOR_MAX_TRANSFERS.
+const advisorMaxTransfers = 10
+
+// advisorContextErrorText renders context_errors for an error message, in a stable order.
+func advisorContextErrorText(failures map[string]string) string {
+	kinds := make([]string, 0, len(failures))
+	for kind := range failures {
+		kinds = append(kinds, kind)
+	}
+	sort.Strings(kinds)
+	parts := make([]string, 0, len(kinds))
+	for _, kind := range kinds {
+		parts = append(parts, kind+": "+failures[kind])
+	}
+	return strings.Join(parts, "; ")
+}
+
 func withAdvisorContext(ctx context.Context, client *sessionClient, args map[string]any) (map[string]any, map[string]string, error) {
 	raw, present := args["context"]
 	if !present {
@@ -241,6 +260,11 @@ func withAdvisorContext(ctx context.Context, client *sessionClient, args map[str
 	kinds, err := advisorContextKinds(raw)
 	if err != nil {
 		return nil, nil, err
+	}
+	// The server caps transfers per ask, bundles included; refuse before uploading
+	// anything that it would reject and leave behind.
+	if ids, _ := args["transfer_ids"].([]any); len(ids)+len(kinds) > advisorMaxTransfers {
+		return nil, nil, fmt.Errorf("at most %d transfers per ask, context bundles included: drop transfer_ids or context entries", advisorMaxTransfers)
 	}
 	body := make(map[string]any, len(args))
 	for key, value := range args {

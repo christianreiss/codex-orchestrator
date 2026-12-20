@@ -121,6 +121,32 @@ export const BUILDER_CATALOG = {
  * rather than importing the registry into Playwright: a stale test should
  * fail when a route is renamed without its browser contract being reviewed.
  */
+const ADVISOR_CALLER = { address_id: "4f1c2d3e-0000-4000-8000-00000000c0de", name: "Marianne", engine: "claude", host: "biest.example" };
+export const ADVISOR_HEALTH = {
+  host: { id: 264, fqdn: "advisor.internal", engines: "codex,claude" },
+  daemon: { enabled: true, connected: true, version: "1.1.9", engines: ["codex", "claude"], effort_version: 1, connected_at: "2026-12-20T09:00:00.000Z", error: null, max_parallel: 8, idle_minutes: 60, busy: 1, open: 2 },
+  availability: { enabled: true, reason: "ok", default: { engine: "codex", model: "gpt-5.6-terra" }, models: [{ engine: "codex", model: "gpt-5.6-terra", tier: 4 }, { engine: "claude", model: "claude-opus-5-5", tier: 4 }] },
+  guidance: { enabled: true, reason: "ok" },
+  last_24h: { opened: 3, failed: 1, turns: 4 },
+};
+export const ADVISOR_SESSIONS = [
+  { advisor_session_id: "a0000000-0000-4000-8000-000000000001", caller: ADVISOR_CALLER, kind: "verify", status: "open", busy: true, engine: "codex", model: "gpt-5.6-terra", effort: "max", turns: 1, verdict: "disagree", close_reason: null, created_at: "2026-12-20T12:10:00.000Z", closed_at: null, duration_seconds: 1260 },
+  { advisor_session_id: "a0000000-0000-4000-8000-000000000002", caller: { ...ADVISOR_CALLER, name: "Annika", engine: "codex", host: "docker01.example" }, kind: "tier_check", status: "closed", busy: false, engine: "claude", model: "claude-opus-5-5", effort: "xhigh", turns: 2, verdict: "agree", close_reason: "done", created_at: "2026-12-20T10:00:00.000Z", closed_at: "2026-12-20T10:14:00.000Z", duration_seconds: 840 },
+  { advisor_session_id: "a0000000-0000-4000-8000-000000000003", caller: { ...ADVISOR_CALLER, name: "Kai", engine: "kimi", host: "lab.example" }, kind: "general", status: "failed", busy: false, engine: "codex", model: "gpt-5.6-terra", effort: null, turns: 1, verdict: null, close_reason: "offer_expired", created_at: "2026-12-20T08:00:00.000Z", closed_at: "2026-12-20T08:10:00.000Z", duration_seconds: 600 },
+];
+export const ADVISOR_SESSION_DETAIL = {
+  ...ADVISOR_SESSIONS[0],
+  verdict: { verdict: "disagree", summary: "The retry loop has no upper bound." },
+  diagnostic: null,
+  advisor_address: "agent:5e000000-0000-4000-8000-000000000005",
+  conversation_id: null,
+  last_turn: null,
+  turn_log: [
+    { turn: 1, kind: "verify", model: "gpt-5.6-terra", effort: "max", status: "completed", verdict: "disagree", diagnostic: null, question: "Is the retry loop in sync.ts bounded?", reply: "No. `retry()` loops until success.\n\n```json\n{\"verdict\":\"disagree\",\"summary\":\"Unbounded retry.\"}\n```", started_at: "2026-12-20T12:10:00.000Z", finished_at: "2026-12-20T12:12:30.000Z", duration_seconds: 150 },
+    { turn: 2, kind: "verify", model: "gpt-5.6-terra", effort: "max", status: "pending", verdict: null, diagnostic: null, question: "Bounded at 3 attempts with backoff now?", reply: null, started_at: "2026-12-20T12:30:00.000Z", finished_at: null, duration_seconds: null },
+  ],
+};
+
 export const CANONICAL_DESTINATIONS = [
   { path: "/dashboard", heading: "Overview", title: "Overview" },
   { path: "/accounts", heading: "Accounts", title: "Accounts" },
@@ -136,6 +162,7 @@ export const CANONICAL_DESTINATIONS = [
   { path: "/schedules", heading: "Wake-ups", title: "Wake-ups" },
   { path: "/git-director", heading: "Git merges", title: "Git merges" },
   { path: "/transfers", heading: "Shared files", title: "Shared files" },
+  { path: "/advisor", heading: "Advisor", title: "Advisor" },
   { path: "/library", heading: "Library", title: "Library" },
   { path: "/library?type=memories", heading: "Library", title: "Library" },
   { path: "/library?type=subagents", heading: "Library", title: "Library" },
@@ -221,6 +248,7 @@ export function fixture(pathname: string): Record<string, unknown> {
   const plans = planFixture(pathname);
   if (plans) return plans;
   if (pathname === "/admin/manual/manifest") return manualManifest() as unknown as Record<string, unknown>;
+  if (pathname.startsWith("/admin/advisor/sessions/")) return ADVISOR_SESSION_DETAIL;
   if (pathname.startsWith("/admin/manual/article/")) {
     const slug = pathname.split("/").at(-1)!;
     if (!/^[a-z0-9-]+$/.test(slug)) throw new Error("Invalid manual fixture slug");
@@ -371,6 +399,8 @@ export function fixture(pathname: string): Record<string, unknown> {
     case "/admin/git-director/commit-settings": return { message_style: "short", ai_attribution: true };
     case "/admin/transfers/state": return { enabled: true, updated_at: null, used_bytes: 0, live_count: 0, default_ttl_seconds: 3600, max_ttl_seconds: 86400, max_file_bytes: 1048576, quota_bytes: 10485760 };
     case "/admin/transfers": return { transfers: [] };
+    case "/admin/advisor/health": return ADVISOR_HEALTH;
+    case "/admin/advisor/sessions": return { sessions: ADVISOR_SESSIONS, truncated: false };
     case "/admin/theme":
       return { theme: "auto" };
     case "/admin/openai/keys":

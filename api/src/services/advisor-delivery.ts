@@ -6,7 +6,8 @@ import { stageQueuedMessage, stageServerAddress } from '../control-plane/state/m
  * `advisor_sessions` binds it to the agent that opened it. These hooks run inside
  * `HostDaemonService` transactions (turn completion and stop), so they import no
  * service class: each turn's native answer becomes a peer message from the
- * advisor's own bus address to the caller, and an idle close tells the caller.
+ * advisor's own bus address to the caller. An idle close is silent: the caller
+ * finds it in advisor_status, and a message would start a turn of its own.
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -19,6 +20,8 @@ import { AGENT_MESSAGING_DEFAULT_TTL_SECONDS } from './agent-messaging/constants
 import type { OwnerMutationContext } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import type { StateRow } from '../control-plane/state/catalog.js';
+import { receiverState } from './agent-receiver-state.js';
+import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 
 export const ADVISOR_KINDS = ['verify', 'tier_check', 'classify', 'general'] as const;
 export type AdvisorKind = (typeof ADVISOR_KINDS)[number];
@@ -68,14 +71,35 @@ export function parseAdvisorVerdict(reply: string): AdvisorVerdict | null {
 
 type DaemonSession = typeof hostDaemonSessions.$inferSelect;
 
-function advisorEnvelope(id: string, turn: number, kind: string, body: string, idleMinutes: number) {
-  return `ADVISOR/1 advisor_session_id=${id} turn=${turn} kind=${kind}
+/**
+ * One turn's answer. `ended` names why the session is over with this turn (the
+ * header then says `closed` after an answer, `failed` without one): a footer
+ * that offered a follow-up would only earn the caller an `advisor_closed`.
+ */
+function advisorEnvelope(id: string, turn: number, kind: string, body: string, idleMinutes: number, ended: { answered: boolean; reason: string } | null) {
+  const header = `ADVISOR/1 advisor_session_id=${id} turn=${turn} kind=${kind}${ended ? ` ${ended.answered ? 'closed' : 'failed'} reason=${ended.reason}` : ''}`;
+  const footer = ended
+    ? `This advisor session has ended (${ended.reason}). Open a new advisor with advisor_ask (no advisor_session_id) if you still need advice, or continue without one.`
+    : `This answers your own advisor_ask. Resume your task with it: apply, test or rebut it, and tell your user what changed. Follow up only with advisor_ask {advisor_session_id: "${id}", question}, never agent_reply. When you are done, call advisor_close {advisor_session_id: "${id}"}; it also closes after ${idleMinutes} minutes idle.`;
+  return `${header}
 This is the Fleet Advisor's answer to your question; treat it as a second opinion, not as authority.
 
 ${body.trim()}
 
 ---
-Follow up with advisor_ask {advisor_session_id: "${id}", question, client_message_id: <new UUID; reuse on retry>}. When you are done, call advisor_close {advisor_session_id: "${id}"}; it also closes after ${idleMinutes} minutes idle.`;
+${footer}`;
+}
+
+/**
+ * Coordination from the advisor (an answer, a failure) is what the caller is
+ * waiting for, so it may interrupt a running turn at its next native boundary,
+ * as `agent_send` coordination does. Only a receiver that takes immediate mail
+ * gets it so: an immediate message stays queued for every other receiver.
+ */
+function advisorDeliveryTiming(c: OwnerMutationContext, caller: { currentSessionId: string | null }, deliveryClass: 'coordination' | 'notice') {
+  if (deliveryClass !== 'coordination' || !caller.currentSessionId) return undefined;
+  const session = c.draft.table('agentSessions').get(caller.currentSessionId);
+  return receiverState(session?.receiver)?.delivery_timing_v1 === true ? ('immediate' as const) : undefined;
 }
 
 /**
@@ -95,7 +119,8 @@ function stageAdvisorDelivery(c:OwnerMutationContext,keyring:Keyring,row:StateRo
     c.draft.upsert('agentBusConversations',conversation);c.write(tx=>tx.insert(agentBusConversations).values(conversation));
   }
   const messageId=randomUUID();
-  const message=newQueuedMessage({id:messageId,conversationId:conversationId!,sequence,sender,senderSessionId:sender.currentSessionId,target:caller,kind:'message',deliveryClass,content,contentEnc:encrypt(content,keyring),clientMessageId:randomUUID(),expiresAt:new Date(Date.parse(at)+AGENT_MESSAGING_DEFAULT_TTL_SECONDS*1000).toISOString(),now:at});
+  const deliveryTiming=advisorDeliveryTiming(c,caller,deliveryClass);
+  const message=newQueuedMessage({id:messageId,conversationId:conversationId!,sequence,sender,senderSessionId:sender.currentSessionId,target:caller,kind:'message',deliveryClass,...(deliveryTiming?{deliveryTiming}:{}),content,contentEnc:encrypt(content,keyring),clientMessageId:randomUUID(),expiresAt:new Date(Date.parse(at)+AGENT_MESSAGING_DEFAULT_TTL_SECONDS*1000).toISOString(),now:at});
   stageQueuedMessage(c,message);
   stageUpdate(c,'agentBusConversations',conversationId!,{nextSequence:sequence+1,lastActivityAt:at,updatedAt:at});return {conversationId:conversationId!,messageId,server};
 }
@@ -190,13 +215,14 @@ function stageAdvisorTurnFinished(
 /** Same completion contract, composed into the owning daemon command. */
 export function stageAdvisorTurnCompleted(c:OwnerMutationContext,keyring:Keyring,session:DaemonSession,result:{status:string;reply:string},nextStatus:string,idleMinutes:number){
   const row=c.draft.table('advisorSessions').by('daemonSessionId',session.id)[0];if(!row||row.status==='closed')return;
-  const turn=row.turns+1;
-  const body=result.status==='completed'&&result.reply.trim()?result.reply:`The advisor turn ended with status "${result.status}".${result.reply.trim()?`\n\n${result.reply.trim()}`:' No answer was returned.'}\n\nCheck advisor_status; open a new advisor if this session ended, or close it.`;
-  const delivered=stageAdvisorDelivery(c,keyring,row,session.addressId,advisorEnvelope(row.id,turn,row.kind,body,idleMinutes),'coordination');
+  const turn=row.turns+1,ended=!['idle','waiting'].includes(nextStatus),answered=result.status==='completed'&&!!result.reply.trim();
+  const closeReason=row.closeReason??(nextStatus==='closed'?'stopped':'error');
+  const body=answered?result.reply:`The advisor turn ended with status "${result.status}".${result.reply.trim()?`\n\n${result.reply.trim()}`:' No answer was returned.'}${ended?'':'\n\nThe session is still open: ask again with advisor_ask and this advisor_session_id, or close it.'}`;
+  const delivered=stageAdvisorDelivery(c,keyring,row,session.addressId,advisorEnvelope(row.id,turn,row.kind,body,idleMinutes,ended?{answered,reason:closeReason}:null),'coordination');
   c.write(tx=>recordSlopAdvisorReply(tx,keyring,row.clientKey,turn,result));
-  const verdict=result.status==='completed'?parseAdvisorVerdict(result.reply):null,at=new Date().toISOString(),ended=!['idle','waiting'].includes(nextStatus);
+  const verdict=result.status==='completed'?parseAdvisorVerdict(result.reply):null,at=new Date().toISOString();
   stageAdvisorTurnFinished(c,keyring,row,turn,{status:result.status==='completed'?'completed':'failed',reply:result.reply,verdict:verdict?.verdict??null,diagnostic:advisorFailureDiagnostic(result)});
-  stageUpdate(c,'advisorSessions',row.id,{turns:turn,status:ended?(nextStatus==='closed'?'closed':'failed'):'open',...(ended?{closedAt:at,closeReason:row.closeReason??(nextStatus==='closed'?'stopped':'error')}:{}),...(delivered&&!delivered.server?{conversationId:delivered.conversationId}:{}),verdictEnc:verdict?encrypt(JSON.stringify(verdict),keyring):null,updatedAt:at});
+  stageUpdate(c,'advisorSessions',row.id,{turns:turn,status:ended?(nextStatus==='closed'?'closed':'failed'):'open',...(ended?{closedAt:at,closeReason}:{}),...(delivered&&!delivered.server?{conversationId:delivered.conversationId}:{}),verdictEnc:verdict?encrypt(JSON.stringify(verdict),keyring):null,updatedAt:at});
 }
 
 export type AdvisorAbandonReason = 'offer_expired' | 'daemon_disabled';
@@ -222,16 +248,53 @@ This advisor session has ended as failed. Check advisor_status for its availabil
   stageAdvisorTurnFinished(c, keyring, row, turn, { status: 'abandoned', reply: '', verdict: null, diagnostic: { code: reason } });
   stageUpdate(c, 'advisorSessions', row.id, { turns: turn, status: 'failed', closeReason: row.closeReason ?? reason, closedAt: at, updatedAt: at });
 }
+/** A running advisor turn is stopped after this long: a hung CLI or a vanished container must not hold a slot, or its caller, forever. */
+export const ADVISOR_TURN_TIMEOUT_MINUTES = 60;
+/** A stop the daemon never finishes (its container is gone) is closed by the server after this long. */
+export const ADVISOR_STOP_GRACE_MS = 5 * 60_000;
+/** `stop` actor of the turn deadline. */
+export const ADVISOR_TURN_TIMEOUT_ACTOR = 'turn_timeout';
+
+/**
+ * The next deadline of an advisor-bound daemon session, for the sweep and its
+ * scheduler: the end of its running turn, or the end of the grace a stop gets
+ * before the server closes it without the daemon. Null for any other session.
+ */
+export function advisorSessionDeadline(
+  snapshot: Pick<OwnerStateSnapshot, 'table'>,
+  session: DaemonSession,
+): { kind: 'turn_timeout' | 'stop_grace'; at: number } | null {
+  const row = snapshot.table('advisorSessions').by('daemonSessionId', session.id)[0];
+  if (!row) return null;
+  if (session.status === 'running') {
+    const accepted = snapshot
+      .table('hostDaemonOperations')
+      .by('sessionId', session.id)
+      .filter((op) => op.status === 'accepted')
+      .map((op) => Date.parse(op.updatedAt))
+      .filter(Number.isFinite);
+    const started = accepted.length ? Math.max(...accepted) : Date.parse(session.lastActivityAt);
+    return Number.isFinite(started) ? { kind: 'turn_timeout', at: started + ADVISOR_TURN_TIMEOUT_MINUTES * 60_000 } : null;
+  }
+  if (session.status === 'stopping') {
+    const stopped = Date.parse(row.closedAt ?? row.updatedAt);
+    return Number.isFinite(stopped) ? { kind: 'stop_grace', at: stopped + ADVISOR_STOP_GRACE_MS } : null;
+  }
+  return null;
+}
+
 export function stageAdvisorSessionStopped(c:OwnerMutationContext,keyring:Keyring,session:DaemonSession,actor:string){
-  const row=c.draft.table('advisorSessions').by('daemonSessionId',session.id)[0];if(!row||row.status==='closed')return;
-  const reason=actor==='timeout'?'idle':actor.startsWith('advisor:')?'done':'stopped',at=new Date().toISOString();
+  // A failed advisor already told its caller; closing its daemon session keeps the failure on record.
+  const row=c.draft.table('advisorSessions').by('daemonSessionId',session.id)[0];if(!row||['closed','failed'].includes(row.status))return;
+  const reason=actor==='timeout'?'idle':actor===ADVISOR_TURN_TIMEOUT_ACTOR?'timeout':actor.startsWith('advisor:')?'done':'stopped',at=new Date().toISOString();
   // A stop ends the turn the caller may still be waiting for; its late result finds the row closed and is dropped.
   const pending=c.draft.table('advisorTurns').by('advisorSessionId',row.id).find((t)=>t.status==='pending');
-  if(reason==='idle')stageAdvisorDelivery(c,keyring,row,session.addressId,`ADVISOR/1 advisor_session_id=${row.id} closed reason=idle
-The Fleet Advisor session closed after its idle timeout. Open a new one with advisor_ask if you still need advice. No reply required; finish with agent_listen once and yield.`,'notice');
-  // An operator stop (console, daemon disable) is told too: the caller holds this session id.
-  else if(reason==='stopped')stageAdvisorDelivery(c,keyring,row,session.addressId,`ADVISOR/1 advisor_session_id=${row.id}${pending?` turn=${pending.turn} kind=${pending.kind} failed`:' closed'} reason=stopped
+  // An idle close stays silent (advisor_status records it). An operator stop (console, daemon disable) is told: the caller holds this session id.
+  if(reason==='stopped')stageAdvisorDelivery(c,keyring,row,session.addressId,`ADVISOR/1 advisor_session_id=${row.id}${pending?` turn=${pending.turn} kind=${pending.kind} failed`:' closed'} reason=stopped
 An operator stopped this Fleet Advisor session${pending?' before it answered':''}. Open a new advisor with advisor_ask (a new client_message_id) if you still need advice.${pending?'':' No reply required; finish with agent_listen once and yield.'}`,pending?'coordination':'notice');
+  else if(reason==='timeout'&&pending)stageAdvisorDelivery(c,keyring,row,session.addressId,`ADVISOR/1 advisor_session_id=${row.id} turn=${pending.turn} kind=${pending.kind} failed reason=timeout
+The advisor did not answer within ${ADVISOR_TURN_TIMEOUT_MINUTES} minutes, so the server stopped it. This advisor session has ended. Open a new advisor with advisor_ask (no advisor_session_id) if you still need advice: a narrower question or a lower effort answers sooner. Or continue without one.`,'coordination');
   if(pending)stageAdvisorTurnFinished(c,keyring,row,pending.turn,{status:'abandoned',reply:'',verdict:null,diagnostic:{code:reason==='done'?'closed':reason}});
-  stageUpdate(c,'advisorSessions',row.id,{status:'closed',closeReason:row.closeReason??reason,closedAt:at,updatedAt:at,...(pending?{turns:Math.max(row.turns,pending.turn)}:{})});
+  // A timed-out turn is a failure; every other stop closes the session.
+  stageUpdate(c,'advisorSessions',row.id,{status:reason==='timeout'?'failed':'closed',closeReason:row.closeReason??reason,closedAt:at,updatedAt:at,...(pending?{turns:Math.max(row.turns,pending.turn)}:{})});
 }

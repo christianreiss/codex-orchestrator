@@ -30,7 +30,7 @@ describe('Advisor role prompt', () => {
       [agentBusAddresses, [busAddress(callerId, 264, { launchName: 'Caller', engine })]],
     ]));
     const service = new AdvisorService({ db, env: loadTestEnv(), keyring } as never);
-    vi.spyOn(service, 'availability').mockResolvedValue({ enabled: true, reason: 'ok', host_id: 264, engines: [engine], models: [{ engine, model, tier: 4 }], default: { engine, model } });
+    vi.spyOn(service, 'availability').mockResolvedValue({ enabled: true, reason: 'ok', host_id: 264, engines: [engine], models: [{ engine, model, tier: 4, efforts: [], default_effort: null }], default: { engine, model } });
     await service.ask({ session: { agentBusAddressId: callerId }, host: { fqdn: 'caller.test' } } as never, { question: 'Review the supplied task', kind: 'tier_check', client_message_id: randomUUID() });
     const prompt = decrypt(String(db.tables.get(hostDaemonOperations)![0]!.promptEnc), keyring);
     expect(prompt).toContain(`Your concrete session model: ${engine}/${model}`);
@@ -101,7 +101,7 @@ describe('Advisor turn delivery', () => {
     expect(f.stored().verdictEnc).toBeNull();
     expect(f.stored().turns).toBe(2);
     expect(f.message()).toContain('More information required');
-    expect(f.message()).toContain('client_message_id');
+    expect(f.message()).toContain('Follow up only with advisor_ask');
   });
 
   it('delivers failure diagnostics and clears the preceding verdict', async () => {
@@ -236,7 +236,7 @@ describe('Advisor Kimi question offload', () => {
       [agentBusAddresses, [busAddress(callerId, 264, { launchName: 'Caller', engine: 'kimi' })]],
     ]));
     const service = new AdvisorService({ db, env: loadTestEnv(), keyring } as never);
-    vi.spyOn(service, 'availability').mockResolvedValue({ enabled: true, reason: 'ok', host_id: 264, engines: ['kimi'], models: [{ engine: 'kimi', model: 'kimi-for-coding', tier: 2 }], default: { engine: 'kimi', model: 'kimi-for-coding' } });
+    vi.spyOn(service, 'availability').mockResolvedValue({ enabled: true, reason: 'ok', host_id: 264, engines: ['kimi'], models: [{ engine: 'kimi', model: 'kimi-for-coding', tier: 2, efforts: [], default_effort: null }], default: { engine: 'kimi', model: 'kimi-for-coding' } });
     return { db, service };
   };
   const caller = { session: { agentBusAddressId: callerId }, host: { fqdn: 'caller.test' } } as never;
