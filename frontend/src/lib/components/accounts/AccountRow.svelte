@@ -12,6 +12,7 @@
    * windows side by side.
    */
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import * as Table from "#lib/components/ui/table/index.ts";
   import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -156,7 +157,8 @@
         {#if email && email !== name}<div class="truncate text-caption text-muted-foreground" title={email}>{email}</div>{/if}
         {#if account.cvp_verified}
           <!-- An attribute of the account (a neutral outline badge, VIS-4), not a status: it never replaces the login badge's place. -->
-          <div class="mt-0.5"><InfoTip label={`Mythos access: ${name}`}><Badge variant="outline" data-testid="account-mythos">Mythos</Badge>{#snippet content()}<p class="whitespace-normal">CVP-verified: this account may serve the Mythos models, and Mythos sessions are routed to verified accounts.</p>{/snippet}</InfoTip></div>
+          <!-- The shield icon is the CVP mark (DESIGN.md: icons, never emoji glyphs); the word carries the meaning. -->
+          <div class="mt-0.5"><InfoTip label={`Mythos access: ${name}`}><Badge variant="outline" class="gap-1" data-testid="account-mythos"><ShieldCheck class="size-3" aria-hidden="true" />Mythos</Badge>{#snippet content()}<p class="whitespace-normal">CVP-verified{account.cvp_detection?.served ? " (detected from Anthropic's model list)" : " (marked by an operator)"}: this account may serve the Mythos models, and Mythos sessions are routed to verified accounts.</p>{/snippet}</InfoTip></div>
         {/if}
         {#if !nested}
           <div class="text-caption text-muted-foreground">

@@ -48,6 +48,7 @@ Before landing an engine-agnostic feature, add Codex (`cdx`), Claude (`clx`), Gr
 - Invariants recorded there that a change must not break:
   - A canonical Grok login has exactly one refresher, so seeding always uses a dedicated device login.
   - The server reads Claude usage with the canonical access token only: never a refresh, never a periodic poll.
+  - The server reads a Claude account's model list (CVP detection) with the canonical access token only, once per head: never a refresh.
   - Claude banked-reset grant ids never leave the host; the server stores only `sha256(id)`.
   - Provider API credit prices an unknown model at the provider's most expensive rate, never 0.
   - The server never sends Claude a top-level `"auto"` auto-compact window.

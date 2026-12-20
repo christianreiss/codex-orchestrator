@@ -10,7 +10,6 @@ exports[`registry snapshot > records every model change for review 1`] = `
       "claude-fable-5 active tier 5 low|medium|high|xhigh high",
       "claude-mythos-5-2 active tier 5 low|medium|high|xhigh medium cli>=2.1.347",
       "claude-mythos-5-1 active tier 5 low|medium|high|xhigh high cli>=2.1.347",
-      "claude-mythos-5 active tier 5 low|medium|high|xhigh high cli>=2.1.347",
       "claude-opus-5-5 active tier 4 low|medium|high|xhigh medium cli>=2.1.280",
       "claude-opus-5 active tier 4 low|medium|high|xhigh high",
       "claude-opus-4-8 active tier 4 low|medium|high|xhigh high",

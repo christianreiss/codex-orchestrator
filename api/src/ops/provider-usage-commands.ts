@@ -8,7 +8,8 @@ import { createGrokAuthOwner } from '../services/grok-auth-owner.js';
 import { createKimiAuthOwner } from '../services/kimi-auth-owner.js';
 import { createRunnerClient } from '../services/runner-client.js';
 import { readClaudeAccountUsage } from '../services/claude-usage-read.js';
-import { afterClaudeUsageRead } from '../services/account-usage-refresh.js';
+import { afterClaudeModelAccess, afterClaudeUsageRead } from '../services/account-usage-refresh.js';
+import { readClaudeModelAccess } from '../services/claude-model-access.js';
 import type { OwnerWorkObligation, OwnerWorkResult } from './owner-worker.js';
 /** Concrete provider operations invoked only by an indexed actual refresh deadline. */
 export function createProviderUsageCommands(db: Database, env: Env, keyring: Keyring) {
@@ -21,9 +22,17 @@ export function createProviderUsageCommands(db: Database, env: Env, keyring: Key
     authOwner: createKimiAuthOwner({ db, keyring, runner: createRunnerClient({ env }) }),
   });
   return async (
-    operation: 'grok-usage' | 'kimi-usage' | 'chatgpt-usage' | 'claude-usage',
+    operation: 'grok-usage' | 'kimi-usage' | 'chatgpt-usage' | 'claude-usage' | 'claude-model-access',
     obligation: OwnerWorkObligation,
   ): Promise<OwnerWorkResult> => {
+    if (operation === 'claude-model-access') {
+      const accountId = Number(obligation.key);
+      const result = await readClaudeModelAccess({ db, keyring }, accountId);
+      // A failed follow-up is not read again: the recorded reading keeps the obligation due while
+      // the flag disagrees with it, and the next run applies it without asking Anthropic.
+      await afterClaudeModelAccess(db, keyring, accountId, result);
+      return { observed: true };
+    }
     if (operation === 'claude-usage') {
       const accountId = Number(obligation.key);
       const result = await readClaudeAccountUsage({ db, keyring }, accountId);

@@ -2,8 +2,11 @@
  * Account-gated models (2026-12-20): models a provider serves only to verified
  * organizations. Today that is Claude Mythos (`claude-mythos-*`), which
  * Anthropic serves to organizations verified in its Cyber Verification
- * Program (CVP). Anthropic exposes no API field for the verification, so the
- * operator marks such a Claude account (`provider_accounts.cvp_verified`).
+ * Program (CVP). Anthropic has no field for the verification, but its Models
+ * API lists Mythos only to verified organizations, so the server sets
+ * `provider_accounts.cvp_verified` from each account's model list
+ * (`claude-model-access.ts`, 2026-12-20); the operator's switch is the
+ * fallback while there is no decisive reading for the account's head.
  *
  * Two rules hang off this module:
  * - Offer: a gated model is offered (catalogs, defaults, launch catalog, tier

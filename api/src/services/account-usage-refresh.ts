@@ -10,6 +10,9 @@ import { createRunnerClient } from './runner-client.js';
 import { readClaudeAccountUsage, type ClaudeUsageReadResult } from './claude-usage-read.js';
 import { reconcileQuotaExhaustion } from './quota-exhaustion.js';
 import { AccountSwitchService } from './account-switch.js';
+import { ProviderAccountsService } from './provider-accounts.js';
+import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import type { ClaudeModelAccessResult } from './claude-model-access.js';
 import { ENGINE_CLAUDE, type Engine } from '../util/engine.js';
 import { wsPublisher } from '../ws/publisher.js';
 
@@ -35,6 +38,26 @@ export async function afterClaudeUsageRead(db: Database, keyring: Keyring, accou
     short_resets_at: result.stored.fiveHourResetsAt,
     long_resets_at: result.stored.sevenDayResetsAt,
   });
+  await new AccountSwitchService(db, keyring).evaluate(ENGINE_CLAUDE);
+}
+
+/** The audit actor of a CVP flag the server set from Anthropic's model list. */
+export const MODEL_LIST_ACTOR = "server: Anthropic's model list";
+
+/**
+ * A decisive model-list reading sets the account's CVP flag (`claude-model-access.ts`), audited as
+ * `provider_account.cvp_changed` with `source: 'model_list'`; a change lets the policy move Mythos
+ * scopes where the Claude target rule now allows. Shared by the scheduled read and Verify.
+ */
+export async function afterClaudeModelAccess(db: Database, keyring: Keyring, accountId: number, result: ClaudeModelAccessResult): Promise<void> {
+  const account = ownerRuntimeFor(db).state.snapshot().accounts.get(accountId);
+  // No write when the flag already follows the reading: update() audits every call (`account.updated`),
+  // and every token refresh brings a new head and a new reading. The console still shows the reading.
+  if (result.served === undefined || !account || !!account.cvpVerified === result.served) {
+    if (result.outcome !== 'not_due' && result.outcome !== 'backoff') wsPublisher.publish('accounts.updated', { engine: ENGINE_CLAUDE, account_id: accountId, reason: 'cvp_detection' });
+    return;
+  }
+  await new ProviderAccountsService(db, keyring).update(accountId, { cvp_verified: result.served }, MODEL_LIST_ACTOR, { source: 'model_list' });
   await new AccountSwitchService(db, keyring).evaluate(ENGINE_CLAUDE);
 }
 

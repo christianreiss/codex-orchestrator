@@ -183,6 +183,11 @@
       <dt class={term}>Mythos</dt>
       <dd class={facts} data-testid="account-cvp">
         <span>{account.cvp_verified ? "CVP-verified: serves the Mythos models" : "Not CVP-verified"}</span>
+        {#if account.cvp_detection}
+          <span class="text-muted-foreground">from Anthropic's model list, <Timestamp value={account.cvp_detection.checked_at} /></span>
+        {:else}
+          <span class="text-muted-foreground">set by an operator (no model-list reading for this sign-in yet)</span>
+        {/if}
       </dd>
     </div>
   {/if}

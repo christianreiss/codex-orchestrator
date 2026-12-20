@@ -30,7 +30,7 @@ describe('public Fable 5.2 native contract', () => {
     expect(await models.modelResponse('claude-mythos-5-2')).toMatchObject({ id: 'claude-mythos-5-2', display_name: 'Claude Mythos 5.2', line: 'mythos', max_input_tokens: 1_000_000, max_tokens: 128_000 });
     expect(await models.resolveRequestedModel('Claude-Mythos-5-1')).toBe('claude-mythos-5-1');
     const ids = (await models.modelsResponse()).data.map((model) => model.id);
-    expect(ids.slice(0, 6)).toEqual(['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-mythos-5-2', 'claude-mythos-5-1', 'claude-mythos-5']);
+    expect(ids.slice(0, 5)).toEqual(['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-mythos-5-2', 'claude-mythos-5-1']);
   });
 
   it('persists every supported native effort and defaults to medium while max remains session-only', async () => {

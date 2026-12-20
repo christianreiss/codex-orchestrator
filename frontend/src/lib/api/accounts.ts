@@ -155,6 +155,13 @@ export interface ProviderAccount {
    */
   cvp_verified?: boolean;
   /**
+   * Claude: what Anthropic's model list said for the account's current login (the server reads it once per
+   * login or token, never refreshing): `served` when it lists a Mythos model. While set, `cvp_verified`
+   * follows it and the operator's switch is read-only; null: no decisive reading yet (the switch decides).
+   * Absent on other engines and older servers.
+   */
+  cvp_detection?: { served: boolean; checked_at: string; mythos_models: string[] } | null;
+  /**
    * Position in the engine's account pool, scored like live switching: `used` is max(short, weekly)
    * used percent (a passed reset is no reading, unlimited 0, an emulated block 100); `score` is `used`
    * plus the account's quota reserve (at most 100), what every ceiling compares; `short` and `weekly`

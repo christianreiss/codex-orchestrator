@@ -8,19 +8,22 @@ registry snapshot (`npx vitest run test/unit/services/model-registry.test.ts -u`
 
 ## Claude Mythos, account-gated (2026-12-20)
 
-`claude-mythos-5-2`, `claude-mythos-5-1` and `claude-mythos-5` are active at Tier 5,
+`claude-mythos-5-2` and `claude-mythos-5-1` are active at Tier 5,
 family `mythos`, with `entitlement: 'mythos'`. Anthropic serves them only to
 organizations verified in its Cyber Verification Program
 ([CVP](https://support.claude.com/en/articles/14604842-cyber-verification-program);
 [Mythos 5.2](https://platform.claude.com/docs/en/models/mythos-5-2/overview): "available only
 to organizations verified through Anthropic's verification programs"). Each shares the
 underlying model, limits (1M context, 128K output), adaptive thinking and price with its
-Fable counterpart, so efforts, native defaults and `legacyUserEffort` mirror Fable 5.2,
-5.1 and 5. `minCliVersion: '2.1.347'` is the earliest Claude Code verified to carry the
+Fable counterpart, so efforts, native defaults and `legacyUserEffort` mirror Fable 5.2
+and 5.1. `claude-mythos-5` is not listed: the Models API of two CVP-verified organizations
+named only 5.2 and 5.1 and answered 404 for it (2026-12-20). `minCliVersion: '2.1.347'` is the earliest Claude Code verified to carry the
 ids (2.1.215 does not; versions between were not checked). An entry with `entitlement`
 is accepted for stored selections but offered (pickers, fleet defaults, signed launch
 catalog, Model Class Check, Fleet Advisor, `/anthropic/v1`) only while the gate is open:
-at least one enabled Claude account is marked `cvp_verified`
+at least one enabled Claude account is marked `cvp_verified` (set from each account's
+model list by the server, the operator's switch as fallback;
+`docs/interface-api.md` → *Claude model list: automatic CVP detection*)
 (`api/src/services/model-entitlements.ts`, `docs/interface-clx.md` → *Mythos for
 CVP-verified accounts*). It is never a latest-only target for another family, never the
 Fleet Advisor's default, and while the gate is closed a stored selection renders as

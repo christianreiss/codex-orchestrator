@@ -13,7 +13,8 @@ import { AccountSwitchService } from './account-switch.js';
 import { createRunnerValidationService } from './runner-validation.js';
 import { createPooledAuthStoreService } from './pooled-auth-store.js';
 import { createRunnerClient } from './runner-client.js';
-import { refreshAccountUsageNow, type AccountUsageRefresh } from './account-usage-refresh.js';
+import { afterClaudeModelAccess, refreshAccountUsageNow, type AccountUsageRefresh } from './account-usage-refresh.js';
+import { readClaudeModelAccess } from './claude-model-access.js';
 import { accountProverFor } from './account-live-proof.js';
 import { RESERVE_MAX_PERCENT } from './account-selection.js';
 import { forgetEnginePace } from './quota-pace/cache.js';
@@ -21,7 +22,7 @@ import { accountCeiling, policyCeiling, readAccountPolicy } from './account-poli
 import { drainViews, readStoredDrains, startAccountDrain, stopDrain } from './account-drain.js';
 import { quotaPolicySchema, quotaPolicyKey, readQuotaPolicy } from './quota-policy.js';
 import { readEmulation, emulationSettingsSchema, emulationKey, parseEmulation } from './quota-emulation.js';
-import { isEngine, type Engine } from '../util/engine.js';
+import { ENGINE_CLAUDE, isEngine, type Engine } from '../util/engine.js';
 
 /**
  * The account actions the console (`/admin/accounts/*`) and the Android
@@ -44,6 +45,8 @@ export const accountUpdateSchema = z
     reserve_percent: z.number().int().min(0).max(RESERVE_MAX_PERCENT).optional(),
     // Claude only: the account's organization is verified in Anthropic's
     // Cyber Verification Program and may serve Mythos (model-entitlements.ts).
+    // The operator's fallback: while Anthropic's model list decided for the
+    // current head (claude-model-access.ts), a contrary value is 409 cvp_detected.
     cvp_verified: z.boolean().optional(),
   })
   .strict();
@@ -165,6 +168,20 @@ export interface AccountVerifier {
   prover: ReturnType<typeof accountProverFor>;
 }
 
+/**
+ * One model-list read now for a Verify (claude-model-access.ts); a decisive answer sets the CVP
+ * flag. Never throws: a failure is the answer's `unavailable`, and never changes the verify answer.
+ */
+async function checkModelAccessNow(ctx: RouteContext, accountId: number): Promise<{ outcome: string; served: boolean | null }> {
+  try {
+    const result = await readClaudeModelAccess({ db: ctx.db, keyring: ctx.keyring }, accountId, { force: true });
+    await afterClaudeModelAccess(ctx.db, ctx.keyring, accountId, result);
+    return { outcome: result.outcome, served: result.served ?? null };
+  } catch {
+    return { outcome: 'unavailable', served: null };
+  }
+}
+
 export function createAccountVerifier(ctx: RouteContext): AccountVerifier {
   const validation = createRunnerValidationService({ db: ctx.db, keyring: ctx.keyring });
   return {
@@ -184,6 +201,8 @@ export async function verifyAccount(ctx: RouteContext, { accounts, validation, s
     const usage: AccountUsageRefresh = NO_USAGE_READ.has(live.code)
       ? { outcome: 'skipped', reason: 'login_not_usable' }
       : await refreshAccountUsageNow(ctx, engine, account.id);
+    // Claude: Verify also re-reads Anthropic's model list now (automatic CVP detection, claude-model-access.ts).
+    const modelAccess = engine === ENGINE_CLAUDE && !NO_USAGE_READ.has(live.code) ? await checkModelAccessNow(ctx, account.id) : undefined;
     const head = await validation.resolveCanonicalPayload(engine, account.id);
     wsPublisher.publish('accounts.updated', { account_id: account.id });
     return {
@@ -193,6 +212,7 @@ export async function verifyAccount(ctx: RouteContext, { accounts, validation, s
       probe: live.code !== 'unverifiable' && live.code !== 'no_credentials' && live.code !== 'account_unusable',
       live_check: { ok: live.ok, code: live.code, reason: live.reason ?? null },
       usage,
+      ...(modelAccess ? { model_access: modelAccess } : {}),
     };
   }
   const row = quarantined ?? (await validation.resolveCanonicalPayload(engine, account.id));

@@ -19,6 +19,7 @@ import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejecti
 import { loginHealth } from './account-login-health.js';
 import { reservePercentOf } from './account-selection.js';
 import { readClaudeUsageReadState } from './claude-usage-read.js';
+import { claudeModelAccessStateOf, decisiveModelAccess } from './claude-model-access.js';
 import { bankedResetViews, withBankedAdvice } from './banked-resets/view.js';
 import { readEnginePace } from './quota-pace/cache.js';
 import { type AcquireOptions } from './account-policy.js';
@@ -710,6 +711,11 @@ export class ProviderAccountsService {
             reserve_percent: reservePercentOf(a.reservePercent),
             /** Claude: the organization is CVP-verified and may serve Mythos (model-entitlements.ts); false elsewhere. */
             cvp_verified: a.engine === ENGINE_CLAUDE && !!a.cvpVerified,
+            /**
+             * Claude: what Anthropic's model list said for the current head (claude-model-access.ts), or null
+             * when there is no decisive reading yet; while set, the flag follows it and the switch is read-only.
+             */
+            ...(a.engine === ENGINE_CLAUDE ? { cvp_detection: decisiveModelAccess(a, claudeModelAccessStateOf(owner.state.snapshot(), a.id)) } : {}),
             usage,
             quota_snapshot: await quotaSnapshot(this.db, a.id, a.engine as Engine),
             quota_policy: (await readQuotaPolicy(this.db, a.engine as Engine, a.id)).effective,
@@ -865,12 +871,19 @@ export class ProviderAccountsService {
    * `account.updated` keeps recording every request. Returns what changed so
    * the caller can let the policy move scopes off a paused account, off a
    * raised reserve, or where the Mythos target rule now allows.
+   *
+   * The CVP flag follows Anthropic's model list when the account's current
+   * head has a decisive reading (`claude-model-access.ts`): an operator's
+   * contrary value is then 409 `cvp_detected`; `source: 'model_list'` is the
+   * detection itself setting the flag.
    */
   async update(
     id: number,
     changes: { label?: string; state?: 'enabled' | 'paused' | 'removing'; reserve_percent?: number; cvp_verified?: boolean },
     actor: string | null = null,
+    opts: { source?: 'operator' | 'model_list' } = {},
   ): Promise<{ engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number; cvp_changed: boolean; cvp_verified: boolean }> {
+    const source = opts.source ?? 'operator';
     const { reserve_percent: reserveInput, cvp_verified: cvpInput, ...rest } = changes;
     const reserve = reserveInput === undefined ? undefined : reservePercentOf(reserveInput);
     const cvp = cvpInput === undefined ? undefined : cvpInput ? 1 : 0;
@@ -887,7 +900,7 @@ export class ProviderAccountsService {
         : null;
     const cvpAudit = (account: { id: number; engine: string; cvpVerified?: number | null }, now: string) =>
       cvp !== undefined && cvp !== (account.cvpVerified ? 1 : 0)
-        ? { action: 'provider_account.cvp_changed', details: JSON.stringify({ engine: account.engine, account_id: account.id, from: !!account.cvpVerified, to: cvp === 1, actor }), createdAt: now }
+        ? { action: 'provider_account.cvp_changed', details: JSON.stringify({ engine: account.engine, account_id: account.id, from: !!account.cvpVerified, to: cvp === 1, actor, source }), createdAt: now }
         : null;
     type Outcome = { engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number; cvp_changed: boolean; cvp_verified: boolean };
     const owner=ownerRuntimeFor(this.db);
@@ -896,6 +909,9 @@ export class ProviderAccountsService {
       if(account.state==='removed'||account.state==='removing')throw new ConflictError('Account is being removed');
       // Only Claude has a verification program that gates models (Mythos).
       if(cvp!==undefined&&account.engine!==ENGINE_CLAUDE)throw new ValidationError('cvp_verified applies to Claude accounts only',{param:'cvp_verified'});
+      // Anthropic's model list decides while the current head has a decisive reading; the switch is the fallback without one.
+      const detected=cvp!==undefined&&source!=='model_list'?decisiveModelAccess(account,claudeModelAccessStateOf(snapshot,id)):null;
+      if(detected&&detected.served!==(cvp===1))throw new ConflictError(`Anthropic's model list ${detected.served?'serves':'does not serve'} Mythos to this account (checked ${detected.checked_at}); the CVP flag follows it`,'cvp_detected',{served:detected.served,checked_at:detected.checked_at});
       const now=nowIso();draft.upsert('providerAccounts',{...account,...columns,updatedAt:now});
       const changed=stateAudit(account,now);const reserved=reserveAudit(account,now);const flagged=cvpAudit(account,now);
       write(async tx=>{await tx.update(providerAccounts).set({...columns,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...audited,actor}),createdAt:now});if(changed)await persistAuditLog(tx,changed);if(reserved)await persistAuditLog(tx,reserved);if(flagged)await persistAuditLog(tx,flagged);});

@@ -110,18 +110,20 @@ const CLAUDE_200K = { maxInputTokens: 200_000, maxTokens: 64_000 } as const;
  * lifecycle table (no change: ids, windows, efforts, defaults and CLI floors
  * all match; Haiku 4.5 is still active).
  *
- * Claude Mythos 5.2, 5.1 and 5 are restricted-access models: Anthropic serves
+ * Claude Mythos 5.2 and 5.1 are restricted-access models: Anthropic serves
  * them only to organizations verified in its Cyber Verification Program (CVP;
  * support.claude.com CVP article). Each is a gated entry (`entitlement:
  * 'mythos'`, services/model-entitlements.ts): offered only while an enabled
  * Claude account is marked `cvp_verified`, accepted for stored selections
  * either way. Verified 2026-12-20 against platform.claude.com/docs/en/models/
- * mythos-5-2/overview (and the 5.1 / 5 pages: 1M context, 128K output,
- * adaptive thinking, Fable pricing) and the Claude Code 2.1.347 / 2.1.352
- * catalog, which says "Claude Fable 5.2 and Claude Mythos 5.2 share the same
+ * mythos-5-2/overview (and the 5.1 page: 1M context, 128K output, adaptive
+ * thinking, Fable pricing) and the Claude Code 2.1.347 / 2.1.352 catalog,
+ * which says "Claude Fable 5.2 and Claude Mythos 5.2 share the same
  * underlying model": efforts, defaults and `legacyUserEffort` mirror the Fable
  * counterpart. Claude Code 2.1.215 does not know the ids; 2.1.347 is the
- * earliest verified (earlier versions were not determined).
+ * earliest verified (earlier versions were not determined). `claude-mythos-5`
+ * is not offered: the Models API of two CVP-verified organizations listed only
+ * 5.2 and 5.1 and answered 404 for `claude-mythos-5` (2026-12-20).
  *
  * - efforts: persisted native levels (code.claude.com/docs/en/model-config,
  *   2026-10-28). Opus 4.5 / Haiku 4.5 have no native effort control; Opus and
@@ -142,7 +144,6 @@ export const CLAUDE_MODELS = [
   // Mythos (CVP-gated, see the header): same underlying model as the Fable counterpart.
   { id: 'claude-mythos-5-2', label: 'Mythos 5.2', family: 'mythos', tier: 5, status: 'active', entitlement: 'mythos', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.347', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'mythos' } },
   { id: 'claude-mythos-5-1', label: 'Mythos 5.1', family: 'mythos', tier: 5, status: 'active', entitlement: 'mythos', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', minCliVersion: '2.1.347', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'mythos' } },
-  { id: 'claude-mythos-5', label: 'Mythos 5', family: 'mythos', tier: 5, status: 'active', entitlement: 'mythos', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', minCliVersion: '2.1.347', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'mythos' } },
   {
     id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.280', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'opus' },
     // Opus 4.5 deprecated 2026-11-23 (retirement 2027-01-22; Claude API notice).

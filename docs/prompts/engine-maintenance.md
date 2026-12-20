@@ -113,6 +113,16 @@ Die folgenden Auditkriterien gelten vollständig für jeden Engine-Auftrag.
   Angebot und Switch-Einschränkung noch greifen: Ein Scope mit Mythos-Session
   wechselt nur auf einen verifizierten Account. Fehlender Zugang eines
   einzelnen Accounts ist kein Grund, ein solches Modell zu entfernen.
+  `cvp_verified` setzt der Server selbst aus der Modellliste jedes Accounts
+  (`api/src/services/claude-model-access.ts`: `GET /v1/models` mit dem
+  Access-Token, einmal pro Login, nie Refresh). Das Signal ist am 2026-12-20 an
+  vier Accounts gemessen worden: Verifizierte Organisationen listen
+  `claude-mythos-*`, die anderen nicht. Prüfe bei jeder Wartung, dass es noch
+  gilt (Release Notes, CLI-Bundle, die Einträge `claude_model_access:<id>` der
+  Produktion gegen die bekannten verifizierten Accounts). Wenn nicht, schalte
+  die Erkennung ab und melde es; der Operator-Schalter bleibt der Fallback.
+  Nimm nur Mythos-IDs auf, die die Modellliste eines verifizierten Accounts
+  tatsächlich nennt.
 - Entferne offiziell deprecated und retired Modelle aus aktiven Katalogen,
   Defaults, UI, Wrapper-Launchpads, Runner-Probes und sonstigen Modellwählern.
   Ein zukünftiges Retirement-Datum hebt eine bereits geltende Deprecation nicht

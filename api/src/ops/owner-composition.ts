@@ -83,6 +83,7 @@ export async function composeOwnerServices(
     'kimi-usage': (work) => providerUsage('kimi-usage', work),
     'chatgpt-usage': (work) => providerUsage('chatgpt-usage', work),
     'claude-usage': (work) => providerUsage('claude-usage', work),
+    'claude-model-access': (work) => providerUsage('claude-model-access', work),
   } satisfies Partial<Record<OwnerMaintenanceOperation, OwnerMaintenanceHandler>>;
   const operations: OwnerMaintenanceOperation[] = [
     'messaging',
@@ -94,6 +95,7 @@ export async function composeOwnerServices(
     'kimi-usage',
     'chatgpt-usage',
     'claude-usage',
+    'claude-model-access',
     'skill-source',
     'feedback',
     'wrapper-rollout',
