@@ -4,9 +4,10 @@ import { sha256Hex } from '../security/hash.js';
  * Claude OAuth credentials carry no account identity, so two different
  * subscriptions look alike. The server asks Anthropic's OAuth profile endpoint
  * (the same call Claude Code makes after a login) who an access token belongs
- * to. Besides the usage read after a reset (`claude-usage-read.ts`), this is
- * the only server-side Anthropic call made with a user OAuth token: it never
- * refreshes and never runs inference.
+ * to. Besides the usage read after a reset (`claude-usage-read.ts`) and the
+ * model-list read per head (`claude-model-access.ts`), this is the only
+ * server-side Anthropic call made with a user OAuth token: none of them
+ * refreshes or runs inference.
  */
 export interface ClaudeIdentity {
   accountUuid: string;

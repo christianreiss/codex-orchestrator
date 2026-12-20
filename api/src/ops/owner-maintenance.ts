@@ -15,6 +15,7 @@ export type OwnerMaintenanceOperation =
   | 'kimi-usage'
   | 'chatgpt-usage'
   | 'claude-usage'
+  | 'claude-model-access'
   | 'skill-source'
   | 'feedback'
   | 'wrapper-rollout'

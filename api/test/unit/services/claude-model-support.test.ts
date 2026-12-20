@@ -21,7 +21,6 @@ const DOCUMENTED = {
   // Mythos (CVP-gated): earliest Claude Code verified to know the ids, 2.1.347 (2026-12-20); 2.1.215 does not.
   'claude-mythos-5-2': '2.1.347',
   'claude-mythos-5-1': '2.1.347',
-  'claude-mythos-5': '2.1.347',
 };
 
 const host = (version: string | null, override: string | null = null) =>

@@ -2393,7 +2393,7 @@ Every `/anthropic/v1/*` response carries a `request-id: req_<hex>` header (disti
 - These checks run at the surface before any backend work, so they hold for whichever engine backs `/anthropic/v1`. `2023-06-01` and `2023-01-01` accept these constructs.
 - The legacy `/complete`, `/completions` and `/responses` shims are not Messages API endpoints and accept `2026-10-21` without these body rules.
 
-**Supported models**: `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-haiku-4-5-20251001` (the catalog in `api/src/services/model-registry/data.ts`), plus `claude-mythos-5-2`, `claude-mythos-5-1` and `claude-mythos-5` while an enabled Claude account is CVP-verified (in `/anthropic/v1/models` too; otherwise unlisted and 404 `model_not_found` as before). A Mythos request leases only a CVP-verified account from the pool; when none is usable it answers 503 `account_unavailable` like an empty pool, and with no account pool at all (only the canonical head) it is refused even if that head is verified. `source=upstream` is out of scope: the provider API key's organization decides there. Legacy model names (e.g. `claude-opus-4-5-20251101`, `claude-3-opus-20240229`, `claude-sonnet-4-20250514`) are silently upgraded to current catalog equivalents.
+**Supported models**: `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-haiku-4-5-20251001` (the catalog in `api/src/services/model-registry/data.ts`), plus `claude-mythos-5-2` and `claude-mythos-5-1` while an enabled Claude account is CVP-verified (in `/anthropic/v1/models` too; otherwise unlisted and 404 `model_not_found` as before). A Mythos request leases only a CVP-verified account from the pool; when none is usable it answers 503 `account_unavailable` like an empty pool, and with no account pool at all (only the canonical head) it is refused even if that head is verified. `source=upstream` is out of scope: the provider API key's organization decides there. Legacy model names (e.g. `claude-opus-4-5-20251101`, `claude-3-opus-20240229`, `claude-sonnet-4-20250514`) are silently upgraded to current catalog equivalents.
 
 ### `POST /anthropic/v1/messages`
 
@@ -4060,7 +4060,7 @@ within each account.
   failed one names why: `no_window`, `access_expired`, `no_credentials`,
   `rejected`, `unavailable`).
 - `POST /admin/accounts` — `{engine, payload, label?}`; `payload` is auth JSON text or a Claude API key. Live-validates enrollment and returns account ID and verdict metadata.
-- `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused", reserve_percent?: 0-50, cvp_verified?: boolean}` → `{status, state, state_changed, reserve_percent, reserve_changed, cvp_verified, cvp_changed}`. `cvp_verified` (Claude only; 422 `validation_failed` `param: cvp_verified` elsewhere) marks an account verified in Anthropic's Cyber Verification Program, which opens the Claude Mythos models (`docs/interface-clx.md` → *Mythos for CVP-verified accounts*); a real change is audited as `provider_account.cvp_changed` `{engine, account_id, from, to, actor}`, published on `accounts.updated` (with `cvp_verified`) and `settings.changed` `{key: "model_entitlements"}`, and followed by a policy pass. `GET /admin/accounts` rows carry `cvp_verified` (false for other engines) and each listed lease its reported `model` (null when unknown); host-facing pool accounts (`GET /auth/accounts`, `quota_pool`) carry `cvp_verified: true` only when set. A changed `reserve_percent` is audited as `provider_account.reserve_changed` `{engine, account_id, from, to, actor}`, published on `accounts.updated`, followed by a policy pass and recomputes the engine's quota pace. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
+- `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused", reserve_percent?: 0-50, cvp_verified?: boolean}` → `{status, state, state_changed, reserve_percent, reserve_changed, cvp_verified, cvp_changed}`. `cvp_verified` (Claude only; 422 `validation_failed` `param: cvp_verified` elsewhere) marks an account verified in Anthropic's Cyber Verification Program, which opens the Claude Mythos models (`docs/interface-clx.md` → *Mythos for CVP-verified accounts*); it is the operator's fallback: while Anthropic's model list decided for the account's current head ([Claude model list](#claude-model-list-automatic-cvp-detection)), a contrary value is 409 `cvp_detected`. A real change is audited as `provider_account.cvp_changed` `{engine, account_id, from, to, actor, source: "operator"|"model_list"}`, published on `accounts.updated` (with `cvp_verified`) and `settings.changed` `{key: "model_entitlements"}`, and followed by a policy pass. `GET /admin/accounts` rows carry `cvp_verified` (false for other engines), Claude rows `cvp_detection` (the decisive model-list reading for the current head, or null), and each listed lease its reported `model` (null when unknown); host-facing pool accounts (`GET /auth/accounts`, `quota_pool`) carry `cvp_verified: true` only when set. A changed `reserve_percent` is audited as `provider_account.reserve_changed` `{engine, account_id, from, to, actor}`, published on `accounts.updated`, followed by a policy pass and recomputes the engine's quota pace. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
 - `POST /admin/accounts/:id/credentials` — `{payload}`; validates replacement for the specified engine/account. Known different account identities cannot overwrite it.
 - `POST /admin/accounts/:id/verify` — a real live check, answering `{account_id, verification_state, reason,
   probe, live_check: {ok, code, reason}, usage: {outcome, reason}}`. An enabled account goes through
@@ -4973,7 +4973,40 @@ Claude readings are otherwise pushed by the statusline of a running session
   its reset" and never as the least used.
 - **Policy note.** The documented exception for server-side Anthropic calls with a subscription OAuth
   token covers the identity lookup (`claude-identity.ts`), this read-only usage GET, and the same GET on
-  an operator's Verify and once for a new account; there is no periodic poll. Anthropic's Consumer Terms restrict third-party use of such tokens.
+  an operator's Verify and once for a new account, plus the model-list read below; there is no periodic poll. Anthropic's Consumer Terms restrict third-party use of such tokens.
+
+#### Claude model list: automatic CVP detection
+
+Anthropic has no field for Cyber Verification Program membership, but its Models API lists the
+Mythos models only to a verified organization. Measured 2026-12-20 on the fleet's four Claude
+accounts: the two verified organizations listed `claude-mythos-5-2` and `claude-mythos-5-1`
+(`GET /v1/models/claude-mythos-5-2` 200), the two others listed no Mythos model (`GET
+/v1/models/claude-mythos-5-2` 404 `not_found_error`). Nobody listed `claude-mythos-5`. So the
+server sets `cvp_verified` itself (`services/claude-model-access.ts`; operator decision 2026-12-20).
+
+- **When.** Once per canonical head of an enabled, unmerged Claude account: a new login or a
+  refreshed token is a new head. Deadline-driven owner worker `claude-model-access` (operation
+  `claude-model-access`), off while Claude is switched off fleet-wide. The console Verify of a Claude
+  account reads it again at once (`POST /admin/accounts/:id/verify` → `model_access {outcome, served}`).
+- **How.** `GET https://api.anthropic.com/v1/models?limit=1000` with the head's access token,
+  `anthropic-version: 2023-06-01`, `anthropic-beta: oauth-2025-04-20` and the Claude Code user agent
+  of the usage read. Free: no inference, no quota. `served` when an id matches `mythos`, else
+  `not_served`; an empty or malformed list is `unavailable`, never `not_served`.
+- **Never a refresh.** Like the usage read: an access token that has expired (or expires within 60 s)
+  is not sent (`access_expired`), an account without a Claude OAuth login is `no_credentials`, and a
+  401/403 is this read's `rejected` without a login verdict. None of the three is retried on the same
+  head; `unavailable` backs off 5 min doubling to 6 h (at least a 429's `Retry-After`).
+- **Record.** `versions` `claude_model_access:<account_id>` (JSON `checked_at`, `outcome`
+  `served|not_served|access_expired|no_credentials|rejected|unavailable`, `reason`, `payload_id`,
+  `mythos_models`, `failures`, `next_at`; no credential material).
+- **The flag.** A decisive outcome (`served` / `not_served`) for the account's current head sets
+  `cvp_verified` through the same write as the operator's PATCH (audited `provider_account.cvp_changed`
+  with `actor: "server: Anthropic's model list"`, `source: "model_list"`, then `accounts.updated`,
+  `settings.changed {key: "model_entitlements"}` and a policy pass). While that reading stands, a
+  contrary `PATCH /admin/accounts/:id` `{cvp_verified}` is 409 `cvp_detected` `{served, checked_at}`.
+  Without one (no OAuth login, an expired token, Anthropic unreachable, or a new head not read yet) the
+  operator's switch decides. `GET /admin/accounts` Claude rows carry `cvp_detection {served,
+  checked_at, mythos_models}` or null.
 
 #### Banked resets (Claude)
 

@@ -18,7 +18,7 @@ const OPEN = new Set(['mythos'] as const);
 const account = (over: Record<string, unknown> = {}) => ({ id: 1, engine: 'claude', state: 'enabled', cvpVerified: 1, mergedIntoAccountId: null, ...over });
 type Rows = Map<unknown, Record<string, unknown>[]>;
 const database = (accounts: Record<string, unknown>[] = [], extra: Rows = new Map()) => createDbFake(new Map<unknown, Record<string, unknown>[]>([[providerAccounts, accounts], ...extra]));
-const MYTHOS = ['claude-mythos-5-2', 'claude-mythos-5-1', 'claude-mythos-5'];
+const MYTHOS = ['claude-mythos-5-2', 'claude-mythos-5-1'];
 
 describe('the Mythos gate', () => {
   it('is open for an enabled, unmerged, flagged Claude account and for nothing else', async () => {
@@ -32,7 +32,7 @@ describe('the Mythos gate', () => {
 
   it('keeps every static view free of gated models', () => {
     expect(offeredModelIds('claude')).not.toEqual(expect.arrayContaining(MYTHOS));
-    expect(offeredModelIds('claude', OPEN).slice(0, 6)).toEqual(['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', ...MYTHOS]);
+    expect(offeredModelIds('claude', OPEN).slice(0, 5)).toEqual(['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', ...MYTHOS]);
     expect(modelDefaultsCatalog('claude').map((entry) => entry.model)).not.toEqual(expect.arrayContaining(MYTHOS));
     expect(modelDefaultsCatalog('claude', OPEN).filter((entry) => entry.entitlement).map((entry) => entry.model)).toEqual(MYTHOS);
     expect(modelDefaultsCatalog('codex', OPEN).some((entry) => entry.entitlement)).toBe(false);
@@ -134,7 +134,6 @@ describe('fleet model defaults with the gate', () => {
     expect(models(true).filter((entry) => entry.model.includes('mythos'))).toEqual([
       expect.objectContaining({ model: 'claude-mythos-5-2', tier: 5, min_cli_version: '2.1.347', default_effort: 'medium', session_efforts: ['max'] }),
       expect.objectContaining({ model: 'claude-mythos-5-1' }),
-      expect.objectContaining({ model: 'claude-mythos-5' }),
     ]);
     // The CLI floor still filters it for an older host, and the default model never becomes Mythos.
     expect(modelLaunchCatalog('claude', buildModelPolicy('claude', false, OPEN), '2.1.346').models.some((entry) => entry.model.includes('mythos'))).toBe(false);
@@ -155,10 +154,12 @@ describe('gateway with the gate', () => {
 
   it('lists and resolves Mythos while open, with latest-only mapping older Mythos onto 5.2', async () => {
     const claude = backend(database([account()]));
-    expect(await claude.models.resolve('claude-mythos-5')).toBe('claude-mythos-5');
+    expect(await claude.models.resolve('claude-mythos-5-1')).toBe('claude-mythos-5-1');
+    // Anthropic serves no `claude-mythos-5` (2026-12-20): unknown even while open.
+    await expect(claude.models.resolve('claude-mythos-5')).rejects.toMatchObject({ status: 404 });
     expect((await claude.models.catalog()).map((model) => model.id)).toEqual(expect.arrayContaining(MYTHOS));
     const latest = backend(database([account()], new Map([[versions, [{ name: 'claude_models_latest_only', version: '1' }]]])));
-    expect(await latest.models.resolve('claude-mythos-5')).toBe('claude-mythos-5-2');
+    expect(await latest.models.resolve('claude-mythos-5-1')).toBe('claude-mythos-5-2');
     expect((await latest.models.catalog()).map((model) => model.id)).toEqual(['claude-fable-5-2', 'claude-mythos-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
   });
 });

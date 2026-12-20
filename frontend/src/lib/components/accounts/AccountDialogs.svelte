@@ -128,6 +128,10 @@
     });
   });
   const cvpCurrent = $derived(cvpSaved ?? cvpAccount?.cvp_verified === true);
+  // Anthropic's model list decided for the current login: the flag follows it and the switch is read-only.
+  // A reading the flag does not follow yet (its write failed) leaves the switch to the operator.
+  const cvpDetected = $derived(cvpAccount?.cvp_detection && cvpAccount.cvp_detection.served === (cvpAccount.cvp_verified === true) ? cvpAccount.cvp_detection : null);
+  const mythosLabel = (id: string) => id.replace(/^claude-mythos-/, "Mythos ").replace(/-/g, ".");
   const cvpSave = createMutation(() => ({
     mutationFn: (input: { id: number; cvp_verified: boolean }) => accountsApi.update(input.id, { cvp_verified: input.cvp_verified }),
     onSuccess: async (_result: unknown, input: { id: number; cvp_verified: boolean }) => {
@@ -270,29 +274,35 @@
     {#if cvpAccount}
       <form
         data-testid="account-cvp-form"
-        onsubmit={(event) => { event.preventDefault(); if (canManage && cvpDraft !== cvpCurrent) cvpSave.mutate({ id: cvpAccount.id, cvp_verified: cvpDraft }); }}
+        onsubmit={(event) => { event.preventDefault(); if (canManage && !cvpDetected && cvpDraft !== cvpCurrent) cvpSave.mutate({ id: cvpAccount.id, cvp_verified: cvpDraft }); }}
       >
         <Dialog.Header>
           <Dialog.Title>{displayName(cvpAccount)} Mythos access</Dialog.Title>
           <Dialog.Description>
-            Anthropic verifies organizations in its Cyber Verification Program (CVP) and grants Mythos access per organization; on a Team plan it covers every member. Mark this account as CVP-verified only when its organization has that access: the fleet then offers the Mythos models and routes Mythos sessions to verified accounts.
+            Anthropic verifies organizations in its Cyber Verification Program (CVP) and grants Mythos access per organization; on a Team plan it covers every member. The server reads the account's model list from Anthropic once per sign-in or new token and sets this flag itself; the switch is for an account it could not check. A verified account makes the fleet offer the Mythos models and route Mythos sessions to verified accounts.
           </Dialog.Description>
         </Dialog.Header>
         <div class="my-4 grid gap-3">
           <div class="flex items-center justify-between gap-3">
             <Label for="account-cvp">CVP-verified (Mythos access)</Label>
-            <Switch id="account-cvp" bind:checked={cvpDraft} disabled={!canManage || cvpSave.isPending} aria-describedby="account-cvp-hint" />
+            <Switch id="account-cvp" bind:checked={cvpDraft} disabled={!canManage || cvpSave.isPending || !!cvpDetected} aria-describedby="account-cvp-hint" />
           </div>
-          <p id="account-cvp-hint" class="text-body-sm text-muted-foreground">
-            Needs Save. A running Mythos session stays on a verified account: it cannot move to one that is not. Turning this off while the account is the only verified one hides Mythos from the model pickers, and a stored Mythos default is rendered as Fable 5.2 until another account is marked.
-          </p>
-          {#if !canManage}<p class="text-body-sm text-muted-foreground">Changing it needs the auth.manage permission.</p>{/if}
+          {#if cvpDetected}
+            <p id="account-cvp-hint" class="text-body-sm text-muted-foreground" data-testid="account-cvp-detected">
+              Detected from Anthropic's model list <Timestamp value={cvpDetected.checked_at} />: {cvpDetected.served ? `it serves ${cvpDetected.mythos_models.map(mythosLabel).join(" and ")}.` : "it serves no Mythos model."} The flag follows that reading until the account signs in again or gets a new token; Verify reads it again.
+            </p>
+          {:else}
+            <p id="account-cvp-hint" class="text-body-sm text-muted-foreground">
+              No reading of Anthropic's model list for the current sign-in yet, so the switch decides. Needs Save. A running Mythos session stays on a verified account: it cannot move to one that is not. Turning this off while the account is the only verified one hides Mythos from the model pickers, and a stored Mythos default is rendered as Fable 5.2 until another account is marked.
+            </p>
+          {/if}
+          {#if !canManage && !cvpDetected}<p class="text-body-sm text-muted-foreground">Changing it needs the auth.manage permission.</p>{/if}
           {#if cvpSave.isPending}<p role="status" class="text-body-sm">Saving…</p>{:else if cvpSaved !== null && cvpDraft === cvpSaved}<p role="status" class="text-body-sm">{cvpSaved ? "Marked CVP-verified." : "No longer marked CVP-verified."}</p>{/if}
           {#if cvpSave.isError}<p role="alert" class="text-body-sm text-destructive">{cvpSave.error.message}</p>{/if}
         </div>
         <Dialog.Footer>
           <Button type="button" variant="outline" onclick={onClose}>Close</Button>
-          <Button type="submit" disabled={!canManage || cvpSave.isPending || cvpDraft === cvpCurrent}>Save</Button>
+          {#if !cvpDetected}<Button type="submit" disabled={!canManage || cvpSave.isPending || cvpDraft === cvpCurrent}>Save</Button>{/if}
         </Dialog.Footer>
       </form>
     {/if}

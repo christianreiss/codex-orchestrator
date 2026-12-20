@@ -1722,7 +1722,7 @@ per-model preferences and active older Fable models retain their own behavior.
 Fable 5.2 has a 1,000,000-token context and 128,000-token output limit. Tier 5
 follows the provider's demanding-reasoning and long-horizon positioning; no existing model
 is reclassified. Fable 5 and 5.1 remain active and explicitly selectable; only
-an enabled latest-family policy maps them to 5.2. Mythos 5.2, 5.1 and 5 are account-gated: they are offered only while a CVP-verified Claude account is enabled ([Mythos for CVP-verified accounts](#mythos-for-cvp-verified-accounts)).
+an enabled latest-family policy maps them to 5.2. Mythos 5.2 and 5.1 are account-gated: they are offered only while a CVP-verified Claude account is enabled ([Mythos for CVP-verified accounts](#mythos-for-cvp-verified-accounts)).
 
 Fast mode remains opt-in: on Fable 5.2 native consent must be given while using
 that model. An authored `fastMode: true` alone does not establish consent or
@@ -2657,13 +2657,17 @@ subscription becomes a second account instead of overwriting the first.
 
 ### Mythos for CVP-verified accounts
 
-Anthropic serves `claude-mythos-5-2`, `claude-mythos-5-1` and `claude-mythos-5` only to
+Anthropic serves `claude-mythos-5-2` and `claude-mythos-5-1` only to
 organizations verified in its [Cyber Verification Program](https://support.claude.com/en/articles/14604842-cyber-verification-program)
 (CVP). Verification is per organization; on Pro, Max, Ultra and Team it applies by itself
-after approval (on Team to every member). Anthropic exposes no API field for it, so the
-operator marks such an account in the console (Accounts → "Mythos access…", `PATCH
-/admin/accounts/:id` `{ "cvp_verified": true }`, Claude only, audited as
-`provider_account.cvp_changed`). Each Mythos model shares the underlying model, limits and
+after approval (on Team to every member). Anthropic exposes no field for it, but its Models
+API lists Mythos only to a verified organization, so the server reads each account's model
+list once per login or token (access token only, never a refresh) and sets `cvp_verified`
+itself (`docs/interface-api.md` → *Claude model list: automatic CVP detection*). Without
+such a reading the operator marks the account in the console (Accounts → "Mythos access…",
+`PATCH /admin/accounts/:id` `{ "cvp_verified": true }`, Claude only, audited as
+`provider_account.cvp_changed`); while a reading stands a contrary value is 409
+`cvp_detected`. Each Mythos model shares the underlying model, limits and
 price with its Fable counterpart; Claude Code 2.1.347 or later carries the ids.
 
 - **Offer.** Mythos is offered while at least one enabled Claude account carries the flag

@@ -6,6 +6,7 @@ import { GROK_USAGE_INTERVAL_MS } from '../services/grok-usage.js';
 import { KIMI_USAGE_INTERVAL_MS } from '../services/kimi-usage.js';
 import { RESET_READ_GRACE_MS } from '../services/account-selection.js';
 import { claudeUsageReadDueAt, claudeUsageReadKey, parseClaudeUsageReadState } from '../services/claude-usage-read.js';
+import { claudeModelAccessDueAt, claudeModelAccessStateOf, modelAccessMismatch } from '../services/claude-model-access.js';
 import { MATTPOCOCK_STATE_KEY } from '../services/mattpocock-skills.js';
 import { FEEDBACK_CONFIG_KEY, FEEDBACK_MODE_KEY } from '../services/feedback/contract.js';
 import type { BuildIdentity } from '../services/feedback/build-identity.js';
@@ -69,6 +70,28 @@ export function claudeUsageReadObligations(snapshot: OwnerStateSnapshot): OwnerW
       return dueAt === null || !row
         ? []
         : [{ key: String(account.id), revision: `${row.id}:${payloadId ?? 'none'}:${state?.attempted_at ?? 'none'}`, dueAt }];
+    });
+}
+/**
+ * Claude accounts whose current canonical head has no model-list reading yet,
+ * or whose last reading was inconclusive and its backoff ran out
+ * (`claude-model-access.ts`): one read per head, never a periodic poll.
+ */
+export function claudeModelAccessObligations(snapshot: OwnerStateSnapshot): OwnerWorkObligation[] {
+  if (!enabled(snapshot, 'claude')) return [];
+  return snapshot.accounts
+    .all()
+    .filter(
+      (account) => account.engine === 'claude' && account.state === 'enabled' && !account.mergedIntoAccountId,
+    )
+    .flatMap((account) => {
+      const state = claudeModelAccessStateOf(snapshot, account.id);
+      const payloadId = account.payloadId ?? null;
+      // A decisive reading the flag does not follow is due at once (applied without a read).
+      const dueAt = modelAccessMismatch(account, state) ? 0 : claudeModelAccessDueAt({ payloadId, state });
+      return dueAt === null
+        ? []
+        : [{ key: String(account.id), revision: `${payloadId ?? 'none'}:${state?.checked_at ?? 'none'}:${account.cvpVerified ? 1 : 0}`, dueAt }];
     });
 }
 export function chatGptUsageObligations(
