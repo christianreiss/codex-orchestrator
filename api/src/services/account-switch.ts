@@ -237,8 +237,10 @@ export interface PoolPositionInput {
   refresh_state?: string | null;
   /** The account's quota reserve (`provider_accounts.reserve_percent`); absent: none. */
   reserve_percent?: number | null;
-  /** The engine policy's `reserve_release_hours`: the reserve shrinks to 0 over these hours before the weekly reset. Absent: no release. */
+  /** The engine policy's `reserve_release_hours`: the reserve shrinks to its floor over these hours before the weekly reset. Absent: no release. */
   reserve_release_hours?: number | null;
+  /** The engine policy's `reserve_floor_percent`: the points of the reserve the release never frees. Absent: 0. */
+  reserve_floor_percent?: number | null;
 }
 
 /**
@@ -274,7 +276,7 @@ export function poolPosition(account: PoolPositionInput, now: number): PoolPosit
   const exhausted = !unlimited && !!until && Date.parse(until) > now;
   // The reserve shrinks before a proven weekly reset; a monthly Grok period has none (`grokPoolWindow`).
   const weeklyResetsAt = billing ? billing.weekly_resets_at : str(usage.weekly_resets_at);
-  const reserve = releasedReserve(account.reserve_percent, { weeklyResetsAt, releaseHours: account.reserve_release_hours, now });
+  const reserve = releasedReserve(account.reserve_percent, { weeklyResetsAt, releaseHours: account.reserve_release_hours, floor: account.reserve_floor_percent, now });
   const { used, score } = accountScore({ windows: [short, billing ? billing.score : weekly], unlimited, full: blocked || exhausted, reserve });
   return {
     score,
@@ -490,7 +492,7 @@ export class AccountSwitchService {
     const drains = await readStoredDrains(this.db, engine);
     const owned = ownerRuntimeFor(this.db).state.snapshot();
     const now = Date.now();
-    const releaseHours = parseStoredPolicy(owned.setting(accountPolicyKey(engine))).reserve_release_hours;
+    const releasePolicy = parseStoredPolicy(owned.setting(accountPolicyKey(engine)));
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const str = (v: unknown) => (typeof v === 'string' ? v : null);
     // The listed row already carries the effective quota policy and snapshot.
@@ -501,7 +503,7 @@ export class AccountSwitchService {
         const verification = headVerdict(owned, a);
         // An active overdrive drain suspends the reserve for scoring and limits; the release before the weekly reset shrinks it.
         const position = poolPosition(
-          { ...a, verification_state: verification, reserve_percent: effectiveReserve(a.reserve_percent, drains.find((d) => d.account_id === a.id)), reserve_release_hours: releaseHours },
+          { ...a, verification_state: verification, reserve_percent: effectiveReserve(a.reserve_percent, drains.find((d) => d.account_id === a.id)), reserve_release_hours: releasePolicy.reserve_release_hours, reserve_floor_percent: releasePolicy.reserve_floor_percent },
           now,
         );
         const billing = a.engine === 'grok' ? grokPoolWindow(usage.current_window as GrokUsageWindow | null | undefined, now) : null;

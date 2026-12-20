@@ -64,6 +64,23 @@ describe('pool position of a listed account', () => {
     expect(poolPosition(row({ reserve_percent: 10, reserve_release_hours: 72 }, { weekly_resets_at: '2026-12-25T00:00:00Z' }), now).reserve_percent).toBe(10);
   });
 
+  it('releases the reserve only down to its floor, and never when the reserve is not above it', () => {
+    const at = (iso: string) => Date.parse(iso);
+    const release = (when: string, reserve = 10, floor = 3) => poolPosition(row({ reserve_percent: reserve, reserve_release_hours: 24, reserve_floor_percent: floor }), at(when));
+    // 10 % with a 3-point floor: 3 + ceil(7 × left / 24 h). Outside the window the whole reserve counts.
+    expect(release('2026-11-28T23:59:00Z')).toMatchObject({ reserve_percent: 10, reserve_releasing: false });
+    expect(release('2026-11-29T12:00:00Z')).toMatchObject({ score: 94, used: 87, reserve_percent: 7, reserve_releasing: true });
+    // The last minute still holds more than the floor (rounded up), never less.
+    expect(release('2026-11-29T23:59:00Z').reserve_percent).toBe(4);
+    // A floor of 0 is the plain linear release.
+    expect(release('2026-11-29T12:00:00Z', 10, 0).reserve_percent).toBe(5);
+    // A reserve at or below the floor is never released.
+    expect(release('2026-11-29T23:59:00Z', 3, 3)).toMatchObject({ reserve_percent: 3, reserve_releasing: false });
+    expect(release('2026-11-29T23:59:00Z', 2, 3)).toMatchObject({ reserve_percent: 2, reserve_releasing: false });
+    // Without a floor given (older callers) the release goes down to 0.
+    expect(poolPosition(row({ reserve_percent: 10, reserve_release_hours: 24 }), at('2026-11-29T23:59:00Z')).reserve_percent).toBe(1);
+  });
+
   it('adds the quota reserve to the score and keeps the raw figure as used', () => {
     // 87 % used with a 10-point reserve scores 97; the fleet treats it as that full.
     expect(poolPosition(row({ reserve_percent: 10 }), now)).toMatchObject({ score: 97, used: 87, reserve_percent: 10 });

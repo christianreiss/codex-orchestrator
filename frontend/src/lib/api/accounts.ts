@@ -275,8 +275,10 @@ export interface AccountPolicy {
   pause_hold_seconds: number;
   /** Reset-aware: an account whose proven weekly reset is this many hours away is used up to `hard_ceiling`; 0 off. Absent on an older server. */
   use_up_before_reset_hours?: number;
-  /** Every strategy: an account's quota reserve shrinks linearly to 0 over this many hours before its proven weekly reset; 0 off. Absent on an older server. */
+  /** Every strategy: an account's quota reserve shrinks linearly to its floor over this many hours before its proven weekly reset; 0 off. Absent on an older server. */
   reserve_release_hours?: number;
+  /** The points of an account's quota reserve the release never frees (0..20, default 3). Absent on an older server. */
+  reserve_floor_percent?: number;
   /**
    * Auto-drain: the server drains an account to 100 % in the 24 h before its weekly reset (Claude only,
    * under the automatic policy; always false elsewhere). Absent on an older server.
@@ -284,7 +286,7 @@ export interface AccountPolicy {
   auto_drain?: boolean;
 }
 export type AccountPolicyChanges = Partial<
-  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours" | "reserve_release_hours" | "auto_drain">
+  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours" | "reserve_release_hours" | "reserve_floor_percent" | "auto_drain">
 >;
 
 /** One live scope: every session of one user on one host shares this binding. */

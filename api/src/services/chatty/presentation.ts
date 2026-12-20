@@ -571,7 +571,7 @@ const PRESENTERS: Record<string, Presenter> = {
         ...(paused ? ['New sessions stop using this account; running sessions keep their lease.'] : []),
         ...(enabled ? ['New sessions may use this account again.'] : []),
         ...(reserved
-          ? [`Sessions hand over and new ones start elsewhere ${String(args.reserve_percent)} points before this account's limit; that share stays for your own use, such as the provider's web chat. Before the weekly reset the engine policy releases it step by step (reserve_release_hours), so it does not expire unused.`]
+          ? [`Sessions hand over and new ones start elsewhere ${String(args.reserve_percent)} points before this account's limit; that share stays for your own use, such as the provider's web chat. Before the weekly reset the engine policy releases it step by step (reserve_release_hours), down to a floor that stays (reserve_floor_percent), so most of it does not expire unused.`]
           : []),
         ...(!changes.length ? [`No field changes; account ${name} already matches.`] : []),
       ],

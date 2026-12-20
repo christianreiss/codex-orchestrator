@@ -172,7 +172,7 @@ export function projectPool(s: OwnerStateSnapshot, engine: Engine, now: number =
   const stored = parseStoredPolicy(s.setting(accountPolicyKey(engine)));
   const policy = withDrains(stored, drains, (id) => {
     const drain = drains.find((d) => d.account_id === id);
-    return effectiveReserve(s.accounts.get(id)?.reservePercent, drain, drain ? drainReserveRelease(drain, stored.reserve_release_hours, now) : null);
+    return effectiveReserve(s.accounts.get(id)?.reservePercent, drain, drain ? drainReserveRelease(drain, stored, now) : null);
   });
   const members = s.accounts.by('engine', engine).map((account) => {
     const usable = ownedAccountUsable(s, account);

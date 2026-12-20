@@ -68,21 +68,36 @@ export function reservePercentOf(value: unknown): number {
   return Math.max(0, Math.min(RESERVE_MAX_PERCENT, n));
 }
 
-/** What the reserve release needs: the account's weekly reset and the engine policy's `reserve_release_hours`. */
+/**
+ * What the reserve release needs: the account's weekly reset, the engine
+ * policy's `reserve_release_hours` and its `reserve_floor_percent`.
+ */
 export interface ReserveRelease {
   weeklyResetsAt: string | null | undefined;
   releaseHours: number | null | undefined;
+  /** The points of the reserve that are never released (`reserveFloorOf`); absent: 0. */
+  floor?: number | null;
   now: number;
+}
+
+/**
+ * The part of an account's reserve the release never frees (operator decision
+ * 2026-12-20): the policy's `reserve_floor_percent`, but never more than the
+ * reserve itself. It keeps the share for the operator's own use (the web chat)
+ * until the weekly reset, however far the release has come.
+ */
+export function reserveFloorOf(configured: unknown, floor: unknown): number {
+  return Math.min(reservePercentOf(configured), reservePercentOf(floor));
 }
 
 /**
  * The quota reserve after its release before the weekly reset (operator
  * decision 2026-12-19): within `releaseHours` of the account's proven weekly
- * reset (`weeklyDeadline`, never a guess) the reserve shrinks linearly to 0,
- * so what the operator has not used by then goes to the fleet instead of
- * expiring. Whole points, rounded up: never less than the linear share.
- * Without a proven reset, without a release (0 hours) or outside the window it
- * is the configured reserve.
+ * reset (`weeklyDeadline`, never a guess) the reserve shrinks linearly to its
+ * floor (`reserveFloorOf`, 0 without one), so what the operator has not used by
+ * then goes to the fleet instead of expiring. Whole points, rounded up: never
+ * less than the linear share. Without a proven reset, without a release (0
+ * hours) or outside the window it is the configured reserve.
  */
 export function releasedReserve(configured: unknown, release?: ReserveRelease | null): number {
   const reserve = reservePercentOf(configured);
@@ -90,9 +105,10 @@ export function releasedReserve(configured: unknown, release?: ReserveRelease | 
   if (!reserve || !release || !(hours > 0)) return reserve;
   const deadline = weeklyDeadline(release.weeklyResetsAt, release.now);
   if (deadline === null) return reserve;
+  const floor = reserveFloorOf(reserve, release.floor);
   const window = hours * 3_600_000;
   const left = deadline - release.now;
-  return left >= window ? reserve : Math.max(0, Math.min(reserve, Math.ceil((reserve * left) / window)));
+  return left >= window ? reserve : Math.max(floor, Math.min(reserve, floor + Math.ceil(((reserve - floor) * left) / window)));
 }
 
 /**

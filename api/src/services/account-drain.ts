@@ -2,7 +2,7 @@ import type { Database } from '../db/client.js';
 import { ConflictError, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { quotaWindowScore, reservedScore, reservePercentOf, weeklyDeadline } from './account-selection.js';
+import { quotaWindowScore, reserveFloorOf, reservedScore, reservePercentOf, weeklyDeadline } from './account-selection.js';
 import { appendAuditLog } from './audit-log.js';
 import { nowIso } from '../util/timestamp.js';
 import {
@@ -225,8 +225,9 @@ function supersede(drain: StoredDrain, by: number, actor: string | null, now: nu
  */
 export async function settleDrains(db: Database, engine: Engine, pool: DrainAccount[], now = Date.now(), maxTarget = 100): Promise<number> {
   let changed = 0;
-  // The engine policy's reserve release (`reserve_release_hours`): see the `target_reached` latch below.
-  const releaseHours = (await readAccountPolicy(db, engine)).reserve_release_hours ?? 0;
+  // The engine policy's reserve release (`reserve_release_hours`, down to `reserve_floor_percent`): see the `target_reached` latch below.
+  const releasePolicy = await readAccountPolicy(db, engine);
+  const releaseHours = releasePolicy.reserve_release_hours ?? 0;
   // Records from before one drain per engine: the newest keeps running, the others are superseded.
   if ((await readStoredDrains(db, engine)).filter((d) => d.state === 'active').length > 1) {
     const repaired = await mutateEngineDrains(db, engine, (drains) => {
@@ -261,14 +262,17 @@ export async function settleDrains(db: Database, engine: Engine, pool: DrainAcco
     const reserve = reservePercentOf(account!.reserve_percent);
     const reach = Math.min(drain.target_percent, maxTarget - reserve);
     // A reserve the policy releases before the account's proven weekly reset
-    // (`releasedReserve`) moves the point where it begins up to the maximum. A
-    // drain there below its own target waits (the score keeps it at its
-    // ceiling) instead of ending, also before the first point is freed, and
-    // goes on with every point the release frees. Ending it would hold the
-    // account as spent for the rest of its week, so the reserve would expire
-    // unused after all.
-    const released = !drain.overdrive && releaseHours > 0 && reserve > 0 && weeklyDeadline(account!.weekly_resets_at, now) !== null;
-    const waits = released && weekly !== null && weekly < Math.min(drain.target_percent, maxTarget);
+    // (`releasedReserve`) moves the point where it begins up to the maximum
+    // less the floor, the part of the reserve that is never released. A drain
+    // there below its own target waits (the score keeps it at its ceiling)
+    // instead of ending, also before the first point is freed, and goes on
+    // with every point the release frees. Ending it would hold the account as
+    // spent for the rest of its week, so the reserve would expire unused after
+    // all. Once the reserve is down to the floor nothing more is freed: the
+    // drain ends at the maximum less the floor.
+    const floor = reserveFloorOf(account!.reserve_configured_percent ?? account!.reserve_percent, releasePolicy.reserve_floor_percent);
+    const released = !drain.overdrive && releaseHours > 0 && reserve > floor && weeklyDeadline(account!.weekly_resets_at, now) !== null;
+    const waits = released && weekly !== null && weekly < Math.min(drain.target_percent, maxTarget - floor);
     let reason: DrainEndReason | null = weekly !== null && weekly >= reach && !waits ? 'target_reached' : null;
     if (!reason) {
       // A refusal at the weekly limit is the account being done. One of the 5-hour
@@ -353,7 +357,8 @@ export async function startAccountDrain(
   const overdrive = input.overdrive ?? (editing && existing.overdrive === true);
   // The configured reserve, also while a running overdrive drain suspends it.
   const configured = reservePercentOf(account.reserve_configured_percent ?? account.reserve_percent);
-  const reserve = overdrive || input.reserveBound ? 0 : configured;
+  // A reserve the policy releases bounds the drain by its floor only, which the release never frees.
+  const reserve = overdrive ? 0 : input.reserveBound ? reserveFloorOf(configured, input.policy.reserve_floor_percent) : configured;
   const max = drainMaxTarget(engine, input.policy, input.limitPercent, reserve);
   if (max < DRAIN_MIN_TARGET)
     throw new ConflictError(`The account keeps ${configured}% of its quota in reserve, which leaves no drain target from ${DRAIN_MIN_TARGET}%`, 'account_drain_reserve', {
@@ -506,11 +511,13 @@ export async function startAutoDrain(
   const account = autoDrainCandidate(input.pool, await readStoredDrains(db, engine), now);
   if (!account) return null;
   // Never overdrive: the reserve bounds an auto-drain. While the policy releases
-  // reserves before the weekly reset, the drain aims at the engine's maximum and
-  // the shrinking reserve holds it back (`reserveBound`); without a release the
-  // configured reserve comes off the target, as before.
+  // reserves before the weekly reset, the drain aims at the engine's maximum
+  // less the floor the release never frees, and the shrinking reserve holds it
+  // back on the way (`reserveBound`); without a release the configured reserve
+  // comes off the target, as before.
   const reserveBound = (policy.reserve_release_hours ?? 0) > 0;
-  const target = Math.min(100, drainMaxTarget(engine, policy, input.limitPercent, reserveBound ? 0 : (account.reserve_configured_percent ?? account.reserve_percent)));
+  const configuredReserve = account.reserve_configured_percent ?? account.reserve_percent;
+  const target = Math.min(100, drainMaxTarget(engine, policy, input.limitPercent, reserveBound ? reserveFloorOf(configuredReserve, policy.reserve_floor_percent) : configuredReserve));
   let drain: StoredDrain;
   try {
     ({ drain } = await startAccountDrain(db, {

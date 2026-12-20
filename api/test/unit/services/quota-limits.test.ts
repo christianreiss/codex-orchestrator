@@ -73,9 +73,15 @@ describe('the same quota limits for hosts and server-side runs', () => {
 
   it('raises the limit as the reserve is released before the weekly reset', async () => {
     const hours = (h: number) => h * 3_600_000;
-    // 6 h before the reset, a 20 % reserve released over the default 24 h counts 5 %.
-    expect(await install(80, {}, 20, hours(6)).host()).toMatchObject({ quota_limit_percent: 90, quota_snapshot: { reserve_percent: 5 } });
+    // 6 h before the reset, a 20 % reserve released over the default 24 h down to the default 3-point floor counts 3 + ceil(17 × 6 / 24) = 8 %.
+    expect(await install(80, {}, 20, hours(6)).host()).toMatchObject({ quota_limit_percent: 87, quota_snapshot: { reserve_percent: 8 } });
     expect(await install(80, {}, 20, hours(6)).serverRun()).toBe(1);
+    // Without a floor the release goes down to 0: 5 %.
+    const noFloor = { account_policy_claude: JSON.stringify({ reserve_floor_percent: 0 }) };
+    expect(await install(80, noFloor, 20, hours(6)).host()).toMatchObject({ quota_limit_percent: 90, quota_snapshot: { reserve_percent: 5 } });
+    // A floor above the reserve never releases it.
+    const bigFloor = { account_policy_claude: JSON.stringify({ reserve_floor_percent: 20 }) };
+    expect(await install(80, bigFloor, 10, hours(6)).host()).toMatchObject({ quota_snapshot: { reserve_percent: 10 } });
     // With the release off it holds to the reset.
     const off = { account_policy_claude: JSON.stringify({ reserve_release_hours: 0 }) };
     expect(await install(80, off, 20, hours(6)).host()).toMatchObject({ quota_limit_percent: 75, quota_snapshot: { reserve_percent: 20 } });

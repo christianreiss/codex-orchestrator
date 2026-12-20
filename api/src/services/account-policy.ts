@@ -44,9 +44,12 @@ const policySchema = z
     // Reset-aware only: an account whose proven weekly reset is this close is
     // used up to the hard ceiling, the soft ceiling does not hold it back. 0: off.
     use_up_before_reset_hours: z.number().int().min(0).max(72),
-    // Every strategy: an account's quota reserve shrinks linearly to 0 over
-    // this many hours before its proven weekly reset (`releasedReserve`). 0: off.
+    // Every strategy: an account's quota reserve shrinks linearly to its floor
+    // over this many hours before its proven weekly reset (`releasedReserve`). 0: off.
     reserve_release_hours: z.number().int().min(0).max(72),
+    // The points of a reserve the release never frees (`reserveFloorOf`): what
+    // stays for the operator's own use, such as the web chat. 0: the whole reserve is released.
+    reserve_floor_percent: z.number().int().min(0).max(20),
   })
   .strict()
   .refine((p) => p.hard_ceiling >= p.soft_ceiling, { message: 'hard_ceiling must be at least soft_ceiling' });
@@ -168,6 +171,7 @@ export const DEFAULT_ACCOUNT_POLICY: StoredAccountPolicy = {
   pause_hold_seconds: 90,
   use_up_before_reset_hours: 24,
   reserve_release_hours: 24,
+  reserve_floor_percent: 3,
 };
 
 export const accountPolicyKey = (engine: Engine) => `account_policy_${engine}`;
@@ -430,7 +434,7 @@ export function parseStoredPolicy(raw: string | null | undefined): AccountPolicy
 export async function readAccountPolicy(db: PersistenceTransaction, engine: Engine): Promise<AccountPolicy> {
   const stored = await readStoredDrains(db, engine);
   const parsed = parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine)));
-  const reserves = drainReserves(db, stored, parsed.reserve_release_hours);
+  const reserves = drainReserves(db, stored, parsed);
   const policy = withDrains(parsed, stored, (id) => reserves.get(id) ?? 0);
   return { ...policy, auto_drain: await readAutoDrain(db, engine) };
 }
@@ -439,23 +443,23 @@ export async function readAccountPolicy(db: PersistenceTransaction, engine: Engi
  * The reserve release of a drained account: a drain lives within one weekly
  * window (it ends `window_reset`), so its `long_resets_at` is that window's reset.
  */
-export function drainReserveRelease(drain: Pick<StoredDrain, 'long_resets_at'>, releaseHours: number, now: number): ReserveRelease {
-  return { weeklyResetsAt: drain.long_resets_at, releaseHours, now };
+export function drainReserveRelease(drain: Pick<StoredDrain, 'long_resets_at'>, policy: Pick<AccountPolicy, 'reserve_release_hours' | 'reserve_floor_percent'>, now: number): ReserveRelease {
+  return reserveRelease(policy, drain.long_resets_at, now);
 }
 
 /** The quota reserves of the drained accounts (`PolicyDrain.reserve`); none without a running drain. */
-function drainReserves(db: PersistenceTransaction, stored: StoredDrain[], releaseHours: number, now = Date.now()): Map<number, number> {
+function drainReserves(db: PersistenceTransaction, stored: StoredDrain[], policy: Pick<AccountPolicy, 'reserve_release_hours' | 'reserve_floor_percent'>, now = Date.now()): Map<number, number> {
   const running = stored.filter((d) => d.state === 'active' || d.state === 'returning');
   if (!running.length) return new Map();
   // An active overdrive drain suspends its account's reserve, and the release before the reset shrinks it (`effectiveReserve`).
   const owner = ownerRuntimeFor(db);
   const accounts = owner.state.snapshot().accounts;
-  return new Map(running.map((d) => [d.account_id, effectiveReserve(accounts.get(d.account_id)?.reservePercent, d, drainReserveRelease(d, releaseHours, now))]));
+  return new Map(running.map((d) => [d.account_id, effectiveReserve(accounts.get(d.account_id)?.reservePercent, d, drainReserveRelease(d, policy, now))]));
 }
 
 /** The reserve release of an account under an engine policy (`releasedReserve`). */
-export function reserveRelease(policy: Pick<AccountPolicy, 'reserve_release_hours'>, weeklyResetsAt: string | null | undefined, now: number): ReserveRelease {
-  return { weeklyResetsAt, releaseHours: policy.reserve_release_hours ?? 0, now };
+export function reserveRelease(policy: Pick<AccountPolicy, 'reserve_release_hours' | 'reserve_floor_percent'>, weeklyResetsAt: string | null | undefined, now: number): ReserveRelease {
+  return { weeklyResetsAt, releaseHours: policy.reserve_release_hours ?? 0, floor: policy.reserve_floor_percent ?? 0, now };
 }
 
 /**

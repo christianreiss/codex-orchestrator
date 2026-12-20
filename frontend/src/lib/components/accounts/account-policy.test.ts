@@ -47,6 +47,22 @@ describe("policy form validation", () => {
     assert.ok(policyIssues({ ...base, reserve_release_hours: 2.5 }).reserve_release_hours);
     assert.ok(policyIssues({ ...base, mode: "manual", reserve_release_hours: -1 }).reserve_release_hours);
   });
+  it("bounds the reserve floor to 0..20 whole points, in both modes", () => {
+    assert.deepEqual(policyIssues({ ...base, reserve_floor_percent: 0 }), {});
+    assert.deepEqual(policyIssues({ ...base, mode: "manual", reserve_floor_percent: 20 }), {});
+    assert.match(policyIssues({ ...base, reserve_floor_percent: 21 }).reserve_floor_percent ?? "", /0 to 20/);
+    assert.ok(policyIssues({ ...base, reserve_floor_percent: 2.5 }).reserve_floor_percent);
+    assert.ok(policyIssues({ ...base, mode: "manual", reserve_floor_percent: -1 }).reserve_floor_percent);
+    // Absent on a server before it: not judged.
+    assert.deepEqual(policyIssues({ ...base }), {});
+  });
+  it("names the reserve floor in the summary when there is one", () => {
+    assert.deepEqual(policyFacts({ ...base, reserve_release_hours: 24, reserve_floor_percent: 3 }), ["Automatic", "Exhaust", "Prefer below 90 % · use up to 99 %", "Release reserve 24 h before reset, keep 3 pt", "Dwell 15 min"]);
+    assert.deepEqual(policyFacts({ ...base, reserve_release_hours: 24, reserve_floor_percent: 0 }).includes("Release reserve 24 h before reset"), true);
+    assert.match(policyFactPairs({ ...base, reserve_release_hours: 12, reserve_floor_percent: 3 }).find((pair) => pair.label === "Reserve")?.hint ?? "", /3 points of it are never released/);
+    // Kept to the reset: the floor changes nothing and is not named.
+    assert.deepEqual(policyFacts({ ...base, mode: "manual", reserve_release_hours: 0, reserve_floor_percent: 3 }), ["Manual", "Reserve kept to reset"]);
+  });
   it("summarises the reserve release when the server sends it", () => {
     assert.deepEqual(policyFacts({ ...base, reserve_release_hours: 24 }), ["Automatic", "Exhaust", "Prefer below 90 % · use up to 99 %", "Release reserve 24 h before reset", "Dwell 15 min"]);
     assert.deepEqual(policyFacts({ ...base, mode: "manual", reserve_release_hours: 0 }), ["Manual", "Reserve kept to reset"]);

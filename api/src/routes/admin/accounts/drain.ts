@@ -30,7 +30,10 @@ export async function withPoolPositions<T extends Listed>(db: Database, listed: 
   // An account without a head pointer is not usable in the pool, whatever its newest credential reads (`headVerdict`).
   const owned = ownerRuntimeFor(db).state.snapshot();
   // The release before the weekly reset shrinks the reserve (`releasedReserve`), per engine policy.
-  const releaseHours = (engine: string) => parseStoredPolicy(owned.setting(accountPolicyKey(engine as Engine))).reserve_release_hours;
+  const releasePolicy = (engine: string) => {
+    const { reserve_release_hours, reserve_floor_percent } = parseStoredPolicy(owned.setting(accountPolicyKey(engine as Engine)));
+    return { reserve_release_hours, reserve_floor_percent };
+  };
   return listed.map((account) => ({
     ...account,
     pool: poolPosition(
@@ -38,7 +41,7 @@ export async function withPoolPositions<T extends Listed>(db: Database, listed: 
         ...account,
         verification_state: headVerdict(owned, account),
         reserve_percent: effectiveReserve(account.reserve_percent, drains.get(account.id)),
-        reserve_release_hours: releaseHours(account.engine),
+        ...releasePolicy(account.engine),
       },
       now,
     ),

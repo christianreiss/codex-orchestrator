@@ -35,11 +35,12 @@ export const STRATEGY_OPTIONS: ReadonlyArray<{ value: PolicyStrategyName; label:
  */
 export function policyFacts(policy: {
   mode: string; strategy: string; soft_ceiling: number; hard_ceiling: number; min_dwell_minutes: number;
-  spread?: string; spread_points?: number; pause?: "on" | "off"; use_up_before_reset_hours?: number; reserve_release_hours?: number;
+  spread?: string; spread_points?: number; pause?: "on" | "off"; use_up_before_reset_hours?: number; reserve_release_hours?: number; reserve_floor_percent?: number;
 }): string[] {
   const pausing = policy.pause === undefined ? [] : [policy.pause === "on" ? "Pausing on" : "Pausing off"];
   const release = policy.reserve_release_hours;
-  const releasing = release === undefined ? [] : [release > 0 ? `Release reserve ${release} h before reset` : "Reserve kept to reset"];
+  const floor = policy.reserve_floor_percent ?? 0;
+  const releasing = release === undefined ? [] : [release > 0 ? `Release reserve ${release} h before reset${floor > 0 ? `, keep ${floor} pt` : ""}` : "Reserve kept to reset"];
   if (policy.mode === "manual") return ["Manual", ...releasing, ...pausing];
   const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
   const limits = usesCeilings((strategy?.value ?? "balanced") as PolicyStrategyName)
@@ -61,7 +62,13 @@ export function policyFactPairs(policy: Parameters<typeof policyFacts>[0]): Arra
   const release = policy.reserve_release_hours;
   const releasing = release === undefined
     ? []
-    : [{ label: "Reserve", value: release > 0 ? `Released ${release} h before reset` : "Kept to reset", hint: "Each account's quota reserve shrinks to 0 over these hours before its weekly reset, so it does not expire unused." }];
+    : [{
+      label: "Reserve",
+      value: release > 0 ? `Released ${release} h before reset` : "Kept to reset",
+      hint: release > 0
+        ? `Each account's quota reserve shrinks over these hours before its weekly reset, so it does not expire unused${(policy.reserve_floor_percent ?? 0) > 0 ? `; ${policy.reserve_floor_percent} points of it are never released` : ", down to 0"}.`
+        : "Each account's quota reserve is kept until its weekly reset.",
+    }];
   if (policy.mode === "manual") return [{ label: "Mode", value: "Manual" }, ...releasing, ...pausing];
   const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
   const spread = policy.spread ?? "normal";
@@ -100,9 +107,11 @@ export interface PolicyDraft {
   use_up_before_reset_hours?: number;
   /** Both modes, every strategy; absent on a server before it. */
   reserve_release_hours?: number;
+  /** The points of a reserve the release never frees; absent on a server before it. */
+  reserve_floor_percent?: number;
 }
 
-type PolicyField = "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours" | "reserve_release_hours";
+type PolicyField = "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause_after_seconds" | "pause_hold_seconds" | "use_up_before_reset_hours" | "reserve_release_hours" | "reserve_floor_percent";
 
 const whole = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
 
@@ -119,6 +128,8 @@ export function policyIssues(policy: PolicyDraft): Partial<Record<PolicyField, s
   // The reserve release applies in both modes: the reserve also bounds launches under the manual policy.
   if (policy.reserve_release_hours !== undefined && (!whole(policy.reserve_release_hours) || policy.reserve_release_hours < 0 || policy.reserve_release_hours > 72))
     issues.reserve_release_hours = "Enter a whole number of hours from 0 to 72.";
+  if (policy.reserve_floor_percent !== undefined && (!whole(policy.reserve_floor_percent) || policy.reserve_floor_percent < 0 || policy.reserve_floor_percent > 20))
+    issues.reserve_floor_percent = "Enter a whole number of points from 0 to 20.";
   if (policy.mode !== "auto") return issues;
   if (usesCeilings(policy.strategy)) {
     if (!whole(policy.soft_ceiling) || policy.soft_ceiling < 50 || policy.soft_ceiling > 99) issues.soft_ceiling = "Enter a whole number from 50 to 99.";

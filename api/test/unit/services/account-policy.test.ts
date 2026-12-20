@@ -239,11 +239,20 @@ describe('reset-aware strategy (use expiring quota first)', () => {
     expect(parseStoredPolicy(JSON.stringify({ strategy: 'reset_aware' }))).toMatchObject({ mode: 'auto', strategy: 'reset_aware', soft_ceiling: 90, hard_ceiling: 99 });
     const stored = { mode: 'auto', strategy: 'exhaust', spread: 'eng', soft_ceiling: 80, hard_ceiling: 95, min_dwell_minutes: 30 } as const;
     // A policy stored before pause rounds existed reads with pausing off.
-    expect(parseStoredPolicy(JSON.stringify(stored))).toEqual({ ...stored, pause: 'off', pause_after_seconds: 120, pause_hold_seconds: 90, use_up_before_reset_hours: 24, reserve_release_hours: 24, spread_points: 10 });
+    expect(parseStoredPolicy(JSON.stringify(stored))).toEqual({ ...stored, pause: 'off', pause_after_seconds: 120, pause_hold_seconds: 90, use_up_before_reset_hours: 24, reserve_release_hours: 24, reserve_floor_percent: 3, spread_points: 10 });
     expect(parseStoredPolicy(JSON.stringify({ ...stored, pause: 'on', pause_hold_seconds: 301 })).pause).toBe('off');
     expect(parseStoredPolicy(JSON.stringify({ ...stored, pause: 'on', pause_after_seconds: 0, pause_hold_seconds: 30 }))).toMatchObject({ pause: 'on', pause_after_seconds: 0, pause_hold_seconds: 30, strategy: 'exhaust' });
     expect(parseStoredPolicy(JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY }))).toEqual({ ...DEFAULT_ACCOUNT_POLICY, spread_points: 20 });
     expect(parseStoredPolicy(JSON.stringify({ strategy: 'soonest' })).strategy).toBe('balanced');
+  });
+
+  it('reads the reserve floor: 3 points unless stored, 0 to 20', () => {
+    expect(parseStoredPolicy(null).reserve_floor_percent).toBe(3);
+    expect(parseStoredPolicy(JSON.stringify({ reserve_floor_percent: 0 })).reserve_floor_percent).toBe(0);
+    expect(parseStoredPolicy(JSON.stringify({ reserve_floor_percent: 20 })).reserve_floor_percent).toBe(20);
+    // Out of range or not a whole number: the stored policy is unreadable and the default holds.
+    expect(parseStoredPolicy(JSON.stringify({ reserve_floor_percent: 21 }))).toEqual({ ...DEFAULT_ACCOUNT_POLICY, spread_points: 20 });
+    expect(parseStoredPolicy(JSON.stringify({ reserve_floor_percent: 2.5 }))).toEqual({ ...DEFAULT_ACCOUNT_POLICY, spread_points: 20 });
   });
 
   it('Wed/Thu/Sun: uses the account closest to its weekly reset first, the fresh one last', () => {
