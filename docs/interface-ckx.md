@@ -394,7 +394,7 @@ They are served by the session's `cxx-agent` stdio server (cxx 1.1.9+ for `conte
 and `effort`) and post to `advisor/ask|close|status` under the session's
 agent-messaging routes; answers arrive as ordinary peer messages headed `ADVISOR/1`.
 Kimi delivers a message only at turn end (see [engine-parity.md](engine-parity.md),
-Kimi idle delivery), so a Kimi caller that needs the answer before going on waits
+Fleet Advisor answers inside a busy turn), so a Kimi caller that needs the answer before going on waits
 with `advisor_status` and `wait_seconds`; the `advisor_ask` result's `next_step`
 says so. For `context:
 ["transcript"]` the cxx-agent reads this session's `agents/main/wire.jsonl` (see

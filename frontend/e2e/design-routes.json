@@ -48,6 +48,10 @@
     "path": "/admin/transfers"
   },
   {
+    "source": "src/routes/(coordination)/advisor/+page.svelte",
+    "path": "/admin/advisor"
+  },
+  {
     "source": "src/routes/(library)/library/+page.svelte",
     "path": "/admin/library"
   },

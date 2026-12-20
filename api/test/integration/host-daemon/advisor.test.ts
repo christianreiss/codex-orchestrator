@@ -12,13 +12,19 @@ import {
   hostDaemonSessions,
   hosts,
 } from '../../../src/db/schema.js';
+import Fastify from 'fastify';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
+import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
+import { registerHostDaemonRoutes } from '../../../src/routes/host-daemon.js';
+import type { RouteContext } from '../../../src/routes/index.js';
+import { hostAuthFingerprint } from '../../../src/services/agent-messaging/internals.js';
 import { AdvisorService, advisorConfigured } from '../../../src/services/advisor.js';
 import { ensureAdvisorHost } from '../../../src/ops/ensure-advisor-host.js';
 import { ADVISOR_FQDN, visibleHost } from '../../../src/services/internal-hosts.js';
 import { pruneHosts } from '../../../src/services/host-lifecycle.js';
 import { parseAdvisorVerdict } from '../../../src/services/advisor-delivery.js';
 import { SERVER_ADDRESS_ID } from '../../../src/services/agent-messaging/groups.js';
+import { isImmediateInformation } from '../../../src/services/agent-messaging/smart-queue.js';
 import { registryEntry } from '../../../src/services/model-registry/index.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import { addRow, bridgeSession, busAddress, changeRow } from '../../helpers/owner-rows.js';
@@ -536,6 +542,8 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
       await handle!.db.select().from(agentBusMessages).where(eq(agentBusMessages.targetAddressId, quickAddress))
     ).at(-1)!;
     expect(delivered).toMatchObject({ senderAddressId: address, deliveryClass: 'coordination', deliveryTiming: 'immediate' });
+    // The claim path takes it as immediate information, so a busy receiver reads it mid-turn.
+    expect(isImmediateInformation(delivered)).toBe(true);
     // Answered: the wait returns at once, with the whole answer.
     const waited = Date.now();
     const status = (await advisor.status(quick, { advisor_session_id: opened.advisor_session_id, wait_seconds: 20 })) as unknown as Record<string, unknown> & {
@@ -559,6 +567,41 @@ describe.skipIf(!handle)('Fleet Advisor over the host daemon', () => {
     expect(listing.availability.models.some((m) => m.efforts.length > 0)).toBe(true);
     expect(listing.availability.models.every((m) => m.default_effort === null || m.efforts.includes(m.default_effort))).toBe(true);
     await advisor.close(quick, { advisor_session_id: opened.advisor_session_id });
+  });
+
+  it('serves ask, a waiting status and close over the bridge routes', async () => {
+    const app = Fastify({ logger: false });
+    await app.register(envelopePlugin);
+    app.decorate('requireAdmin', async () => {});
+    app.decorate('resolveAdmin', async () => null);
+    await registerHostDaemonRoutes(app, { db: owner.db, env, keyring } as unknown as RouteContext);
+    // The bridge checks the session against its host's real credential.
+    const native = await insertNative(callerAddress, callerHostId);
+    await changeRow(owner.db, 'agentSessions', native.id, { hostAuthFingerprint: hostAuthFingerprint(caller.host as never) });
+    try {
+      const post = async (path: string, payload: Record<string, unknown>) => {
+        const response = await app.inject({
+          method: 'POST',
+          url: `/host/agent-sessions/${native.id}/agent-messaging/advisor/${path}`,
+          headers: { 'x-agent-bridge-token': native.id },
+          payload,
+        });
+        return { code: response.statusCode, body: JSON.parse(response.payload) as { data?: Record<string, unknown>; code?: string } };
+      };
+      const asked = await post('ask', { question: 'Over HTTP?', client_message_id: randomUUID() });
+      expect(asked.code).toBe(202);
+      const id = String(asked.body.data!.advisor_session_id);
+      expect(String(asked.body.data!.next_step)).toContain(`advisor_status {advisor_session_id: "${id}", wait_seconds: 25}`);
+      expect((await post('status', { wait_seconds: 3 })).body.code).toBe('validation_failed');
+      const waited = await post('status', { advisor_session_id: id, wait_seconds: 1 });
+      expect(waited).toMatchObject({ code: 200, body: { data: { busy: true, last_turn: { status: 'pending' } } } });
+      await runTurn('Over HTTP, yes.');
+      const answered = await post('status', { advisor_session_id: id, wait_seconds: 5 });
+      expect(answered).toMatchObject({ code: 200, body: { data: { busy: false, last_turn: { reply: 'Over HTTP, yes.' } } } });
+      expect((await post('close', { advisor_session_id: id })).code).toBe(200);
+    } finally {
+      await app.close();
+    }
   });
 
   it('refuses a follow-up while every other slot is taken instead of letting it expire', async () => {

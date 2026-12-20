@@ -45,7 +45,7 @@
   });
 
   const stats = $derived.by((): Stat[] => {
-    if (health.isPending) return ["Advisor", "Daemon", "Slots", "Default model", "Guidance", "Last 24 hours"].map((label) => ({ label, state: "pending" }));
+    if (health.isPending) return ["Advisor", "Daemon", "Slots", "Default model", "Guidance", "Opened in 24 h", "Failed in 24 h"].map((label) => ({ label, state: "pending" }));
     const h = health.data;
     if (!h) return [{ label: "Advisor", state: "error" }];
     const d = h.daemon;
@@ -55,7 +55,9 @@
       d ? { label: "Slots", value: `${d.busy} of ${d.max_parallel}`, hint: `${d.open} open sessions; idle ones close after ${d.idle_minutes} min` } : { label: "Slots", word: "—" },
       { label: "Default model", word: h.availability.default ? `${h.availability.default.engine}/${h.availability.default.model}` : "None" },
       { label: "Guidance", word: h.guidance.enabled ? "Served" : "Withheld", hint: h.guidance.enabled ? "Agents read the Fleet Advisor section" : advisorReason(h.guidance.reason) },
-      { label: "Last 24 hours", value: `${h.last_24h.opened} opened · ${h.last_24h.failed} failed`, hint: `${h.last_24h.turns} answered turns` },
+      // One figure per stat: a figure never wraps, so two counts in one would overflow a phone.
+      { label: "Opened in 24 h", value: h.last_24h.opened, hint: `${h.last_24h.turns} answered turns` },
+      { label: "Failed in 24 h", value: h.last_24h.failed, tone: h.last_24h.failed > 0 ? "warning" : "default" },
     ];
   });
 </script>

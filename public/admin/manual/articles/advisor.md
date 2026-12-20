@@ -34,7 +34,7 @@ The **Health** strip answers whether agents can ask right now:
 - **Slots**: busy versus the maximum.
 - **Default model**: what an agent gets without naming one.
 - **Guidance**: whether hosts are served the *Fleet Advisor* section of their instructions. It is withheld after six hours offline.
-- **Last 24 hours**: sessions opened and failed.
+- **Opened in 24 h** and **Failed in 24 h**: sessions of the last day; the first names the answered turns on hover.
 
 The **Sessions** table lists every advisor of the fleet, newest first and at most 200: caller, kind, model and effort, turns, the latest verdict, state and duration. Search by caller, host or model, and filter by Active, Failed or Closed. Health and the list need `admin.read`.
 

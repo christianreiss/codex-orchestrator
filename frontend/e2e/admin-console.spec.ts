@@ -396,7 +396,7 @@ test("desktop shell exposes direct task navigation and the command palette", asy
   }
   await expect(primary.getByRole("button")).toHaveCount(0);
   const hubPages: Array<[string, string, string[]]> = [
-    ["Coordination", "/admin/agent-messaging", ["Messaging", "Wake-ups", "Git merges", "Shared files", "Workflows", "Plans"]],
+    ["Coordination", "/admin/agent-messaging", ["Messaging", "Wake-ups", "Git merges", "Shared files", "Advisor", "Workflows", "Plans"]],
     ["Activity", "/admin/activity", ["Activity", "Feedback"]],
     ["Providers", "/admin/accounts", ["Accounts", "Engines", "Usage limits"]],
     ["Access & Settings", "/admin/people", ["People", "API keys", "Connectors", "External clients", "Secrets", "Settings"]],

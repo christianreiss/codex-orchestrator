@@ -50,7 +50,7 @@
       </Sheet.Header>
 
       <div class="mt-4 space-y-5">
-        <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-caption">
+        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-caption [&>dd]:[overflow-wrap:anywhere]">
           <dt class="text-muted-foreground">Caller</dt>
           <dd>{who}{#if row.caller.host}{" "}<span class="text-muted-foreground">on {row.caller.host}</span>{/if}{#if row.caller.engine}{" "}<span class="text-muted-foreground">· {row.caller.engine}</span>{/if}</dd>
           <dt class="text-muted-foreground">Model</dt>
