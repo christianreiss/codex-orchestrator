@@ -56,7 +56,13 @@ func (p *picker) accent(engine string) string {
 }
 
 func (p *picker) View() tea.View {
-	v := tea.NewView(p.render())
+	content := ""
+	if !p.probing() {
+		// While the terminal probe waits for answers nothing is drawn, so
+		// the cards never flash before the nebula (probe.go).
+		content = p.render()
+	}
+	v := tea.NewView(content)
 	v.AltScreen = true
 	return v
 }

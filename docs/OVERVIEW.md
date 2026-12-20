@@ -319,7 +319,9 @@ The header Appearance menu applies light, dark, or system mode immediately and s
 
 ## Bare `cxx` launchpad
 
-On a truecolor terminal of at least 76×23 the launchpad wears the nebula:
+On a truecolor terminal of at least 76×23 the launchpad wears the nebula (over
+SSH, where `COLORTERM` is not forwarded, it asks the terminal by XTVERSION and
+XTGETTCAP whether it draws 24-bit colour):
 each engine is a soft cloud of light joined to a centre star under a starry
 sky, and opening a grid pans the camera there; with one engine each model is a
 cloud without a cross: you start in the centre, which says what `enter` starts,
