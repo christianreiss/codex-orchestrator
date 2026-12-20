@@ -143,6 +143,7 @@ CHANGELOG, the runner's Codex pin notes (`runner/*`, `docs/auth-runner.md`),
 | `wrappers/cxx/internal/app/grok/startup.go` (Grok default model/effort) | boot-card display fallback when no config names a model; outside scope |
 | `wrappers/cxx/internal/config/model_version.go` legacy floors | frozen fallback for signed configs that predate `model_catalog.min_cli_versions`; new floors travel only in the signed config |
 | `wrappers/cxx/cmd/terminal-preview` | dev tool with an illustrative menu, not a catalog |
+| `wrappers/cxx/internal/launchpad/mythos.go` `isMythosModel` (the word `mythos` in a Claude id) | a signed catalog entry carries no family or entitlement; mirrors the server's `modelEntitlement` so the launchpad can put Mythos in Fable's place |
 | `api/src/services/git-director.ts` `GIT_DIRECTOR_DEFAULT_MODEL` | a feature setting default, not catalog data |
 | Grok context windows (`grok-models.ts`) | engine-wide, not per model |
 

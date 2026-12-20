@@ -68,7 +68,7 @@ func indexOf(models []Model, id string) int {
 // bottom, from a catalog that lists three versions of each family.
 func TestModelCrossPlacesOneModelPerTier(t *testing.T) {
 	e := claudeFleet()
-	slots, ok := modelCross(e.Models, indexOf(e.Models, e.Model))
+	slots, ok := modelCross(e.Name, e.Models, indexOf(e.Models, e.Model))
 	want := [4]string{"claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
 	if !ok || crossIDs(e.Models, slots) != want {
 		t.Fatalf("cross = %v (ok %v), want ↑→←↓ %v", crossIDs(e.Models, slots), ok, want)
@@ -79,7 +79,7 @@ func TestModelCrossPlacesOneModelPerTier(t *testing.T) {
 // represents its own tier, even when it is not that tier's newest model.
 func TestModelCrossKeepsTheStartModel(t *testing.T) {
 	e := claudeFleet()
-	slots, ok := modelCross(e.Models, indexOf(e.Models, "claude-opus-4-8"))
+	slots, ok := modelCross(e.Name, e.Models, indexOf(e.Models, "claude-opus-4-8"))
 	want := [4]string{"claude-fable-5-2", "claude-opus-4-8", "claude-sonnet-5-5", "claude-haiku-5-5"}
 	if !ok || crossIDs(e.Models, slots) != want {
 		t.Fatalf("cross = %v, want %v", crossIDs(e.Models, slots), want)
@@ -112,7 +112,7 @@ func TestModelCrossFillsByRank(t *testing.T) {
 			[4]string{"a", "c", "", ""}},
 	}
 	for _, tc := range cases {
-		slots, ok := modelCross(tc.models, indexOf(tc.models, tc.anchor))
+		slots, ok := modelCross("", tc.models, indexOf(tc.models, tc.anchor))
 		if !ok || crossIDs(tc.models, slots) != tc.want {
 			t.Fatalf("%s: cross = %v (ok %v), want %v", tc.name, crossIDs(tc.models, slots), ok, tc.want)
 		}
@@ -136,7 +136,7 @@ func TestModelCrossNeedsARankedCatalog(t *testing.T) {
 		{"tier out of range", []Model{tiered("a", 9), tiered("b", 0)}, 0},
 	}
 	for _, tc := range cases {
-		if _, ok := modelCross(tc.models, tc.anchor); ok {
+		if _, ok := modelCross("", tc.models, tc.anchor); ok {
 			t.Fatalf("%s: the cross applies", tc.name)
 		}
 		p := newPicker([]Engine{{Name: "codex", Models: tc.models, Model: tc.models[tc.anchor].ID}}, nil, terminalui.Caps{})

@@ -50,6 +50,7 @@ func cloudShapes() map[string]Engine {
 	for name, e := range crossShapes() {
 		out["cross "+name] = e
 	}
+	out["mythos claude"] = mythosFleet() // the storm on ↑ (mythos_test.go)
 	return out
 }
 
@@ -615,7 +616,7 @@ func TestCloudsGateIgnoresWhichModelsStandOnTheCross(t *testing.T) {
 			wantFit := p.modelSceneFits()
 			wantTier, _ := p.cloudTier(p.stageGeometry().w)
 			for anchor, m := range p.current().Models {
-				slots, ok := modelCross(p.current().Models, anchor)
+				slots, ok := modelCross(p.current().Name, p.current().Models, anchor)
 				if !ok || !crossEligible(m) {
 					continue
 				}

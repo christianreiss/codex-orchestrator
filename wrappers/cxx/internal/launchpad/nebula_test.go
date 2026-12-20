@@ -218,6 +218,7 @@ func TestNebulaSkyNeverCoversWords(t *testing.T) {
 		{[]Engine{codexEngine(), claudeEngine()}, nil}, {[]Engine{codexEngine(), claudeEngine()}, []string{"left"}},
 		{[]Engine{codexEngine(), claudeEngine()}, []string{"right", "right", "down"}},
 		{[]Engine{claudeFleet()}, nil}, {[]Engine{claudeFleet()}, []string{"up", "+"}},
+		{[]Engine{mythosFleet()}, nil}, {[]Engine{mythosFleet()}, []string{"up"}}, // the storm strikes within the minute
 	} {
 		keys := tc.keys
 		p, clk := nebulaPicker(t, tc.engines, 132, 36)
@@ -259,7 +260,7 @@ func TestNebulaIdleRedrawsLittle(t *testing.T) {
 	for _, tc := range []struct {
 		engines []Engine
 		keys    []string
-	}{{[]Engine{codexEngine(), claudeEngine()}, nil}, {[]Engine{codexEngine(), claudeEngine()}, []string{"left"}}, {[]Engine{claudeFleet()}, nil}, {[]Engine{claudeFleet()}, []string{"up"}}, {[]Engine{previewShapes()["codex"]}, []string{"right"}}} {
+	}{{[]Engine{codexEngine(), claudeEngine()}, nil}, {[]Engine{codexEngine(), claudeEngine()}, []string{"left"}}, {[]Engine{claudeFleet()}, nil}, {[]Engine{claudeFleet()}, []string{"up"}}, {[]Engine{previewShapes()["codex"]}, []string{"right"}}, {[]Engine{mythosFleet()}, nil}, {[]Engine{mythosFleet()}, []string{"up"}}} {
 		keys := tc.keys
 		p, clk := nebulaPicker(t, tc.engines, 132, 36)
 		press(t, p, keys...)

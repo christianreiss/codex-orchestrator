@@ -30,6 +30,7 @@ func main() {
 	engines := flag.String("engines", "codex,claude,grok,kimi", "launchpad scene: comma-separated engines on the compass")
 	defaultsState := flag.String("defaults-state", "ok", "launchpad defaults fixture: ok, offline, reject-once, lost-reply, or slow")
 	last := flag.String("last", "", "launchpad scene: engine of the previous launch, the one enter starts")
+	mythos := flag.Bool("mythos", false, "launchpad scene: Claude's sample catalog lists Mythos, as with a CVP-verified account")
 	flag.Parse()
 	if (*engine != "codex" && *engine != "claude" && *engine != "grok" && *engine != "kimi") || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "terminal-preview: use -engine codex, -engine claude, or -engine grok")
@@ -41,7 +42,7 @@ func main() {
 		os.Exit(2)
 	}
 	if *scene == "launchpad" {
-		previewLaunchpad(*engines, *minimal, *defaultsState, *last)
+		previewLaunchpad(*engines, *minimal, *defaultsState, *last, *mythos)
 		return
 	}
 	// --minimal in the wrappers switches every renderer to minimal output, not
@@ -55,7 +56,7 @@ func main() {
 // samples, not the fleet catalog: real menus come from the signed
 // model_catalog, which the server derives from api/src/services/model-registry.
 // Do not keep these ids in step with the registry.
-func previewLaunchpad(list string, minimal bool, defaultsState, last string) {
+func previewLaunchpad(list string, minimal bool, defaultsState, last string, mythos bool) {
 	efforts := []string{"low", "medium", "high", "xhigh"}
 	samples := map[string]launchpad.Engine{
 		// Tiers as the signed catalog carries them: with one engine on the
@@ -78,6 +79,13 @@ func previewLaunchpad(list string, minimal bool, defaultsState, last string) {
 			{ID: "grok-4.7", Tier: 2, Efforts: efforts, DefaultEffort: "high"},
 			{ID: "grok-4.7-build-fast", Tier: 2, Efforts: efforts, DefaultEffort: "high"},
 		}},
+	}
+	if mythos {
+		// The server lists Mythos after Fable while an enabled Claude account
+		// is CVP-verified; the launchpad then puts it in Fable's place.
+		claude := samples["claude"]
+		claude.Models = append([]launchpad.Model{claude.Models[0], {ID: "claude-mythos-5-2", Tier: 5, Efforts: append(efforts, "max"), DefaultEffort: "medium"}}, claude.Models[1:]...)
+		samples["claude"] = claude
 	}
 	var chosen []launchpad.Engine
 	defaults := &previewDefaults{values: map[string]launchpad.FleetDefault{}, state: defaultsState}

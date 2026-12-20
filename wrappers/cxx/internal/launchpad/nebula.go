@@ -115,6 +115,7 @@ type cloud struct {
 	gain         float64 // peak opacity over the canvas
 	wisp         float64 // how much the mist frays the edge: 0 smooth, 1 ragged
 	flame        bool    // flickers like a flame (the effort glow)
+	hard         bool    // dense to its edge, which the mist tears (the Mythos storm)
 }
 
 // reach is how far, in radii, a cloud can show once frayed.
@@ -128,6 +129,9 @@ func (c cloud) at(x, y, n float64) float64 {
 		return 0
 	}
 	f := 1 - math.Max(0, d)
+	if c.hard {
+		f = math.Min(1, 2*f)
+	}
 	f = f * f * (3 - 2*f)
 	texture := 1 - c.wisp*0.4 + c.wisp*0.8*n
 	return c.gain * f * texture
@@ -367,6 +371,15 @@ func (p *picker) composeNebula() nebulaFrame {
 			pl.y += st.y0 + hubOff.y
 			pl.gain *= hubAlpha
 			pills = append(pills, pl)
+		}
+		// The storm's bolt keeps to empty sky, a cell clear of every word.
+		if len(scene.bolt) > 0 && cv.layer(hubAlpha) {
+			for _, c := range scene.bolt {
+				x, y := c.x+st.x0+hubOff.x, c.y+st.y0+hubOff.y
+				if y >= cv.clipTop && y < cv.clipBottom && !cv.nearText(x, y, 1) {
+					cv.glyph(x, y, c.glyph, scene.boltInk, true)
+				}
+			}
 		}
 	} else if showHub {
 		hub = p.hubScene(st)

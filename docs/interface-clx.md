@@ -672,7 +672,9 @@ On an attended terminal, `cxx` with no arguments opens the engine/model/effort
 picker described in `docs/interface-cdx.md` ("Bare `cxx` launchpad"). Its grid expands in the chosen compass direction; Claude normally
 occupies the right slot. On a Claude-only host the launchpad opens on the model
 cross instead: Fable on top, Opus right, Sonnet left, Haiku at the bottom, placed
-by the signed catalog's tiers; `+` and `-`
+by the signed catalog's tiers (while the catalog lists Mythos, Mythos takes Fable's
+place unless the start model is a Fable, and its nebula cloud is a storm;
+`docs/terminal-design.md` §8); `+` and `-`
 set the selected model's effort there. For Claude
 it launches `--model M --effort E`, and for `c`/`r` it adds `--continue` or
 `--resume` (the native picker). `max` is offered as a session-only effort on
@@ -686,7 +688,7 @@ account, with stale/missing readings identified and no provider call.
 
 The web console's launch-picker setting (fleet default, per-host override;
 `clx launch-picker` prints it), `--pick` and `--no-pick` open the Claude
-model cross (Fable, Opus, Sonnet, Haiku by the signed tiers; model clouds in the
+model cross (Fable or Mythos, Opus, Sonnet, Haiku by the signed tiers; model clouds in the
 nebula, where you start in the centre and an arrow opens a model) before an interactive
 `clx` launch; contract and bypass rules in `docs/interface-cdx.md` ("Launch
 picker"). The choice starts as `--model M --effort E`, like the launchpad.
@@ -2671,7 +2673,9 @@ price with its Fable counterpart; Claude Code 2.1.347 or later carries the ids.
   row after Fable, the Fleet Advisor and `/anthropic/v1`). The Fleet Advisor takes Mythos only
   when asked for it, never as its default. While no flagged account is enabled, a stored
   Mythos default or host override is rendered as `claude-fable-5-2` (a `[1m]` suffix kept)
-  and is not rewritten, so it returns when the gate opens; the console warns.
+  and is not rewritten, so it returns when the gate opens; the console warns. On the
+  launchpad's one-engine model cross a launchable Mythos takes Fable's place (cxx
+  1.1.12; `docs/terminal-design.md` §8).
 - **Reporting the model.** `clx` (cxx 1.1.10) sends the launch model (`--model`/`-m`, else
   the fleet override, else the catalog default, as given) on `POST /auth/sessions`, and the
   model the session uses now on every lease heartbeat. The account gate hook records it in

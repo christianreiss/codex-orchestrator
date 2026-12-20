@@ -1722,7 +1722,10 @@ on stderr and exits 2.
   signed catalog ranks at least two launchable models (`model_catalog.models[].tier`),
   the launchpad opens on a cross of that engine's models instead of the single
   model card: ↑ the highest tier, → the second, ← the third, ↓ the lowest (one
-  model per tier first, then by rank; at most four). The arrows (or `hjkl`)
+  model per tier first, then by rank; at most four). A launchable Claude Mythos
+  ranks ahead of its tier, so while the catalog lists it (a CVP-verified account
+  is enabled) it takes Fable's place unless the start model is itself of that
+  tier; its nebula cloud is a storm (cxx 1.1.12). The arrows (or `hjkl`)
   select a model and `+`/`-` (`=` counts as `+`) set its effort, shown in the
   strip under the cross; `enter`/`c`/`r` launch it with the same native argv as
   the grid, `d` saves it as the fleet default, and `tab` opens the full model
@@ -1811,9 +1814,10 @@ on stderr and exits 2.
 After the picker closes, one receipt line stays in scrollback (for example
 `Claude → claude-opus-5-5 · high · new`), and then the engine takes over the
 terminal. `go run ./cmd/terminal-preview -scene launchpad [-engines codex,claude]
-[-last claude] [-minimal]` runs the same picker over sample menus and prints the
+[-last claude] [-minimal] [-mythos]` runs the same picker over sample menus and prints the
 argv instead of launching anything; `-last` names the engine of the previous
-launch, which carries `↵`.
+launch, which carries `↵`, and `-mythos` adds Claude Mythos to the Claude sample
+(its storm cloud takes Fable's place; `docs/terminal-design.md` §8).
 
 ## Launch picker (`cxx launch-picker`)
 

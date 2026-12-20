@@ -37,7 +37,12 @@ func crossEligible(m Model) bool {
 // the anchor represents its own tier, so it is always on the cross. Fewer
 // than four tiers leave room for the next-ranked models. The picks are then
 // placed by tier (catalog order within a tier) through rankSlots.
-func modelCross(models []Model, anchor int) (slots [4]int, ok bool) {
+//
+// Within a tier a Claude Mythos model ranks ahead of the others (mythos.go):
+// the catalog carries Mythos only while the fleet has access, and then the
+// newest Mythos takes the place the newest Fable took. A start model of that
+// tier still stands for it.
+func modelCross(engine string, models []Model, anchor int) (slots [4]int, ok bool) {
 	slots = [4]int{-1, -1, -1, -1}
 	if anchor < 0 || anchor >= len(models) || !crossEligible(models[anchor]) {
 		return slots, false
@@ -56,6 +61,9 @@ func modelCross(models []Model, anchor int) (slots [4]int, ok bool) {
 			ma, mb := models[list[a]], models[list[b]]
 			if ma.Tier != mb.Tier {
 				return ma.Tier > mb.Tier
+			}
+			if xa, xb := isMythosModel(engine, ma.ID), isMythosModel(engine, mb.ID); xa != xb {
+				return xa
 			}
 			return list[a] < list[b]
 		})
@@ -112,7 +120,7 @@ func (p *picker) openCross() bool {
 	if len(p.engines) != 1 || p.current().Disabled != "" {
 		return false
 	}
-	slots, ok := modelCross(p.current().Models, p.cursors[p.focus].model)
+	slots, ok := modelCross(p.current().Name, p.current().Models, p.cursors[p.focus].model)
 	if !ok {
 		return false
 	}
@@ -133,7 +141,7 @@ func (p *picker) escToCross() bool {
 	if !p.crossReady || p.stage != stageGrid {
 		return false
 	}
-	_, ok := modelCross(p.current().Models, p.cursors[p.focus].model)
+	_, ok := modelCross(p.current().Name, p.current().Models, p.cursors[p.focus].model)
 	return ok
 }
 

@@ -221,15 +221,31 @@ func (p *picker) cloudName(t modelTitle, tier nameTier, tint rgb, open bool) str
 	if open {
 		lo, hi = 0.5, 0.9
 	}
+	return p.inkName(t, tier, open, open, func(f float64) rgb { return tint.Mix(white, lo+(hi-lo)*f) })
+}
+
+// modelCloudName is the name of the model in row as its cloud writes it: a
+// Mythos model's in the storm's ink, every other in the engine's tint.
+func (p *picker) modelCloudName(row int, tier nameTier, tint rgb, open bool, flash float64) string {
+	if p.mythosRow(row) {
+		return p.stormName(p.titles[row], tier, open, flash)
+	}
+	return p.cloudName(p.titles[row], tier, tint, open)
+}
+
+// inkName writes the name for tier with ink(f) for the letter f of the way
+// along (0 the first, 1 the last; an id as itself takes the middle), bold when
+// asked; the version is the text ink when open, quiet otherwise.
+func (p *picker) inkName(t modelTitle, tier nameTier, open, bold bool, ink func(f float64) rgb) string {
 	style := func(s string) string { return s }
-	if open {
+	if bold {
 		style = p.bold
 	}
 	if t.raw || tier == nameRaw {
-		return style(p.paint(fg(tint.Mix(white, (lo+hi)/2)), modelName(t.id)))
+		return style(p.paint(fg(ink(0.5)), modelName(t.id)))
 	}
 	return t.set(tier, func(r rune, i, n int) string {
-		return style(p.paint(fg(tint.Mix(white, lo+(hi-lo)*float64(i)/float64(max(1, n-1)))), string(r)))
+		return style(p.paint(fg(ink(float64(i)/float64(max(1, n-1)))), string(r)))
 	}, func(v string) string {
 		if open {
 			return p.paint(p.caps.Palette.Text, v)

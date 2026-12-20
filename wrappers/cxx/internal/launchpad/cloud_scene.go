@@ -47,6 +47,10 @@ type cloudScene struct {
 	texts  []cloudText
 	clouds []cloud
 	pills  []pill
+	// bolt is the Mythos storm's lightning while it strikes, drawn in boltInk
+	// into empty sky only (mythos.go).
+	bolt    []threadCell
+	boltInk rgb
 }
 
 // cloudGeo is where the clouds' parts stand on the stage.
@@ -214,6 +218,7 @@ func (p *picker) cloudScene(st nebStage, t, td float64) cloudScene {
 	white := rgb{R: 255, G: 255, B: 255}
 	mid := g.x0 + g.w/2
 	starRow := p.defaultRow(p.focus)
+	flash, strike := p.lightning(t)
 	var grown float64 // how far the most open cloud has grown
 	for slot, row := range p.slots {
 		if row < 0 {
@@ -223,10 +228,11 @@ func (p *picker) cloudScene(st nebStage, t, td float64) cloudScene {
 		grown = max(grown, gr)
 		title := p.titles[row]
 		nw := title.width(g.tier)
+		storm := p.mythosRow(row)
 		// The cloud's name, with a bare ★ when this model is the fleet
 		// default and nothing else says so (the centre says it for the start
 		// model, an open cloud for itself).
-		name := p.cloudName(title, g.tier, tint, false)
+		name := p.modelCloudName(row, g.tier, tint, false, flash)
 		starred := starRow == row && slot != p.open && !(p.open < 0 && row == p.homeRow)
 		if starred {
 			name += " " + p.paint(p.accent(e.Name), p.glyphs().star)
@@ -245,8 +251,9 @@ func (p *picker) cloudScene(st nebStage, t, td float64) cloudScene {
 		}
 		small := cloud{x: float64(x) + float64(nw)/2, y: float64(g.nameY[slot]) + 0.5, rx: float64(nw)/2 + 9, ry: 2.4, tint: tint.Mix(white, 0.08), gain: 0.16, wisp: 1}
 		light := small
+		k := 0.0 // how far the cloud is on its way to open, eased
 		if gr > 0 {
-			open := p.openCloud(row, g, p.cloudRoom(slot, g), tint)
+			open := p.openCloud(row, g, p.cloudRoom(slot, g), tint, flash)
 			ox := mid - open.w/2
 			switch slot {
 			case 0:
@@ -255,7 +262,7 @@ func (p *picker) cloudScene(st nebStage, t, td float64) cloudScene {
 				ox = g.x0 + g.w - g.pad - open.w
 			}
 			big := cloud{x: float64(ox) + float64(open.w)/2, y: float64(g.blockY[slot]) + float64(g.rows)/2, rx: float64(open.w)/2 + 10, ry: float64(g.rows)/2 + 3, tint: small.tint, gain: 0.34, wisp: 1}
-			k := ease(gr)
+			k = ease(gr)
 			light = cloud{
 				x: lerp(small.x, big.x, k), y: lerp(small.y, big.y, k),
 				rx: lerp(small.rx, big.rx, k), ry: lerp(small.ry, big.ry, k),
@@ -273,12 +280,27 @@ func (p *picker) cloudScene(st nebStage, t, td float64) cloudScene {
 					heat *= float64(p.charge+1) / float64(chargeFrames+1)
 				}
 				barsY := g.blockY[slot] + 2 + g.bars
-				glow := cloud{x: float64(ox) + open.hotX + 0.5, y: float64(barsY) - 0.5, rx: open.spanW/2 + 6, ry: 1.4 + 1.4*heat, tint: tint.Mix(nebWarm, 0.12+0.45*heat), gain: (0.1 + 0.2*heat) * k * p.flicker(t), wisp: 0.8, flame: true}
+				ember := tint // the storm's effort glows like embers
+				if storm {
+					ember = stormBlood
+				}
+				glow := cloud{x: float64(ox) + open.hotX + 0.5, y: float64(barsY) - 0.5, rx: open.spanW/2 + 6, ry: 1.4 + 1.4*heat, tint: ember.Mix(nebWarm, 0.12+0.45*heat), gain: (0.1 + 0.2*heat) * k * p.flicker(t), wisp: 0.8, flame: true}
 				s.clouds = append(s.clouds, glow)
 			}
 		}
-		light.gain *= breathe(td, slot)
-		s.clouds = append(s.clouds, light)
+		if storm {
+			s.clouds = append(s.clouds, stormClouds(light, k, stormSwell(td, slot), flash)...)
+			if gr < 0.5 && flash >= 0.5 {
+				// The bolt hangs from a closed storm's name through the rest
+				// of its zone, only while a pulse is lit.
+				zoneEnd := g.nameY[slot] - g.zone/2 + g.zone
+				s.bolt = append(s.bolt, stormBolt(x+nw/2, g.nameY[slot]+1, zoneEnd-g.nameY[slot]-1, strike^uint32(slot*7919))...)
+				s.boltInk = stormFlash.Mix(rgb{R: 255, G: 255, B: 255}, 0.5*flash)
+			}
+		} else {
+			light.gain *= breathe(td, slot)
+			s.clouds = append(s.clouds, light)
+		}
 		if a := clamp01(1 - 2*gr); a > 0 {
 			s.texts = append(s.texts, cloudText{alpha: a, block: block{x: x, y: g.nameY[slot], lines: []string{name}}})
 		}
@@ -325,13 +347,17 @@ type openedCloud struct {
 // openCloud is the settings of the model in row: its name, the exact id and
 // the key that starts it; its tier, effort and the fleet-default note; and
 // the effort as bars over a strip. Everything is the model's own, so a cloud
-// that is closing keeps showing what it showed.
-func (p *picker) openCloud(row int, g cloudGeo, room int, tint rgb) openedCloud {
+// that is closing keeps showing what it showed. A Mythos cloud writes its name
+// in the storm's ink, which flash bleaches, and its bars run from blood red.
+func (p *picker) openCloud(row int, g cloudGeo, room int, tint rgb, flash float64) openedCloud {
 	e := p.current()
 	m := e.Models[row]
 	title := p.titles[row]
 	label := ansi.StringWidth(crossEffortLabel)
-	left := p.cloudName(title, g.tier, tint, true)
+	left := p.modelCloudName(row, g.tier, tint, true, flash)
+	if p.mythosRow(row) {
+		tint = stormBlood
+	}
 	if !title.raw && g.tier != nameRaw {
 		left += "  " + p.dim(modelName(m.ID))
 	}
