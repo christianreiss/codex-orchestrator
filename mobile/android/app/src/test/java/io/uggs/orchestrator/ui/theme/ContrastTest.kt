@@ -133,6 +133,16 @@ class ContrastTest {
         }
     }
 
+    @Test fun everyEngineColourIsAGraphicOnTheRingTrackAndOnTheRingNumeralTint() {
+        // Ring gauges (Quotas) fill with the engine colour on `surfaceContainerHighest` (the track), 3:1 for a graphic.
+        schemes().forEach { (theme, pair) ->
+            val (scheme, personas) = pair
+            val failures = personas.all().map { (engine, colour) -> "$theme $engine" to Contrast.ratio(colour, scheme.surfaceContainerHighest) }
+                .filter { it.second < Contrast.BOUNDARY_MIN }
+            assertTrue("engine colours under ${Contrast.BOUNDARY_MIN}:1 on the ring track: $failures", failures.isEmpty())
+        }
+    }
+
     @Test fun everyEngineColourIsAtLeast15DeltaEFromEveryOtherEngine() {
         schemes().forEach { (theme, pair) ->
             val all = pair.second.all().entries.toList()

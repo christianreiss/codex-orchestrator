@@ -17,14 +17,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.Account
@@ -44,6 +51,11 @@ import io.uggs.orchestrator.domain.usageTone
 import io.uggs.orchestrator.domain.windowLabel
 import io.uggs.orchestrator.domain.windowReading
 import io.uggs.orchestrator.ui.components.AppIcons
+import io.uggs.orchestrator.ui.components.RING_MAX_FONT_SCALE
+import io.uggs.orchestrator.ui.components.RingArc
+import io.uggs.orchestrator.ui.components.UsageRing
+import io.uggs.orchestrator.ui.components.glyphSize
+import io.uggs.orchestrator.ui.components.paceTickFraction
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.StatusChip
 import io.uggs.orchestrator.ui.components.StatusTone
@@ -51,8 +63,10 @@ import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.UsageLevel
 import io.uggs.orchestrator.ui.components.UsageMeter
 import io.uggs.orchestrator.ui.components.WindowClass
+import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
+import io.uggs.orchestrator.ui.theme.tabular
 
 /** Font scale up to which the two windows of a row sit side by side on a wide window. */
 private const val SIDE_BY_SIDE_MAX_SCALE = 1.15f
@@ -61,13 +75,18 @@ private const val SIDE_BY_SIDE_MAX_SCALE = 1.15f
 const val CHIP_MAX_LINES = 3
 
 /**
- * One account (`AccountQuotaRow`): name and the two-part status, then the short and long windows. The account in
- * use is marked by its "Active" status chip alone: no tint and no leading rail (slop review A-5).
+ * One account (`AccountQuotaRow`): a ring gauge (the long window around the short one) beside the name, the two-part
+ * status and one line per window. Large text, an account without a window and an unlimited account keep the plain
+ * layout with linear bars. The account in use is marked by its "Active" status chip alone: no tint and no leading
+ * rail (slop review A-5). [accent] is the engine's colour: the ring's calm fill (identity, never a status).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier, calm: Boolean = false) {
+fun AccountQuotaRow(
+    account: Account, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier, calm: Boolean = false,
+    accent: Color = MaterialTheme.colorScheme.primary,
+) {
     val inUse = stringResource(R.string.quotas_in_use)
+    val ringed = hasRing(account) && LocalDensity.current.fontScale <= RING_MAX_FONT_SCALE
     Column(
         modifier
             .fillMaxWidth()
@@ -78,20 +97,84 @@ fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: 
             .padding(start = Space.s4, end = Space.s4, top = Space.s3, bottom = Space.s3),
         verticalArrangement = Arrangement.spacedBy(Space.s2),
     ) {
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Space.s2),
-            verticalArrangement = Arrangement.spacedBy(Space.s1),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                accountNameText(account), Modifier.weight(1f).widthIn(min = 120.dp),
-                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            LoginStatus(account)
-            account.usage?.let { UsageStatus(it, now, sessions = account.sessions?.count ?: 0) }
+        if (ringed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalAlignment = Alignment.Top) {
+                AccountRing(account, now, calm, accent, glyphSize(Size.RingAccount), MaterialTheme.typography.titleSmall)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    AccountHeader(account, now)
+                    RingLegends(account, now, calm)
+                }
+            }
+        } else {
+            AccountHeader(account, now)
+            AccountWindows(account, now, calm)
         }
-        AccountWindows(account, now, calm)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountHeader(account: Account, now: Long) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Space.s2),
+        verticalArrangement = Arrangement.spacedBy(Space.s1),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            accountNameText(account), Modifier.weight(1f).widthIn(min = 120.dp),
+            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        LoginStatus(account)
+        account.usage?.let { UsageStatus(it, now, sessions = account.sessions?.count ?: 0) }
+    }
+}
+
+/** An account that shows a ring: not unlimited, and at least one of its two row windows. */
+fun hasRing(account: Account): Boolean = !account.unlimited && rowWindows(account).let { it.first != null || it.second != null }
+
+/** The ring's arc of one window: the colour by consequence ([meterLevel]), the reading's fill, a faded old reading. */
+private fun ringArc(window: UsageWindow, now: Long, calm: Boolean): Pair<RingArc, Double?> {
+    val percent = when (val reading = windowReading(window, now)) {
+        is WindowReading.Current -> reading.percent
+        is WindowReading.Stale -> reading.percent
+        else -> null
+    }
+    val arc = RingArc(percent?.let { (it / 100).toFloat() }, meterLevel(window, now, calm), muted = windowReading(window, now) is WindowReading.Stale)
+    return arc to percent
+}
+
+/**
+ * The account's ring: the long window (week, period) outside, the short one (5 h) inside; with one window a single
+ * ring. The numeral is the fullest current reading, the window that blocks first. The even-pace tick sits on the
+ * outer ring when the server sent a `pace_mark` and the long window has a current reading.
+ */
+@Composable
+fun AccountRing(account: Account, now: Long, calm: Boolean, accent: Color, size: Dp, numeral: TextStyle, modifier: Modifier = Modifier) {
+    val (short, long) = rowWindows(account)
+    val outerWindow = long ?: short ?: return
+    val innerWindow = if (long != null) short else null
+    val (outer, outerPercent) = ringArc(outerWindow, now, calm)
+    val innerArc = innerWindow?.let { ringArc(it, now, calm) }
+    val top = listOfNotNull(outerPercent, innerArc?.second).maxOrNull()
+    val danger = listOfNotNull(outer to outerPercent, innerArc).any { (arc, percent) -> percent != null && percent == top && arc.level == UsageLevel.Danger }
+    val mark = account.paceMark
+    val tick = if (long != null && mark != null) (windowReading(long, now) as? WindowReading.Current)?.let { paceTickFraction(it.percent, mark) } else null
+    UsageRing(outer, accent, size, modifier, inner = innerArc?.first, paceTick = tick) {
+        Text(
+            top?.let { percentText(it) } ?: stringResource(R.string.quotas_no_reading),
+            style = numeral.tabular, maxLines = 1, softWrap = false,
+            color = if (danger) AppTheme.status.error else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** One legend line per ring window, long window first (the outer ring), then the short one (the inner ring). */
+@Composable
+private fun RingLegends(account: Account, now: Long, calm: Boolean) {
+    val (short, long) = rowWindows(account)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        listOfNotNull(long, short).forEach { WindowLegend(it, now, calm = calm) }
     }
 }
 
@@ -189,9 +272,14 @@ private fun fallbackLevel(percent: Double) = when {
     else -> UsageLevel.Ok
 }
 
-/** One window: label, reset and percentage over an 8 dp bar, plus "last known · 43 h ago" or "reset passed". */
+/** What one window says in words, shared by the bar ([WindowMeter]) and the ring's legend line ([WindowLegend]). */
+private class WindowParts(
+    val label: String, val percent: String, val fraction: Float?, val reset: String?, val namedReset: String?,
+    val caption: String?, val stale: Boolean, val description: String,
+)
+
 @Composable
-fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, showReset: Boolean = true, calm: Boolean = false) {
+private fun windowParts(window: UsageWindow, now: Long, showReset: Boolean): WindowParts {
     val label = windowLabelText(windowLabel(window))
     val reading = windowReading(window, now)
     val percent = when (reading) {
@@ -216,23 +304,64 @@ fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, s
         is WindowReading.ResetPassed -> stringResource(R.string.quotas_reset_passed_caption)
         else -> null
     }
+    // Read aloud, and alone under the bar, the time is named as the reset ("Reset in 1 h 20 m").
+    val namedReset = reset?.let { stringResource(R.string.quotas_time_resets, it) }
+    return WindowParts(label, percent, fraction, reset, namedReset, caption, reading is WindowReading.Stale, listOfNotNull(label, spokenPercent, namedReset).joinToString(", "))
+}
+
+/** The "last known · 43 h ago" / "reset passed" line under a window. */
+@Composable
+private fun WindowCaption(window: UsageWindow, caption: String) {
+    Row(Modifier.testTag("caption:${window.slot}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+        Icon(AppIcons.Clock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One window beside the ring: label and percentage, the reset below; the spoken sentence is the bar's. */
+@Composable
+private fun WindowLegend(window: UsageWindow, now: Long, modifier: Modifier = Modifier, calm: Boolean = false) {
+    val parts = windowParts(window, now, showReset = true)
+    val level = meterLevel(window, now, calm)
+    Column(modifier.testTag("window:${window.slot}"), verticalArrangement = Arrangement.spacedBy(Space.half)) {
+        Column(
+            Modifier.clearAndSetSemantics {
+                contentDescription = parts.description
+                parts.fraction?.let { progressBarRangeInfo = ProgressBarRangeInfo(it.coerceIn(0f, 1f), 0f..1f) }
+            },
+        ) {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Text(parts.label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    parts.percent, style = MaterialTheme.typography.titleSmall.tabular,
+                    color = when {
+                        parts.stale -> MaterialTheme.colorScheme.onSurfaceVariant
+                        level == UsageLevel.Danger -> AppTheme.status.error
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+            parts.reset?.let { Text(it, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        parts.caption?.let { WindowCaption(window, it) }
+    }
+}
+
+/** One window: label, reset and percentage over an 8 dp bar, plus "last known · 43 h ago" or "reset passed". */
+@Composable
+fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, showReset: Boolean = true, calm: Boolean = false, accent: Color = Color.Unspecified) {
+    val parts = windowParts(window, now, showReset)
     Column(modifier.testTag("window:${window.slot}"), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-        // Read aloud, and alone under the bar, the time is named as the reset ("Reset in 1 h 20 m").
-        val namedReset = reset?.let { stringResource(R.string.quotas_time_resets, it) }
         val below = LocalDensity.current.fontScale > SIDE_BY_SIDE_MAX_SCALE
         UsageMeter(
-            label, percent, fraction, meterLevel(window, now, calm), reset = if (below) namedReset else reset,
-            description = listOfNotNull(label, spokenPercent, namedReset).joinToString(", "),
+            parts.label, parts.percent, parts.fraction, meterLevel(window, now, calm), reset = if (below) parts.namedReset else parts.reset,
+            description = parts.description,
             // An old reading is drawn faded next to its "last known" caption.
-            muted = reading is WindowReading.Stale,
+            muted = parts.stale,
             // Large text: the reset gets its own line instead of cutting the window label to "5 S…".
             resetBelow = below,
+            accent = accent,
         )
-        if (caption != null) {
-            Row(Modifier.testTag("caption:${window.slot}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                Icon(AppIcons.Clock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        parts.caption?.let { WindowCaption(window, it) }
     }
 }

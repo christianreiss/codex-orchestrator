@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.feature.quotas
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -40,12 +42,19 @@ import io.uggs.orchestrator.domain.windowLabel
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.EngineLogo
+import io.uggs.orchestrator.ui.components.RING_MAX_FONT_SCALE
+import io.uggs.orchestrator.ui.components.RingArc
 import io.uggs.orchestrator.ui.components.StatusChip
 import io.uggs.orchestrator.ui.components.StatusWord
+import io.uggs.orchestrator.ui.components.UsageLevel
+import io.uggs.orchestrator.ui.components.UsageRing
 import io.uggs.orchestrator.ui.components.color
+import io.uggs.orchestrator.ui.components.glyphSize
 import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.Palette
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
+import io.uggs.orchestrator.ui.theme.tabular
 
 /** The engine's product name ("Kimi Code"); an engine this app does not know keeps the server's id. */
 fun engineName(engine: String): String = Engine.of(engine).label.ifEmpty { engine }
@@ -56,21 +65,48 @@ fun EngineBlock(engine: EngineAccounts, now: Long, onAccount: (Account) -> Unit,
     Surface(modifier.fillMaxWidth().testTag("engine:${engine.engine}"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         // A full account whose engine still has another with room is the pool working: its bar stays calm.
         val calm = engineHasRoom(engine)
+        val accent = Engine.of(engine.engine).color()
         Column {
-            EngineHeader(engine)
+            EngineHeader(engine, accent)
             engine.accounts.forEach { account ->
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                AccountQuotaRow(account, now, onClick = { onAccount(account) }, calm = calm)
+                AccountQuotaRow(account, now, onClick = { onAccount(account) }, calm = calm, accent = accent)
             }
         }
     }
 }
 
+/**
+ * The header: the engine's tint, the pool ring when the engine has several accounts and a pool reading (the average
+ * of the pool line's window, in the calm engine colour: a full pool is the pool working, never a status), then the
+ * name, pool chip, pace and the pool line. Large text drops the ring.
+ */
+@Composable
+private fun EngineHeader(engine: EngineAccounts, accent: Color) {
+    val line = poolLine(engine, stringResource(R.string.quotas_account_unnamed))
+    val percent = line?.percent?.takeIf { engine.accounts.size > 1 && LocalDensity.current.fontScale <= RING_MAX_FONT_SCALE }
+    // The same tint as the engine's avatar: the logo's contrast on it is part of ContrastTest.
+    val tint = Modifier.fillMaxWidth().background(accent.copy(alpha = Palette.ENGINE_TINT_ALPHA)).padding(start = Space.s4, end = Space.s4, top = Space.s4, bottom = Space.s3)
+    if (percent == null) {
+        EngineHeaderText(engine, tint)
+        return
+    }
+    Row(tint, horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalAlignment = Alignment.CenterVertically) {
+        UsageRing(RingArc((percent / 100).toFloat(), UsageLevel.Ok), accent, glyphSize(Size.RingPool), Modifier.testTag("pool-ring:${engine.engine}")) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(percentText(percent), style = MaterialTheme.typography.titleMedium.tabular, maxLines = 1, softWrap = false)
+                Text(stringResource(R.string.quotas_pool_ring_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+            }
+        }
+        EngineHeaderText(engine, Modifier.weight(1f))
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EngineHeader(engine: EngineAccounts) {
+private fun EngineHeaderText(engine: EngineAccounts, modifier: Modifier) {
     val kind = Engine.of(engine.engine)
-    Column(Modifier.fillMaxWidth().padding(start = Space.s4, end = Space.s4, top = Space.s4, bottom = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Space.s2),

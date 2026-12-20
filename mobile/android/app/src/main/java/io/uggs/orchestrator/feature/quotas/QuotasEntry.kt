@@ -201,7 +201,7 @@ private fun QuotasContent(
     // A deep link opens its sheet once (not again after closing it or rotating).
     var linkHandled by rememberSaveable(route.engine, route.account) { mutableStateOf(false) }
     val summary = quotaSummary(snapshot)
-    val headerItems = 1 + if (state.refreshError != null) 1 else 0
+    val headerItems = 1 + (if (showEngineDials(snapshot, LocalConfiguration.current.fontScale)) 1 else 0) + (if (state.refreshError != null) 1 else 0)
     val engineIndex = { engine: String -> snapshot.engines.indexOfFirst { it.engine == engine }.takeIf { it >= 0 }?.plus(headerItems) }
 
     LaunchedEffect(route.engine, route.account, snapshot) {
@@ -216,7 +216,8 @@ private fun QuotasContent(
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().testTag("quotas-pull")) {
         QuotasGrid(snapshot, state, grid, padding, summaryClick = {
             summary.firstProblemEngine?.let(engineIndex)?.let { scope.launch { grid.animateScrollToItem(it) } }
-        }, onAccount = { engine, account -> setOpen("$engine/$account") }, onRefresh = onRefresh)
+        }, onDial = { engine -> engineIndex(engine)?.let { scope.launch { grid.animateScrollToItem(it) } } },
+            onAccount = { engine, account -> setOpen("$engine/$account") }, onRefresh = onRefresh)
     }
 
     val selected = open?.let { key ->
@@ -237,11 +238,13 @@ private fun QuotasGrid(
     grid: LazyGridState,
     padding: PaddingValues,
     summaryClick: () -> Unit,
+    onDial: (String) -> Unit,
     onAccount: (String, Long) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val expanded = Layout.windowClass == WindowClass.Expanded
     val gutter = Layout.gutter
+    val dials = showEngineDials(snapshot, LocalConfiguration.current.fontScale)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
             columns = if (expanded) GridCells.Adaptive(400.dp) else GridCells.Fixed(1),
@@ -252,6 +255,7 @@ private fun QuotasGrid(
             verticalArrangement = Arrangement.spacedBy(Space.s4),
         ) {
             item(key = "summary", span = { GridItemSpan(maxLineSpan) }) { SummaryStrip(snapshot, state.now, summaryClick) }
+            if (dials) item(key = "dials", span = { GridItemSpan(maxLineSpan) }) { EngineDialRow(snapshot, state.now, onDial) }
             val error = state.refreshError
             if (error != null) item(key = "refresh-error", span = { GridItemSpan(maxLineSpan) }) {
                 InlineError(

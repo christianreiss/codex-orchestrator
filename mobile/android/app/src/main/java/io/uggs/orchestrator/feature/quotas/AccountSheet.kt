@@ -1,6 +1,7 @@
 package io.uggs.orchestrator.feature.quotas
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
@@ -53,7 +55,9 @@ import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.EngineLogo
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.StatusWord
+import io.uggs.orchestrator.ui.components.RING_MAX_FONT_SCALE
 import io.uggs.orchestrator.ui.components.color
+import io.uggs.orchestrator.ui.components.glyphSize
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 
@@ -90,7 +94,7 @@ fun AccountSheet(
             Section(R.string.quotas_sheet_login) { LoginSection(account, now) }
             Section(R.string.quotas_sheet_usage) { UsageSection(engine, account, now) }
             Section(R.string.quotas_sheet_sessions) { SessionsSection(engine, account) }
-            Section(R.string.quotas_sheet_windows) { WindowsSection(account, now, calm = engineHasRoom(engine)) }
+            Section(R.string.quotas_sheet_windows) { WindowsSection(account, now, calm = engineHasRoom(engine), accent = Engine.of(engine.engine).color()) }
             account.paceMark?.let { mark -> Section(R.string.quotas_sheet_pace) { PaceMark(mark, account.paceMarkKind) } }
             // Large text: only "Open in console" stays pinned; the note and the account actions scroll with the details.
             if (largeText) { ManageNote(state.manage); if (state.canManage) AccountActionButtons(engine.engine, account, state, actions) }
@@ -266,22 +270,28 @@ private fun SessionsSection(engine: EngineAccounts, account: Account) {
 }
 
 @Composable
-private fun WindowsSection(account: Account, now: Long, calm: Boolean) {
+private fun WindowsSection(account: Account, now: Long, calm: Boolean, accent: Color) {
     if (account.unlimited) { StatusWord(stringResource(R.string.quotas_unlimited), StatusTone.Ok, icon = AppIcons.Check); return }
+    // The hero ring above the exact bars: the account at a glance, then every window with its absolute reset.
+    if (hasRing(account) && LocalDensity.current.fontScale <= RING_MAX_FONT_SCALE) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            AccountRing(account, now, calm, accent, glyphSize(Size.RingHero), MaterialTheme.typography.headlineSmall, Modifier.testTag("sheet-ring"))
+        }
+    }
     val (short, long) = rowWindows(account)
     val windows = listOfNotNull(short, long) + extraWindows(account)
     if (windows.isEmpty()) {
         Body(noteText(account.note)?.let { stringResource(it) } ?: stringResource(R.string.quotas_note_no_reading))
         return
     }
-    windows.forEach { window -> SheetWindow(window, now, calm) }
+    windows.forEach { window -> SheetWindow(window, now, calm, accent) }
 }
 
 @Composable
-private fun SheetWindow(window: UsageWindow, now: Long, calm: Boolean) {
+private fun SheetWindow(window: UsageWindow, now: Long, calm: Boolean, accent: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
         // The line below states the reset absolute and relative, so the meter does not repeat it.
-        WindowMeter(window, now, showReset = false, calm = calm)
+        WindowMeter(window, now, showReset = false, calm = calm, accent = accent)
         epochMillis(window.resetsAt)?.let { at ->
             val relative = RelativeTime.between(now, at)
             val words = if (relative.past) stringResource(R.string.quotas_reset_passed) else stringResource(R.string.quotas_reset_in, durationText(relative))

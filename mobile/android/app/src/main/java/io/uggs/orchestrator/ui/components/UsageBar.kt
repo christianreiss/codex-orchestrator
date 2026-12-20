@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -36,8 +38,8 @@ import io.uggs.orchestrator.ui.theme.tabular
 enum class UsageLevel { Ok, Warning, Danger, Unknown }
 
 @Composable
-private fun UsageLevel.fill(): Color = when (this) {
-    UsageLevel.Ok -> MaterialTheme.colorScheme.primary
+private fun UsageLevel.fill(accent: Color): Color = when (this) {
+    UsageLevel.Ok -> accent.takeOrElse { MaterialTheme.colorScheme.primary }
     UsageLevel.Warning -> AppTheme.status.warning
     UsageLevel.Danger -> AppTheme.status.error
     UsageLevel.Unknown -> Color.Transparent
@@ -50,10 +52,11 @@ private fun UsageLevel.fill(): Color = when (this) {
  * off, because Compose scales finite animations).
  */
 @Composable
-fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, muted: Boolean = false) {
+fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, muted: Boolean = false, accent: Color = Color.Unspecified) {
     val target = fraction?.coerceIn(0f, 1f) ?: 0f
     val animated by animateFloatAsState(target, tween(Motion.BAR_MS, easing = Motion.EmphasizedDecelerate), label = "usage")
-    val track = MaterialTheme.colorScheme.outlineVariant
+    // The engine colour reaches 3:1 on `surfaceContainerHighest` in both themes (ContrastTest), not on `outlineVariant`.
+    val track = if (accent.isSpecified) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.outlineVariant
     val bar = modifier.fillMaxWidth().height(Size.UsageBar).clip(AppShape.Pill)
     if (fraction == null) {
         Box(bar.border(1.dp, track, AppShape.Pill))
@@ -61,7 +64,7 @@ fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier,
     }
     Box(bar.background(track)) {
         if (level != UsageLevel.Unknown) {
-            val fill = level.fill().let { if (muted) it.copy(alpha = 0.45f) else it }
+            val fill = level.fill(accent).let { if (muted) it.copy(alpha = 0.45f) else it }
             // A non-zero reading always shows a sliver, so 1 % is not mistaken for "no reading".
             Box(Modifier.fillMaxHeight().fillMaxWidth(if (target > 0f) animated.coerceAtLeast(0.015f) else 0f).clip(AppShape.Pill).background(fill))
         }
@@ -85,6 +88,7 @@ fun UsageMeter(
     description: String = listOfNotNull(label, percent, reset).joinToString(", "),
     muted: Boolean = false,
     resetBelow: Boolean = false,
+    accent: Color = Color.Unspecified,
 ) {
     Column(
         modifier.clearAndSetSemantics {
@@ -103,7 +107,7 @@ fun UsageMeter(
             if (reset != null && !resetBelow) Text(reset, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             Text(percent, style = MaterialTheme.typography.titleSmall.tabular, color = percentColor)
         }
-        UsageBar(fraction, level, muted = muted)
+        UsageBar(fraction, level, muted = muted, accent = accent)
         if (reset != null && resetBelow) Text(reset, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
