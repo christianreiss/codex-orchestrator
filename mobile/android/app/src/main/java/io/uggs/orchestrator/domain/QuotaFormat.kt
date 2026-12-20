@@ -296,3 +296,18 @@ fun findAccount(snapshot: AccountsSnapshot?, engine: String?, account: String?):
     return snapshot?.engines.orEmpty().filter { engine == null || it.engine == engine }
         .firstNotNullOfOrNull { e -> e.accounts.firstOrNull { it.id == id }?.let { e to it } }
 }
+
+/**
+ * How full the engine is, for its dial in the summary: the pool line's average, else (a single account has no pool
+ * average) that account's fullest current or stale window. Null: nothing was read.
+ */
+fun enginePercent(engine: EngineAccounts, now: Long): Double? =
+    poolLine(engine)?.percent ?: engine.accounts.singleOrNull()?.let { account ->
+        account.windows.mapNotNull { window ->
+            when (val reading = windowReading(window, now)) {
+                is WindowReading.Current -> reading.percent
+                is WindowReading.Stale -> reading.percent
+                else -> null
+            }
+        }.maxOrNull()
+    }

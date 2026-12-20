@@ -294,4 +294,7 @@
     <string name="quotas_error_drain_exists">Auf diesem Konto läuft schon ein Aufbrauchen.</string>
     <string name="quotas_error_drain_provider_limit">Das Konto ist an seinem Wochenlimit; Aufbrauchen geht erst nach dem Reset. Nichts wurde geändert.</string>
     <string name="quotas_error_drain_changed">Das Konto hat sich währenddessen geändert. Die Ansicht ist wieder aktuell; sieh nach und versuch es noch einmal.</string>
+    <!-- Ring-Anzeigen. -->
+    <string name="quotas_pool_ring_label">Pool</string>
+    <string name="quotas_dial_a11y">%1$s: %2$s</string>
 </resources>

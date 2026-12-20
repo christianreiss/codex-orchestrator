@@ -26,6 +26,11 @@ object Size {
     val AvatarBar = 32.dp
     val EngineLogoSmall = 16.dp
     val UsageBar = 8.dp
+    /** Ring gauges (Quotas): the engine dial in the summary, an account's ring in its row, the pool ring in an engine header, the hero ring in the account sheet. */
+    val RingMini = 44.dp
+    val RingAccount = 84.dp
+    val RingPool = 96.dp
+    val RingHero = 144.dp
     /** A glyph beside a label inside a chip (lock, clock). */
     val Glyph = 14.dp
     /** An icon inline with body or label text. */

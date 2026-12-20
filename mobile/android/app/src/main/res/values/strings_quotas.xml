@@ -304,4 +304,7 @@
     <string name="quotas_error_drain_exists">A drain is already running on this account.</string>
     <string name="quotas_error_drain_provider_limit">The account is at its weekly limit; a drain can start after the reset. Nothing changed.</string>
     <string name="quotas_error_drain_changed">The account changed while you were looking. The view is up to date again; check it and try once more.</string>
+    <!-- Ring gauges. -->
+    <string name="quotas_pool_ring_label">Pool</string>
+    <string name="quotas_dial_a11y">%1$s: %2$s</string>
 </resources>

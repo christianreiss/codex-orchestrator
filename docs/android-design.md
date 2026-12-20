@@ -191,7 +191,19 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
   Coloured by consequence, as the console's `quota_colour`: warning (server `warn`, else 80 %) and danger
   (`critical`, else 95 %) only while no account of the engine has room (server pool `near_quota`,
   `pool_near_quota` or `no_usable`); while another account has room a full bar stays the calm primary and the
-  account says why in words ("At limit · back 16:40").
+  account says why in words ("At limit · back 16:40"). The detail sheet's bars take the engine colour as their calm
+  fill and `surfaceContainerHighest` as track (see Exceptions).
+- `UsageRing` (Quotas, 2026-12-20): ring gauges, drawn on a canvas and decorative (the text beside them is the
+  semantic node: same sentence and `progressBarRangeInfo` as the bar). An account row shows the long window
+  (week, period) as the outer ring around the short one (5 h), numeral = the fullest current reading, and one legend
+  line per window; the even-pace tick on the outer ring sits at `used − pace_mark` and exists only with a `pace_mark`
+  and a current long reading. An engine with several accounts and a pool reading shows a pool ring in its tinted
+  header (`Palette.ENGINE_TINT_ALPHA`), and a row of engine dials (logo in the ring, pool percentage) sits under the
+  summary strip from two engines on; a tap on a dial scrolls to the engine. The fill is the engine's colour: identity,
+  never a status. Warning and danger come only from the consequence rule of the bar above (rule C1). "No reading" is a
+  dashed empty ring, a stale reading a faded fill with its "last known" caption, a non-zero reading keeps a 1.5 % sliver.
+  From font scale 1.3 the rings, the dials and the pool ring give way to the linear bars (the numeral no longer fits
+  the hole); the sheet shows the same ring as a hero above its exact bars.
 - `SectionHeader`, `Skeleton` rows, the empty/error states in `States.kt`, `Dialogs`. `ConfirmDialog`
   shows a spinner and its busy word ("Wird gestoppt…") in the confirm button while the action runs.
 - Status lines read "Word · fact" with the Inbox separator (" · "), e.g. a host row's
@@ -265,7 +277,7 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
 
 - Fade-through between tabs (200 ms). Shared axis X (250 ms, emphasised decelerate) from list to detail on
   phones; a cross-fade (180 ms) inside the two-pane detail.
-- Delivery glyphs cross-fade. The Working ring pulses (2 s). Quota bars animate (450 ms).
+- Delivery glyphs cross-fade. The Working ring pulses (2 s). Quota bars and rings animate (450 ms; a ring sweeps from 0 when it first appears, the inner ring 90 ms later).
 - Everything honours the animator duration scale; with animations off, the static state shows.
 - Haptics: Confirm on Allow and Send, Reject on Deny and Stop.
 
@@ -307,3 +319,4 @@ of Chats, a conversation, an access request, Quotas and pairing.
 | --- | --- | --- | --- | --- | --- |
 | Principle 3 (no raw IDs) | Inbox, Search and conversation titles of an agent with neither launch name, task nor session name: "Session 3f1c2d4e" (first eight characters of the session id) | Several unnamed sessions on one host and folder must stay distinguishable in the list; a neutral word ("Unnamed session") would show identical rows. Alternative: the neutral word, which remains the fallback when no id is known. | `InboxUiTest.unnamedSessionsAreToldApartByTheirShortId`, screenshot `inbox-unnamed-sessions` | Android 1.0 AN1, 2026-11-30 (coordinator decision on the AN1 design review) | Remove when every agent carries a launch name or task title |
 | `outlineVariant` is for dividers only | `UsageBar` track (Quotas account rows and detail sheet) | The track must be one step darker than the row so the bar keeps its scale; an empty reading is the outlined track, never 0 %. Alternative: a surface container step as track. | `QuotasUiTest` screenshots, light and dark | Android 1.0 AN3, 2026-11-30 (reported as an exception by AN3) | Remove if a container step serves as track on every row background |
+| `surfaceContainerHighest` as a ring track | `UsageRing` and the sheet's engine-coloured `UsageBar` | The engine colour must reach 3:1 against its track (non-text contrast): on `outlineVariant` the light Grok and the dark Claude persona stay under 3:1, on `surfaceContainerHighest` every persona passes in both themes. Alternative: none that keeps the engine colour. | `ContrastTest.everyEngineColourIsAGraphicOnTheRingTrackAndOnTheRingNumeralTint`; screenshots of Quotas light and dark | Android Quotas ring gauges, 2026-12-20 | Remove if the personas change so that `outlineVariant` passes |
