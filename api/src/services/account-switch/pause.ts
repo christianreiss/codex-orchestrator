@@ -449,7 +449,8 @@ export class AccountPauseRounds {
       let due = now;
       if (pending && !unwritten) {
         const score = input.score(first.accountId);
-        const urgent = !input.usable(first.accountId) || (score !== null && score >= (input.ceilingOf?.(first.accountId) ?? input.ceiling)) || input.urgent?.(first.accountId) === true;
+        // A `model` move (Claude Mythos on an account without the CVP flag) cannot wait either: every model request is refused.
+        const urgent = !input.usable(first.accountId) || (score !== null && score >= (input.ceilingOf?.(first.accountId) ?? input.ceiling)) || input.urgent?.(first.accountId) === true || first.desiredReason === 'model';
         const asked = first.desiredAt ? Date.parse(first.desiredAt) : NaN;
         if (!urgent && Number.isFinite(asked)) due = asked + input.policy.pause_after_seconds * 1000;
       }

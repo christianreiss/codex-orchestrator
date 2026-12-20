@@ -40,6 +40,7 @@ import { AGENT_MESSAGING_ENABLED_KEY } from './agent-messaging.js';
 import { API_KEYS_IN_CHAT_ALLOWED_KEY } from './api-keys-in-chat.js';
 import { buildModelTierTable, MODEL_TIER_CHECK_ENABLED_KEY, MODEL_TIER_OVERRIDES_KEY, SUBAGENT_MODEL_SELECTION_ENABLED_KEY, tierResolver, type ConfiguredModel } from './model-tiers.js';
 import { buildModelPolicy, readModelPolicy } from './model-policy.js';
+import { gatedModelFallback, type ModelEntitlement } from './model-entitlements.js';
 import { readFleetEngineState } from './engine-switch.js';
 import { activeHostEngines } from './host-engine-policy.js';
 import { daemonExecutionEnabled } from './host-daemon/policy.js';
@@ -682,7 +683,12 @@ export class HostAgentsService {
       ),
       tiers,
     );
-    const configured = configuredModel(host, engine, rawSettings as Record<string, unknown> | null);
+    const configured = configuredModel(
+      host,
+      engine,
+      rawSettings as Record<string, unknown> | null,
+      modelPolicies.find((policy) => policy.engine === ENGINE_CLAUDE)?.entitlements,
+    );
     const modelTiers = {
       ...(modelTierCheckEnabled === null
         ? state(false, 'service_unavailable')
@@ -840,13 +846,13 @@ function configuredModel(
   host: Host,
   engine: Engine,
   settings: Record<string, unknown> | null,
+  entitlements: readonly ModelEntitlement[] = [],
 ): ConfiguredModel {
   const fleet = settings?.['model'];
   if (engine === ENGINE_CLAUDE) {
-    return {
-      engine,
-      model: normalizeClaudeModel(host.claudeModelOverride ?? null) ?? normalizeClaudeModel(fleet),
-    };
+    const model = normalizeClaudeModel(host.claudeModelOverride ?? null) ?? normalizeClaudeModel(fleet);
+    // The launched model: a stored Mythos selection renders as its fallback while the gate is closed.
+    return { engine, model: gatedModelFallback(engine, model, entitlements) ?? model };
   }
   if (engine === ENGINE_GROK) {
     const pick = [host.grokModelOverride, fleet].find(

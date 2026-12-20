@@ -16,9 +16,9 @@ import {
   KIMI_MODELS,
   KIMI_DEFAULT_MODEL,
 } from './data.js';
-import type { EngineRegistry, ModelEntry } from './types.js';
+import type { EngineRegistry, ModelEntitlement, ModelEntry } from './types.js';
 
-export type { ClaudeModelLine, ModelEntry, ModelTier } from './types.js';
+export type { ClaudeModelLine, ModelEntitlement, ModelEntry, ModelTier } from './types.js';
 export { CODEX_DEFAULT_EFFORT } from './data.js';
 
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number]['id'];
@@ -42,9 +42,22 @@ export function acceptedModelIds(engine: Engine): string[] {
   return registryModels(engine).filter((entry) => entry.status !== 'retired').map((entry) => entry.id);
 }
 
-/** Ids the fleet offers in pickers and catalogs (active only), in canonical order. */
-export function offeredModelIds(engine: Engine): string[] {
-  return registryModels(engine).filter((entry) => entry.status === 'active').map((entry) => entry.id);
+const NO_ENTITLEMENTS: ReadonlySet<ModelEntitlement> = new Set();
+
+/**
+ * Ids the fleet offers in pickers and catalogs (active only), in canonical
+ * order. An account-gated model (`entitlement`) is offered only when the caller
+ * passes the entitlement as open; the static views never do.
+ */
+export function offeredModelIds(engine: Engine, entitlements: ReadonlySet<ModelEntitlement> = NO_ENTITLEMENTS): string[] {
+  return registryModels(engine)
+    .filter((entry) => entry.status === 'active' && (!entry.entitlement || entitlements.has(entry.entitlement)))
+    .map((entry) => entry.id);
+}
+
+/** The entitlement an id needs (exact registry id), or null for an ungated or unknown id. */
+export function registryEntitlement(engine: Engine, id: string): ModelEntitlement | null {
+  return registryEntry(engine, id)?.entitlement ?? null;
 }
 
 /** Exact registry entry for an id (no alias or upgrade resolution). */

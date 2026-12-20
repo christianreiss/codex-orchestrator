@@ -370,7 +370,8 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   // is unchanged, so keep the source card live across tabs and worker ticks.
   "companion.devices.changed": [["companion-devices"]],
   "quota.policy.updated": [["settings", "quota-policy"], ["accounts"]],
-  "accounts.updated": [["accounts"], ["accounts", "policy"], ["accounts", "scopes"], ["overview"], ["hosts"]],
+  // A CVP change opens or closes the Mythos model gate: the picker model-defaults, policy and tier data follow.
+  "accounts.updated": [["accounts"], ["accounts", "policy"], ["accounts", "scopes"], ["overview"], ["hosts"], ["settings", "model-defaults"], ["settings", "model-policy"], ["settings", "model-tiers"]],
   // Sessions stopped at a usage limit: the Accounts section and the Needs you row of Overview.
   "quota.stops.changed": [["quota-stops"]],
   "quota.stop.manual": [["quota-stops"]],

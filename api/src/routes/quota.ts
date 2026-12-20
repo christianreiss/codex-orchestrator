@@ -55,7 +55,10 @@ export async function registerQuotaRoutes(app: FastifyInstance, ctx: RouteContex
     const pace = cached ? { pace: agentPaceSummary(cached) } : {};
     // In a pool the bound account's quota is not the agent's limit.
     try {
-      const view = await new AccountSwitchService(ctx.db, ctx.keyring).poolView(session.engine as Engine, session.providerAccountId);
+      const switches = new AccountSwitchService(ctx.db, ctx.keyring);
+      // A session whose scope runs Claude Mythos is advised CVP-verified targets only.
+      const mythos = await switches.leaseRequiresMythos(session.hostId, session.engine as Engine, session.providerSessionId);
+      const view = await switches.poolView(session.engine as Engine, session.providerAccountId, undefined, null, undefined, null, mythos);
       if (view.accounts.length > 1)
         return {
           ...snapshot,

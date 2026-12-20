@@ -155,7 +155,9 @@ export function registerSwitchRoutes(core: AuthRoutesCore): void {
       try {
         // The view of the new binding says whether that account is drained on
         // purpose; without it the notice still goes out, just without that clause.
-        const view = await switches.poolView(engine, committed.account_id).catch((err) => {
+        // A scope running Claude Mythos is advised only CVP-verified accounts.
+        const requiresMythos = await switches.leaseRequiresMythos(host.id, engine, sessionId).catch(() => false);
+        const view = await switches.poolView(engine, committed.account_id, undefined, null, undefined, null, requiresMythos).catch((err) => {
           req.log.warn({ err }, 'account switch notice: pool view failed');
           return null;
         });

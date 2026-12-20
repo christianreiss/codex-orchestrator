@@ -54,7 +54,7 @@
   }: Props = $props();
 
   const policy = modelPolicyQuery(() => modelOptionsEngine(options ?? []));
-  const visibleOptions = $derived(filterModelOptions(options ?? [], policy.data));
+  const visibleOptions = $derived(filterModelOptions(options ?? [], policy.data, override));
   const successor = $derived(policy.data?.latest_only && override ? policy.data.replacements[override] : undefined);
 
   const fieldId = `override-popover-${++instances}`;

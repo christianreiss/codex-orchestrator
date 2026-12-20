@@ -25,7 +25,8 @@
  */
 import { ValidationError } from '../http/errors.js';
 import type { SettingsService } from './settings.js';
-import { CLAUDE_SUPPORTED_MODELS, claudeCanonicalModelId } from './claude-models.js';
+import { claudeCanonicalModelId, claudeOfferedModels } from './claude-models.js';
+import type { ModelEntitlement } from './model-entitlements.js';
 
 export const CLAUDE_AUTO_COMPACT_KEY = 'claude_auto_compact';
 export const CLAUDE_AUTO_COMPACT_MIN = 100_000;
@@ -79,9 +80,10 @@ export function readClaudeAutoCompact(raw: string | null | undefined): ClaudeAut
 }
 
 /** The settings fragment for the clx overlay; null leaves auto-compact to the user. */
-export function claudeAutoCompactFragment(choice: ClaudeAutoCompact): Record<string, unknown> | null {
+export function claudeAutoCompactFragment(choice: ClaudeAutoCompact, entitlements: readonly ModelEntitlement[] = []): Record<string, unknown> | null {
   if (choice.mode === 'unmanaged') return null;
-  const windows: Record<string, ClaudeAutoCompactWindow> = Object.fromEntries(CLAUDE_SUPPORTED_MODELS.map((model) => [model, 'auto']));
+  // An open account gate adds its models (Mythos) to the managed set.
+  const windows: Record<string, ClaudeAutoCompactWindow> = Object.fromEntries(claudeOfferedModels(new Set(entitlements)).map((model) => [model, 'auto']));
   if (choice.mode === 'per_model') Object.assign(windows, choice.models);
   return { modelSettings: Object.fromEntries(Object.entries(windows).map(([model, window]) => [model, { autoCompactWindow: window }])) };
 }

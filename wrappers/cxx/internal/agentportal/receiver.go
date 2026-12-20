@@ -1,13 +1,17 @@
 package agentportal
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 )
 
@@ -67,6 +71,42 @@ func ClaudeAgentArgs(args []string) ([]string, error) {
 // and the ones that tell what a thread is doing.
 var AccountGateEvents = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolBatch", "PreCompact", "SubagentStart", "SubagentStop", "Stop", "StopFailure", "SessionEnd"}
 
+// ModelSwitchEvent tells the account gate the model a session switched to
+// (/model, the picker, an automatic fallback), so the lease reports it: a
+// Mythos session may only run on a CVP-verified account.
+const ModelSwitchEvent = "PostModelSwitch"
+
+// ModelSwitchMinCLI is the oldest Claude Code known to have PostModelSwitch.
+// Older ones validate the hook keys of a plugin's hooks.json against their
+// own event list and drop the whole file on an unknown key (2.1.220: every
+// gate, watchdog and receiver hook of the launch), so the event is registered
+// only for a CLI that is at least this version. 2.1.220 lacks the event and
+// 2.1.263 has it; the first version in between is not known, so the floor is
+// the first one seen with it.
+const ModelSwitchMinCLI = "2.1.263"
+
+// modelSwitchHookSupported reports that the native CLI is known to accept a
+// PostModelSwitch hook. An unknown version is not.
+var modelSwitchHookSupported = func() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return nativeVersionHasModelSwitch(claude.Version(ctx))
+}
+
+func nativeVersionHasModelSwitch(version string) bool {
+	return config.NativeVersionAtLeast(version, ModelSwitchMinCLI)
+}
+
+// accountGateEvents is AccountGateEvents plus PostModelSwitch where the
+// native CLI has it.
+func accountGateEvents() []string {
+	events := append([]string(nil), AccountGateEvents...)
+	if modelSwitchHookSupported() {
+		events = append(events, ModelSwitchEvent)
+	}
+	return events
+}
+
 func claudePluginArgs(args []string, receiver bool) ([]string, error) {
 	socket := os.Getenv(envSocket)
 	if socket == "" {
@@ -101,14 +141,17 @@ func claudePluginArgs(args []string, receiver bool) ([]string, error) {
 	// share the credentials file too, so every launch gets it. The hook does
 	// nothing without a gate directory in its environment.
 	gateHook := map[string]any{"type": "command", "command": quote(binary) + " agent account-gate", "timeout": accountgate.HookTimeoutSeconds}
-	for _, event := range AccountGateEvents {
+	for _, event := range accountGateEvents() {
 		prior, _ := hooks[event].([]any)
 		hooks[event] = append(prior, map[string]any{"hooks": []any{gateHook}})
 	}
 	if receiver {
 		command := quote(binary) + " agent native-session"
 		hook := map[string]any{"type": "command", "command": command, "timeout": 5}
-		hooks["SessionStart"] = []any{map[string]any{"hooks": []any{hook}}}
+		// The native identity comes first; the gate's SessionStart stays
+		// (it records the session's model and its idle phase).
+		gated, _ := hooks["SessionStart"].([]any)
+		hooks["SessionStart"] = append([]any{map[string]any{"hooks": []any{hook}}}, gated...)
 		for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "SubagentStop", "Elicitation", "ElicitationResult", "Stop", "StopFailure", "SessionEnd"} {
 			activityCommand := quote(binary) + " agent activity-event"
 			timeout := 1

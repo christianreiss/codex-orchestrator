@@ -83,6 +83,7 @@ func startLateJoin(ctx context.Context, client *orchestrator.Client, connection 
 	go func() {
 		defer close(done)
 		wait := lateJoinFirst
+		mythosRefused := false
 		for {
 			if !sleepContext(jctx, wait) {
 				return
@@ -93,6 +94,17 @@ func startLateJoin(ctx context.Context, client *orchestrator.Client, connection 
 			}
 			stop, lease, err := lateJoin(jctx, client)
 			if err != nil {
+				if message, refused := accountpool.ModelAccountUnavailable(err); refused {
+					// A Mythos session no CVP-verified account can take: said
+					// once, and asked again far less often (each refusal is
+					// audited on the server) until an account is flagged.
+					if !mythosRefused {
+						logger.Info("lease-less Claude launch cannot join the account pool", "reason", message)
+					}
+					mythosRefused = true
+					wait = lateJoinEvery * 5
+					continue
+				}
 				logger.Debug("lease-less Claude launch could not join the account pool", "err", err)
 				continue
 			}

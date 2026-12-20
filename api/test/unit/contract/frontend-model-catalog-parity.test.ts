@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CLAUDE_SUPPORTED_MODELS } from '../../../src/services/claude-models.js';
 import { GROK_SUPPORTED_MODELS } from '../../../src/services/grok-models.js';
-import { offeredModelIds, registryEntry } from '../../../src/services/model-registry/index.js';
+import { offeredModelIds, registryEntry, registryModels, type ModelEntitlement } from '../../../src/services/model-registry/index.js';
 import type { Engine } from '../../../src/util/engine.js';
 import {
   CLAUDE_PERMISSION_MODES,
@@ -186,12 +186,19 @@ interface Catalog {
   server: readonly string[];
 }
 
+/**
+ * The generated Claude list carries the account-gated models (Mythos), each
+ * marked `gate`; the console offers them only while the API reports the gate
+ * open. The API's static views (`offeredModelIds('claude')`) never list them.
+ */
+const OPEN_GATES = new Set<ModelEntitlement>(['mythos']);
+
 const CATALOGS: Catalog[] = [
   {
     constant: 'CLAUDE_MODEL_OPTIONS',
-    api: 'the registry\'s offered Claude models (api/src/services/model-registry/data.ts)',
+    api: 'the registry\'s offered Claude models, gated ones included (api/src/services/model-registry/data.ts)',
     frontend: catalogValues('CLAUDE_MODEL_OPTIONS'),
-    server: offeredModelIds('claude'),
+    server: offeredModelIds('claude', OPEN_GATES),
   },
   {
     constant: 'CODEX_MODELS',
@@ -281,14 +288,25 @@ describe('frontend model catalog parity', () => {
     expect(CLAUDE_SUPPORTED_MODELS).toEqual(offeredModelIds('claude'));
     expect(GROK_SUPPORTED_MODELS).toEqual(offeredModelIds('grok'));
     expect(SUPPORTED_MODELS.filter((id) => offeredModelIds('codex').includes(id))).toEqual(offeredModelIds('codex'));
+    // The static views never list a gated model.
+    expect(offeredModelIds('claude')).not.toContain('claude-mythos-5-2');
     const lists: Array<[string, Engine]> = [['CLAUDE_MODEL_OPTIONS', 'claude'], ['CODEX_MODELS', 'codex'], ['GROK_MODEL_OPTIONS', 'grok'], ['KIMI_MODEL_OPTIONS', 'kimi']];
     for (const [constant, engine] of lists) {
-      expect(optionValues(constant), constant).toEqual(offeredModelIds(engine));
-      expect(optionLabels(constant), constant).toEqual(offeredModelIds(engine).map((id) => {
+      expect(optionValues(constant), constant).toEqual(offeredModelIds(engine, OPEN_GATES));
+      expect(optionLabels(constant), constant).toEqual(offeredModelIds(engine, OPEN_GATES).map((id) => {
         const entry = registryEntry(engine, id)!;
         return entry.liveCatalogRequired ? `${entry.label} (unverified)` : entry.label;
       }));
     }
+  });
+
+  it('marks exactly the account-gated models with their gate', () => {
+    // The console filters on `gate`: a gated model without it would be offered while the gate is closed.
+    const marked = [...source.matchAll(/value:\s*"([^"]+)"(?:,\s*gate:\s*"([^"]+)")?\s*\}/g)]
+      .flatMap((match) => (match[2] ? [[match[1]!, match[2]] as const] : []));
+    const gated = registryModels('claude').flatMap((entry) => (entry.entitlement && entry.status === 'active' ? [[entry.id, entry.entitlement] as const] : []));
+    expect(marked).toEqual(gated);
+    expect(gated.map(([id]) => id)).toContain('claude-mythos-5-2');
   });
 
   it('keeps the allowlist to deltas that still exist', () => {

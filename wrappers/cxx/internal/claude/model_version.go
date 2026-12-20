@@ -51,3 +51,27 @@ func PolicyPreview(cfg *config.Config, args []string) (from, to string) {
 	}
 	return modelpolicy.Preview(cfg, args, filepath.Join(home, ".claude"), NativeOptionValueEnd, modelpolicy.Preferences{})
 }
+
+// LaunchModel is the model a root launch of args will run, by Claude Code's own
+// precedence: --model, else the fleet host override, else ANTHROPIC_MODEL,
+// else settings.json (--settings included), after the fleet latest-only
+// rewrite. Empty for native subcommands, help/version, an unreadable settings
+// file, or when nothing names a model. The provider lease reports it, so a
+// launch of an account-gated model (Mythos) lands on an account that may serve it.
+func LaunchModel(cfg *config.Config, args []string) string {
+	if cfg == nil {
+		return ""
+	}
+	if _, subcommand := NativeSubcommandIndex(args); subcommand {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	model, err := modelpolicy.SelectedClaudeModel(cfg, args, filepath.Join(home, ".claude"), NativeOptionValueEnd)
+	if err != nil {
+		return ""
+	}
+	return model
+}

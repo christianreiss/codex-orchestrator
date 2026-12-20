@@ -233,6 +233,12 @@ export const providerAccounts = mysqlTable(
      * score (`reservedScore`), so the fleet hands over that much earlier.
      */
     reservePercent: tinyint('reserve_percent', { unsigned: true }).notNull().default(0),
+    /**
+     * Claude only (migration 0231): the operator marked the account's
+     * organization as verified in Anthropic's Cyber Verification Program, so it
+     * may serve `claude-mythos-*` (services/model-entitlements.ts).
+     */
+    cvpVerified: tinyint('cvp_verified').notNull().default(0),
     createdAt: varchar('created_at', { length: 100 }).notNull(),
     updatedAt: varchar('updated_at', { length: 100 }).notNull(),
   },
@@ -278,6 +284,10 @@ export const providerAccountSessions = mysqlTable(
     adoptedAt: varchar('adopted_at', { length: 100 }),
     // Scope-wide: the account bound before the last switch (rollback).
     previousAccountId: bigint('previous_account_id', { mode: 'number', unsigned: true }),
+    // This lease's own (migration 0231): the model its launch last reported
+    // (`POST /auth/sessions`, heartbeat). A scope with a Mythos lease only
+    // moves to a CVP-verified account (services/model-entitlements.ts).
+    model: varchar('model', { length: 128 }),
   },
   (t) => ({
     accountIdx: index('idx_account_session_active').on(t.accountId, t.expiresAt),

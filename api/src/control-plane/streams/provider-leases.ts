@@ -18,6 +18,7 @@ import type { Engine } from '../../util/engine.js';
 import type { Json } from '../commands.js';
 import { isLiveLease, leaseExpired, PROVIDER_LEASE_TTL_MS } from './provider-lease-rules.js';
 import { ownedAccount, pickLaunchAccount, projectPool } from './provider-pool.js';
+import { isMythosModel, mythosUnavailable } from '../../services/model-entitlements.js';
 
 export { isLiveLease, leaseExpired, PROVIDER_LEASE_TTL_MS };
 export { ownedAccount, ownedAccountProof, ownedAccountUsable, ownedPoolPosition, ownedRefreshRow, ownedRefreshState } from './provider-pool.js';
@@ -169,7 +170,7 @@ export async function acquireOwnedProvider(
   const switchModes = encodeLeaseModes(options.switchModes, options.switchModesPending);
   return (await mutateOwnerState(owner, {
     kind: 'provider.session.acquire',
-    payload: { hostId, engine, scopeId, sessionId, threshold, preferred: preferred ?? null, ownershipMode, prefer: options.prefer ?? null, switchModes, exclude: [...(options.exclude ?? [])] },
+    payload: { hostId, engine, scopeId, sessionId, threshold, preferred: preferred ?? null, ownershipMode, prefer: options.prefer ?? null, switchModes, exclude: [...(options.exclude ?? [])], model: options.model ?? null },
     prepare({ snapshot: s, draft, write }) {
       const now = new Date().toISOString();
       const sessions = s
@@ -188,10 +189,17 @@ export async function acquireOwnedProvider(
       // pool): the launch then falls back to the stored verdict, logged by
       // the caller outside this re-runnable prepare.
       let proofFallback = false;
+      // This lease's own: the model its launch reported; a repeat without one keeps the stored model.
+      const model = options.model ?? previous?.model ?? null;
+      // A Mythos launch in a new scope goes only to an account that may serve
+      // it (model-entitlements.ts); one that joins a live scope keeps the
+      // scope's account (the caller asks the policy for a `model` move).
+      const requireMythos = isMythosModel(model) && engine === 'claude';
       if (!account) {
-        const pick = pickLaunchAccount(s, projectPool(s, engine), { threshold, preferred, prefer: options.prefer, exclude: options.exclude });
+        const pick = pickLaunchAccount(s, projectPool(s, engine), { threshold, preferred, prefer: options.prefer, exclude: options.exclude, requireMythos });
         proofFallback = pick.proofFallback;
         account = pick.account;
+        if (!account && requireMythos) throw mythosUnavailable(preferred === undefined ? undefined : `account #${preferred} is not CVP-verified or cannot take a launch`);
       }
       if (!account)
         throw new ServiceUnavailableError('No verified provider account available', 'account_unavailable');
@@ -235,6 +243,8 @@ export async function acquireOwnedProvider(
         adoptedGeneration: previous?.adoptedGeneration ?? null,
         adoptedAt: previous?.adoptedAt ?? null,
         previousAccountId: scope?.previousAccountId ?? null,
+        // This lease's own: the model its launch reported (model-entitlements.ts).
+        model,
       };
       draft.upsert('providerAccountSessions', lease);
       draft.upsert('providerAccounts', { ...account, lastSelectedAt: now });
@@ -252,6 +262,8 @@ export async function acquireOwnedProvider(
         ownership_mode: mode,
         // The launch joined a live scope (or repeated its own reservation): its account was not chosen now.
         joined: !!pinned,
+        // The session repeated its own reservation (it held this lease already).
+        repeated: !!previous,
         ...(proofFallback ? { proof_fallback: true } : {}),
       } as unknown as Json;
     },
@@ -262,6 +274,8 @@ export async function acquireOwnedProvider(
     ownership_mode: string;
     /** The launch joined a live scope (or repeated its reservation): the account was not chosen now. */
     joined: boolean;
+    /** The session repeated its own reservation: the lease existed before this acquire. */
+    repeated: boolean;
     /** No usable account of the pool was proven; selection used the stored verdict. */
     proof_fallback?: boolean;
   };

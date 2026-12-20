@@ -3,7 +3,7 @@
   import type { Engine } from "#lib/constants/engines.ts";
   export type AccountDialog =
     | { kind: "add"; signIn?: boolean; engine?: Engine }
-    | { kind: "replace" | "renew" | "rename" | "remove" | "pause" | "quota" | "drain" | "stopDrain"; account: ProviderAccount };
+    | { kind: "replace" | "renew" | "rename" | "remove" | "pause" | "quota" | "drain" | "stopDrain" | "cvp"; account: ProviderAccount };
 </script>
 
 <script lang="ts">
@@ -15,10 +15,12 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
   import SeedAuthPanel from "#lib/components/setup/SeedAuthPanel.svelte";
   import { ENGINE_META } from "#lib/constants/engines.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { untrack } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "#lib/api/accounts.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -108,6 +110,31 @@
     onSuccess: async (_result: unknown, input: { id: number; reserve_percent: number }) => {
       reserveSaved = input.reserve_percent;
       await qc.invalidateQueries({ queryKey: accountsKeys.all() });
+    },
+  }));
+  // CVP verification (Claude): marks the account as able to serve Mythos. Saved on its own, with its own button.
+  const cvpAccount = $derived(dialog?.kind === "cvp" ? dialog.account : null);
+  let cvpDraft = $state(false);
+  let cvpSaved = $state<boolean | null>(null);
+  // Reset when a dialog opens for an account, not when its row refetches after a save.
+  const cvpAccountId = $derived(cvpAccount?.id ?? null);
+  $effect(() => {
+    if (cvpAccountId === null) return;
+    untrack(() => {
+      cvpDraft = cvpAccount?.cvp_verified === true;
+      cvpSaved = null;
+      // Another account's failed save is not this dialog's error.
+      cvpSave.reset();
+    });
+  });
+  const cvpCurrent = $derived(cvpSaved ?? cvpAccount?.cvp_verified === true);
+  const cvpSave = createMutation(() => ({
+    mutationFn: (input: { id: number; cvp_verified: boolean }) => accountsApi.update(input.id, { cvp_verified: input.cvp_verified }),
+    onSuccess: async (_result: unknown, input: { id: number; cvp_verified: boolean }) => {
+      cvpSaved = input.cvp_verified;
+      await qc.invalidateQueries({ queryKey: accountsKeys.all() });
+      // Opening or closing the Mythos gate changes what the model pickers offer.
+      await qc.invalidateQueries({ queryKey: ["settings"] });
     },
   }));
   const usageLine = (account: ProviderAccount) => {
@@ -233,6 +260,40 @@
           {#if reserveSave.isPending}<p role="status" class="text-body-sm">Saving…</p>{:else if reserveSaved !== null && reserveDraft === reserveSaved}<p role="status" class="text-body-sm">Reserve saved: {reserveSaved}%.</p>{/if}
           {#if reserveSave.isError}<p role="alert" class="text-body-sm text-destructive">{reserveSave.error.message}</p>{/if}
         </div>
+      </form>
+    {/if}
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={dialog?.kind === "cvp"} onOpenChange={(open) => { if (!open) onClose(); }}>
+  <Dialog.Content size="md">
+    {#if cvpAccount}
+      <form
+        data-testid="account-cvp-form"
+        onsubmit={(event) => { event.preventDefault(); if (canManage && cvpDraft !== cvpCurrent) cvpSave.mutate({ id: cvpAccount.id, cvp_verified: cvpDraft }); }}
+      >
+        <Dialog.Header>
+          <Dialog.Title>{displayName(cvpAccount)} Mythos access</Dialog.Title>
+          <Dialog.Description>
+            Anthropic verifies organizations in its Cyber Verification Program (CVP) and grants Mythos access per organization; on a Team plan it covers every member. Mark this account as CVP-verified only when its organization has that access: the fleet then offers the Mythos models and routes Mythos sessions to verified accounts.
+          </Dialog.Description>
+        </Dialog.Header>
+        <div class="my-4 grid gap-3">
+          <div class="flex items-center justify-between gap-3">
+            <Label for="account-cvp">CVP-verified (Mythos access)</Label>
+            <Switch id="account-cvp" bind:checked={cvpDraft} disabled={!canManage || cvpSave.isPending} aria-describedby="account-cvp-hint" />
+          </div>
+          <p id="account-cvp-hint" class="text-body-sm text-muted-foreground">
+            Needs Save. A running Mythos session stays on a verified account: it cannot move to one that is not. Turning this off while the account is the only verified one hides Mythos from the model pickers, and a stored Mythos default is rendered as Fable 5.2 until another account is marked.
+          </p>
+          {#if !canManage}<p class="text-body-sm text-muted-foreground">Changing it needs the auth.manage permission.</p>{/if}
+          {#if cvpSave.isPending}<p role="status" class="text-body-sm">Saving…</p>{:else if cvpSaved !== null && cvpDraft === cvpSaved}<p role="status" class="text-body-sm">{cvpSaved ? "Marked CVP-verified." : "No longer marked CVP-verified."}</p>{/if}
+          {#if cvpSave.isError}<p role="alert" class="text-body-sm text-destructive">{cvpSave.error.message}</p>{/if}
+        </div>
+        <Dialog.Footer>
+          <Button type="button" variant="outline" onclick={onClose}>Close</Button>
+          <Button type="submit" disabled={!canManage || cvpSave.isPending || cvpDraft === cvpCurrent}>Save</Button>
+        </Dialog.Footer>
       </form>
     {/if}
   </Dialog.Content>

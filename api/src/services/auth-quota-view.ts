@@ -70,6 +70,8 @@ export async function readAuthQuotaSnapshots(
   accountId: number | undefined,
   unlimited: boolean,
   currentReading?: Record<string, unknown>,
+  /** The caller's lease (Claude): a scope running Mythos is advised only CVP-verified accounts. */
+  sessionId?: string,
 ) {
   const advice = await readQuotaAdvice(new SettingsService(ctx.db));
   const enabled = activeHostEngines(host.engines, await readFleetEngineState(ctx.db));
@@ -116,9 +118,10 @@ export async function readAuthQuotaSnapshots(
   const pools: Partial<Record<Engine, AdvicePool>> = {};
   if (alternatives) {
     const switches = new AccountSwitchService(ctx.db, ctx.keyring);
+    const requiresMythos = await switches.leaseRequiresMythos(host.id, engine, sessionId).catch(() => false);
     for (const target of needed) {
       try {
-        const view = await switches.poolView(target, target === engine ? (accountId ?? null) : null);
+        const view = await switches.poolView(target, target === engine ? (accountId ?? null) : null, undefined, null, undefined, null, target === engine && requiresMythos);
         if (view.accounts.length > 1) pools[target] = advicePool(view);
       } catch {
         // The single-account comparison stands without pool details.

@@ -37,9 +37,10 @@ import { ENGINE_DISABLED_FLAGS, readFleetEngineState, type FleetEngineState } fr
 import type { Database } from '../db/client.js';
 import { advisorHost } from './internal-hosts.js';
 import { buildModelPolicy, modelPolicyKey } from './model-policy.js';
+import { entitlementsFromAccounts } from './model-entitlements.js';
 import { buildModelTierTable, MODEL_TIER_OVERRIDES_KEY, modelTier, tierResolver } from './model-tiers.js';
 import { ADVISOR_KINDS, advisorFailureDiagnostic, stageAdvisorTurnStarted, type AdvisorKind } from './advisor-delivery.js';
-import { registryEntry } from './model-registry/index.js';
+import { registryEntitlement, registryEntry } from './model-registry/index.js';
 import { ownerPresence } from '../control-plane/presence.js';
 import { compareWrapperVersions, highestVersion } from './wrapper-rollout.js';
 import { advisorStartupDiagnostic, advisorViewStatus } from './advisor-startup.js';
@@ -151,8 +152,13 @@ const ADVISOR_POLICY_KEYS = [
   ]),
 ];
 
+/** The model entitlements one snapshot opens (an enabled, CVP-verified Claude account opens Mythos). */
+function ownedEntitlements(snapshot: OwnerStateSnapshot) {
+  return entitlementsFromAccounts(snapshot.accounts.all());
+}
+
 function ownedModelPolicy(snapshot: OwnerStateSnapshot, engine: Engine) {
-  const policy = buildModelPolicy(engine, isTruthyFlagValue(snapshot.setting(modelPolicyKey(engine))));
+  const policy = buildModelPolicy(engine, isTruthyFlagValue(snapshot.setting(modelPolicyKey(engine))), ownedEntitlements(snapshot));
   if (policy.latest_only && engine !== 'codex')
     policy.disabled_models = (snapshot.setting(`${engine}_models_disabled`) ?? '').split(',').filter(Boolean);
   return policy;
@@ -431,15 +437,19 @@ export class AdvisorService {
     );
     const models: AdvisorAvailability['models'] = [];
     const byEngine: Partial<Record<Engine, string[]>> = {};
+    // The default is the strongest model without an account gate: Mythos is
+    // selectable explicitly while its gate is open, never what an ask gets unasked.
+    const ungatedByEngine: Partial<Record<Engine, string[]>> = {};
     for (const engine of engines) {
       const policy = ownedModelPolicy(policySnapshot, engine);
       byEngine[engine] = policy.latest_models.filter(
         (model) => !(policy.disabled_models ?? []).includes(model),
       );
+      ungatedByEngine[engine] = byEngine[engine]!.filter((model) => !registryEntitlement(engine, model));
       for (const model of byEngine[engine]!)
         models.push({ engine, model, tier: tiers.tier(engine, model), ...advisorModelEfforts(engine, model) });
     }
-    const strongest = buildModelTierTable(engines, byEngine, tiers).at(-1)?.models[0] ?? null;
+    const strongest = buildModelTierTable(engines, ungatedByEngine, tiers).at(-1)?.models[0] ?? null;
     if (!strongest) return result(false, 'advisor_model_unavailable', {}, host.id);
     return result(
       true,
@@ -474,7 +484,8 @@ export class AdvisorService {
       throw unavailable(`Engine ${input.engine ?? 'for that model'}`);
     if (!input.model) {
       // The engine's strongest placed model, first in canonical order (as `buildModelTierTable`).
-      const own = availability.models.filter((m) => m.engine === engine && m.tier !== null);
+      // An account-gated model is never picked unasked.
+      const own = availability.models.filter((m) => m.engine === engine && m.tier !== null && !registryEntitlement(engine, m.model));
       const top = Math.max(...own.map((m) => m.tier!));
       const pick = own.find((m) => m.tier === top);
       if (!pick) throw unavailable(`Engine ${engine}`);
@@ -534,7 +545,11 @@ export class AdvisorService {
           .all()
           .find((row) => row.clientKey === clientKey);
         if (existing) return { id: existing.id };
-        if (ADVISOR_POLICY_KEYS.some((key) => c.snapshot.settings.get(key) !== proof.settings.get(key)))
+        // A gated model opens with an account flag, not a setting: the same fence for it.
+        if (
+          ADVISOR_POLICY_KEYS.some((key) => c.snapshot.settings.get(key) !== proof.settings.get(key)) ||
+          [...ownedEntitlements(c.snapshot)].join() !== [...ownedEntitlements(proof)].join()
+        )
           throw new ConflictError('Advisor policy changed; retry the same request', 'advisor_policy_changed');
         const sessions = c.draft.table('hostDaemonSessions').by('hostId', hostId),
           daemon = c.snapshot.daemons.get(hostId);

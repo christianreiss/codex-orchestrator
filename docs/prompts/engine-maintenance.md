@@ -101,6 +101,18 @@ Die folgenden Auditkriterien gelten vollständig für jeden Engine-Auftrag.
 - Ergänze fehlende aktuelle Modelle mit korrekten IDs, Aliasen, Defaults und
   tatsächlich verwendeten Capability-Metadaten. Beschränkte Preview-Modelle
   nicht als allgemein verfügbar ausgeben.
+- Account-gebundene Modelle (heute Claude Mythos, `claude-mythos-*`, nur für
+  Organisationen, die Anthropic im Cyber Verification Program verifiziert hat)
+  getrennt prüfen: IDs, Lifecycle, Limits, Efforts, Preise und die
+  CLI-Mindestversion gegen die Anthropic-Modellseiten, die CVP-Seite und den
+  nativen CLI-Katalog. Solche Einträge behalten in
+  `api/src/services/model-registry/data.ts` ihren Marker `entitlement`. Sie
+  gehören nie in allgemeine Kataloge, Defaults oder das Latest-Family-Mapping
+  und werden nur über das Gate angeboten (mindestens ein aktiver Account mit
+  `cvp_verified`, `api/src/services/model-entitlements.ts`). Prüfe, dass
+  Angebot und Switch-Einschränkung noch greifen: Ein Scope mit Mythos-Session
+  wechselt nur auf einen verifizierten Account. Fehlender Zugang eines
+  einzelnen Accounts ist kein Grund, ein solches Modell zu entfernen.
 - Entferne offiziell deprecated und retired Modelle aus aktiven Katalogen,
   Defaults, UI, Wrapper-Launchpads, Runner-Probes und sonstigen Modellwählern.
   Ein zukünftiges Retirement-Datum hebt eine bereits geltende Deprecation nicht
@@ -190,6 +202,9 @@ erfüllte Delegation oder eingehaltene Isolation.
 - Nach Katalog- oder Tier-Änderungen: `model-tiers.test.ts` (Vollständigkeit aller
   Kataloge) und `managed-agents-features.test.ts` grün; prüfe den gerenderten
   Abschnitt „Model Class Check“ in der Agents-Vorschau.
+- Nach Änderungen an account-gebundenen Modellen oder am Account-Switching:
+  die Gate- und Target-Rule-Tests (`model-entitlements`, Mythos-Fälle in den
+  Account-Switch-Tests) grün halten.
 - Führe die relevanten kanonischen API-, Datenbank-, Frontend-, Browser-,
   Runner- und Wrapper-Prüfungen des Repositories aus. Nutze bei UI-Änderungen
   den gebauten Stand; bei nativen Formaten zusätzlich deren tatsächlichen
@@ -214,7 +229,9 @@ erfüllte Delegation oder eingehaltene Isolation.
   Läufe stehen nur in der Git-Historie, keine zusätzlichen datierten Dateien).
   Er enthält je Engine Quellen/Versionen,
   Konfigurationsabdeckung, Modell-/Effort-Änderungen, Tier-Änderungen (Modell, alt → neu,
-  Beleg) oder „Tiering unverändert“, Feature-Entscheidungen,
+  Beleg) oder „Tiering unverändert“, account-gebundene Modelle mit Gate-Status
+  (Einträge, Belege, ob Angebot und Switch-Einschränkung geprüft wurden),
+  Feature-Entscheidungen,
   Recherche- und Implementierungszuordnung je Engine, Issue-Liste mit Fix-SHAs,
   Tests und offen gebliebene Grenzen. Keine Secrets.
 

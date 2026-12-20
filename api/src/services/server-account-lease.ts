@@ -18,6 +18,7 @@ import type { ProviderAccountsService } from './provider-accounts.js';
 import { accountQuotaLimit, readQuotaLimits, type QuotaLimits } from './quota-limits.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import type { CanonicalPayloadRow, RunnerValidationService } from './runner-validation.js';
+import { MYTHOS_UNAVAILABLE, modelEntitlement } from './model-entitlements.js';
 
 /** The engine's renewal owner (Grok, Kimi): the single server-side refresher. */
 export interface RenewalOwner {
@@ -46,6 +47,12 @@ export interface ServerAccountOptions {
   kimiExpiresAt?: boolean;
   /** Heartbeat interval for SQL (timed) leases; default 30 s. */
   heartbeatMs?: number;
+  /**
+   * The model the run uses. A model that needs an entitlement on this engine
+   * (Claude Mythos) leases only an account that has it (`accountHasMythos`);
+   * with none usable the run is refused like an empty pool (503 `account_unavailable`).
+   */
+  model?: string | null;
 }
 
 export interface ServerAccountLease {
@@ -79,7 +86,12 @@ export async function acquireServerAccount(
   options: ServerAccountOptions = {},
 ): Promise<ServerAccountLease | null> {
   const { db, accounts } = deps;
-  if ((await accounts.countLeasable(engine)) === 0) return canonicalHead(deps, engine, options);
+  const mythos = modelEntitlement(engine, options.model) === 'mythos';
+  if ((await accounts.countLeasable(engine)) === 0) {
+    // No pool: only a head whose account may serve the model.
+    if (mythos) throw mythosAccountUnavailable();
+    return canonicalHead(deps, engine, options);
+  }
 
   const limits = await readQuotaLimits(db);
   const exclude: number[] = [];
@@ -89,10 +101,16 @@ export async function acquireServerAccount(
     const leaseId = randomUUID();
     let lease: Awaited<ReturnType<ProviderAccountsService['acquire']>>;
     try {
-      lease = await accounts.acquire(0, engine, leaseId, leaseId, limits.limitPercent, undefined, 'connection', exclude.length ? { exclude } : {});
+      lease = await accounts.acquire(0, engine, leaseId, leaseId, limits.limitPercent, undefined, 'connection', {
+        ...(exclude.length ? { exclude } : {}),
+        ...(mythos ? { model: options.model } : {}),
+      });
     } catch (error) {
+      // No account that may serve Mythos (left): the pool's own "none available".
+      const none = error instanceof ApiError && (error.code === 'account_unavailable' || error.code === MYTHOS_UNAVAILABLE);
       // Nothing left to pick: the reason the earlier picks were refused says more than "none available".
-      if (refusal && error instanceof ApiError && error.code === 'account_unavailable') throw refusal;
+      if (refusal && none) throw refusal;
+      if (error instanceof ApiError && error.code === MYTHOS_UNAVAILABLE) throw mythosAccountUnavailable();
       throw error;
     }
     const accountId = lease.account.id;
@@ -115,6 +133,8 @@ export async function acquireServerAccount(
 }
 
 const quotaExhaustedError = () => new ServiceUnavailableError('Selected account quota is exhausted', 'quota_exhausted');
+const mythosAccountUnavailable = () =>
+  new ServiceUnavailableError('No enabled CVP-verified Claude account is available for Claude Mythos', 'account_unavailable');
 
 /** A refusal that concerns this account only, so another account may still serve. */
 function skippable(error: unknown): boolean {

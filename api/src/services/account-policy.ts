@@ -331,8 +331,10 @@ export function switchUrgent(
   drainPulls = false,
 ): boolean {
   if (reason === 'drain' && drainPulls) return true;
-  // The policy's move off a bound account that cannot carry on.
-  if (reason === 'unusable') return true;
+  // The policy's move off a bound account that cannot carry on, or that may
+  // not serve the model the scope runs (Claude Mythos on an account without
+  // the CVP flag: every model request is refused).
+  if (reason === 'unusable' || reason === 'model') return true;
   const derived = reason === 'policy' || reason === 'drain';
   return !derived || !boundUsable || (boundScore ?? 0) >= ceiling;
 }
@@ -364,12 +366,19 @@ export type SwitchTargetRule = (input: {
   modes: readonly SwitchMode[];
   /** What the pool knows about its accounts (absent: nothing beyond the ids). */
   pool?: readonly SwitchTargetAccount[];
+  /**
+   * The scope runs a Claude Mythos model (`scopeRequiresMythos` in
+   * model-entitlements.ts): only an account that may serve it is a target.
+   */
+  requiresMythos?: boolean;
 }) => boolean;
 /** One account as a target rule sees it. */
 export interface SwitchTargetAccount {
   id: number;
   /** The provider plan's name (`ProviderPlan.name`) while it is trusted; null: unknown. */
   plan?: string | null;
+  /** Claude: the account is marked CVP-verified and may serve Mythos (`accountHasMythos`). */
+  cvp_verified?: boolean;
 }
 
 /** Grok plan tiers, lowest first, by the names `grokPlanName` stores (tier slug names or the provider's display text). */
@@ -395,7 +404,18 @@ export const grokPlanRule: SwitchTargetRule = ({ from, to, pool }) => {
   return current === null || target === null || target >= current;
 };
 
-export const SWITCH_TARGET_RULES: Partial<Record<Engine, SwitchTargetRule>> = { grok: grokPlanRule };
+/**
+ * Claude (operator decision 2026-12-20): while a scope runs a Mythos model,
+ * a target must be an account marked CVP-verified, since Anthropic serves
+ * Mythos only to organizations verified in its Cyber Verification Program.
+ * Fail-closed, unlike the Grok rule: an account the rule knows nothing about
+ * is no target for such a scope. A scope without the requirement may go
+ * anywhere, as before.
+ */
+export const claudeMythosRule: SwitchTargetRule = ({ to, pool, requiresMythos }) =>
+  !requiresMythos || pool?.find((a) => a.id === to)?.cvp_verified === true;
+
+export const SWITCH_TARGET_RULES: Partial<Record<Engine, SwitchTargetRule>> = { grok: grokPlanRule, claude: claudeMythosRule };
 // Kimi needs no rule: its launches advertise `restart` only, so every usable
 // account is a target, and the wrapper itself adopts a same-device-id pair in
 // place instead of restarting (docs/interface-ckx.md, account switching).
@@ -414,6 +434,13 @@ export interface AcquireOptions {
    * live scope keeps the scope's account regardless.
    */
   exclude?: readonly number[];
+  /**
+   * The model the launch runs (Claude, `POST /auth/sessions` `model`, or the
+   * gateway's resolved model for a server lease); null or absent: keep what
+   * the lease stored. A Mythos model in a NEW scope picks only among accounts
+   * marked CVP-verified (409 `mythos_account_unavailable` otherwise).
+   */
+  model?: string | null;
 }
 
 function withPoints(policy: StoredAccountPolicy): AccountPolicy {

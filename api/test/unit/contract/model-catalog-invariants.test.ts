@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { CLAUDE_LEGACY_MODEL_UPGRADES, CLAUDE_SUPPORTED_MODELS } from '../../../src/services/claude-models.js';
+import { CLAUDE_LEGACY_MODEL_UPGRADES } from '../../../src/services/claude-models.js';
 import { CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS, CLAUDE_MODEL_REASONING_EFFORTS, CODEX_MODEL_DEFAULT_REASONING_EFFORTS, DEFAULT_CODEX_MODEL, LEGACY_MODEL_UPGRADES, MODEL_REASONING_EFFORTS, REASONING_EFFORTS, SUPPORTED_MODELS } from '../../../src/services/config-normalizer.js';
 import { DEFAULT_CODEX_REASONING_EFFORT } from '../../../src/services/codex-model-upgrades.js';
+import { offeredModelIds } from '../../../src/services/model-registry/index.js';
 
 /**
  * The model catalog is spread over two files that reference each other in
@@ -20,8 +21,12 @@ import { DEFAULT_CODEX_REASONING_EFFORT } from '../../../src/services/codex-mode
  * that "the table changed".
  */
 
-/** The `as const` tuple, widened so ids can be looked up by plain string. */
-const CLAUDE_MODELS: readonly string[] = CLAUDE_SUPPORTED_MODELS;
+/**
+ * Every accepted Claude id: the offered ones plus the account-gated models
+ * (Mythos), which the capability tables key and stored selections resolve but
+ * the static offer (`CLAUDE_SUPPORTED_MODELS`) leaves out.
+ */
+const CLAUDE_MODELS: readonly string[] = offeredModelIds('claude', new Set(['mythos']));
 
 /** An upgrade map, with the catalog both its keys and its values answer to. */
 interface UpgradeMap {
@@ -43,7 +48,7 @@ const UPGRADE_MAPS: UpgradeMap[] = [
   {
     map: 'CLAUDE_LEGACY_MODEL_UPGRADES (claude-models.ts)',
     entries: CLAUDE_LEGACY_MODEL_UPGRADES,
-    catalog: 'CLAUDE_SUPPORTED_MODELS',
+    catalog: 'the accepted Claude models',
     supported: CLAUDE_MODELS,
   },
 ];
@@ -73,13 +78,13 @@ const EFFORT_TABLES: EffortTable[] = [
   {
     table: 'CLAUDE_MODEL_REASONING_EFFORTS',
     keys: Object.keys(CLAUDE_MODEL_REASONING_EFFORTS),
-    catalog: 'CLAUDE_SUPPORTED_MODELS',
+    catalog: 'the accepted Claude models',
     supported: CLAUDE_MODELS,
   },
   {
     table: 'CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS',
     keys: Object.keys(CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS),
-    catalog: 'CLAUDE_SUPPORTED_MODELS',
+    catalog: 'the accepted Claude models',
     supported: CLAUDE_MODELS,
   },
 ];

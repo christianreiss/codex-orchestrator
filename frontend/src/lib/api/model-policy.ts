@@ -6,6 +6,8 @@ export interface ModelPolicy {
   latest_only: boolean;
   latest_models: string[];
   replacements: Record<string, string>;
+  /** Open model gates: `mythos` while an enabled Claude account is CVP-verified. Absent on an older server (nothing open). */
+  entitlements?: string[];
 }
 /** `engine` may be a getter, so a caller whose engine changes keeps one query that follows it. */
 export function modelPolicyQuery(engine: Engine | null | (() => Engine | null)) {

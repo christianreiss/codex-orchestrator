@@ -6,6 +6,26 @@ tiers, upgrades or offers a model derives from it. Adding or changing a model is
 an edit to that file plus `npm run models:generate` (from `api/`) and the
 registry snapshot (`npx vitest run test/unit/services/model-registry.test.ts -u`).
 
+## Claude Mythos, account-gated (2026-12-20)
+
+`claude-mythos-5-2`, `claude-mythos-5-1` and `claude-mythos-5` are active at Tier 5,
+family `mythos`, with `entitlement: 'mythos'`. Anthropic serves them only to
+organizations verified in its Cyber Verification Program
+([CVP](https://support.claude.com/en/articles/14604842-cyber-verification-program);
+[Mythos 5.2](https://platform.claude.com/docs/en/models/mythos-5-2/overview): "available only
+to organizations verified through Anthropic's verification programs"). Each shares the
+underlying model, limits (1M context, 128K output), adaptive thinking and price with its
+Fable counterpart, so efforts, native defaults and `legacyUserEffort` mirror Fable 5.2,
+5.1 and 5. `minCliVersion: '2.1.347'` is the earliest Claude Code verified to carry the
+ids (2.1.215 does not; versions between were not checked). An entry with `entitlement`
+is accepted for stored selections but offered (pickers, fleet defaults, signed launch
+catalog, Model Class Check, Fleet Advisor, `/anthropic/v1`) only while the gate is open:
+at least one enabled Claude account is marked `cvp_verified`
+(`api/src/services/model-entitlements.ts`, `docs/interface-clx.md` → *Mythos for
+CVP-verified accounts*). It is never a latest-only target for another family, never the
+Fleet Advisor's default, and while the gate is closed a stored selection renders as
+`claude-fable-5-2` without being rewritten.
+
 ## Astra 6.3 (2026-12-12)
 
 `gpt-6.3-astra` ([released 2026-12-11](https://openai.com/index/introducing-gpt-6-3-astra/))
@@ -139,8 +159,8 @@ like the others; the `grok_default_model` gateway setting is unchanged.
   `minCliVersion`, `upgradesFrom` (retired ids that heal to this one), `aliases`
   (active spellings that canonicalize without changing model), and capability
   flags that used to be special-cased by name: `sessionEfforts` (Claude `max`),
-  `legacyUserEffort`, `api` (Claude gateway limits) and
-  `liveCatalogRequired`.
+  `legacyUserEffort`, `api` (Claude gateway limits),
+  `liveCatalogRequired` and `entitlement`.
 - `model-registry/index.ts` — read-only queries (`registryModels`, `acceptedModelIds`,
   `offeredModelIds`, `upgradeMap`, `familyTiers`, …);
   `render.ts` renders the out-of-process views. The old modules keep their exported names
@@ -160,6 +180,14 @@ like the others; the `grok_default_model` gateway setting is unchanged.
   catalog (`$CODEX_HOME/models_cache.json`) lists the id, and hides it when that
   cache is missing or unreadable. Removing the flag after verification is the
   whole promotion.
+- `entitlement`: an account-gated model (today `mythos`). Accepted for stored
+  selections, offered only while an enabled account opens the entitlement
+  (`buildModelPolicy(engine, latestOnly, entitlements)`, `offeredModelIds(engine,
+  entitlements)`; static views pass none), never a latest-only target of another
+  family, and rendered as its fallback (`gatedModelFallback`, Mythos →
+  `claude-fable-5-2`) while closed. The generated frontend options carry
+  `gate: 'mythos'` and the console filters them by the `entitlements` that
+  `GET /admin/model-defaults/claude` reports.
 - Signed config: `model_catalog.min_cli_versions` (additive) carries every known
   floor, including models the server omitted for an old native CLI, so the
   wrapper no longer needs model names to explain an unavailable selection. The

@@ -17,7 +17,7 @@ import {
 import { assertNativeConfigSupport } from '../native-config-support.js';
 import { sha256Hex } from '../../security/hash.js';
 import { versionCompare } from '../wrapper-bin-registry.js';
-import { applyHostModelOverrides } from './host-overrides.js';
+import { applyGatedModelFallback, applyHostModelOverrides } from './host-overrides.js';
 import { injectManagedMcp } from './managed-mcp.js';
 import { applyPostureToSettings, clampClaudePermissionModeForUser, type ClaudePermissionClamp } from './posture.js';
 import { asRecord, normalizeName } from './records.js';
@@ -339,7 +339,12 @@ export function renderClaudeSettingsPartialForHost(opts: HostRenderOptions): {
   clamped: ClaudePermissionClamp | null;
 } {
   assertNativeConfigSupport(opts.settings, opts.host, ENGINE_CLAUDE);
-  const withHostModel = applyHostModelOverrides(asRecord(opts.settings), opts.host, ENGINE_CLAUDE);
+  // A stored Mythos selection renders as Fable 5.2 while no account is CVP-verified.
+  const withHostModel = applyGatedModelFallback(
+    applyHostModelOverrides(asRecord(opts.settings), opts.host, ENGINE_CLAUDE),
+    ENGINE_CLAUDE,
+    opts.modelPolicy,
+  );
   assertClaudeSettingsModelSupport(withHostModel, opts.host, opts.modelPolicy);
   const posture = applyPostureToSettings(
     withHostModel,

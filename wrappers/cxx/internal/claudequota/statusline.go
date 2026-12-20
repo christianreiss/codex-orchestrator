@@ -36,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
@@ -136,7 +137,8 @@ func (w *rawWindow) resolve() *reportWindow {
 // Code version (no rate_limits) or a malformed one both decode to a mostly
 // zero-value payload rather than an error — the statusline must never fail.
 type statusPayload struct {
-	Model struct {
+	SessionID string `json:"session_id"`
+	Model     struct {
 		ID          string `json:"id"`
 		DisplayName string `json:"display_name"`
 	} `json:"model"`
@@ -472,6 +474,7 @@ func RunCommand(stdin io.Reader, stdout, _ io.Writer) int {
 	raw, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
 	payload := parsePayload(raw)
 	fiveHour, sevenDay := extractRateLimits(payload)
+	noteSessionModel(payload, time.Now())
 
 	cfg := loadReportConfig()
 	binding := loadBinding(cfg)
@@ -491,6 +494,19 @@ func RunCommand(stdin io.Reader, stdout, _ io.Writer) int {
 	}
 	reportIfDue(cfg, account, statePath, "statusline", fiveHour, sevenDay, now)
 	return 0
+}
+
+// noteSessionModel records the model the session shows in the launch's gate
+// directory when it differs from what is recorded there, so the lease holder
+// reports it (accountgate.ModelRecord, cxx 1.1.10). This covers an
+// interactive /model also where no PostModelSwitch hook runs. A local file,
+// no network; any failure is ignored.
+func noteSessionModel(p statusPayload, now time.Time) {
+	dir := os.Getenv(accountgate.EnvDir)
+	if dir == "" {
+		return
+	}
+	accountgate.NoteModel(dir, p.Model.ID, p.SessionID, "statusline", now)
 }
 
 // reportIfDue posts the readings once the throttle allows it and records the

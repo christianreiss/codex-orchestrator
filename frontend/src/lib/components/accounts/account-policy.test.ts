@@ -197,6 +197,21 @@ describe("scope switch reasons and withdrawals", () => {
     const options = switchTargets([{ id: 1, engine: "claude", label: "A", state: "enabled", verification_state: "verified" }, { id: 2, engine: "claude", label: "B", state: "enabled", verification_state: "verified", proven: false }], "claude", 1);
     assert.deepEqual(options, [{ value: "2", label: "B, sign-in checked first" }]);
   });
+  it("disables accounts without CVP verification for a scope that runs Mythos", () => {
+    const list = [
+      { id: 1, engine: "claude", label: "A", state: "enabled", verification_state: "verified", cvp_verified: true },
+      { id: 2, engine: "claude", label: "B", state: "enabled", verification_state: "verified", cvp_verified: true },
+      { id: 3, engine: "claude", label: "C", state: "enabled", verification_state: "verified", cvp_verified: false },
+      { id: 4, engine: "claude", label: "D", state: "enabled", verification_state: "verified" },
+    ];
+    assert.deepEqual(switchTargets(list, "claude", 1, true), [
+      { value: "2", label: "B" },
+      { value: "3", label: "C, needs a CVP-verified account for Mythos", disabled: true },
+      { value: "4", label: "D, needs a CVP-verified account for Mythos", disabled: true },
+    ]);
+    // Without Mythos nothing is disabled and no key is added.
+    assert.deepEqual(switchTargets(list, "claude", 1), [{ value: "2", label: "B" }, { value: "3", label: "C" }, { value: "4", label: "D" }]);
+  });
 });
 
 describe("stuckScopeCount", () => {
@@ -207,5 +222,15 @@ describe("stuckScopeCount", () => {
     assert.equal(stuckScopeCount(scopes, (id) => id === 1), 1);
     assert.equal(stuckScopeCount(undefined, () => false), 0);
     assert.equal(stuckScopeCount({} as never, () => false), 0);
+  });
+  it("counts a Mythos scope with no CVP-verified target as stuck too", () => {
+    assert.equal(stuckScopeCount([{ account_id: 5, attention: { kind: "mythos_target_unavailable" } }, { account_id: 6, attention: { kind: "other" } }], () => false), 1);
+  });
+});
+
+describe("switchReasonText model", () => {
+  it("names a Mythos session as the reason", () => {
+    assert.equal(switchReasonText("model"), "a Mythos session that needs a CVP-verified account");
+    assert.equal(boundReasonText("model"), "Moved here by a Mythos session that needs a CVP-verified account.");
   });
 });

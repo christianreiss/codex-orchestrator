@@ -19,7 +19,8 @@ import { quotaAttemptGate, quotaRecoveryAllowed, quotaResumeGate, quotaSnapshot,
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
 import type { QuotaPolicy } from './quota-policy.js';
 import { readQuotaLimits } from './quota-limits.js';
-import { isLiveLease, ownedRefreshState } from '../control-plane/streams/provider-leases.js';
+import { isLiveLease, ownedAccount, ownedRefreshState } from '../control-plane/streams/provider-leases.js';
+import { accountHasMythos, scopeRequiresMythos } from './model-entitlements.js';
 import { projectPool } from '../control-plane/streams/provider-pool.js';
 import { AUTH_SWITCH_WINDOW } from './watchdog-lifecycle.js';
 
@@ -213,12 +214,19 @@ export async function scopeMoveTargets(
   const rule = SWITCH_TARGET_RULES[engine];
   if (rule && targets.length) {
     const now = Date.now();
+    const owned = ownerRuntimeFor(db).state.snapshot();
+    // Claude: a scope running Mythos moves only to an account marked CVP-verified (`claudeMythosRule`).
+    const requiresMythos = !!leases && scopeRequiresMythos(owned, engine, leases.scope);
     const plans = await Promise.all(
       [input.fromAccountId, ...targets.map((a) => a.id)].map(async (id) => {
-        return { id, plan: trustedPlan(engine === 'grok' ? (await readGrokUsage(db, id)).plan : null, now) };
+        return {
+          id,
+          plan: trustedPlan(engine === 'grok' ? (await readGrokUsage(db, id)).plan : null, now),
+          cvp_verified: accountHasMythos(ownedAccount(owned, id, engine)),
+        };
       }),
     );
-    targets = targets.filter((a) => rule({ engine, from: input.fromAccountId, to: a.id, modes, pool: plans }));
+    targets = targets.filter((a) => rule({ engine, from: input.fromAccountId, to: a.id, modes, pool: plans, requiresMythos }));
   }
   return targets.length ? { targets, blocked: null } : { targets: [], blocked: 'no_eligible_target' };
 }

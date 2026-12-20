@@ -158,7 +158,7 @@ export interface RunnerOpenAiConfig {
    * canonical auth.json to every request. The host-auth code owns the snapshot service; the adapter
    * consumes it through this hook to avoid a hard import cycle.
    */
-  authSnapshot?: () => Promise<unknown | null>;
+  authSnapshot?: (request?: { model?: string | null }) => Promise<unknown | null>;
   /**
    * Invoked once per successful runner exec — a real completion with the
    * canonical credential — with the exact snapshot used for that execution,
@@ -302,7 +302,8 @@ export class RunnerOpenAiAdapter {
       this.capabilities,
     );
 
-    const authPayload = this.config.authSnapshot ? await this.config.authSnapshot() : null;
+    // The resolved model restricts the lease: Claude Mythos takes only a CVP-verified account (model-entitlements.ts).
+    const authPayload = this.config.authSnapshot ? await this.config.authSnapshot({ model }) : null;
     try {
       signal?.throwIfAborted();
       if (this.config.authSnapshot && authPayload === null) {

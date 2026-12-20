@@ -96,6 +96,12 @@ export type DrainPhase = 'open' | 'queued' | 'waiting' | 'returning' | 'ended';
  * (until its reset), or the account's score is at its ceiling otherwise.
  */
 export type DrainWaitingReason = 'no_reading' | 'provider_limit' | 'short_window' | 'ceiling';
+/**
+ * Why a drain cannot hand its account's scopes back: a scope runs Claude
+ * Mythos and no other usable, proven, CVP-verified account may take it
+ * (`claudeMythosRule`), so it stays on the drained account.
+ */
+export type DrainBlockedReason = 'mythos_target_unavailable';
 export interface DrainView extends Omit<StoredDrain, 'engine'> {
   phase: DrainPhase;
   weekly_percent: number | null;
@@ -109,6 +115,10 @@ export interface DrainView extends Omit<StoredDrain, 'engine'> {
    * (DRAIN_PULL_ROOM_POINTS below target and ceiling); null when not open.
    */
   pull_room: boolean | null;
+  /** Returning, or stopped and handing back: why some scopes cannot leave the account (null: none held). */
+  blocked_reason: DrainBlockedReason | null;
+  /** How many running scopes `blocked_reason` holds on the account (0 without one). */
+  blocked_scopes: number;
 }
 
 export const weeklyScore = (account: Pick<DrainAccount, 'weekly_used_percent' | 'weekly_resets_at'>, now: number) =>
@@ -162,7 +172,12 @@ export function drainView(drain: StoredDrain, account: DrainAccount | undefined,
       waiting = account.short_resets_at;
     } else reason = 'ceiling';
   }
-  return { ...stored, phase, weekly_percent: weekly, waiting_until: waiting, waiting_reason: reason, queued_behind: null, pull_room: room };
+  return { ...stored, phase, weekly_percent: weekly, waiting_until: waiting, waiting_reason: reason, queued_behind: null, pull_room: room, blocked_reason: null, blocked_scopes: 0 };
+}
+
+/** Whether a drain is handing its scopes back: returning, or stopped with its hand-back still running. */
+function handingBack(view: DrainView, now: number): boolean {
+  return view.phase === 'returning' || (view.state === 'ended' && view.ended_reason === 'stopped' && !!view.hand_back_until && now < Date.parse(view.hand_back_until));
 }
 
 /**
@@ -175,8 +190,16 @@ export function drainViews(
   accountOf: (id: number) => DrainAccount | undefined,
   ceilingOf: (id: number) => number,
   now = Date.now(),
+  /** Running Mythos scopes per account that no other account may take (`AccountSwitchService.mythosHeld`). */
+  mythosHeld?: ReadonlyMap<number, number>,
 ): Map<number, DrainView> {
-  const views = new Map(drains.map((d) => [d.account_id, drainView(d, accountOf(d.account_id), ceilingOf(d.account_id), now)]));
+  const views = new Map(
+    drains.map((d) => {
+      const view = drainView(d, accountOf(d.account_id), ceilingOf(d.account_id), now);
+      const held = mythosHeld?.get(d.account_id) ?? 0;
+      return [d.account_id, held && handingBack(view, now) ? { ...view, blocked_reason: 'mythos_target_unavailable' as const, blocked_scopes: held } : view];
+    }),
+  );
   const deadline = (id: number) => weeklyDeadline(accountOf(id)?.weekly_resets_at, now) ?? Infinity;
   const open = [...views.values()]
     .filter((v) => v.phase === 'open')

@@ -294,6 +294,14 @@ describe("account drains and usage-limit refusals", () => {
     assert.equal(accountStatus(ended, true).label, "Sign-in OK");
   });
 
+  it("says when Mythos scopes cannot be handed back", () => {
+    const held = drainBadge(account({ id: 1, drain: drain({ state: "returning", phase: "returning", ended_reason: "target_reached", blocked_reason: "mythos_target_unavailable", blocked_scopes: 2 }) }))!;
+    assert.equal(held.label, "Drain done");
+    assert.match(held.detail, /2 scopes running Mythos stay here: no other CVP-verified account can take them\.$/);
+    const plain = drainBadge(account({ id: 1, drain: drain({ state: "returning", phase: "returning", ended_reason: "target_reached", blocked_reason: null }) }))!;
+    assert.doesNotMatch(plain.detail, /Mythos/);
+  });
+
   it("gives a drain as short facts for the detail row, with one note where no figure says it", () => {
     const facts = (patch: Partial<NonNullable<ProviderAccount["drain"]>>) => drainFacts(account({ id: 1, drain: drain(patch) }));
     assert.deepEqual(facts({}), { facts: [{ key: "weekly", label: "Weekly", value: "71% → 95%" }, { key: "ends", label: "Ends", at: "2026-11-30T00:00:00Z" }], note: null });

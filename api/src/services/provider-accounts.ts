@@ -1,7 +1,7 @@
 import { quotaSnapshot } from './quota-observation.js';
 import {persistAuditLog} from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState, type OwnerRuntime } from '../control-plane/state/runtime.js';
-import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, noteProviderRenewal, ownedRefreshRow, isLiveLease, PROVIDER_LEASE_TTL_MS } from '../control-plane/streams/provider-leases.js';
+import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, noteProviderRenewal, ownedRefreshRow, isLiveLease, leaseExpired, PROVIDER_LEASE_TTL_MS } from '../control-plane/streams/provider-leases.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import { readEarlyReset } from './quota-reset-early.js';
@@ -11,7 +11,7 @@ import { authCanonicalHeads, authPayloads, providerAccounts, providerAccountSess
 import type { Keyring } from '../security/keyring.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
-import type { Engine } from '../util/engine.js';
+import { ENGINE_CLAUDE, type Engine } from '../util/engine.js';
 import { selectGrokCredential } from './grok-auth.js';
 import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { credentialBodies, matchingCredentials } from './credential-history.js';
@@ -581,7 +581,7 @@ export class ProviderAccountsService {
     const result=await mutateOwnerState(owner,{kind:'provider.account.enroll',payload:{engine,identityKey,payloadId,generation,label},prepare({snapshot,draft,write}){
       const duplicate=snapshot.accounts.by('engine',engine).find(a=>identityKey?a.identityKey===identityKey:!a.mergedIntoAccountId);
       if(duplicate){if(['removed','removing'].includes(duplicate.state))throw new ConflictError('Account is retired','account_removed');return {id:duplicate.id};}
-      const now=nowIso();const values={engine,label,identityKey,providerEmail,mergedIntoAccountId:null,state:'enabled',payloadId,generation,lastSelectedAt:null,reservePercent:0,createdAt:now,updatedAt:now};
+      const now=nowIso();const values={engine,label,identityKey,providerEmail,mergedIntoAccountId:null,state:'enabled',payloadId,generation,lastSelectedAt:null,reservePercent:0,cvpVerified:0,createdAt:now,updatedAt:now};
       let id=0;write(async tx=>{
         const inserted=await tx.insert(providerAccounts).values(values).$returningId();id=Number(inserted[0]?.id);if(!id)throw new Error('Account insert returned no identity');draft.upsert('providerAccounts',{...values,id});
         if(payloadId!==null){
@@ -708,6 +708,8 @@ export class ProviderAccountsService {
             last_selected_at: a.lastSelectedAt,
             /** Quota reserve (0-50 %): points of the subscription kept for the operator (`reservedScore`). */
             reserve_percent: reservePercentOf(a.reservePercent),
+            /** Claude: the organization is CVP-verified and may serve Mythos (model-entitlements.ts); false elsewhere. */
+            cvp_verified: a.engine === ENGINE_CLAUDE && !!a.cvpVerified,
             usage,
             quota_snapshot: await quotaSnapshot(this.db, a.id, a.engine as Engine),
             quota_policy: (await readQuotaPolicy(this.db, a.engine as Engine, a.id)).effective,
@@ -724,6 +726,8 @@ export class ProviderAccountsService {
                 scope_id: s.scopeId,
                 binding_generation: s.bindingGeneration ?? 1,
                 desired_account_id: s.desiredAccountId ?? null,
+                /** The model this lease's launch last reported (migration 0231), or null. */
+                model: s.model ?? null,
                 // A Claude session that ran for hours on a host that sent no usage report since is named (`silentUsageHosts`).
                 since: s.createdAt ?? null,
                 host_reported_at: a.engine === 'claude' ? claudeUsageHostReportedAt(owner.state.snapshot(), s.hostId) : null,
@@ -811,18 +815,40 @@ export class ProviderAccountsService {
     const owner = ownerRuntimeFor(this.db); return ownedProviderSession(owner,hostId,engine,id);
   }
 
-  async heartbeat(hostId: number, engine: Engine, id: string) {
+  /**
+   * Renews a lease. `model` (Claude, already validated by `leaseModelInput`;
+   * null or absent: unchanged) updates the model the lease runs when it
+   * differs, in its own owner step; an unchanged model writes nothing, so a
+   * heartbeat stays cheap. `model_changed` tells the caller to look at the
+   * scope's Mythos requirement.
+   */
+  async heartbeat(hostId: number, engine: Engine, id: string, model?: string | null): Promise<{ account_id: number; expires_at: string; model_changed?: boolean }> {
     const session = await this.session(hostId, engine, id);
     const account = await this.get(session.accountId, engine);
     if (account.state === 'removed') throw new ConflictError('Account removed');
     const owner = ownerRuntimeFor(this.db);
-    if(session.ownershipMode==='connection'){noteProviderRenewal(owner,id);return {account_id:session.accountId,expires_at:session.expiresAt};}
+    const modelChanged = !!model && model !== (session.model ?? null) && (await this.recordLeaseModel(hostId, engine, id, model));
+    const changed = modelChanged ? { model_changed: true } : {};
+    if(session.ownershipMode==='connection'){noteProviderRenewal(owner,id);return {account_id:session.accountId,expires_at:session.expiresAt,...changed};}
     const expiresAt = new Date(Date.now() + PROVIDER_LEASE_TTL_MS).toISOString();
     await mutateOwnerState(owner,{kind:'provider.session.renew',payload:{hostId,engine,id},prepare({snapshot,draft,write}){
       const current=snapshot.table('providerAccountSessions').get(id);
       if(!current||current.hostId!==hostId||current.engine!==engine||Date.parse(current.expiresAt)<=Date.now())throw new NotFoundError('Account session not found');
       draft.upsert('providerAccountSessions',{...current,expiresAt});write(tx=>tx.update(providerAccountSessions).set({expiresAt}).where(eq(providerAccountSessions.id,id)));return null;
-    }});return {account_id:session.accountId,expires_at:expiresAt};
+    }});return {account_id:session.accountId,expires_at:expiresAt,...changed};
+  }
+
+  /** Stores the model a live lease now runs (`provider_account_sessions.model`); false when it was already stored. */
+  private async recordLeaseModel(hostId: number, engine: Engine, id: string, model: string): Promise<boolean> {
+    const owner = ownerRuntimeFor(this.db);
+    return (await mutateOwnerState(owner, { kind: 'provider.session.model', payload: { hostId, engine, id, model }, prepare({ snapshot, draft, write }) {
+      const current = snapshot.table('providerAccountSessions').get(id);
+      if (!current || current.hostId !== hostId || current.engine !== engine || leaseExpired(current)) throw new NotFoundError('Account session not found');
+      if ((current.model ?? null) === model) return false as never;
+      draft.upsert('providerAccountSessions', { ...current, model });
+      write((tx) => tx.update(providerAccountSessions).set({ model }).where(eq(providerAccountSessions.id, id)));
+      return true as never;
+    } })) as unknown as boolean;
   }
 
   async release(hostId: number, engine: Engine, id: string) {
@@ -830,24 +856,27 @@ export class ProviderAccountsService {
   }
 
   /**
-   * Renames an account, changes its state or its quota reserve. A state change
-   * is audited as `provider_account.state_changed` {engine, account_id, from,
-   * to, actor} and a reserve change as `provider_account.reserve_changed`
-   * {engine, account_id, from, to, actor}, each in the same write as the
-   * change (a no-op or label-only change writes neither); `account.updated`
-   * keeps recording every request. Returns what changed so the caller can let
-   * the policy move scopes off a paused account or off a raised reserve.
+   * Renames an account, changes its state, its quota reserve or (Claude) its
+   * CVP flag. A state change is audited as `provider_account.state_changed`
+   * {engine, account_id, from, to, actor}, a reserve change as
+   * `provider_account.reserve_changed` and a CVP flag change as
+   * `provider_account.cvp_changed`, both with the same fields, each in the
+   * same write as the change (a no-op or label-only change writes none);
+   * `account.updated` keeps recording every request. Returns what changed so
+   * the caller can let the policy move scopes off a paused account, off a
+   * raised reserve, or where the Mythos target rule now allows.
    */
   async update(
     id: number,
-    changes: { label?: string; state?: 'enabled' | 'paused' | 'removing'; reserve_percent?: number },
+    changes: { label?: string; state?: 'enabled' | 'paused' | 'removing'; reserve_percent?: number; cvp_verified?: boolean },
     actor: string | null = null,
-  ): Promise<{ engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number }> {
-    const { reserve_percent: reserveInput, ...rest } = changes;
+  ): Promise<{ engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number; cvp_changed: boolean; cvp_verified: boolean }> {
+    const { reserve_percent: reserveInput, cvp_verified: cvpInput, ...rest } = changes;
     const reserve = reserveInput === undefined ? undefined : reservePercentOf(reserveInput);
-    // The column is `reservePercent`; the audit keeps the API's field name.
-    const columns = { ...rest, ...(reserve === undefined ? {} : { reservePercent: reserve }) };
-    const audited = { ...rest, ...(reserve === undefined ? {} : { reserve_percent: reserve }) };
+    const cvp = cvpInput === undefined ? undefined : cvpInput ? 1 : 0;
+    // The columns are `reservePercent` and `cvpVerified`; the audit keeps the API's field names.
+    const columns = { ...rest, ...(reserve === undefined ? {} : { reservePercent: reserve }), ...(cvp === undefined ? {} : { cvpVerified: cvp }) };
+    const audited = { ...rest, ...(reserve === undefined ? {} : { reserve_percent: reserve }), ...(cvp === undefined ? {} : { cvp_verified: cvp === 1 }) };
     const stateAudit = (account: { id: number; engine: string; state: string }, now: string) =>
       changes.state !== undefined && changes.state !== account.state
         ? { action: 'provider_account.state_changed', details: JSON.stringify({ engine: account.engine, account_id: account.id, from: account.state, to: changes.state, actor }), createdAt: now }
@@ -856,17 +885,26 @@ export class ProviderAccountsService {
       reserve !== undefined && reserve !== reservePercentOf(account.reservePercent)
         ? { action: 'provider_account.reserve_changed', details: JSON.stringify({ engine: account.engine, account_id: account.id, from: reservePercentOf(account.reservePercent), to: reserve, actor }), createdAt: now }
         : null;
-    type Outcome = { engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number };
+    const cvpAudit = (account: { id: number; engine: string; cvpVerified?: number | null }, now: string) =>
+      cvp !== undefined && cvp !== (account.cvpVerified ? 1 : 0)
+        ? { action: 'provider_account.cvp_changed', details: JSON.stringify({ engine: account.engine, account_id: account.id, from: !!account.cvpVerified, to: cvp === 1, actor }), createdAt: now }
+        : null;
+    type Outcome = { engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number; cvp_changed: boolean; cvp_verified: boolean };
     const owner=ownerRuntimeFor(this.db);
     const outcome = (await mutateOwnerState(owner,{kind:'provider.account.update',payload:{id,...audited,actor},prepare({snapshot,draft,write}){
       const account=ownedAccount(snapshot,id);if(!account)throw new NotFoundError('Provider account not found');
       if(account.state==='removed'||account.state==='removing')throw new ConflictError('Account is being removed');
+      // Only Claude has a verification program that gates models (Mythos).
+      if(cvp!==undefined&&account.engine!==ENGINE_CLAUDE)throw new ValidationError('cvp_verified applies to Claude accounts only',{param:'cvp_verified'});
       const now=nowIso();draft.upsert('providerAccounts',{...account,...columns,updatedAt:now});
-      const changed=stateAudit(account,now);const reserved=reserveAudit(account,now);
-      write(async tx=>{await tx.update(providerAccounts).set({...columns,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...audited,actor}),createdAt:now});if(changed)await persistAuditLog(tx,changed);if(reserved)await persistAuditLog(tx,reserved);});
-      return {engine:account.engine,from:account.state,to:changes.state??account.state,state_changed:!!changed,reserve_changed:!!reserved,reserve_percent:reserve??reservePercentOf(account.reservePercent)} as never;
+      const changed=stateAudit(account,now);const reserved=reserveAudit(account,now);const flagged=cvpAudit(account,now);
+      write(async tx=>{await tx.update(providerAccounts).set({...columns,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...audited,actor}),createdAt:now});if(changed)await persistAuditLog(tx,changed);if(reserved)await persistAuditLog(tx,reserved);if(flagged)await persistAuditLog(tx,flagged);});
+      return {engine:account.engine,from:account.state,to:changes.state??account.state,state_changed:!!changed,reserve_changed:!!reserved,reserve_percent:reserve??reservePercentOf(account.reservePercent),cvp_changed:!!flagged,cvp_verified:cvp===undefined?!!account.cvpVerified:cvp===1} as never;
     }})) as unknown as Outcome;
-    await this.drainRemoved();wsPublisher.publish('accounts.updated',{account_id:id,...(outcome.state_changed?{state:outcome.to}:{}),...(outcome.reserve_changed?{reserve_percent:outcome.reserve_percent}:{})});return outcome;
+    await this.drainRemoved();wsPublisher.publish('accounts.updated',{account_id:id,...(outcome.state_changed?{state:outcome.to}:{}),...(outcome.reserve_changed?{reserve_percent:outcome.reserve_percent}:{}),...(outcome.cvp_changed?{cvp_verified:outcome.cvp_verified}:{})});
+    // The CVP flag, or an account's state, may open or close the Mythos gate (model-entitlements.ts): hosts resync their signed config (launch catalog, model override) and the console refetches its model pickers.
+    if(outcome.engine===ENGINE_CLAUDE&&(outcome.cvp_changed||outcome.state_changed))wsPublisher.publish('settings.changed',{key:'model_entitlements'});
+    return outcome;
   }
 
   async drainRemoved() {

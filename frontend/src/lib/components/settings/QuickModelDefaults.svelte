@@ -6,6 +6,7 @@
   import Check from "@lucide/svelte/icons/check";
   import { CODEX_MODELS, CLAUDE_MODEL_OPTIONS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
   import { modelDefaultsMutation, modelDefaultsQuery, modelDefaultsQueryKey } from "#lib/api/settings.ts";
+  import GatedFallbackNote from "./GatedFallbackNote.svelte";
   import type { ModelDefaultsEngine, ModelDefaultsUpdate, ModelDefaultsValue } from "#lib/api/types.ts";
 
   let { engine }: { engine: ModelDefaultsEngine } = $props();
@@ -27,7 +28,8 @@
   let saved = $state(false);
   let card: HTMLElement;
 
-  const catalog = $derived(confirmed?.catalog ?? []);
+  // A gated model is offered only while the server reports its gate open; the stored choice stays listed.
+  const catalog = $derived((confirmed?.catalog ?? []).filter((entry) => !entry.entitlement || (confirmed?.entitlements ?? []).includes(entry.entitlement) || entry.model === model));
   const selected = $derived(catalog.find((entry) => entry.model === model));
   const disabled = $derived(saving || needsRefresh || query.isPending || query.isError || !confirmed);
 
@@ -79,7 +81,10 @@
     try {
       // A read begun before this write must never put the old selection back.
       await client.cancelQueries({ queryKey });
-      const value = await mutation.mutateAsync(update);
+      // A stored Mythos default shown as its fallback (gate closed) is sent as
+      // stored: an effort change must not replace it with the fallback.
+      const fallback = previous.gated_fallback;
+      const value = await mutation.mutateAsync(fallback && update.model === fallback.rendered ? { ...update, model: fallback.stored } : update);
       // The shared mutation invalidates on settlement. Replace that overlapping
       // read with the authoritative write response.
       await client.cancelQueries({ queryKey });
@@ -176,6 +181,7 @@
   <div class="mt-3 min-h-5 text-caption text-muted-foreground" role="status" aria-live="polite">
     {#if saving}Saving…{:else if needsRefresh && query.isFetching}Refreshing saved settings…{:else if saved}Saved{:else}Selections save automatically.{/if}
   </div>
+  <GatedFallbackNote fallback={stableEngine === "claude" ? confirmed?.gated_fallback : null} />
   {#if confirmed?.stored_model}
     <p class="text-caption text-muted-foreground">Saved model {confirmed.stored_model} → {confirmed.model} under the current models policy.</p>
   {/if}

@@ -5,6 +5,14 @@ import (
 	"strings"
 )
 
+// LaunchModel is the model a launch of engine selects, as the user gave it
+// (an alias such as "mythos" included): --model/-m, else the fleet override,
+// else the catalog default; empty when none is known. The provider lease
+// names it too (cxx 1.1.10).
+func LaunchModel(cfg *config.Config, engine string, nativeArgs []string) string {
+	return supervisorModel(cfg, StartInput{Engine: engine, NativeArgs: nativeArgs})
+}
+
 // Pin the launch selection for recovery rather than reading a later fleet default.
 func supervisorModel(cfg *config.Config, input StartInput) string {
 	for i, arg := range input.NativeArgs {

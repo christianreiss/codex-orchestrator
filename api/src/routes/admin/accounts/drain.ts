@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import type { Database } from '../../../db/client.js';
 import { ValidationError } from '../../../http/errors.js';
-import { AccountSwitchService, headVerdict, poolPosition, type PoolPosition } from '../../../services/account-switch.js';
+import { AccountSwitchService, headVerdict, mythosHeldScopes, poolPosition, type PoolPosition } from '../../../services/account-switch.js';
 import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
 import { effectiveReserve, reserveSuspended } from '../../../services/account-drain/store.js';
 import { accountCeiling, accountPolicyKey, parseStoredPolicy, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
@@ -88,6 +88,7 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
   };
   // An engine's drains are viewed together: an open drain behind another one is `queued`.
   const views = new Map<string, Map<number, DrainView>>();
+  const snapshot = ownerRuntimeFor(db).state.snapshot();
   for (const [name, engine] of perEngine)
     views.set(
       name,
@@ -99,6 +100,14 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
         },
         (id) => accountCeiling(engine.policy, id, engine.ceiling),
         now,
+        // A drain handing back a Mythos scope no other CVP-verified account can take names it (`blocked_reason`).
+        engine.drains.length
+          ? mythosHeldScopes(
+              snapshot,
+              name as Engine,
+              rows.filter((r) => r.engine === name).map((r) => ({ id: r.id, cvp_verified: (r as { cvp_verified?: boolean }).cvp_verified === true, proven: r.pool.usable && r.proven === true })),
+            )
+          : undefined,
       ),
     );
   return rows.map((row) => {

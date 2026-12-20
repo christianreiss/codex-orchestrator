@@ -497,7 +497,8 @@ func TestClaudePluginHooksCombineActivityAndFailureLifecycle(t *testing.T) {
 				expected[event] = append(expected[event], "account-gate")
 			}
 			if receiver {
-				expected["SessionStart"] = []string{"native-session"}
+				// The native identity first; the gate keeps its SessionStart.
+				expected["SessionStart"] = append([]string{"native-session"}, expected["SessionStart"]...)
 				for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Elicitation", "ElicitationResult", "Stop", "SubagentStop", "StopFailure", "SessionEnd"} {
 					cmd := "activity-event"
 					if event == "UserPromptSubmit" || event == "PreToolUse" {

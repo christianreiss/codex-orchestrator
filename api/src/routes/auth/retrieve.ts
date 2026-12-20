@@ -96,6 +96,7 @@ export async function handleRetrieve(
   };
   Object.assign(baseResponse, await readAuthQuotaSnapshots(
     ctx, host, engine, accountId ?? canonicalRow?.accountId ?? undefined, quota.quota_unlimited,
+    undefined, typeof payload.session_id === 'string' ? payload.session_id : undefined,
   ));
 
   if (!canonicalRow || !canonicalDigest) {

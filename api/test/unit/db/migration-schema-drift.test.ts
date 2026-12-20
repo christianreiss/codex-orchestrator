@@ -542,6 +542,8 @@ describe('migrations against the test baseline', () => {
       'advisor_sessions.model',
       'advisor_sessions.effort',
       'host_daemon_sessions.effort',
+      'provider_accounts.cvp_verified',
+      'provider_account_sessions.model',
     ]);
   });
 

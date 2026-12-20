@@ -42,6 +42,9 @@ export const accountUpdateSchema = z
     state: z.enum(['enabled', 'paused']).optional(),
     // Quota reserve: points of the subscription the fleet leaves for the operator (0-50).
     reserve_percent: z.number().int().min(0).max(RESERVE_MAX_PERCENT).optional(),
+    // Claude only: the account's organization is verified in Anthropic's
+    // Cyber Verification Program and may serve Mythos (model-entitlements.ts).
+    cvp_verified: z.boolean().optional(),
   })
   .strict();
 
@@ -76,14 +79,23 @@ export async function updateAccount(
     // to a proven account now (an `unusable` move, any policy mode). A
     // resumed one may take scopes back under the automatic policy.
     await switches.evaluate(result.engine).catch((err) => log.warn({ err }, 'account policy evaluation failed'));
-  } else if (result.reserve_changed) {
+  } else if (result.reserve_changed || result.cvp_changed) {
     // A raised reserve may put the account at its ceiling: the policy moves
-    // its running scopes now; a lowered one may take scopes back.
+    // its running scopes now; a lowered one may take scopes back. A changed
+    // CVP flag changes where Mythos scopes may go (the Claude target rule).
     await switches.evaluate(result.engine).catch((err) => log.warn({ err }, 'account policy evaluation failed'));
   }
   // The pace counts each account up to its own target (ceiling minus reserve): recompute it.
   if (result.reserve_changed) forgetEnginePace(result.engine);
-  return { status: 'ok', state: result.to, state_changed: result.state_changed, reserve_percent: result.reserve_percent, reserve_changed: result.reserve_changed };
+  return {
+    status: 'ok',
+    state: result.to,
+    state_changed: result.state_changed,
+    reserve_percent: result.reserve_percent,
+    reserve_changed: result.reserve_changed,
+    cvp_verified: result.cvp_verified,
+    cvp_changed: result.cvp_changed,
+  };
 }
 
 async function listedEngine({ ctx }: AccountActionDeps, id: number) {
@@ -96,7 +108,7 @@ async function drainAnswer({ ctx, switches }: AccountActionDeps, engine: Engine,
   const policy = await readAccountPolicy(ctx.db, engine);
   const limit = (await readQuotaLimits(ctx.db)).limitPercent;
   const pool = await switches.pool(engine);
-  const views = drainViews(await readStoredDrains(ctx.db, engine), (a) => pool.find((p) => p.id === a), (a) => accountCeiling(policy, a, policyCeiling(policy, limit)));
+  const views = drainViews(await readStoredDrains(ctx.db, engine), (a) => pool.find((p) => p.id === a), (a) => accountCeiling(policy, a, policyCeiling(policy, limit)), Date.now(), await switches.mythosHeld(engine, pool));
   return { account_id: id, drain: views.get(id) ?? null };
 }
 

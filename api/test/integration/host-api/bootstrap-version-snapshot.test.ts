@@ -158,7 +158,7 @@ describe('bootstrap request version snapshot', () => {
       const response = await app.inject({ ...f.inject, payload: { ...f.inject.payload, auth_candidate: candidate } });
       expect(response.statusCode, response.body).toBe(200);
       const pool = response.json().auth.quota_pool;
-      expect(poolView).toHaveBeenCalledWith('claude', 1);
+      expect(poolView).toHaveBeenCalledWith('claude', 1, undefined, null, undefined, null, false);
       expect(pool).toMatchObject({ bound_account_id: 1, headroom: true, launch_account_id: 8, live_switch: true,
         policy: { mode: 'auto', strategy: 'balanced' } });
       expect(pool.accounts.map((a: { id: number; score: number | null }) => [a.id, a.score])).toEqual([[1, 87], [8, null]]);
@@ -170,7 +170,7 @@ describe('bootstrap request version snapshot', () => {
         { id: 8, label: 'a8@example.com', usable: true, score: null, short_used_percent: null, weekly_used_percent: null },
       ] });
       expect(advice.codex.pool.headroom).toBe(true);
-      expect(poolView).toHaveBeenCalledWith('codex', null);
+      expect(poolView).toHaveBeenCalledWith('codex', null, undefined, null, undefined, null, false);
     } finally { await app.close(); }
   });
 

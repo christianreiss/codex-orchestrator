@@ -178,6 +178,14 @@
       </dd>
     </div>
   {/if}
+  {#if account.engine === "claude"}
+    <div class={line}>
+      <dt class={term}>Mythos</dt>
+      <dd class={facts} data-testid="account-cvp">
+        <span>{account.cvp_verified ? "CVP-verified: serves the Mythos models" : "Not CVP-verified"}</span>
+      </dd>
+    </div>
+  {/if}
   <div class={line}>
     <dt class={term}>Tokens</dt>
     <dd class={facts} data-testid="account-tokens">

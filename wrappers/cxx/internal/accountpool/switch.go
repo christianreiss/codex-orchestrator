@@ -66,6 +66,9 @@ type bindingFields struct {
 	PauseCapable *bool `json:"pause_capable"`
 	// ModesRestate: the server has POST /auth/sessions/modes.
 	ModesRestate bool `json:"modes_restate"`
+	// ModelAccess: whether the bound account serves the lease's model.
+	// Absent on older servers.
+	ModelAccess *ModelAccess `json:"model_access"`
 }
 
 // observeBindingLocked is the single fencing rule for every response:
@@ -82,6 +85,12 @@ func (c *Context) observeBindingLocked(f bindingFields, allowAdopt bool) *Adopti
 	}
 	if f.ModesRestate {
 		c.modesRestate = true
+	}
+	// An answer about model access belongs to the account it names; a stale
+	// generation's answer is not kept (model.go, ModelAccessLanded).
+	if f.ModelAccess != nil && (f.BindingGeneration == nil || *f.BindingGeneration >= c.BindingGeneration) {
+		access := *f.ModelAccess
+		c.modelAccess, c.modelAccessAccount = &access, f.AccountID
 	}
 	if f.BindingGeneration == nil {
 		return nil
@@ -387,10 +396,20 @@ func (c *Context) heartbeat(ctx context.Context, client Client, restate bool) er
 	}
 	callCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 	var beat bindingFields
-	err := client.JSON(callCtx, http.MethodPost, "/auth/sessions/heartbeat", map[string]any{"engine": c.Engine, "session_id": id}, &beat, 0)
+	body := map[string]any{"engine": c.Engine, "session_id": id}
+	// The model the lease's session runs on now (Claude): what its hooks or
+	// statusline saw, else the launch model.
+	model := c.CurrentModel()
+	if model != "" {
+		body["model"] = model
+	}
+	err := client.JSON(callCtx, http.MethodPost, "/auth/sessions/heartbeat", body, &beat, 0)
 	stop()
 	if err == nil {
 		c.mu.Lock()
+		if model != "" {
+			c.reportedModel = model
+		}
 		adopted := c.observeBindingLocked(beat, true)
 		c.mu.Unlock()
 		c.notifyAdopted(adopted)
@@ -409,10 +428,12 @@ func (c *Context) heartbeat(ctx context.Context, client Client, restate bool) er
 	callCtx, stop = context.WithTimeout(ctx, 15*time.Second)
 	defer stop()
 	var lease LeaseResponse
-	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
+	body = map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
 	// The re-reserved lease states again what this launch's running
-	// supervisor can do on a switch (pending before it runs).
+	// supervisor can do on a switch (pending before it runs), and its launch
+	// model; the model it runs on now follows with the next heartbeat.
 	modes, pending := c.addSwitchModes(body)
+	c.addLaunchModel(body)
 	if communicator.StateRequired(c.baseURL) {
 		// The lease was connection-owned; a timed one could not carry the
 		// provider attachment this launch keeps redialing.
@@ -428,6 +449,9 @@ func (c *Context) heartbeat(ctx context.Context, client Client, restate bool) er
 	c.noteModesRestate(lease.ModesRestate)
 	c.noteStatedModes(modes, pending && lease.ModesRestate)
 	c.mu.Lock()
+	// The new lease row knows the launch model only: a session on another
+	// one is reported again (watchModel).
+	c.reportedModel = c.launchModel
 	// The server had no lease of this session left, so the generation it
 	// answers with is the scope's current one, also when it is lower than
 	// the one remembered here (a scope whose rows were all gone used to
@@ -711,5 +735,5 @@ func (c *Context) ClearRepair() {
 }
 
 func (l *LeaseResponse) binding() bindingFields {
-	return bindingFields{AccountID: l.AccountID, AccountLabel: l.AccountLabel, BindingGeneration: l.BindingGeneration, AccountSwitch: l.AccountSwitch, ModesRestate: l.ModesRestate}
+	return bindingFields{AccountID: l.AccountID, AccountLabel: l.AccountLabel, BindingGeneration: l.BindingGeneration, AccountSwitch: l.AccountSwitch, ModesRestate: l.ModesRestate, ModelAccess: l.ModelAccess}
 }

@@ -2,7 +2,7 @@
   /**
    * One glanceable account row: Account | Login | Now | 5-hour | Weekly | (Banked, Claude) | Actions,
    * plus an optional detail row (`AccountDetail`: login, now, exceptions, banked resets, plan, tokens). At most one
-   * badge per row: Login is plain "OK" text when the login is proven and a badge only for a problem;
+   * status badge per row (the neutral "Mythos" attribute badge under a CVP-verified account's name is not a status): Login is plain "OK" text when the login is proven and a badge only for a problem;
    * Now is plain words ("In use · 3 sessions", "At limit · back 21:00", "Cooldown", "Draining"; empty when idle),
    * muted unless no other account of the engine has room; Banked is plain text with
    * the server's "Use now"/"Use …" verdict in warning tone only when it advises spending one (D-11), the
@@ -63,6 +63,8 @@
     /** Start or change a drain; absent on a server without drains. */
     onDrain?: () => void;
     onStopDrain?: () => void;
+    /** Opens the CVP / Mythos access dialog (Claude only). */
+    onCvp?: () => void;
     /** Opens the sign-in dialog, which resumes this operator's running sign-in. */
     onRenew?: () => void;
     /** A running console sign-in for this account. */
@@ -73,7 +75,7 @@
   };
   let {
     account, engineOn, canManage, hostNames, busy, busyAction = null, poolCovered = false, nested = false, calm = false, peers = [], bankedColumn = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove,
-    onDrain, onStopDrain, onRenew, login = null, canLogin = false, onCancelLogin,
+    onDrain, onStopDrain, onCvp, onRenew, login = null, canLogin = false, onCancelLogin,
   }: Props = $props();
 
   const pace = paceQuery();
@@ -121,6 +123,7 @@
       : []),
     // Only the one running drain of the engine can be stopped; a finished one ("Drain done") hands back by itself.
     ...(onStopDrain && draining ? [{ label: "Stop drain", onClick: onStopDrain, disabled: busy, reason: busyReason }] : []),
+    ...(onCvp && account.engine === "claude" ? [{ label: "Mythos access…", onClick: onCvp }] : []),
     { label: "Rename", onClick: onRename },
     // The row's button carries it while the login needs one; one action, one name.
     ...(onRenew && !showSignIn ? [{ label: "Sign in…", onClick: onRenew, disabled: !engineOn, reason: offReason }] : []),
@@ -151,6 +154,10 @@
       <div class="min-w-0">
         <div class="truncate font-medium" title={name === account.label ? account.label : `Stored name: ${account.label}`}>{name}</div>
         {#if email && email !== name}<div class="truncate text-caption text-muted-foreground" title={email}>{email}</div>{/if}
+        {#if account.cvp_verified}
+          <!-- An attribute of the account (a neutral outline badge, VIS-4), not a status: it never replaces the login badge's place. -->
+          <div class="mt-0.5"><InfoTip label={`Mythos access: ${name}`}><Badge variant="outline" data-testid="account-mythos">Mythos</Badge>{#snippet content()}<p class="whitespace-normal">CVP-verified: this account may serve the Mythos models, and Mythos sessions are routed to verified accounts.</p>{/snippet}</InfoTip></div>
+        {/if}
         {#if !nested}
           <div class="text-caption text-muted-foreground">
             <span class="inline-flex items-center gap-1.5"><span class={cn("h-2 w-2 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}</span>

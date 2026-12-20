@@ -23,6 +23,7 @@ import { activeHostEngines, disabledEngines, hostEnginesList } from './host-engi
 import { readFleetEngineState } from './engine-switch.js';
 import { effectiveSkillDigest } from './skill-provenance.js';
 import { readModelPolicy, type ModelPolicy } from './model-policy.js';
+import { gatedModelFallback } from './model-entitlements.js';
 import { modelLaunchCatalog } from './model-defaults.js';
 import { MODEL_TIER_OVERRIDES_KEY, tierResolver, type TierResolver } from './model-tiers.js';
 import { normalizeClaudeModelReference } from './claude-models.js';
@@ -390,10 +391,16 @@ if (engine === 'kimi') {
       return {
         silent: opts.silent,
         // Older rows may hold a raw retired ID; the wrapper exports it as ANTHROPIC_MODEL.
-        claude_model_override: host.claudeModelOverride ? normalizeClaudeModelReference(host.claudeModelOverride) : null,
+        // A stored Mythos override is launched as its fallback while no account is CVP-verified.
+        claude_model_override: host.claudeModelOverride
+          ? (() => {
+              const model = normalizeClaudeModelReference(host.claudeModelOverride);
+              return gatedModelFallback(engine, model, policy.entitlements) ?? model;
+            })()
+          : null,
         // Absent (unmanaged): auto-compact stays the user's; older wrappers ignore the key.
         ...(() => {
-          const fragment = claudeAutoCompactFragment(autoCompact);
+          const fragment = claudeAutoCompactFragment(autoCompact, policy.entitlements);
           return fragment ? { claude_auto_compact: fragment } : {};
         })(),
         // Pool account moves would otherwise stop at Claude Code's account dialog; absent when off.

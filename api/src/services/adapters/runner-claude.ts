@@ -41,6 +41,7 @@ import {
   type WebSearchToolResultBlock,
 } from '../anthropic-web-search.js';
 import type { AnthropicToolUseBlock } from '../gateway-tools/anthropic.js';
+import type { AuthSnapshotRequest } from '../auth-traffic-verification.js';
 
 export interface ClaudeMessage {
   role: 'user' | 'assistant' | 'system';
@@ -139,9 +140,11 @@ export interface RunnerClaudeAdapterDeps {
   /**
    * Provider of the current canonical Claude auth snapshot (auth.json
    * contents). Returns null when no credentials are available — the call
-   * fails with a 503-class error in that case.
+   * fails with a 503-class error in that case. `request.model` is the
+   * resolved model of the call: a Claude Mythos model leases only an account
+   * marked CVP-verified (services/model-entitlements.ts).
    */
-  getAuthSnapshot?: () => Promise<unknown | null>;
+  getAuthSnapshot?: (request?: AuthSnapshotRequest) => Promise<unknown | null>;
   /**
    * Invoked once per successful runner exec — a real completion with the
    * canonical credential — with the exact snapshot used for that execution,
@@ -219,7 +222,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         capabilities,
       );
 
-      const auth = await getAuth();
+      const auth = await getAuth({ model });
       try {
         signal?.throwIfAborted();
         if (auth === null || auth === undefined) {

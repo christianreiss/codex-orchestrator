@@ -44,6 +44,7 @@ import {
   drainPulls,
   handBackOf,
   type AccountPolicy,
+  type PolicyCandidate,
   type PoolRecommendation,
   type SwitchMode,
 } from './account-policy.js';
@@ -51,6 +52,7 @@ import { drainMaxTarget, drainViews, readStoredDrains, settleDrains, startAutoDr
 import { effectiveReserve } from './account-drain/store.js';
 import { isFleetEngineEnabled } from './engine-switch.js';
 import { accountUsable, type ProofGap } from './account-proof.js';
+import { accountHasMythos, scopeRequiresMythos } from './model-entitlements.js';
 import type { AccountProver, LiveProofResult } from './account-live-proof.js';
 
 type Lease = typeof providerAccountSessions.$inferSelect;
@@ -58,10 +60,13 @@ type Lease = typeof providerAccountSessions.$inferSelect;
  * Who asked for a switch. `policy` and `drain` requests are re-derived on
  * every pass; the others stand. `unusable` is the policy's urgent move off a
  * bound account that cannot carry on (any mode, no dwell, proven target only):
- * re-derived like `policy`, but never withdrawn by the manual policy.
+ * re-derived like `policy`, but never withdrawn by the manual policy. `model`
+ * is the same kind of move off a bound account that may not serve the model
+ * the scope runs (Claude Mythos on an account without the CVP flag), onto an
+ * account that may (`claudeMythosRule`).
  */
-export type SwitchReason = 'policy' | 'drain' | 'unusable' | 'admin' | 'host' | 'agent';
-const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain' || reason === 'unusable';
+export type SwitchReason = 'policy' | 'drain' | 'unusable' | 'model' | 'admin' | 'host' | 'agent';
+const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain' || reason === 'unusable' || reason === 'model';
 
 export { readLiveSwitch };
 
@@ -108,6 +113,8 @@ interface PolicyScope {
   bound_reason: string | null;
   previous_account_id: number | null;
   switch_modes: SwitchMode[];
+  /** A lease of the scope runs Claude Mythos (`scopeRequiresMythos`): only CVP-verified targets. */
+  requires_mythos: boolean;
   account_switch: Pick<SwitchDirective, 'account_id' | 'reason' | 'requested_at'> | null;
   /** The row this view was read from: what a policy write must still find. */
   basis: ScopeBasis;
@@ -157,6 +164,36 @@ export interface PoolAccount {
   exhausted_until?: string | null;
   /** The provider plan's name while it is trusted for target rules (`SWITCH_TARGET_RULES`); null: unknown. */
   plan?: string | null;
+  /** Claude: marked CVP-verified, so it may serve Mythos (`claudeMythosRule`); false elsewhere. Absent: false. */
+  cvp_verified?: boolean;
+}
+
+/**
+ * Live Claude scopes that run Mythos (`scopeRequiresMythos`) and that no other
+ * account may take, counted per bound account: no other account is marked
+ * CVP-verified and proven (`claudeMythosRule`). Host-0 leases are no scopes.
+ * Snapshot reads only.
+ */
+export function mythosHeldScopes(
+  snapshot: OwnerStateSnapshot,
+  engine: Engine,
+  targets: readonly { id: number; cvp_verified: boolean; proven: boolean }[],
+): Map<number, number> {
+  const held = new Map<number, number>();
+  if (engine !== 'claude') return held;
+  const groups = new Map<string, Lease[]>();
+  for (const row of snapshot.table('providerAccountSessions').by('engine', engine)) {
+    if (row.hostId <= 0 || !isLiveLease(row)) continue;
+    const key = `${row.hostId}\u0000${row.scopeId}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  for (const group of groups.values()) {
+    if (!scopeRequiresMythos(snapshot, engine, group)) continue;
+    const bound = group[0]!.accountId;
+    if (targets.some((a) => a.id !== bound && a.cvp_verified && a.proven)) continue;
+    held.set(bound, (held.get(bound) ?? 0) + 1);
+  }
+  return held;
 }
 
 /** How long a plan reading keeps deciding target rules after its last successful fetch. */
@@ -427,6 +464,13 @@ const basisOf = (row: Lease): ScopeBasis => ({ accountId: row.accountId, generat
 const blockedMoves = new Map<string, number>();
 /** The bound account's proof gap when its move was blocked (scope view). */
 const blockedGaps = new Map<string, ProofGap | null>();
+/**
+ * Why a move off an unusable bound account was blocked: no proven target at
+ * all, or (Claude) proven accounts exist but none is CVP-verified while the
+ * scope runs Mythos (`claudeMythosRule`).
+ */
+export type BlockedMoveReason = 'bound_account_unusable' | 'mythos_target_unavailable';
+const blockedReasons = new Map<string, BlockedMoveReason>();
 const BLOCKED_MOVE_REPEAT_MS = 6 * 3_600_000;
 
 const EXPLICIT_REASONS: ReadonlySet<SwitchReason> = new Set(['admin', 'host', 'agent']);
@@ -533,6 +577,8 @@ export class AccountSwitchService {
           last_selected_at: a.last_selected_at,
           exhausted_until: position.exhausted_until,
           plan: trustedPlan(a.plan, now),
+          // Claude: may serve Claude Mythos (`claudeMythosRule`); absent: may not.
+          ...(a.cvp_verified === true ? { cvp_verified: true } : {}),
         };
       });
   }
@@ -759,10 +805,23 @@ export class AccountSwitchService {
     return (await this.leases({ hostId, engine })).find((r) => r.id === sessionId)?.scopeId ?? null;
   }
 
-  /** When and why the scope of a session was bound to its account (`bound_reason`, null at launch; both null: unknown session). */
-  async boundState(hostId: number, engine: Engine, sessionId: string): Promise<{ boundAt: string | null; boundReason: string | null }> {
-    const row = (await this.leases({ hostId, engine })).find((r) => r.id === sessionId);
-    return row ? { boundAt: row.boundAt ?? row.createdAt, boundReason: row.boundReason ?? null } : { boundAt: null, boundReason: null };
+  /**
+   * When and why the scope of a session was bound to its account
+   * (`bound_reason`, null at launch; both null: unknown session), and whether
+   * the scope runs Claude Mythos (`poolView` then advises CVP-verified targets only).
+   */
+  async boundState(hostId: number, engine: Engine, sessionId: string): Promise<{ boundAt: string | null; boundReason: string | null; requiresMythos: boolean }> {
+    const rows = await this.leases({ hostId, engine });
+    const row = rows.find((r) => r.id === sessionId);
+    return row
+      ? { boundAt: row.boundAt ?? row.createdAt, boundReason: row.boundReason ?? null, requiresMythos: this.requiresMythos(engine, rows.filter((r) => r.scopeId === row.scopeId)) }
+      : { boundAt: null, boundReason: null, requiresMythos: false };
+  }
+
+  /** Whether the scope of a live lease of this host runs Claude Mythos (false: unknown lease or no requirement). */
+  async leaseRequiresMythos(hostId: number, engine: Engine, leaseId: string | null | undefined): Promise<boolean> {
+    if (!leaseId || engine !== 'claude') return false;
+    return (await this.boundState(hostId, engine, leaseId)).requiresMythos;
   }
 
   /**
@@ -930,6 +989,8 @@ export class AccountSwitchService {
     const withdrawing = input.target !== 'auto' && input.target === first.accountId;
     if (!modes.length && !withdrawing) throw unsupported();
     const pool = await this.pool(engine);
+    // A scope running Claude Mythos only moves to a CVP-verified account (`claudeMythosRule`).
+    const mythos = this.requiresMythos(engine, rows);
     // Explicit requests (operator, host, agent) may prove an unproven target
     // live, once; policy and drain requests only ever name proven targets.
     let target: number | null;
@@ -938,12 +999,17 @@ export class AccountSwitchService {
       const policy = await readAccountPolicy(this.db, engine);
       const forcedPolicy = { ...policy, mode: 'auto' as const, min_dwell_minutes: 0 };
       const limit = await this.limitPercent();
-      const forced = rebalanceTarget(forcedPolicy, first.accountId, this.allowedCandidates(engine, first.accountId, modes, pool), null, Date.now(), limit);
+      // A Mythos scope on an account that may not serve it leaves it whatever its usage (a `model` move).
+      const pick = (candidates: PolicyCandidate[]) =>
+        mythos && !pool.find((a) => a.id === first.accountId)?.cvp_verified
+          ? selectForLaunch(forcedPolicy, candidates.filter((c) => c.id !== first.accountId), policy.hard_ceiling, Date.now())
+          : rebalanceTarget(forcedPolicy, first.accountId, candidates, null, Date.now(), limit);
+      const forced = pick(this.allowedCandidates(engine, first.accountId, modes, pool, false, mythos));
       target = forced?.id ?? first.accountId;
       if (!forced && explicit) {
         // No proven account would take it: the account the policy would pick
         // among the stored-usable ones may still be provable now.
-        const unprovenPick = rebalanceTarget(forcedPolicy, first.accountId, this.allowedCandidates(engine, first.accountId, modes, pool, true), null, Date.now(), limit);
+        const unprovenPick = pick(this.allowedCandidates(engine, first.accountId, modes, pool, true, mythos));
         if (unprovenPick && unprovenPick.id !== first.accountId) {
           const live = await this.proveTarget(engine, unprovenPick.id, reason, input.actor ?? null);
           if (!live.ok) throw unproven(this.gapOf(pool, unprovenPick.id), live);
@@ -956,8 +1022,14 @@ export class AccountSwitchService {
     }
     if (target !== first.accountId && !this.usable(pool, target))
       throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable');
-    if (target !== first.accountId && !this.targetAllowed(engine, first.accountId, target, modes, pool))
-      throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable');
+    if (target !== first.accountId && !this.targetAllowed(engine, first.accountId, target, modes, pool, mythos))
+      throw mythos && !pool.find((a) => a.id === target)?.cvp_verified
+        ? new ConflictError(
+            'This running session uses Claude Mythos, which only accounts marked CVP-verified may serve; the target account is not CVP-verified',
+            'account_switch_target_unavailable',
+            { rule: 'engine_target_rule', requirement: 'mythos' },
+          )
+        : new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable');
     // A target at its quota reserve: an agent never moves onto it; an
     // operator's explicit choice (console or host) may, and the audit says so.
     const reserved = target !== first.accountId ? await this.atReserve(engine, pool.find((a) => a.id === target)) : null;
@@ -1122,9 +1194,15 @@ export class AccountSwitchService {
     // request time: a target that changed while the request waited (a
     // SuperGrok Heavy account observed Free since) withdraws the request.
     const commitModes = await this.scopeModes(engine, rows);
-    if (!this.targetAllowed(engine, session.accountId, target, commitModes, pool)) {
+    // Claude: a scope that runs Mythos (now, also when it began after the request) needs a CVP-verified target.
+    const commitMythos = this.requiresMythos(engine, rows);
+    if (!this.targetAllowed(engine, session.accountId, target, commitModes, pool, commitMythos)) {
       await withdraw('target_unavailable');
-      throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable', { withdrawn: 'target_unavailable', rule: 'engine_target_rule' });
+      throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable', {
+        withdrawn: 'target_unavailable',
+        rule: 'engine_target_rule',
+        ...(commitMythos ? { requirement: 'mythos' } : {}),
+      });
     }
     // The proof may have gone stale while the request waited for its turn
     // boundary. The commit does not probe: it withdraws, starts a live check
@@ -1243,7 +1321,7 @@ export class AccountSwitchService {
     const owner = ownerRuntimeFor(this.db);
     const now = nowIso();
     /** Decides from the scope's rows what the step does; throws on every stale case. */
-    const decide = (rows: Lease[], targetUsable: () => boolean): { replayed: boolean; session: Lease } => {
+    const decide = (rows: Lease[], targetUsable: () => boolean, targetServesScope: () => boolean): { replayed: boolean; session: Lease } => {
       const session = rows.find((r) => r.id === sessionId);
       if (!session) throw new NotFoundError('Account session not found');
       if (session.accountId === target && generationOf(session) === generation + 1) return { replayed: true, session };
@@ -1254,6 +1332,14 @@ export class AccountSwitchService {
         throw new ConflictError('A launch of this scope cannot switch any more; the switch waits', 'account_switch_stale', { cause: 'scope_cannot_switch' });
       pauses.assertCommit(session, input.pauseRound);
       if (!targetUsable()) throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable', { withdrawn: null });
+      // Claude Mythos, re-read in the step: a heartbeat that reported Mythos or
+      // an unflagged target since the pre-check must not move the scope.
+      if (!targetServesScope())
+        throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable', {
+          withdrawn: null,
+          rule: 'engine_target_rule',
+          requirement: 'mythos',
+        });
       return { replayed: false, session };
     };
     const moved: string[] = [];
@@ -1264,10 +1350,14 @@ export class AccountSwitchService {
         const { snapshot, draft, write } = command;
         const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && isLiveLease(r));
         const rows = all.filter((r) => r.scopeId === scopeId);
-        const { replayed, session } = decide(rows, () => {
-          const account = ownedAccount(snapshot, target, engine);
-          return !!account && account.id === target && ownedAccountUsable(snapshot, account);
-        });
+        const { replayed, session } = decide(
+          rows,
+          () => {
+            const account = ownedAccount(snapshot, target, engine);
+            return !!account && account.id === target && ownedAccountUsable(snapshot, account);
+          },
+          () => !scopeRequiresMythos(snapshot, engine, rows) || accountHasMythos(ownedAccount(snapshot, target, engine)),
+        );
         const from = replayed ? (session.previousAccountId ?? null) : session.accountId;
         const moves = agentRowFilter(all, scopeId, from, target, replayed);
         moved.length = 0;
@@ -1319,15 +1409,70 @@ export class AccountSwitchService {
     });
   }
 
-  /** The engine's own rule whether a running scope may move between two accounts (`SWITCH_TARGET_RULES`). */
-  private targetAllowed(engine: Engine, from: number, to: number, modes: readonly SwitchMode[], pool: PoolAccount[]): boolean {
+  /**
+   * The engine's own rule whether a running scope may move between two
+   * accounts (`SWITCH_TARGET_RULES`: Grok the plan, Claude the CVP flag while
+   * the scope requires Mythos).
+   */
+  private targetAllowed(engine: Engine, from: number, to: number, modes: readonly SwitchMode[], pool: PoolAccount[], requiresMythos = false): boolean {
     const rule = SWITCH_TARGET_RULES[engine];
-    return !rule || rule({ engine, from, to, modes, pool: pool.map((a) => ({ id: a.id, plan: a.plan ?? null })) });
+    return !rule || rule({ engine, from, to, modes, pool: pool.map((a) => ({ id: a.id, plan: a.plan ?? null, cvp_verified: a.cvp_verified === true })), requiresMythos });
   }
 
   /** Accounts a running scope on `from` may move to under the engine's rule (`from` itself stays a candidate). */
-  private allowedCandidates(engine: Engine, from: number, modes: readonly SwitchMode[], pool: PoolAccount[], includeUnproven = false) {
-    return this.candidates(pool, from, includeUnproven).filter((c) => c.id === from || this.targetAllowed(engine, from, c.id, modes, pool));
+  private allowedCandidates(engine: Engine, from: number, modes: readonly SwitchMode[], pool: PoolAccount[], includeUnproven = false, requiresMythos = false) {
+    return this.candidates(pool, from, includeUnproven).filter((c) => c.id === from || this.targetAllowed(engine, from, c.id, modes, pool, requiresMythos));
+  }
+
+  /** Whether live leases of one scope require Mythos (`scopeRequiresMythos`, snapshot reads). */
+  private requiresMythos(engine: Engine, rows: readonly Lease[]): boolean {
+    return scopeRequiresMythos(ownerRuntimeFor(this.db).state.snapshot(), engine, rows);
+  }
+
+  /**
+   * The Mythos side of a scope (Claude): whether it requires Mythos, whether
+   * the bound account may serve it, and whether a switch to an account that
+   * may is pending. `required: null` for a scope without the requirement and
+   * for every other engine. Null: unknown session.
+   */
+  async modelAccess(hostId: number, engine: Engine, sessionId: string): Promise<{ required: 'mythos' | null; satisfied: boolean; switch_requested: boolean } | null> {
+    const all = await this.leases({ hostId, engine });
+    const row = all.find((r) => r.id === sessionId);
+    if (!row) return null;
+    const rows = all.filter((r) => r.scopeId === row.scopeId);
+    if (!this.requiresMythos(engine, rows)) return { required: null, satisfied: true, switch_requested: false };
+    const snapshot = ownerRuntimeFor(this.db).state.snapshot();
+    const mythos = (id: number | null | undefined) => typeof id === 'number' && accountHasMythos(ownedAccount(snapshot, id, engine));
+    return {
+      required: 'mythos',
+      satisfied: mythos(row.accountId),
+      switch_requested: !!row.desiredAccountId && row.desiredAccountId !== row.accountId && mythos(row.desiredAccountId),
+    };
+  }
+
+  /**
+   * Whether an account other than the scope's bound one could take a Mythos
+   * scope now: enabled, verified, marked CVP-verified and proven, the same
+   * test as the policy's `model` move (and `mythosHeld`), so a kept join is
+   * one the policy can move. False means a Mythos launch joining a scope
+   * bound elsewhere has nowhere to go (`POST /auth/sessions` refuses it with
+   * 409 `mythos_account_unavailable`).
+   */
+  async mythosCandidateExists(engine: Engine, boundAccountId: number): Promise<boolean> {
+    const pool = await this.pool(engine, false);
+    return pool.some((a) => a.id !== boundAccountId && a.cvp_verified === true && this.usable(pool, a.id) && this.proven(pool, a.id));
+  }
+
+  /**
+   * Live Mythos scopes per bound account that no other account may take: no
+   * other usable, proven, CVP-verified account exists (`claudeMythosRule`).
+   * A drain or a hand-back cannot move them off (`DrainView.blocked_reason`).
+   */
+  async mythosHeld(engine: Engine, pool?: PoolAccount[]): Promise<Map<number, number>> {
+    const snapshot = ownerRuntimeFor(this.db).state.snapshot();
+    if (engine !== 'claude' || !snapshot.table('providerAccountSessions').by('engine', engine).length) return new Map();
+    const accounts = pool ?? (await this.pool(engine, false));
+    return mythosHeldScopes(snapshot, engine, accounts.map((a) => ({ id: a.id, cvp_verified: a.cvp_verified === true, proven: this.proven(accounts, a.id) })));
   }
 
   /**
@@ -1364,13 +1509,15 @@ export class AccountSwitchService {
   }
 
   /** A blocked move of the scope's bound account still on record (`raiseBlockedMove`). */
-  private attentionOf(engine: Engine, row: Lease): { kind: 'no_proven_target'; at: string; bound_proof_gap: ProofGap | null } | null {
+  private attentionOf(engine: Engine, row: Lease): { kind: 'no_proven_target' | 'mythos_target_unavailable'; at: string; bound_proof_gap: ProofGap | null } | null {
     const key = `${engine}:${row.hostId}:${row.scopeId}:${row.accountId}`;
     const at = blockedMoves.get(key);
     if (at === undefined || Date.now() - at > BLOCKED_MOVE_REPEAT_MS) return null;
     // A move requested since then resolves it.
     if (row.desiredAccountId) return null;
-    return { kind: 'no_proven_target', at: new Date(at).toISOString(), bound_proof_gap: blockedGaps.get(key) ?? null };
+    // A Mythos scope whose only proven alternatives are not CVP-verified is no sign-in problem: its own kind.
+    const kind = blockedReasons.get(key) === 'mythos_target_unavailable' ? 'mythos_target_unavailable' : 'no_proven_target';
+    return { kind, at: new Date(at).toISOString(), bound_proof_gap: blockedGaps.get(key) ?? null };
   }
 
   private async leaseGroups(engine: Engine) {
@@ -1396,6 +1543,8 @@ export class AccountSwitchService {
       bound_reason: first.boundReason ?? null,
       previous_account_id: first.previousAccountId ?? null,
       switch_modes: live ? scopeSwitchModes(engine, group) : [],
+      // A lease runs Claude Mythos: only CVP-verified accounts take the scope (`claudeMythosRule`).
+      requires_mythos: this.requiresMythos(engine, group),
     };
   }
 
@@ -1448,7 +1597,7 @@ export class AccountSwitchService {
    * verdict for "the whole pool is high". `launch_account_id` is the account a
    * new launch would be assigned now (same selection as `POST /auth/sessions`).
    */
-  async poolView(engine: Engine, boundAccountId: number | null, warnPercent?: number, boundAt: string | null = null, live?: boolean, boundReason: string | null = null) {
+  async poolView(engine: Engine, boundAccountId: number | null, warnPercent?: number, boundAt: string | null = null, live?: boolean, boundReason: string | null = null, requiresMythos = false) {
     const [policy, pool, limitPercent] = await Promise.all([
       readAccountPolicy(this.db, engine),
       this.pool(engine),
@@ -1456,6 +1605,10 @@ export class AccountSwitchService {
     ]);
     const now = Date.now();
     const bound = pool.find((a) => a.id === boundAccountId) ?? null;
+    // The caller's scope runs Claude Mythos: only accounts the engine's target
+    // rule allows (CVP-verified) count as targets for headroom and advice.
+    const mythos = !!bound && requiresMythos;
+    const allowed = (id: number) => !mythos || this.targetAllowed(engine, bound!.id, id, ['live'], pool, true);
     const launchCandidates = this.launchCandidates(pool);
     const launchable = new Set(launchCandidates.map((c) => c.id));
     // The bound account carries on by its stored verdict; another account
@@ -1467,20 +1620,23 @@ export class AccountSwitchService {
       score: a.score,
       used: a.used ?? a.score,
       reserve_percent: a.reserve_percent ?? 0,
-      usable: a.id === bound?.id ? this.usable(pool, a.id) : bound ? this.proven(pool, a.id) : launchable.has(a.id),
+      usable: a.id === bound?.id ? this.usable(pool, a.id) : bound ? this.proven(pool, a.id) && allowed(a.id) : launchable.has(a.id),
       weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
       weekly: a.unlimited ? null : weeklyScore(a, now),
       fiveHour: !a.unlimited && a.short_used_percent !== null,
       // Enabled and verified, held back only by its proof: the advice names it rather than call it full.
-      unproven: !!bound && a.id !== bound.id && this.usable(pool, a.id) && !a.proven,
+      unproven: !!bound && a.id !== bound.id && this.usable(pool, a.id) && !a.proven && allowed(a.id),
       proofGap: a.proof_gap,
     });
-    const candidates = this.candidates(pool, bound?.id ?? null);
+    const candidates = mythos ? this.allowedCandidates(engine, bound!.id, ['live'], pool, false, true) : this.candidates(pool, bound?.id ?? null);
     // With the scope's `boundAt` and `boundReason` the advice respects the dwell
     // and the drain's explicit-move guard like the policy itself: it does not
     // announce a move the evaluator will not request.
+    // A Mythos scope on an account that may not serve it gets the policy's `model` move, whatever its usage.
     const planned = bound
-      ? rebalanceTarget(policy, bound.id, candidates, boundAt, Date.now(), limitPercent, boundReason)?.id ?? null
+      ? mythos && !bound.cvp_verified
+        ? selectForLaunch({ ...policy, mode: 'auto' }, candidates.filter((c) => c.id !== bound.id), policy.hard_ceiling, Date.now())?.id ?? null
+        : rebalanceTarget(policy, bound.id, candidates, boundAt, Date.now(), limitPercent, boundReason)?.id ?? null
       : null;
     const recommendation: PoolRecommendation = poolRecommendation(
       policy,
@@ -1497,7 +1653,8 @@ export class AccountSwitchService {
     const snapshot = owner.state.snapshot();
     const launch = pickLaunchAccount(snapshot, projectPool(snapshot, engine, now), { threshold: limitPercent }).account;
     const ceiling = policyCeiling(policy, limitPercent);
-    const views = drainViews(await readStoredDrains(this.db, engine), (id) => pool.find((a) => a.id === id), (id) => accountCeiling(policy, id, ceiling), now);
+    const stored = await readStoredDrains(this.db, engine);
+    const views = drainViews(stored, (id) => pool.find((a) => a.id === id), (id) => accountCeiling(policy, id, ceiling), now, stored.length ? await this.mythosHeld(engine, pool) : undefined);
     // What hosts and agents read: a refused window is full (`windowNow`). The pool above keeps
     // the readings, because the drain and the ranking judge by them.
     const withDrain = await Promise.all(
@@ -1541,7 +1698,9 @@ export class AccountSwitchService {
       const pending = scope.account_switch;
       if (!pending) continue;
       const asked = pending.requested_at ? Date.parse(pending.requested_at) : NaN;
-      const withdrawn = !this.usable(pool, pending.account_id)
+      // A target the engine's rule no longer allows (Claude: the scope began
+      // running Mythos, or the target lost its CVP flag) can never be committed.
+      const withdrawn = !this.usable(pool, pending.account_id) || (scope.requires_mythos && !this.targetAllowed(engine, scope.account_id, pending.account_id, scope.switch_modes, pool, true))
         ? 'target_unavailable'
         : pending.reason === 'policy' && policy.mode !== 'auto'
           ? 'manual'
@@ -1656,18 +1815,22 @@ export class AccountSwitchService {
         await this.withdrawUnexecutable(scope.host_id, engine, scope.scope_id).catch(() => false);
         continue;
       }
+      // A Mythos scope on an account that may not serve Mythos (the CVP flag)
+      // gets every model request refused: like a dead account, it moves to an
+      // account that may under ANY mode, at once (reason `model`).
+      const modelUnmet = scope.requires_mythos && !pool.find((a) => a.id === scope.account_id)?.cvp_verified;
       // Under the manual policy a usable bound account stays; an `unusable`
-      // request left over from when it could not carry on is withdrawn below.
-      if (!automatic && boundUsable && pending?.reason !== 'unusable') continue;
-      // Admin and agent requests stand; a policy, drain or unusable request
-      // follows the readings (a policy one only while the policy is automatic).
-      if (pending && !(pending.reason === 'drain' || pending.reason === 'unusable' || (pending.reason === 'policy' && policy.mode === 'auto'))) continue;
+      // or `model` request left over from when it could not carry on is withdrawn below.
+      if (!automatic && boundUsable && !modelUnmet && pending?.reason !== 'unusable' && pending?.reason !== 'model') continue;
+      // Admin and agent requests stand; a policy, drain, unusable or model
+      // request follows the readings (a policy one only while the policy is automatic).
+      if (pending && !(pending.reason === 'drain' || pending.reason === 'unusable' || pending.reason === 'model' || (pending.reason === 'policy' && policy.mode === 'auto'))) continue;
       // A scope whose launches cannot switch keeps its account until the next launch.
       if (!scope.switch_modes.length) continue;
       // The engine's rule filters before the policy picks: a vetoed favourite
-      // must not hide an allowed account behind it.
-      const allowed = this.allowedCandidates(engine, scope.account_id, scope.switch_modes, pool);
-      let move: { target: { id: number }; reason: 'policy' | 'drain' | 'unusable' } | null;
+      // must not hide an allowed account behind it (Claude: a Mythos scope sees only CVP-verified accounts).
+      const allowed = this.allowedCandidates(engine, scope.account_id, scope.switch_modes, pool, false, scope.requires_mythos);
+      let move: { target: { id: number }; reason: 'policy' | 'drain' | 'unusable' | 'model' } | null;
       if (boundUsable) blockedMoves.delete(`${engine}:${scope.host_id}:${scope.scope_id}:${scope.account_id}`);
       if (!boundUsable) {
         const others = allowed.filter((c) => c.id !== scope.account_id);
@@ -1683,7 +1846,14 @@ export class AccountSwitchService {
             details: JSON.stringify({ engine, scope_id: scope.scope_id, from_account_id: scope.account_id, to_account_id: back.id, bound_at: scope.bound_at, bound_proof_gap: this.gapOf(pool, scope.account_id) }),
             createdAt: nowIso(),
           }).catch(() => undefined);
-        if (!move) await this.raiseBlockedMove(engine, scope.host_id, scope.scope_id, scope.account_id, pool);
+        // A Mythos scope stays on its paused CVP account while no other CVP-verified account is proven: named as such.
+        if (!move)
+          await this.raiseBlockedMove(engine, scope.host_id, scope.scope_id, scope.account_id, pool, scope.requires_mythos && this.candidates(pool, scope.account_id).some((c) => c.id !== scope.account_id) ? 'mythos_target_unavailable' : 'bound_account_unusable');
+      } else if (modelUnmet) {
+        // No CVP-verified target: nothing happens (the session gets the
+        // provider's refusals; `model_access.satisfied` says so to the wrapper).
+        const target = selectForLaunch({ ...policy, mode: 'auto' }, allowed.filter((c) => c.id !== scope.account_id), policy.hard_ceiling, Date.now());
+        move = target ? { target, reason: 'model' } : null;
       } else if (!automatic) {
         move = null;
       } else {
@@ -1735,14 +1905,14 @@ export class AccountSwitchService {
    */
   private async rollbackTarget(
     engine: Engine,
-    scope: { account_id: number; bound_at: string | null; previous_account_id: number | null; switch_modes: SwitchMode[] },
+    scope: { account_id: number; bound_at: string | null; previous_account_id: number | null; switch_modes: SwitchMode[]; requires_mythos?: boolean },
     pool: PoolAccount[],
   ): Promise<{ id: number; score: number | null; weekly: number | null; active: number; lastSelectedAt: string | null; weeklyResetsAt: string | null } | null> {
     const previous = scope.previous_account_id;
     const at = scope.bound_at ? Date.parse(scope.bound_at) : NaN;
     if (!previous || previous === scope.account_id || !Number.isFinite(at) || Date.now() - at > ROLLBACK_WINDOW_MS) return null;
     const account = pool.find((a) => a.id === previous);
-    if (!account || !this.usable(pool, previous) || account.exhausted_until || !this.targetAllowed(engine, scope.account_id, previous, scope.switch_modes, pool)) return null;
+    if (!account || !this.usable(pool, previous) || account.exhausted_until || !this.targetAllowed(engine, scope.account_id, previous, scope.switch_modes, pool, scope.requires_mythos === true)) return null;
     if (!account.proven) {
       const live = await this.proveTarget(engine, previous, 'rollback', null, 'rollback_target');
       if (!live.ok) return null;
@@ -1756,14 +1926,16 @@ export class AccountSwitchService {
    * (audit `provider_account.move_blocked` and an `accounts.updated` event
    * with `attention`), again after BLOCKED_MOVE_REPEAT_MS.
    */
-  private async raiseBlockedMove(engine: Engine, hostId: number, scopeId: string, accountId: number, pool: PoolAccount[]): Promise<void> {
+  private async raiseBlockedMove(engine: Engine, hostId: number, scopeId: string, accountId: number, pool: PoolAccount[], reason: BlockedMoveReason = 'bound_account_unusable'): Promise<void> {
     const key = `${engine}:${hostId}:${scopeId}:${accountId}`;
     const now = Date.now();
-    if (now - (blockedMoves.get(key) ?? -Infinity) < BLOCKED_MOVE_REPEAT_MS) return;
+    if (now - (blockedMoves.get(key) ?? -Infinity) < BLOCKED_MOVE_REPEAT_MS && blockedReasons.get(key) === reason) return;
     if (blockedMoves.size > 2000) blockedMoves.clear();
     blockedMoves.set(key, now);
     if (blockedGaps.size > 2000) blockedGaps.clear();
     blockedGaps.set(key, this.gapOf(pool, accountId));
+    if (blockedReasons.size > 2000) blockedReasons.clear();
+    blockedReasons.set(key, reason);
     const candidates = pool
       .filter((a) => a.id !== accountId && a.state !== 'removed')
       .map((a) => ({ account_id: a.id, proof_gap: a.proof_gap }));
@@ -1774,13 +1946,13 @@ export class AccountSwitchService {
         engine,
         scope_id: scopeId,
         account_id: accountId,
-        reason: 'bound_account_unusable',
+        reason,
         bound_proof_gap: this.gapOf(pool, accountId),
         candidates,
       }),
       createdAt: nowIso(),
     }).catch(() => undefined);
-    wsPublisher.publish('accounts.updated', { engine, host_id: hostId, scope_id: scopeId, account_id: accountId, attention: 'no_proven_target' });
+    wsPublisher.publish('accounts.updated', { engine, host_id: hostId, scope_id: scopeId, account_id: accountId, attention: reason === 'mythos_target_unavailable' ? reason : 'no_proven_target' });
   }
 }
 

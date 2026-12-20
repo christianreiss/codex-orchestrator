@@ -23,6 +23,7 @@ import { grokPoolWindow } from '../../services/grok-usage.js';
 import type { Engine } from '../../util/engine.js';
 import { accountProof, accountUsable, proofInput, type Proof } from '../../services/account-proof.js';
 import { isLiveLease } from './provider-lease-rules.js';
+import { accountHasMythos } from '../../services/model-entitlements.js';
 
 export function ownedAccount(s: OwnerStateSnapshot, id: number, engine?: Engine) {
   const seen = new Set<number>();
@@ -206,6 +207,13 @@ export interface LaunchPickOptions {
   prefer?: number;
   /** Accounts a retried launch must not get again (routes/auth). */
   exclude?: readonly number[];
+  /**
+   * The launch runs a Claude Mythos model: only accounts marked CVP-verified
+   * may take it (`accountHasMythos`), before every other rule, so neither a
+   * soft preference nor the policy can land it elsewhere. A hard preference
+   * for another account picks nothing (the caller refuses the launch).
+   */
+  requireMythos?: boolean;
 }
 
 /**
@@ -219,7 +227,7 @@ export interface LaunchPickOptions {
 export function pickLaunchAccount(s: OwnerStateSnapshot, pool: PoolProjection, options: LaunchPickOptions): { account: OwnedAccountRow | undefined; proofFallback: boolean } {
   const { engine, policy, now } = pool;
   const excluded = new Set(options.exclude ?? []);
-  const usable = pool.members.filter((m) => m.usable && !excluded.has(m.account.id));
+  const usable = pool.members.filter((m) => m.usable && !excluded.has(m.account.id) && (!options.requireMythos || accountHasMythos(m.account)));
   const candidates: Array<PolicyCandidate & OwnedPoolPosition & { member: PoolMember }> = usable.map((m) => ({
     id: m.account.id,
     ...m.position,

@@ -391,5 +391,12 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (turnColumns.length !== 15)
     throw new Error('Migration 0230 advisor_turns inventory changed; cannot project the bootstrap schema');
   tables.set('advisor_turns', new Set(turnColumns));
+  // Migration 0231 adds the Claude CVP flag (Mythos access) and the lease's reported model.
+  const mythos = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0231_claude_mythos_access.sql'), 'utf8');
+  for (const [table, column, type] of [['provider_accounts', 'cvp_verified', 'TINYINT NOT NULL DEFAULT 0'], ['provider_account_sessions', 'model', 'VARCHAR\\(128\\) NULL']] as const) {
+    if (!new RegExp(`'ALTER TABLE ${table} ADD COLUMN ${column} ${type}'`).test(mythos))
+      throw new Error(`Migration 0231 must declare ${table}.${column}; cannot project the bootstrap schema`);
+    tables.get(table)!.add(column);
+  }
   return tables;
 }

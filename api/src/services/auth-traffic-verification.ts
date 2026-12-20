@@ -8,12 +8,22 @@ import { nowIso } from '../util/timestamp.js';
 import { assertQuotaReserve } from './account-reserve.js';
 import { acquireServerAccount, type ServerAccountDeps, type ServerAccountOptions } from './server-account-lease.js';
 
+/** What a gateway call asks of its credential snapshot. */
+export interface AuthSnapshotRequest {
+  /**
+   * The resolved model of the call. A model that needs an entitlement
+   * (Claude Mythos on the Claude backend) leases only an account that has it
+   * (`acquireServerAccount`); absent: any account of the pool.
+   */
+  model?: string | null;
+}
+
 export interface AuthTrafficVerifier {
   /**
    * Drop-in canonical-snapshot provider for the gateway adapters. Associates
    * each returned snapshot with the verified payload row it came from.
    */
-  getAuthSnapshot(): Promise<unknown | null>;
+  getAuthSnapshot(request?: AuthSnapshotRequest): Promise<unknown | null>;
   /** Fire-and-forget, rate-limited; pass the exact snapshot used by the exec. */
   recordExecSuccess(snapshot: unknown): void;
   /**
@@ -60,11 +70,11 @@ export function createAuthTrafficVerifier(deps: AuthTrafficVerifierDeps): AuthTr
   let lastTouchMs = -Infinity;
 
   return {
-    async getAuthSnapshot(): Promise<unknown | null> {
+    async getAuthSnapshot(request?: AuthSnapshotRequest): Promise<unknown | null> {
       // A test double without a query builder has no account pool: it keeps the canonical head.
       const pool = typeof (db as { select?: unknown }).select === 'function' ? deps.pool : undefined;
       if (pool) {
-        const lease = await acquireServerAccount({ ...pool, db, validation: runnerValidation }, engine, pool);
+        const lease = await acquireServerAccount({ ...pool, db, validation: runnerValidation }, engine, { ...pool, ...(request?.model ? { model: request.model } : {}) });
         if (!lease) return null;
         const snapshot = { ...lease.auth };
         servedRows.set(snapshot, { id: lease.row.id, accountId: lease.row.accountId, release: lease.release });

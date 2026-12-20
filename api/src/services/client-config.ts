@@ -13,7 +13,7 @@ import { settingsHash, type NormalizedSettings } from './config-normalizer.js';
 import { assertNativeConfigSupport } from './native-config-support.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_COMMANDS, type Engine } from '../util/engine.js';
 import { sha256Hex } from '../security/hash.js';
-import { applyHostModelOverrides } from './client-config/host-overrides.js';
+import { applyGatedModelFallback, applyHostModelOverrides } from './client-config/host-overrides.js';
 import { injectManagedMcp } from './client-config/managed-mcp.js';
 import { applyPostureToSettings } from './client-config/posture.js';
 import { asRecord, normalizeName, sortEntriesByName } from './client-config/records.js';
@@ -79,7 +79,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
   const settings = engine === ENGINE_CODEX ? omitCodexRemovedPaths(opts.settings, opts.host?.clientVersion) : opts.settings;
   assertNativeConfigSupport(settings, opts.host, engine);
   const settingsWithOverrides = applyPostureToSettings(
-    applyHostModelOverrides(asRecord(settings), opts.host, engine),
+    applyGatedModelFallback(applyHostModelOverrides(asRecord(settings), opts.host, engine), engine, opts.modelPolicy),
     opts.securityLevels,
     engine,
   );

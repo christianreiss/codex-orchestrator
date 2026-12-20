@@ -1212,10 +1212,16 @@ export interface ModelDefaultsCatalogEntry {
   context_windows?: number[];
   default_context_window?: number;
   min_cli_version?: string;
+  /** An account-gated model (Claude `mythos`): offered only while its gate is open. */
+  entitlement?: "mythos";
 }
 
 export interface ModelDefaultsValue {
   stored_model?: string;
+  /** Open model gates (`mythos` while an enabled Claude account is CVP-verified); absent on an older server. */
+  entitlements?: string[];
+  /** The stored model is gated and its gate is closed, so `rendered` is what hosts get instead. */
+  gated_fallback?: { stored: string; rendered: string };
   engine: ModelDefaultsEngine;
   model: string;
   reasoning_effort: string | null;

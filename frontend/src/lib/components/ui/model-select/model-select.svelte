@@ -40,7 +40,7 @@
   }: Props = $props();
 
   const policy = modelPolicyQuery(() => modelOptionsEngine(options));
-  const visibleOptions = $derived(filterModelOptions(options, policy.data));
+  const visibleOptions = $derived(filterModelOptions(options, policy.data, value));
   const effectiveModel = $derived(policy.data?.latest_only ? policy.data.replacements[value] : undefined);
 
   // Trigger shows the matching option's label; falls back to the raw value

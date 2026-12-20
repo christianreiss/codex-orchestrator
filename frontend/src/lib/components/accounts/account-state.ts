@@ -924,6 +924,15 @@ function untilShort(at: number, now: number): string {
 export const isAutoDrain = (drain: Pick<Drain, "started_by">): boolean => drain.started_by === "auto";
 
 export function drainBadge(account: ProviderAccount, now = Date.now()): DrainBadge | null {
+  const badge = drainBadgeOf(account, now);
+  const drain = liveDrain(account);
+  if (!badge || drain?.blocked_reason !== "mythos_target_unavailable") return badge;
+  const n = drain.blocked_scopes ?? 0;
+  const held = n === 1 ? "1 scope running Mythos stays" : n > 1 ? `${n} scopes running Mythos stay` : "Scopes running Mythos stay";
+  return { ...badge, detail: `${badge.detail} ${held} here: no other CVP-verified account can take them.` };
+}
+
+function drainBadgeOf(account: ProviderAccount, now: number): DrainBadge | null {
   const drain = liveDrain(account);
   if (!drain) return null;
   if (isAutoDrain(drain) && drain.state === "active" && drain.phase !== "queued") {

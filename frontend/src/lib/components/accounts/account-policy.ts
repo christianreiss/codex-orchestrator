@@ -153,20 +153,27 @@ export function ceilingsFrom([low, high]: readonly [number, number]): { soft_cei
   return { soft_ceiling: soft, hard_ceiling: Math.max(b, soft) };
 }
 
+/** Why a non-CVP account is not offered to a scope that runs a Mythos model. */
+export const MYTHOS_TARGET_REASON = "Needs a CVP-verified account for Mythos";
+
 /**
  * Accounts a scope may be moved to: same engine, enabled and verified, not the one it is on. One
  * whose login is not proven right now (`proven: false`) is offered too, marked: the server checks
- * its login first and refuses the switch when that fails.
+ * its login first and refuses the switch when that fails. A scope that runs a Mythos model
+ * (`requiresMythos`) lists the accounts that are not CVP-verified too, but disabled with the reason:
+ * the server refuses that move (`account_switch_target_unavailable`).
  */
 export function switchTargets(
-  accounts: ReadonlyArray<{ id: number; engine: string; label: string; email?: string | null; state: string; verification_state: string; proven?: boolean }>,
+  accounts: ReadonlyArray<{ id: number; engine: string; label: string; email?: string | null; state: string; verification_state: string; proven?: boolean; cvp_verified?: boolean }>,
   engine: string,
   currentId: number,
-): Array<{ value: string; label: string }> {
+  requiresMythos = false,
+): Array<{ value: string; label: string; disabled?: boolean }> {
   return accounts
     .filter((account) => account.engine === engine && account.state === "enabled" && account.verification_state === "verified" && account.id !== currentId)
     .map((account) => {
       const name = account.email && account.email !== account.label ? `${account.label} (${account.email})` : account.label;
+      if (requiresMythos && account.cvp_verified !== true) return { value: String(account.id), label: `${name}, ${MYTHOS_TARGET_REASON.charAt(0).toLowerCase()}${MYTHOS_TARGET_REASON.slice(1)}`, disabled: true };
       return { value: String(account.id), label: account.proven === false ? `${name}, sign-in checked first` : name };
     });
 }
@@ -179,6 +186,7 @@ export const SWITCH_REASONS: Record<string, string> = {
   admin: "an admin",
   host: "the host",
   agent: "an agent",
+  model: "a Mythos session that needs a CVP-verified account",
 };
 export const switchReasonText = (reason: string): string => SWITCH_REASONS[reason] ?? reason.replaceAll("_", " ");
 
@@ -278,8 +286,11 @@ export function scopePauseStatus(scope: ScopePauseInput): { tone: "active" | "bl
   return null;
 }
 
+/** Attention kinds that leave a scope stuck on an account that cannot carry on. */
+const STUCK_KINDS = new Set(["no_proven_target", "mythos_target_unavailable"]);
+
 /**
- * Scopes stuck for want of a proven account whose bound account the list does not already flag.
+ * Scopes stuck for want of a proven (or, for Mythos, CVP-verified) account whose bound account the list does not already flag.
  * Such a scope needs the operator (sign in again, or verify another account) yet no account row
  * says so, so it counts toward the engine's tab on top of the accounts that need a sign-in.
  */
@@ -288,5 +299,5 @@ export function stuckScopeCount(
   alreadyCounted: (accountId: number) => boolean,
 ): number {
   // A failed or malformed read counts nothing: the tab must never break on it.
-  return (Array.isArray(scopes) ? scopes : []).filter((scope) => scope.attention?.kind === "no_proven_target" && !alreadyCounted(scope.account_id)).length;
+  return (Array.isArray(scopes) ? scopes : []).filter((scope) => STUCK_KINDS.has(scope.attention?.kind ?? "") && !alreadyCounted(scope.account_id)).length;
 }

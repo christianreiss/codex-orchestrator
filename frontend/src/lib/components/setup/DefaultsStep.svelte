@@ -39,6 +39,7 @@
     ModelDefaultsValue,
   } from "#lib/api/types.ts";
   import StepQueryState from "./StepQueryState.svelte";
+  import GatedFallbackNote from "#lib/components/settings/GatedFallbackNote.svelte";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 
   type Props = { engines: (Engine)[] };
@@ -144,8 +145,11 @@
     const entry = data.catalog.find((item) => item.model === model) ?? null;
     const effort = draft.init && draft.model === model ? draft.effort : effortFor(data, model, data.reasoning_effort);
     const mutation = { codex: codexMutation, claude: claudeMutation, grok: grokMutation, kimi: kimiMutation }[engine];
+    // A stored Mythos default shown as its fallback (gate closed) is saved as
+    // stored, so Continue or Skip never replaces it with the fallback.
+    const fallback = data.gated_fallback;
     await mutation.mutateAsync({
-      model,
+      model: fallback && model === fallback.rendered ? fallback.stored : model,
       reasoning_effort: (entry?.persistent_efforts.length ?? 0) > 0 ? effort || null : null,
     });
   }
@@ -176,7 +180,7 @@
         id="setup-{engine}-model"
         label="{label} model"
         bind:value={drafts[engine].model}
-        options={catalog.map((item) => ({ label: item.model, value: item.model }))}
+        options={catalog.map((item) => ({ label: item.model, value: item.model, ...(item.entitlement ? { gate: item.entitlement } : {}) }))}
         placeholder="Select model"
         class="w-full"
       />
@@ -209,6 +213,7 @@
       {/if}
     </div>
   </div>
+  {#if engine === "claude"}<div class="mt-2"><GatedFallbackNote fallback={data?.gated_fallback} /></div>{/if}
   {#if !$fleet.isEnabled(engine)}
     <p class="mt-1.5 text-body-sm text-muted-foreground">
       {label} is disabled fleet-wide. These defaults are saved now and apply when it is turned back on.

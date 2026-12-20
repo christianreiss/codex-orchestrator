@@ -17,7 +17,7 @@
   import { Label } from "#lib/components/ui/label/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { Section, DataTable, Timestamp } from "#lib/components/page/index.ts";
-  import { boundReasonText, scopePauseStatus, switchReasonText, switchTargets, withdrawalText } from "./account-policy";
+  import { MYTHOS_TARGET_REASON, boundReasonText, scopePauseStatus, switchReasonText, switchTargets, withdrawalText } from "./account-policy";
   import { displayName, proofGapText, unprovenMoveMessage } from "./account-state";
 
   type Props = {
@@ -47,7 +47,7 @@
 
   let target = $state<AccountScope | null>(null);
   let choice = $state("");
-  const options = $derived(target ? switchTargets(accounts, engine, target.account_id) : []);
+  const options = $derived(target ? switchTargets(accounts, engine, target.account_id, target.requires_mythos === true) : []);
   let switchError = $state<string | null>(null);
   $effect(() => { if (target) { choice = ""; switchError = null; } });
   const nameOf = (id: number) => {
@@ -105,6 +105,10 @@
         <Table.Cell class="whitespace-nowrap">
           <span class="font-medium">{scope.account_label}</span>{#if scope.bound_at}<span class="text-caption text-muted-foreground">{" · since "}<Timestamp value={scope.bound_at} /></span>{/if}
           {@const bound = boundReasonText(scope.bound_reason)}
+          {#if scope.requires_mythos}
+            <!-- An attribute of the scope, not a fault: neutral, and said in words (VIS-4). -->
+            <div class="whitespace-normal text-caption text-muted-foreground" data-testid="scope-mythos">Runs Mythos: it can only move to a CVP-verified account.</div>
+          {/if}
           {#if bound && (scope.bound_reason === "rollback" || scope.bound_reason === "unusable")}
             <div class="whitespace-normal text-caption text-muted-foreground" data-testid="scope-bound-reason">{bound}{#if scope.previous_account_id}{" "}Before: {nameOf(scope.previous_account_id)}.{/if}</div>
           {/if}
@@ -129,6 +133,18 @@
                   <Button size="sm" variant="outline" onclick={() => onSignIn(accountOf(scope.account_id)!)}>Sign in…</Button>
                 {/if}
                 <Button size="sm" variant="outline" onclick={toAccounts}>Verify another account</Button>
+              </span>
+            </div>
+          {:else if scope.attention?.kind === "mythos_target_unavailable"}
+            <!-- Stated in words; the danger tone only supports it (VIS-4). -->
+            <div class="mb-1 grid gap-0.5" data-testid="scope-attention" role="status">
+              <span><Badge variant="danger">Stuck: no CVP-verified account</Badge></span>
+              <span class="text-caption text-foreground">
+                {scope.account_label} cannot carry on, and the scope runs Mythos, which only a CVP-verified account can take, so its sessions stay where they are. Resume the account, or mark another verified account "Mythos access".
+                Raised <Timestamp value={scope.attention.at} />.
+              </span>
+              <span class="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onclick={toAccounts}>Show accounts</Button>
               </span>
             </div>
           {/if}
@@ -174,6 +190,7 @@
         <Label for="scope-switch-target">New account</Label>
         <SimpleSelect id="scope-switch-target" class="w-full" bind:value={choice} placeholder={options.length ? "Choose an account" : "No other verified account"} options={options} disabled={options.length === 0} />
         <p class="text-body-sm text-muted-foreground">Only enabled, verified {label} accounts are offered. One whose sign-in is not proven right now is checked first; if that check fails, nothing moves.</p>
+        {#if target?.requires_mythos}<p class="text-body-sm text-muted-foreground" data-testid="scope-switch-mythos">A session of this scope runs a Mythos model. {MYTHOS_TARGET_REASON}, so other accounts are listed but cannot be chosen.</p>{/if}
         {#if switchError}<p class="text-body-sm text-destructive" role="alert" data-testid="scope-switch-error">{switchError}</p>{/if}
       </div>
       <Dialog.Footer>

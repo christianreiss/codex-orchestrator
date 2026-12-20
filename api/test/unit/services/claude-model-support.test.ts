@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { assertClaudeModelVersion, claudeModelMinimum } from '../../../src/services/claude-model-support.js';
-import { CLAUDE_MODEL_MIN_CLI_VERSIONS, CLAUDE_SUPPORTED_MODELS } from '../../../src/services/claude-models.js';
+import { CLAUDE_MODEL_MIN_CLI_VERSIONS } from '../../../src/services/claude-models.js';
 import { modelDefaultsCatalog, modelLaunchCatalog, ModelDefaultsService } from '../../../src/services/model-defaults.js';
 import { renderClaudeSettingsPartialForHost, renderTomlForHost } from '../../../src/services/client-config.js';
 import { buildModelPolicy } from '../../../src/services/model-policy.js';
 import { ENGINE_CLAUDE } from '../../../src/util/engine.js';
+import { offeredModelIds } from '../../../src/services/model-registry/index.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 
 // code.claude.com/docs/en/model-config, checked 2026-10-28: "Sonnet 5.5 requires
@@ -17,6 +18,10 @@ const DOCUMENTED = {
   'claude-opus-5-5': '2.1.280',
   'claude-sonnet-5-5': '2.1.284',
   'claude-haiku-5-5': '2.1.293',
+  // Mythos (CVP-gated): earliest Claude Code verified to know the ids, 2.1.347 (2026-12-20); 2.1.215 does not.
+  'claude-mythos-5-2': '2.1.347',
+  'claude-mythos-5-1': '2.1.347',
+  'claude-mythos-5': '2.1.347',
 };
 
 const host = (version: string | null, override: string | null = null) =>
@@ -29,7 +34,7 @@ const legacy = (settings: unknown, version: string | null, override: string | nu
 describe('Claude native model compatibility', () => {
   it('records exactly the documented per-model CLI minimums', () => {
     expect(CLAUDE_MODEL_MIN_CLI_VERSIONS).toEqual(DOCUMENTED);
-    for (const model of Object.keys(DOCUMENTED)) expect(CLAUDE_SUPPORTED_MODELS).toContain(model);
+    for (const model of Object.keys(DOCUMENTED)) expect(offeredModelIds('claude', new Set(['mythos']))).toContain(model);
   });
 
   it.each([
@@ -75,7 +80,8 @@ describe('Claude native model compatibility', () => {
   });
 
   it('advertises minimums and filters only incompatible signed host choices', () => {
-    const catalog = modelDefaultsCatalog('claude');
+    const catalog = modelDefaultsCatalog('claude', new Set(['mythos']));
+    expect(modelDefaultsCatalog('claude').some(entry => entry.model.includes('mythos'))).toBe(false);
     for (const [model, minimum] of Object.entries(DOCUMENTED)) expect(catalog.find(entry => entry.model === model)?.min_cli_version).toBe(minimum);
     expect(catalog.find(entry => entry.model === 'claude-sonnet-5')).not.toHaveProperty('min_cli_version');
     const ids = (version: string | null) => modelLaunchCatalog('claude', undefined, version).models.map(entry => entry.model);

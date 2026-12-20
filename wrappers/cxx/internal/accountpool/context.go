@@ -99,6 +99,15 @@ type Context struct {
 	modesRestate bool
 	// restateMu serializes restatements of the lease's modes.
 	restateMu sync.Mutex
+	// Model access (model.go, Claude only, cxx 1.1.10). launchModel is the
+	// model the launch selected (every acquire names it); reportedModel the
+	// one the last successful heartbeat named; modelAccess the server's last
+	// `model_access` and modelAccessAccount the bound account of that answer.
+	// Guarded by mu.
+	launchModel        string
+	reportedModel      string
+	modelAccess        *ModelAccess
+	modelAccessAccount int64
 }
 
 // binding is the scope's binding file. account_label and pool_size are
@@ -344,6 +353,9 @@ type LeaseResponse struct {
 	// ModesRestate: the server has POST /auth/sessions/modes and took
 	// `switch_modes_pending` (server 2026-11-29). Absent on older servers.
 	ModesRestate bool `json:"modes_restate"`
+	// ModelAccess: whether the scope's account serves the lease's model
+	// (Claude Mythos needs a CVP-verified account). Absent on older servers.
+	ModelAccess *ModelAccess `json:"model_access,omitempty"`
 }
 
 // LaunchAdvice belongs to the account actually leased. Unlimited accounts
@@ -505,6 +517,9 @@ func (c *Context) restateModes(ctx context.Context, client Client) error {
 	}
 	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
 	modes, _ := c.addSwitchModes(body)
+	// The repeat acquire overwrites the lease row: it names the model the
+	// session runs on now, or the server would lose it.
+	model := c.addCurrentModel(body)
 	if communicator.StateRequired(c.baseURL) {
 		body["ownership_mode"] = "connection"
 	}
@@ -527,6 +542,11 @@ func (c *Context) restateModes(ctx context.Context, client Client) error {
 	}
 	c.noteStatedModes(modes, false)
 	c.noteModesRestate(lease.ModesRestate)
+	if model != "" {
+		c.mu.Lock()
+		c.reportedModel = model
+		c.mu.Unlock()
+	}
 	return nil
 }
 
@@ -690,6 +710,7 @@ func (c *Context) acquire(ctx context.Context, client Client, id string, strict 
 		body["ownership_mode"] = "connection"
 	}
 	modes, pending := c.addSwitchModes(body)
+	c.addLaunchModel(body)
 	if strict > 0 {
 		body["account_id"] = strict
 	} else if desired != nil {
@@ -767,6 +788,9 @@ func (c *Context) establish(ctx context.Context, client Client, id string, lease
 	stateRequired := communicator.StateRequired(c.baseURL)
 	c.mu.Lock()
 	c.AccountID, c.SessionID, c.AccountLabel = lease.AccountID, id, lease.AccountLabel
+	// The acquire named the launch model; a heartbeat follows when the
+	// session runs on another one (watchModel).
+	c.reportedModel = c.launchModel
 	c.observeBindingLocked(lease.binding(), false)
 	if launch && c.PendingSwitch != nil {
 		// Seen before the native child ran: nothing of the scope's work is
@@ -809,6 +833,16 @@ func (c *Context) establish(ctx context.Context, client Client, id string, lease
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		if c.Engine == "claude" {
+			// A connection-owned lease sends no periodic heartbeat, so the
+			// model a session switches to is reported by its own beat.
+			watched := make(chan struct{})
+			go func() {
+				defer close(watched)
+				c.watchModel(hctx, client)
+			}()
+			defer func() { <-watched }()
+		}
 		c.keepLease(hctx, client, id, initialState)
 	}()
 	var once sync.Once

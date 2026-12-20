@@ -3,7 +3,8 @@ import { ownerRuntimeFor, type OwnerMutationContext } from '../control-plane/sta
 import { versionCompare } from './wrapper-bin-registry.js';
 import { CODEX_MODEL_MIN_CLI_VERSIONS } from './codex-model-capabilities.js';
 import { DEFAULT_TIER_RESOLVER, type TierResolver } from './model-tiers.js';
-import { liveCatalogRequired } from './model-registry/index.js';
+import { liveCatalogRequired, registryEntitlement, offeredModelIds } from './model-registry/index.js';
+import { NO_ENTITLEMENTS, gateClosedMessage, gatedModelFallback, modelEntitlement, readModelEntitlements, type ModelEntitlement } from './model-entitlements.js';
 import { readModelPolicy, applyModelPolicy, type ModelPolicy } from './model-policy.js';
 import type { Database } from '../db/client.js';
 import { ApiError, ValidationError } from '../http/errors.js';
@@ -16,7 +17,7 @@ import {
   SUPPORTED_MODELS,
 } from './config-normalizer.js';
 import { claudeSessionEfforts } from './claude-effort.js';
-import { CLAUDE_DEFAULT_MODEL, CLAUDE_MODEL_MIN_CLI_VERSIONS, CLAUDE_SUPPORTED_MODELS } from './claude-models.js';
+import { CLAUDE_DEFAULT_MODEL, CLAUDE_MODEL_MIN_CLI_VERSIONS } from './claude-models.js';
 import { ClientConfigService } from './client-config.js';
 import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../util/engine.js';
 import { GROK_CONTEXT_WINDOWS, GROK_DEFAULT_CONTEXT_WINDOW, GROK_DEFAULT_MODEL, GROK_MODEL_DEFAULT_REASONING_EFFORTS, GROK_MODEL_REASONING_EFFORTS, GROK_SUPPORTED_MODELS, normalizeGrokContextWindow } from './grok-models.js';
@@ -31,6 +32,8 @@ export interface ModelDefaultsCatalogEntry {
   default_context_window?: number;
   /** Unverified provider id: launch menus offer it only where the host's native catalog lists it. */
   live_catalog_required?: true;
+  /** Account-gated model (Claude Mythos): present only while that gate is open. */
+  entitlement?: ModelEntitlement;
 }
 
 export interface ModelDefaultsResponse {
@@ -40,6 +43,18 @@ export interface ModelDefaultsResponse {
   context_window?: number;
   catalog: ModelDefaultsCatalogEntry[];
   stored_model?: string;
+  /**
+   * Claude: the open model entitlements (`mythos` while an enabled Claude
+   * account is CVP-verified). The console offers a catalog entry carrying
+   * `entitlement` only while it is listed here.
+   */
+  entitlements?: ModelEntitlement[];
+  /**
+   * Claude: the stored selection is account-gated and its gate is closed, so
+   * `model` is the open fallback it renders as. The stored value is kept:
+   * reopening the gate restores it.
+   */
+  gated_fallback?: { stored: string; rendered: string };
 }
 
 const CODEX_CATALOG: readonly ModelDefaultsCatalogEntry[] = SUPPORTED_MODELS.map(
@@ -59,7 +74,8 @@ const CODEX_CATALOG: readonly ModelDefaultsCatalogEntry[] = SUPPORTED_MODELS.map
   },
 );
 
-const CLAUDE_CATALOG: readonly ModelDefaultsCatalogEntry[] = CLAUDE_SUPPORTED_MODELS.map((model) => {
+/** Every Claude entry, gated ones included in registry order; `modelDefaultsCatalog` filters by open entitlement. */
+const CLAUDE_CATALOG: readonly ModelDefaultsCatalogEntry[] = offeredModelIds('claude', new Set<ModelEntitlement>(['mythos'])).map((model) => {
   const efforts = CLAUDE_MODEL_REASONING_EFFORTS[model];
   const hasDefault = Object.hasOwn(CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS, model);
   const defaultEffort = CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS[model] ?? null;
@@ -72,6 +88,7 @@ const CLAUDE_CATALOG: readonly ModelDefaultsCatalogEntry[] = CLAUDE_SUPPORTED_MO
     default_effort: defaultEffort,
     ...(CLAUDE_MODEL_MIN_CLI_VERSIONS[model] ? { min_cli_version: CLAUDE_MODEL_MIN_CLI_VERSIONS[model] } : {}),
     ...(liveCatalogRequired('claude', model) ? { live_catalog_required: true as const } : {}),
+    ...(registryEntitlement('claude', model) ? { entitlement: registryEntitlement('claude', model)! } : {}),
   };
 });
 
@@ -85,7 +102,8 @@ function copyCatalog(entries: readonly ModelDefaultsCatalogEntry[]): ModelDefaul
   return entries.map((entry) => ({ ...entry, persistent_efforts: [...entry.persistent_efforts] }));
 }
 
-export function modelDefaultsCatalog(engine: Engine): ModelDefaultsCatalogEntry[] {
+/** The model defaults catalog; a gated model joins only while its entitlement is open. */
+export function modelDefaultsCatalog(engine: Engine, entitlements: ReadonlySet<ModelEntitlement> = NO_ENTITLEMENTS): ModelDefaultsCatalogEntry[] {
   if (engine === ENGINE_GROK) return GROK_SUPPORTED_MODELS.map(model => ({
     model,
     persistent_efforts: [...GROK_MODEL_REASONING_EFFORTS[model]],
@@ -102,7 +120,9 @@ export function modelDefaultsCatalog(engine: Engine): ModelDefaultsCatalogEntry[
     default_context_window: KIMI_MODEL_CONTEXT_WINDOWS[model],
     ...(liveCatalogRequired('kimi', model) ? { live_catalog_required: true as const } : {}),
   }));
-  return copyCatalog(engine === ENGINE_CLAUDE ? CLAUDE_CATALOG : CODEX_CATALOG);
+  return copyCatalog(engine === ENGINE_CLAUDE
+    ? CLAUDE_CATALOG.filter(entry => !entry.entitlement || entitlements.has(entry.entitlement))
+    : CODEX_CATALOG);
 }
 
 function defaultModel(engine: Engine): string {
@@ -152,7 +172,7 @@ export interface LaunchCatalog {
  * Claude Opus 4.6 / Sonnet 4.6 `max` despite their persistent ceiling of `high`.
  */
 export function modelLaunchCatalog(engine: Engine, policy?: ModelPolicy, observedVersion?: string | null, tiers: TierResolver = DEFAULT_TIER_RESOLVER): LaunchCatalog {
-  const catalog = modelDefaultsCatalog(engine);
+  const catalog = modelDefaultsCatalog(engine, new Set(policy?.entitlements));
   const offered = launchEntries(engine, catalog.filter(entry => !entry.live_catalog_required), policy, observedVersion, tiers);
   const gated = launchEntries(engine, catalog.filter(entry => entry.live_catalog_required), policy, observedVersion, tiers, true);
   const floors = Object.fromEntries(catalog.flatMap(entry => entry.min_cli_version ? [[entry.model, entry.min_cli_version]] : []));
@@ -199,8 +219,9 @@ function launchEntries(
 function selectedCatalogEntry(
   engine: Engine,
   model: unknown,
+  entitlements: ReadonlySet<ModelEntitlement>,
 ): { entry: ModelDefaultsCatalogEntry; catalog: ModelDefaultsCatalogEntry[] } {
-  const catalog = modelDefaultsCatalog(engine);
+  const catalog = modelDefaultsCatalog(engine, entitlements);
   const requested = typeof model === 'string' ? model : '';
   const entry =
     catalog.find((candidate) => candidate.model === requested) ??
@@ -211,8 +232,8 @@ function selectedCatalogEntry(
   return { entry, catalog };
 }
 
-function responseFromSettings(engine: Engine, settings: Record<string, unknown>): ModelDefaultsResponse {
-  const { entry, catalog } = selectedCatalogEntry(engine, settings.model);
+function responseFromSettings(engine: Engine, settings: Record<string, unknown>, entitlements: ReadonlySet<ModelEntitlement>): ModelDefaultsResponse {
+  const { entry, catalog } = selectedCatalogEntry(engine, settings.model, entitlements);
   const rawEffort = engine === ENGINE_CLAUDE ? settings.effortLevel : (engine === ENGINE_GROK || engine === ENGINE_KIMI) ? settings.reasoning_effort : settings.model_reasoning_effort;
   const reasoningEffort =
     typeof rawEffort === 'string' && entry.persistent_efforts.includes(rawEffort)
@@ -233,6 +254,7 @@ function responseFromSettings(engine: Engine, settings: Record<string, unknown>)
 function parseUpdate(
   engine: Engine,
   input: unknown,
+  entitlements: ReadonlySet<ModelEntitlement>,
 ): {
   model: string;
   reasoningEffort: string | null;
@@ -249,9 +271,14 @@ function parseUpdate(
     throw new ValidationError('model must be a supported model id', { param: 'model' });
   }
   const model = body.model.trim();
-  const catalog = modelDefaultsCatalog(engine);
+  const catalog = modelDefaultsCatalog(engine, entitlements);
   const entry = catalog.find((candidate) => candidate.model === model);
   if (!entry) {
+    // A gated model is refused with its reason, not as an unknown id.
+    const needed = modelEntitlement(engine, model);
+    if (needed && modelDefaultsCatalog(engine, new Set([needed])).some((candidate) => candidate.model === model)) {
+      throw new ValidationError(gateClosedMessage(needed), { param: 'model' });
+    }
     throw new ValidationError(
       `model must be one of: ${catalog.map((candidate) => candidate.model).join(', ')}`,
       { param: 'model' },
@@ -344,8 +371,17 @@ export class ModelDefaultsService {
   }
 
   private async effectiveResponse(engine: Engine, settings: Record<string, unknown>): Promise<ModelDefaultsResponse> {
-    const response = responseFromSettings(engine, settings);
     const policy = await readModelPolicy(this.db, engine);
+    const entitlements = new Set(policy.entitlements);
+    // A stored gated selection with a closed gate renders as its open fallback; the stored value is untouched.
+    const stored = typeof settings.model === 'string' ? settings.model : null;
+    const fallback = stored === null ? null : gatedModelFallback(engine, stored, entitlements);
+    const base = responseFromSettings(engine, fallback ? { ...settings, model: fallback } : settings, entitlements);
+    const response: ModelDefaultsResponse = {
+      ...base,
+      ...(engine === ENGINE_CLAUDE ? { entitlements: [...entitlements] } : {}),
+      ...(fallback && stored ? { gated_fallback: { stored, rendered: base.model } } : {}),
+    };
     if (!policy.latest_only) return response;
     const model = applyModelPolicy(policy, response.model);
     const entry = response.catalog.find(entry => entry.model === model)!;
@@ -354,7 +390,7 @@ export class ModelDefaultsService {
   }
 
   async set(engine: Engine, input: unknown, sourceHostId: number | null = null): Promise<ModelDefaultsResponse> {
-    const update = parseUpdate(engine, input);
+    const update = parseUpdate(engine, input, engine === ENGINE_CLAUDE ? await this.entitlementsFor(engine, input) : NO_ENTITLEMENTS);
     for (let attempt = 1; ; attempt += 1) {
       try {
         return await this.merge(engine, update, sourceHostId);
@@ -364,6 +400,21 @@ export class ModelDefaultsService {
         if (attempt === 5 || !(error instanceof ApiError) || error.code !== 'config_revision_conflict') throw error;
       }
     }
+  }
+
+  /**
+   * The entitlements a Claude update is checked against: the open ones, plus
+   * the gate of the stored model when the update names it unchanged. Re-saving
+   * a stored Mythos default while its gate is closed (an effort change) keeps
+   * it; choosing Mythos anew stays refused.
+   */
+  private async entitlementsFor(engine: Engine, input: unknown): Promise<ReadonlySet<ModelEntitlement>> {
+    const open = await readModelEntitlements(this.db);
+    const requested = input && typeof input === 'object' ? (input as Record<string, unknown>).model : undefined;
+    const needed = typeof requested === 'string' ? modelEntitlement(engine, requested.trim()) : null;
+    if (!needed || open.has(needed)) return open;
+    const stored = asRecord((await this.clientConfig.adminFetch(engine)).settings).model;
+    return typeof stored === 'string' && typeof requested === 'string' && stored === requested.trim() ? new Set([...open, needed]) : open;
   }
 
   private async merge(engine: Engine, update: ReturnType<typeof parseUpdate>, sourceHostId: number | null): Promise<ModelDefaultsResponse> {

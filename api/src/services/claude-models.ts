@@ -4,6 +4,7 @@ import type { Database } from '../db/client.js';
 import { ApiError } from '../http/errors.js';
 import { SettingsService } from './settings.js';
 import { MODEL_REGISTRY, modelTable, offeredModelIds, registryModels, upgradeMap, type ClaudeModel, type ClaudeModelLine } from './model-registry/index.js';
+import { NO_ENTITLEMENTS, isMythosModel, readModelEntitlements, type ModelEntitlement } from './model-entitlements.js';
 
 export const CLAUDE_DEFAULT_MODEL = MODEL_REGISTRY.claude.defaultModel as ClaudeModel;
 
@@ -11,10 +12,17 @@ export const CLAUDE_DEFAULT_MODEL = MODEL_REGISTRY.claude.defaultModel as Claude
  * Claude models the fleet offers, in picker order, from the fleet model
  * registry (`model-registry/data.ts` records the vendor/native evidence).
  * Account and provider restrictions still apply; membership grants no access.
+ * Account-gated models (Mythos) are not here: `claudeOfferedModels` adds them
+ * while their entitlement is open.
  */
 export const CLAUDE_SUPPORTED_MODELS = offeredModelIds('claude') as readonly ClaudeModel[];
 
 export type { ClaudeModel, ClaudeModelLine } from './model-registry/index.js';
+
+/** The offered Claude models with the open entitlements' gated models, in registry order. */
+export function claudeOfferedModels(entitlements: ReadonlySet<ModelEntitlement> = NO_ENTITLEMENTS): readonly ClaudeModel[] {
+  return entitlements.size === 0 ? CLAUDE_SUPPORTED_MODELS : (offeredModelIds('claude', entitlements) as readonly ClaudeModel[]);
+}
 
 /**
  * Legacy / vendor-public-id aliases that map onto our short ids: each registry
@@ -108,9 +116,9 @@ export interface ClaudeModelObject {
 }
 
 export interface ClaudeModelsService {
-  /** All known model identifiers, regardless of enabled state. */
+  /** All known ungated model identifiers, regardless of enabled state (gated models: `catalog`). */
   supportedModels(): readonly ClaudeModel[];
-  /** Catalog with current admin-toggle state. */
+  /** Catalog with current admin-toggle state; includes a gated model while its entitlement is open. */
   catalog(): Promise<ClaudeModelInfo[]>;
   /** Admin set of disabled model ids. */
   disabledSet(): Promise<Set<string>>;
@@ -140,9 +148,9 @@ const FLAG = 'claude_models_disabled';
 /** `versions` key of the admin "Proxy default model" (`/admin/claude/settings`). */
 export const CLAUDE_DEFAULT_MODEL_SETTING = 'claude_default_model';
 
-/** A supported id, or a legacy id upgraded to one; undefined otherwise. */
-function canonicalClaudeModel(lower: string): ClaudeModel | undefined {
-  if ((CLAUDE_SUPPORTED_MODELS as readonly string[]).includes(lower)) return lower as ClaudeModel;
+/** A supported id (a gated one while its entitlement is open), or a legacy id upgraded to one; undefined otherwise. */
+function canonicalClaudeModel(lower: string, entitlements: ReadonlySet<ModelEntitlement> = NO_ENTITLEMENTS): ClaudeModel | undefined {
+  if ((claudeOfferedModels(entitlements) as readonly string[]).includes(lower)) return lower as ClaudeModel;
   // Own properties only: a bare index would resolve an id like `toString`
   // or `constructor` to an inherited Object.prototype member instead of 404ing.
   return Object.prototype.hasOwnProperty.call(CLAUDE_LEGACY_MODEL_UPGRADES, lower)
@@ -168,7 +176,7 @@ export function createClaudeModelsService(db: Database): ClaudeModelsService {
 
     async catalog(): Promise<ClaudeModelInfo[]> {
       const disabled = await loadDisabled();
-      return CLAUDE_SUPPORTED_MODELS.map((id) => ({
+      return claudeOfferedModels(await readModelEntitlements(db)).map((id) => ({
         id,
         enabled: !disabled.has(id),
         ownedBy: 'anthropic' as const,
@@ -190,11 +198,13 @@ export function createClaudeModelsService(db: Database): ClaudeModelsService {
       // constant rather than failing every request that omits `model`.
       if (raw === '') return (await savedDefaultModel()) ?? CLAUDE_DEFAULT_MODEL;
       const lower = raw.toLowerCase();
-      const canonical = canonicalClaudeModel(lower);
+      // Only a Mythos spelling costs the entitlement read; the closed gate answers exactly as an unknown id.
+      const entitlements = isMythosModel(lower) ? await readModelEntitlements(db) : NO_ENTITLEMENTS;
+      const canonical = canonicalClaudeModel(lower, entitlements);
       if (!canonical) {
         // Upstream returns 404 not_found_error for an unknown/typo'd model id.
         throw new ApiError(
-          `Unsupported model "${raw}". Supported models: ${CLAUDE_SUPPORTED_MODELS.join(', ')}`,
+          `Unsupported model "${raw}". Supported models: ${claudeOfferedModels(entitlements).join(', ')}`,
           { status: 404, code: 'model_not_found', type: 'not_found_error', param: 'model' },
         );
       }

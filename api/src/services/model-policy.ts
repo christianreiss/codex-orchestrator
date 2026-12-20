@@ -7,7 +7,8 @@ import { SUPPORTED_MODELS, LEGACY_MODEL_UPGRADES } from './config-normalizer.js'
 import { CLAUDE_SUPPORTED_MODELS, CLAUDE_LEGACY_MODEL_UPGRADES } from './claude-models.js';
 import { KIMI_LEGACY_MODEL_UPGRADES, KIMI_SUPPORTED_MODELS } from './kimi-models.js';
 import { GROK_SUPPORTED_MODELS } from './grok-models.js';
-import { liveCatalogRequired, registryEntry } from './model-registry/index.js';
+import { liveCatalogRequired, offeredModelIds, registryEntry } from './model-registry/index.js';
+import { NO_ENTITLEMENTS, readModelEntitlements, type ModelEntitlement } from './model-entitlements.js';
 
 export interface ModelPolicy {
   engine: Engine;
@@ -15,6 +16,12 @@ export interface ModelPolicy {
   latest_models: string[];
   replacements: Record<string, string>;
   disabled_models?: string[];
+  /**
+   * Open model entitlements (`mythos` while an enabled Claude account is
+   * CVP-verified). `latest_models` and `replacements` already include the
+   * gated models these open; the field tells the console and the wrapper why.
+   */
+  entitlements: ModelEntitlement[];
 }
 
 export function modelPolicyKey(engine: Engine): string { return `${engine}_models_latest_only`; }
@@ -32,8 +39,27 @@ function familyVersion(engine: Engine, model: string): { family: string; version
     : { family, version: match[1]!.split('.').map(Number) };
 }
 
-export function buildModelPolicy(engine: Engine, latest_only = false): ModelPolicy {
-  const models: readonly string[] = engine === 'codex' ? SUPPORTED_MODELS : engine === 'claude' ? CLAUDE_SUPPORTED_MODELS : engine === 'kimi' ? KIMI_SUPPORTED_MODELS : GROK_SUPPORTED_MODELS;
+/**
+ * The models a policy covers. An account-gated model joins only while its
+ * entitlement is open, in registry order (Mythos after Fable); with none open
+ * the list is the static one, unchanged.
+ */
+function policyModels(engine: Engine, entitlements: ReadonlySet<ModelEntitlement>): readonly string[] {
+  const base: readonly string[] = engine === 'codex' ? SUPPORTED_MODELS : engine === 'claude' ? CLAUDE_SUPPORTED_MODELS : engine === 'kimi' ? KIMI_SUPPORTED_MODELS : GROK_SUPPORTED_MODELS;
+  if (entitlements.size === 0) return base;
+  const entitled = new Set(offeredModelIds(engine, entitlements));
+  const extra = [...entitled].filter(id => !base.includes(id));
+  if (extra.length === 0) return base;
+  const order = registryOrder(engine);
+  return [...base, ...extra].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+}
+
+const registryOrder = (engine: Engine): string[] => offeredModelIds(engine, new Set<ModelEntitlement>(['mythos']));
+
+export function buildModelPolicy(engine: Engine, latest_only = false, open: ReadonlySet<ModelEntitlement> = NO_ENTITLEMENTS): ModelPolicy {
+  // Only Claude has gated models today; another engine's policy never reports one.
+  const entitlements = engine === 'claude' ? open : NO_ENTITLEMENTS;
+  const models = policyModels(engine, entitlements);
   const latest = new Map<string, { model: string; version: number[] }>();
   // An unverified (live-catalog-gated) model is never a family-latest target:
   // latest-only must not rewrite working selections to an id an account may lack.
@@ -50,12 +76,12 @@ export function buildModelPolicy(engine: Engine, latest_only = false): ModelPoli
   for (const [alias, canonical] of Object.entries(legacy)) {
     if (Object.hasOwn(replacements, canonical)) replacements[alias] = replacements[canonical]!;
   }
-  return { engine, latest_only, latest_models: models.filter(model => replacements[model] === model && !liveCatalogRequired(engine, model)), replacements };
+  return { engine, latest_only, latest_models: models.filter(model => replacements[model] === model && !liveCatalogRequired(engine, model)), replacements, entitlements: [...entitlements] };
 }
 
 export async function readModelPolicy(db: Database, engine: Engine): Promise<ModelPolicy> {
   const settings = new SettingsService(db);
-  const policy = buildModelPolicy(engine, await settings.getFlag(modelPolicyKey(engine)));
+  const policy = buildModelPolicy(engine, await settings.getFlag(modelPolicyKey(engine)), engine === 'claude' ? await readModelEntitlements(db) : NO_ENTITLEMENTS);
   if (policy.latest_only && engine !== 'codex') policy.disabled_models = (await settings.getString(`${engine}_models_disabled`) ?? '').split(',').filter(Boolean);
   return policy;
 }

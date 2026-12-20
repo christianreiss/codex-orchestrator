@@ -148,7 +148,12 @@ export interface ProviderAccount {
     } | null;
   };
   /** `since`: when the session started; `host_reported_at`: its host's last Claude usage report, null: none (both absent on older servers). */
-  sessions: Array<{ id: string; host_id: number; expires_at: string; since?: string | null; host_reported_at?: string | null; scope_id?: string; binding_generation?: number; account_switch?: AccountSwitchDirective | null }>;
+  sessions: Array<{ id: string; host_id: number; expires_at: string; since?: string | null; host_reported_at?: string | null; scope_id?: string; binding_generation?: number; account_switch?: AccountSwitchDirective | null; /** The model the session runs on, when known (a Mythos model needs a CVP-verified account). */ model?: string | null }>;
+  /**
+   * Claude: the account's organization is verified in Anthropic's Cyber Verification Program, so it may
+   * serve the restricted Mythos models. Always false on other engines; absent on an older server.
+   */
+  cvp_verified?: boolean;
   /**
    * Position in the engine's account pool, scored like live switching: `used` is max(short, weekly)
    * used percent (a passed reset is no reading, unlimited 0, an emulated block 100); `score` is `used`
@@ -214,10 +219,14 @@ export interface AccountDrain {
   overdrive?: boolean;
   /** While open: whether there is room to pull running sessions; null otherwise. */
   pull_room?: boolean | null;
+  /** Handing back: running Mythos scopes stay because no other CVP-verified account can take them (older servers: absent). */
+  blocked_reason?: "mythos_target_unavailable" | null;
+  /** How many scopes `blocked_reason` holds on the account. */
+  blocked_scopes?: number;
 }
 
 /** Who asked for a switch (`account_switch.reason`). */
-export type SwitchReason = "policy" | "admin" | "host" | "agent" | "drain" | "unusable";
+export type SwitchReason = "policy" | "admin" | "host" | "agent" | "drain" | "unusable" | "model";
 
 /** Why a pending switch of a scope ended without moving (`provider_account.switch_withdrawn`). */
 export type SwitchWithdrawal = "requested" | "readings" | "expired" | "target_unavailable" | "target_unproven" | "manual" | "stale";
@@ -304,12 +313,18 @@ export interface AccountScope {
   /** The account the scope was on before its last move, when known. */
   previous_account_id?: number | null;
   account_switch: AccountSwitchDirective | null;
-  /** The bound account cannot carry on and no account with a proven login can take the scope: it stays. */
-  attention?: { kind: "no_proven_target"; at: string; bound_proof_gap: string | null } | null;
+  /**
+   * The bound account cannot carry on and no account the scope may move to can take it: it stays.
+   * `no_proven_target`: no other account's login is proven; `mythos_target_unavailable`: the scope
+   * runs Mythos and no other CVP-verified account can take it.
+   */
+  attention?: { kind: "no_proven_target" | "mythos_target_unavailable"; at: string; bound_proof_gap: string | null } | null;
   /** The scope's most recent withdrawn switch within the last 6 hours. */
   last_withdrawal?: { withdrawn: SwitchWithdrawal; at: string; to_account_id: number | null; requested_reason: string | null; proof_gap: string | null } | null;
   /** Null when the server cannot pause at all (no owner runtime) or predates pause rounds. */
   pause?: AccountScopePause | null;
+  /** The scope has a session on a Mythos model: it may only move to a CVP-verified account (absent on an older server). */
+  requires_mythos?: boolean;
   /** What every launch of the scope can do on a switch; empty: the account changes at the next launch only. */
   switch_modes?: Array<"live" | "restart">;
 }
@@ -334,7 +349,7 @@ export const accountsKeys = {
 };
 export const accountsApi = {
   list: () => api.get<{ accounts: ProviderAccount[] }>("/admin/accounts"),
-  update: (id: number, changes: { label?: string; state?: "enabled" | "paused"; reserve_percent?: number }) => api.patch(`/admin/accounts/${id}`, changes),
+  update: (id: number, changes: { label?: string; state?: "enabled" | "paused"; reserve_percent?: number; cvp_verified?: boolean }) => api.patch(`/admin/accounts/${id}`, changes),
   remove: (id: number) => api.delete(`/admin/accounts/${id}`),
   policy: (engine: AuthEngine) => api.get<AccountPolicy>(`/admin/accounts/policy/${engine}`),
   setPolicy: (engine: AuthEngine, changes: AccountPolicyChanges) => api.post<AccountPolicy>(`/admin/accounts/policy/${engine}`, changes),

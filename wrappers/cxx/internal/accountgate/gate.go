@@ -17,9 +17,12 @@
 //	ready        a hook of this launch has run (proof that the session is gated)
 //	t-*.json     one phase file per thread (the root loop or a subagent)
 //	c-*          a Stop was answered with "block": the turn continues
+//	model.json   the model the launch's root thread uses now (cxx 1.1.10)
 //
 // The wrapper that holds the lease writes pause.json and reads the phases;
-// the hooks write the phases and wait while pause.json is valid.
+// the hooks write the phases and wait while pause.json is valid. The hooks
+// and the statusline write model.json; the wrapper reports it with the
+// lease's heartbeat (a Mythos session may only run on a CVP account).
 package accountgate
 
 import (
@@ -110,6 +113,91 @@ type HookInput struct {
 	AgentID        string `json:"agent_id"`
 	Source         string `json:"source"`
 	TranscriptPath string `json:"transcript_path"`
+	// Model is SessionStart's active model id; Claude Code may omit it (after
+	// /clear or a recovery).
+	Model string `json:"model"`
+	// ToModel is PostModelSwitch's resolved model id after the switch (/model,
+	// the picker, an automatic fallback, a resume). Claude Code 2.1.263 and
+	// later only.
+	ToModel string `json:"to_model"`
+}
+
+const modelFile = "model.json"
+
+// ModelRecord is what model.json says: the model the launch's root thread
+// uses, from which session, since when, and who saw it (a hook event or
+// "statusline").
+type ModelRecord struct {
+	Model   string    `json:"model"`
+	Session string    `json:"session,omitempty"`
+	At      time.Time `json:"at"`
+	Event   string    `json:"event,omitempty"`
+}
+
+// WriteModel records the model the launch's root thread uses. It never
+// creates the gate directory: a launch that ended removed it.
+func WriteModel(dir string, r ModelRecord) error {
+	r.Model = strings.TrimSpace(r.Model)
+	if dir == "" || r.Model == "" {
+		return errors.New("no gate directory or model")
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return err
+	}
+	if r.At.IsZero() {
+		r.At = time.Now()
+	}
+	r.At = r.At.UTC()
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(dir, modelFile), raw)
+}
+
+// ReadModel returns model.json of a gate directory.
+func ReadModel(dir string) (ModelRecord, bool) {
+	if dir == "" {
+		return ModelRecord{}, false
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, modelFile))
+	var r ModelRecord
+	if err != nil || json.Unmarshal(raw, &r) != nil || strings.TrimSpace(r.Model) == "" {
+		return ModelRecord{}, false
+	}
+	r.Model = strings.TrimSpace(r.Model)
+	return r, true
+}
+
+// NoteModel writes model.json only when model differs from what it holds.
+// It is for callers that run often (the statusline renders every second).
+func NoteModel(dir, model, session, event string, now time.Time) bool {
+	model = strings.TrimSpace(model)
+	if dir == "" || model == "" {
+		return false
+	}
+	if current, ok := ReadModel(dir); ok && current.Model == model {
+		return false
+	}
+	return WriteModel(dir, ModelRecord{Model: model, Session: session, At: now, Event: event}) == nil
+}
+
+// recordModel keeps model.json from the hooks that name the root thread's
+// model. A subagent's model is not the session's.
+func recordModel(dir string, in HookInput, now time.Time) {
+	if in.AgentID != "" {
+		return
+	}
+	model := ""
+	switch in.Event {
+	case "SessionStart":
+		model = in.Model
+	case "PostModelSwitch":
+		model = in.ToModel
+	}
+	if strings.TrimSpace(model) != "" {
+		_ = WriteModel(dir, ModelRecord{Model: model, Session: in.SessionID, At: now, Event: in.Event})
+	}
 }
 
 // Dir is the gate directory of a lease below the scope's session marker
@@ -328,6 +416,7 @@ func hook(dir string, in HookInput, clock func() time.Time) time.Duration {
 	if !Ready(dir) {
 		_ = os.WriteFile(filepath.Join(dir, readyFile), []byte(clock().UTC().Format(time.RFC3339)+"\n"), 0o600)
 	}
+	recordModel(dir, in, clock())
 	var held time.Duration
 	switch in.Event {
 	case "SessionStart":

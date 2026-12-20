@@ -1722,7 +1722,7 @@ per-model preferences and active older Fable models retain their own behavior.
 Fable 5.2 has a 1,000,000-token context and 128,000-token output limit. Tier 5
 follows the provider's demanding-reasoning and long-horizon positioning; no existing model
 is reclassified. Fable 5 and 5.1 remain active and explicitly selectable; only
-an enabled latest-family policy maps them to 5.2. Restricted Mythos 5.2 is not a public choice.
+an enabled latest-family policy maps them to 5.2. Mythos 5.2, 5.1 and 5 are account-gated: they are offered only while a CVP-verified Claude account is enabled ([Mythos for CVP-verified accounts](#mythos-for-cvp-verified-accounts)).
 
 Fast mode remains opt-in: on Fable 5.2 native consent must be given while using
 that model. An authored `fastMode: true` alone does not establish consent or
@@ -1749,7 +1749,8 @@ Opus 5.5's default (`medium`) applies unless a compatible effort is stored.
 The public picker and inference gateway include Haiku 5.5 and the still-active
 Opus 4.6; selecting Opus 4.6 does not upgrade it to 4.8. Haiku 5.5 has a 1M context window and 128k output
 limit; use Claude Code 2.1.293 or later. The runner's current exact CLI pins
-are documented in [the runner contract](auth-runner.md). Restricted Mythos models remain outside the public catalog; plan/provider entitlements are
+are documented in [the runner contract](auth-runner.md). Mythos models are offered only while a CVP-verified Claude account is enabled
+([Mythos for CVP-verified accounts](#mythos-for-cvp-verified-accounts)); plan/provider entitlements are
 still checked upstream.
 
 Known retired or deprecated IDs migrate on store and render, including the now
@@ -2653,6 +2654,53 @@ subscription becomes a second account instead of overwriting the first.
   acknowledged, and a file holding the assigned pair are written as before. `cdx` applies the same
   guard to `auth.json` (see `interface-cdx.md` → *Multiple provider accounts*); Grok and Kimi refresh
   centrally and hold no refreshable login to lose.
+
+### Mythos for CVP-verified accounts
+
+Anthropic serves `claude-mythos-5-2`, `claude-mythos-5-1` and `claude-mythos-5` only to
+organizations verified in its [Cyber Verification Program](https://support.claude.com/en/articles/14604842-cyber-verification-program)
+(CVP). Verification is per organization; on Pro, Max, Ultra and Team it applies by itself
+after approval (on Team to every member). Anthropic exposes no API field for it, so the
+operator marks such an account in the console (Accounts → "Mythos access…", `PATCH
+/admin/accounts/:id` `{ "cvp_verified": true }`, Claude only, audited as
+`provider_account.cvp_changed`). Each Mythos model shares the underlying model, limits and
+price with its Fable counterpart; Claude Code 2.1.347 or later carries the ids.
+
+- **Offer.** Mythos is offered while at least one enabled Claude account carries the flag
+  (pickers, fleet and host defaults, the signed launch catalog, the Model Class Check's Tier 5
+  row after Fable, the Fleet Advisor and `/anthropic/v1`). The Fleet Advisor takes Mythos only
+  when asked for it, never as its default. While no flagged account is enabled, a stored
+  Mythos default or host override is rendered as `claude-fable-5-2` (a `[1m]` suffix kept)
+  and is not rewritten, so it returns when the gate opens; the console warns.
+- **Reporting the model.** `clx` (cxx 1.1.10) sends the launch model (`--model`/`-m`, else
+  the fleet override, else the catalog default, as given) on `POST /auth/sessions`, and the
+  model the session uses now on every lease heartbeat. The account gate hook records it in
+  the lease's gate directory (`model.json`): `SessionStart` carries `model`, Claude Code's
+  `PostModelSwitch` carries `to_model` (`/model`, the picker, automatic fallback), and the
+  statusline writes `model.id` when it changes. A change sends a heartbeat at once.
+  `PostModelSwitch` is registered only when `claude --version` reports 2.1.263 or later:
+  older CLIs drop a plugin's whole `hooks.json` on an unknown event name. Subagent models
+  are not tracked. An older wrapper reports nothing; the server then uses the launch-time
+  `supervisor_model`, and without one the scope has no requirement.
+- **Switching.** A scope (every session sharing one `~/.claude`) needs Mythos while any of
+  its live leases reports a Mythos model. Such a scope moves only to a CVP-verified account,
+  on every path: policy moves, drains, quota-continue, rollback, and an explicit
+  `clx accounts use`, `account_switch` or console switch (409
+  `account_switch_target_unavailable`). Without such a target the scope stays on its
+  account and runs into the normal quota stop and auto-continue; a drain of that account
+  cannot finish and says why. Its other, non-Mythos sessions stay with it.
+- **Landing.** A Mythos launch in a new scope gets a verified account. One that joins a
+  live scope bound to an unverified account asks the server to move the scope (switch
+  reason `model`); the acquire answers `model_access: { required: "mythos", satisfied:
+  false, switch_requested: true }`, and `clx` prints `clx auth: moving this scope to a
+  Mythos-capable (CVP) account before launch…`, polls the heartbeat every 2 s for up to
+  120 s until the server reports the scope bound to a verified account with no switch
+  pending, then starts Claude. On timeout it releases the lease and exits 1. With no
+  verified account able to take the session, or a hard `account_id` pointing at an
+  unverified one, the acquire answers 409 `mythos_account_unavailable` and `clx` exits 1
+  without falling back to another model. A `/model` change to Mythos mid-session makes the
+  server request the same `model` switch; until it lands, the provider refuses the
+  requests.
 
 ### Continuing a quota-failed turn on another account
 

@@ -38,11 +38,12 @@ export function createWithPoolExtras(
     const accountId = typeof result.account_id === 'number' ? result.account_id : null;
     if (accountId !== null) {
       try {
-        const { boundAt, boundReason } = typeof sessionId === 'string' ? await switches.boundState(hostId, engine, sessionId) : { boundAt: null, boundReason: null };
+        const { boundAt, boundReason, requiresMythos } = typeof sessionId === 'string' ? await switches.boundState(hostId, engine, sessionId) : { boundAt: null, boundReason: null, requiresMythos: false };
         const live =
           engine === ENGINE_CLAUDE ||
           (typeof sessionId === 'string' && (await switches.liveForSession(hostId, engine, sessionId).catch(() => false)));
-        const view = await switches.poolView(engine, accountId, undefined, boundAt, live, boundReason);
+        // A scope running Claude Mythos is advised CVP-verified targets only.
+        const view = await switches.poolView(engine, accountId, undefined, boundAt, live, boundReason, requiresMythos);
         // Cache only: the hot path never reads history; a cold cache omits pace.
         const pace = readEnginePace(engine);
         if (view.accounts.length > 1)
@@ -93,6 +94,7 @@ export function registerPoolRoutes(core: AuthRoutesCore): void {
     let boundAccountId: number | null = null;
     let boundAt: string | null = null;
     let boundReason: string | null = null;
+    let requiresMythos = false;
     let binding: Record<string, unknown> = { binding_generation: null, account_switch: null };
     // Claude always; another engine when its setting is on and, for a named
     // session, every launch of that scope can switch.
@@ -102,10 +104,12 @@ export function registerPoolRoutes(core: AuthRoutesCore): void {
       boundAccountId = session.accountId;
       boundAt = session.boundAt ?? session.createdAt;
       boundReason = session.boundReason ?? null;
+      requiresMythos = await switches.leaseRequiresMythos(host.id, engine, session.id);
       binding = await switches.sessionBinding(host.id, engine, session.id);
       live = engine === ENGINE_CLAUDE || (live && (await switches.liveForSession(host.id, engine, session.id)));
     }
-    const view = await switches.poolView(engine, boundAccountId, undefined, boundAt, live, boundReason);
+    // A scope running Claude Mythos is advised CVP-verified targets only (account_status, `clx accounts`).
+    const view = await switches.poolView(engine, boundAccountId, undefined, boundAt, live, boundReason, requiresMythos);
     const pace = readEnginePace(engine);
     // Claude: banked resets per account and for the pool (agents point them out; spending stays manual).
     const banked = engine === ENGINE_CLAUDE ? await hostBankedResets(ctx.db, view.accounts.map((a) => a.id), pace) : null;

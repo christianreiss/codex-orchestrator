@@ -5,7 +5,7 @@
  * fails while either has drifted.
  */
 import { ENGINES } from '../../util/engine.js';
-import { MODEL_REGISTRY, offeredModelIds, registryEntry, registryModels } from './index.js';
+import { MODEL_REGISTRY, registryModels } from './index.js';
 import type { ModelEntry, ModelTier } from './types.js';
 
 export const FRONTEND_MODELS_PATH = 'frontend/src/lib/constants/models.generated.ts';
@@ -19,9 +19,11 @@ function pickerLabel(entry: ModelEntry): string {
   return entry.liveCatalogRequired ? `${entry.label} (unverified)` : entry.label;
 }
 
+/** Active models in picker order; an account-gated one carries `gate` so the console can filter it. */
 function options(engine: (typeof ENGINES)[number]): string {
-  return offeredModelIds(engine)
-    .map((id) => `  { label: ${json(pickerLabel(registryEntry(engine, id)!))}, value: ${json(id)} },`)
+  return registryModels(engine)
+    .filter((entry) => entry.status === 'active')
+    .map((entry) => `  { label: ${json(pickerLabel(entry))}, value: ${json(entry.id)}${entry.entitlement ? `, gate: ${json(entry.entitlement)}` : ''} },`)
     .join('\n');
 }
 
@@ -40,10 +42,17 @@ export function renderFrontendModels(): string {
 // Regenerate with \`cd api && npm run models:generate\`; the API contract test
 // test/unit/contract/frontend-model-registry.test.ts fails while this file is stale.
 
-/** A picker choice: the stored model id and its label. */
+/** Entitlement that opens an account-gated model (a Claude account marked CVP-verified opens \`mythos\`). */
+export type ModelGate = "mythos";
+
+/**
+ * A picker choice: the stored model id and its label. \`gate\` marks an
+ * account-gated model: offer it only while the API reports that gate open.
+ */
 export interface ModelOption {
   label: string;
   value: string;
+  gate?: ModelGate;
 }
 
 export type ModelEngine = "codex" | "claude" | "grok" | "kimi";

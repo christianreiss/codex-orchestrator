@@ -116,6 +116,21 @@ describe('onExecSuccess traffic hook', () => {
     expect(verifiedSnapshot).toBe(auth);
   });
 
+  it('asks for the credential snapshot with the resolved model of the call', async () => {
+    const requests: unknown[] = [];
+    const adapter = createRunnerClaudeAdapter({
+      env: { ...baseEnv, AUTH_RUNNER_URL: 'https://runner.example' },
+      getAuthSnapshot: async (request) => {
+        requests.push(request);
+        return { token: 't' };
+      },
+      fetcher: okFetch,
+    });
+    if (!adapter) throw new Error('adapter should be configured');
+    await adapter.messages([{ role: 'user', content: 'ping' }], 'claude-mythos-5-2', {});
+    expect(requests).toEqual([{ model: 'claude-mythos-5-2' }]);
+  });
+
   it('does not fire on a failed exec', async () => {
     let fired = 0;
     const adapter = createRunnerClaudeAdapter({

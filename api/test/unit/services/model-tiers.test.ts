@@ -63,9 +63,16 @@ describe('modelTier', () => {
     expect(modelTier(engine, model)).toBe(tier);
   });
 
+  it('ranks Mythos ids, registered or not, as Tier 5 (the family fallback)', () => {
+    expect(modelTier(ENGINE_CLAUDE, 'claude-mythos-5-2')).toBe(5);
+    expect(modelTier(ENGINE_CLAUDE, 'claude-mythos-5-2[1m]')).toBe(5);
+    expect(modelTier(ENGINE_CLAUDE, 'mythos')).toBe(5);
+    expect(modelTier(ENGINE_CLAUDE, 'claude-mythos-1')).toBe(5);
+  });
+
   it('returns null for unknown or custom ids', () => {
     expect(modelTier(ENGINE_CODEX, 'my-local-llm')).toBeNull();
-    expect(modelTier(ENGINE_CLAUDE, 'claude-mythos-1')).toBeNull();
+    expect(modelTier(ENGINE_CLAUDE, 'claude-aurora-1')).toBeNull();
     expect(modelTier(ENGINE_GROK, 'grok-9')).toBeNull();
     expect(modelTier(ENGINE_CODEX, null)).toBeNull();
   });

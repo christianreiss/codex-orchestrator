@@ -112,3 +112,37 @@ func TestClaudeModelSupportFollowsLatestFamilyRewrite(t *testing.T) {
 		t.Fatalf("latest-family choice bypassed the floor: %v", err)
 	}
 }
+
+// The lease's launch model follows Claude Code's own precedence: the fleet's
+// settings.json default, then ANTHROPIC_MODEL, then the host override, then
+// --model; native subcommands select none.
+func TestLaunchModelFollowsClaudePrecedence(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ANTHROPIC_MODEL", "")
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{"model":"claude-mythos-5-2"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Engine: config.EngineClaude}
+	if got := LaunchModel(cfg, nil); got != "claude-mythos-5-2" {
+		t.Fatalf("settings default = %q", got)
+	}
+	t.Setenv("ANTHROPIC_MODEL", "opus")
+	if got := LaunchModel(cfg, nil); got != "opus" {
+		t.Fatalf("ANTHROPIC_MODEL = %q", got)
+	}
+	override := "claude-fable-5-2"
+	cfg.EngineOptions.ClaudeModelOverride = &override
+	if got := LaunchModel(cfg, nil); got != override {
+		t.Fatalf("host override = %q", got)
+	}
+	if got := LaunchModel(cfg, []string{"--model", "mythos"}); got != "mythos" {
+		t.Fatalf("--model = %q", got)
+	}
+	if got := LaunchModel(cfg, []string{"mcp", "list"}); got != "" {
+		t.Fatalf("native subcommand selected %q", got)
+	}
+}

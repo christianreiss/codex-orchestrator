@@ -17,7 +17,7 @@ import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
 import type { Keyring } from '../security/keyring.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_LABELS, isEngine, type Engine } from '../util/engine.js';
-import { createAuthTrafficVerifier, type AuthTrafficVerifier } from './auth-traffic-verification.js';
+import { createAuthTrafficVerifier, type AuthSnapshotRequest, type AuthTrafficVerifier } from './auth-traffic-verification.js';
 import { createRunnerValidationService } from './runner-validation.js';
 import { ProviderAccountsService } from './provider-accounts.js';
 import { createRunnerClient } from './runner-client.js';
@@ -68,8 +68,10 @@ export interface GatewayBackend {
   /**
    * Credential snapshot for the runner, or null when none exists. With an
    * account pool each call leases one account; give it back with `releaseAuth`.
+   * `request.model` (the resolved model) restricts the lease: a Claude Mythos
+   * model takes only an account marked CVP-verified.
    */
-  authSnapshot(): Promise<unknown | null>;
+  authSnapshot(request?: AuthSnapshotRequest): Promise<unknown | null>;
   /** Called with the exact snapshot of each successful exec. */
   onExecSuccess(snapshot: unknown): void;
   /** Called once the exec that used a snapshot is over, on every path. */
@@ -205,7 +207,7 @@ export function createGatewayBackends(
     return {
       engine,
       models: override.models ?? modelsFor(engine, ctx),
-      authSnapshot: override.authSnapshot ?? (() => ensureVerifier().getAuthSnapshot()),
+      authSnapshot: override.authSnapshot ?? ((request?: AuthSnapshotRequest) => ensureVerifier().getAuthSnapshot(request)),
       onExecSuccess: override.onExecSuccess ?? ((snapshot) => ensureVerifier().recordExecSuccess(snapshot)),
       releaseAuth: override.releaseAuth ?? ((snapshot) => ensureVerifier().releaseSnapshot(snapshot)),
     };

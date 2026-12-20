@@ -79,7 +79,7 @@
   const codexPolicy = modelPolicyQuery("codex");
   const claudePolicy = modelPolicyQuery("claude");
   const codexBlocked = $derived(blockedModelsNote(filterModelOptions(codexModels, codexPolicy.data), "Codex CLI"));
-  const claudeBlocked = $derived(blockedModelsNote(filterModelOptions(claudeModels, claudePolicy.data), "Claude Code"));
+  const claudeBlocked = $derived(blockedModelsNote(filterModelOptions(claudeModels, claudePolicy.data, host.claude_model_override), "Claude Code"));
 
   const model = (engine: Engine) => (value: string | null) => runQuiet(modelOverride.mutateAsync({ id, engine, model: value }));
   const effort = (engine: "codex" | "grok" | "kimi") => (value: string | null) => runQuiet(modelOverride.mutateAsync({ id, engine, reasoning_effort: value }));

@@ -127,6 +127,30 @@ describe('admin provider account routes', () => {
     expect(listing.accounts[0]).toMatchObject({ reserve_percent: 20, pool: { reserve_percent: 20 } });
     expect(listing.accounts[0].pool).toHaveProperty('used');
   });
+  it('marks a Claude account CVP-verified, audits a real change once, lists it, and refuses the flag elsewhere', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })));
+    const { app, db } = await build('owner');
+    await app.inject({ method: 'POST', url: '/admin/accounts', payload: { engine: 'claude', label: 'Sec', payload: 'sk-ant-api03-private-provider-account-cvp' } });
+    const before = (await app.inject({ method: 'GET', url: '/admin/accounts', headers: { accept: 'application/json' } })).json();
+    expect(before.accounts[0]).toMatchObject({ cvp_verified: false });
+    expect((await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { cvp_verified: 'yes' } })).statusCode).toBe(422);
+    const set = await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { cvp_verified: true } });
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toMatchObject({ cvp_verified: true, cvp_changed: true, state_changed: false, reserve_changed: false });
+    expect((db.tables.get(providerAccounts) ?? [])[0]).toMatchObject({ cvpVerified: 1 });
+    expect((await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { cvp_verified: true } })).json()).toMatchObject({ cvp_verified: true, cvp_changed: false });
+    const audits = (db.tables.get(logs) ?? []).filter((r) => (r as { action: string }).action === 'provider_account.cvp_changed');
+    expect(audits).toHaveLength(1);
+    expect(JSON.parse((audits[0] as { details: string }).details)).toMatchObject({ engine: 'claude', account_id: 1, from: false, to: true });
+    const listing = (await app.inject({ method: 'GET', url: '/admin/accounts', headers: { accept: 'application/json' } })).json();
+    expect(listing.accounts[0]).toMatchObject({ cvp_verified: true });
+    const cleared = await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { cvp_verified: false } });
+    expect(cleared.json()).toMatchObject({ cvp_verified: false, cvp_changed: true });
+    await app.inject({ method: 'POST', url: '/admin/accounts', payload: { engine: 'codex', label: 'Codex', payload: JSON.stringify({ OPENAI_API_KEY: 'sk-private-provider-account-cvp-codex' }) } });
+    const codex = (db.tables.get(providerAccounts) ?? []).find((r) => (r as { engine: string }).engine === 'codex') as { id: number } | undefined;
+    expect(codex).toBeDefined();
+    expect((await app.inject({ method: 'PATCH', url: `/admin/accounts/${codex!.id}`, payload: { cvp_verified: true } })).statusCode).toBe(422);
+  });
   it('Verify runs a live check and reports its outcome, also for a paused account (#20)', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);

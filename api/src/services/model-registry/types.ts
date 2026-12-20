@@ -10,6 +10,13 @@ export type ModelTier = 1 | 2 | 3 | 4 | 5;
  */
 export type ModelStatus = 'active' | 'deprecated' | 'retired';
 
+/**
+ * An account-gated model's entitlement (services/model-entitlements.ts).
+ * `mythos`: Claude Mythos, served only to organizations verified in
+ * Anthropic's Cyber Verification Program.
+ */
+export type ModelEntitlement = 'mythos';
+
 /** Anthropic Models API `line`; explicit data, never parsed from the id. */
 export type ClaudeModelLine = 'haiku' | 'sonnet' | 'opus' | 'fable' | 'mythos';
 
@@ -51,6 +58,15 @@ export interface ModelEntry {
    * launchpad only when the host's own native catalog lists it.
    */
   readonly liveCatalogRequired?: boolean;
+  /**
+   * Account-gated model: accepted for stored selections and capability
+   * lookups, but offered (pickers, fleet defaults, launch catalog, tier table,
+   * Fleet Advisor, gateway catalogs) only while the entitlement is open, that
+   * is while an enabled account carries it. Never a latest-only target for
+   * another family, and never a fleet-wide default without the gate. While
+   * closed, a stored selection renders as the family's open fallback.
+   */
+  readonly entitlement?: ModelEntitlement;
   /** Kimi native catalog metadata (independent of account entitlement). */
   readonly kimiCapabilities?: readonly KimiModelCapability[];
 }

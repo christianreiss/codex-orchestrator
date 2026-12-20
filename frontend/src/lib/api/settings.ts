@@ -476,6 +476,8 @@ export interface ModelTierModel {
   tier: number;
   /** The family member whose placement this model takes while it has none of its own. */
   inherited_from?: { id: string; label: string } | null;
+  /** An account-gated model (Claude `mythos`); absent on an ungated one. */
+  entitlement?: "mythos";
 }
 export interface ModelTiersValue {
   levels: { tier: number; work: string }[];

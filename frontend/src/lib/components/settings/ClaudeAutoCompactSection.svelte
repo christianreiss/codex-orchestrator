@@ -10,6 +10,8 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { SaveState, StateBlock } from "#lib/components/page/index.ts";
   import { CLAUDE_MODEL_OPTIONS } from "#lib/constants/models.ts";
+  import { modelPolicyQuery } from "#lib/api/model-policy.ts";
+  import { filterModelOptions } from "#lib/components/ui/model-select/policy.ts";
   import { claudeAutoCompactQuery, claudeAutoCompactMutation, type ClaudeAutoCompactValue } from "#lib/api/settings.ts";
 
   const MODES = [
@@ -28,6 +30,10 @@
   const canManage = $derived($authStore.can("settings.manage"));
 
   let draft = $state<ClaudeAutoCompactValue>({ mode: "auto", models: {} });
+  // Mythos rows appear while the gate is open, or while the setting already names the model.
+  // Only the gate filters here: every other row stays editable, latest-only or not.
+  const policy = modelPolicyQuery("claude");
+  const rows = $derived(filterModelOptions(CLAUDE_MODEL_OPTIONS, policy.data ? { ...policy.data, latest_only: false } : undefined, Object.keys(draft.models)));
   let dirty = $state(false);
   let saved = $state(false);
   $effect(() => {
@@ -75,7 +81,7 @@
       </div>
       {#if draft.mode === "per_model"}
         <div class="divide-y border-y border-border">
-          {#each CLAUDE_MODEL_OPTIONS as model (model.value)}
+          {#each rows as model (model.value)}
             <div class="flex flex-wrap items-center justify-between gap-2 py-2">
               <span id={`claude-auto-compact-${model.value}`} class="text-body-sm">{model.label} <span class="font-mono text-caption text-muted-foreground">{model.value}</span></span>
               <SimpleSelect

@@ -5,6 +5,7 @@ import { createClaudeModelsService } from '../../../src/services/claude-models.j
 import { renderClaudeSettingsPartialForHost } from '../../../src/services/client-config.js';
 import { ModelDefaultsService, modelLaunchCatalog } from '../../../src/services/model-defaults.js';
 import { applyModelPolicy, buildModelPolicy } from '../../../src/services/model-policy.js';
+import { providerAccounts } from '../../../src/db/schema.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 
 const MODEL = 'claude-fable-5-2';
@@ -18,7 +19,18 @@ describe('public Fable 5.2 native contract', () => {
       expect(applyModelPolicy(buildModelPolicy('claude'), model)).toBe(model);
       expect(applyModelPolicy(buildModelPolicy('claude', true), model)).toBe(MODEL);
     }
+    // Mythos is account-gated: unknown to the gateway while no enabled Claude account is CVP-verified.
     await expect(models.resolveRequestedModel('claude-mythos-5-2')).rejects.toMatchObject({ status: 404 });
+    expect((await models.modelsResponse()).data.map((model) => model.id)).not.toContain('claude-mythos-5-2');
+  });
+
+  it('accepts Mythos on the gateway while a CVP-verified Claude account is enabled', async () => {
+    const db = createDbFake(new Map<unknown, Record<string, unknown>[]>([[providerAccounts, [{ id: 1, engine: 'claude', state: 'enabled', cvpVerified: 1, mergedIntoAccountId: null }]]]));
+    const models = createClaudeModelsService(db as never);
+    expect(await models.modelResponse('claude-mythos-5-2')).toMatchObject({ id: 'claude-mythos-5-2', display_name: 'Claude Mythos 5.2', line: 'mythos', max_input_tokens: 1_000_000, max_tokens: 128_000 });
+    expect(await models.resolveRequestedModel('Claude-Mythos-5-1')).toBe('claude-mythos-5-1');
+    const ids = (await models.modelsResponse()).data.map((model) => model.id);
+    expect(ids.slice(0, 6)).toEqual(['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-mythos-5-2', 'claude-mythos-5-1', 'claude-mythos-5']);
   });
 
   it('persists every supported native effort and defaults to medium while max remains session-only', async () => {

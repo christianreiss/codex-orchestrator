@@ -219,11 +219,23 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 
 	authPath, _ := claude.AuthPath()
 	client.Pool = accountpool.Load("claude", authPath, client.BaseURL)
+	// The lease names the launch model: a Mythos launch must land on a
+	// CVP-verified account. Claude Code's own precedence (settings.json,
+	// ANTHROPIC_MODEL, override, --model) first; the fleet catalog default
+	// only when nothing names one.
+	launchModel := claude.LaunchModel(cfg, opts.ExtraArgs)
+	if launchModel == "" {
+		launchModel = agentportal.LaunchModel(cfg, config.EngineClaude, opts.ExtraArgs)
+	}
+	client.Pool.SetLaunchModel(launchModel)
 	restoreInitialAccountEnv := client.Pool.ActivateEnvironment()
 	defer restoreInitialAccountEnv()
 	// accountLeased marks a launch that holds a provider lease; only such a
 	// launch supervises live account switches.
 	accountLeased := false
+	// modelSwitchAtLaunch: the lease's account cannot serve the launch model
+	// and the server asked the scope to move; the native CLI waits for it.
+	modelSwitchAtLaunch := false
 
 	var (
 		authResp         *orchestrator.AuthRetrieveResponse
@@ -359,11 +371,16 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 			})
 			if poolErr != nil {
 				agentportal.RecordAccountRefusal(poolErr)
+				if message, refused := accountpool.ModelAccountUnavailable(poolErr); refused {
+					// Never another model instead: the user asked for this one.
+					return 1, fmt.Errorf("launch refused: %s", message)
+				}
 				return 1, fmt.Errorf("assign provider account: %w", poolErr)
 			}
 			defer stopAccount()
 			if lease != nil {
 				accountLeased = true
+				modelSwitchAtLaunch = lease.ModelAccess.SwitchBeforeLaunch()
 				authCandidateErr = nil
 				restoreAccountEnv := client.Pool.ActivateEnvironment()
 				defer restoreAccountEnv()
@@ -688,6 +705,15 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 			stopAccountSwitch = startAccountSwitcher(ctx, client, connection, authWatch, logger)
 		} else if leaseless && !opts.SkipCredentialExchange {
 			stopAccountSwitch = startLateJoin(ctx, client, connection, authWatch, logger)
+		}
+	}
+	if modelSwitchAtLaunch && accountLeased {
+		// The scope's supervisors (this launch's own is running now) move
+		// it; the native CLI starts only on an account that serves its model.
+		if err := awaitLaunchModelAccess(ctx, client); err != nil {
+			stopAccountSwitch()
+			stopAuthWatch()
+			return 1, err
 		}
 	}
 	quotaadvice.ArmLaunch(ctx)

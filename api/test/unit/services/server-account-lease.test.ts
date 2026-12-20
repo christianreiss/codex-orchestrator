@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, ServiceUnavailableError } from '../../../src/http/errors.js';
 import { quotaReserveError } from '../../../src/services/account-reserve.js';
 import { acquireServerAccount, type ServerAccountDeps } from '../../../src/services/server-account-lease.js';
+import { mythosUnavailable } from '../../../src/services/model-entitlements.js';
 import type { CanonicalPayloadRow } from '../../../src/services/runner-validation.js';
 import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 
@@ -202,5 +203,31 @@ describe('acquireServerAccount', () => {
     f.reserve.mockRejectedValue(refusal(7));
     const p = pool([], 0);
     await expect(acquireServerAccount(p.deps, 'claude')).rejects.toMatchObject({ code: 'quota_reserve' });
+  });
+});
+
+describe('acquireServerAccount for Claude Mythos', () => {
+  it('asks the pool for a CVP-verified account only for a Mythos model', async () => {
+    const p = pool([2]);
+    await (await acquireServerAccount(p.deps, 'claude', { model: 'claude-mythos-5-2' }))!.release();
+    expect(p.accounts.acquire).toHaveBeenLastCalledWith(0, 'claude', expect.any(String), expect.any(String), 90, undefined, 'connection', { model: 'claude-mythos-5-2' });
+    await (await acquireServerAccount(p.deps, 'claude', { model: 'claude-opus-5-5' }))!.release();
+    expect(p.accounts.acquire).toHaveBeenLastCalledWith(0, 'claude', expect.any(String), expect.any(String), 90, undefined, 'connection', {});
+    // Another engine's backend never restricts (only Claude has the entitlement).
+    await (await acquireServerAccount(p.deps, 'codex', { model: 'mythos' }))!.release();
+    expect(p.accounts.acquire).toHaveBeenLastCalledWith(0, 'codex', expect.any(String), expect.any(String), 90, undefined, 'connection', {});
+  });
+
+  it('answers 503 account_unavailable when no CVP-verified account can take it', async () => {
+    const p = pool([2]);
+    p.accounts.acquire.mockRejectedValueOnce(mythosUnavailable());
+    await expect(acquireServerAccount(p.deps, 'claude', { model: 'claude-mythos-5-2' }))
+      .rejects.toMatchObject({ status: 503, code: 'account_unavailable', message: expect.stringContaining('CVP-verified') });
+  });
+
+  it('refuses a Mythos model without a pool rather than serve the canonical head', async () => {
+    const p = pool([], 0);
+    await expect(acquireServerAccount(p.deps, 'claude', { model: 'claude-mythos-5-2' })).rejects.toMatchObject({ status: 503, code: 'account_unavailable' });
+    expect(p.validation.resolveCanonicalPayload).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,7 @@ import { decryptOrNull } from '../../security/secret-box.js';
 import { bindOwnerHostPrincipal, resolveOwnerHost } from '../../control-plane/state/admission.js';
 import { addOwnerResponseProof } from '../../control-plane/state/runtime.js';
 import { ownedEngineState } from '../../control-plane/state/messaging.js';
-import { UnauthorizedError, ForbiddenError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
+import { ApiError, UnauthorizedError, ForbiddenError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
 import { insecureWindowActive } from '../../services/insecure-window.js';
 import { appendAuditLog } from '../../services/audit-log.js';
 import { readLiveSwitch } from '../../services/account-switch.js';
@@ -14,7 +14,8 @@ import { type FastifyRequest } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { hosts as hostsTable } from '../../db/schema.js';
 import { nowIso } from '../../util/timestamp.js';
-import { ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
+import { MYTHOS_UNAVAILABLE, isMythosModel, leaseModelInput, mythosUnavailable } from '../../services/model-entitlements.js';
 import { createGrokAuthOwner } from '../../services/grok-auth-owner.js';
 import { createKimiAuthOwner } from '../../services/kimi-auth-owner.js';
 import { resolveProviderAccount } from '../../services/provider-account-reference.js';
@@ -121,6 +122,19 @@ export function registerSessionRoutes(core: AuthRoutesCore): void {
     const prefer = payload.prefer_account_id === undefined || payload.prefer_account_id === null ? undefined : accountIdFrom(payload.prefer_account_id);
     if (payload.prefer_account_id !== undefined && payload.prefer_account_id !== null && prefer === undefined)
       throw new ValidationError('prefer_account_id must be an account ID', { param: 'prefer_account_id' });
+    // The model this launch runs (Claude; other engines: ignored). A Mythos
+    // model needs an account marked CVP-verified (model-entitlements.ts).
+    const model = leaseModelInput(engine, payload.model);
+    const mythosLaunch = isMythosModel(model);
+    const refuseMythos = async (reason: string, accountId: number | null) => {
+      await appendAuditLog(ctx.db, {
+        hostId: host.id,
+        engine,
+        action: 'provider_account.mythos_launch_refused',
+        details: JSON.stringify({ engine, scope_id: scope, session_id: sessionId, model, account_id: accountId, reason }),
+        createdAt: nowIso(),
+      }).catch((err) => req.log.warn({ err }, 'mythos launch refusal audit failed'));
+    };
     // A launch whose picked account turns out unusable (Grok/Kimi: the
     // central refresh is refused; Claude/Codex: no servable verified head)
     // is retried here on another account, at most LAUNCH_FALLBACK_ATTEMPTS
@@ -134,20 +148,48 @@ export function registerSessionRoutes(core: AuthRoutesCore): void {
     // scores already carry (a retry must not count the reserve twice).
     const threshold = quota.quota_limit_percent;
     for (let attempt = 0; ; attempt += 1) {
-      const lease = await accounts.acquire(
-        host.id,
-        engine,
-        scope,
-        sessionId,
-        threshold,
-        preferred,
-        ownershipMode,
-        { switchModes: payload.switch_modes, switchModesPending: payload.switch_modes_pending, prefer: exclude.length ? undefined : prefer, exclude },
-      );
+      let lease: Awaited<ReturnType<typeof accounts.acquire>>;
+      try {
+        lease = await accounts.acquire(
+          host.id,
+          engine,
+          scope,
+          sessionId,
+          threshold,
+          preferred,
+          ownershipMode,
+          { switchModes: payload.switch_modes, switchModesPending: payload.switch_modes_pending, prefer: exclude.length ? undefined : prefer, exclude, model },
+        );
+      } catch (error) {
+        // A Mythos launch in a new scope found no CVP-verified account it may take (no lease was kept).
+        if (error instanceof ApiError && error.code === MYTHOS_UNAVAILABLE)
+          await refuseMythos(preferred !== undefined ? 'preferred_not_cvp' : exclude.length ? 'cvp_accounts_unusable' : 'no_cvp_account', preferred ?? null);
+        throw error;
+      }
       const mayFallBack = preferred === undefined && !lease.joined && attempt < LAUNCH_FALLBACK_ATTEMPTS;
       // A launch that joined (or restated) without a mode the scope shares
       // leaves a pending switch nobody executes: withdrawn.
       if (lease.joined) await switches.withdrawUnexecutable(host.id, engine, scope).catch(() => false);
+      // Claude Mythos: the scope's account may not serve it. A NEW launch
+      // that joined such a scope keeps the join while another CVP-verified
+      // account can take the scope (the policy requests a `model` switch);
+      // with none it is refused and its lease released. A repeated acquire of
+      // a running session is never refused.
+      let modelAccess: Awaited<ReturnType<typeof switches.modelAccess>> = null;
+      if (engine === ENGINE_CLAUDE) {
+        modelAccess = await switches.modelAccess(host.id, engine, sessionId);
+        if (modelAccess?.required === 'mythos' && !modelAccess.satisfied) {
+          if (mythosLaunch && lease.joined && !lease.repeated && !(await switches.mythosCandidateExists(engine, lease.account.id))) {
+            await accounts.release(host.id, engine, sessionId);
+            await refuseMythos('join_no_cvp_target', lease.account.id);
+            throw mythosUnavailable(`the running scope this launch joins is bound to ${lease.account.label}, which is not CVP-verified`);
+          }
+          if (!modelAccess.switch_requested) {
+            await switches.evaluate(engine).catch((err) => app.log.warn({ err }, 'account policy evaluation failed'));
+            modelAccess = (await switches.modelAccess(host.id, engine, sessionId)) ?? modelAccess;
+          }
+        }
+      }
       const fallBack = async (code: string, reason: string | null) => {
         exclude.push(lease.account.id);
         await appendAuditLog(ctx.db, {
@@ -174,6 +216,7 @@ export function registerSessionRoutes(core: AuthRoutesCore): void {
           const comparison = await readAuthQuotaSnapshots(
             ctx, host, engine, lease.account.id, quota.quota_unlimited,
             kimiUsage ? kimiUsageAuthFields(kimiUsage) : undefined,
+            sessionId,
           ).catch((err) => {
             req.log.warn({ err, engine }, 'launch quota advice unavailable');
             return null;
@@ -239,6 +282,8 @@ export function registerSessionRoutes(core: AuthRoutesCore): void {
         modes_restate: true,
         ...quota,
         ...(await sessionExtras(host.id, engine, sessionId)),
+        // Claude: whether the scope requires Mythos and its account may serve it (old wrappers ignore it).
+        ...(modelAccess ? { model_access: modelAccess } : {}),
       };
     }
   });
@@ -295,7 +340,18 @@ export function registerSessionRoutes(core: AuthRoutesCore): void {
     // launch: it must not open an approval nobody is there to answer.
     await maybeEnforceInsecure(insecure, host, 'retrieve', req.clientIp, true);
     const sessionId = opaqueId(payload.session_id, 'session_id');
-    const heartbeat = await accounts.heartbeat(host.id, engine, sessionId);
+    // Claude: the model the session runs now (a `/model` change); other engines: ignored.
+    const model = leaseModelInput(engine, payload.model);
+    const { model_changed: modelChanged, ...heartbeat } = await accounts.heartbeat(host.id, engine, sessionId, model);
+    if (engine === ENGINE_CLAUDE) {
+      let modelAccess = await switches.modelAccess(host.id, engine, sessionId);
+      // A change to Mythos on an account that may not serve it asks the policy for a `model` switch now.
+      if (modelChanged && modelAccess?.required === 'mythos' && !modelAccess.satisfied && !modelAccess.switch_requested) {
+        await switches.evaluate(engine).catch((err) => app.log.warn({ err }, 'account policy evaluation failed'));
+        modelAccess = (await switches.modelAccess(host.id, engine, sessionId)) ?? modelAccess;
+      }
+      return { ...heartbeat, ...(await sessionExtras(host.id, engine, sessionId)), ...(modelAccess ? { model_access: modelAccess } : {}) };
+    }
     if (engine !== ENGINE_GROK && engine !== ENGINE_KIMI)
       return { ...heartbeat, ...(await sessionExtras(host.id, engine, sessionId)) };
     if (!(await readFleetEngineState(ctx.db))[engine]) return { ...heartbeat, refresh_state: 'suspended' };

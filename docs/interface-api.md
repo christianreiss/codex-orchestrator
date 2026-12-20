@@ -1458,7 +1458,8 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `POST /admin/openai/keys/{id}/toggle` — enable or disable an OpenAI API key. Body: `{active: bool}`.
 - `DELETE /admin/openai/keys/{id}` — delete an OpenAI API key.
 - `GET /admin/model-defaults/{engine}` — read the fleet CLI model defaults for `codex`, `claude`, `grok`, or `kimi`.
-  - Returns `{status:"ok", engine, model, reasoning_effort, catalog:[{model, persistent_efforts, default_effort, min_cli_version?, live_catalog_required?}]}`; the catalog is the authoritative model-dependent selector contract (derived from the fleet model registry, `docs/model-registry.md`; `live_catalog_required: true` marks an unverified id such as `gpt-6.1-luna` that launchpads offer only where the host's native catalog lists it), and `min_cli_version` (Codex Terra; Claude Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5) is the documented native CLI floor.
+  - Returns `{status:"ok", engine, model, reasoning_effort, catalog:[{model, persistent_efforts, default_effort, min_cli_version?, live_catalog_required?}]}`; the catalog is the authoritative model-dependent selector contract (derived from the fleet model registry, `docs/model-registry.md`; `live_catalog_required: true` marks an unverified id such as `gpt-6.1-luna` that launchpads offer only where the host's native catalog lists it), and `min_cli_version` (Codex Terra; Claude Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5, Mythos) is the documented native CLI floor.
+  - Claude also returns `entitlements` (`["mythos"]` while an enabled Claude account is CVP-verified, else `[]`); catalog entries of an account-gated model carry `entitlement: "mythos"` and appear only while it is open. When the stored model (or a host override) is a Mythos model and the gate is closed, `gated_fallback: {stored, rendered}` names what hosts get instead (`claude-fable-5-2`); the stored value is kept. `POST` refuses a Mythos model with 422 while the gate is closed, as `POST /admin/hosts/{id}/model` does for a Claude host override, except the stored model itself (re-saving it with another effort keeps it; the console sends `gated_fallback.stored` for an unchanged selection).
   - GET is read-only: if no engine config row exists it reports the effective catalog default (Codex Astra/low, Claude Sonnet 5/high, or Grok `grok-4.7`/high) without creating a row.
   - Codex model defaults are GPT-6 Sol/GPT-6 Luna/GPT-5.6 Terra/GPT-5.6 Luna `medium` and Astra/GPT-6.1 Sol/GPT-6.1 Terra/GPT-5.6 Sol `low` (the retired Spark model is not in the catalog); its accepted effort sets match the per-host contract above.
   - Grok's catalog is `grok-4.7`, `grok-4.7-build-fast`, and `grok-4.6` (`low`/`medium`/`high`/`xhigh`) plus `grok-4.5` (`low`/`medium`/`high`), all defaulting to `high`.
@@ -2392,7 +2393,7 @@ Every `/anthropic/v1/*` response carries a `request-id: req_<hex>` header (disti
 - These checks run at the surface before any backend work, so they hold for whichever engine backs `/anthropic/v1`. `2023-06-01` and `2023-01-01` accept these constructs.
 - The legacy `/complete`, `/completions` and `/responses` shims are not Messages API endpoints and accept `2026-10-21` without these body rules.
 
-**Supported models**: `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-haiku-4-5-20251001` (the catalog in `api/src/services/model-registry/data.ts`). Legacy model names (e.g. `claude-opus-4-5-20251101`, `claude-3-opus-20240229`, `claude-sonnet-4-20250514`) are silently upgraded to current catalog equivalents.
+**Supported models**: `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-haiku-4-5-20251001` (the catalog in `api/src/services/model-registry/data.ts`), plus `claude-mythos-5-2`, `claude-mythos-5-1` and `claude-mythos-5` while an enabled Claude account is CVP-verified (in `/anthropic/v1/models` too; otherwise unlisted and 404 `model_not_found` as before). A Mythos request leases only a CVP-verified account from the pool; when none is usable it answers 503 `account_unavailable` like an empty pool, and with no account pool at all (only the canonical head) it is refused even if that head is verified. `source=upstream` is out of scope: the provider API key's organization decides there. Legacy model names (e.g. `claude-opus-4-5-20251101`, `claude-3-opus-20240229`, `claude-sonnet-4-20250514`) are silently upgraded to current catalog equivalents.
 
 ### `POST /anthropic/v1/messages`
 
@@ -4059,7 +4060,7 @@ within each account.
   failed one names why: `no_window`, `access_expired`, `no_credentials`,
   `rejected`, `unavailable`).
 - `POST /admin/accounts` — `{engine, payload, label?}`; `payload` is auth JSON text or a Claude API key. Live-validates enrollment and returns account ID and verdict metadata.
-- `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused", reserve_percent?: 0-50}` → `{status, state, state_changed, reserve_percent, reserve_changed}`. A changed `reserve_percent` is audited as `provider_account.reserve_changed` `{engine, account_id, from, to, actor}`, published on `accounts.updated`, followed by a policy pass and recomputes the engine's quota pace. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
+- `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused", reserve_percent?: 0-50, cvp_verified?: boolean}` → `{status, state, state_changed, reserve_percent, reserve_changed, cvp_verified, cvp_changed}`. `cvp_verified` (Claude only; 422 `validation_failed` `param: cvp_verified` elsewhere) marks an account verified in Anthropic's Cyber Verification Program, which opens the Claude Mythos models (`docs/interface-clx.md` → *Mythos for CVP-verified accounts*); a real change is audited as `provider_account.cvp_changed` `{engine, account_id, from, to, actor}`, published on `accounts.updated` (with `cvp_verified`) and `settings.changed` `{key: "model_entitlements"}`, and followed by a policy pass. `GET /admin/accounts` rows carry `cvp_verified` (false for other engines) and each listed lease its reported `model` (null when unknown); host-facing pool accounts (`GET /auth/accounts`, `quota_pool`) carry `cvp_verified: true` only when set. A changed `reserve_percent` is audited as `provider_account.reserve_changed` `{engine, account_id, from, to, actor}`, published on `accounts.updated`, followed by a policy pass and recomputes the engine's quota pace. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
 - `POST /admin/accounts/:id/credentials` — `{payload}`; validates replacement for the specified engine/account. Known different account identities cannot overwrite it.
 - `POST /admin/accounts/:id/verify` — a real live check, answering `{account_id, verification_state, reason,
   probe, live_check: {ok, code, reason}, usage: {outcome, reason}}`. An enabled account goes through
@@ -4075,11 +4076,11 @@ within each account.
   `skipped`/`not_enabled`. A usage failure never changes the verify answer; `accounts.updated` is published
   after the read. See *Claude usage read after a reset* → *On demand* for Claude.
 - `DELETE /admin/accounts/:id` — stops new assignments immediately (`removing`); after sessions release (or legacy timed grants expire), clears encrypted payload bodies and auth entries and retains an identity tombstone (`removed`). For Claude the tombstone keeps the account removed: a host that still holds the login gets 409 `account_removed` on `POST /auth` `command=store` (its local credentials stay untouched; nothing is enrolled), and `/sync/bootstrap` rejects the candidate and serves the launch its assigned account as for any rejected candidate. Only an explicit enrollment (`enroll: true` from `clx accounts add`, `POST /admin/accounts`, an untargeted seed command) or an operator replacement on another account releases the tombstone's identity.
-- `POST /auth/sessions` — host-key/IP/security gated `{engine, scope_id, session_id, account_id?, ownership_mode?}`. IDs are opaque strings of 16–64 characters; `scope_id` represents the native auth directory. Returns `ownership_mode` plus verified `auth`, `account_id`, `account_label`, `session_id`, `expires_at`, `canonical_digest`, `canonical_last_refresh` and existing quota controls. Omitting `ownership_mode` selects renewable timed ownership for legacy clients; `connection` explicitly opts into provider-stream ownership. Retries preserve the mode of the existing grant. Retries with one session ID are idempotent. An optional account ID supports retaining an already active native child, rather than a user pin. The initial Grok access projection uses this freshly acquired, unexpired host/account grant before its provider stream is attached; this bootstrap allowance is server-internal and does not authorize reactive renewal without a live connection.
+- `POST /auth/sessions` — host-key/IP/security gated `{engine, scope_id, session_id, account_id?, ownership_mode?, model?}`. IDs are opaque strings of 16–64 characters; `scope_id` represents the native auth directory. Returns `ownership_mode` plus verified `auth`, `account_id`, `account_label`, `session_id`, `expires_at`, `canonical_digest`, `canonical_last_refresh` and existing quota controls. Omitting `ownership_mode` selects renewable timed ownership for legacy clients; `connection` explicitly opts into provider-stream ownership. Retries preserve the mode of the existing grant. Retries with one session ID are idempotent. An optional account ID supports retaining an already active native child, rather than a user pin. The initial Grok access projection uses this freshly acquired, unexpired host/account grant before its provider stream is attached; this bootstrap allowance is server-internal and does not authorize reactive renewal without a live connection.
 - `POST /auth/sessions/heartbeat` — `{engine, session_id}` validates a connection-owned reservation from RAM
   without a durable renewal. Negotiated clients stop this polling after authenticated connection ownership is
   confirmed. For legacy timed reservations only, it extends a live, host-owned lease by five minutes;
-  expired/foreign sessions are rejected with 404. Wrappers heartbeat every 90 s and answer a 404 (a host that
+  expired/foreign sessions are rejected with 404. Claude: an optional `model` is recorded like the acquire's (below). Wrappers heartbeat every 90 s and answer a 404 (a host that
   slept past the TTL) by re-reserving the same `session_id` through `POST /auth/sessions` with their
   `scope_id` and bound `account_id` (also `ownership_mode: "connection"` where the lease was
   connection-owned), discarding the returned auth; a lease landing on another account is released and retried
@@ -4472,8 +4473,10 @@ account changes at the next launch. With the gate open:
 - A per-engine target rule (the target-rule table in `account-policy.ts`) can refuse a target for a running
   scope (Grok equal-or-higher plan, Kimi live only between accounts sharing a device id). The rule
   sees the pool's plans: Grok refuses a target whose plan ranks below the bound account's (Free < Premium <
-  SuperGrok < SuperGrok Heavy); an unknown plan or one not read within 24 h allows it. Refused targets are
-  filtered out before the policy chooses; an explicit target gets 409 `account_switch_target_unavailable`.
+  SuperGrok < SuperGrok Heavy); an unknown plan or one not read within 24 h allows it. Claude refuses an
+  account that is not `cvp_verified` while the scope requires Mythos (below). Refused targets are
+  filtered out before the policy chooses; an explicit target gets 409 `account_switch_target_unavailable`
+  (Mythos: extra `{rule: "engine_target_rule", requirement: "mythos"}`).
 - `POST /auth/sessions/switch` answers per engine: Claude and Codex (the host owns the refresh) get the full
   canonical head as below; Grok and Kimi (the server is the single refresher) get the target's access-only
   projection with the fields of their acquire answer (`auth`, `access_token_digest`, `access_expires_at`,
@@ -4486,6 +4489,34 @@ account changes at the next launch. With the gate open:
 use` and `account_switch` while the gate is closed): used when that account is enabled, verified and admitted,
 otherwise the policy chooses as if nothing had been asked; a scope that is already bound keeps its account.
 The strict `account_id` keeps its meaning.
+
+**Claude Mythos** (`docs/interface-clx.md` → *Mythos for CVP-verified accounts*). `POST /auth/sessions` and
+`POST /auth/sessions/heartbeat` take an optional `model` (Claude only; ignored for other engines, never
+refused): trimmed, null or empty keeps the stored value, anything but a string or more than 128 characters is
+422 `validation_failed` `param: model`. It is stored on the lease (`provider_account_sessions.model`); a repeat
+acquire without it keeps the stored one, and a heartbeat writes only when it changed. A Claude scope
+**requires Mythos** while any of its live leases runs a Mythos model: the lease's `model`, else the launch-time
+`adapter_capabilities.supervisor_model` of the running agent session whose `provider_session_id` is the lease,
+else unknown (no requirement). Such a scope moves only to a CVP-verified account in every path (policy
+moves including `reset_aware` and unusable-account moves, drains, explicit requests, commit, rollback,
+quota-continue targets, launch picks, `poolView` advice in `GET /auth/accounts`, `account_status`, `quota_get` and
+QUOTA notices). A scope that requires Mythos but sits on an unverified account gets a switch to the best
+CVP-verified candidate with `desired_reason: "model"`, in any policy mode, urgent and without dwell; with no
+candidate nothing moves. Without a CVP-verified target the scope stays on its account (the normal quota stop
+and continuation apply); a paused verified account keeps it and raises `attention.kind:
+"mythos_target_unavailable"`. Claude acquire and heartbeat answers carry `model_access: {required: "mythos"|null,
+satisfied, switch_requested}` (`satisfied`: no requirement or the bound account is verified;
+`switch_requested`: a pending switch to a verified account). Launches:
+- a Mythos launch in a new scope picks only among CVP-verified accounts; none usable: 409
+  `mythos_account_unavailable`, no lease kept;
+- a strict `account_id` naming an unverified account with a Mythos model: 409 `mythos_account_unavailable`;
+  a soft `prefer_account_id` naming one is ignored;
+- a Mythos launch joining a live scope bound to an unverified account keeps the join and requests the `model`
+  switch (`model_access.switch_requested: true`); when no other CVP-verified account with a proven login
+  can take the scope (the test the `model` move uses) its lease is released and the answer is 409
+  `mythos_account_unavailable`.
+Each refusal is audited as `provider_account.mythos_launch_refused` `{engine, scope_id, session_id, model,
+account_id, reason}` (`no_cvp_account`, `cvp_accounts_unusable`, `preferred_not_cvp` or `join_no_cvp_target`).
 
 **Live switching** (Claude, and Codex/Grok/Kimi scopes behind the gate above; otherwise 409 `account_switch_unsupported_engine`). A scope
 (host, engine, native credential directory) moves as a whole. Every scope row carries
@@ -4782,9 +4813,11 @@ gateway request that only moves the check time of a proven head does not.
 check in the proof window or with an access token that would not outlast it, `rejected` also when the refresh
 token's own expiry (`refresh_expires_at`) has passed, which is a proof gap too (`login_required`).
 Grok and Kimi use the server's refresh state and verification time for both verdicts. The row still reports the actual access-token expiry.
-`GET /admin/accounts/scopes` rows add `previous_account_id`, `attention` (`{kind: "no_proven_target", at,
-bound_proof_gap}` while the policy cannot move the scope off its unusable account; cleared once a move is
-requested or the account recovers) and `last_withdrawal` (`{withdrawn, at, to_account_id, requested_reason,
+`GET /admin/accounts/scopes` rows add `previous_account_id`, `requires_mythos` (Claude: the scope requires
+Mythos, see *Claude Mythos*), `attention` (`{kind: "no_proven_target"|"mythos_target_unavailable", at,
+bound_proof_gap}` while the policy cannot move the scope off its unusable account, for want of a proven
+account or, for a Mythos scope, of a CVP-verified one; cleared once a move is requested or the account
+recovers; the matching `provider_account.move_blocked` audit row carries the same `reason`) and `last_withdrawal` (`{withdrawn, at, to_account_id, requested_reason,
 proof_gap}`, the scope's latest withdrawn request within 6 hours; in memory, an API restart forgets it).
 
 #### Commit atomicity and in-step checks
@@ -5261,7 +5294,9 @@ target, or at the engine's current maximum when the policy lowered it below the 
 `phase` `open|queued|waiting|returning|ended`, `weekly_percent`, `waiting_until` (when a waiting drain opens
 again, when known), `waiting_reason` (`no_reading` | `provider_limit` | `short_window` | `ceiling`, null unless
 waiting), `queued_behind` (the account whose open drain goes first; only legacy duplicates are queued) and
-`pull_room` (while open: whether there are 5 points of room to pull scopes; null otherwise)), `drain_max_percent` and `drain_ceiling_percent` (the highest target within the hand-over ceiling;
+`pull_room` (while open: whether there are 5 points of room to pull scopes; null otherwise), `blocked_reason`
+(`mythos_target_unavailable` while handing back and running Mythos scopes cannot leave because no other
+CVP-verified account can take them, else null) and `blocked_scopes` (how many)), `drain_max_percent` and `drain_ceiling_percent` (the highest target within the hand-over ceiling;
 above it, up to `drain_max_percent`, the drain runs past the ceiling; for Grok the ceiling is always `null`, and the maximum unless its billing period is weekly). Pool accounts in `quota_pool` and `GET /auth/accounts`
 carry the same `drain`. The policy (`GET /admin/accounts/policy/:engine`, `GET /auth/accounts`) carries a
 read-only `drains` list (`{account_id, target_percent, pull, state, started_at, changed_at, past_ceiling?}` of active and
@@ -7399,8 +7434,11 @@ These are fleet task-routing judgments supported by provider evidence; model
 availability, selected effort and account entitlement retain their own controls.
 
 - `GET /admin/model-policy/:engine` (`settings.read`) returns
-  `{engine, latest_only, latest_models, replacements, disabled_models?}` for
-  `codex|claude|grok|kimi`. `replacements` maps each supported model to the newest
+  `{engine, latest_only, latest_models, replacements, disabled_models?, entitlements}` for
+  `codex|claude|grok|kimi`. `entitlements` lists the open account gates (Claude:
+  `["mythos"]` while an enabled account is CVP-verified; always `[]` elsewhere);
+  `latest_models` and `replacements` include a gated model only while it is open,
+  and a gated model is never another family's latest-only target. `replacements` maps each supported model to the newest
   version of its family, including identity entries.
 - `PUT /admin/model-policy/:engine` (`settings.manage`) accepts only
   `{latest_only: boolean}`. Defaults off, stored under

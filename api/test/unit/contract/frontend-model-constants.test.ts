@@ -88,6 +88,13 @@ const optionValues = (name: string): string[] => {
 
 const INHERIT_MODEL = stringConst('INHERIT_MODEL');
 
+/**
+ * The generated Claude list carries the account-gated models (Mythos) too, each
+ * marked `gate`; the console offers them only while the API reports the gate
+ * open (model-defaults `entitlements`). Every other list is the static one.
+ */
+const CLAUDE_WITH_GATED = offeredModelIds('claude', new Set(['mythos']));
+
 interface Check {
   /** Frontend constant under test. */
   constant: string;
@@ -102,15 +109,15 @@ interface Check {
 const CHECKS: Check[] = [
   {
     constant: 'CLAUDE_MODEL_OPTIONS',
-    api: 'CLAUDE_SUPPORTED_MODELS (api/src/services/claude-models.ts)',
+    api: 'CLAUDE_SUPPORTED_MODELS (api/src/services/claude-models.ts) plus the gated models',
     frontend: optionValues('CLAUDE_MODEL_OPTIONS'),
-    server: CLAUDE_SUPPORTED_MODELS,
+    server: [...CLAUDE_SUPPORTED_MODELS, ...CLAUDE_WITH_GATED.filter((id) => !(CLAUDE_SUPPORTED_MODELS as readonly string[]).includes(id))],
   },
   {
     constant: 'CLAUDE_MODEL_OPTIONS',
-    api: 'offered Claude models in api/src/services/model-registry/data.ts',
+    api: 'offered Claude models in api/src/services/model-registry/data.ts (gated ones included)',
     frontend: optionValues('CLAUDE_MODEL_OPTIONS'),
-    server: offeredModelIds('claude'),
+    server: CLAUDE_WITH_GATED,
   },
   {
     constant: 'CODEX_MODELS',

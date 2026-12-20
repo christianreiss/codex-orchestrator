@@ -1,4 +1,5 @@
 import { readModelPolicy } from './model-policy.js';
+import { gateClosedMessage, modelEntitlement } from './model-entitlements.js';
 import { assertCodexModelVersion } from './codex-model-support.js';
 import { assertClaudeModelVersion } from './claude-model-support.js';
 import {persistAuditLog} from './audit-log.js';
@@ -787,7 +788,12 @@ if (engines.includes(ENGINE_KIMI)) {
         ? normalizeClaudeModelReference(payload.claude_model_override) || null
         : null;
       if (patch.claudeModelOverride) {
-        assertClaudeModelVersion(patch.claudeModelOverride, host.claudeClientVersion, 'claude_model_override', await readModelPolicy(this.db, ENGINE_CLAUDE));
+        const policy = await readModelPolicy(this.db, ENGINE_CLAUDE);
+        // A gated model (Mythos) is accepted only while its gate is open; an earlier stored one keeps rendering as its fallback.
+        const needed = modelEntitlement(ENGINE_CLAUDE, patch.claudeModelOverride);
+        if (needed && !policy.entitlements.includes(needed))
+          throw new ValidationError(gateClosedMessage(needed), { param: 'claude_model_override' });
+        assertClaudeModelVersion(patch.claudeModelOverride, host.claudeClientVersion, 'claude_model_override', policy);
       }
     }
     if (payload.clear_claude_reasoning_effort_override) patch.claudeReasoningEffortOverride = null;

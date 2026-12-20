@@ -1,6 +1,8 @@
 import type { Host } from '../../db/schema.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../../util/engine.js';
-import { claudeCanonicalModelId } from '../claude-models.js';
+import { CLAUDE_MODEL_ENV_KEYS, claudeCanonicalModelId } from '../claude-models.js';
+import { gatedModelFallback } from '../model-entitlements.js';
+import type { ModelPolicy } from '../model-policy.js';
 import { codexModelUpgradesForHost } from '../codex-model-support.js';
 import {
   CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS,
@@ -23,6 +25,73 @@ import { KIMI_DEFAULT_MODEL, kimiRetiredContextWindow, normalizeKimiEffort, norm
 import { normalizeName } from './records.js';
 
 // Per-host model and effort overrides, applied before normalization.
+
+/**
+ * Renders a stored account-gated Claude model (Mythos) as its open fallback
+ * while the gate is closed. Only the rendered copy changes: the fleet default
+ * and the host override keep the stored id, so reopening the gate restores it.
+ * No policy means no known entitlement, which is closed. Besides the
+ * structured `model`, the native model env keys (`ANTHROPIC_MODEL` outranks
+ * `model` at launch) and hook models of `native_settings` fall back too.
+ */
+export function applyGatedModelFallback(
+  settings: Record<string, unknown>,
+  engine: Engine,
+  policy: Pick<ModelPolicy, 'entitlements'> | undefined,
+): Record<string, unknown> {
+  if (engine !== ENGINE_CLAUDE) return settings;
+  const open = policy?.entitlements ?? [];
+  const fallbackOf = (value: unknown): string | null => (typeof value === 'string' ? gatedModelFallback(engine, value, open) : null);
+  let out = settings;
+  const model = fallbackOf(settings['model']);
+  if (model) out = { ...out, model };
+  const native = settings['native_settings'];
+  if (native && typeof native === 'object' && !Array.isArray(native)) {
+    const next = gatedNativeSettings(native as Record<string, unknown>, fallbackOf);
+    if (next !== native) out = { ...out, native_settings: next };
+  }
+  return out;
+}
+
+/** `native_settings` with gated env and hook models replaced; the same object when nothing is gated. */
+function gatedNativeSettings(native: Record<string, unknown>, fallbackOf: (value: unknown) => string | null): Record<string, unknown> {
+  const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+  let out = native;
+  const env = native['env'];
+  if (record(env)) {
+    const replaced = Object.fromEntries(
+      CLAUDE_MODEL_ENV_KEYS.flatMap((key) => {
+        const fallback = fallbackOf(env[key]);
+        return fallback ? [[key, fallback]] : [];
+      }),
+    );
+    if (Object.keys(replaced).length) out = { ...out, env: { ...env, ...replaced } };
+  }
+  const hooks = native['hooks'];
+  if (record(hooks)) {
+    let changed = false;
+    const nextHooks = Object.fromEntries(
+      Object.entries(hooks).map(([event, groups]) => {
+        if (!Array.isArray(groups)) return [event, groups];
+        return [
+          event,
+          groups.map((group) => {
+            if (!record(group) || !Array.isArray(group['hooks'])) return group;
+            const list = (group['hooks'] as unknown[]).map((hook) => {
+              const fallback = record(hook) ? fallbackOf(hook['model']) : null;
+              if (!fallback) return hook;
+              changed = true;
+              return { ...(hook as Record<string, unknown>), model: fallback };
+            });
+            return { ...group, hooks: list };
+          }),
+        ];
+      }),
+    );
+    if (changed) out = { ...out, hooks: nextHooks };
+  }
+  return out;
+}
 
 export function applyHostModelOverrides(
   settings: Record<string, unknown>,

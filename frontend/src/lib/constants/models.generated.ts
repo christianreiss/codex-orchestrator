@@ -2,10 +2,17 @@
 // Regenerate with `cd api && npm run models:generate`; the API contract test
 // test/unit/contract/frontend-model-registry.test.ts fails while this file is stale.
 
-/** A picker choice: the stored model id and its label. */
+/** Entitlement that opens an account-gated model (a Claude account marked CVP-verified opens `mythos`). */
+export type ModelGate = "mythos";
+
+/**
+ * A picker choice: the stored model id and its label. `gate` marks an
+ * account-gated model: offer it only while the API reports that gate open.
+ */
 export interface ModelOption {
   label: string;
   value: string;
+  gate?: ModelGate;
 }
 
 export type ModelEngine = "codex" | "claude" | "grok" | "kimi";
@@ -15,6 +22,9 @@ export const CLAUDE_MODEL_OPTIONS: ModelOption[] = [
   { label: "Fable 5.2", value: "claude-fable-5-2" },
   { label: "Fable 5.1", value: "claude-fable-5-1" },
   { label: "Fable 5", value: "claude-fable-5" },
+  { label: "Mythos 5.2", value: "claude-mythos-5-2", gate: "mythos" },
+  { label: "Mythos 5.1", value: "claude-mythos-5-1", gate: "mythos" },
+  { label: "Mythos 5", value: "claude-mythos-5", gate: "mythos" },
   { label: "Opus 5.5", value: "claude-opus-5-5" },
   { label: "Opus 5", value: "claude-opus-5" },
   { label: "Opus 4.8", value: "claude-opus-4-8" },
@@ -83,6 +93,9 @@ export const MODEL_EFFORTS: Record<ModelEngine, Record<string, string[]>> = {
     "claude-fable-5-2": ["low","medium","high","xhigh"],
     "claude-fable-5-1": ["low","medium","high","xhigh"],
     "claude-fable-5": ["low","medium","high","xhigh"],
+    "claude-mythos-5-2": ["low","medium","high","xhigh"],
+    "claude-mythos-5-1": ["low","medium","high","xhigh"],
+    "claude-mythos-5": ["low","medium","high","xhigh"],
     "claude-opus-5-5": ["low","medium","high","xhigh"],
     "claude-opus-5": ["low","medium","high","xhigh"],
     "claude-opus-4-8": ["low","medium","high","xhigh"],
@@ -119,6 +132,9 @@ export const MODEL_MIN_CLI_VERSIONS: Record<ModelEngine, Record<string, string>>
   claude: {
     "claude-fable-5-2": "2.1.321",
     "claude-fable-5-1": "2.1.257",
+    "claude-mythos-5-2": "2.1.347",
+    "claude-mythos-5-1": "2.1.347",
+    "claude-mythos-5": "2.1.347",
     "claude-opus-5-5": "2.1.280",
     "claude-sonnet-5-5": "2.1.284",
     "claude-haiku-5-5": "2.1.293",

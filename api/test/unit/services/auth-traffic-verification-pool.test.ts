@@ -54,6 +54,14 @@ describe('auth traffic verifier, pool mode', () => {
     expect(f.release).toHaveBeenCalledTimes(1);
   });
 
+  it('passes the request model to the lease (Claude Mythos takes only a CVP-verified account)', async () => {
+    const { traffic, accounts } = verifier({ select: () => ({}) });
+    await traffic.releaseSnapshot(await traffic.getAuthSnapshot({ model: 'claude-mythos-5-2' }));
+    expect(f.acquire).toHaveBeenLastCalledWith(expect.anything(), 'claude', { accounts, model: 'claude-mythos-5-2' });
+    await traffic.releaseSnapshot(await traffic.getAuthSnapshot({ model: null }));
+    expect(f.acquire).toHaveBeenLastCalledWith(expect.anything(), 'claude', { accounts });
+  });
+
   it('gives every request its own lease', async () => {
     const { traffic } = verifier({ select: () => ({}) });
     const first = await traffic.getAuthSnapshot();

@@ -351,6 +351,7 @@
     busyAction={pending[account.id] ?? null}
     poolCovered={covered.has(account.id)}
     onQuota={() => (dialog = { kind: "quota", account })}
+    onCvp={() => (dialog = { kind: "cvp", account })}
     onRename={() => (dialog = { kind: "rename", account })}
     onReplace={() => (dialog = { kind: "replace", account })}
     onVerify={() => run(account, "verify")}

@@ -5,7 +5,7 @@
 <!-- BEGIN GENERATED: model tier table (npm run models:generate) -->
 | Tier | Models | Class |
 | --- | --- | --- |
-| 5 | Astra, Fable | Frontier reasoning, exceptional complexity |
+| 5 | Astra, Fable, Mythos | Frontier reasoning, exceptional complexity |
 | 4 | Opus | Advanced reasoning, architecture, complex engineering |
 | 3 | Sol, Sonnet, K3-1 | Strong autonomous engineering, complex implementation |
 | 2 | Terra, Grok 4.7, Grok 4.7 Fast, Grok 4.6, Kimi | Routine to moderately complex tasks |

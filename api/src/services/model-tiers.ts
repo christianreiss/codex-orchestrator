@@ -15,7 +15,7 @@
  * (docs/prompts/engine-maintenance.md) owns keeping the registry current.
  */
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINES, isEngine, type Engine } from '../util/engine.js';
-import { registryModels, type ModelEntry, type ModelTier } from './model-registry/index.js';
+import { registryModels, type ModelEntitlement, type ModelEntry, type ModelTier } from './model-registry/index.js';
 
 export const MODEL_TIER_CHECK_ENABLED_KEY = 'model_tier_check_enabled';
 export const SUBAGENT_MODEL_SELECTION_ENABLED_KEY = 'subagent_model_selection_enabled';
@@ -147,7 +147,7 @@ function createResolver(overrides: ModelTierOverrides): TierResolver {
         const known = base !== id ? exact.claude.get(base) : undefined;
         if (known !== undefined) return known;
         // Accepts dated ids, `[1m]` variants and the CLI's bare aliases.
-        const name = /^(?:claude-)?(haiku|sonnet|opus|fable)\b/.exec(id)?.[1];
+        const name = /^(?:claude-)?(haiku|sonnet|opus|fable|mythos)\b/.exec(id)?.[1];
         return name ? family.claude.get(name) ?? null : null;
       }
       return null;
@@ -244,6 +244,8 @@ export interface ModelTierCatalogEntry {
   tier: ModelTier;
   /** The family member whose placement this model inherits; null when placed itself or not inheriting. */
   inherited_from: { id: string; label: string } | null;
+  /** Account-gated model (Claude Mythos): the console offers it only while that gate is open. */
+  entitlement?: ModelEntitlement;
 }
 
 /** Every non-retired registry model with its default and effective tier, in canonical order. */
@@ -259,6 +261,7 @@ export function modelTierCatalog(resolver: TierResolver): ModelTierCatalogEntry[
       default_tier: entry.tier,
       tier: resolver.overrides[engine]?.[entry.id] ?? inherited?.tier ?? entry.tier,
       inherited_from: inherited ? { id: inherited.from.id, label: inherited.from.label } : null,
+      ...(entry.entitlement ? { entitlement: entry.entitlement } : {}),
     };
   }));
 }
