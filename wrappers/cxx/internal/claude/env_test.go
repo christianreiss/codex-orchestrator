@@ -110,6 +110,9 @@ func TestRuntimeAuthSettingsNeutralizeSettingsSources(t *testing.T) {
 		if name == "ANTHROPIC_BASE_URL" {
 			want = officialAnthropicBaseURL
 		}
+		if name == advisorDisableEnv {
+			want = "1"
+		}
 		if got := settings.Env[name]; got != want {
 			t.Errorf("settings env %s=%q want %q", name, got, want)
 		}

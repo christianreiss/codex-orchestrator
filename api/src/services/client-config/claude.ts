@@ -9,8 +9,6 @@ import { claudeCanonicalModelId } from '../claude-models.js';
 import { claudeNativeOwnedPaths, normalizeClaudeNativeSettings } from '../claude-native-settings.js';
 import {
   DEFAULT_CLAUDE_PERMISSION_MODE,
-  claudeAdvisorProblem,
-  claudeAdvisorRankProblem,
   normalizeSettings,
   validateClaudeAdvisorAuthoring,
   validateClaudeFastModeAuthoring,
@@ -218,28 +216,6 @@ function managedRingerHooks(): Record<string, unknown[]> {
  */
 const WRAPPER_COMMAND_ALLOW = ['Bash(clx:*)', 'Bash(cxx:*)'];
 
-/** A configured setting the renderer withheld because it would be inert for this render. */
-export interface ClaudeSettingOmission {
-  path: string;
-  value: string;
-  reason: string;
-}
-
-/**
- * The structured advisor wins over the native one; either is withheld (not
- * rewritten) when the effective session model would make Claude Code skip it.
- * Host renders apply host model overrides before this, so the check is per host.
- */
-function claudeAdvisorOmissions(settings: NormalizedSettings, partial: Record<string, unknown>): ClaudeSettingOmission[] {
-  if (settings.advisorModel) {
-    const reason = claudeAdvisorProblem(settings.model, settings.advisorModel);
-    return reason ? [{ path: 'advisorModel', value: settings.advisorModel, reason }] : [];
-  }
-  const native = partial['advisorModel'];
-  const reason = typeof native === 'string' ? claudeAdvisorRankProblem(settings.model, native) : null;
-  return reason ? [{ path: 'native_settings.advisorModel', value: native as string, reason }] : [];
-}
-
 /**
  * Partial Claude settings.json for the deep-merge wrapper path: emits ONLY the
  * fleet-managed keys plus the leaf-granular `owned_paths` list the wrapper uses
@@ -250,7 +226,7 @@ function claudeAdvisorOmissions(settings: NormalizedSettings, partial: Record<st
 export function renderClaudeSettingsPartial(
   settings: NormalizedSettings,
   opts: { agentMessagingEnabled?: boolean } = {},
-): { partial: Record<string, unknown>; owned_paths: string[]; omitted?: ClaudeSettingOmission[] } {
+): { partial: Record<string, unknown>; owned_paths: string[] } {
   const partial = withClaudeModelEffort(settings);
   const owned = claudeNativeOwnedPaths(partial);
   if (settings.model) {
@@ -344,22 +320,14 @@ export function renderClaudeSettingsPartial(
   perms['defaultMode'] = settings.permissionMode ?? perms['defaultMode'] ?? DEFAULT_CLAUDE_PERMISSION_MODE;
   owned.push('permissions.defaultMode');
   partial['permissions'] = perms;
-  const omitted = claudeAdvisorOmissions(settings, partial);
-  if (omitted.length > 0) {
-    // Not owned either, so the wrapper removes a value it wrote earlier.
-    delete partial['advisorModel'];
-  } else if (settings.advisorModel) {
-    partial['advisorModel'] = settings.advisorModel;
-    owned.push('advisorModel');
-  }
+  // Claude's native advisor is off fleet-wide (NATIVE_ADVISOR_REMOVED). Owning the path
+  // without a value makes every wrapper's merge delete a local `advisorModel`, including
+  // one a user set with `/advisor`; the launch overlay keeps the advisor env names off.
+  delete partial['advisorModel'];
+  owned.push('advisorModel');
   return {
     partial,
-    owned_paths: [...new Set(owned)].filter(
-      (path) =>
-        !owned.some((parent) => path.startsWith(`${parent}.`)) &&
-        (path !== 'advisorModel' || 'advisorModel' in partial),
-    ),
-    ...(omitted.length > 0 && { omitted }),
+    owned_paths: [...new Set(owned)].filter((path) => !owned.some((parent) => path.startsWith(`${parent}.`))),
   };
 }
 
@@ -369,7 +337,6 @@ export function renderClaudeSettingsPartialForHost(opts: HostRenderOptions): {
   owned_paths: string[];
   sha256: string;
   clamped: ClaudePermissionClamp | null;
-  omitted?: ClaudeSettingOmission[];
 } {
   assertNativeConfigSupport(opts.settings, opts.host, ENGINE_CLAUDE);
   const withHostModel = applyHostModelOverrides(asRecord(opts.settings), opts.host, ENGINE_CLAUDE);
@@ -396,7 +363,7 @@ export function renderClaudeSettingsPartialForHost(opts: HostRenderOptions): {
     managedMcpToken: opts.managedMcpToken,
     agentMessagingEnabled: opts.agentMessagingEnabled,
   });
-  const { partial, owned_paths, omitted } = renderClaudeSettingsPartial(withManaged, {
+  const { partial, owned_paths } = renderClaudeSettingsPartial(withManaged, {
     agentMessagingEnabled: opts.agentMessagingEnabled,
   });
   // Older wrappers interpret dots as hierarchy, so a literal map key must not
@@ -444,7 +411,6 @@ export function renderClaudeSettingsPartialForHost(opts: HostRenderOptions): {
     owned_paths,
     sha256: sha256Hex(json),
     clamped,
-    ...(omitted && { omitted }),
   };
 }
 

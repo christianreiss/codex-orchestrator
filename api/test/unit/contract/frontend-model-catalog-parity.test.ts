@@ -3,10 +3,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CLAUDE_SUPPORTED_MODELS } from '../../../src/services/claude-models.js';
 import { GROK_SUPPORTED_MODELS } from '../../../src/services/grok-models.js';
-import { CLAUDE_ADVISOR_ALIASES, offeredModelIds, registryEntry } from '../../../src/services/model-registry/index.js';
+import { offeredModelIds, registryEntry } from '../../../src/services/model-registry/index.js';
 import type { Engine } from '../../../src/util/engine.js';
 import {
-  ADVISOR_MODEL_ALIASES,
   CLAUDE_PERMISSION_MODES,
   DEFAULT_CLAUDE_PERMISSION_MODE,
   SUPPORTED_MODELS,
@@ -115,7 +114,7 @@ function arrayBody(name: string): string {
   return source.slice(open + 1, close);
 }
 
-/** Literal of a top-level string const, e.g. the ADVISOR_OFF sentinel. */
+/** Literal of a top-level string const, e.g. the INHERIT_MODEL sentinel. */
 function stringConst(name: string): string {
   const pattern = new RegExp(`\\bexport const ${name}\\b[^=]*=\\s*(?:'([^']*)'|"([^"]*)")`);
   const declaration = pattern.exec(source);
@@ -143,7 +142,7 @@ const STRING_LITERAL = /^(['"])(.*)\1$/s;
 
 /**
  * `value` of every option of an array literal. A value written as an identifier
- * is a sentinel const of the same file (`value: ADVISOR_OFF`), resolved to its
+ * is a sentinel const of the same file (`value: INHERIT_MODEL`), resolved to its
  * literal so a sentinel that stops being a sentinel is still compared.
  */
 const optionValues = (name: string): string[] =>
@@ -164,14 +163,13 @@ const optionLabels = (name: string): string[] =>
     return quoted[2]!;
   });
 
-const ADVISOR_OFF = stringConst('ADVISOR_OFF');
 const INHERIT_MODEL = stringConst('INHERIT_MODEL');
 
 /**
- * Picker-only sentinels: "inherit" (omit the model on save) and "off" (omit
- * `advisorModel`). Neither is ever stored, so neither is the API's to list.
+ * Picker-only sentinel: "inherit" (omit the model on save). Never stored, so
+ * never the API's to list.
  */
-const SENTINELS = new Set([INHERIT_MODEL, ADVISOR_OFF]);
+const SENTINELS = new Set([INHERIT_MODEL]);
 
 /** Option values of `name`, less the sentinels. */
 const catalogValues = (name: string): string[] =>
@@ -200,12 +198,6 @@ const CATALOGS: Catalog[] = [
     api: 'the registry\'s offered Codex models (api/src/services/model-registry/data.ts)',
     frontend: catalogValues('CODEX_MODELS'),
     server: offeredModelIds('codex'),
-  },
-  {
-    constant: 'ADVISOR_MODELS',
-    api: 'ADVISOR_MODEL_ALIASES (api/src/services/config-normalizer.ts)',
-    frontend: catalogValues('ADVISOR_MODELS'),
-    server: ADVISOR_MODEL_ALIASES,
   },
   {
     constant: 'GROK_MODEL_OPTIONS',
@@ -247,10 +239,10 @@ describe('frontend model catalog parity', () => {
     expect(optionValues('CLAUDE_MODEL_OPTIONS')).toContain('claude-sonnet-5');
     expect(optionValues('CODEX_MODELS')[0]).toBe('gpt-6.2-sol');
     expect(optionValues('CLAUDE_PERMISSION_MODES')).toContain('bypassPermissions');
-    // The sentinels are resolved through their identifiers, then dropped.
-    expect(optionValues('ADVISOR_MODELS')).toContain(ADVISOR_OFF);
-    expect(catalogValues('ADVISOR_MODELS')).not.toContain(ADVISOR_OFF);
-    expect([...SENTINELS]).toEqual(['inherit', 'off']);
+    // The sentinel is resolved through its identifier, then dropped.
+    expect(optionValues('CLAUDE_MODELS')).toContain(INHERIT_MODEL);
+    expect(catalogValues('CLAUDE_MODELS')).not.toContain(INHERIT_MODEL);
+    expect([...SENTINELS]).toEqual(['inherit']);
   });
 
   it('offers exactly the ids the API accepts', () => {
@@ -289,7 +281,6 @@ describe('frontend model catalog parity', () => {
     expect(CLAUDE_SUPPORTED_MODELS).toEqual(offeredModelIds('claude'));
     expect(GROK_SUPPORTED_MODELS).toEqual(offeredModelIds('grok'));
     expect(SUPPORTED_MODELS.filter((id) => offeredModelIds('codex').includes(id))).toEqual(offeredModelIds('codex'));
-    expect(ADVISOR_MODEL_ALIASES).toEqual(Object.keys(CLAUDE_ADVISOR_ALIASES));
     const lists: Array<[string, Engine]> = [['CLAUDE_MODEL_OPTIONS', 'claude'], ['CODEX_MODELS', 'codex'], ['GROK_MODEL_OPTIONS', 'grok'], ['KIMI_MODEL_OPTIONS', 'kimi']];
     for (const [constant, engine] of lists) {
       expect(optionValues(constant), constant).toEqual(offeredModelIds(engine));

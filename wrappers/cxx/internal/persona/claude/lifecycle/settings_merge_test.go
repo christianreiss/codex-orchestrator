@@ -509,6 +509,25 @@ func TestMergeAdvisorModelSetAndStaleRemoval(t *testing.T) {
 	}
 }
 
+// Claude Code's native advisor is off fleet-wide: the server always lists
+// advisorModel as owned and never renders it, so a value the user set locally
+// (for example with /advisor) is deleted on the next sync, with no earlier
+// fleet state to go on.
+func TestMergeOwnedAdvisorModelAbsentFromPartialDeletesLocalValue(t *testing.T) {
+	user := []byte(`{"theme":"dark","advisorModel":"opus","env":{"A":"1"}}`)
+	out, _, err := MergeSettings(user, map[string]any{}, []string{"advisorModel"}, emptyState())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := parseObj(t, out)
+	if _, ok := m["advisorModel"]; ok {
+		t.Errorf("locally set advisorModel must be deleted while owned and absent: %v", m)
+	}
+	if m["theme"] != "dark" || m["env"] == nil {
+		t.Errorf("user keys must survive: %v", m)
+	}
+}
+
 func readFile(t *testing.T, p string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(p)

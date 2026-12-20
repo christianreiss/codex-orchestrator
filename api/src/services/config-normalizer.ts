@@ -1,12 +1,12 @@
 import { ValidationError } from '../http/errors.js';
 import { CODEX_RETIRED_FEATURE_KEYS, codexRetiredFeatureMessage, normalizeCodexNativeSettings, normalizeStoredCodexNativeSettings, validateCodexFeatureDocument, validateCodexMcpOAuthSemantics, type CodexApprovalPolicy } from './codex-native-settings.js';
 import { CODEX_WEB_SEARCH_VALUES, type CodexWebSearch } from './agent-security-levels.js';
-import { CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_MODEL_ENV_KEYS, CLAUDE_SUPPORTED_MODELS, claudeCanonicalModelId, normalizeClaudeModelReference } from './claude-models.js';
+import { CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_MODEL_ENV_KEYS, claudeCanonicalModelId, normalizeClaudeModelReference } from './claude-models.js';
 import { claudeSettingsFastModeDeprecated } from './claude-fast-mode.js';
-import { normalizeStoredClaudeNativeSettings } from './claude-native-settings.js';
+import { CLAUDE_ADVISOR_ENV_KEYS, NATIVE_ADVISOR_REMOVED, normalizeStoredClaudeNativeSettings } from './claude-native-settings.js';
 import { DEFAULT_CODEX_MODEL, DEFAULT_CODEX_REASONING_EFFORT, LEGACY_MODEL_UPGRADES } from './codex-model-upgrades.js';
 import { MODEL_REASONING_EFFORTS, CODEX_MODEL_DEFAULT_REASONING_EFFORTS } from './codex-model-capabilities.js';
-import { acceptedModelIds, CLAUDE_ADVISOR_ALIAS_NAMES, CLAUDE_ADVISOR_ALIASES, claudeAdvisorRanks } from './model-registry/index.js';
+import { acceptedModelIds } from './model-registry/index.js';
 import { sha256Hex } from '../security/hash.js';
 export { DEFAULT_CODEX_MODEL, LEGACY_MODEL_UPGRADES } from './codex-model-upgrades.js';
 
@@ -88,7 +88,6 @@ export interface NormalizedSettings {
   permissions?: { allow: string[]; ask: string[]; deny: string[] };
   permissionMode?: string;
   env?: Record<string, string>;
-  advisorModel?: string;
   effortLevel?: string;
   reasoning_effort?: string;
   // Grok's native per-model default context window, in tokens.
@@ -491,11 +490,8 @@ export function normalizeSettings(
   if (permissionMode) out.permissionMode = permissionMode;
   const env = normalizeClaudeEnv(settings.env);
   if (env) out.env = env;
-  // Keep an unknown or unusable stored advisor visible: authoring rejects it
-  // (validateClaudeAdvisorAuthoring) and host rendering omits and reports it
-  // for the effective host model (renderClaudeSettingsPartial).
-  const rawAdvisor = normalizeString(settings.advisorModel);
-  if (rawAdvisor !== null) out.advisorModel = normalizeClaudeAdvisorModel(rawAdvisor) ?? rawAdvisor;
+  // A stored `advisorModel` is dropped: Claude's native advisor is off fleet-wide
+  // (NATIVE_ADVISOR_REMOVED); authoring rejects it and host rendering deletes local values.
   const effortLevel = normalizeClaudeEffortLevel(settings.effortLevel, model);
   if (effortLevel) out.effortLevel = effortLevel;
 
@@ -503,112 +499,19 @@ export function normalizeSettings(
 }
 
 /**
- * Allowed values for the Claude `advisorModel` settings.json key. These are
- * the short tier aliases Claude Code resolves itself to the current model
- * version (e.g. `opus` -> claude-opus-5); we deliberately store the alias,
- * not a pinned full id, so the experimental advisor tracks the latest model.
- * `fable` confirmed as a live `--model` alias against claude-cli 2.1.224,
- * 2026-08-08 (`claude --model fable -p ...` resolves and answers) — it was
- * missing here because this list predates the Fable tier. Alias set re-checked
- * on claude-cli 2.1.261, 2026-09-06: still these four.
- */
-export const ADVISOR_MODEL_ALIASES: readonly ('opus' | 'sonnet' | 'fable')[] = CLAUDE_ADVISOR_ALIAS_NAMES;
-
-/**
- * `advisor_rank` exactly as baked into the claude-cli model catalog (read out of
- * the 2.1.312 binary, 2026-10-28). The CLI uses it for two separate gates:
- *
- *   var fZr = 2
- *   function Mtn(e){ ...; let t = HXe(e); return t !== void 0 && t >= fZr }
- *     -> a model may act as an advisor at all only when its rank is >= 2.
- *   function _ue(e,t){ ...; let r = UXe(e), o = HXe(t); ...; return r <= o }
- *     -> rank(session model) must be <= rank(advisor).
- *
- * Fail either and `z0e` logs "[AdvisorTool] Skipping advisor - ..." and silently
- * runs with no advisor. Nothing surfaces to the operator, which is why the fleet
- * validates the pair here instead of shipping a setting that quietly does nothing.
- */
-export const CLAUDE_ADVISOR_RANKS: Readonly<Record<string, number>> = claudeAdvisorRanks();
-
-/** Minimum `advisor_rank` to be usable as an advisor at all (the CLI's `fZr`). */
-export const CLAUDE_MIN_ADVISOR_RANK = 2;
-
-/**
- * Tier alias -> concrete model, as the CLI's own catalog resolves them
- * (`aliases:{opus:{default:"claude-opus-5-5"},sonnet:{default:"claude-sonnet-5-5"},
- * fable:{default:"claude-fable-5-2"}}`). `haiku` remains absent from ADVISOR_MODEL_ALIASES: although Haiku 5.5
- * now has rank 4, the native advisor picker still offers only
- * `["fable","opus","sonnet"]` in Claude Code 2.1.322.
- */
-export const CLAUDE_ADVISOR_ALIAS_TARGETS: Readonly<Record<string, string>> = CLAUDE_ADVISOR_ALIASES;
-
-function advisorRank(model: string | null): number | undefined {
-  if (model === null) return undefined;
-  const resolved = modelEntry(CLAUDE_ADVISOR_ALIAS_TARGETS, model) ?? model;
-  return modelEntry(CLAUDE_ADVISOR_RANKS, resolved);
-}
-
-/** Why the native rank gates would skip this advisor, or null when they would not (unknown ranks pass). */
-export function claudeAdvisorRankProblem(model: unknown, advisorModel: unknown): string | null {
-  const advisor = normalizeString(advisorModel);
-  if (advisor === null) return null;
-  const advisorRankValue = advisorRank(advisor);
-  if (advisorRankValue === undefined) return null;
-  if (advisorRankValue < CLAUDE_MIN_ADVISOR_RANK) {
-    return `${advisor} cannot act as an advisor (advisor rank ${advisorRankValue}, minimum ${CLAUDE_MIN_ADVISOR_RANK}); Claude Code would run without an advisor`;
-  }
-  const session = normalizeString(model);
-  const baseRankValue = advisorRank(session);
-  if (baseRankValue === undefined || baseRankValue <= advisorRankValue) return null;
-  return `session model ${session} outranks advisor ${advisor} (rank ${baseRankValue} > ${advisorRankValue}); Claude Code would run without an advisor`;
-}
-
-/**
- * Why the structured `advisorModel` would be inert for `model`: an unknown value
- * (neither a native advisor alias nor a catalog model ID) or a failed rank gate.
- */
-export function claudeAdvisorProblem(model: unknown, advisorModel: string): string | null {
-  const advisor = normalizeClaudeAdvisorModel(advisorModel);
-  if (advisor === null) {
-    return `unknown advisor model ${JSON.stringify(advisorModel)}; use ${ADVISOR_MODEL_ALIASES.join(', ')} or a full Claude model ID`;
-  }
-  return claudeAdvisorRankProblem(model, advisor);
-}
-
-/**
- * Reject an advisor at save/preview time instead of letting it disappear later.
- * Stored-data normalization stays tolerant; host rendering omits and reports.
- * `native_settings.advisorModel` may name custom IDs, so only the rank gate applies.
+ * Reject the retired native advisor at save/preview time (NATIVE_ADVISOR_REMOVED): the
+ * structured key and every advisor env name. `native_settings.advisorModel` and native env
+ * names are rejected by the strict native validator. Stored-data normalization drops them.
  */
 export function validateClaudeAdvisorAuthoring(raw: unknown): void {
   const settings = asRecord(raw);
-  const model = normalizeClaudeModel(settings.model);
-  const structured = settings.advisorModel;
-  if (structured !== undefined && structured !== null && typeof structured !== 'string') {
-    throw new ValidationError('settings.advisorModel: expected a model alias or ID string', { param: 'settings.advisorModel' });
+  if (settings.advisorModel !== undefined && settings.advisorModel !== null) {
+    throw new ValidationError(`settings.advisorModel: ${NATIVE_ADVISOR_REMOVED}`, { param: 'settings.advisorModel' });
   }
-  const advisor = normalizeString(structured);
-  const problem = advisor === null ? null : claudeAdvisorProblem(model, advisor);
-  if (problem) throw new ValidationError(`settings.advisorModel: ${problem}`, { param: 'settings.advisorModel' });
-  const native = asRecord(settings.native_settings).advisorModel;
-  const nativeProblem = typeof native === 'string' ? claudeAdvisorRankProblem(model, normalizeClaudeModelReference(native)) : null;
-  if (nativeProblem) throw new ValidationError(`native_settings.advisorModel: ${nativeProblem}`, { param: 'native_settings.advisorModel' });
-}
-
-/**
- * Claude settings.json `advisorModel` key (experimental advisor tool): one of
- * the native advisor aliases (lowercased) or a full model ID from the Claude
- * catalog (legacy IDs canonicalized), which the CLI also accepts. Anything else
- * (including empty) -> null. Intentionally NOT routed through
- * normalizeClaudeModel, which is a pass-through for custom IDs.
- */
-export function normalizeClaudeAdvisorModel(value: unknown): string | null {
-  const s = normalizeString(value);
-  if (s === null) return null;
-  const lower = s.toLowerCase();
-  if ((ADVISOR_MODEL_ALIASES as readonly string[]).includes(lower)) return lower;
-  const canonical = normalizeClaudeModelReference(lower);
-  return (CLAUDE_SUPPORTED_MODELS as readonly string[]).includes(canonical) ? canonical : null;
+  const env = asRecord(settings.env);
+  for (const key of CLAUDE_ADVISOR_ENV_KEYS) {
+    if (Object.hasOwn(env, key)) throw new ValidationError(`settings.env.${key}: ${NATIVE_ADVISOR_REMOVED}`, { param: `settings.env.${key}` });
+  }
 }
 
 /** Claude settings.json `env` block: a flat string map. Coerces scalars. */
@@ -617,6 +520,7 @@ export function normalizeClaudeEnv(value: unknown): Record<string, string> | nul
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(rec)) {
     if (typeof k !== 'string' || k.trim() === '') continue;
+    if (CLAUDE_ADVISOR_ENV_KEYS.includes(k)) continue; // owned by the managed launch overlay
     if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
       out[k] = CLAUDE_MODEL_ENV_KEYS.includes(k) ? normalizeClaudeModelReference(String(v)) : String(v);
     }

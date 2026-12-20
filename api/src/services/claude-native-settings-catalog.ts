@@ -11,7 +11,6 @@ export interface ClaudeNativeSettingRule {
 }
 
 export const CLAUDE_NATIVE_SETTING_RULES: Readonly<Record<string, ClaudeNativeSettingRule>> = {
-  "advisorModel": {"type": "string"},
   "alwaysThinkingEnabled": {"type": "boolean"},
   "availableModels": {"type": "array", "items": "string"},
   "effortLevel": {"type": "string", "values": ["low", "medium", "high", "xhigh"]},

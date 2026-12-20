@@ -393,14 +393,13 @@ The bootstrap bundle returns `claude_settings: {sha256, partial, owned_paths}`.
 - `mcpServers.*` owned paths are split out and merged into `~/.claude.json`
   (user-scope MCP); managed MCP names are tracked in
   `~/.clx/state/managed-mcp.json`.
-- `advisorModel` accepts the native advisor aliases `opus`, `sonnet` and
-  `fable` (`ADVISOR_MODEL_ALIASES` in `config-normalizer.ts`; the `haiku` alias
-  is not offered by Claude Code's own advisor picker) or a full Claude catalog
-  model ID. Saving an unknown value or a pair Claude Code would skip (advisor
-  rank below 2, or a session model that outranks the advisor) fails with a 422
-  that names the reason. When a host's model override makes the pair unusable,
-  only that host omits the key (stale-path removal cleans up an earlier value)
-  and the sync response reports it under `claude_settings.omitted`.
+- Claude Code's native advisor (`advisorModel`, `/advisor`, `--advisor`) is off
+  fleet-wide, because Claude Code deprecated it. Every sync removes a local
+  `advisorModel`, saving `advisorModel` or an advisor environment variable
+  (`CLAUDE_CODE_DISABLE_ADVISOR_TOOL`, `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR`,
+  `CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL`) fails with a 422, and from
+  cxx 1.1.8 a launch keeps the advisor off and ignores `--advisor`. Agents ask
+  the fleet advisor (`advisor_ask`) instead.
 - `permissions.defaultMode` is **always** emitted by the server — when no
   fleet setting pins a value it defaults to `"auto"`
   (`DEFAULT_CLAUDE_PERMISSION_MODE` in `config-normalizer.ts`). It rides the

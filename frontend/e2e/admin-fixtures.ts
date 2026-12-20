@@ -404,7 +404,6 @@ export function fixture(pathname: string): Record<string, unknown> {
           permissionMode: "default",
           statusLine: { type: "command", command: "~/.claude/statusline.sh" },
           hooks: { SessionStart: [{ matcher: "*", commands: ["~/bin/session-start"] }] },
-          advisorModel: "claude-opus-4-1",
         },
       };
     // Fleet engine master switches. The path-keyed POST cannot see its body,

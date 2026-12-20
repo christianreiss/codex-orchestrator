@@ -5,7 +5,6 @@
  * fails while either has drifted.
  */
 import { ENGINES } from '../../util/engine.js';
-import { CLAUDE_ADVISOR_ALIASES } from './data.js';
 import { MODEL_REGISTRY, offeredModelIds, registryEntry, registryModels } from './index.js';
 import type { ModelEntry, ModelTier } from './types.js';
 
@@ -37,9 +36,6 @@ function perEngine(pick: (entry: ModelEntry) => unknown): string {
 
 /** Source of `frontend/src/lib/constants/models.generated.ts`. */
 export function renderFrontendModels(): string {
-  const advisor = Object.keys(CLAUDE_ADVISOR_ALIASES)
-    .map((alias) => `  { label: ${json(alias[0]!.toUpperCase() + alias.slice(1))}, value: ${json(alias)} },`)
-    .join('\n');
   return `// GENERATED from api/src/services/model-registry/data.ts — do not edit.
 // Regenerate with \`cd api && npm run models:generate\`; the API contract test
 // test/unit/contract/frontend-model-registry.test.ts fails while this file is stale.
@@ -70,11 +66,6 @@ ${options('grok')}
 /** Kimi Code models the fleet offers. */
 export const KIMI_MODEL_OPTIONS: ModelOption[] = [
 ${options('kimi')}
-];
-
-/** Native Claude advisor aliases (settings.json \`advisorModel\`). */
-export const ADVISOR_MODEL_OPTIONS: ModelOption[] = [
-${advisor}
 ];
 
 /** Fleet default model per engine (new configs, empty gateway requests). */

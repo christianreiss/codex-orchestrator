@@ -72,9 +72,9 @@ and GPT-6 Astra stays active. See [the Codex contract](interface-cdx.md#astra-62
 
 The public native catalog adds `claude-fable-5-2`, minimum CLI 2.1.321,
 Tier 5, default effort medium, persistent low/medium/high/xhigh, session-only max,
-advisor rank 10, 1M context and 128K output. Its user `effortLevel` is ignored;
-the per-model key applies. The advisor alias and optional latest-family policy
-track 5.2; active Fable 5/5.1 remain selectable and no default is changed.
+1M context and 128K output. Its user `effortLevel` is ignored;
+the per-model key applies. The optional latest-family policy
+tracks 5.2; active Fable 5/5.1 remain selectable and no default is changed.
 See [the source and behavior contract](interface-clx.md#fable-52-model-support).
 
 ## Inventory (2026-10-29, before the registry)
@@ -90,7 +90,6 @@ See [the source and behavior contract](interface-clx.md#fable-52-model-support).
 | `api/src/services/codex-model-upgrades.ts` | fleet default model/effort, retired-id upgrade map |
 | `api/src/services/claude-models.ts` | Claude list, retired/alias upgrades, display names, token limits, API `line`, efforts, defaults, CLI floors |
 | `api/src/services/claude-effort.ts` | Claude session-only `max` set, legacy top-level `effortLevel` set |
-| `api/src/services/config-normalizer.ts` | Claude advisor ranks and native advisor aliases |
 | `api/src/services/grok-models.ts` | Grok list, efforts, defaults |
 | `api/src/services/kimi-models.ts` | Kimi Code list, efforts, defaults |
 | `api/src/services/model-tiers.ts` | Codex/Claude family tiers, Grok per-id tiers |
@@ -134,16 +133,16 @@ like the others; the `grok_default_model` gateway setting is unchanged.
 ## Design
 
 - `model-registry/data.ts` — plain typed data, one array per engine, in canonical
-  (picker) order, plus the fleet defaults and the Claude advisor alias targets.
+  (picker) order, plus the fleet defaults.
   Entry: `id`, `label`, `family`, `tier` (default 1-5; the operator's placements win, `docs/model-tiers.md`), `efforts`,
   `defaultEffort`, `status` (`active` | `deprecated` | `retired`), optional
   `minCliVersion`, `upgradesFrom` (retired ids that heal to this one), `aliases`
   (active spellings that canonicalize without changing model), and capability
   flags that used to be special-cased by name: `sessionEfforts` (Claude `max`),
-  `legacyUserEffort`, `advisorRank`, `api` (Claude gateway limits) and
+  `legacyUserEffort`, `api` (Claude gateway limits) and
   `liveCatalogRequired`.
 - `model-registry/index.ts` — read-only queries (`registryModels`, `acceptedModelIds`,
-  `offeredModelIds`, `upgradeMap`, `familyTiers`, `claudeAdvisorRanks`, …);
+  `offeredModelIds`, `upgradeMap`, `familyTiers`, …);
   `render.ts` renders the out-of-process views. The old modules keep their exported names
   (`SUPPORTED_MODELS`, `MODEL_REASONING_EFFORTS`, `LEGACY_MODEL_UPGRADES`, …) as
   derived views, so call sites did not move.

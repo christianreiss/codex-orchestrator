@@ -252,6 +252,10 @@ func runCaptureWithHeldAuthLeaseUsing(
 	if replacedBare {
 		fmt.Fprintln(os.Stderr, "clx: --bare ignores subscription OAuth; using --safe-mode so verified Claude login remains active.")
 	}
+	if stripped, dropped := stripAdvisorFlag(args); dropped {
+		args = stripped
+		fmt.Fprintln(os.Stderr, "cxx: --advisor ignored: Claude's native advisor is off fleet-wide; use the fleet advisor (advisor_ask)")
+	}
 	env, err := managedClaudeChildEnv(cli, buildEnv(cfg, args))
 	if err != nil {
 		if closeChildLease {

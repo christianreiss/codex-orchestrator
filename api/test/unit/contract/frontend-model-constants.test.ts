@@ -2,9 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CLAUDE_SUPPORTED_MODELS } from '../../../src/services/claude-models.js';
-import { CLAUDE_ADVISOR_ALIASES, offeredModelIds } from '../../../src/services/model-registry/index.js';
+import { offeredModelIds } from '../../../src/services/model-registry/index.js';
 import {
-  ADVISOR_MODEL_ALIASES,
   CLAUDE_PERMISSION_MODES,
   DEFAULT_CLAUDE_PERMISSION_MODE,
 } from '../../../src/services/config-normalizer.js';
@@ -62,7 +61,7 @@ const arrayBody = (name: string): string => {
   throw new Error(`unterminated ${name} array in ${MODELS_FILE}`);
 };
 
-/** Literal of a top-level string const, e.g. the ADVISOR_OFF sentinel. */
+/** Literal of a top-level string const, e.g. the INHERIT_MODEL sentinel. */
 const stringConst = (name: string): string => {
   const pattern = new RegExp(`\\bexport const ${name}\\b[^=]*=\\s*(?:'([^']*)'|"([^"]*)")`);
   const declaration = pattern.exec(source);
@@ -74,7 +73,7 @@ const OPTION_VALUE = /\bvalue\s*:\s*(?:'([^']*)'|"([^"]*)"|([A-Za-z_$][\w$]*))/g
 
 /**
  * `value` of every option of an array literal. A value written as an identifier
- * is a sentinel const of the same file (`value: ADVISOR_OFF`), resolved to its
+ * is a sentinel const of the same file (`value: INHERIT_MODEL`), resolved to its
  * literal so a sentinel that stops being a sentinel is still compared.
  */
 const optionValues = (name: string): string[] => {
@@ -87,7 +86,7 @@ const optionValues = (name: string): string[] => {
   ];
 };
 
-const ADVISOR_OFF = stringConst('ADVISOR_OFF');
+const INHERIT_MODEL = stringConst('INHERIT_MODEL');
 
 interface Check {
   /** Frontend constant under test. */
@@ -118,19 +117,6 @@ const CHECKS: Check[] = [
     api: 'offered Codex models in api/src/services/model-registry/data.ts',
     frontend: optionValues('CODEX_MODELS'),
     server: offeredModelIds('codex'),
-  },
-  {
-    constant: 'ADVISOR_MODELS',
-    api: 'ADVISOR_MODEL_ALIASES (api/src/services/config-normalizer.ts)',
-    // The "off" sentinel means "omit advisorModel on save"; it is never stored.
-    frontend: optionValues('ADVISOR_MODELS').filter((value) => value !== ADVISOR_OFF),
-    server: ADVISOR_MODEL_ALIASES,
-  },
-  {
-    constant: 'ADVISOR_MODELS',
-    api: 'CLAUDE_ADVISOR_ALIASES (api/src/services/model-registry/data.ts)',
-    frontend: optionValues('ADVISOR_MODELS').filter((value) => value !== ADVISOR_OFF),
-    server: Object.keys(CLAUDE_ADVISOR_ALIASES),
   },
   {
     constant: 'GROK_MODEL_OPTIONS',
@@ -168,11 +154,8 @@ describe('frontend model constants', () => {
     expect(optionValues('CLAUDE_MODEL_OPTIONS')).toContain('claude-sonnet-5');
     expect(optionValues('CODEX_MODELS')[0]).toBe('gpt-6.2-sol');
     expect(optionValues('CLAUDE_PERMISSION_MODES')).toContain('bypassPermissions');
-    // The sentinel is resolved through its identifier, then dropped.
-    expect(optionValues('ADVISOR_MODELS')).toContain(ADVISOR_OFF);
-    expect(CHECKS.find((check) => check.constant === 'ADVISOR_MODELS')?.frontend).not.toContain(
-      ADVISOR_OFF,
-    );
+    // A sentinel is resolved through its identifier.
+    expect(optionValues('CLAUDE_MODELS')).toContain(INHERIT_MODEL);
   });
 
   it('offers exactly the ids the API accepts', () => {

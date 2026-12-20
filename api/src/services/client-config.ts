@@ -52,7 +52,6 @@ export {
   CURATION_TOOLS,
   renderClaudeSettingsPartial,
   renderClaudeSettingsPartialForHost,
-  type ClaudeSettingOmission,
 } from './client-config/claude.js';
 export { GROK_PERMISSION_MODES, normalizeGrokSettings, renderGrokSettings } from './client-config/grok.js';
 export { kimiSettingsDocument, normalizeKimiSettings, renderKimiSettings } from './client-config/kimi.js';

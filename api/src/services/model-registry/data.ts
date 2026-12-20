@@ -117,7 +117,6 @@ const CLAUDE_200K = { maxInputTokens: 200_000, maxTokens: 64_000 } as const;
  * - minCliVersion: native Claude Code availability, same source.
  * - legacyUserEffort: the pre-per-model top-level `effortLevel` still applies;
  *   Opus 5.5 and every release after it ignore it.
- * - advisorRank: `advisor_rank` read out of the 2.1.312 binary, 2026-10-28.
  * - upgradesFrom: the "Recommended replacement" column of
  *   platform.claude.com/docs/en/about-claude/model-deprecations (2026-10-28).
  */
@@ -125,34 +124,34 @@ export const CLAUDE_MODELS = [
   // Fable 5.2: public 2026-11-09, verified against Claude Code 2.1.322 and
   // code.claude.com/docs/en/model-config on 2026-11-10. Native default medium
   // differs from the API default high. Older Fable models remain active.
-  { id: 'claude-fable-5-2', label: 'Fable 5.2', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.321', sessionEfforts: ['max'], advisorRank: 10, api: { ...CLAUDE_1M, line: 'fable' } },
-  { id: 'claude-fable-5-1', label: 'Fable 5.1', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', minCliVersion: '2.1.257', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 9, api: { ...CLAUDE_1M, line: 'fable' } },
-  { id: 'claude-fable-5', label: 'Fable 5', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 8, api: { ...CLAUDE_1M, line: 'fable' } },
+  { id: 'claude-fable-5-2', label: 'Fable 5.2', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.321', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'fable' } },
+  { id: 'claude-fable-5-1', label: 'Fable 5.1', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', minCliVersion: '2.1.257', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'fable' } },
+  { id: 'claude-fable-5', label: 'Fable 5', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'fable' } },
   {
-    id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.280', sessionEfforts: ['max'], advisorRank: 7, api: { ...CLAUDE_1M, line: 'opus' },
+    id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.280', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'opus' },
     // Opus 4.5 deprecated 2026-11-23 (retirement 2027-01-22; Claude API notice).
     upgradesFrom: ['claude-opus-4-5-20251101', 'claude-opus-4-5'],
   },
-  { id: 'claude-opus-5', label: 'Opus 5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 7, api: { ...CLAUDE_1M, line: 'opus' } },
+  { id: 'claude-opus-5', label: 'Opus 5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'opus' } },
   {
-    id: 'claude-opus-4-8', label: 'Opus 4.8', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 5, api: { ...CLAUDE_1M, line: 'opus' },
+    id: 'claude-opus-4-8', label: 'Opus 4.8', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'opus' },
     upgradesFrom: ['claude-3-opus-20240229', 'claude-opus-4-20250514', 'claude-opus-4-1-20250805', 'claude-opus-4-1', 'claude-opus-4-0', 'claude-2.0', 'claude-2.1'],
   },
   {
-    id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.284', sessionEfforts: ['max'], advisorRank: 6, api: { ...CLAUDE_1M, line: 'sonnet' },
+    id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.284', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'sonnet' },
     upgradesFrom: [
       'claude-3-5-sonnet-20240620', 'claude-3-5-sonnet-20241022', 'claude-3-5-sonnet-latest', 'claude-sonnet-4-20250514',
       'claude-sonnet-4-5', 'claude-sonnet-4-5-20250929', 'claude-sonnet-4-5-latest', 'claude-sonnet-4-0',
       'claude-3-7-sonnet-20250219', 'claude-3-7-sonnet', 'claude-3-5-sonnet', 'claude-3-7-sonnet-latest', 'claude-3-sonnet-20240229',
     ],
   },
-  { id: 'claude-sonnet-5', label: 'Sonnet 5', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 4, api: { ...CLAUDE_1M, line: 'sonnet' } },
-  { id: 'claude-opus-4-7', label: 'Opus 4.7', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'xhigh', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 5, api: { ...CLAUDE_1M, line: 'opus' } },
-  { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_CAPPED, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 2, api: { ...CLAUDE_1M, line: 'sonnet' } },
-  { id: 'claude-haiku-5-5', label: 'Haiku 5.5', family: 'haiku', tier: 1, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.293', sessionEfforts: ['max'], advisorRank: 4, api: { ...CLAUDE_1M, line: 'haiku' } },
-  { id: 'claude-opus-4-6', label: 'Opus 4.6', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_CAPPED, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 3, api: { ...CLAUDE_1M, line: 'opus' } },
+  { id: 'claude-sonnet-5', label: 'Sonnet 5', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'sonnet' } },
+  { id: 'claude-opus-4-7', label: 'Opus 4.7', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'xhigh', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'opus' } },
+  { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_CAPPED, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'sonnet' } },
+  { id: 'claude-haiku-5-5', label: 'Haiku 5.5', family: 'haiku', tier: 1, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.293', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'haiku' } },
+  { id: 'claude-opus-4-6', label: 'Opus 4.6', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_CAPPED, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'opus' } },
   {
-    id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', family: 'haiku', tier: 1, status: 'active', efforts: [], defaultEffort: null, aliases: ['claude-haiku-4-5'], advisorRank: 1, api: { ...CLAUDE_200K, line: 'haiku' },
+    id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', family: 'haiku', tier: 1, status: 'active', efforts: [], defaultEffort: null, aliases: ['claude-haiku-4-5'], api: { ...CLAUDE_200K, line: 'haiku' },
     upgradesFrom: [
       'claude-3-haiku-20240307', 'claude-3-5-haiku-latest', 'claude-3-5-haiku', 'claude-3-5-haiku-20241022',
       'claude-1.0', 'claude-1.1', 'claude-1.2', 'claude-1.3', 'claude-instant-1.0', 'claude-instant-1.1', 'claude-instant-1.2',
@@ -161,18 +160,6 @@ export const CLAUDE_MODELS = [
 ] as const satisfies readonly ModelEntry[];
 
 export const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5';
-
-/**
- * Native advisor aliases and the concrete model the CLI's catalog resolves each
- * to (`aliases:{opus:{default:"claude-opus-5-5"},...}`, Claude Code 2.1.322).
- * Order is the order operators see. `haiku` stays absent: the native advisor
- * picker still offers only fable/opus/sonnet.
- */
-export const CLAUDE_ADVISOR_ALIASES = {
-  opus: 'claude-opus-5-5',
-  sonnet: 'claude-sonnet-5-5',
-  fable: 'claude-fable-5-2',
-} as const;
 
 const GROK_ADAPTIVE = ['low', 'medium', 'high', 'xhigh'] as const;
 

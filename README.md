@@ -364,8 +364,7 @@ AI account; host work is dispatched through remote sessions and agent tools.
 ## Codex, Claude, Grok, and Kimi at a glance
 
 The matrix describes this repository's implementation. Features still require
-an assigned, enabled engine and the relevant fleet modules. ✅ supported ·
-🧪 experimental · — unavailable.
+an assigned, enabled engine and the relevant fleet modules. ✅ supported · — unavailable.
 
 For account selection, running switches and recovery after a quota refusal,
 see the [rollover matrix](#rollover-by-engine).
@@ -390,7 +389,7 @@ see the [rollover matrix](#rollover-by-engine).
 | Named profiles | ✅ separate `<name>.config.toml` files | — | — | — |
 | Managed subagents, commands and output styles | — | ✅ | — | — |
 | Quota status line | — | `cxx claude-quota-statusline` | — | — |
-| Experimental advisor model | — | 🧪 `advisorModel` | — | — |
+| Native advisor (`advisorModel`) | — | Off fleet-wide; agents use the Fleet Advisor, which serves all four engines | — | — |
 | Default compatible API surface | `/v1/` (OpenAI) | `/anthropic/v1/` (Anthropic) | `/grok/v1/` (OpenAI-shaped) | `/kimi/v1/` (OpenAI-shaped, off by default⁵) |
 | Backend selectable for every API surface | ✅ | ✅ | ✅; text only, no streaming | ✅; text only, no streaming |
 
@@ -434,7 +433,6 @@ Kimi session waits for its next prompt.
 ⁵ `kimi_api_disabled` starts on: Kimi's terms for subscription-backed
 third-party gateways are unclear, so an operator opts in explicitly.
 
-The advisor-model setting exposes an experimental Claude feature.
 Scheduled wakes do not implicitly enable recovery; persistent recovery needs
 explicit opt-in, a progress timeout and a persistent host. Watchdog provides separately bounded
 recovery for a current task. Missing native transcripts block resumption.

@@ -44,7 +44,7 @@ This page describes what the Orchestrator does today. Release history lives in
   [Astra](interface-cdx.md#astra-63-model-support) and
   [Sol](interface-cdx.md#sol-62-model-support) contracts.
 - Claude offers Fable 5.2 from Claude Code 2.1.321 (Tier 5, default medium); the
-  latest-family policy and advisor alias follow it, and its per-model user effort
+  latest-family policy follows it, and its per-model user effort
   never inherits the ignored legacy key. See the
   [model contract](interface-clx.md#fable-52-model-support).
 - Claude native user settings include the opt-in booleans

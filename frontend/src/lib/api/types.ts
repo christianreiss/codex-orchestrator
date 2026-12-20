@@ -704,7 +704,6 @@ export interface ClaudeConfigSettings {
   permissionMode?: string;
   statusLine?: ClaudeStatusLine;
   hooks?: ClaudeHooks;
-  advisorModel?: string;
   [key: string]: unknown;
 }
 

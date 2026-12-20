@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 import { clientConfigDocuments } from '../../../src/db/schema.js';
 import { createDbFake } from '../../helpers/db-fake.js';
-import { ADVISOR_MODEL_ALIASES, CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS, CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_PERMISSION_MODES, CODEX_MODEL_DEFAULT_REASONING_EFFORTS, DEFAULT_CLAUDE_PERMISSION_MODE, LEGACY_MODEL_UPGRADES, MODEL_REASONING_EFFORTS, PERSONALITIES, REASONING_EFFORTS, SUPPORTED_MODELS, defaultCodexReasoningEffortForModel, isLegacyModelUpgrade, normalizeApprovalPolicy, normalizeClaudeAdvisorModel, normalizeClaudeEffortLevel, normalizeClaudeModel, normalizeClaudePermissionMode, normalizeClaudeStatusLine, normalizeReasoningEffort, normalizeReasoningEffortForModel, normalizeSettings, normalizeStoredModel, normalizeSupportedModel, settingsHash, claudeAdvisorRankProblem, DEFAULT_CODEX_MODEL } from '../../../src/services/config-normalizer.js';
+import { CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS, CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_PERMISSION_MODES, CODEX_MODEL_DEFAULT_REASONING_EFFORTS, DEFAULT_CLAUDE_PERMISSION_MODE, LEGACY_MODEL_UPGRADES, MODEL_REASONING_EFFORTS, PERSONALITIES, REASONING_EFFORTS, SUPPORTED_MODELS, defaultCodexReasoningEffortForModel, isLegacyModelUpgrade, normalizeApprovalPolicy, normalizeClaudeEffortLevel, normalizeClaudeModel, normalizeClaudePermissionMode, normalizeClaudeStatusLine, normalizeReasoningEffort, normalizeReasoningEffortForModel, normalizeSettings, normalizeStoredModel, normalizeSupportedModel, settingsHash, DEFAULT_CODEX_MODEL } from '../../../src/services/config-normalizer.js';
 import { CLAUDE_LEGACY_MODEL_UPGRADES } from '../../../src/services/claude-models.js';
 
 describe('config-normalizer constants', () => {
@@ -190,87 +190,37 @@ describe('Claude stored model migration', () => {
   });
 });
 
-describe('normalizeClaudeAdvisorModel', () => {
-  it('exposes the tier alias allowlist', () => {
-    // Haiku5.5 now has advisor rank4, but the native advisor picker still
-    // offers only ["fable","opus","sonnet"] in Claude Code 2.1.312.
-    expect(ADVISOR_MODEL_ALIASES).toEqual(['opus', 'sonnet', 'fable']);
-  });
-  it('accepts the tier aliases case-insensitively and trims', () => {
-    expect(normalizeClaudeAdvisorModel('opus')).toBe('opus');
-    expect(normalizeClaudeAdvisorModel('  Sonnet ')).toBe('sonnet');
-    expect(normalizeClaudeAdvisorModel('FABLE')).toBe('fable');
-    // Dropped: the CLI silently discards it, so the fleet must not offer it.
-    expect(normalizeClaudeAdvisorModel('HAIKU')).toBeNull();
-  });
-
-  it('rejects an advisor the session model outranks', () => {
-    // rank(base) must be <= rank(advisor); unknown ids bail open, as upstream does.
-    expect(claudeAdvisorRankProblem('claude-sonnet-5', 'opus')).toBeNull();
-    expect(claudeAdvisorRankProblem('claude-sonnet-5', 'fable')).toBeNull();
-    expect(claudeAdvisorRankProblem('claude-sonnet-4-6', 'sonnet')).toBeNull();
-    // Opus5 (rank7) cannot be advised by current Sonnet5.5 (rank6).
-    expect(claudeAdvisorRankProblem('claude-opus-5', 'sonnet')).toMatch(/outranks advisor/);
-    // Fable5.1 (rank9) outranks current Opus5.5 (rank7).
-    expect(claudeAdvisorRankProblem('claude-fable-5-1', 'opus')).toMatch(/outranks advisor/);
-    expect(claudeAdvisorRankProblem('claude-opus-4-8', 'sonnet')).toBeNull();
-    expect(claudeAdvisorRankProblem('claude-haiku-5-5', 'claude-opus-4-6')).toMatch(/outranks advisor/);
-    // Below the minimum advisor rank entirely.
-    expect(claudeAdvisorRankProblem('claude-sonnet-5', 'claude-haiku-4-5')).toMatch(/cannot act as an advisor/);
-    // Unknown on either side -> allowed, matching the CLI's open bail-out.
-    expect(claudeAdvisorRankProblem('claude-future-9', 'opus')).toBeNull();
-    expect(claudeAdvisorRankProblem('claude-opus-5', 'claude-future-9')).toBeNull();
-  });
-
-  it('keeps a stored pair the session model cannot use visible instead of dropping it', () => {
-    expect(normalizeSettings({ model: 'claude-sonnet-5', advisorModel: 'opus' },
-      { applyCodexDefaults: false }).advisorModel).toBe('opus');
-    // Read normalization is tolerant; authoring rejects and host rendering omits and reports.
-    expect(normalizeSettings({ model: 'claude-opus-5', advisorModel: 'sonnet' },
-      { applyCodexDefaults: false }).advisorModel).toBe('sonnet');
-  });
-  it('accepts catalog full model IDs (canonicalizing legacy ones) and rejects others (-> null)', () => {
-    expect(normalizeClaudeAdvisorModel('claude-opus-4-8')).toBe('claude-opus-4-8');
-    expect(normalizeClaudeAdvisorModel(' Claude-Opus-5-5 ')).toBe('claude-opus-5-5');
-    expect(normalizeClaudeAdvisorModel('claude-opus-4-1')).toBe('claude-opus-4-8');
-    expect(normalizeClaudeAdvisorModel('claude-haiku-5-5')).toBe('claude-haiku-5-5');
-    expect(normalizeClaudeAdvisorModel('gpt-5')).toBeNull();
-    expect(normalizeClaudeAdvisorModel('claude-opus-5-5[1m]')).toBeNull();
-    expect(normalizeClaudeAdvisorModel('')).toBeNull();
-    expect(normalizeClaudeAdvisorModel(undefined)).toBeNull();
-  });
-});
-
-describe('Claude advisorModel authoring', () => {
+describe('retired native Claude advisor', () => {
+  const opts = { applyCodexDefaults: false, engine: 'claude' } as const;
   const render = (settings: Record<string, unknown>) => new ClientConfigService({} as never).render(settings, 'claude');
-  it('stores and renders aliases and full model IDs the native CLI accepts', () => {
-    expect(render({ model: 'claude-sonnet-5', advisorModel: 'claude-opus-5-5' }).settings.advisorModel).toBe('claude-opus-5-5');
-    expect(render({ model: 'claude-sonnet-5', advisorModel: 'Fable' }).settings.advisorModel).toBe('fable');
-    // Unknown session ranks stay permissive, like the native gate.
-    expect(render({ model: 'my-proxy/model', advisorModel: 'sonnet' }).settings.advisorModel).toBe('sonnet');
-    expect(render({ model: 'claude-sonnet-5', advisorModel: '' }).settings).not.toHaveProperty('advisorModel');
+  it('drops stored structured, native and env advisor values on read', () => {
+    const out = normalizeSettings({
+      model: 'claude-sonnet-5',
+      advisorModel: 'opus',
+      env: { CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR: '1', KEEP: '1' },
+      native_settings: { advisorModel: 'fable', env: { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '0', OTHER: 'x' }, language: 'german' },
+    }, opts);
+    expect(out).not.toHaveProperty('advisorModel');
+    expect(out.env).toEqual({ KEEP: '1' });
+    expect(out.native_settings).toEqual({ env: { OTHER: 'x' }, language: 'german' });
   });
   it.each([
-    [{ advisorModel: 'gpt-5' }, 'settings.advisorModel', 'unknown advisor model "gpt-5"; use opus, sonnet, fable or a full Claude model ID'],
-    [{ advisorModel: 'haiku' }, 'settings.advisorModel', 'unknown advisor model "haiku"'],
-    [{ advisorModel: 42 }, 'settings.advisorModel', 'expected a model alias or ID string'],
-    [{ model: 'claude-sonnet-5', advisorModel: 'claude-haiku-4-5-20251001' }, 'settings.advisorModel', 'claude-haiku-4-5-20251001 cannot act as an advisor (advisor rank 1, minimum 2); Claude Code would run without an advisor'],
-    [{ model: 'claude-opus-5', advisorModel: 'sonnet' }, 'settings.advisorModel', 'session model claude-opus-5 outranks advisor sonnet (rank 7 > 6); Claude Code would run without an advisor'],
-    [{ model: 'claude-fable-5-1', native_settings: { advisorModel: 'opus' } }, 'native_settings.advisorModel', 'session model claude-fable-5-1 outranks advisor opus'],
-    [{ native_settings: { advisorModel: 'claude-haiku-4-5' } }, 'native_settings.advisorModel', 'cannot act as an advisor'],
-  ])('rejects %j on save instead of silently dropping it', (settings, param, message) => {
-    expect(() => render(settings)).toThrow(expect.objectContaining({ status: 422, param, message: expect.stringContaining(message) }));
+    [{ advisorModel: 'opus' }, 'settings.advisorModel'],
+    [{ advisorModel: '' }, 'settings.advisorModel'],
+    [{ env: { CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR: '1' } }, 'settings.env.CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR'],
+    [{ env: { CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL: '1' } }, 'settings.env.CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL'],
+    [{ native_settings: { advisorModel: 'opus' } }, 'native_settings.advisorModel'],
+    [{ native_settings: { env: { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '0' } } }, 'native_settings.env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL'],
+  ])('rejects %j on save', (settings, param) => {
+    expect(() => render(settings)).toThrow(expect.objectContaining({ status: 422, param, message: expect.stringContaining('fleet advisor (advisor_ask)') }));
   });
-  it('keeps unknown native advisor IDs permissive, like the native rank gate', () => {
-    expect(render({ model: 'claude-opus-5', native_settings: { advisorModel: 'vendor/custom-advisor' } }).settings.native_settings)
-      .toEqual({ advisorModel: 'vendor/custom-advisor' });
-  });
-  it('reports a stored invalid value on admin reads instead of normalizing it away', async () => {
+  it('serves a stored advisor document cleanly on admin reads', async () => {
     const db = createDbFake();
-    db.tables.set(clientConfigDocuments, [{ id: 1, engine: 'claude', settings: { model: 'claude-opus-5', advisorModel: 'sonnet' }, body: '{}\n', sha256: '0'.repeat(64), updatedAt: '2026-10-28T00:00:00Z' }]);
+    db.tables.set(clientConfigDocuments, [{ id: 1, engine: 'claude', settings: { model: 'claude-opus-5', advisorModel: 'sonnet', native_settings: { advisorModel: 'fable' } }, body: '{}\n', sha256: '0'.repeat(64), updatedAt: '2026-10-28T00:00:00Z' }]);
     const fetched = await new ClientConfigService(db as never).adminFetch('claude');
-    expect(fetched.settings).toMatchObject({ advisorModel: 'sonnet' });
-    expect(fetched.validation_error).toMatchObject({ param: 'settings.advisorModel', message: expect.stringContaining('outranks') });
+    expect(fetched.validation_error).toBeUndefined();
+    expect(fetched.settings).not.toHaveProperty('advisorModel');
+    expect(fetched.settings).not.toHaveProperty('native_settings');
   });
 });
 
@@ -423,14 +373,6 @@ describe('normalizeSettings()', () => {
   it('strips invalid notify entries', () => {
     const s = normalizeSettings({ notify: ['mailto:a@b', 42, null, '  ', 'webhook'] });
     expect(s.notify).toEqual(['mailto:a@b', 'webhook']);
-  });
-
-  it('attaches advisorModel, omits it when off and keeps unknown stored values for correction', () => {
-    expect(normalizeSettings({ advisorModel: 'opus' }).advisorModel).toBe('opus');
-    expect(normalizeSettings({ advisorModel: 'OPUS' }).advisorModel).toBe('opus');
-    expect(normalizeSettings({}).advisorModel).toBeUndefined();
-    expect(normalizeSettings({ advisorModel: '  ' }).advisorModel).toBeUndefined();
-    expect(normalizeSettings({ advisorModel: 'gpt-5' }).advisorModel).toBe('gpt-5');
   });
 
   it('attaches a compatible Claude effortLevel and omits incompatible values', () => {

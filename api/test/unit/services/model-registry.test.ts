@@ -3,15 +3,12 @@ import { ENGINES, type Engine } from '../../../src/util/engine.js';
 import {
   MODEL_REGISTRY,
   acceptedModelIds,
-  claudeAdvisorRanks,
   offeredModelIds,
   registryModels,
   upgradeMap,
 } from '../../../src/services/model-registry/index.js';
-import { CODEX_FORCED_UPGRADES_FROM, CLAUDE_ADVISOR_ALIASES } from '../../../src/services/model-registry/data.js';
+import { CODEX_FORCED_UPGRADES_FROM } from '../../../src/services/model-registry/data.js';
 import {
-  CLAUDE_ADVISOR_ALIAS_TARGETS,
-  CLAUDE_ADVISOR_RANKS,
   CODEX_MODEL_DEFAULT_REASONING_EFFORTS,
   DEFAULT_CODEX_MODEL,
   LEGACY_MODEL_UPGRADES,
@@ -130,15 +127,12 @@ describe('derived views equal the registry', () => {
     expect(CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS).toEqual(table('claude', (entry) => entry.defaultEffort));
     expect(CLAUDE_MODEL_MIN_CLI_VERSIONS).toEqual(table('claude', (entry) => entry.minCliVersion));
     expect(CLAUDE_LEGACY_MODEL_UPGRADES).toEqual(upgradeMap('claude'));
-    expect(CLAUDE_ADVISOR_RANKS).toEqual(claudeAdvisorRanks());
-    expect(CLAUDE_ADVISOR_ALIAS_TARGETS).toEqual(CLAUDE_ADVISOR_ALIASES);
     for (const entry of registryModels('claude')) {
       expect(CLAUDE_MODEL_METADATA[entry.id as keyof typeof CLAUDE_MODEL_METADATA]?.displayName).toBe(`Claude ${entry.label}`);
       expect(CLAUDE_MODEL_LINES[entry.id as keyof typeof CLAUDE_MODEL_LINES]).toBe(entry.api?.line);
       expect(claudeSessionEfforts(entry.id)).toEqual([...(entry.sessionEfforts ?? [])]);
       expect(claudeSupportsLegacyUserEffort(entry.id)).toBe(entry.legacyUserEffort === true);
     }
-    for (const target of Object.values(CLAUDE_ADVISOR_ALIASES)) expect(offeredModelIds('claude')).toContain(target);
   });
 
   it('kimi', () => {

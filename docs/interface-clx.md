@@ -1388,29 +1388,39 @@ scope/precedence is changed by this mitigation.
 `claude_settings: { sha256, partial, owned_paths }` where `partial` holds only
 the fleet-managed keys (`model`, `modelSettings.<model>.effortLevel`, the compatible
 legacy `effortLevel`, `mcpServers.<name>`, `env.<VAR>`, `statusLine`,
-`hooks.<Event>`, `permissions.{allow,ask,deny}`, `permissions.defaultMode`,
-`advisorModel`) and `owned_paths` are the leaf-granular dot-paths the fleet owns
+`hooks.<Event>`, `permissions.{allow,ask,deny}`, `permissions.defaultMode`)
+and `owned_paths` are the leaf-granular dot-paths the fleet owns
 this run. A 1M-context selection such as `claude-opus-4-6[1m]` keeps
 the suffix in `model`, while effort support, the default effort and the
 `modelSettings` key use the canonical id without it (`claude-opus-4-6`), the
-entry native Claude Code applies to the `[1m]` variant. An optional `omitted: [{ path, value, reason }]` lists configured
-values withheld for this host because Claude Code would ignore them; wrappers
-ignore it, and the withheld key is not owned, so a previously written value is
-removed.
+entry native Claude Code applies to the `[1m]` variant.
 
-Structured `advisorModel` accepts the native advisor aliases `opus`, `sonnet`
-and `fable` (case-insensitive) or a full Claude catalog model ID such as
-`claude-opus-5-5`; known legacy IDs are canonicalized. Store and preview reject
-with HTTP 422 (`param: settings.advisorModel`) an unknown value, an advisor
-whose native `advisor_rank` is below 2, or a session model whose rank exceeds the
-advisor's, because Claude Code would silently run without an advisor. Unknown
-ranks remain permissive, matching the native gate. `native_settings.advisorModel`
-may name custom IDs; it is checked only against the same rank rule
-(`param: native_settings.advisorModel`). Host rendering checks the effective
-host model, including a `claude_model_override`: an advisor that host's model
-outranks is omitted for that host only and reported in `omitted`, while the
-stored fleet value is unchanged. A stored invalid value stays visible as an admin
-read `validation_error` instead of being normalized away.
+**Claude's native advisor is off fleet-wide.** Claude Code deprecated it
+(`advisorModel`, `/advisor`, `--advisor`; deprecated in 2.1.353, switched off for
+subscriptions and Console on 2027-01-05, per code.claude.com/docs/en/advisor).
+Agents use the server-hosted Fleet Advisor (`advisor_ask`, see
+[interface-api.md](interface-api.md#fleet-advisor)) on every engine instead. The lock has three parts:
+
+- **Owned path, never a value.** Every host render lists `advisorModel` in
+  `owned_paths` and never puts it in the `partial`, so the wrapper's deep merge
+  deletes a local `advisorModel` (including one set with `/advisor`) at each sync.
+  This works on every cxx version.
+- **Authoring.** Store and preview reject `settings.advisorModel` and
+  `native_settings.advisorModel` with HTTP 422 (`param` names the field):
+  "Removed: Claude Code's native advisor is off fleet-wide; agents use the fleet
+  advisor (advisor_ask)." The env names `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`,
+  `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR` and
+  `CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL` are rejected the same way in
+  `settings.env` and `native_settings.env`. A stored document that still holds
+  any of them is healed on read (the values are dropped silently), so an old
+  document never breaks a host sync.
+- **Launch (cxx 1.1.8).** Every Claude launch's `--settings` runtime overlay sets
+  `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` and blanks the two ENABLE switches, the
+  three names are stripped from the inherited process environment, and
+  `--advisor <model>` / `--advisor=<model>` is removed from the native arguments
+  with one stderr line: `cxx: --advisor ignored: Claude's native advisor is off
+  fleet-wide; use the fleet advisor (advisor_ask)`. Older cxx loses `advisorModel`
+  through the owned-path merge but keeps no env or flag lock.
 
 ### Additional native user settings
 
@@ -1709,10 +1719,8 @@ writing the ignored legacy user `effortLevel`. The launchpad also ignores that
 legacy key when reading Fable 5.2 preferences. Explicit
 per-model preferences and active older Fable models retain their own behavior.
 
-Fable 5.2 has a 1,000,000-token context and 128,000-token output limit. The
-`fable` advisor alias resolves to it (native advisor rank 10), so a Fable 5.2
-session cannot silently select a weaker Fable 5.1 advisor. Tier 5 follows the
-provider's demanding-reasoning and long-horizon positioning; no existing model
+Fable 5.2 has a 1,000,000-token context and 128,000-token output limit. Tier 5
+follows the provider's demanding-reasoning and long-horizon positioning; no existing model
 is reclassified. Fable 5 and 5.1 remain active and explicitly selectable; only
 an enabled latest-family policy maps them to 5.2. Restricted Mythos 5.2 is not a public choice.
 
@@ -1746,7 +1754,7 @@ still checked upstream.
 
 Known retired or deprecated IDs migrate on store and render, including the now
 deprecated Sonnet 4.5 (replacement: Sonnet 5.5). This also covers native
-`modelSettings`, fallback/advisor/allowlist models, picker entries, model
+`modelSettings`, fallback/allowlist models, picker entries, model
 remappings, model environment variables, and hook models. Explicit current
 per-model settings win when an old entry migrates onto the same model. Unknown
 custom deployment IDs remain intact.
@@ -1868,10 +1876,10 @@ change the model.
   where the uid is known rather than asserted, and the posture console names the
   affected hosts. To get a real bypass, run the agent as a non-root user.
 
-- `advisorModel` enables Claude Code's experimental advisor tool (routes the full
-  transcript to a stronger reviewer model). Restricted to the tier aliases
-  `opus` / `sonnet` / `fable`; any other value is treated as off and the key is
-  omitted (and removed on the host via the stale-path cleanup).
+- `advisorModel` is always owned and never given a value: Claude's native advisor
+  is off fleet-wide, so each sync removes a local `advisorModel` (see the advisor
+  contract under `settings.json` deep merge above). The structured field no longer
+  exists and authoring rejects it with a 422.
 
 - The server renders the partial **only** from the Claude-engine `client_config`
   (or per-host `claude_model_override`) — it never falls back to the Codex config.

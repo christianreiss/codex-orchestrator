@@ -57,13 +57,6 @@ export const KIMI_MODEL_OPTIONS: ModelOption[] = [
   { label: "Kimi for Coding HighSpeed", value: "kimi-for-coding-highspeed" },
 ];
 
-/** Native Claude advisor aliases (settings.json `advisorModel`). */
-export const ADVISOR_MODEL_OPTIONS: ModelOption[] = [
-  { label: "Opus", value: "opus" },
-  { label: "Sonnet", value: "sonnet" },
-  { label: "Fable", value: "fable" },
-];
-
 /** Fleet default model per engine (new configs, empty gateway requests). */
 export const DEFAULT_MODELS: Record<ModelEngine, string> = {
   codex: "gpt-6-astra",

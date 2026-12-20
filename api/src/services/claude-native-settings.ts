@@ -10,6 +10,20 @@ import {
   CLAUDE_NATIVE_SETTING_RULES,
 } from './claude-native-settings-catalog.js';
 
+/**
+ * Claude Code retired its native advisor (deprecated in 2.1.353, off for subscriptions on
+ * 2027-01-05). The fleet keeps it off on every host: rendering owns `advisorModel` without a
+ * value, so each sync deletes a local one, and the managed launch overlay owns these env names.
+ * Agents ask the server-hosted fleet advisor (`advisor_ask`) instead.
+ */
+export const NATIVE_ADVISOR_REMOVED =
+  "Removed: Claude Code's native advisor is off fleet-wide; agents use the fleet advisor (advisor_ask).";
+export const CLAUDE_ADVISOR_ENV_KEYS: readonly string[] = [
+  'CLAUDE_CODE_DISABLE_ADVISOR_TOOL',
+  'CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR',
+  'CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL',
+];
+
 const deprecated: Readonly<Record<string, string>> = {
   includeCoAuthoredBy: 'Use attribution.commit and attribution.pr instead.',
   disableArtifact: 'Use enableArtifact instead.',
@@ -20,6 +34,7 @@ const deprecated: Readonly<Record<string, string>> = {
   permissionExplainerEnabled: 'Removed with Ctrl+E permission explanations in Claude Code 2.1.257.',
   teammateDefaultModel: 'Removed in Claude Code 2.1.234; configure the agent model instead.',
   subagentStatusLine: 'Removed in Claude Code 2.1.323; subagent rows always use their native default appearance. Omit this setting.',
+  advisorModel: NATIVE_ADVISOR_REMOVED,
 };
 const reserved: Readonly<Record<string, string>> = {
   model: 'Use the model control.',
@@ -258,7 +273,6 @@ function validateModelSettings(key: string, value: Record<string, unknown>): voi
 /** Migrate model-bearing settings only; arbitrary strings and custom IDs stay intact. */
 function migrateModelReferences(out: Record<string, unknown>): void {
   const migrate = (value: unknown): unknown => typeof value === 'string' ? normalizeClaudeModelReference(value) : value;
-  if ('advisorModel' in out) out.advisorModel = migrate(out.advisorModel);
   for (const key of ['fallbackModel', 'availableModels']) {
     if (Array.isArray(out[key])) out[key] = [...new Set(out[key].map(migrate))];
   }
@@ -298,11 +312,22 @@ function migrateModelReferences(out: Record<string, unknown>): void {
   }
 }
 
-/** Heal only the verified removed root key on historical reads; authoring stays strict. */
+/** Root keys verified removed upstream: historical reads drop them, authoring rejects them. */
+const HEALED_ROOT_KEYS = ['subagentStatusLine', 'advisorModel'] as const;
+
+/** Heal only the verified removed keys on historical reads; authoring stays strict. */
 export function normalizeStoredClaudeNativeSettings(value: unknown): Record<string, unknown> {
-  if (!record(value) || !Object.hasOwn(value, 'subagentStatusLine')) return normalizeClaudeNativeSettings(value);
+  if (!record(value)) return normalizeClaudeNativeSettings(value);
+  const env = value.env;
+  const healEnv = record(env) && CLAUDE_ADVISOR_ENV_KEYS.some(key => Object.hasOwn(env, key));
+  if (!healEnv && !HEALED_ROOT_KEYS.some(key => Object.hasOwn(value, key))) return normalizeClaudeNativeSettings(value);
   const current = { ...value };
-  delete current.subagentStatusLine;
+  for (const key of HEALED_ROOT_KEYS) delete current[key];
+  if (healEnv) {
+    const healed = { ...env };
+    for (const key of CLAUDE_ADVISOR_ENV_KEYS) delete healed[key];
+    current.env = healed;
+  }
   return normalizeClaudeNativeSettings(current);
 }
 
@@ -313,6 +338,9 @@ export function normalizeClaudeNativeSettings(value: unknown): Record<string, un
   const out = jsonCopy(value, '') as Record<string, unknown>;
   for (const path of CLAUDE_MANAGED_ONLY_NESTED_SETTINGS) {
     if (valueAtPath(out, path) !== undefined) fail(path, 'requires native managed settings; user settings cannot apply it');
+  }
+  if (record(out.env)) {
+    for (const key of CLAUDE_ADVISOR_ENV_KEYS) if (Object.hasOwn(out.env, key)) fail(`env.${key}`, NATIVE_ADVISOR_REMOVED);
   }
   for (const [key, item] of Object.entries(out)) {
     if (Object.hasOwn(deprecated, key)) fail(key, deprecated[key]!);

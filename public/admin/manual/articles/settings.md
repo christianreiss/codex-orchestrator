@@ -185,12 +185,13 @@ The **Claude client settings** editor at `/engines#claude-client` (inside the Cl
 
 | Field | Notes |
 |---|---|
-| `advisorModel` | Dropdown — Off, Opus, Sonnet, Fable (`ADVISOR_MODELS`; Haiku is not offered because Claude Code's own advisor picker ranks it below every model it could advise); marked experimental. Saving rejects (422) an unknown value or a pair that breaks the binary's rule that the advisor must rank at or above the fleet model; a stored full model ID such as `claude-opus-5-5` is kept and shown as is. A host model override that breaks the pair omits the key for that host only. |
 | `env` | Key-value pairs written to the `env` block. |
 | `permissionMode` | Dropdown of `CLAUDE_PERMISSION_MODES`; writes `permissions.defaultMode` in the delivered settings.json. Fleet default is `'auto'` (`DEFAULT_CLAUDE_PERMISSION_MODE`) — every managed host auto-approves tool calls unless pinned to `'default'` or another mode. |
 | `permissions` | Allow, ask, and deny lists. |
 | `statusLine.command` | String; type is fixed to `'command'`. The optional siblings Claude Code accepts (`padding`, `refreshInterval`, `hideVimModeIndicator`) survive a save. Any `statusLine` suppresses the fleet's default `cxx claude-quota-statusline`, so a malformed one used to take Claude quota telemetry offline silently; it is validated now. |
 | `hooks` | Event → hook list, edited via `HooksEditor`. Events are `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `SessionEnd`, `Stop`, `Notification`, `SubagentStop`, `PreCompact`, `PostCompact` (`HOOK_EVENTS`). Each entry is serialized in the shape the CLI parses — `{ matcher?, hooks: [{ type: "command", command }] }`; the editor still reads the older `{ matcher, commands[] }` shape back, so a stored document migrates on its next save. |
+
+Claude Code's native advisor (`advisorModel`) is off fleet-wide, so the editor has no field for it: every sync removes a local `advisorModel`, and agents use the fleet advisor (`advisor_ask`) instead.
 
 A live read-only preview of the rendered `settings.json` is shown alongside the editor. Saving this editor re-reads and preserves the canonical fleet `model` / `effortLevel`, so an older open form cannot overwrite a model-default change.
 
@@ -391,7 +392,7 @@ The following variables are read from the process environment at startup. They c
 - frontend/src/lib/components/provider-keys/ProviderKeysPanel.svelte, frontend/src/lib/components/provider-keys/ProviderKeyTable.svelte (the provider key tabs)
 - frontend/src/lib/components/policies/AuthorizationPolicy.svelte, frontend/src/lib/components/policies/TogglePolicy.svelte, frontend/src/lib/components/policies/CleanupPolicy.svelte (the Settings rows)
 - frontend/src/lib/components/settings/QuotasSection.svelte (Usage limits; sends `off`/`5`/`7`)
-- frontend/src/lib/components/authoring/HooksEditor.svelte, frontend/src/lib/constants/models.ts (hook shape, `HOOK_EVENTS`, `ADVISOR_MODELS`)
+- frontend/src/lib/components/authoring/HooksEditor.svelte, frontend/src/lib/constants/models.ts (hook shape, `HOOK_EVENTS`)
 - frontend/src/lib/legacy-admin-routes.ts (compatibility redirects)
 
 - `frontend/src/lib/components/settings/ClaudeFleetSettings.svelte` — fleet `settings.json` editor

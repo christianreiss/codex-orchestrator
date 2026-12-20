@@ -19,6 +19,12 @@ import (
 // (ANTHROPIC_PROFILE, ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID,
 // ANTHROPIC_WORKSPACE_ID, ANTHROPIC_SERVICE_ACCOUNT_ID) are listed because
 // Claude Code ranks them above the subscription OAuth login.
+//
+// The three advisor switches are listed for the same reason as the rest: an
+// inherited shell export must not re-enable Claude Code's deprecated native
+// advisor, which is off fleet-wide (the fleet advisor, advisor_ask, replaces
+// it). The overlay blanks the two ENABLE switches and sets
+// CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1; see runtimeAuthSettingsJSONForCLI.
 var runtimeAuthOverrideEnv = []string{
 	"CCR_OAUTH_TOKEN_FILE",
 	"ANTHROPIC_API_KEY",
@@ -49,6 +55,9 @@ var runtimeAuthOverrideEnv = []string{
 	"CLAUDE_CODE_API_BASE_URL",
 	"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
 	"CLAUDE_CODE_CUSTOM_OAUTH_URL",
+	"CLAUDE_CODE_DISABLE_ADVISOR_TOOL",
+	"CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR",
+	"CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL",
 	"CLAUDE_CODE_HFI_BEARER_TOKEN",
 	"CLAUDE_CODE_HOST_AUTH_ENV_VAR",
 	"CLAUDE_CODE_OAUTH_CLIENT_ID",

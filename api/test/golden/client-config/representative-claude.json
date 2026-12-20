@@ -180,8 +180,7 @@
             }
           ],
           "PreToolUse": []
-        },
-        "advisorModel": "claude-opus-5-5"
+        }
       },
       "owned_paths": [
         "language",
@@ -206,7 +205,7 @@
         "permissions.deny",
         "advisorModel"
       ],
-      "sha256": "29e0c3e9381df99457376bebbe6eb457e8b6ae31df5f455a7a4598a654454ed1",
+      "sha256": "02ce901cbcc375e49da5c34f74f5c17a459e93a5679ad2877fcefac826eaec26",
       "clamped": null
     }
   },
@@ -215,7 +214,7 @@
       "content": "{\n  \"language\": \"german\",\n  \"modelSettings\": {\n    \"claude-sonnet-4-6\": {\n      \"autoCompactWindow\": 300000,\n      \"effortLevel\": \"high\"\n    }\n  },\n  \"permissions\": {\n    \"defaultMode\": \"default\",\n    \"additionalDirectories\": [\n      \"/srv\"\n    ],\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ],\n    \"ask\": [\n      \"Bash(rm:*)\"\n    ],\n    \"deny\": [\n      \"Read(.env)\"\n    ]\n  },\n  \"attribution\": {\n    \"commit\": \"x\"\n  },\n  \"env\": {\n    \"DOTTED.KEY\": \"1\",\n    \"FOO\": \"bar\",\n    \"BAZ\": \"1\"\n  },\n  \"effortLevel\": \"high\",\n  \"model\": \"claude-sonnet-4-6\",\n  \"mcpServers\": {\n    \"clx\": {\n      \"command\": \"cxx\",\n      \"args\": [\n        \"communicator\",\n        \"mcp\",\n        \"claude\"\n      ],\n      \"env\": {\n        \"CXX_MCP_BEARER\": \"fixture-key\"\n      }\n    },\n    \"srv\": {\n      \"type\": \"http\",\n      \"url\": \"https://s.example/mcp\",\n      \"headers\": {\n        \"A\": \"b\"\n      }\n    },\n    \"stdio\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"x\"\n      ],\n      \"env\": {\n        \"E\": \"1\"\n      }\n    }\n  },\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"echo hi\"\n  },\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo stop\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": []\n  }\n}\n",
       "sha256": "ea1ff94fd81eca7718376ba73af092d3cb1c3aa6b6f6cf18e2109e16411e0209",
       "size_bytes": 1268,
-      "settings_sha256": "13409555ded6cddd8ea80048061ab622b8763ff2feb58166d0560b8f49e4414d"
+      "settings_sha256": "e00b632c27865749604f384cdc7d8ffcfc5601c2307b073905c8861199271b90"
     }
   }
 }

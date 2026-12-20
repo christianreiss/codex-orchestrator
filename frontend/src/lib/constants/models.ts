@@ -6,7 +6,7 @@
  * models:generate`, never the lists. This file keeps the picker sentinels and
  * the non-model choice lists.
  */
-import { ADVISOR_MODEL_OPTIONS, CLAUDE_MODEL_OPTIONS, type ModelOption } from "./models.generated";
+import { CLAUDE_MODEL_OPTIONS, type ModelOption } from "./models.generated";
 
 export {
   CLAUDE_MODEL_OPTIONS,
@@ -33,24 +33,6 @@ export const CLAUDE_MODELS: ModelOption[] = [
 ];
 
 /**
- * Sentinel value representing "advisor off" (omit `advisorModel` on save).
- * Non-empty for the same reason as INHERIT_MODEL: the Select component does not
- * reliably register selecting an empty-string item.
- */
-export const ADVISOR_OFF = "off";
-
-/**
- * Choices for the experimental Claude `advisorModel` settings.json key. The
- * ADVISOR_OFF sentinel means "off" (omit the field on save). The other values
- * are the native tier aliases Claude Code resolves to the current model version,
- * generated from the registry's advisor aliases.
- */
-export const ADVISOR_MODELS: ModelOption[] = [
-  { label: "Off", value: ADVISOR_OFF },
-  ...ADVISOR_MODEL_OPTIONS,
-];
-
-/**
  * Fleet default for the Claude `permissions.defaultMode` settings.json key.
  * `auto` = Claude Code auto-approves tool calls with background safety checks.
  * Keep in lock-step with DEFAULT_CLAUDE_PERMISSION_MODE in
@@ -62,7 +44,7 @@ export const DEFAULT_CLAUDE_PERMISSION_MODE = "auto";
  * Choices for the Claude `permissions.defaultMode` key. Values are exactly the
  * `--permission-mode` choices the upstream `claude` CLI accepts; keep in
  * lock-step with CLAUDE_PERMISSION_MODES in
- * api/src/services/config-normalizer.ts. Unlike model/advisor there is no
+ * api/src/services/config-normalizer.ts. Unlike model there is no
  * "off"/inherit sentinel — there is always an effective mode (auto by default).
  */
 export const CLAUDE_PERMISSION_MODES: ModelOption[] = [

@@ -97,7 +97,7 @@ func TestNativeAuthMutationForwardsCurrentAuthGrammar(t *testing.T) {
 	t.Setenv("CXX_NATIVE_TEST_ARGV", argvFile)
 	t.Setenv("CLX_CLAUDE_BIN", path)
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CXX_NATIVE_TEST_ARGV\"\n" +
-		"while [ \"$1\" = --settings ] || [ \"$1\" = --advisor ]; do shift 2; done\n" +
+		"while [ \"$1\" = --settings ] || [ \"$1\" = --max-turns ]; do shift 2; done\n" +
 		"case \"$1\" in login|logout) exit 0 ;; esac\nexit 7\n"
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -105,8 +105,8 @@ func TestNativeAuthMutationForwardsCurrentAuthGrammar(t *testing.T) {
 	for _, tc := range []struct{ args, want []string }{
 		{[]string{"login", "--method", "oauth"}, []string{"auth", "login", "--method", "oauth"}},
 		{[]string{"logout"}, []string{"auth", "logout"}},
-		{[]string{"--advisor", "opus", "login", "--email", "a@example.invalid"}, []string{"--advisor", "opus", "auth", "login", "--email", "a@example.invalid"}},
-		{[]string{"--advisor", "opus", "logout"}, []string{"--advisor", "opus", "auth", "logout"}},
+		{[]string{"--max-turns", "3", "login", "--email", "a@example.invalid"}, []string{"--max-turns", "3", "auth", "login", "--email", "a@example.invalid"}},
+		{[]string{"--max-turns", "3", "logout"}, []string{"--max-turns", "3", "auth", "logout"}},
 		{[]string{"auth", "login", "--method", "oauth"}, []string{"auth", "login", "--method", "oauth"}},
 		{[]string{"auth", "logout"}, []string{"auth", "logout"}},
 	} {

@@ -9,8 +9,6 @@
   import type { ClaudeConfigResponse, ClaudeConfigSettings } from "#lib/api/types.ts";
   import { ApiError } from "#lib/api/client.ts";
   import {
-    ADVISOR_MODELS,
-    ADVISOR_OFF,
     CLAUDE_PERMISSION_MODES,
     DEFAULT_CLAUDE_PERMISSION_MODE,
   } from "#lib/constants/models.ts";
@@ -45,7 +43,6 @@
   let statusLineCommand = $state("");
   /** The statusLine object as loaded, so unmanaged sibling keys survive a save. */
   let loadedStatusLine = $state<Record<string, unknown> | null>(null);
-  let advisorModel = $state(ADVISOR_OFF);
   let hooks = $state<HooksMap>({});
   let serverSha = $state<string | null>(null);
   let savedAt = $state<Date | null>(null);
@@ -94,7 +91,6 @@
     permissionMode = s.permissionMode || DEFAULT_CLAUDE_PERMISSION_MODE;
     statusLineCommand = typeof s.statusLine?.command === "string" ? s.statusLine.command : "";
     loadedStatusLine = s.statusLine ? { ...s.statusLine } : null;
-    advisorModel = s.advisorModel || ADVISOR_OFF;
     hooks = hooksFromConfig(s.hooks);
     advancedHooks = hasAdvancedHooks(s.hooks);
     initialForm = buildSettings();
@@ -153,8 +149,6 @@
     }
     if (Object.keys(hooksObj).length) out.hooks = hooksObj;
 
-    if (advisorModel && advisorModel !== ADVISOR_OFF) out.advisorModel = advisorModel;
-
     return out;
   }
   const builtSettings = $derived(buildSettings());
@@ -165,7 +159,9 @@
     mutationFn: async () => {
       const submitted = structuredClone($state.snapshot(builtSettings));
       const latest = await claudeSettingsApi.get();
-      const settings = mergeFormSettings(baseline, latest.settings ?? {}, initialForm, submitted);
+      // A stored document that fails some other check comes back raw and may still carry the
+      // retired native `advisorModel`, which the server now rejects; never send it back.
+      const { advisorModel: _retired, ...settings } = mergeFormSettings(baseline, latest.settings ?? {}, initialForm, submitted);
       return claudeSettingsApi.store({ settings, sha256: latest.sha256 ?? null, expected_revision: latest.revision });
     },
     onSuccess: (result) => {
@@ -237,20 +233,6 @@
   <StateBlock state="error" cause={query.error} message={`Could not load Claude settings: ${query.error instanceof Error ? query.error.message : "the server returned no reason"}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" />
 {:else}
   <fieldset disabled={!canManage || saveMutation.isPending} class="min-w-0 divide-y border-b border-border">
-    <section class="py-5" aria-labelledby="advisor-model-heading">
-      <div class="mb-3 max-w-3xl">
-        <h3 id="advisor-model-heading" class="text-body-sm font-semibold">
-          Advisor model
-          <Badge variant="secondary" class="ml-1 align-middle">experimental</Badge>
-        </h3>
-        <p class="mt-1 text-body-sm text-muted-foreground">
-          Sets <span class="font-mono">advisorModel</span> in settings.json. When set, the advisor tool
-          routes the full transcript to a stronger reviewer model. Off omits the key.
-        </p>
-      </div>
-      <ModelSelect bind:value={advisorModel} options={ADVISOR_MODELS} label="Advisor model" placeholder="Off" fallback={ADVISOR_OFF} />
-    </section>
-
     <section class="py-5" aria-labelledby="environment-variables-heading">
       <div class="mb-3 max-w-3xl">
         <h3 id="environment-variables-heading" class="text-body-sm font-semibold">Environment variables</h3>

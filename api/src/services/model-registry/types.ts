@@ -42,8 +42,6 @@ export interface ModelEntry {
   readonly sessionEfforts?: readonly string[];
   /** Claude: older native CLIs still read the top-level user `effortLevel` for it. */
   readonly legacyUserEffort?: boolean;
-  /** Claude: `advisor_rank` from the native catalog (advisor gates). */
-  readonly advisorRank?: number;
   /** Claude: Models API limits served by the Anthropic-compatible gateway. */
   readonly api?: { readonly maxInputTokens: number; readonly maxTokens: number; readonly line: ClaudeModelLine };
   /**

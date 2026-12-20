@@ -154,7 +154,6 @@ const CLAUDE_FULL = {
   statusLine: { type: 'command', command: 'echo hi' },
   hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo stop' }] }], PreToolUse: [] },
   permissions: { allow: ['Bash(ls:*)'], ask: ['Bash(rm:*)'], deny: ['Read(.env)'] },
-  advisorModel: 'claude-opus-5-5',
   mcp_servers: [
     { name: 'srv', url: 'https://s.example/mcp', http_headers: { A: 'b' } },
     { name: 'stdio', command: 'node', args: ['x'], env: { E: '1' } },

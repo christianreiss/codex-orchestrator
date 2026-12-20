@@ -6,7 +6,6 @@
  */
 import type { Engine } from '../../util/engine.js';
 import {
-  CLAUDE_ADVISOR_ALIASES,
   CLAUDE_DEFAULT_MODEL,
   CLAUDE_MODELS,
   CODEX_DEFAULT_MODEL,
@@ -20,7 +19,7 @@ import {
 import type { EngineRegistry, ModelEntry } from './types.js';
 
 export type { ClaudeModelLine, ModelEntry, ModelTier } from './types.js';
-export { CLAUDE_ADVISOR_ALIASES, CODEX_DEFAULT_EFFORT } from './data.js';
+export { CODEX_DEFAULT_EFFORT } from './data.js';
 
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number]['id'];
 export type GrokModel = (typeof GROK_MODELS)[number]['id'];
@@ -86,15 +85,3 @@ export function upgradeMap(engine: Engine): Record<string, string> {
   return out;
 }
 
-/** Claude `advisor_rank` per id and per alias of a ranked model. */
-export function claudeAdvisorRanks(): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const entry of registryModels('claude')) {
-    if (entry.advisorRank === undefined || entry.status === 'retired') continue;
-    out[entry.id] = entry.advisorRank;
-    for (const alias of entry.aliases ?? []) out[alias] = entry.advisorRank;
-  }
-  return out;
-}
-
-export const CLAUDE_ADVISOR_ALIAS_NAMES = Object.keys(CLAUDE_ADVISOR_ALIASES) as Array<keyof typeof CLAUDE_ADVISOR_ALIASES>;

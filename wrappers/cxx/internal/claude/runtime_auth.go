@@ -551,6 +551,9 @@ func runtimeAuthSettingsDir() (string, error) {
 	return filepath.Join(home, ".clx", "state", "runtime-auth"), nil
 }
 
+// advisorDisableEnv is Claude Code's switch that removes the native advisor.
+const advisorDisableEnv = "CLAUDE_CODE_DISABLE_ADVISOR_TOOL"
+
 func runtimeAuthSettingsJSONForCLI(args []string, cli string) ([]byte, error) {
 	env := make(map[string]string, len(runtimeAuthOverrideEnv))
 	for _, name := range runtimeAuthOverrideEnv {
@@ -571,6 +574,11 @@ func runtimeAuthSettingsJSONForCLI(args []string, cli string) ([]byte, error) {
 	// Routine native self-update must never add work to a wrapped launch,
 	// including an already-current global install or explicit CLI override.
 	env["DISABLE_AUTOUPDATER"] = "1"
+	// Claude Code's native advisor is deprecated and off fleet-wide; the fleet
+	// advisor (advisor_ask) replaces it. The loop above blanked the two ENABLE
+	// switches, so a user/project settings env cannot turn it back on; this one
+	// is the hard off.
+	env[advisorDisableEnv] = "1"
 	if isManagedClaudeCLI(cli) {
 		// These are documented native controls. Managed npm prefixes are
 		// immutable once published; fleet maintenance owns the next version.
@@ -708,6 +716,40 @@ func normalizeRuntimeAuthArgs(args []string) ([]string, bool) {
 		i = NativeOptionValueEnd(out, i)
 	}
 	return out, changed
+}
+
+// stripAdvisorFlag removes --advisor <model> / --advisor=<model> from the root
+// options. Claude Code's native advisor is off fleet-wide (see
+// advisorDisableEnv); the flag would only make it complain or select a model
+// the overlay then ignores. The second result reports whether it dropped one.
+func stripAdvisorFlag(args []string) ([]string, bool) {
+	var out []string
+	changed := false
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--" {
+			if changed {
+				out = append(out, args[i:]...)
+			}
+			break
+		}
+		end := NativeOptionValueEnd(args, i)
+		if name, _, _ := strings.Cut(args[i], "="); name == "--advisor" {
+			if !changed {
+				out = append(out, args[:i]...)
+			}
+			changed = true
+			i = end
+			continue
+		}
+		if changed {
+			out = append(out, args[i:end+1]...)
+		}
+		i = end
+	}
+	if !changed {
+		return args, false
+	}
+	return out, true
 }
 
 // claudeCleanupKeepDays is the cleanupPeriodDays clx sets while fleet session
