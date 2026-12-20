@@ -353,9 +353,11 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
   it('launches past an account at its quota reserve, and honours a soft preference only below it', async () => {
     const [a, b] = [await enroll('claude', 'reserve-a'), await enroll('claude', 'reserve-b')];
     const reset = new Date(Date.now() + 3600_000).toISOString();
+    // The weekly reset stays outside the default 24-hour reserve release, so the full reserve counts.
+    const weekly = new Date(Date.now() + 3 * 86_400_000).toISOString();
     // a at 70 %, b at 80 %: without a reserve a is the less used account.
     for (const [id, used] of [[a, 70], [b, 80]] as const)
-      await new ClaudeUsageService(owned, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
+      await new ClaudeUsageService(owned, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: weekly });
     expect((await accounts.acquire(1, 'claude', 'plain', 'plain-session', 85)).account.id).toBe(a);
     await accounts.release(1, 'claude', 'plain-session');
     // 20 reserved: a scores 90, over the 85 % limit; b (80) takes the launch.
