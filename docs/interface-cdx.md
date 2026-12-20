@@ -1639,7 +1639,12 @@ on stderr and exits 2.
 - **Nebula presentation.** When the colour profile Bubble Tea detects is
   truecolor (24-bit; inside tmux only with its RGB/`Tc` feature), the output is
   Unicode with colour, and the terminal has at least 76 by 23 cells, the picker
-  draws no boxes (operator request 2026-12-04, removed 2026-12-14, restored
+  draws no boxes. Where the environment says less (SSH drops `COLORTERM`), the
+  picker first asks the terminal: XTVERSION naming a truecolor emulator
+  (Konsole, VTE, WezTerm, iTerm2, kitty, Ghostty, foot, Contour, mintty), or
+  else an XTGETTCAP `RGB`/`Tc` answer, upgrades the profile; DA1 ends each
+  wave, the screen stays blank for at most 600 ms meanwhile, and nothing is
+  asked inside tmux or screen (cxx 1.1.11, `internal/launchpad/probe.go`) (operator request 2026-12-04, removed 2026-12-14, restored
   2026-12-16). Each engine is a soft cloud in its colour, painted in half-block
   pixels over the dark canvas; light filaments run from a centre star to each
   engine block; a sparse star field fills the sky under a title in the present

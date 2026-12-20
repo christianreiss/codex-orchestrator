@@ -65,6 +65,12 @@ type picker struct {
 	// profile is the colour depth Bubble Tea renders with; the nebula needs
 	// truecolor (see useProfile).
 	profile colorprofile.Profile
+	// The terminal probe (probe.go): whether it asked at all, its stage,
+	// the DA1 answers still due, and whether an answer proved truecolor.
+	probeAsked      bool
+	probe           probeStage
+	probeFences     int
+	trueColorProven bool
 	// pan is how many frames of panFrames the camera has travelled toward
 	// the engine page (panIn) or back to the compass or the model cross, for
 	// compass slot panSlot. charge and band count frames since the effort or
@@ -218,11 +224,11 @@ func (p *picker) current() Engine { return p.engines[p.focus] }
 func (p *picker) Init() tea.Cmd {
 	switch p.stage {
 	case stageGrid:
-		return tea.Batch(p.restart(true), p.loadFleet())
+		return tea.Batch(p.probeStart(), p.restart(true), p.loadFleet())
 	case stageModels:
-		return tea.Batch(p.idleTick(), p.loadFleet()) // no reveal: the cross opens in place, as the compass does
+		return tea.Batch(p.probeStart(), p.idleTick(), p.loadFleet()) // no reveal: the cross opens in place, as the compass does
 	}
-	return tea.Batch(p.idleTick(), p.prefetchFleet())
+	return tea.Batch(p.probeStart(), p.idleTick(), p.prefetchFleet())
 }
 
 // idleTick starts the nebula's ambient clock; nil when nothing idles.
@@ -259,6 +265,9 @@ func (p *picker) tick() tea.Cmd {
 }
 
 func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, handled := p.probeUpdate(msg); handled {
+		return p, cmd
+	}
 	switch msg := msg.(type) {
 	case fleetMsg:
 		p.acceptFleet(msg)
@@ -269,6 +278,9 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.keepSelectionOnCross()
 		return p, p.wake(idled)
 	case tea.ColorProfileMsg:
+		if cmd, reverted := p.profileUpdate(msg.Profile); reverted {
+			return p, cmd
+		}
 		idled := p.idles()
 		p.useProfile(msg.Profile)
 		p.keepSelectionOnCross()

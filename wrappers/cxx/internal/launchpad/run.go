@@ -37,6 +37,9 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, engines []Engine, las
 	// emits, and the first sized frame is right.
 	profile := terminalProfile(out, os.Environ())
 	p.useProfile(profile)
+	// Over SSH the environment hides truecolor (no COLORTERM): ask the
+	// terminal itself (probe.go).
+	p.startProbe(os.Getenv)
 	final, err := tea.NewProgram(p, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithColorProfile(profile)).Run()
 	if err != nil {
 		return Selection{}, err
