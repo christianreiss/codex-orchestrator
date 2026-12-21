@@ -1900,7 +1900,7 @@ and deployment. See `docs/interface-api.md` for the event and delivery contract.
 
 Activity shows meaningful changes, without generic MCP history or log-retention controls. Secret reads keep fail-closed audits, and protocol events keep their state/cursor roles. Remote Git provenance, unmanaged-target claims, structured MCP conflicts and bounded interactive suspend recovery are documented in the interface and coordination contracts.
 
-For a self-hosted control-plane rollout run `python3 scripts/deploy-detached.py -- --no-backup --no-cleanup --service api`. The systemd unit survives SSH/native/API interruption; inspect the printed result.json and deploy.log paths. An accepted launcher is not deployment success. The result distinguishes the initial and final checkout revisions and includes the deploy exit code; HOME/PATH are retained explicitly.
+For a self-hosted control-plane rollout run `python3 scripts/deploy-detached.py -- --no-backup --no-builder-prune --service api`. The systemd unit survives SSH/native/API interruption; inspect the printed result.json and deploy.log paths. An accepted launcher is not deployment success. The result distinguishes the initial and final checkout revisions and includes the deploy exit code; HOME/PATH are retained explicitly. `--no-cleanup` would also skip pruning this installation's replaced images and leave the old image on disk, so do not use it for a normal rollout; `--no-builder-prune` still removes them and only spares the shared Docker host's build cache.
 
 MCP transport health uses the JSON-RPC `ping` method. Empty batches, malformed IDs and non-object parameter envelopes are rejected before dispatch; see [MCP methods](MCP.md#json-rpc-methods).
 
