@@ -737,6 +737,38 @@ describe('Git Director feedback sweep (registration state, remotes, nesting, lis
     },
   );
 
+  it.each(['codex', 'claude', 'grok', 'kimi'] as const)(
+    '%s registers several separate repositories by binding each in turn, keeping earlier registrations mergeable (0a165f7c, 7f0cc718)',
+    async (engine) => {
+      const h = setup(engine);
+      const bind = (root: string) => h.service.update(h.sessionId, h.token, {
+        workspace: { cwd: root, git_status: 'repository', git_root: root, git_common_dir: `${root}/.git`, branch: 'work' },
+      });
+      const repoA = { ...base, engine }, repoB = { ...repoA, worktree_path: '/other', clone_dir: '/other/.git', repo_root: '/other' };
+      await bind('/repo');
+      await claimRepo(h);
+      const a = await as(h, () => h.git.register(repoA, h.host));
+      // A separate repository while bound elsewhere: the refusal names the step and that it keeps repo A.
+      const refusal = await as(h, () => h.git.register(repoB, h.host)).catch((error: unknown) => error);
+      expect(refusal).toMatchObject({ code: 'git_director_owner_required', extra: { linked_worktree_unmet: 'clone_dir_differs' } });
+      expect((refusal as Error).message).toContain('Rebinding keeps the other registrations and claims of this session');
+      expect((refusal as Error).message).toContain('a native child asks its parent');
+      const generation = h.state.snapshot().sessions.get(h.sessionId)!.bindingGeneration;
+      await bind('/other');
+      expect(h.state.snapshot().sessions.get(h.sessionId)!.bindingGeneration).toBe(generation);
+      const b = await as(h, () => h.git.register(repoB, h.host));
+      expect(b).toMatchObject({ registered: true, agent_address_bound: true });
+      await claimRepo(h, '/other', '/other/.git');
+      const merge = (worktree_path: string) => as(h, () => h.git.requestMerge({
+        worktree_path, target_branch: 'main', changed_paths: ['src/a.ts'], client_request_id: randomUUID(),
+      }, h.host));
+      // Repository A, registered under the earlier binding, still merges under its lease.
+      expect((await merge('/repo')).verdict).toBe('allow');
+      expect((await merge('/other')).verdict).toBe('allow');
+      expect(h.state.snapshot().table('gitWorktrees').get(String(a.worktree_id))).toMatchObject({ status: 'active', agentSessionId: h.sessionId });
+    },
+  );
+
   it('filters git_list by remote_url and clone_dir (ee7397de)', async () => {
     const h = setup();
     await withWorkspace(h);

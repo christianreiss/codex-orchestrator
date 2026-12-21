@@ -1815,7 +1815,12 @@ All four engine config GET/store routes share the revision contract: `revision` 
   and registration intact. A separate repository nested inside the bound
   checkout (a submodule or vendored clone) registers directly with its own
   explicit `clone_dir`. For other workspaces, use `agent_context_update`
-  (`git_director_owner_required`). Native registration refusals identify the
+  (`git_director_owner_required`). A native child cannot rebind the shared
+  session, so its parent binds the target checkout before delegating; the
+  refusal says so. Rebinding changes neither the binding generation nor this
+  session's earlier registrations and claims, so a task that changes several
+  separate repositories binds and registers each in turn, and every
+  registration stays mergeable under its own lease. Native registration refusals identify the
   differing `host_id`, `engine` or `worktree_path` in `mismatch_fields`; an already
   matching checked-in workspace requires no additional context update. Field names
   are diagnostic only: authentication and native attachment requirements remain.
@@ -3069,6 +3074,10 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `checkout_root` (nullable), falls back to directory matching without caller
   Git-root metadata, and marks coverage limited if the caller has no Git root
   or any eligible local peer has missing/unavailable workspace metadata.
+  Without a caller Git root the result adds `checkout_hint`: occupancy is
+  answered for the session's bound workspace, never for a path argument, so
+  a session launched outside the repository binds it with
+  `agent_context_update` and repeats the query (a native child asks its parent).
   The shared wrapper verifies the returned checkout root with local Git and
   reports unknown occupancy if that root has disappeared. The HTTP service
   can only see registered workspace metadata. Unknown peers on other hosts
