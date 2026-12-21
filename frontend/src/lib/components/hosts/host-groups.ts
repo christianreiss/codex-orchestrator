@@ -1,37 +1,34 @@
 /**
- * The Hosts list's groups: Needs attention, Offline, Online, like the Android Hosts screen. A host
- * lands in exactly one group.
- *
- * - Needs attention: the host has a call to action (`hostAttention`: a waiting access request, or a
- *   never-contacted host whose next step is the install command). The group counts exactly what the
- *   status filter, the sort and the verdict count (`attentionCount`), so the page has one number.
- * - Offline: seen before and offline now. Plain status; the host repairs itself when it returns.
- * - Online: the rest.
+ * The Hosts list's groups: Offline, then Online. A host lands in exactly one group, by its status.
+ * There is no group of its own for hosts that need the operator: a waiting access request or a
+ * host not installed yet stays a row in its status group, with the remedy and its button in the
+ * Status cell, and sorts to the top of that group (request first: it expires). A host not
+ * installed yet has no connection, so it is filed under Offline. The "Needs attention" filter and
+ * the verdict count still find them (`attentionCount`).
  *
  * Pure and import-free at runtime.
  */
 import type { HostStatusKind } from "#lib/api/hosts.ts";
 import type { AttentionItem } from "./hostAttention";
 
-export type HostGroupId = "attention" | "offline" | "online";
+export type HostGroupId = "offline" | "online";
 
 export const HOST_GROUPS: ReadonlyArray<{ id: HostGroupId; label: string }> = [
-  { id: "attention", label: "Needs attention" },
   { id: "offline", label: "Offline" },
   { id: "online", label: "Online" },
 ];
 
-export function hostGroup(items: readonly AttentionItem[], kind: HostStatusKind): HostGroupId {
-  if (items.length > 0) return "attention";
-  return kind === "offline" ? "offline" : "online";
+export function hostGroup(kind: HostStatusKind): HostGroupId {
+  return kind === "offline" || kind === "not-installed" ? "offline" : "online";
 }
 
-/** Inside Needs attention a waiting access request comes first: it expires. */
+/** Inside a group: a waiting access request first (it expires), then a host to install, then the rest. */
 export function groupRank(items: readonly AttentionItem[]): number {
-  return items.some((item) => item.id === "access-request") ? 0 : 1;
+  if (items.some((item) => item.id === "access-request")) return 0;
+  return items.length > 0 ? 1 : 2;
 }
 
-/** Group order, then the request first, then the name. */
+/** Group order, then what needs the operator, then the name. */
 export function compareGrouped<T extends { items: readonly AttentionItem[]; group: HostGroupId; name: string }>(a: T, b: T): number {
   const order = (row: T) => HOST_GROUPS.findIndex((group) => group.id === row.group);
   return order(a) - order(b) || groupRank(a.items) - groupRank(b.items) || a.name.localeCompare(b.name);

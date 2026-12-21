@@ -32,6 +32,8 @@ export interface HostPresence {
   presence_observed_at?: string;
   presence_fresh_seconds?: number;
   last_contact_at?: string | null;
+  /** The host has reached the server at least once; false means the install command has not run yet. */
+  installed?: boolean;
 }
 
 /** The fields both host answers carry. */

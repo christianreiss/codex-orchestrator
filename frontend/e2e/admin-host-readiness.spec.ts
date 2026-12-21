@@ -65,7 +65,6 @@ test('mobile sort labels stay inside their keyboard-operable buttons at 320px', 
   await page.getByRole('button', { name: 'Search and filter hosts' }).click();
   const sort = page.getByRole('group', { name: 'Sort hosts' });
   const name = sort.getByRole('button', { name: 'Name', exact: true });
-  const attention = sort.getByRole('button', { name: 'Needs attention' });
   const lastContact = sort.getByRole('button', { name: 'Last contact' });
   await expect(sort.getByRole('button', { name: 'By state' })).toHaveAttribute('aria-pressed', 'true');
 
@@ -82,11 +81,6 @@ test('mobile sort labels stay inside their keyboard-operable buttons at 320px', 
   }
   await expectLabelsInsideButtons();
   await name.focus();
-  await page.keyboard.press('Tab');
-  await expect(attention).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(attention).toHaveAttribute('aria-pressed', 'true');
-  await expectLabelsInsideButtons();
   await page.keyboard.press('Tab');
   await expect(lastContact).toBeFocused();
   await page.keyboard.press('Space');

@@ -39,7 +39,7 @@
 {:else}
 <span
   class={cn(
-    "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-caption",
+    "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-caption",
     palette[tone],
     className,
   )}

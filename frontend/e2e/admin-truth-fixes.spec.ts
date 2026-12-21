@@ -45,12 +45,15 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   await expect(row("online.example.test").locator('[data-tone="plain"]')).toHaveText("Online");
   await expect(row("gone.example.test").locator('[data-tone="muted"]')).toHaveText("Offline");
   await expect(page.locator("tbody").locator(".bg-success-muted, .bg-destructive-muted")).toHaveCount(0);
-  // Grouped by state: the never-contacted host needs its install command; the seen-and-gone host is plain Offline.
+  // Grouped by state, no group of its own for what needs the operator: the never-contacted host sits
+  // at the top of Offline with its install command; the seen-and-gone host follows as plain Offline.
   const groups = await page.locator("tbody tr[data-group]").evaluateAll((rows) => rows.map((row) => row.textContent?.replace(/\s+/g, " ").trim()));
-  expect(groups).toEqual(["Needs attention 1", "Offline 1", "Online 1"]);
+  expect(groups).toEqual(["Offline 2", "Online 1"]);
+  const order = await page.locator("tbody tr[data-host-id]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-host-id")));
+  expect(order).toEqual(["3", "2", "1"]);
   const chips = page.getByRole("group", { name: "Show hosts" });
   // Offline means seen before and gone now (D-24). The never-installed host needs an operator (its
-  // install command) and is found under Needs attention; the seen-and-gone host repairs itself.
+  // install command) and is found by the Needs attention filter; the seen-and-gone host repairs itself.
   await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("3");
   await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("1");
   await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("1");
@@ -63,6 +66,19 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   await chips.getByRole("button", { name: /^All hosts/ }).click();
   await expect(row("fresh.example.test")).toContainText("Run the install command on the machine");
   await expect(row("fresh.example.test").getByRole("button", { name: /^Show install command/ })).toBeVisible();
+});
+
+test("Hosts: a host that ran before contact times were kept is Offline, last contact Unknown, not Not installed yet", async ({ page }) => {
+  const list = [host(4, "legacy.example.test", { presence: "offline", last_contact_at: null, installed: true, ip4: "192.0.2.7" })];
+  await hostsPage(page, (route) => route.fulfill({ json: { status: "ok", data: { hosts: list } } }));
+  const row = page.getByRole("row", { name: /legacy\.example\.test/ });
+  await expect(row).toContainText("Offline");
+  await expect(row).toContainText("Unknown");
+  await expect(row).not.toContainText("Not installed yet");
+  await expect(row).not.toContainText("Never");
+  // The bound address is not part of the name: it lives on the host page.
+  await expect(row).not.toContainText("192.0.2.7");
+  await expect(page.getByRole("columnheader", { name: /Needs attention/ })).toHaveCount(0);
 });
 
 test("Hosts: an offline host, an open window and a version-drifted host are not counted and show no call to action", async ({ page }) => {

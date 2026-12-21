@@ -1,7 +1,7 @@
 /**
  * URL-synced state for the hosts list: one status filter, optional attribute
  * filters ("More filters"), search and sort. Without a `sort` parameter the rows
- * are grouped by attention (Needs attention, Offline, Online;
+ * are grouped by status (Offline, Online; what needs the operator first inside each,
  * host-groups.ts); choosing a sort turns the grouping off, and "Group by state"
  * (`setSort("group")`) turns it back on. Construct it during component init (it
  * registers an effect for the debounced search).
@@ -23,7 +23,7 @@ import { hostLacksCredentials, hostMatchesQuery } from "./host-list-match";
 
 export type StatusFilter = "all" | "online" | "offline" | "attention";
 export type FlagFilter = "vip" | "roaming" | "secure" | "insecure" | "unprovisioned";
-export type SortField = "group" | "fqdn" | "last_refresh" | "attention";
+export type SortField = "group" | "fqdn" | "last_refresh";
 export type SortDir = "asc" | "desc";
 
 export const STATUS_OPTIONS: Array<{ id: StatusFilter; label: string }> = [
@@ -44,7 +44,7 @@ export const FLAG_OPTIONS: Array<{ id: FlagFilter; label: string; hint: string }
 
 const STATUS_IDS = STATUS_OPTIONS.map((o) => o.id);
 const FLAG_IDS = FLAG_OPTIONS.map((o) => o.id);
-const SORT_FIELDS: SortField[] = ["group", "fqdn", "last_refresh", "attention"];
+const SORT_FIELDS: SortField[] = ["group", "fqdn", "last_refresh"];
 
 export interface HostRow {
   host: HostListItem;
@@ -108,11 +108,11 @@ export class HostsListState {
     const pending = this.#pending();
     return this.#hosts().map((host) => {
       const items = hostAttention(host, { pendingApproval: pending.has(host.id), now: this.now });
-      return { host, items, attention: attentionCount(items), group: hostGroup(items, hostStatusKind(host, this.now)) };
+      return { host, items, attention: attentionCount(items), group: hostGroup(hostStatusKind(host, this.now)) };
     });
   });
 
-  /** True when the rows come in attention groups (no explicit sort). */
+  /** True when the rows come in status groups (no explicit sort). */
   grouped = $derived(this.sortField === "group");
 
   counts = $derived({
@@ -149,7 +149,6 @@ export class HostsListState {
         if (bv === null) return -1;
         return (av - bv) * dir;
       }
-      if (this.sortField === "attention") return (a.attention - b.attention) * dir || a.host.fqdn.localeCompare(b.host.fqdn);
       return a.host.fqdn.localeCompare(b.host.fqdn) * dir;
     });
   });

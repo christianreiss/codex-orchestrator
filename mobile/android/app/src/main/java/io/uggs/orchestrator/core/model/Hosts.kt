@@ -109,6 +109,8 @@ data class Host(
     val access: HostAccess? = null,
     @SerialName("pending_requests") val pendingRequests: Int? = null,
     @SerialName("last_seen_at") val lastSeenAt: String? = null,
+    /** False only for a host that never reached the server; null from a server older than the field. */
+    val installed: Boolean? = null,
     // Default (daemon-only) view.
     @SerialName("default_cwd") val defaultCwdLegacy: String? = null,
     val health: HostHealth? = null,

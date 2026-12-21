@@ -227,6 +227,28 @@ describe('GET /admin/hosts', () => {
     } finally { await local.close(); }
   });
 
+  it('calls a host installed when it ran once, even without a contact time left', async () => {
+    const db = createDbFake();
+    // Older than the contact column: its logs were pruned before 0082 could backfill it.
+    seedHost(db, { id: 11, fqdn: 'legacy.example.org', engines: 'claude', apiCalls: 3, wrapperVersion: '2026.01.28-01', lastContactAt: null });
+    seedHost(db, { id: 12, fqdn: 'fresh.example.org', engines: 'claude', apiCalls: 0, lastContactAt: null, createdAt: new Date().toISOString() });
+    seedHost(db, { id: 13, fqdn: 'seen.example.org', engines: 'claude' });
+    seed(db, versions, { name: 'inactivity_window_days', version: '0', updatedAt: at });
+    const local = Fastify({ logger: false });
+    await local.register(cookie); await local.register(requestIdPlugin); await local.register(envelopePlugin);
+    local.decorate('requireAdmin', async () => undefined); local.decorate('resolveAdmin', async () => null);
+    await registerAdminOverviewRoutes(local, { db: db as never, env: { ...loadTestEnv(), ADMIN_WS_ENABLED: false }, keyring: testKeyring() });
+    try {
+      const list = (await local.inject({ method: 'GET', url: '/admin/hosts' })).json().data.hosts as Array<{ id: number; installed: boolean; last_contact_at: string | null }>;
+      const byId = new Map(list.map((host) => [host.id, host]));
+      expect(byId.get(11)).toMatchObject({ installed: true, last_contact_at: null });
+      expect(byId.get(12)).toMatchObject({ installed: false, last_contact_at: null });
+      expect(byId.get(13)?.installed).toBe(true);
+      const detail = (await local.inject({ method: 'GET', url: '/admin/hosts/11/detail' })).json().data.host;
+      expect(detail).toMatchObject({ installed: true });
+    } finally { await local.close(); }
+  });
+
   it('returns independent Grok host metadata and release freshness in the detail response', async () => {
     const db = createDbFake();
     const fetchedAt = new Date().toISOString();

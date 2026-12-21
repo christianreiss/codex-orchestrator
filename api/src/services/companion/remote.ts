@@ -282,6 +282,7 @@ export class CompanionRemote {
             access: row.secure === 1 ? null : { open: hostOpen || fleetWindow.open, until, fleet: fleetWindow.open },
             pending_requests: pendingByHost ? (pendingByHost.get(row.id) ?? 0) : null,
             last_seen_at: presence.get(row.id)?.last_contact_at ?? null,
+            installed: presence.get(row.id)?.installed ?? true,
           };
         }),
     );

@@ -1,7 +1,9 @@
 /**
  * "Needs attention" for one host: calls to action only, each with its button.
  * There are exactly two: an access request waiting for an answer, and a host
- * that was never contacted, whose next step is to run the install command.
+ * that never reached the server (API `installed: false`), whose next step is to
+ * run the install command. A host that ran once but has no contact time left is
+ * installed and merely offline.
  *
  * Everything that repairs itself on the host's next run or update is not here:
  * offline and open access show in the Status column,

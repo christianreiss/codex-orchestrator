@@ -13,7 +13,6 @@
   const ORDERS: ReadonlyArray<{ field: SortField; label: string }> = [
     { field: "group", label: "By state" },
     { field: "fqdn", label: "Name" },
-    { field: "attention", label: "Needs attention" },
     { field: "last_refresh", label: "Last contact" },
   ];
   const count = (id: string): number | undefined =>

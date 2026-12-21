@@ -6,7 +6,7 @@
    */
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
-  import { HOST_STATUS_PILL, hostEngines, hostLastSeen, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
+  import { HOST_STATUS_PILL, hostEngines, hostLastSeen, hostLastSeenFallback, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
   import type { HostDetail } from "#lib/api/types.ts";
   import EngineChips from "../EngineChips.svelte";
   import InsecureCountdown from "../InsecureCountdown.svelte";
@@ -25,7 +25,7 @@
   </div>
   <div class="min-w-0">
     <dt class="text-caption text-muted-foreground">Last contact</dt>
-    <dd class="mt-0.5"><Timestamp value={hostLastSeen(host)} fallback="Never" /></dd>
+    <dd class="mt-0.5"><Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host)} /></dd>
   </div>
   <div class="col-span-2 min-w-0">
     <dt class="text-caption text-muted-foreground">Engines</dt>

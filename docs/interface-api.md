@@ -5864,7 +5864,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
 #### Hosts fleet view, approvals, starts
 
 - `GET /companion/v1/hosts?view=fleet` — `admin.read`. Only `view=fleet` switches; no `view` (the 0.10.x APKs) or any other value returns the daemon-only `{hosts:[…]}` cards described above. Lists every visible host: server-owned (internal) hosts and temporary hosts past `expires_at` are left out, as on the console host list. Response `{generated_at, fleet_window:{open,until}, hosts:[…]}`, hosts sorted by FQDN; `until` is null while the fleet window is closed. Per host:
-  - `id`, `fqdn`, `short_name` (first FQDN label), `secure`, `engines` (assigned and switched on fleet-wide; not necessarily ready on the daemon), `last_seen_at` (the console's `last_contact_at`, null when never seen).
+  - `id`, `fqdn`, `short_name` (first FQDN label), `secure`, `engines` (assigned and switched on fleet-wide; not necessarily ready on the daemon), `last_seen_at` (the console's `last_contact_at`, null when never seen or not known), `installed` (the console's `installed`: false only for a host that never reached the server, so a null `last_seen_at` alone does not mean "not installed").
   - `daemon`: `{state, slots_total, slots_free, sessions_running, startable, default_cwd}`, or null when the host has no enabled daemon (none configured, switched off, or a timed daemon past its deadline). `state` is the daemon health state (`green|yellow|red`); `slots_free` counts queued, running and stopping work of all operators against `slots_total`; `sessions_running` counts running and stopping sessions; `startable` is the same predicate as the default view.
   - `reasons`: the daemon health reasons, passed through for `installation_pending`, `heartbeat_expired`, `reconnecting`, `service_user_mismatch`, `no_engine_ready`, `engines_partially_ready`, `busy`, `host_access_blocked`, `insecure_window_closed`, `messaging_or_api_disabled`; anything else is `daemon_error`. A daemon-less host has `[]`, an inactive one `["host_access_blocked"]`.
   - `status`, first match wins: an inactive host, or one whose daemon view failed to build (`reasons:["daemon_error"]`, `daemon:null`; the rest of the list is unaffected), is `problem`. Without a daemon: `offline` when the host has no live connection, else `no_remote_start`. With a daemon: `host_access_blocked`, `messaging_or_api_disabled` or `service_user_mismatch` → `problem`; `reconnecting` or `heartbeat_expired` → `offline`, or `problem` while another connection of the host is still live; `installation_pending` or `migration_pending` → `setting_up`; `daemon_error` or `no_engine_ready` → `problem`; `insecure_window_closed` → `no_remote_start`; `busy` or no free slot → `busy`; startable → `ready`; otherwise `no_remote_start`.
@@ -7703,8 +7703,14 @@ canonical room history after invalidation.
 ### Host connection evidence and server history retention
 
 `GET /admin/hosts` and `GET /admin/hosts/{id}/detail` add `presence` (`online|offline`),
-`presence_heartbeat_at`, `presence_observed_at`, `presence_fresh_seconds` (45), and
-`last_contact_at`. Online requires a fresh bound agent heartbeat or connected communicator.
+`presence_heartbeat_at`, `presence_observed_at`, `presence_fresh_seconds` (45),
+`last_contact_at`, and `installed`. Online requires a fresh bound agent heartbeat or connected communicator.
+`installed` is true once the host has reached the server: a contact time, a live connection, or
+the provisioning evidence pruning uses (`hostProvisioned`: API calls, a reported CLI or wrapper
+version, an auth digest or refresh). A host can be installed with `last_contact_at` null: it ran
+before the contact column existed and migration 0082 found no surviving log rows for it (0232
+fills what `last_cron_check` still knows). The console shows "Not installed yet" only for
+`installed: false`, and "Unknown" as the last contact of an installed host without one.
 A permanent host’s first authenticated Communicator connection persists its open transport before
 the server returns `ready`. Overlapping connections share one open record. The final disconnect
 persists the observed end time. Continuous connections have no periodic checkpoint, including

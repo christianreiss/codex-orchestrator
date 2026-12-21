@@ -72,11 +72,13 @@ fun hostStatus(host: Host): HostStatusCode {
 
 /**
  * A host that was added but never made contact: the install command has not run on it yet (console `not-installed`).
- * Only the fleet view says so: a daemon-less host without a live connection is `offline`, and one never seen has no
- * `last_seen_at`. It is a next step, not a failure.
+ * Only the fleet view says so: a daemon-less host without a live connection is `offline`, and the server's `installed`
+ * is false. A host that ran before contact times were recorded has no `last_seen_at` but is installed; only a server
+ * older than `installed` leaves the missing `last_seen_at` as the evidence. It is a next step, not a failure.
  */
 fun notInstalled(host: Host): Boolean =
-    host.status == HostStatusCode.Offline && host.daemon == null && host.health == null && host.lastSeenAt.isNullOrBlank()
+    host.status == HostStatusCode.Offline && host.daemon == null && host.health == null &&
+        (host.installed?.not() ?: host.lastSeenAt.isNullOrBlank())
 
 /**
  * "Needs attention" on the Hosts screen holds calls to action only (operator rule C1, console `hostAttention`): an

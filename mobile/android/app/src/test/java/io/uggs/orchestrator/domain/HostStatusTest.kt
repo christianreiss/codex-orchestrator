@@ -76,6 +76,9 @@ class HostStatusTest {
         assertFalse(notInstalled(host("""{"id":6,"fqdn":"old","status":"offline","last_seen_at":"2026-10-26T08:00:00Z"}""")))
         assertFalse(notInstalled(host("""{"id":7,"fqdn":"d","status":"offline","daemon":{"state":"offline"}}""")))
         assertFalse(notInstalled(host("""{"id":8,"fqdn":"p","status":"problem","reasons":["host_access_blocked"]}""")))
+        // The server's installed flag wins: ran once with no contact time left is installed; installed=false is not.
+        assertFalse(notInstalled(host("""{"id":9,"fqdn":"legacy","status":"offline","last_seen_at":null,"installed":true}""")))
+        assertTrue(notInstalled(host("""{"id":10,"fqdn":"new2","status":"offline","last_seen_at":null,"installed":false}""")))
     }
 
     @Test fun remoteStatusCodes() {

@@ -624,8 +624,8 @@ export function hostCxxWrapperState(
 }
 
 /**
- * `not-installed` is a host that has never made an authenticated contact: it was
- * added but the install command has not run yet. It is a next step, not a failure,
+ * `not-installed` is a host that has never reached the server (`hostInstalled`): it
+ * was added but the install command has not run yet. It is a next step, not a failure,
  * so it is never `offline`.
  */
 export type HostStatusKind = "online" | "offline" | "not-installed" | "auth-missing";
@@ -646,6 +646,19 @@ export function hostLastSeen(host: Partial<HostListItem>): string | null {
   return ms === null ? null : new Date(ms).toISOString();
 }
 
+/**
+ * Has the host ever reached the server? The API's `installed` says so even when no contact time
+ * survives (hosts older than the contact column); without it, a contact time is the evidence.
+ */
+export function hostInstalled(host: Partial<HostListItem>): boolean {
+  return host.installed ?? hostLastSeenMs(host) !== null;
+}
+
+/** What "Last contact" says without a time: "Never" for a host not installed yet, else "Unknown". */
+export function hostLastSeenFallback(host: Partial<HostListItem>): string {
+  return hostInstalled(host) ? "Unknown" : "Never";
+}
+
 export function hostHasRequiredAuth(
   host: HostEngineFields & Pick<HostListItem, "canonical_digest" | "claude_canonical_digest" | "grok_canonical_digest" | "kimi_canonical_digest" | "authed">,
 ): boolean {
@@ -662,7 +675,7 @@ export function hostHasRequiredAuth(
 
 export function hostStatusKind(host: HostListItem | HostDetail, nowMs = Date.now()): HostStatusKind {
   const raw = (host.status ?? "").toLowerCase();
-  if (raw !== "disabled" && host.presence !== "online" && hostLastSeenMs(host) === null) return "not-installed";
+  if (raw !== "disabled" && host.presence !== "online" && !hostInstalled(host)) return "not-installed";
   if (raw === "offline" || raw === "stale" || raw === "disabled") return "offline";
   if (host.presence !== "online") return "offline";
   if (host.presence_source === "connection") return "online";

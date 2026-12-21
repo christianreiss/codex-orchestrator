@@ -12,7 +12,7 @@
   import * as Popover from "#lib/components/ui/popover/index.ts";
   import SortableHead from "#lib/components/data-table/SortableHead.svelte";
   import { hostDaemonsQuery } from "#lib/api/hostDaemons.ts";
-  import { HOST_STATUS_PILL, hostLastSeen, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
+  import { HOST_STATUS_PILL, hostLastSeen, hostLastSeenFallback, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
   import { accessDenied, errorText } from "#lib/api/access-denied.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
   import DaemonIndicator from "./DaemonIndicator.svelte";
@@ -71,7 +71,7 @@
   }
 </script>
 
-<!-- The call to action and its one button, in place (C1: a waiting access request or the install command). -->
+<!-- The call to action and its one button, in the Status cell (C1: a waiting access request or the install command). -->
 {#snippet attention(host: HostListItem, items: AttentionItem[])}
   <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
     <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{items[0].text}</span>
@@ -125,7 +125,7 @@
   emptyIcon={Server}
   caption="Hosts"
   group={list.grouped ? (row: HostRow) => ({ id: row.group, label: GROUP_LABEL[row.group] }) : undefined}
-  columns={5}
+  columns={4}
 >
   {#snippet emptyAction()}
     {#if $authStore.can("hosts.security_transition")}<Button variant="outline" size="sm" onclick={onAdd}><Plus class="h-4 w-4" /> Add host</Button>{/if}
@@ -133,7 +133,6 @@
   {#snippet head()}
     <SortableHead label="Name" active={list.sortField === "fqdn"} dir={list.sortDir} onclick={() => list.setSort("fqdn")} />
     <Table.Head>Status</Table.Head>
-    <SortableHead label="Needs attention" active={list.sortField === "attention"} dir={list.sortDir} onclick={() => list.setSort("attention")} />
     <Table.Head>Engines</Table.Head>
     <SortableHead label="Last contact" active={list.sortField === "last_refresh"} dir={list.sortDir} onclick={() => list.setSort("last_refresh")} />
   {/snippet}
@@ -145,21 +144,14 @@
           <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline"><HostName name={host.fqdn} /></a>
           <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
         </span>
-        <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
         <HostUpdateSteps compact update={host.cxx_update} host={host.fqdn} />
       </Table.Cell>
-      <Table.Cell>
+      <Table.Cell class="max-w-[28rem]">
         <span class="inline-flex flex-wrap items-center gap-1.5">
           <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
           {#if isInsecureWindowActive(host)}<InsecureCountdown plain until={host.insecure_enabled_until} />{/if}
         </span>
-      </Table.Cell>
-      <Table.Cell class="max-w-[28rem]">
-        {#if items.length === 0}
-          <span class="sr-only">Nothing needs attention</span>
-        {:else}
-          {@render attention(host, items)}
-        {/if}
+        {#if items.length > 0}<div class="mt-1">{@render attention(host, items)}</div>{/if}
       </Table.Cell>
       <Table.Cell>
         <span class="flex flex-wrap items-center gap-2">
@@ -169,7 +161,7 @@
         <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
       </Table.Cell>
       <Table.Cell class="whitespace-nowrap text-muted-foreground">
-        <Timestamp value={hostLastSeen(host)} fallback="Never" />
+        <Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host)} />
       </Table.Cell>
     </Table.Row>
   {/snippet}
@@ -194,25 +186,22 @@
                     <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5"><HostName name={host.fqdn} /></a>
                     <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0 pointer-coarse:-my-2 pointer-coarse:size-11" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
                   </span>
-                  <span class="block truncate font-mono text-caption text-muted-foreground">{host.ip4 ?? host.ip6 ?? "no address"}</span>
                   <HostUpdateSteps compact update={host.cxx_update} host={host.fqdn} />
                 </div>
                 <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
               </div>
               <!-- Open access closes by itself: muted words on a line of their own, so the hostname keeps its width (C1, C-6). -->
               {#if isInsecureWindowActive(host)}<p class="mt-1" data-testid="host-open-access"><InsecureCountdown plain until={host.insecure_enabled_until} /></p>{/if}
+              <!-- What needs the operator sits right under the status it explains. -->
+              {#if items.length > 0}<div class="mt-1 text-body-sm">{@render attention(host, items)}</div>{/if}
               <!-- Engine chips keep a line of their own (FR-30). -->
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <EngineChips {host} />
               </div>
               <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
               <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-body-sm">
-                {#if items.length > 0}
-                  <dt class="text-muted-foreground">Needs attention</dt>
-                  <dd class="min-w-0">{@render attention(host, items)}</dd>
-                {/if}
                 <dt class="text-muted-foreground">Last contact</dt>
-                <dd class="text-muted-foreground"><Timestamp value={hostLastSeen(host)} fallback="Never" /></dd>
+                <dd class="text-muted-foreground"><Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host)} /></dd>
               </dl>
             </li>
           {/each}

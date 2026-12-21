@@ -63,6 +63,8 @@ const {
   hostEngines,
   hostHasRequiredAuth,
   hostLastSeen,
+  hostInstalled,
+  hostLastSeenFallback,
   hostLastSeenMs,
   hostMatchesFilter,
   hostStatusKind,
@@ -611,6 +613,18 @@ describe("a host that was never installed", () => {
     assert.equal(hostStatusKind(fresh({ last_contact_at: iso(NOW - 3600_000) }), NOW), "offline");
     // Online (a live connection) with no stored contact time is online.
     assert.equal(hostStatusKind(makeHost({ presence_source: "connection", presence: "online", last_contact_at: null }), NOW), "online");
+  });
+
+  it("trusts the API's installed flag: a host that ran once but has no contact time left is offline, last contact unknown", () => {
+    const old = fresh({ installed: true });
+    assert.equal(hostInstalled(old), true);
+    assert.equal(hostStatusKind(old, NOW), "offline");
+    assert.equal(hostLastSeenFallback(old), "Unknown");
+    assert.equal(hostInstalled(fresh({ installed: false })), false);
+    assert.equal(hostStatusKind(fresh({ installed: false }), NOW), "not-installed");
+    assert.equal(hostLastSeenFallback(fresh({ installed: false })), "Never");
+    // Without the flag (an older API) a contact time is the evidence.
+    assert.equal(hostLastSeenFallback(fresh()), "Never");
   });
 
   it("is not in the Offline bucket (D-24): Offline means seen before and gone, never-installed hosts sit under Needs attention", () => {
