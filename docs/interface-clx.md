@@ -2051,8 +2051,10 @@ bind to a native Claude session with a generation-fenced upstream session id.
 On a persistent host only ([host runtime policy](host-runtime-policy.md); elsewhere
 mail to an offline address waits for a live session and expires after its TTL), the
 outbound-only per-user worker resumes an offline address with
-`claude --skip-boot resume <session> -p --output-format stream-json --verbose`, or starts a fresh
-print-mode run for a new/reset identity. A missing saved conversation blocks
+`claude --skip-boot resume <session> -- -p --output-format stream-json --verbose`, or starts a fresh
+print-mode run for a new/reset identity (`claude --skip-boot run -- -p …`). The native
+options stand behind `--` because clx reserves `--verbose` for itself before it; without
+it Claude refuses `-p --output-format stream-json` and exits 1 (fixed in cxx 1.1.13). A missing saved conversation blocks
 existing work until an operator grants a one-use ordinary-work fresh start;
 schedules never fall back to a fresh session. Only one native writer may use an address/session at a time. Accepted
 work is renewed while the child runs and only bounded output tails are retained. `cxx agent service install|start|restart`

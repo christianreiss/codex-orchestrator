@@ -6803,6 +6803,11 @@ Startup fields use only the existing registration/connection/identity and error-
 allowlists; HTTP status is 400–599. Daemons include this bounded evidence in
 the failure reply, using a private startup file removed after child exit.
 Native stderr, prompts and provider error text are never copied into status diagnostics.
+The daemon instead writes one redacted line per failed native operation to its
+own log (journald, or `docker compose logs advisor` for the Fleet Advisor):
+operation id, engine, model, the failure reply, the last 2 KiB of native stderr
+and the engine's own error events from stdout (cxx 1.1.13+). That line is the
+operator's evidence for a `native_exit`; it never reaches the caller.
 Known registration conflicts retain the allowlisted `startup_code` values
 `agent_name_pool_exhausted`, `agent_messaging_address_busy`,
 `agent_messaging_binding_stale`, `agent_session_conflict` and

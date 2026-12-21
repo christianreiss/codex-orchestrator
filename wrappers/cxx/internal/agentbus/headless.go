@@ -51,6 +51,10 @@ type headlessResult struct {
 	ExitCode int
 	// Startup is the wrapper's own record of a start that did not get through.
 	Startup string
+	// EngineErrors are the error events the engine printed on stdout, reduced
+	// to the fields it fills itself (nativeErrorEvents); set only without a
+	// reply. They are for the operator's log, never for the caller.
+	EngineErrors []map[string]any
 	// Err is a refusal before the start, a failed start, or a failed exit.
 	Err error
 }
@@ -163,6 +167,7 @@ func (h headlessRun) run(ctx context.Context) headlessResult {
 	}
 	if strings.TrimSpace(result.Reply) == "" {
 		result.Failure = readNativeFailure(h.Engine, output.Bytes(), time.Now())
+		result.EngineErrors = nativeErrorEvents(h.Engine, output.Bytes())
 	}
 	if startup.UsageLimited() {
 		// The engine never started, so this is all there is to know.

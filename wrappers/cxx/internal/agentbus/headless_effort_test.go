@@ -35,11 +35,11 @@ func TestNativeArgsWithEffort(t *testing.T) {
 		},
 		{
 			name: "claude resumed plan turn", engine: config.EngineClaude, upstream: "claude-session", model: "claude-opus-5-5", mode: "plan", effort: "max",
-			want: []string{"claude", "--skip-boot", "resume", "claude-session", "-p", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--effort", "max", "--permission-mode", "plan"},
+			want: []string{"claude", "--skip-boot", "resume", "claude-session", "--", "-p", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--effort", "max", "--permission-mode", "plan"},
 		},
 		{
 			name: "claude new turn", engine: config.EngineClaude, effort: " High ",
-			want: []string{"claude", "--skip-boot", "run", "-p", "--output-format", "stream-json", "--verbose", "--effort", "high"},
+			want: []string{"claude", "--skip-boot", "run", "--", "-p", "--output-format", "stream-json", "--verbose", "--effort", "high"},
 		},
 		{
 			name: "grok resumed turn", engine: config.EngineGrok, upstream: "grok-session", model: "grok-fixture", effort: "high",
@@ -55,7 +55,7 @@ func TestNativeArgsWithEffort(t *testing.T) {
 		},
 		{
 			name: "an option-like effort is never forwarded", engine: config.EngineClaude, effort: "--dangerously-skip-permissions",
-			want: []string{"claude", "--skip-boot", "run", "-p", "--output-format", "stream-json", "--verbose"},
+			want: []string{"claude", "--skip-boot", "run", "--", "-p", "--output-format", "stream-json", "--verbose"},
 		},
 		{
 			name: "a toml-like effort is never forwarded", engine: config.EngineCodex, effort: `high"\nsandbox_mode="danger-full-access`,
