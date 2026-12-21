@@ -119,6 +119,16 @@ SHA-256 only.
 - **Claim token** (from `plan_step claim`, for a separate agent address). Same
   rights as a work hand-off, fenced by its address and binding generation.
   `claim` on a step that is not ready needs `force: true` (journaled).
+- **Starting a step.** A `pending` or `reopened` step starts only with `claim`
+  or `handoff`; `update` never moves it to `in_progress` or `review`. A refused
+  `update` lists in `allowed` only the statuses `update` itself can set (from
+  `pending`: `blocked`, `dropped`) and says in `next_step` how to start the
+  step. A coordinator that did a step's work itself (alone or with native
+  subagents) calls `claim` with `status: review` and `result`: one call claims
+  the step and submits the result under the new claim token, and the
+  coordinator token then accepts it with `plan_review` (independence
+  `declared`). Self-review stays impossible: the result belongs to the claim
+  token, and `require_proven_review` still demands a different address.
 - **Rotation.** `plan_coordinate` by the same address (the compaction case)
   rotates only the coordinator token; running hand-offs keep writing. Another
   address takes over only from a coordinator whose session ended or that has
@@ -143,8 +153,10 @@ SHA-256 only.
   `steps_patch` each step's revision, and `plan_step update`, `plan_review`,
   `plan_decision`, `plan_complaint` and `plan_ledger` the object's own.
   Appends (journal, check, ledger `add`) take none, so parallel subagents on
-  different steps never conflict. A stale revision is `409
-  plan_revision_conflict` with `current`.
+  different steps never conflict. Ledger `mark_removed`, `verify` and `keep`
+  take the entry's revision (`plan_get` section `ledger`); a server entry that
+  the auto-ledger verified has moved on, so a stale revision conflicts. A
+  stale revision is `409 plan_revision_conflict` with `current`.
 - `dry_run: true` runs the same validation and authority checks without writing
   and without consuming the `request_id`.
 - Acknowledgements are compact: `plan_id`, `slug`, `revision`, `object`,
@@ -251,6 +263,12 @@ Per engine, after context loss (details in [engine-parity.md](engine-parity.md))
 
 - **Claude:** `SessionStart` with source `compact`, `resume`, `clear`, or
   `startup` with a plan role prints the brief as `additionalContext`.
+  On every engine the SessionStart report carries a brief only when the server
+  already binds the reported native transcript (`native_session_id` of the
+  self read): a launch that starts a new conversation is still bound to the
+  previous transcript's address for a moment, and that address's plan role is
+  not the new conversation's. The right brief follows with the next poll or
+  self response.
 - **Kimi:** recorded at `SessionStart` (source other than `startup`) and
   delivered at the next prompt hook or tool result; no idle push.
 - **Grok:** compaction sends no signal; every `SessionStart` counts as a resume
@@ -309,7 +327,9 @@ claims, watchdogs, schedules, transfers and slop jobs.
 no decision is `open` or `asked`, every target criterion has an assessment with
 evidence, and every ledger entry is `verified` or `kept` with an allowed reason
 class. Otherwise it answers `plan_incomplete` with typed blockers (`steps`,
-`complaints`, `decisions`, `criteria`, `ledger`). Call it with `dry_run: true`
+`complaints`, `decisions`, `criteria`, `ledger`) and a `next_step` that names
+the call clearing each blocking kind (criteria: `plan_update criteria_assess`
+with the plan revision). Call it with `dry_run: true`
 before the final report. An optional `changelog` appends a project changelog
 entry in the same command when the plan has a project and the changelog module
 is on.

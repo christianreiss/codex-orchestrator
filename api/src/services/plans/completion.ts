@@ -47,6 +47,23 @@ export function hasBlockers(blockers: PlanBlockers): boolean {
   return Object.values(blockers).some((list) => list.length > 0);
 }
 
+/** How each kind of blocker is cleared, in the order of `PlanBlockers`. */
+const CLEAR_BLOCKER: Record<keyof PlanBlockers, string> = {
+  steps: 'steps: plan_step claim or handoff, update status review with result (or claim with status review and result), then plan_review accept; or drop a pending step (update status dropped).',
+  complaints: 'complaints: plan_complaint resolve or reject.',
+  decisions: 'decisions: plan_decision decide, record_answer or withdraw (an asked one settles through its question).',
+  criteria: 'criteria: plan_update criteria_assess [{id, met, evidence}] with the plan expected_revision (it bumps the revision).',
+  ledger: 'ledger: plan_ledger mark_removed, then verify with evidence, or keep with a reason_class; each with the entry expected_revision (plan_get section ledger).',
+};
+
+/** The `next_step` of a `plan_incomplete` refusal: one line per kind that blocks. */
+export function clearBlockersHint(blockers: PlanBlockers): string {
+  return (Object.keys(CLEAR_BLOCKER) as Array<keyof PlanBlockers>)
+    .filter((kind) => blockers[kind].length > 0)
+    .map((kind) => CLEAR_BLOCKER[kind])
+    .join(' ');
+}
+
 /**
  * Archive a plan into cold storage (D2) in the caller's command: the `final`
  * revision snapshot gets every step, decision, complaint, hand-off and ledger
@@ -119,7 +136,7 @@ export function completePlan(work: PlanWork, caller: PlanCaller, args: z.infer<t
   reconcileServerRefs(work, plan.id);
   const all = planBlockers(liveView(work.ctx.draft, work.get('plans', plan.id)!));
   const blockers = plan.state === 'closing' ? closingBlockers(all) : all;
-  if (hasBlockers(blockers)) throw planErrors.incomplete(blockers);
+  if (hasBlockers(blockers)) throw planErrors.incomplete(blockers, clearBlockersHint(blockers));
   const actor = actorFor(caller, role);
   let changelog: 'appended' | 'skipped_no_project' | 'skipped_module_off' | null = null;
   if (args.changelog) {

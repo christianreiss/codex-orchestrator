@@ -88,7 +88,7 @@ export function planTools(deps: Pick<ToolDeps, 'plans'>): RegistrationInput[] {
     tool({
       name: 'plan_step',
       description:
-        'Work on one step. claim: a separate agent takes a ready step and gets a claim_token (force: true overrides readiness, journaled). handoff: the coordinator delegates to a subagent of the same session and gets a handoff_token plus a PLAN-HANDOFF/1 brief to paste into the subagent prompt (purpose work, or review for a step in review). update (expected_revision): status review with result {summary, shas}, blocked with blocked_reason and back, dropped (coordinator, drop_reason); branch, worktree, links. release returns the step.' + WRITE_NOTE,
+        'Work on one step. A pending or reopened step starts only with claim or handoff. claim: an agent takes a ready step and gets a claim_token (force: true overrides readiness, journaled); with status review and result it also submits work already done, in the same call. handoff: the coordinator delegates to a subagent of the same session and gets a handoff_token plus a PLAN-HANDOFF/1 brief to paste into the subagent prompt (purpose work, or review for a step in review). update (expected_revision): status review with result {summary, shas}, blocked with blocked_reason and back, dropped (coordinator, drop_reason); branch, worktree, links. release returns the step.' + WRITE_NOTE,
       schema: planStepInput,
       method: (service) => service.step,
     }),
@@ -123,7 +123,7 @@ export function planTools(deps: Pick<ToolDeps, 'plans'>): RegistrationInput[] {
     tool({
       name: 'plan_ledger',
       description:
-        'The plan resource ledger; entries are never deleted. add (any plan token) before you create a worktree, branch, directory, container, database, unit, lease and so on; idempotent while active. mark_removed (the token that added it, or the coordinator), then verify with evidence (command and result excerpt) as coordinator, or keep with a reason_class (pending_merge, deliverable, operator_kept, shared_baseline).' + WRITE_NOTE,
+        'The plan resource ledger; entries are never deleted. add (any plan token) before you create a worktree, branch, directory, container, database, unit, lease and so on; idempotent while active. mark_removed (the token that added it, or the coordinator), then verify with evidence (command and result excerpt) as coordinator, or keep with a reason_class (pending_merge, deliverable, operator_kept, shared_baseline). mark_removed, verify and keep need entry and its expected_revision (plan_get section ledger); a server entry verifies itself when its resource ends.' + WRITE_NOTE,
       schema: planLedgerInput,
       method: (service) => service.ledger,
     }),
@@ -137,7 +137,7 @@ export function planTools(deps: Pick<ToolDeps, 'plans'>): RegistrationInput[] {
     tool({
       name: 'plan_complete',
       description:
-        'Complete the plan as coordinator with an outcome and summary. Refused with plan_incomplete and the blockers (steps, complaints, decisions, criteria, ledger) until every step is terminal, no complaint or decision is open, every criterion is assessed and every ledger entry is verified or kept. Call with dry_run: true before your final report. changelog appends a project changelog entry in the same command.' + WRITE_NOTE,
+        'Complete the plan as coordinator with an outcome and summary. Refused with plan_incomplete and the blockers (steps, complaints, decisions, criteria, ledger) until every step is terminal, no complaint or decision is open, every criterion is assessed (plan_update criteria_assess) and every ledger entry is verified or kept; the refusal’s next_step says how to clear each kind. Call with dry_run: true before your final report. changelog appends a project changelog entry in the same command.' + WRITE_NOTE,
       schema: planCompleteInput,
       method: (service) => service.complete,
     }),

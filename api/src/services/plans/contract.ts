@@ -108,14 +108,15 @@ export const planErrors = {
     new PlanError(403, 'plan_token_invalid', message, {
       next_step: 'A subagent stops and reports through its parent. A coordinator calls plan_coordinate.',
     }),
-  transition: (from: string, to: string, allowed: readonly string[]) =>
-    new PlanError(409, 'plan_transition_invalid', `Cannot move from ${from} to ${to}.`, { from, to, allowed: [...allowed] }),
+  transition: (from: string, to: string, allowed: readonly string[], next_step?: string) =>
+    new PlanError(409, 'plan_transition_invalid', `Cannot move from ${from} to ${to}.`, { from, to, allowed: [...allowed], ...(next_step ? { next_step } : {}) }),
   notReady: (waiting_on: { steps: string[]; decisions: string[] }) =>
     new PlanError(409, 'plan_step_not_ready', 'The step waits on other steps or decisions. Claim with force: true to override (journaled).', { waiting_on }),
   independence: (kind: string) =>
     new PlanError(409, 'plan_review_independence', `Steps of kind ${kind} need a proven review: a different agent address or the operator.`),
   noDelete: () => new PlanError(400, 'plan_ledger_no_delete', 'Ledger entries are never deleted. Use mark_removed, then verify, or keep with a reason.'),
-  incomplete: (blockers: unknown) => new PlanError(409, 'plan_incomplete', 'The plan cannot complete yet.', { blockers }),
+  incomplete: (blockers: unknown, next_step?: string) =>
+    new PlanError(409, 'plan_incomplete', 'The plan cannot complete yet.', { blockers, ...(next_step ? { next_step } : {}) }),
   questionUnavailable: () =>
     new PlanError(503, 'plan_question_unavailable', 'Asking the operator needs the project board, which is off for this fleet. Decide and record instead, or keep the decision open.'),
   projectRequired: () => new PlanError(409, 'plan_project_required', 'Asking the operator needs a plan with a project (questions are project-scoped).'),

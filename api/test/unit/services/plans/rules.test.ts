@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { allowedMoves, assertDependencies, assertMove, findCycle, isReady, waitingOn, addCheckToSummary, emptyChecksSummary } from '../../../../src/services/plans/steps.js';
+import { allowedMoves, assertDependencies, assertMove, assertUpdateMove, updateMoves, findCycle, isReady, waitingOn, addCheckToSummary, emptyChecksSummary } from '../../../../src/services/plans/steps.js';
 import { assertKeep, assertVerifyEvidence, ledgerTarget, openLedger } from '../../../../src/services/plans/ledger.js';
-import { hasBlockers, planBlockers } from '../../../../src/services/plans/completion.js';
+import { clearBlockersHint, hasBlockers, planBlockers } from '../../../../src/services/plans/completion.js';
 import type { ComplaintRow, DecisionRow, LedgerRow, StepRow } from '../../../../src/services/plans/contract.js';
 
 const step = (stepKey: string, status: string, dependsOn: string[] = [], extra: Partial<StepRow> = {}) =>
@@ -31,6 +31,25 @@ describe('plan step transitions', () => {
     const blocked = step('P1', 'blocked', [], { blockedReason: { kind: 'external', text: 'waiting', previous: 'in_progress' } });
     expect(allowedMoves(blocked)).toEqual(['in_progress', 'declined']);
     expect(() => assertMove(blocked, 'pending')).toThrow(expect.objectContaining({ code: 'plan_transition_invalid', extra: expect.objectContaining({ from: 'blocked', to: 'pending' }) }));
+  });
+
+  // Feedback b197c313 / aa847e55: an update refusal on a pending step offered
+  // in_progress, which update then refused with a different list.
+  it('offers an update refusal only what update can do, and says how a pending step starts', () => {
+    expect(updateMoves(step('P1', 'pending'))).toEqual(['blocked', 'dropped']);
+    expect(updateMoves(step('P1', 'reopened'))).toEqual(['blocked', 'dropped']);
+    expect(updateMoves(step('P1', 'in_progress'))).toEqual(['review', 'blocked']);
+    expect(updateMoves(step('P1', 'blocked', [], { blockedReason: { kind: 'external', text: 'w', previous: 'review' } }))).toEqual(['review']);
+    for (const to of ['review', 'in_progress'] as const) {
+      expect(() => assertUpdateMove(step('P1', 'pending'), to)).toThrow(
+        expect.objectContaining({
+          code: 'plan_transition_invalid',
+          extra: expect.objectContaining({ from: 'pending', to, allowed: ['blocked', 'dropped'], next_step: expect.stringContaining('action=claim') }),
+        }),
+      );
+    }
+    expect(() => assertUpdateMove(step('P1', 'in_progress'), 'review')).not.toThrow();
+    expect(() => assertUpdateMove(step('P1', 'review'), 'accepted')).toThrow(expect.objectContaining({ extra: expect.not.objectContaining({ next_step: expect.anything() }) }));
   });
 
   it('drops only pending or reopened steps', () => {
@@ -115,5 +134,15 @@ describe('plan completion blockers', () => {
     ]);
     expect(planBlockers({ ...base, plan: { target: { statement: 'x', criteria: [{ id: 'C2' }] } } }).criteria).toEqual([{ id: 'C2' }]);
     expect(planBlockers({ ...base, ledger: [entry('active'), entry('removed', 'file')] }).ledger.map((row) => row.state)).toEqual(['active', 'removed']);
+  });
+
+  // Feedback 1223935a: a criteria blocker listed bare ids without saying how to assess them.
+  it('says how to clear only the kinds that block', () => {
+    expect(clearBlockersHint(planBlockers(base))).toBe('');
+    const hint = clearBlockersHint(planBlockers({ ...base, plan: { target: { statement: 'x', criteria: [{ id: 'C2' }] } }, ledger: [entry('removed')] }));
+    expect(hint).toContain('plan_update criteria_assess');
+    expect(hint).toContain('expected_revision');
+    expect(hint).toMatch(/^criteria: .* ledger: /);
+    expect(hint).not.toContain('complaints:');
   });
 });

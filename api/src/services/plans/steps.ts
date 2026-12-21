@@ -3,6 +3,7 @@
  * tests share one table of legal moves.
  *
  *   pending  → in_progress (claim | handoff) → review (update with result) → accepted (review accept)
+ *   pending  → review (claim with status review and result: one call, the result is the claim token's)
  *   review   → reopened (review reject | complaint) → in_progress → review …
  *   any non-terminal → blocked ↔ previous;  pending|reopened → dropped (coordinator, reason)
  *   any non-terminal → declined (operator only)
@@ -33,6 +34,29 @@ export function allowedMoves(step: Pick<StepRow, 'status' | 'blockedReason'>): S
     if (previous && !moves.includes(previous)) moves.unshift(previous);
   }
   return moves;
+}
+
+/**
+ * The statuses `plan_step update` itself can set from `step`'s status: review,
+ * blocked, dropped and a blocked step's way back. `in_progress` is entered by
+ * claim or hand-off, `accepted` and `reopened` by a review, `declined` by the
+ * operator, so a refusal never offers them as an update target.
+ */
+export function updateMoves(step: Pick<StepRow, 'status' | 'blockedReason'>): StepStatus[] {
+  if (step.status === 'blocked') return allowedMoves(step).filter((status) => status !== 'declined');
+  return allowedMoves(step).filter((status) => status === 'review' || status === 'blocked' || status === 'dropped');
+}
+
+/** What a refused update says next: a pending or reopened step starts with claim or hand-off. */
+export const START_STEP_HINT =
+  'A pending or reopened step starts with plan_step action=claim (returns a claim_token; force: true when it is not ready) or action=handoff (coordinator, for a subagent). claim with status review and result submits the result in the same call; then plan_review with the coordinator token.';
+
+/** assertMove for `plan_step update`: the refusal lists only what update can do and how to start the step. */
+export function assertUpdateMove(step: Pick<StepRow, 'status' | 'blockedReason'>, to: StepStatus): void {
+  const allowed = updateMoves(step);
+  if (allowed.includes(to)) return;
+  const starts = step.status === 'pending' || step.status === 'reopened';
+  throw planErrors.transition(step.status, to, allowed, starts ? START_STEP_HINT : undefined);
 }
 
 export function assertMove(step: Pick<StepRow, 'status' | 'blockedReason'>, to: StepStatus): void {

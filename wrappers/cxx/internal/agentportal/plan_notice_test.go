@@ -29,6 +29,8 @@ func TestBrokerServesAndRecordsThePlanBrief(t *testing.T) {
 			testhome.Isolate(t)
 			digest := planDigest("plan " + engine)
 			var reads atomic.Int32
+			var bound atomic.Value
+			bound.Store("")
 			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/host/agent-sessions/ours/agent-messaging/self" {
 					w.WriteHeader(http.StatusNotFound)
@@ -36,7 +38,7 @@ func TestBrokerServesAndRecordsThePlanBrief(t *testing.T) {
 				}
 				reads.Add(1)
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(map[string]any{"uuid": "x", "plan": map[string]any{"slug": "p", "brief": "PLAN/1 p rev 3"}, "plan_brief_digest": digest})
+				_ = json.NewEncoder(w).Encode(map[string]any{"uuid": "x", "native_session_id": bound.Load(), "plan": map[string]any{"slug": "p", "brief": "PLAN/1 p rev 3"}, "plan_brief_digest": digest})
 			}))
 			defer remote.Close()
 			b := &Broker{ctx: context.Background(), requests: make(map[uint64]context.CancelFunc), session: &Session{ID: "ours", Engine: engine, BridgeToken: "fixture", BaseURL: remote.URL, http: remote.Client(), receiverAllowed: true}}
@@ -61,6 +63,18 @@ func TestBrokerServesAndRecordsThePlanBrief(t *testing.T) {
 			if out := post("receiver/native", `{"native_session_id":"`+native+`"}`); out["plan_brief"] != nil || reads.Load() != 0 {
 				t.Fatalf("a report without plan read it: %v", out)
 			}
+			// The server still binds the previous transcript (the receiver has
+			// not registered the new one yet): its brief is not this
+			// conversation's and is dropped (feedback e132e1d8).
+			for _, previous := range []string{"", "44444444-4444-4444-8444-444444444444"} {
+				bound.Store(previous)
+				out := post("receiver/native", `{"native_session_id":"`+native+`","plan":true}`)
+				if out["native_session_id"] != native || out["plan_brief"] != nil || out["plan_brief_digest"] != nil {
+					t.Fatalf("SessionStart report served the brief of transcript %q: %v", previous, out)
+				}
+			}
+			reads.Store(0)
+			bound.Store(native)
 			out := post("receiver/native", `{"native_session_id":"`+native+`","plan":true}`)
 			if out["native_session_id"] != native || out["plan_brief"] != "PLAN/1 p rev 3" || out["plan_brief_digest"] != digest || reads.Load() != 1 {
 				t.Fatalf("SessionStart report: %v %d", out, reads.Load())
