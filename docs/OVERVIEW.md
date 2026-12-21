@@ -423,6 +423,10 @@ directory owned by another user (for example `sudo env HOME=/home/user cxx
 daemon install`), so privileged maintenance never leaves root-owned entries or
 shell files there. Uninstall run that way stops with the same error; run it as
 the owning user.
+Any other failure of that post-command reconciliation (for example an
+unmanaged file in `~/.cxx/native-bin`) is printed as a warning and leaves the
+command's exit status unchanged; `cxx native-entry install` reports it as an
+error.
 
 Root in another user's home: when the effective user is root and
 `HOME` belongs to another uid, the persona runs (`cdx`/`clx`/`cgx`/`ckx`,
