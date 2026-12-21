@@ -670,7 +670,7 @@ func runHostDaemon(parent context.Context, version string, stdout, stderr io.Wri
 				workers.Add(1)
 				go func() {
 					defer workers.Done()
-					result := runDaemonOperation(runCtx, op)
+					result := runDaemonOperationLogged(runCtx, op, stderr)
 					j.Result = &result
 					if err := saveDaemonJournal(dir, j); err != nil {
 						fmt.Fprintln(stderr, "daemon result journal:", err)
@@ -771,6 +771,19 @@ func runHostDaemon(parent context.Context, version string, stdout, stderr io.Wri
 }
 
 func runDaemonOperation(ctx context.Context, op daemonOperation) daemonResult {
+	return runDaemonOperationLogged(ctx, op, io.Discard)
+}
+
+// daemonNativeLogLimit bounds what one failed operation writes to the daemon
+// log: the tail of native stderr and the engine's own error events.
+const daemonNativeLogLimit = 2048
+
+// runDaemonOperationLogged runs op and, when the native process fails, writes
+// one redacted line with its stderr tail and engine error events to log (the
+// daemon's own stderr: journald, or the advisor container's log). The caller
+// only ever sees the fixed exit status (advisorFailureDiagnostic); without
+// this line a failing engine left no evidence anywhere (feedback 1f49125e).
+func runDaemonOperationLogged(ctx context.Context, op daemonOperation, log io.Writer) daemonResult {
 	if op.Cwd == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -811,9 +824,10 @@ func runDaemonOperation(ctx context.Context, op daemonOperation) daemonResult {
 		// This parent holds the writer lock until the child has exited.
 		env = append(env, "CXX_DAEMON_NATIVE_WRITER_ID="+op.Upstream)
 	}
+	stderrTail := &tailBuffer{limit: daemonNativeLogLimit}
 	native := headlessRun{
 		Engine: op.Engine, Upstream: op.Upstream, Model: op.Model, PermissionMode: op.PermissionMode, Effort: op.Effort,
-		Prompt: op.Prompt + "\n\nSession title: " + op.Title, Dir: op.Cwd, Executable: exe, Env: env,
+		Prompt: op.Prompt + "\n\nSession title: " + op.Title, Dir: op.Cwd, Executable: exe, Env: env, Stderr: stderrTail,
 	}.run(ctx)
 	switch {
 	case native.Started && ctx.Err() != nil:
@@ -825,11 +839,30 @@ func runDaemonOperation(ctx context.Context, op daemonOperation) daemonResult {
 		if native.Startup != "" {
 			failure += "; " + native.Startup
 		}
+		logDaemonNativeFailure(log, op, failure, stderrTail.Bytes(), native.EngineErrors)
 		return daemonResult{Status: "failed", Reply: failure, Upstream: native.NativeID}
 	case native.Reply == "" || native.NativeID == "":
 		return daemonResult{Status: "unknown", Reply: "Native process ended without a verifiable session result"}
 	}
 	return daemonResult{Status: "completed", Reply: truncateDaemonReply(native.Reply), Upstream: native.NativeID}
+}
+
+func logDaemonNativeFailure(log io.Writer, op daemonOperation, failure string, stderr []byte, engineErrors []map[string]any) {
+	detail := strings.Join(strings.Fields(string(stderr)), " ")
+	if detail == "" {
+		detail = "(empty)"
+	}
+	line := fmt.Sprintf("daemon operation %s (%s, model %q): %s; native stderr: %s", op.ID, op.Engine, op.Model, failure, detail)
+	if len(engineErrors) > 0 {
+		if raw, err := json.Marshal(engineErrors); err == nil {
+			errorsText := string(raw)
+			if len(errorsText) > daemonNativeLogLimit {
+				errorsText = errorsText[len(errorsText)-daemonNativeLogLimit:]
+			}
+			line += "; engine errors: " + errorsText
+		}
+	}
+	fmt.Fprintln(log, redactSecrets(line))
 }
 
 // daemonReplyMaxRunes bounds a reply; daemonReplyTailRunes of it come from the end, where
