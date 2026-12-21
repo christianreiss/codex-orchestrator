@@ -10,6 +10,7 @@ INSTALL_FAILED=0
 SCHEDULE_FAILED=0
 MAINTENANCE_FAILED=0
 INSTALL_FINISHED=0
+FLEET_DISABLED_ENGINES=' '
 CODEX_BUNDLE=
 CLAUDE_BUNDLE=
 GROK_BUNDLE=
@@ -390,10 +391,26 @@ bootstrap_host() {
   [ "$HOST_BOOT_FAILED" = "0" ]
 }
 
+# engine_suspended ENGINE: the signed config lists ENGINE as switched off
+# fleet-wide. A suspended engine keeps its assignment, alias and config; cxx
+# does not install or refresh its CLI until the master switch is back on.
+engine_suspended() {
+  case "$FLEET_DISABLED_ENGINES" in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
 verify_engine_cli() {
   BOOT_NAME=$1
   BOOT_CLI=$2
   ui_step "$BOOT_CLI" "checking the $BOOT_CLI command"
+  # Not a failed component: the engine is kept and resumes with its switch.
+  if engine_suspended "$BOOT_CLI"; then
+    ui_done "$BOOT_CLI" info "" "suspended fleet-wide|skipped" \
+      ui_progress "$BOOT_NAME" "$BOOT_CLI" "" "suspended fleet-wide (skipped)"
+    return 0
+  fi
   BOOT_CLI_BIN=$(command -v "$BOOT_CLI" 2>/dev/null || true)
   if [ -z "$BOOT_CLI_BIN" ]; then
     BOOT_CLI_BIN=$(cached_engine_cli "$BOOT_NAME" || true)
@@ -526,6 +543,7 @@ def sort_value(value):
     return value
 
 entries = []
+fleet_disabled = set()
 for engine, bundle_path, config_path in (
     ("codex", codex_bundle, codex_config),
     ("claude", claude_bundle, claude_config),
@@ -543,6 +561,10 @@ for engine, bundle_path, config_path in (
     sig_value = signature.get("value")
     if not isinstance(sig_value, str) or not sig_value:
         raise SystemExit(f"{engine} wrapper config signature missing")
+    host = payload.get("host") or {}
+    disabled = host.get("fleet_disabled_engines") if isinstance(host, dict) else None
+    if isinstance(disabled, list):
+        fleet_disabled.update(e for e in disabled if e in ("codex", "claude", "grok", "kimi"))
     wrapper = payload.get("wrapper") or {}
     version = str(wrapper.get("version") or "")
     binary_url = str(wrapper.get("binary_url") or "")
@@ -613,6 +635,9 @@ print(f"NATIVE_ENTRY_SUPPORTED={int(native_entry_supported)}")
 print(f"BINARY_URL={shlex.quote(binary_url)}")
 print(f"BINARY_SHA256={shlex.quote(binary_sha256)}")
 print(f"TARGET_BIN={shlex.quote(target)}")
+# Only this host's engines; space-delimited so `case` matches whole names.
+suspended = sorted(fleet_disabled & {entry["engine"] for entry in entries})
+print(f"FLEET_DISABLED_ENGINES={shlex.quote(' ' + ''.join(e + ' ' for e in suspended))}")
 PY
 )
 eval "$PY_OUT"
@@ -793,6 +818,8 @@ fi
 sync_engine() {
   SYNC_NAME=$1
   SYNC_ROW=$2
+  # Its CLI check already reported the suspension; the server refuses its auth.
+  if engine_suspended "$SYNC_ROW"; then return 0; fi
   ui_step "$SYNC_ROW" "syncing credentials"
   : > "$STEP_LOG"
   if command -v timeout >/dev/null 2>&1; then
@@ -828,22 +855,25 @@ INSTALL_FINISHED=1
 ui_divider
 if [ "$INSTALL_FAILED" = "0" ]; then
   ui_result_ok "READY" "$INSTALL_LABEL installed successfully"
-  if [ "$HAS_CODEX" = "1" ]; then
+  if [ "$HAS_CODEX" = "1" ] && ! engine_suspended codex; then
     ui_hint_cmd cdx run "Start Codex"
   fi
-  if [ "$HAS_CLAUDE" = "1" ]; then
+  if [ "$HAS_CLAUDE" = "1" ] && ! engine_suspended claude; then
     ui_hint_cmd clx run "Start Claude Code"
   fi
-  if [ "$HAS_GROK" = "1" ]; then ui_hint_cmd cgx run "Start Grok Build"; fi
-  if [ "$HAS_KIMI" = "1" ]; then ui_hint_cmd ckx run "Start Kimi Code"; fi
-  if [ "$HAS_CODEX" = "1" ]; then
+  if [ "$HAS_GROK" = "1" ] && ! engine_suspended grok; then ui_hint_cmd cgx run "Start Grok Build"; fi
+  if [ "$HAS_KIMI" = "1" ] && ! engine_suspended kimi; then ui_hint_cmd ckx run "Start Kimi Code"; fi
+  if [ "$HAS_CODEX" = "1" ] && ! engine_suspended codex; then
     ui_hint_cmd cdx doctor "Verify Codex setup"
   fi
-  if [ "$HAS_CLAUDE" = "1" ]; then
+  if [ "$HAS_CLAUDE" = "1" ] && ! engine_suspended claude; then
     ui_hint_cmd clx doctor "Verify Claude setup"
   fi
-  if [ "$HAS_GROK" = "1" ]; then ui_hint_cmd cgx doctor "Verify Grok setup"; fi
-  if [ "$HAS_KIMI" = "1" ]; then ui_hint_cmd ckx doctor "Verify Kimi setup"; fi
+  if [ "$HAS_GROK" = "1" ] && ! engine_suspended grok; then ui_hint_cmd cgx doctor "Verify Grok setup"; fi
+  if [ "$HAS_KIMI" = "1" ] && ! engine_suspended kimi; then ui_hint_cmd ckx doctor "Verify Kimi setup"; fi
+  if [ "$FLEET_DISABLED_ENGINES" != " " ]; then
+    ui_hint "Suspended fleet-wide, kept on this host until an operator turns its master switch back on:${FLEET_DISABLED_ENGINES% }"
+  fi
 #@notice_ready@
   if [ "$BIN_ROOT_ON_PATH" = "0" ]; then ui_path_warning; fi
   exit 0

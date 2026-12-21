@@ -58,7 +58,7 @@ func TestNativeDiagnosticAndBridgeCallsDoNotInstallEntries(t *testing.T) {
 }
 
 // A successful privileged command run with another user's HOME skips native
-// entries instead of failing; every other reconciliation error still fails.
+// entries silently; every other reconciliation error is still reported.
 func TestImplicitNativeEntryIgnoresOnlyForeignHome(t *testing.T) {
 	if err := implicitNativeEntryError(fmt.Errorf("wrapped: %w", nativeentry.ErrForeignHome)); err != nil {
 		t.Fatalf("foreign home failed the command: %v", err)
@@ -69,5 +69,21 @@ func TestImplicitNativeEntryIgnoresOnlyForeignHome(t *testing.T) {
 	}
 	if err := implicitNativeEntryError(nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The after-command reconciliation only warns: a stored secret or finished sync
+// keeps exit 0 even when a native entry cannot be written (feedback d7b8bd5d).
+func TestImplicitNativeEntryFailureOnlyWarns(t *testing.T) {
+	var stderr bytes.Buffer
+	warnImplicitNativeEntry(errors.New("refusing to overwrite unmanaged native entry /root/.cxx/native-bin/codex"), &stderr)
+	if !bytes.Contains(stderr.Bytes(), []byte("warning, command result unchanged")) || !bytes.Contains(stderr.Bytes(), []byte("cxx native-entry install")) {
+		t.Fatalf("warning = %q", stderr.String())
+	}
+	stderr.Reset()
+	warnImplicitNativeEntry(fmt.Errorf("wrapped: %w", nativeentry.ErrForeignHome), &stderr)
+	warnImplicitNativeEntry(nil, &stderr)
+	if stderr.Len() != 0 {
+		t.Fatalf("silent cases wrote %q", stderr.String())
 	}
 }

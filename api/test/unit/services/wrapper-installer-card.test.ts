@@ -39,6 +39,7 @@ function plainRun(options: FixtureOptions, shell = 'sh'): string {
 // card existed and must not change with it.
 const PLAIN_SCENARIOS: Record<string, FixtureOptions> = {
   'ready-codex-claude': {},
+  'ready-codex-suspended': { fleetDisabled: ['codex'] },
   'ready-all-engines-native': { engines: ['codex', 'claude', 'grok', 'kimi'], wrapperVersion: '0.9.24' },
   'fail-claude': { failClaude: true },
   'fail-schedule': { failSchedule: true },

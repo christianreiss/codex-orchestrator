@@ -80,6 +80,17 @@ func implicitNativeEntryError(err error) error {
 	return err
 }
 
+// warnImplicitNativeEntry reports a failed after-command reconciliation as a
+// warning. The command itself already succeeded (a secret was stored, a sync
+// ran), so its exit status must stay 0: a caller's `cmd && cleanup` chain must
+// not break, and a retry would repeat the completed work. `cxx native-entry
+// install` is the explicit command that fails on the same error.
+func warnImplicitNativeEntry(err error, stderr io.Writer) {
+	if err = implicitNativeEntryError(err); err != nil {
+		fmt.Fprintf(stderr, "cxx native entry integration (warning, command result unchanged): %v; repair with: cxx native-entry install\n", err)
+	}
+}
+
 func reconcileNativeEntries(requireAssignment ...bool) error {
 	exe, err := os.Executable()
 	if err != nil {
