@@ -98,6 +98,11 @@ export function workspaceCoverage(
   return {
     effective_scope: scope === 'checkout' && !workspace?.git_root ? 'directory' : scope,
     ...(scope === 'checkout' ? { checkout_root: workspace?.git_root ?? null } : {}),
+    // The session's binding, not the shell cwd, names the checkout: say how to query another one.
+    ...(scope === 'checkout' && !workspace?.git_root ? {
+      checkout_hint: 'This session is not bound to a Git checkout, so occupancy is unknown. To check a repository, ' +
+        'bind it with agent_context_update (its cwd/git_root) and repeat agent_list; a native child asks its parent to bind.',
+    } : {}),
     coverage: {
       limited: scope === 'checkout'
         ? !workspace?.git_root || missing > 0

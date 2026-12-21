@@ -65,8 +65,11 @@ describe('workspace discovery', () => {
     for (const workspace of [null, normalizeWorkspace({ cwd: '/repo', git_status: 'none', git_root: null, git_common_dir: null })]) {
       expect(workspaceCoverage(location(1, workspace), [], 'checkout')).toMatchObject({
         effective_scope: 'directory', checkout_root: null, coverage: { limited: true },
+        // 9cb4d730: name the step that makes a repository outside the launch directory checkable.
+        checkout_hint: expect.stringContaining('agent_context_update'),
       });
     }
+    expect(workspaceCoverage(caller, [], 'directory')).not.toHaveProperty('checkout_hint');
     expect(workspaceCoverage(caller, [location(1, null)], 'directory').coverage.limited).toBe(false);
     expect(workspaceCoverage(caller, [location(2, null)], 'project').coverage.limited).toBe(true);
   });
