@@ -39,6 +39,11 @@ vi.mock('../../../src/services/host-auth.js', () => ({
 let app: FastifyInstance;
 let memory: MemoryOwner;
 let echoHits = 0;
+/** Per-test handlers for routes registered before the app boots. */
+const handlers: { deleteAuth: () => Promise<unknown>; slow: () => Promise<unknown> } = {
+  deleteAuth: async () => ({}),
+  slow: async () => ({}),
+};
 afterEach(async () => {
   auth.policies.length = 0;
   await app?.close();
@@ -72,6 +77,8 @@ async function setup(enabled = true, update = false, host: Record<string, unknow
     app.post(path, (req) => ({ body: req.body, hostKey: req.headers['x-api-key'] }));
   }
   app.post('/auth', () => ({ verification_state: 'verified', engine: 'claude', account_id: 7 }));
+  app.delete('/auth', () => handlers.deleteAuth());
+  app.post('/host/slow', () => handlers.slow());
   app.get('/host/big', () => ({ blob: 'x'.repeat(12 * 1024 * 1024) }));
   app.post('/host/big', () => ({ blob: 'x'.repeat(12 * 1024 * 1024) }));
   app.get('/wrapper/v2/download/:name', () => {
@@ -933,6 +940,53 @@ describe('owner frames of different wrapper versions', () => {
     const gone = new Promise<number>((done) => ws.once('close', done));
     ws.send(JSON.stringify({ ...heartbeat, sync_scopes: [{ ...heartbeat.sync_scopes[0], auth: { ...auth, engine: 'other' } }] }));
     expect(await gone).toBe(1008);
+  });
+
+  it('delivers the reply of a host uninstall that deleted its own host before closing', async () => {
+    await setup();
+    // DELETE /auth commits the host deletion and only then finishes its reply. The
+    // closing connection must still carry that committed answer; cxx 0.9.236 got
+    // none and reported "communicator_outcome_unknown" (409) for a deleted host.
+    handlers.deleteAuth = async () => {
+      commit((draft) => draft.remove('hosts', 1));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return { deleted: 'host-one.example.test' };
+    };
+    const ws = await open(true);
+    const id = randomUUID();
+    const messages: Array<{ id?: string; status?: number; body?: string }> = [];
+    ws.on('message', (data: unknown) => messages.push(JSON.parse(String(data))));
+    const closed = new Promise<number>((resolve) => ws.once('close', resolve));
+    ws.send(JSON.stringify({ id, type: 'request', method: 'DELETE', path: '/auth?force=1&engine=claude', headers: {}, body: '' }));
+    expect(await closed).toBe(1008);
+    const reply = messages.find((message) => message.id === id);
+    expect(reply?.status).toBe(200);
+    expect(JSON.parse(Buffer.from(reply!.body!, 'base64').toString())).toMatchObject({ data: { deleted: 'host-one.example.test' } });
+  });
+
+  it('never dispatches a request that arrives after the host was revoked', async () => {
+    await setup();
+    echoHits = 0;
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    handlers.slow = async () => {
+      await slow;
+      return { ok: true };
+    };
+    const ws = await open(true);
+    const messages: Array<{ id?: string; status?: number }> = [];
+    ws.on('message', (data: unknown) => messages.push(JSON.parse(String(data))));
+    const closed = new Promise<number>((resolve) => ws.once('close', resolve));
+    const slowId = randomUUID();
+    ws.send(JSON.stringify({ id: slowId, type: 'request', method: 'POST', path: '/host/slow', headers: {}, body: '' }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    revokeHost();
+    ws.send(JSON.stringify({ id: randomUUID(), type: 'request', method: 'POST', path: '/host/echo', headers: {}, body: '' }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    release();
+    expect(await closed).toBe(1008);
+    expect(echoHits).toBe(0);
+    expect(messages.find((message) => message.id === slowId)?.status).toBe(200);
   });
 
   it('ends the connection and its registry entry when the host is revoked', async () => {

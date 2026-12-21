@@ -140,7 +140,18 @@ func Run(ctx context.Context, cfg *config.Config, stdout, stderr io.Writer) erro
 	if err != nil {
 		return fmt.Errorf("uninstall: acquire exclusive auth maintenance lease: %w", err)
 	}
-	defer maintenance.Close() //nolint:errcheck
+	// The lease files go only once local cleanup ran; a refused uninstall
+	// leaves the host as it found it.
+	removeLeases := false
+	defer func() {
+		if !removeLeases {
+			_ = maintenance.Close()
+			return
+		}
+		if err := maintenance.CloseAndRemove(); err != nil {
+			ui.Say(stderr, "clx", ui.ToneWarn, ui.TopicUninstall, "clx lock files stay in ~/.claude: "+err.Error())
+		}
+	}()
 
 	client, clientErr := orchestrator.New(orchestrator.Options{
 		BaseURL:       cfg.Orchestrator.BaseURL,
@@ -200,6 +211,7 @@ func Run(ctx context.Context, cfg *config.Config, stdout, stderr io.Writer) erro
 		return fmt.Errorf("uninstall: cannot resolve home directory: %w", homeErr)
 	}
 	localCleanupErr := removeLocalState(home, stdout, stderr)
+	removeLeases = true
 
 	if npmGlobalHas(ctx, "@anthropic-ai/claude-code") {
 		cmd := exec.CommandContext(ctx, "npm", "uninstall", "-g", "@anthropic-ai/claude-code")

@@ -383,6 +383,27 @@ func AcquireAuthMaintenance() (*AuthMaintenance, error) {
 	return &AuthMaintenance{f: f, childLease: childLease}, nil
 }
 
+// CloseAndRemove ends an uninstall's lease and takes both lease files with it,
+// so a finished uninstall leaves no CLX lock in ~/.claude. They are unlinked
+// while still held: the destructive work is done, and a CLX started later
+// simply creates fresh ones.
+func (m *AuthMaintenance) CloseAndRemove() error {
+	if m == nil || m.f == nil {
+		return nil
+	}
+	var errs error
+	if paths, err := authFiles(); err != nil {
+		errs = err
+	} else {
+		for _, path := range []string{paths.sessionLease, paths.childLease} {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = errors.Join(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs, m.Close())
+}
+
 func (m *AuthMaintenance) Close() error {
 	if m == nil || m.f == nil {
 		return nil
