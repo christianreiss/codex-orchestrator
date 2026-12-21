@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Opt-in real-model canary for the installed CLIs and a freshly built cxx.
 
-Uses a temporary Unix broker and temporary working directory. No fleet messages
+Uses a temporary Unix broker (HTTP receiver operations plus the receiver's
+connection-owned control state on GET /_state; closing that stream is the
+reconnect it verifies) and a temporary working directory. No fleet messages
 are sent: both receive sources supply ordinary messages and only correlated
 model replies count as response evidence. Native homes are isolated, and copied
 credentials contain no usable refresh token. Grok uses an explicit access-only
 projection and the native Go leader canary.
 """
 import argparse
+import base64
+import hashlib
 import http.server
 import json
 import os
@@ -17,7 +21,9 @@ import re
 import select
 import signal
 import shlex
+import socket
 import socketserver
+import struct
 import subprocess
 import tempfile
 import threading
@@ -87,6 +93,54 @@ def isolated_auth_environment(engine, tmp):
     return env
 
 
+# The receiver attaches to its broker's connection-owned control state over a
+# WebSocket on the broker socket (GET /_state, internal/communicator/state.go).
+# Only the framing this canary needs: single unfragmented text frames.
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+def ws_read_exact(sock, n):
+    data = b""
+    while len(data) < n:
+        chunk = sock.recv(n - len(data))
+        if not chunk:
+            raise ConnectionError("state stream closed")
+        data += chunk
+    return data
+
+
+def ws_recv(sock):
+    """Next text frame as JSON; None on a close frame."""
+    while True:
+        b0, b1 = ws_read_exact(sock, 2)
+        opcode, length = b0 & 0x0F, b1 & 0x7F
+        if length == 126:
+            length = struct.unpack("!H", ws_read_exact(sock, 2))[0]
+        elif length == 127:
+            length = struct.unpack("!Q", ws_read_exact(sock, 8))[0]
+        mask = ws_read_exact(sock, 4) if b1 & 0x80 else b"\0\0\0\0"
+        payload = bytes(b ^ mask[i % 4] for i, b in enumerate(ws_read_exact(sock, length)))
+        if opcode == 0x8:
+            return None
+        if opcode == 0x9:
+            ws_send(sock, payload, opcode=0xA)
+            continue
+        if opcode in (0x1, 0x2):
+            return json.loads(payload)
+
+
+def ws_send(sock, value, opcode=0x1):
+    payload = value if isinstance(value, bytes) else json.dumps(value).encode()
+    header = bytes([0x80 | opcode])
+    if len(payload) < 126:
+        header += bytes([len(payload)])
+    elif len(payload) < 1 << 16:
+        header += bytes([126]) + struct.pack("!H", len(payload))
+    else:
+        header += bytes([127]) + struct.pack("!Q", len(payload))
+    sock.sendall(header + payload)
+
+
 def run_grok(cxx, native_cli, auth_file):
     if not auth_file:
         raise RuntimeError("Grok canary requires --grok-auth with a current access-only projection")
@@ -143,6 +197,61 @@ def run(engine, cxx, timeout, native_cli=None, sibling_mcp=False, peer_batch=Fal
             def log_message(self, *_):
                 pass
 
+            def do_GET(self):
+                nonlocal healthy, failure
+                if self.path != "/_state" or not self.headers.get("Sec-WebSocket-Key"):
+                    with lock:
+                        failure = "unexpected broker GET: " + self.path
+                    self.send_error(404)
+                    return
+                accept = base64.b64encode(hashlib.sha1((self.headers["Sec-WebSocket-Key"] + WS_GUID).encode()).digest()).decode()
+                self.send_response(101)
+                self.send_header("Upgrade", "websocket")
+                self.send_header("Connection", "Upgrade")
+                self.send_header("Sec-WebSocket-Accept", accept)
+                self.end_headers()
+                self.wfile.flush()
+                self.close_connection = True
+                sock = self.connection
+                opened = ws_recv(sock)
+                if not opened or opened.get("type") != "state_open":
+                    return
+                scope = opened.get("scope") or {}
+                stream = {"stream_id": opened.get("stream_id"), "owner_epoch": str(uuid.uuid4())}
+                with lock:
+                    if scope.get("topic") != "receiver" or not registered or scope.get("receiver_generation") != registered.get("generation"):
+                        failure = "receiver state opened outside its registered generation"
+                        return
+                    generation = registered["generation"]
+                    # Claims follow the attached state, so the receiver is ready now.
+                    healthy = True
+                ws_send(sock, {"type": "state_snapshot", "protocol": 1, **stream, "revision": "1",
+                               "payload": {"ownership_mode": "connection", "work_revision": "1", "sources": list(sources)}})
+                last_ping = time.monotonic()
+                while True:
+                    with lock:
+                        current = registered and registered.get("generation") == generation
+                        close = reconnect_requested and not reconnected
+                    if not current or close:
+                        # Dropping the attachment is how an owner restart or a
+                        # replaced generation reaches the receiver: it reconnects.
+                        try:
+                            ws_send(sock, {"type": "state_close", "protocol": 1, **stream, "code": "receiver_generation_changed"})
+                        except OSError:
+                            pass
+                        return
+                    if time.monotonic() - last_ping >= 15:
+                        ws_send(sock, {"type": "state_ping", "protocol": 1, **stream})
+                        last_ping = time.monotonic()
+                    if not select.select([sock], [], [], .2)[0]:
+                        continue
+                    try:
+                        frame = ws_recv(sock)
+                    except (OSError, ConnectionError, ValueError):
+                        return
+                    if frame is None:
+                        return
+
             def do_POST(self):
                 nonlocal registered, failure, native_reported, reconnect_requested, reconnected, completed_replies, healthy, batch_completed_at, batch_entries
                 data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
@@ -163,7 +272,7 @@ def run(engine, cxx, timeout, native_cli=None, sibling_mcp=False, peer_batch=Fal
                         healthy = False
                         submitted.clear()
                         replied.clear()
-                        out = {"sources": list(sources), "capabilities": {"queue_delivery_v1": peer_batch}}
+                        out = {"sources": list(sources), "capabilities": {"queue_delivery_v1": peer_batch, "control_state_protocol": 1}}
                     elif op == "native":
                         if data.get("native_session_id"):
                             native_reported = data["native_session_id"] == native
@@ -207,14 +316,10 @@ def run(engine, cxx, timeout, native_cli=None, sibling_mcp=False, peer_batch=Fal
                             replied.add("portal")
                         else:
                             failure = "portal reply lost message correlation"
-                    elif op == "heartbeat" and "/receiver/" in self.path and len(replied) == 2 and not reconnect_requested:
-                        completed_replies = sorted(replied)
-                        reconnect_requested = True
-                        status = 409
-                        out = {"code": "receiver_generation_changed", "message": "canary reconnect requested"}
-                    elif op == "heartbeat" and "/receiver/" in self.path:
-                        healthy = True
-                        out = {"receiver": {"sources": [{"source": s} for s in sources]}}
+                    elif op == "activity-hook":
+                        # No turn proof: delivery timing stays off and Claude Code
+                        # queues channel notifications natively.
+                        pass
                     elif peer_batch and op == "ack" and "/deliveries/" in self.path:
                         outcome = data.get("outcome")
                         if outcome in batch_receipts:
@@ -233,6 +338,11 @@ def run(engine, cxx, timeout, native_cli=None, sibling_mcp=False, peer_batch=Fal
                     else:
                         failure = "unexpected broker operation: " + op
                         status = 400
+                    if len(replied) == 2 and not reconnect_requested:
+                        # Both first-generation replies arrived: the state
+                        # stream closes and the receiver must re-register.
+                        completed_replies = sorted(replied)
+                        reconnect_requested = True
                 body = json.dumps(out).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
