@@ -64,6 +64,8 @@ export function runDualInstallerFixture(
     failSync?: boolean;
     wrapperVersion?: string;
     failNativeEntry?: boolean;
+    /** Signed configs list these engines in host.fleet_disabled_engines; a suspended codex gets no CLI from cron run. */
+    fleetDisabled?: Engine[];
     unwritableBin?: boolean;
     /** Fake /data/manifest.json; 'readonlyBin' also leaves the existing bin dir at mode 0555. */
     truenas?: 'ok' | 'readonlyBin';
@@ -145,10 +147,13 @@ case "$*" in
     claude_cache="$HOME/.clx/state/claude-bin"
     mkdir -p "$(dirname "$codex_path")" "$(dirname "$codex_cache")" \
       "$(dirname "$claude_path")" "$(dirname "$claude_cache")"
-    cp "$FAKE_CLI" "$codex_path"
+    if [ "\${SUSPEND_CODEX:-0}" != "1" ]; then
+      cp "$FAKE_CLI" "$codex_path"
+      chmod 755 "$codex_path"
+      printf '%s\n' "$codex_path" > "$codex_cache"
+    fi
     cp "$FAKE_CLI" "$claude_path"
-    chmod 755 "$codex_path" "$claude_path"
-    printf '%s\n' "$codex_path" > "$codex_cache"
+    chmod 755 "$claude_path"
     printf '%s\n' "$claude_path" > "$claude_cache"
     if [ "\${HOSTNAME_MISMATCH:-0}" = "1" ]; then
       printf '%s\\n' 'cdx cron: Configuration sync failed' '  Host name does not match this installation' '  This machine: "unfi"' '  Configured host: "unifi.son.je"' '  Check: hostname; hostname -f' '  If this is "unifi.son.je", correct its host name (short name "unifi"). Otherwise use an installer registered for this machine.' '  After correcting the host identity, run: cxx cron run' >&2
@@ -185,6 +190,7 @@ esac
             binary_url: binaryUrl,
             binary_sha256: wrapperSha,
           },
+          ...(options.fleetDisabled ? { host: { fleet_disabled_engines: options.fleetDisabled } } : {}),
         },
         signature: { value: 'fixture-signature' },
       }),
@@ -199,6 +205,7 @@ esac
             binary_url: binaryUrl,
             binary_sha256: wrapperSha,
           },
+          ...(options.fleetDisabled ? { host: { fleet_disabled_engines: options.fleetDisabled } } : {}),
         },
         signature: { value: 'fixture-signature-claude' },
       }),
@@ -311,6 +318,7 @@ os.statvfs = simulated
       FAIL_CXX_SWAP: options.failBinarySwap ? '1' : '0',
       FAIL_SYNC: options.failSync ? '1' : '0',
       FAIL_NATIVE_ENTRY: options.failNativeEntry ? '1' : '0',
+      SUSPEND_CODEX: options.fleetDisabled?.includes('codex') ? '1' : '0',
       REAL_MV: execFileSync('sh', ['-c', 'command -v mv'], { encoding: 'utf8' }).trim(),
     };
     const env = options.env ? options.env(runEnv) : runEnv;

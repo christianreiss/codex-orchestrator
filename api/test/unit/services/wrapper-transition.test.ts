@@ -551,6 +551,31 @@ describe('wrapper transition helpers', () => {
     expect(v6.split('  exit 0\nfi\n\nui_result_fail')).toHaveLength(2);
   });
 
+  // Feedback 104488d9: a fleet-suspended engine is kept, not failed.
+  it('reports a fleet-suspended engine as skipped and still ends READY', () => {
+    const result = runDualInstallerFixture({ fleetDisabled: ['codex', 'grok'] });
+    const output = result.stdout + result.stderr;
+    expect(result.status).toBe(0);
+    expect(output).toContain('cdx codex: suspended fleet-wide (skipped)');
+    expect(output).not.toContain('command unavailable after bootstrap');
+    expect(output).toContain('READY |');
+    expect(output).not.toContain('INCOMPLETE');
+    // Only this host's engines are named; grok is not assigned here.
+    expect(output).toContain('until an operator turns its master switch back on: codex\n');
+    expect(output).not.toContain('cdx run');
+    expect(output).toContain('clx run');
+    expect(result.wrapperInvocations.filter((line) => line.endsWith('sync'))).toHaveLength(1);
+    expect(result.cdxLink).not.toBeNull();
+  });
+
+  it('still fails when an active engine has no CLI after bootstrap', () => {
+    const result = runDualInstallerFixture({ fleetDisabled: ['grok'], env: (env) => ({ ...env, SUSPEND_CODEX: '1' }) });
+    const output = result.stdout + result.stderr;
+    expect(result.status).not.toBe(0);
+    expect(output).toContain('cdx codex: command unavailable after bootstrap');
+    expect(output).toContain('INCOMPLETE | One or more requested components failed');
+  });
+
   it('returns non-zero and prints INCOMPLETE when one peer engine fails', () => {
     const result = runDualInstallerFixture({ failClaude: true });
     const output = result.stdout + result.stderr;
