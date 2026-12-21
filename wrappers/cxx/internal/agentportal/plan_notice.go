@@ -44,11 +44,24 @@ func (s *Session) observePlan(raw []byte) {
 
 // nativePlanBrief reads the session's current brief for a SessionStart report.
 // Any failure means no brief: a hook must never wait on the plan.
-func (b *Broker) nativePlanBrief() (digest, brief string) {
+//
+// The brief belongs to the address bound to nativeID. A launch that starts a
+// new conversation (startup, clear, resume of another transcript) reports the
+// new transcript here before its receiver binds it on the server, so the self
+// read may still answer for the previous transcript's address and its plan
+// role. Such a brief is not this conversation's: it is dropped, and the next
+// poll or self response delivers the right one once the binding moved.
+func (b *Broker) nativePlanBrief(nativeID string) (digest, brief string) {
 	ctx, cancel := context.WithTimeout(b.ctx, planNativeBudget)
 	defer cancel()
 	var raw json.RawMessage
 	if err := b.session.bridgeJSON(ctx, http.MethodPost, "/host/agent-sessions/"+url.PathEscape(b.session.ID)+"/agent-messaging/self", map[string]any{}, &raw); err != nil {
+		return "", ""
+	}
+	var bound struct {
+		NativeID string `json:"native_session_id"`
+	}
+	if json.Unmarshal(raw, &bound) != nil || bound.NativeID == "" || bound.NativeID != nativeID {
 		return "", ""
 	}
 	digest, brief, _ = planBriefFrom(raw)

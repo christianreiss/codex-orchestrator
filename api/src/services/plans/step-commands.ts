@@ -37,7 +37,7 @@ import {
   type PlanWork,
   type TokenRole,
 } from './owner.js';
-import { addCheckToSummary, assertDependencies, assertMove, waitingOn } from './steps.js';
+import { addCheckToSummary, assertDependencies, assertMove, assertUpdateMove, waitingOn } from './steps.js';
 import { stageJournal } from './journal.js';
 import { flat } from './brief.js';
 import { newStepRow, nextKey, type PlanDeps } from './structure.js';
@@ -110,21 +110,30 @@ export function stepCommand(work: PlanWork, caller: PlanCaller, args: z.infer<ty
 function claimStep(work: PlanWork, caller: PlanCaller, plan: PlanHead, step: StepRow, args: z.infer<typeof planStepInput>, deps: PlanDeps) {
   assertActive(plan, 'claim');
   if (step.status !== 'pending' && step.status !== 'reopened') throw planErrors.transition(step.status, 'in_progress', []);
+  // claim with status review and result: work done already (by this agent or its native
+  // subagents) is submitted in the same call. The result is still the claim token's, so
+  // plan_review stays a separate call by another token (feedback 6d351fb3).
+  if (args.status !== undefined && args.status !== 'review') throw planErrors.validation('claim takes only status review (with result)', 'status');
+  if (args.status === 'review' && !args.result) throw planErrors.validation('status review needs result {summary, shas}', 'result');
+  if (args.result && args.status !== 'review') throw planErrors.validation('result is submitted with status review', 'result');
   const actor = actorFor(caller);
   assertReady(work, plan, step, args.force, actor);
   const token = newToken();
   const generation = step.claimGeneration + 1;
+  const claimActor: PlanActor = { ...actor, token: { kind: 'claim', step_id: step.id, generation } };
   const next = work.patch('planSteps', step.id, {
-    status: 'in_progress',
+    status: args.result ? 'review' : 'in_progress',
     assigneeAddressId: caller.addressId,
     assigneeSessionId: caller.sessionId,
     assigneeBindingGeneration: caller.bindingGeneration,
     claimTokenHash: sha256Hex(token),
     claimGeneration: generation,
     blockedReason: null,
+    ...(args.result ? { result: { ...args.result, at: work.now, by: claimActor } } : {}),
     revision: step.revision + 1,
   });
-  stageJournal(work, plan.id, { ...actor, token: { kind: 'claim', step_id: step.id, generation } }, { kind: 'status', stepKey: step.stepKey, text: `${step.stepKey} claimed by agent ${caller.addressId}` });
+  stageJournal(work, plan.id, claimActor, { kind: 'status', stepKey: step.stepKey, text: `${step.stepKey} claimed by agent ${caller.addressId}` });
+  if (args.result) stageJournal(work, plan.id, claimActor, { kind: 'status', stepKey: step.stepKey, text: `${step.stepKey} in_progress → review` });
   return planAck(work, plan.id, { kind: 'step', key: step.stepKey, revision: next.revision, status: next.status }, deps.baseUrl, { claim_token: token, claim_generation: generation });
 }
 
@@ -192,29 +201,30 @@ function updateStep(work: PlanWork, caller: PlanCaller, plan: PlanHead, step: St
     const to = args.status as StepStatus;
     if (step.status === 'blocked') {
       // Unblocking returns to the status it was blocked from; anything else is not a way out.
-      assertMove(step, to);
+      assertUpdateMove(step, to);
       patch.status = to;
       patch.blockedReason = null;
     } else if (to === 'review') {
-      assertMove(step, 'review');
+      assertUpdateMove(step, 'review');
       if (!args.result) throw planErrors.validation('status review needs result {summary, shas}', 'result');
       patch.status = 'review';
       patch.result = { ...args.result, at: work.now, by: actor };
       closeHandoffs(work, step, 'work', role.kind === 'handoff' ? role.handoff.id : undefined);
     } else if (to === 'blocked') {
-      assertMove(step, 'blocked');
+      assertUpdateMove(step, 'blocked');
       if (!args.blocked_reason) throw planErrors.validation('status blocked needs blocked_reason', 'blocked_reason');
       patch.status = 'blocked';
       patch.blockedReason = { ...args.blocked_reason, previous: step.status };
     } else if (to === 'dropped') {
       requireCoordinator(role);
-      assertMove(step, 'dropped');
+      assertUpdateMove(step, 'dropped');
       if (!args.drop_reason) throw planErrors.validation('status dropped needs drop_reason', 'drop_reason');
       patch.status = 'dropped';
       patch.dropReason = args.drop_reason;
     } else {
       // in_progress, pending and reopened are entered by claim, hand-off, release or unblocking only.
-      throw planErrors.transition(step.status, to, step.status === 'pending' || step.status === 'reopened' ? ['claim', 'handoff'] : []);
+      assertUpdateMove(step, to);
+      throw planErrors.transition(step.status, to, []);
     }
     journal = `${step.stepKey} ${step.status} → ${patch.status}${patch.status === 'blocked' ? `: ${flat(args.blocked_reason?.text, 200)}` : patch.status === 'dropped' ? `: ${flat(args.drop_reason, 200)}` : ''}`;
   } else if (args.status === 'review' && step.status === 'review') {

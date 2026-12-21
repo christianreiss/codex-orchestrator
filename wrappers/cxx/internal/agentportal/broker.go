@@ -304,7 +304,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b.nativeMu.Unlock()
 		reply := map[string]string{"native_session_id": id}
 		if input.Plan && input.NativeID != "" {
-			if digest, brief := b.nativePlanBrief(); digest != "" {
+			if digest, brief := b.nativePlanBrief(input.NativeID); digest != "" {
 				reply["plan_brief_digest"], reply["plan_brief"] = digest, brief
 			}
 		}

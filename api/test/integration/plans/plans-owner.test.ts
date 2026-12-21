@@ -310,6 +310,24 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     expect(snapshot().table('planHandoffs').by('planId', ack.plan_id).map((row) => [row.purpose, row.state]).sort()).toEqual([['review', 'reported'], ['work', 'reported']]);
   });
 
+  // Feedback 6d351fb3: a coordinator that did the work itself closes a step in two
+  // calls, and the result still belongs to a token that is not the reviewer's.
+  it('lets claim submit a result in the same call, reviewed by another token', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `solo-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const pending = snapshot().table('planSteps').by('planId', ack.plan_id).find((step) => step.stepKey === 'P1')!;
+    const refused = await rejects(plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'update', expected_revision: pending.revision, status: 'review', result: { summary: 'x', shas: ['abcdef1'] }, coordinator_token: token }, as(coordinator)), 'plan_transition_invalid');
+    expect(refused.extra).toMatchObject({ allowed: ['blocked', 'dropped'], next_step: expect.stringContaining('action=claim') });
+    expect((await rejects(plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'update', expected_revision: pending.revision, status: 'in_progress', coordinator_token: token }, as(coordinator)), 'plan_transition_invalid')).extra).toMatchObject({ allowed: ['blocked', 'dropped'] });
+    await rejects(plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'claim', status: 'review' }, as(coordinator)), 'validation_failed');
+    const submitted = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'claim', status: 'review', result: { summary: 'done alone', shas: ['abcdef1'] } }, as(coordinator))) as Result;
+    expect(submitted).toMatchObject({ status: 'review', claim_token: expect.any(String) });
+    await rejects(plans.review({ request_id: rid(), plan: ack.slug, step: 'P1', expected_revision: submitted.object_revision, verdict: 'accept', evidence: 'self', claim_token: submitted.claim_token }, as(coordinator)), 'plan_token_invalid');
+    const accepted = (await plans.review({ request_id: rid(), plan: ack.slug, step: 'P1', expected_revision: submitted.object_revision, verdict: 'accept', evidence: 'diff read', coordinator_token: token }, as(coordinator))) as Result;
+    expect(accepted).toMatchObject({ status: 'accepted', independence: 'declared' });
+  });
+
   it('revokes an earlier claim when the coordinator hands the reopened step to a subagent', async () => {
     const coordinator = agent();
     const helper = agent();
