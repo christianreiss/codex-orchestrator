@@ -932,11 +932,11 @@ func TestNativeAdapterArgumentsKeepPeerContentOnStdin(t *testing.T) {
 		},
 		{
 			engine: config.EngineClaude, upstream: "claude-session", model: "claude-fable-5-1",
-			want: []string{"claude", "--skip-boot", "resume", "claude-session", "-p", "--output-format", "stream-json", "--verbose", "--model", "claude-fable-5-1"},
+			want: []string{"claude", "--skip-boot", "resume", "claude-session", "--", "-p", "--output-format", "stream-json", "--verbose", "--model", "claude-fable-5-1"},
 		},
 		{
 			engine: config.EngineClaude, model: "claude-fable-5-1",
-			want: []string{"claude", "--skip-boot", "run", "-p", "--output-format", "stream-json", "--verbose", "--model", "claude-fable-5-1"},
+			want: []string{"claude", "--skip-boot", "run", "--", "-p", "--output-format", "stream-json", "--verbose", "--model", "claude-fable-5-1"},
 		},
 		{
 			engine: config.EngineKimi, upstream: testKimiID, model: "kimi-code/k3",
@@ -956,11 +956,11 @@ func TestNativeAdapterArgumentsKeepPeerContentOnStdin(t *testing.T) {
 		},
 		{
 			engine: config.EngineClaude, upstream: "claude-session",
-			want: []string{"claude", "--skip-boot", "resume", "claude-session", "-p", "--output-format", "stream-json", "--verbose"},
+			want: []string{"claude", "--skip-boot", "resume", "claude-session", "--", "-p", "--output-format", "stream-json", "--verbose"},
 		},
 		{
 			engine: config.EngineClaude,
-			want:   []string{"claude", "--skip-boot", "run", "-p", "--output-format", "stream-json", "--verbose"},
+			want:   []string{"claude", "--skip-boot", "run", "--", "-p", "--output-format", "stream-json", "--verbose"},
 		},
 	} {
 		got := nativeArgs(tc.engine, tc.upstream, tc.model)

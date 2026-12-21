@@ -111,9 +111,15 @@ func claudeArgs(upstream, model, effort string) []string {
 	if upstream != "" {
 		args = []string{"claude", "--skip-boot", "resume", upstream}
 	}
+	// Everything native goes behind "--": the clx parser reserves --verbose
+	// (and --debug, -c, --resume, --config) for the wrapper before it, so a
+	// bare --verbose never reached Claude, whose `-p --output-format
+	// stream-json` then exited 1 at once (feedback 1f49125e). Behind "--" the
+	// whole tail is passed through unchanged; nativeArgsWithPermissionMode
+	// appends after it as well.
 	// stream-json (which needs --verbose) instead of json: only it prints the
 	// run's rate_limit_event lines, the one usage signal a headless run has.
-	args = append(append(args, "-p", "--output-format", "stream-json", "--verbose"), option("--model", model)...)
+	args = append(append(args, "--", "-p", "--output-format", "stream-json", "--verbose"), option("--model", model)...)
 	return append(args, option("--effort", effort)...)
 }
 
@@ -126,6 +132,13 @@ func grokArgs(upstream, model, effort string) []string {
 func kimiArgs(upstream, model, _ string) []string {
 	args := append([]string{"kimi", "--skip-boot", "run", "--output-format", "stream-json"}, option("-m", model)...)
 	return append(args, option("-S", upstream)...)
+}
+
+// HeadlessArgs is the argv a headless turn passes to the cxx persona (after
+// the executable). It is exported so the wrapper packages can prove their own
+// flag grammar passes it to the native CLI intact.
+func HeadlessArgs(engine, upstream, model, mode, effort string) []string {
+	return nativeArgsWithPermissionMode(engine, upstream, model, mode, effort)
 }
 
 // daemonPermissionModeVersion is the hello capability: this wrapper passes a

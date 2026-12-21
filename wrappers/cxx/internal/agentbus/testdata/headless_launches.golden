@@ -89,7 +89,7 @@ reboot codex
   env   CXX_REBOOT_WRITER_ID=11111111-1111-4111-8111-111111111111
   stdin Planned host reboot completed. This one-use reboot request reboot is consumed. Do not reboot or rearm again. Call agent_self to refresh your launch identity, then continue the SAME task from this checkpoint. Preserve original work message IDs and report their results explicitly.\n\ncheckpoint\nTransferred original work message IDs: ["message"]\n<reboot output>
 worker claude new
-  args  claude | --skip-boot | run | -p | --output-format | stream-json | --verbose
+  args  claude | --skip-boot | run | -- | -p | --output-format | stream-json | --verbose
   cwd   <cwd>
   group own=true
   env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
@@ -102,7 +102,7 @@ worker claude new
   env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
   stdin <peer prompt + task output>
 daemon peer claude new
-  args  claude | --skip-boot | run | -p | --output-format | stream-json | --verbose | --model | pinned-model | --permission-mode | plan
+  args  claude | --skip-boot | run | -- | -p | --output-format | stream-json | --verbose | --model | pinned-model | --permission-mode | plan
   cwd   <cwd>
   group own=true
   env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
@@ -115,7 +115,7 @@ daemon peer claude new
   env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
   stdin <peer prompt + task output>
 daemon claude new
-  args  claude | --skip-boot | run | -p | --output-format | stream-json | --verbose | --model | pinned-model | --permission-mode | plan
+  args  claude | --skip-boot | run | -- | -p | --output-format | stream-json | --verbose | --model | pinned-model | --permission-mode | plan
   cwd   <cwd>
   group own=true
   env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
@@ -128,7 +128,7 @@ daemon claude new
   env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
   stdin do it\n\nSession title: title
 worker claude resume
-  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -p | --output-format | stream-json | --verbose
+  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -- | -p | --output-format | stream-json | --verbose
   cwd   <cwd>
   group own=true
   env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
@@ -141,7 +141,7 @@ worker claude resume
   env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
   stdin <peer prompt + task output>
 daemon peer claude resume
-  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -p | --output-format | stream-json | --verbose | --model | pinned-model | --permission-mode | plan
+  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -- | -p | --output-format | stream-json | --verbose | --model | pinned-model | --permission-mode | plan
   cwd   <cwd>
   group own=true
   env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
@@ -154,7 +154,7 @@ daemon peer claude resume
   env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
   stdin <peer prompt + task output>
 daemon claude resume
-  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -p | --output-format | stream-json | --verbose | --model | pinned-model | --permission-mode | plan
+  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -- | -p | --output-format | stream-json | --verbose | --model | pinned-model | --permission-mode | plan
   cwd   <cwd>
   group own=true
   env   CXX_AGENT_MESSAGING_ADDRESS=agent:target
@@ -168,7 +168,7 @@ daemon claude resume
   env   CXX_NATIVE_STARTUP_FAILURE_PATH=<tmp>/cxx-native-startup-N.json
   stdin do it\n\nSession title: title
 reboot claude
-  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -p | --output-format | stream-json | --verbose
+  args  claude | --skip-boot | resume | 11111111-1111-4111-8111-111111111111 | -- | -p | --output-format | stream-json | --verbose
   cwd   <cwd>
   group own=true
   env   CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID=11111111-1111-4111-8111-111111111111
