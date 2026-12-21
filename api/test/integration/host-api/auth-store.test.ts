@@ -388,6 +388,24 @@ describe('DELETE /auth uninstall scope', () => {
     await app.close();
   });
 
+  it('deletes a single-engine host when its last engine is uninstalled and answers 200', async () => {
+    const apiKey = 'sk-delete-last-engine';
+    const db = seedDb(apiKey);
+    db.tables.set(hostsTable, [hostRow(apiKey, { engines: 'claude', claudeAuthDigest: 'claude-digest' })]);
+    const app = await buildHostApiTestApp({ db: asDatabase(db), env: baseEnv, keyring: makeKeyring() });
+
+    const r = await app.inject({
+      method: 'DELETE',
+      url: '/auth?force=1&engine=claude',
+      headers: { authorization: `Bearer ${apiKey}` },
+    });
+
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(JSON.parse(r.payload)).toMatchObject({ deleted: 'host.example' });
+    expect(db.tables.get(hostsTable)).toHaveLength(0);
+    await app.close();
+  });
+
   it('retains legacy whole-host deletion and writes an FK-independent audit row', async () => {
     const apiKey = 'sk-delete-whole-host';
     const db = seedDb(apiKey);

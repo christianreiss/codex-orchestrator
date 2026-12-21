@@ -88,8 +88,13 @@ func RemoveSidecars(home string) error {
 		}
 	}
 	manifest := filepath.Join(home, ".cxx-memory-routing.json")
-	if body, err := os.ReadFile(manifest); err == nil && strings.TrimSpace(string(body)) == "[]" {
-		errs = errors.Join(errs, os.Remove(manifest))
+	body, err := os.ReadFile(manifest)
+	// Without a manifest nothing is routed any more; the routing pass of the
+	// uninstall itself may have created the lock.
+	if errors.Is(err, os.ErrNotExist) || err == nil && strings.TrimSpace(string(body)) == "[]" {
+		if err == nil {
+			errs = errors.Join(errs, os.Remove(manifest))
+		}
 		if err := os.Remove(filepath.Join(home, ".cxx-memory-routing.lock")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = errors.Join(errs, err)
 		}

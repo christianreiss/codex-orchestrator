@@ -877,7 +877,13 @@ owner fetches it over direct HTTPS, and the updater's SHA-256 check against the 
 digest is unchanged, so the redirect cannot substitute a different binary. Path checks use the pathname the router dispatches, so a trailing slash cannot
 reach a denied stream or skip MCP credential pinning. A malformed or disallowed
 request frame gets its own `400 communicator_invalid_request` reply; only an
-authorization failure closes the shared connection. A `host.*` event that
+authorization failure closes the shared connection. Requests already dispatched
+when it fails still get their replies before the `1008` close (at most 15 s):
+each passed its route's own response check, and `DELETE /auth` of a host's last
+engine revokes the very host whose connection carries the answer, which before
+was lost as `409 communicator_outcome_unknown` although the host was deleted.
+A request frame that arrives meanwhile is not dispatched and gets
+`503 communicator_unavailable`. A `host.*` event that
 names a numeric `id` or `host_id` invalidates only that host's connection.
 Events with no host id still reach every connection. A reply above 11 MiB, or
 whose whole encoded frame (base64 body, headers, JSON) exceeds 15 MiB in UTF-8 wire bytes, is answered for

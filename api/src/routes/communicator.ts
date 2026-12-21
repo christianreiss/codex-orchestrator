@@ -108,6 +108,8 @@ const MAX_RESPONSE_BYTES = 11 * 1024 * 1024;
 // the common case cheap; this one measures the encoded frame as it will travel
 // (base64 body + headers + JSON), with a 1 MiB margin.
 const MAX_FRAME_BYTES = 15 * 1024 * 1024;
+/** How long a refused connection waits for replies already dispatched before it closes. */
+const CLOSE_DRAIN_MS = 15_000;
 
 // A lost result is retryable only when the operation itself was a known read.
 // In particular, bootstrap may carry auth or admit a native session. Keep this
@@ -243,12 +245,28 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
               : err instanceof SyntaxError
                 ? 'invalid_json'
                 : 'internal_error';
+        if (closing) return;
+        closing = reason;
         if (!closed)
           req.log.warn(
             { code, host_id: hostId || req.authHost?.id || null, connection_id: connectionID, greeted },
             `Communicator connection closed (1008): ${reason}`,
           );
+        // Replies already dispatched still travel before the close: each one
+        // passed its route's own response-authority check, and a committed
+        // host uninstall revokes the very host whose connection carries its
+        // answer. Dropping it turned a done delete into an unknown outcome.
+        if (inFlight > 0 && !closed) {
+          drainDeadline = setTimeout(() => socket.close(1008, reason), CLOSE_DRAIN_MS);
+          drainDeadline.unref();
+          return;
+        }
         socket.close(1008, reason);
+      };
+      const finishClosing = () => {
+        if (closing === undefined || inFlight > 0) return;
+        clearTimeout(drainDeadline);
+        socket.close(1008, closing);
       };
       const watchAuthorization = () => {
         clearTimeout(authorizationDeadline);
@@ -265,6 +283,8 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
           closeRefused('Authorization changed', err);
         }
       };
+      let closing: string | undefined,
+        drainDeadline: ReturnType<typeof setTimeout> | undefined;
       let closed = false,
         inFlight = 0,
         greeting = false,
@@ -469,6 +489,20 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
           const frameType = typeof parsed?.type === 'string' ? parsed.type.slice(0, 40) : 'unknown';
           trafficCensus.wsIn('communicator', frameType);
           trafficCensus.relabel(`ws communicator ${frameType}`);
+          if (closing !== undefined) {
+            // Draining in-flight replies: nothing new is dispatched, and a
+            // request is told so, so its caller may send it again.
+            if (parsed.type === 'request' && z.guid().safeParse(parsed.id).success)
+              send({
+                id: parsed.id,
+                status: 503,
+                headers: { 'content-type': 'application/json' },
+                body: Buffer.from(
+                  JSON.stringify({ code: 'communicator_unavailable', message: 'Connection is closing; request not dispatched' }),
+                ).toString('base64'),
+              });
+            return;
+          }
           if (parsed.type === 'hello') {
             const hello = z
               .object({
@@ -852,13 +886,14 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
             return;
           }
           closeRefused('Invalid or unauthorized communicator request', err);
-        });
+        }).finally(finishClosing);
       });
       socket.on('close', () => {
         closed = true;
         clearInterval(timer);
         clearTimeout(invalidationTimer);
         clearTimeout(authorizationDeadline);
+        clearTimeout(drainDeadline);
         stopAuthorization?.();
         stateStreams?.close('transport_lost');
         try {
