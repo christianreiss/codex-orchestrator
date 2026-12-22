@@ -558,7 +558,7 @@ These are launch selections; provider or organization limits may adjust them
 after native startup.
 Any missing field falls back independently to `model` and the selected canonical
 model’s `modelSettings[model].effortLevel` in `~/.claude/settings.json`. Older
-models may fall back to the legacy top-level `effortLevel`; Opus 5.5, Sonnet 5.5,
+models may fall back to the legacy top-level `effortLevel`; Opus 5.5/5.6, Sonnet 5.5/5.6,
 and Haiku 5.5 ignore that user key. An effort-only value is still shown. When
 `/sync/bootstrap` supplies its compatibility `sessions` object, the Activity
 section matches cdx: `local procs` is the same-UID `clx` wrapper process count,
@@ -1760,7 +1760,7 @@ are documented in [the runner contract](auth-runner.md). Mythos models are offer
 still checked upstream.
 
 Known retired or deprecated IDs migrate on store and render, including the now
-deprecated Sonnet 4.5 (replacement: Sonnet 5.5). This also covers native
+deprecated Sonnet 4.5 (replacement: Sonnet 5.6; Opus 4.5 heals to Opus 5.6). This also covers native
 `modelSettings`, fallback/allowlist models, picker entries, model
 remappings, model environment variables, and hook models. Explicit current
 per-model settings win when an old entry migrates onto the same model. Unknown
@@ -1789,7 +1789,7 @@ default is `medium` even though its API default is `high`.
 ### Claude model CLI minimums
 
 [Model configuration](https://code.claude.com/docs/en/model-config) documents per-model Claude Code floors: Fable 5.2 **2.1.321**, Fable 5.1 **2.1.257**,
-Opus 5.5 **2.1.280**, Sonnet 5.5 **2.1.284** and Haiku 5.5 **2.1.293**; older
+Opus 5.5 **2.1.280**, Sonnet 5.5 **2.1.284**, Haiku 5.5 **2.1.293**, Opus 5.6 and Sonnet 5.6 **2.1.354**; older
 CLIs do not support these models. No minimum is invented for other catalog
 models, tier aliases (`sonnet`, `opus`, ...) or custom provider IDs. A retired
 ID that migrates to one of these models inherits its floor; `[1m]` does not
@@ -1833,8 +1833,8 @@ change the model.
   compatibility with pinned older native CLIs. The wrapper removes obsolete
   fleet-owned effort paths when the selected model changes, retaining other
   model settings and user-authored siblings. Fable 5.1, Fable 5, Opus 5,
-  Opus 4.8, and Sonnet 5 persist `low|medium|high|xhigh` and default to `high`; Opus 5.5,
-  Sonnet 5.5, and Haiku 5.5 persist the same set and default to `medium`; Opus 4.7
+  Opus 4.8, and Sonnet 5 persist `low|medium|high|xhigh` and default to `high`; Opus 5.5/5.6,
+  Sonnet 5.5/5.6, and Haiku 5.5 persist the same set and default to `medium`; Opus 4.7
   persists the same set and defaults to `xhigh`; Opus 4.6 and Sonnet 4.6 persist
   `low|medium|high` and default to `high`; Opus 4.5 and Haiku 4.5 have no CLI effort
   control, so selecting either omits managed effort. This follows Claude Code's documented

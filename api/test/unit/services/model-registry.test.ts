@@ -158,7 +158,10 @@ describe('deprecated models (2026-11-28)', () => {
     for (const gone of ['claude-opus-4-5-20251101', 'claude-opus-4-5']) expect(claudeOffered).not.toContain(gone);
     expect(codexOffered).toContain('gpt-5.6-luna');
     expect(upgradeMap('codex')).toMatchObject({ 'gpt-5.6-sol': 'gpt-6.2-sol', 'gpt-5.6-terra': 'gpt-6.1-terra' });
-    expect(upgradeMap('claude')).toMatchObject({ 'claude-opus-4-5-20251101': 'claude-opus-5-5', 'claude-opus-4-5': 'claude-opus-5-5' });
+    expect(upgradeMap('claude')).toMatchObject({ 'claude-opus-4-5-20251101': 'claude-opus-5-6', 'claude-opus-4-5': 'claude-opus-5-6' });
+    // Opus 5.5 stays offered and is not itself a retired id.
+    expect(claudeOffered).toContain('claude-opus-5-5');
+    expect(Object.keys(upgradeMap('claude'))).not.toContain('claude-opus-5-5');
     expect(Object.keys(upgradeMap('codex'))).not.toContain('gpt-5.6-luna');
   });
 
@@ -166,14 +169,16 @@ describe('deprecated models (2026-11-28)', () => {
     expect(normalizeSettings({ model: 'gpt-5.6-terra', model_reasoning_effort: 'ultra' })).toMatchObject({ model: 'gpt-6.1-terra', model_reasoning_effort: 'ultra' });
     expect(normalizeSettings({ model: 'gpt-5.6-sol' })).toMatchObject({ model: 'gpt-6.2-sol', model_reasoning_effort: 'low' });
     const opus = normalizeSettings({ model: 'claude-opus-4-5', effortLevel: 'high' }, { engine: 'claude' });
-    expect(opus.model).toBe('claude-opus-5-5');
-    expect(normalizeSettings({ model: 'claude-opus-4-5-20251101' }, { engine: 'claude' }).model).toBe('claude-opus-5-5');
+    expect(opus.model).toBe('claude-opus-5-6');
+    expect(normalizeSettings({ model: 'claude-opus-4-5-20251101' }, { engine: 'claude' }).model).toBe('claude-opus-5-6');
+    expect(normalizeSettings({ model: 'claude-opus-5-5', effortLevel: 'high' }, { engine: 'claude' })).toMatchObject({ model: 'claude-opus-5-5', effortLevel: 'high' });
     expect(normalizeClaudeNativeSettings({ modelSettings: { 'claude-opus-4-5-20251101': { effortLevel: 'high' } } }))
-      .toEqual({ modelSettings: { 'claude-opus-5-5': { effortLevel: 'high' } } });
+      .toEqual({ modelSettings: { 'claude-opus-5-6': { effortLevel: 'high' } } });
   });
 
   it('ignores a tier placement stored for a removed id', () => {
     const resolver = tierResolver(JSON.stringify({ claude: { 'claude-opus-4-5-20251101': 1 } }));
+    expect(resolver.tier('claude', 'claude-opus-5-6')).toBe(4);
     expect(resolver.tier('claude', 'claude-opus-5-5')).toBe(4);
   });
 });

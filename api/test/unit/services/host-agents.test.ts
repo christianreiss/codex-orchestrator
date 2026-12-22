@@ -446,8 +446,10 @@ describe('HostAgentsService Model Class Check', () => {
     expect(body).toContain(`configured ${engine} model is \`${configured[engine]}\` (Tier ${engine === ENGINE_GROK ? 2 : 3})`);
     const row = (tier: number) => body.split('\n').find(line => line.startsWith(`| ${tier} |`))!;
     for (const model of ['grok-4.7', 'grok-4.7-build-fast']) expect(row(2)).toContain(`\`${model}\``);
-    for (const model of ['gpt-6.2-sol', 'claude-sonnet-5-5']) expect(row(3)).toContain(`\`${model}\``);
-    expect(row(4)).toContain('`claude-opus-5-5`');
+    // The table lists the newest model of each family; the configured Sonnet 5.5 above is an active predecessor.
+    for (const model of ['gpt-6.2-sol', 'claude-sonnet-5-6']) expect(row(3)).toContain(`\`${model}\``);
+    expect(row(3)).not.toContain('`claude-sonnet-5-5`');
+    expect(row(4)).toContain('`claude-opus-5-6`');
     expect(row(5)).not.toContain('None available');
     for (const tier of [1, 3, 4, 5]) expect(row(tier)).not.toContain('`grok-4.7-build-fast`');
     expect(logDetails(db, 'agents.retrieve')).toEqual([]);
@@ -482,18 +484,21 @@ describe('HostAgentsService Model Class Check', () => {
   });
 
   it('follows the operator\'s tier placements in the table and the configured-model line', async () => {
-    // Sonnet moved up to 4, Opus 5.5 up to 5: the same row and identity line, never two answers.
+    // Sonnet 5.6 moved up to 4, Opus 5.6 up to 5: the same row and identity line, never two answers.
     const db = makeDb([
       [agentsDocuments, [agentsRow(4, 'Canonical AGENTS body\n', ENGINE_CLAUDE)]],
-      [versions, [{ name: 'model_tier_overrides', version: JSON.stringify({ claude: { 'claude-sonnet-5-5': 4, 'claude-opus-5-5': 5 } }) }]],
+      [versions, [{ name: 'model_tier_overrides', version: JSON.stringify({ claude: { 'claude-sonnet-5-6': 4, 'claude-opus-5-6': 5, 'claude-sonnet-5-5': 4 } }) }]],
     ]);
-    const host = makeHost({ engines: 'claude', status: 'active', claudeModelOverride: 'claude-sonnet-5-5' });
+    const host = makeHost({ engines: 'claude', status: 'active', claudeModelOverride: 'claude-sonnet-5-6' });
     const body = String((await makeService(db).renderCurrent(host, ENGINE_CLAUDE))['content']);
     const row = (tier: number) => body.split('\n').find(line => line.startsWith(`| ${tier} |`))!;
-    expect(body).toContain('configured claude model is `claude-sonnet-5-5` (Tier 4)');
-    expect(row(4)).toContain('`claude-sonnet-5-5`');
-    expect(row(3)).not.toContain('`claude-sonnet-5-5`');
-    expect(row(5)).toContain('`claude-opus-5-5`');
+    expect(body).toContain('configured claude model is `claude-sonnet-5-6` (Tier 4)');
+    expect(row(4)).toContain('`claude-sonnet-5-6`');
+    expect(row(3)).not.toContain('`claude-sonnet-5-6`');
+    expect(row(5)).toContain('`claude-opus-5-6`');
+    // An active predecessor the host is pinned to follows the same placement in the identity line.
+    const pinned = makeHost({ engines: 'claude', status: 'active', claudeModelOverride: 'claude-sonnet-5-5' });
+    expect(String((await makeService(db).renderCurrent(pinned, ENGINE_CLAUDE))['content'])).toContain('configured claude model is `claude-sonnet-5-5` (Tier 4)');
   });
 
   it('withholds the guidance when the fleet switch is off', async () => {

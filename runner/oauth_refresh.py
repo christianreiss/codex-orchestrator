@@ -9,7 +9,7 @@ the orchestrator's refresh-spend service calls it, after proving no host holds
 the grant and while holding a durable per-account spend fence.
 
 Why the token endpoint and not the CLI. The native CLIs refresh as a side
-effect of a model call, and neither can be held to one send: Claude Code 2.1.346
+effect of a model call, and neither can be held to one send: Claude Code 2.1.355
 first asks for an expanded scope set and, on ``invalid_scope``, sends the same
 refresh token a second time with the stored scopes (observed); its
 project-scope expansion path refreshes again (read from 2.1.337 and earlier,
@@ -19,7 +19,7 @@ consumed. So this module sends exactly one request, shaped like the pinned CLI's
 own: same endpoint, client id and JSON body, ``maxRedirects: 0``, and for Claude
 the stored scopes (the CLI's own fallback request, which a grant always
 accepts). The constants below were taken from the pinned CLIs (Claude Code
-2.1.346, observed on the wire; Codex 0.177.3, read from its source); re-check them when a pin in the Dockerfile
+2.1.355, observed on the wire; Codex 0.177.3, read from its source); re-check them when a pin in the Dockerfile
 moves (``test_oauth_refresh.py`` fails until the recorded pins are updated).
 
 Nothing here writes a HOME, logs a token, or echoes a provider body: ``reason``
@@ -37,22 +37,26 @@ import httpx
 from fastapi import HTTPException
 
 #: The CLI versions the request shapes below were taken from.
-CLAUDE_REFRESH_SHAPE_VERSION = "2.1.346"
+CLAUDE_REFRESH_SHAPE_VERSION = "2.1.355"
 CODEX_REFRESH_SHAPE_VERSION = "0.177.3"
 
-# Claude Code 2.1.346 (re-derived 2026-12-13). Since 2.1.339 the binary is
+# Claude Code 2.1.355 (re-derived 2026-12-22). Since 2.1.339 the binary is
 # compiled ahead of time, so the shape can no longer be read from its source
 # text. It was observed instead: the CLI ran offline (no network namespace
 # beyond loopback) with a fabricated expired credential, behind a local proxy
-# that answered every host itself. 2.1.337 under the same harness sent the
-# same requests: POST /v1/oauth/token on platform.claude.com, JSON body
+# that answered every host itself. 2.1.346 under the same harness sent the
+# same requests (bodies, content type and header set; four scenarios): POST
+# /v1/oauth/token on platform.claude.com, JSON body
 # {grant_type, refresh_token, client_id, scope}; the first request asks for the
 # default scope list below, and an invalid_scope answer makes the CLI send the
 # same refresh token again with the stored scopes; a 307 is not followed.
+# (After a refused refresh 2.1.355 retries one more time than 2.1.346 did, five
+# token requests against four, each the same request; that is retry count, not
+# request shape.)
 CLAUDE_TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
 CLAUDE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 # The scope list the CLI's first request asked for, in this order, both with
-# stored scopes and without any (2.1.337 and 2.1.346 alike).
+# stored scopes and without any (2.1.337, 2.1.346 and 2.1.355 alike).
 # Used only when a stored credential carries no scopes at all.
 CLAUDE_DEFAULT_SCOPES = (
     "user:profile",

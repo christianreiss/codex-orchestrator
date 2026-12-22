@@ -61,6 +61,17 @@ shape below. Kimi had no consumer of `upgradeMap` before: `normalizeKimiModel` n
 262,144 window unless one was stored. Tier overrides stored for the removed ids are ignored; the
 K3 family left the tier table. See [the Kimi contract](interface-ckx.md#k3-and-k3-256k-retired).
 
+## Opus 5.6 and Sonnet 5.6 (2026-12-22)
+
+Public 2026-12-21 (platform.claude.com/docs/en/models/opus-5-6/overview and `.../sonnet-5-6/overview`,
+read 2026-12-22): 1M window, 128K output, adaptive thinking, API default effort `medium`, same prices as
+5.5 (Opus $4/$20, Sonnet $2/$10 per MTok), retirement not before 2027-12-21. Claude Code floor
+**2.1.354** (code.claude.com/docs/en/model-config); `opus` / `sonnet` now resolve to them. Both are tier-placed
+like their family (Opus 4, Sonnet 3) and become the family's latest-only target; 5.5 stays active. The deprecation
+table names them as the replacement of Opus 4.5 and Sonnet 4.5, so `upgradesFrom` moved there (older Sonnet ids stay on
+Sonnet 5.5). They are not in `REGISTERED_BEFORE_INHERITANCE`: an operator placement of 5.5 does not carry over
+unless every older member shares it. Fleet defaults were not changed.
+
 ## Deprecations (2026-11-28)
 
 GPT-5.6 Sol/Terra (retire 2026-12-23, first from one account's codex-cli 0.172.0 catalog;

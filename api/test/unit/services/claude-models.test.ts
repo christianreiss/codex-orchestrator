@@ -20,9 +20,11 @@ describe('claude-models', () => {
       'claude-fable-5-2',
       'claude-fable-5-1',
       'claude-fable-5',
+      'claude-opus-5-6',
       'claude-opus-5-5',
       'claude-opus-5',
       'claude-opus-4-8',
+      'claude-sonnet-5-6',
       'claude-sonnet-5-5',
       'claude-sonnet-5',
       'claude-opus-4-7',
@@ -34,7 +36,8 @@ describe('claude-models', () => {
   });
 
   it('maps legacy model ids onto the current generation', () => {
-    expect(CLAUDE_LEGACY_MODEL_UPGRADES['claude-sonnet-4-5']).toBe('claude-sonnet-5-5');
+    expect(CLAUDE_LEGACY_MODEL_UPGRADES['claude-sonnet-4-5']).toBe('claude-sonnet-5-6');
+    expect(CLAUDE_LEGACY_MODEL_UPGRADES['claude-3-5-sonnet-20241022']).toBe('claude-sonnet-5-5');
     expect(CLAUDE_LEGACY_MODEL_UPGRADES['claude-3-opus-20240229']).toBe('claude-opus-4-8');
   });
 
@@ -69,13 +72,21 @@ describe('claude-models', () => {
     'claude-3-7-sonnet-latest',
     'claude-sonnet-4-20250514',
     'claude-sonnet-4-0',
-    'claude-sonnet-4-5',
-    'claude-sonnet-4-5-20250929',
-    'claude-sonnet-4-5-latest',
   ])('migrates retired or deprecated Sonnet %s to the official successor', async (id) => {
     expect(CLAUDE_LEGACY_MODEL_UPGRADES[id]).toBe('claude-sonnet-5-5');
     expect(normalizeClaudeModelReference(id.toUpperCase() + '[1m]')).toBe('claude-sonnet-5-5[1m]');
     expect(await createClaudeModelsService(fakeDb()).resolveRequestedModel(id)).toBe('claude-sonnet-5-5');
+  });
+
+  // Sonnet 4.5 is deprecated; Anthropic's deprecation table names Sonnet 5.6 as its successor.
+  it.each([
+    'claude-sonnet-4-5',
+    'claude-sonnet-4-5-20250929',
+    'claude-sonnet-4-5-latest',
+  ])('migrates deprecated Sonnet 4.5 id %s to Sonnet 5.6', async (id) => {
+    expect(CLAUDE_LEGACY_MODEL_UPGRADES[id]).toBe('claude-sonnet-5-6');
+    expect(normalizeClaudeModelReference(id.toUpperCase() + '[1m]')).toBe('claude-sonnet-5-6[1m]');
+    expect(await createClaudeModelsService(fakeDb()).resolveRequestedModel(id)).toBe('claude-sonnet-5-6');
   });
 
   it('never reinterprets an already stored active Sonnet 5 or custom ids', () => {
@@ -86,17 +97,23 @@ describe('claude-models', () => {
 
   it('drops only the `[1m]` modifier for the catalog id', () => {
     expect(claudeCanonicalModelId('claude-opus-4-6[1m]')).toBe('claude-opus-4-6');
-    expect(claudeCanonicalModelId(' claude-sonnet-4-5[1M] ')).toBe('claude-sonnet-5-5');
+    expect(claudeCanonicalModelId(' claude-sonnet-4-5[1M] ')).toBe('claude-sonnet-5-6');
     expect(claudeCanonicalModelId('claude-opus-5-5')).toBe('claude-opus-5-5');
+    expect(claudeCanonicalModelId('claude-opus-5-6[1m]')).toBe('claude-opus-5-6');
     expect(claudeCanonicalModelId('My-Provider/Model[1m]')).toBe('My-Provider/Model');
   });
 
   it('keeps active pinned predecessors and canonicalizes their short aliases', async () => {
     const svc = createClaudeModelsService(fakeDb());
     expect(CLAUDE_LEGACY_MODEL_UPGRADES['claude-opus-4-6']).toBeUndefined();
-    // Opus 4.5 is deprecated (2026-11-23): both its ids heal to Opus 5.5.
-    expect(await svc.resolveRequestedModel('claude-opus-4-5')).toBe('claude-opus-5-5');
-    expect(await svc.resolveRequestedModel('claude-opus-4-5-20251101')).toBe('claude-opus-5-5');
+    // Opus 4.5 is deprecated (2026-11-23): both its ids heal to Opus 5.6.
+    expect(await svc.resolveRequestedModel('claude-opus-4-5')).toBe('claude-opus-5-6');
+    expect(await svc.resolveRequestedModel('claude-opus-4-5-20251101')).toBe('claude-opus-5-6');
+    // Opus 5.5 and Sonnet 5.5 stay active predecessors and are never rewritten.
+    expect(await svc.resolveRequestedModel('claude-opus-5-5')).toBe('claude-opus-5-5');
+    expect(await svc.resolveRequestedModel('claude-sonnet-5-5')).toBe('claude-sonnet-5-5');
+    expect(CLAUDE_LEGACY_MODEL_UPGRADES['claude-opus-5-5']).toBeUndefined();
+    expect(CLAUDE_LEGACY_MODEL_UPGRADES['claude-sonnet-5-5']).toBeUndefined();
     expect(CLAUDE_SUPPORTED_MODELS).not.toContain('claude-opus-4-5-20251101');
     expect(await svc.resolveRequestedModel('claude-haiku-5-5')).toBe('claude-haiku-5-5');
     expect(CLAUDE_LEGACY_MODEL_UPGRADES['claude-haiku-4-5']).toBe('claude-haiku-4-5-20251001');
@@ -172,9 +189,10 @@ describe('claude-models', () => {
     });
     expect((await svc.modelResponse('claude-haiku-4-5-20251001')).max_input_tokens).toBe(200_000);
     expect(await svc.modelResponse('claude-haiku-5-5')).toMatchObject({ max_input_tokens: 1_000_000, max_tokens: 128_000 });
-    expect((await svc.modelResponse('claude-opus-4-5-20251101')).id).toBe('claude-opus-5-5');
+    expect((await svc.modelResponse('claude-opus-4-5-20251101')).id).toBe('claude-opus-5-6');
+    expect((await svc.modelResponse('claude-opus-5-5')).id).toBe('claude-opus-5-5');
     // Legacy aliases resolve to their canonical replacement.
-    expect((await svc.modelResponse('claude-sonnet-4-5')).id).toBe('claude-sonnet-5-5');
+    expect((await svc.modelResponse('claude-sonnet-4-5')).id).toBe('claude-sonnet-5-6');
 
     for (const bad of ['gpt-4o', '', '   ']) {
       await expect(svc.modelResponse(bad)).rejects.toMatchObject({

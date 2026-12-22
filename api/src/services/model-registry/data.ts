@@ -108,7 +108,8 @@ const CLAUDE_200K = { maxInputTokens: 200_000, maxTokens: 64_000 } as const;
  * change besides Opus 4.5, deprecated 2026-11-23 and migrated to Opus 5.5),
  * and 2026-12-13 against Claude Code 2.1.346, the model-config page and the
  * lifecycle table (no change: ids, windows, efforts, defaults and CLI floors
- * all match; Haiku 4.5 is still active).
+ * all match; Haiku 4.5 is still active). 2026-12-22: Opus 5.6 and Sonnet 5.6 added
+ * (see their entries); 5.5 stays active.
  *
  * Claude Mythos 5.2 and 5.1 are restricted-access models: Anthropic serves
  * them only to organizations verified in its Cyber Verification Program (CVP;
@@ -145,20 +146,28 @@ export const CLAUDE_MODELS = [
   { id: 'claude-mythos-5-2', label: 'Mythos 5.2', family: 'mythos', tier: 5, status: 'active', entitlement: 'mythos', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.347', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'mythos' } },
   { id: 'claude-mythos-5-1', label: 'Mythos 5.1', family: 'mythos', tier: 5, status: 'active', entitlement: 'mythos', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', minCliVersion: '2.1.347', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'mythos' } },
   {
-    id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.280', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'opus' },
-    // Opus 4.5 deprecated 2026-11-23 (retirement 2027-01-22; Claude API notice).
+    // Opus 5.6 and Sonnet 5.6: public 2026-12-21 (platform.claude.com/docs/en/models/opus-5-6/overview,
+    // .../sonnet-5-6/overview; verified 2026-12-22). Same shape as 5.5: 1M window, 128K output,
+    // adaptive thinking, API and native default `medium`, 5.5's prices. Claude Code 2.1.354 is the floor
+    // (code.claude.com/docs/en/model-config) and the `opus` / `sonnet` aliases now resolve to them.
+    // The deprecation table names them as the replacement of Opus 4.5 and Sonnet 4.5.
+    id: 'claude-opus-5-6', label: 'Opus 5.6', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.354', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'opus' },
+    // Opus 4.5 deprecated 2026-11-23 (retirement 2027-01-22; Claude API notice: "claude-opus-5-6 or claude-opus-5-5").
     upgradesFrom: ['claude-opus-4-5-20251101', 'claude-opus-4-5'],
   },
+  { id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.280', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'opus' } },
   { id: 'claude-opus-5', label: 'Opus 5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'opus' } },
   {
     id: 'claude-opus-4-8', label: 'Opus 4.8', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, api: { ...CLAUDE_1M, line: 'opus' },
     upgradesFrom: ['claude-3-opus-20240229', 'claude-opus-4-20250514', 'claude-opus-4-1-20250805', 'claude-opus-4-1', 'claude-opus-4-0', 'claude-2.0', 'claude-2.1'],
   },
+  // Sonnet 4.5 retired 2026-11-30; the deprecation table names claude-sonnet-5-6 as its replacement.
+  { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.354', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'sonnet' }, upgradesFrom: ['claude-sonnet-4-5', 'claude-sonnet-4-5-20250929', 'claude-sonnet-4-5-latest'] },
   {
     id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.284', sessionEfforts: ['max'], api: { ...CLAUDE_1M, line: 'sonnet' },
     upgradesFrom: [
       'claude-3-5-sonnet-20240620', 'claude-3-5-sonnet-20241022', 'claude-3-5-sonnet-latest', 'claude-sonnet-4-20250514',
-      'claude-sonnet-4-5', 'claude-sonnet-4-5-20250929', 'claude-sonnet-4-5-latest', 'claude-sonnet-4-0',
+      'claude-sonnet-4-0',
       'claude-3-7-sonnet-20250219', 'claude-3-7-sonnet', 'claude-3-5-sonnet', 'claude-3-7-sonnet-latest', 'claude-3-sonnet-20240229',
     ],
   },

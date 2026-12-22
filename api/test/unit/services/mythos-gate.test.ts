@@ -43,7 +43,7 @@ describe('model policy with the gate', () => {
   it('leaves a closed policy exactly as before', () => {
     const policy = buildModelPolicy('claude', true);
     expect(policy.entitlements).toEqual([]);
-    expect(policy.latest_models).toEqual(['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+    expect(policy.latest_models).toEqual(['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']);
     expect(Object.keys(policy.replacements)).not.toEqual(expect.arrayContaining(MYTHOS));
     // A stored Mythos selection is not a latest-only target: an unknown id to the policy.
     expect(() => applyModelPolicy(policy, 'claude-mythos-5-2')).toThrow();
@@ -52,7 +52,7 @@ describe('model policy with the gate', () => {
   it('adds only the newest Mythos after Fable while open, and maps older Mythos onto it like Fable', () => {
     const policy = buildModelPolicy('claude', true, OPEN);
     expect(policy.entitlements).toEqual(['mythos']);
-    expect(policy.latest_models).toEqual(['claude-fable-5-2', 'claude-mythos-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+    expect(policy.latest_models).toEqual(['claude-fable-5-2', 'claude-mythos-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']);
     for (const model of MYTHOS) expect(applyModelPolicy(policy, model)).toBe('claude-mythos-5-2');
     // Never a target for another family.
     for (const model of ['claude-fable-5', 'claude-fable-5-1', 'claude-fable-5-2']) expect(applyModelPolicy(policy, model)).toBe('claude-fable-5-2');
@@ -137,7 +137,10 @@ describe('fleet model defaults with the gate', () => {
     ]);
     // The CLI floor still filters it for an older host, and the default model never becomes Mythos.
     expect(modelLaunchCatalog('claude', buildModelPolicy('claude', false, OPEN), '2.1.346').models.some((entry) => entry.model.includes('mythos'))).toBe(false);
-    expect(modelLaunchCatalog('claude', buildModelPolicy('claude', true, OPEN), '2.1.352').default_model).toBe('claude-sonnet-5-5');
+    expect(modelLaunchCatalog('claude', buildModelPolicy('claude', true, OPEN), '2.1.352').default_model).toBe('claude-sonnet-5-6');
+    // On a CLI that meets the Sonnet 5.6 floor the default is also one of the offered models.
+    const atFloor = modelLaunchCatalog('claude', buildModelPolicy('claude', true, OPEN), '2.1.354');
+    expect(atFloor.models.map((entry) => entry.model)).toContain(atFloor.default_model);
     expect(modelLaunchCatalog('claude', buildModelPolicy('claude', true, OPEN), '2.1.352').models.map((entry) => entry.model)).toContain('claude-mythos-5-2');
     expect(modelLaunchCatalog('claude', buildModelPolicy('claude', true, OPEN), '2.1.352').models.map((entry) => entry.model)).not.toContain('claude-mythos-5-1');
   });
@@ -160,7 +163,7 @@ describe('gateway with the gate', () => {
     expect((await claude.models.catalog()).map((model) => model.id)).toEqual(expect.arrayContaining(MYTHOS));
     const latest = backend(database([account()], new Map([[versions, [{ name: 'claude_models_latest_only', version: '1' }]]])));
     expect(await latest.models.resolve('claude-mythos-5-1')).toBe('claude-mythos-5-2');
-    expect((await latest.models.catalog()).map((model) => model.id)).toEqual(['claude-fable-5-2', 'claude-mythos-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+    expect((await latest.models.catalog()).map((model) => model.id)).toEqual(['claude-fable-5-2', 'claude-mythos-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']);
   });
 });
 

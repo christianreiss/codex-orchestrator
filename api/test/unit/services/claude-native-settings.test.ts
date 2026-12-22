@@ -242,17 +242,21 @@ describe('Claude native user settings', () => {
     const result = normalizeClaudeNativeSettings(native);
     expect(result).toMatchObject({
       modelSettings: {
-        'claude-sonnet-5-5': { effortLevel: 'medium', autoCompactWindow: 300000 },
+        // Sonnet 4.5 heals to Sonnet 5.6; the explicit, still-active 5.5 entry stays untouched.
+        'claude-sonnet-5-6': { effortLevel: 'high', autoCompactWindow: 300000 },
+        'claude-sonnet-5-5': { effortLevel: 'medium' },
         'vendor.model': { effortLevel: 'high' },
       },
-      fallbackModel: ['claude-sonnet-5-5', 'my-provider/deployment'],
-      availableModels: ['claude-sonnet-5-5', 'opus'],
-      modelPicker: { options: [{ model: 'claude-sonnet-5-5', behavesAs: 'claude-sonnet-5-5' }] },
-      modelOverrides: { 'claude-sonnet-5-5': 'my-provider/deployment' },
-      env: { ANTHROPIC_MODEL: 'claude-sonnet-5-5[1m]', CUSTOM: 'claude-sonnet-4-5' },
+      fallbackModel: ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'my-provider/deployment'],
+      availableModels: ['claude-sonnet-5-6', 'opus'],
+      // 3.7 Sonnet is older than Sonnet 4.5 and still heals to 5.5; behavesAs names Sonnet 4.5 and heals to 5.6.
+      modelPicker: { options: [{ model: 'claude-sonnet-5-5', behavesAs: 'claude-sonnet-5-6' }] },
+      modelOverrides: { 'claude-sonnet-5-6': 'my-provider/deployment' },
+      env: { ANTHROPIC_MODEL: 'claude-sonnet-5-6[1m]', CUSTOM: 'claude-sonnet-4-5' },
       hooks: { Stop: [{ hooks: [{ model: 'claude-haiku-4-5-20251001' }] }] },
     });
     expect(result.modelSettings).not.toHaveProperty('claude-sonnet-4-5-20250929');
+    expect(result.modelSettings).toHaveProperty('claude-sonnet-5-5');
     expect(native.modelSettings).toHaveProperty('claude-sonnet-4-5-20250929');
     expect(normalizeClaudeNativeSettings(result)).toEqual(result);
     expect(JSON.parse(new ClientConfigService({} as never).render({ native_settings: native }, 'claude').content)).toMatchObject(result);

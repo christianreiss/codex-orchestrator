@@ -38,7 +38,7 @@ describe('operator tier placements', () => {
   });
 
   it('send a family split by a placement to its newest member, without one to its shared tier', () => {
-    const split = placed({ claude: { 'claude-opus-5-5': 5 } });
+    const split = placed({ claude: { 'claude-opus-5-6': 5 } });
     // The CLI's bare alias and an unknown new version mean the newest Opus.
     expect(split.tier(ENGINE_CLAUDE, 'opus')).toBe(5);
     expect(split.tier(ENGINE_CLAUDE, 'claude-opus-6')).toBe(5);

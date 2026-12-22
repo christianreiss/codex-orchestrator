@@ -218,6 +218,12 @@ describe('ModelDefaultsService', () => {
         default_effort: 'high',
       },
       {
+        model: 'claude-opus-5-6',
+        min_cli_version: '2.1.354',
+        persistent_efforts: ['low', 'medium', 'high', 'xhigh'],
+        default_effort: 'medium',
+      },
+      {
         model: 'claude-opus-5-5',
         min_cli_version: '2.1.280',
         persistent_efforts: ['low', 'medium', 'high', 'xhigh'],
@@ -232,6 +238,12 @@ describe('ModelDefaultsService', () => {
         model: 'claude-opus-4-8',
         persistent_efforts: ['low', 'medium', 'high', 'xhigh'],
         default_effort: 'high',
+      },
+      {
+        model: 'claude-sonnet-5-6',
+        min_cli_version: '2.1.354',
+        persistent_efforts: ['low', 'medium', 'high', 'xhigh'],
+        default_effort: 'medium',
       },
       {
         model: 'claude-sonnet-5-5',

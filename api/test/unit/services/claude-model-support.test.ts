@@ -15,6 +15,8 @@ import { createDbFake } from '../../helpers/db-fake.js';
 const DOCUMENTED = {
   'claude-fable-5-2': '2.1.321',
   'claude-fable-5-1': '2.1.257',
+  'claude-opus-5-6': '2.1.354',
+  'claude-sonnet-5-6': '2.1.354',
   'claude-opus-5-5': '2.1.280',
   'claude-sonnet-5-5': '2.1.284',
   'claude-haiku-5-5': '2.1.293',
@@ -40,6 +42,8 @@ describe('Claude native model compatibility', () => {
     ['claude-sonnet-5-5', '2.1.283', '2.1.284'],
     ['claude-haiku-5-5', '2.1.292', '2.1.293'],
     ['claude-opus-5-5', '2.1.279', '2.1.280'],
+    ['claude-sonnet-5-6', '2.1.353', '2.1.354'],
+    ['claude-opus-5-6', '2.1.353', '2.1.354'],
     ['claude-fable-5-1', '2.1.256', '2.1.257'],
     ['claude-fable-5-2', '2.1.320', '2.1.321'],
   ])('%s refuses %s and accepts %s', (model, below, at) => {
@@ -74,8 +78,10 @@ describe('Claude native model compatibility', () => {
   it('checks the latest-family replacement the wrapper will launch', () => {
     const policy = buildModelPolicy('claude', true);
     expect(() => partial({ model: 'claude-sonnet-5' }, '2.1.283')).not.toThrow();
-    expect(() => partial({ model: 'claude-sonnet-5' }, '2.1.283', null, policy)).toThrow(/claude-sonnet-5-5.*2\.1\.284/);
-    expect(() => partial({ model: 'claude-sonnet-5' }, '2.1.284', null, policy)).not.toThrow();
+    expect(() => partial({ model: 'claude-sonnet-5' }, '2.1.283', null, policy)).toThrow(/claude-sonnet-5-6.*2\.1\.354/);
+    // 2.1.284 satisfies Sonnet 5.5 but not the newest Sonnet the family alias now launches.
+    expect(() => partial({ model: 'claude-sonnet-5' }, '2.1.284', null, policy)).toThrow(/claude-sonnet-5-6.*2\.1\.354/);
+    expect(() => partial({ model: 'claude-sonnet-5' }, '2.1.354', null, policy)).not.toThrow();
   });
 
   it('advertises minimums and filters only incompatible signed host choices', () => {
@@ -86,6 +92,10 @@ describe('Claude native model compatibility', () => {
     const ids = (version: string | null) => modelLaunchCatalog('claude', undefined, version).models.map(entry => entry.model);
     expect(ids('2.1.283')).not.toContain('claude-sonnet-5-5');
     expect(ids('2.1.284')).toContain('claude-sonnet-5-5');
+    expect(ids('2.1.353')).not.toContain('claude-sonnet-5-6');
+    expect(ids('2.1.353')).not.toContain('claude-opus-5-6');
+    expect(ids('2.1.354')).toContain('claude-sonnet-5-6');
+    expect(ids('2.1.354')).toContain('claude-opus-5-6');
     expect(ids('2.1.292')).not.toContain('claude-haiku-5-5');
     expect(ids('2.1.293 (Claude Code)')).toContain('claude-haiku-5-5');
     for (const version of [null, 'unknown']) {

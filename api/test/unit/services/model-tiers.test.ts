@@ -117,10 +117,10 @@ describe('buildModelTierTable', () => {
       { engine: ENGINE_GROK, model: 'grok-4.7-build-fast' },
     ]);
     expect(table.find((row) => row.tier === 3)?.models).toEqual([
-      { engine: ENGINE_CLAUDE, model: 'claude-sonnet-5-5' },
+      { engine: ENGINE_CLAUDE, model: 'claude-sonnet-5-6' },
     ]);
     expect(table.find((row) => row.tier === 4)?.models).toEqual([
-      { engine: ENGINE_CLAUDE, model: 'claude-opus-5-5' },
+      { engine: ENGINE_CLAUDE, model: 'claude-opus-5-6' },
     ]);
     expect(table.flatMap((row) => row.models.map((entry) => entry.model))).not.toContain('grok-4.6');
   });

@@ -15,12 +15,16 @@ function database(engine: Engine, disabled = '') {
 describe('current model policy', () => {
   it('keeps the newest numeric version of every family, including single-generation families and Grok Fast', () => {
     expect(buildModelPolicy('codex', true).latest_models).toEqual(['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.3-astra', 'gpt-6-luna']);
-    expect(buildModelPolicy('claude', true).latest_models).toEqual(['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+    expect(buildModelPolicy('claude', true).latest_models).toEqual(['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']);
     expect(buildModelPolicy('grok', true).latest_models).toEqual(['grok-4.7', 'grok-4.7-build-fast']);
   });
   it('carries existing retired model aliases through to the newest family member', () => {
     expect(applyModelPolicy(buildModelPolicy('codex', true), 'gpt-5.4-mini')).toBe('gpt-6-luna');
     expect(applyModelPolicy(buildModelPolicy('claude', true), 'claude-3-haiku-20240307')).toBe('claude-haiku-5-5');
+  });
+  it('keeps the previous Opus/Sonnet 5.5 as an accepted stable choice while latest-only is off', () => {
+    const policy = buildModelPolicy('claude');
+    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6']) expect(applyModelPolicy(policy, model)).toBe(model);
   });
   it('is off by default and rejects unknown and prototype-shaped IDs when enabled', async () => {
     expect((await readModelPolicy(createDbFake() as never, 'codex')).latest_only).toBe(false);
@@ -34,8 +38,11 @@ describe('current model policy', () => {
     ['codex', 'gpt-6.1-sol', 'gpt-6.2-sol'],
     ['codex', 'gpt-6-astra', 'gpt-6.3-astra'],
     ['codex', 'gpt-6.2-astra', 'gpt-6.3-astra'],
-    ['claude', 'claude-opus-4-5-20251101', 'claude-opus-5-5'],
-    ['claude', 'claude-opus-4-5', 'claude-opus-5-5'],
+    ['claude', 'claude-opus-4-5-20251101', 'claude-opus-5-6'],
+    ['claude', 'claude-opus-4-5', 'claude-opus-5-6'],
+    ['claude', 'claude-sonnet-4-5', 'claude-sonnet-5-6'],
+    ['claude', 'claude-opus-5-5', 'claude-opus-5-6'],
+    ['claude', 'claude-sonnet-5-5', 'claude-sonnet-5-6'],
     ['grok', 'grok-4.5', 'grok-4.7'],
     ['kimi', 'k3', 'k3.1-pro'],
     ['kimi', 'k3-256k', 'k3.1-pro'],

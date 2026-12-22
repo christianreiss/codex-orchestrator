@@ -92,9 +92,11 @@ describe('config-normalizer constants', () => {
       // Mythos (CVP-gated): accepted for stored selections whether or not the gate is open.
       'claude-mythos-5-2': ['low', 'medium', 'high', 'xhigh'],
       'claude-mythos-5-1': ['low', 'medium', 'high', 'xhigh'],
+      'claude-opus-5-6': ['low', 'medium', 'high', 'xhigh'],
       'claude-opus-5-5': ['low', 'medium', 'high', 'xhigh'],
       'claude-opus-5': ['low', 'medium', 'high', 'xhigh'],
       'claude-opus-4-8': ['low', 'medium', 'high', 'xhigh'],
+      'claude-sonnet-5-6': ['low', 'medium', 'high', 'xhigh'],
       'claude-sonnet-5-5': ['low', 'medium', 'high', 'xhigh'],
       'claude-sonnet-5': ['low', 'medium', 'high', 'xhigh'],
       'claude-opus-4-7': ['low', 'medium', 'high', 'xhigh'],
@@ -109,9 +111,11 @@ describe('config-normalizer constants', () => {
       'claude-fable-5': 'high',
       'claude-mythos-5-2': 'medium',
       'claude-mythos-5-1': 'high',
+      'claude-opus-5-6': 'medium',
       'claude-opus-5-5': 'medium',
       'claude-opus-5': 'high',
       'claude-opus-4-8': 'high',
+      'claude-sonnet-5-6': 'medium',
       'claude-sonnet-5-5': 'medium',
       'claude-sonnet-5': 'high',
       'claude-opus-4-7': 'xhigh',
@@ -188,7 +192,11 @@ describe('Claude stored model migration', () => {
   it('heals deprecated top-level and environment selections and keeps active predecessors', () => {
     const opts = { applyCodexDefaults: false, engine: 'claude' as const };
     expect(normalizeSettings({ model: 'claude-sonnet-4-5-20250929', env: { ANTHROPIC_MODEL: 'claude-opus-4-1-20250805', CUSTOM: 'claude-opus-4-1-20250805' } }, opts)).toMatchObject({
-      model: 'claude-sonnet-5-5', env: { ANTHROPIC_MODEL: 'claude-opus-4-8', CUSTOM: 'claude-opus-4-1-20250805' },
+      model: 'claude-sonnet-5-6', env: { ANTHROPIC_MODEL: 'claude-opus-4-8', CUSTOM: 'claude-opus-4-1-20250805' },
+    });
+    // Active predecessors are kept as stored.
+    expect(normalizeSettings({ model: 'claude-sonnet-5-5', env: { ANTHROPIC_MODEL: 'claude-opus-5-5' } }, opts)).toMatchObject({
+      model: 'claude-sonnet-5-5', env: { ANTHROPIC_MODEL: 'claude-opus-5-5' },
     });
     expect(normalizeSettings({ model: 'claude-opus-4-6', effortLevel: 'high' }, opts)).toMatchObject({ model: 'claude-opus-4-6', effortLevel: 'high' });
     expect(normalizeClaudeModel('my-provider/Custom.Model')).toBe('my-provider/Custom.Model');
