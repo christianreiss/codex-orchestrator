@@ -236,9 +236,11 @@ func goldenFixtures() []goldenFixture {
 						"claude-opus-4-8":           map[string]any{"autoCompactWindow": "auto"},
 						"claude-opus-5":             map[string]any{"autoCompactWindow": "auto"},
 						"claude-opus-5-5":           map[string]any{"autoCompactWindow": "auto"},
+						"claude-opus-5-6":           map[string]any{"autoCompactWindow": "auto"},
 						"claude-sonnet-4-6":         map[string]any{"autoCompactWindow": "auto"},
 						"claude-sonnet-5":           map[string]any{"autoCompactWindow": "auto"},
 						"claude-sonnet-5-5":         map[string]any{"autoCompactWindow": "auto"},
+						"claude-sonnet-5-6":         map[string]any{"autoCompactWindow": "auto"},
 					}},
 					// On by default: pool account moves must not stop at
 					// Claude Code's account dialog.
@@ -260,7 +262,7 @@ func goldenFixtures() []goldenFixture {
 					BinaryURL:    "https://orchestrator.example.com/wrapper/v2/bin/cxx/linux-amd64/v2.4.0/cxx",
 					BinarySHA256: strings.Repeat("b1", 32),
 				},
-				ConfigVersion: 603302392917053,
+				ConfigVersion: 4312923718748487,
 			},
 		},
 		{
@@ -517,7 +519,7 @@ func assertGoldenCatalog(t *testing.T, engine string, catalog *ModelCatalog) {
 			t.Fatalf("codex Terra floor must be signed while Terra is filtered for the old CLI: %v", catalog.MinCLIVersions)
 		}
 	case EngineClaude:
-		if len(catalog.MinCLIVersions) != 5 || catalog.MinCLIVersions["claude-fable-5-2"] != "2.1.321" || catalog.MinCLIVersions["claude-opus-5-5"] != "2.1.280" || len(live) != 0 {
+		if len(catalog.MinCLIVersions) != 7 || catalog.MinCLIVersions["claude-fable-5-2"] != "2.1.321" || catalog.MinCLIVersions["claude-opus-5-5"] != "2.1.280" || len(live) != 0 {
 			t.Fatalf("claude floors = %v, live = %v", catalog.MinCLIVersions, live)
 		}
 	case EngineGrok:

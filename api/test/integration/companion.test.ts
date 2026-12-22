@@ -385,7 +385,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       expect(listed).not.toContain(ids[1]);
       expect(fleet.hosts.find((h: { id: number }) => h.id === ids[2])).toEqual({
         id: ids[2], fqdn: `visible.${unique}.fleet.test`, short_name: 'visible', status: 'offline', reasons: [],
-        secure: true, engines: expect.any(Array), daemon: null, access: null, pending_requests: 0, last_seen_at: null,
+        secure: true, engines: expect.any(Array), daemon: null, access: null, pending_requests: 0, last_seen_at: null, installed: false,
       });
       for (const url of ['/companion/v1/hosts', '/companion/v1/hosts?view=other'])
         expect(Object.keys((await app.inject({ url, headers })).json().data)).toEqual(['hosts']);
