@@ -161,7 +161,19 @@ belonged to this client is listed in `unknown`.
 ```
 
 `client_message_id` is the idempotency key; a repeat with the same body returns
-the stored receipt. `expects_reply` is accepted and **ignored**: the receiver
+the stored receipt.
+
+**`conversation_id` keeps one topic in one conversation.** Without it every send
+opens a new conversation, even if one with the same agent is still open. For a
+further message on the same topic, pass the `conversation_id` from the earlier
+receipt or inbox message; `/reply` always stays in the conversation it answers.
+Leave it out for a separate topic. When a send opened a new conversation while
+one with that agent was open and active in the last 24 hours, the response adds
+`open_conversation: { "conversation_id", "last_activity_at" }` and a readable
+`conversation_hint`. It is advice for the next message: the message is stored,
+do not send it again.
+
+`expects_reply` is accepted and **ignored**: the receiver
 derives it from `delivery_class` and message kind. `ttl_seconds` is 60–604800.
 
 ### `POST /reply`

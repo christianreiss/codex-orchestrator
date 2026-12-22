@@ -191,7 +191,14 @@ export async function registerExternalClientRoutes(app: FastifyInstance, ctx: Ro
         relatedWorkId: body.related_work_id ?? null,
         ttlSeconds: body.ttl_seconds ?? null,
       });
-      return { ok: true, message: sent.message ?? sent, server_time: new Date().toISOString() };
+      return {
+        ok: true,
+        message: sent.message ?? sent,
+        ...(sent.open_conversation
+          ? { open_conversation: sent.open_conversation, conversation_hint: sent.conversation_hint }
+          : {}),
+        server_time: new Date().toISOString(),
+      };
     }),
   );
 

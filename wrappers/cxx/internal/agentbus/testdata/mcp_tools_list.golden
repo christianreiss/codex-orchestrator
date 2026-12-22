@@ -812,6 +812,7 @@
        "type": "string"
       },
       "conversation_id": {
+       "description": "Pass the conversation_id of the exchange this message continues. Without it the server always opens a new conversation, even if one with this recipient is open; the receipt names a recently active one in open_conversation. Leave it out for a separate topic.",
        "type": "string"
       },
       "delivery_class": {
@@ -5209,6 +5210,7 @@
        "type": "string"
       },
       "conversation_id": {
+       "description": "Pass the conversation_id of the exchange this message continues. Without it the server always opens a new conversation, even if one with this recipient is open; the receipt names a recently active one in open_conversation. Leave it out for a separate topic.",
        "type": "string"
       },
       "delivery_class": {
@@ -9569,6 +9571,7 @@
        "type": "string"
       },
       "conversation_id": {
+       "description": "Pass the conversation_id of the exchange this message continues. Without it the server always opens a new conversation, even if one with this recipient is open; the receipt names a recently active one in open_conversation. Leave it out for a separate topic.",
        "type": "string"
       },
       "delivery_class": {

@@ -2891,6 +2891,9 @@ The hint names a recipient claim gate closed for over two minutes
 (`recipient_claim_gate`, `recipient_claim_gate_seconds`) and, for an idle
 host-daemon helper, reports `recipient_daemon_relay: missing` when no daemon
 relay on its host could resume it.
+`agent_send` without `conversation_id` opens a new conversation. If one with the
+recipient was already open, the receipt names it (`open_conversation`,
+`conversation_hint`), so the next message on that topic can pass its id.
 When a recipient becomes receive-ready again, manual or automatic, still-online
 senders with waiting mail receive one bundled `presence_notice` from Server.
 The notice belongs to the sender's current session and never wakes a later one.

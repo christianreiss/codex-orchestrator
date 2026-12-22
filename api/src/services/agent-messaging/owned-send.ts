@@ -23,6 +23,7 @@ import { translateOwnedAgent } from '../../control-plane/state/names.js';
 import { stageQueuedMessage } from '../../control-plane/state/messages.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { ownedAddressPresence, ownedDeliveryHintContext } from '../../control-plane/state/presence-notices.js';
+import { openConversationFields } from './open-conversation.js';
 import { deliveryReceiptFields } from './presence-feedback.js';
 import {
   assertQueuePolicyReplay,
@@ -368,9 +369,20 @@ export async function sendOwnedMessage(
       conversation_id: result.message.conversation_id,
       status: result.message.status,
     });
+  // Only a plain message can continue an exchange; a request is new work. The
+  // send is already stored, so a failed lookup costs the hint, never the receipt.
+  const openConversation =
+    input.conversationId || input.kind === 'request' || input.connector || !target
+      ? {}
+      : await openConversationFields(db, current, {
+          conversationId: String(result.message.conversation_id),
+          senderAddressId: first.agentBusAddressId,
+          targetAddressId: target.id,
+        }).catch(() => ({}));
   return {
     created,
     ...result,
+    ...openConversation,
     ...deliveryTimingReceipt(String(result.message.delivery_timing ?? 'after_turn'), !!target?.currentSessionId &&
       receivesImmediately(target.engine, current.sessions.get(target.currentSessionId)?.receiver)),
     ...deliveryReceiptFields(presence, target ? ownedDeliveryHintContext(runtime, current, target, presence, message) : {}),

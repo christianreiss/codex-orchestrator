@@ -356,6 +356,29 @@ describe('external client messaging', () => {
     expect(inbox.claim_id).toEqual(expect.any(String));
   });
 
+  it('names the conversation a second send could have continued', async () => {
+    const h = await harness();
+    const ruth = h.as((await h.create('Ruth')).key);
+    const veraKey = (await h.create('Vera')).key;
+    const to = await h.addressOf(veraKey, 'Vera');
+    const send = async (n: number, extra: object = {}) =>
+      (await ruth('POST', '/external/v1/send', { client_message_id: id(n), to, content: `Message ${n}`, ...extra })).json() as {
+        message: { conversation_id: string };
+        open_conversation?: { conversation_id: string };
+        conversation_hint?: string;
+      };
+
+    const first = await send(51);
+    expect(first).not.toHaveProperty('open_conversation');
+    const second = await send(52);
+    expect(second.message.conversation_id).not.toBe(first.message.conversation_id);
+    expect(second.open_conversation?.conversation_id).toBe(first.message.conversation_id);
+    expect(second.conversation_hint).toContain(first.message.conversation_id);
+    const third = await send(53, { conversation_id: first.message.conversation_id });
+    expect(third.message.conversation_id).toBe(first.message.conversation_id);
+    expect(third).not.toHaveProperty('open_conversation');
+  });
+
   it("does not let a client acknowledge or answer another client's message", async () => {
     const h = await harness();
     const ruthKey = (await h.create('Ruth')).key;
