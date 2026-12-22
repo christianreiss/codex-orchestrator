@@ -1138,3 +1138,12 @@ On an API the menu posts the backend first and the source second, so the old eng
 Rules checked: INT-1/3/4/5/7, ACC-1/3 (menu items are `menuitemradio` with `aria-checked`; the trigger's accessible name is "Change backend of <target>: <choice>"), VIS-4 (Pinned and the fallback are words). No new exception: this slice supersedes the old wording.
 
 Checked: `npm run check` (svelte-check 0 errors, node tests incl. the new `gateway-model` and `provider-key-model` cases, slop), Playwright `admin-api-access`, `admin-provider-keys` and the five related API-keys specs (148 tests). Not run: the full Playwright suite, other browsers, screenshots in both themes, screen-reader checks.
+
+### API keys: frontend and backend, one editor (2026-12-22)
+
+Owner request: the "Answered by" menu was heavy, mixed several questions and hid which side of the gateway it changed. It supersedes the "Change backend menu" slice of 2026-12-06, including its INT-3 and INT-4 changes.
+
+- **Read first.** The key list and Exposed APIs show two columns, **Frontend** (the API the application talks to) and **Backend** (who answers). The backend is quiet text with a persona dot or a key glyph; the whole summary is one button with a permanent pencil. "Own choice" and "Follows API" are words, not badges. "Answered by" and "Default engine" on the Routing tab were two controls for one setting and are one column now.
+- **One editor.** `BackendSheet` replaces `BackendMenu`, `KeyRoutingDialog` and both billing confirmations; `NewKeyDialog` embeds the same `BackendPicker`. It asks one question at a time: follow, subscription or provider key, then only what that choice needs. Explicit save again (INT-3); one sentence says the outcome, and a save that starts a bill is labelled "Save and bill OpenAI" (INT-4: the consequence is on the action, so no second dialog).
+- **No half choices.** "Subscription" stores source and engine together. Keys that store only an engine read as that engine and stay as they are until their backend is edited.
+- **Switched-off engines.** Such keys stay listed with a warning and can be moved (EX-4).

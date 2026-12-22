@@ -17,7 +17,7 @@
 </script>
 
 <div id="configuration" class="scroll-mt-20 space-y-8">
-  <Section id="exposed-apis" title="Exposed APIs" description="Turn an API on or off, choose who answers it and the engine that answers it by subscription.">
+  <Section id="exposed-apis" title="Exposed APIs" description="Turn an API on or off, choose its backend: who answers the keys that follow it.">
     <ExposedApisTable {onShowKeys} />
   </Section>
 

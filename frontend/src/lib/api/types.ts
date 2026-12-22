@@ -373,6 +373,8 @@ export interface CreateApiKeyPayload {
   source?: ApiSource;
   /** Only beside `source: "upstream"`. */
   fallback?: ApiFallback;
+  /** Only beside `source: "upstream"`: the provider key tried first. */
+  provider_key_id?: number;
   name: string;
   /** ISO 8601 timestamp or `null` to never expire. */
   expires_at?: string | null;

@@ -11,7 +11,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import KeyRound from "@lucide/svelte/icons/key-round";
-  import Route from "@lucide/svelte/icons/route";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
@@ -21,24 +21,19 @@
   import SortableHead from "#lib/components/data-table/SortableHead.svelte";
   import RowActions from "#lib/components/data-table/RowActions.svelte";
   import { keysApi, keyQueryKeys, engineLabel, isActive } from "#lib/api/keys.ts";
-  import type { AdminApiKey, ApiBackendEngine, ApiFallback, ApiKeyEngine, ApiSurfaceRow, UpdateApiKeyPayload } from "#lib/api/types.ts";
-  import { ApiError } from "#lib/api/client.ts";
+  import type { AdminApiKey, ApiKeyEngine } from "#lib/api/types.ts";
   import { providerKeysQuery } from "#lib/api/provider-keys.ts";
-  import BackendMenu from "./BackendMenu.svelte";
+  import BackendCell from "./BackendCell.svelte";
+  import BackendSheet from "./BackendSheet.svelte";
   import { cn } from "#lib/utils/cn.ts";
-  import { BACKEND_LABEL } from "./connection";
+  import { summaryContext } from "./connection";
   import EndpointSummary from "./EndpointSummary.svelte";
-  import KeyRoutingDialog from "./KeyRoutingDialog.svelte";
-  import {
-    GATEWAY_SURFACES, choiceLabel, effectiveRoute, keyApiLabel, keyChoice, keyChoicePatch, keyFallbackPatch, keySurface, menuProviderKeys,
-    providerEngine, routeEngine, routingErrorText, startsBilling, surfaceChoice, usesSubscription, type BackendChoice,
-  } from "./gateway-model";
+  import { GATEWAY_SURFACES, backendSummary, effectiveRoute, keyApiLabel, keyDraft, keySurface } from "./gateway-model";
   import { authStore } from "#lib/stores/auth.ts";
   import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
   import { loadFailure } from "#lib/api/access-denied.ts";
   import { apiSurfacesQuery, apiSurfacesQueryKey } from "#lib/api/settings.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
 
   type Vendor = ApiKeyEngine | "all";
   type KeyRow = AdminApiKey & { format: ApiKeyEngine };
@@ -58,9 +53,9 @@
 
   let revokeOpen = $state(false);
   let revokeTarget = $state<KeyRow | null>(null);
-  let routingOpen = $state(false);
-  let routingTarget = $state<KeyRow | null>(null);
-  // Editing a key's routing is `keys.manage`; without it the action is disabled and says why.
+  let editOpen = $state(false);
+  let editTarget = $state<KeyRow | null>(null);
+  // Editing a key is `keys.manage`; without it the action is disabled and says why.
   const canManage = $derived($authStore.can("keys.manage"));
   const filterState = new UrlFilters({ q: "" });
   const search = $derived(filterState.values.q);
@@ -78,119 +73,16 @@
   const failure = $derived(scoped.find((entry) => entry.q.isError));
   const error = $derived(failure ? loadFailure(failure.q.error, `Failed to load ${engineLabel(failure.engine)} keys`) : null);
   const everyKey = $derived<KeyRow[]>(scoped.flatMap((entry) => (entry.q.data ?? []).map((record) => ({ ...record, format: entry.engine }))));
-  // A key answered by a switched-off engine is kept server-side and listed nowhere but a count: its own
-  // backend if it names one, else the one its API serves with.
+  // Unlike other lists (INT-1), a key whose engine is switched off stays listed: this is where it is moved to another one (EX-4).
   const fleet = useFleetEngines();
   const surfaces = apiSurfacesQuery();
   const surfaceOf = (record: KeyRow) => surfaces.data?.surfaces.find((row) => row.surface === keySurface(record.format));
-  const routeOf = (record: KeyRow) => effectiveRoute(record, surfaceOf(record));
-  // A provider-only key belongs to the provider's engine (OpenAI to Codex, and so on); any key the
-  // subscription can answer belongs to its engine.
-  const keyEngine = (record: KeyRow) => routeEngine(routeOf(record), surfaceOf(record));
-  // The "Change backend" menu: one provider key list for every row (`auth.read_metadata`).
-  const canReadKeys = $derived($authStore.can("auth.read_metadata"));
   const keysQuery = providerKeysQuery();
-  // Subscribe now: read first inside the menu's portaled content, the list never arrived there.
-  $effect(() => {
-    void keysQuery.data;
-  });
-  const rowId = (record: KeyRow) => `${record.format}:${record.id}`;
-  let pendingRow = $state<string | null>(null);
-  // A refused change stays beside its row (INT-5); the next attempt clears it.
-  let rowErrors = $state<Record<string, string | undefined>>({});
-  let billing = $state<{ record: KeyRow; choice: BackendChoice } | null>(null);
-  let billingOpen = $state(false);
-  let billingError = $state<string | null>(null);
-
-  const providerName = (surface: ApiSurfaceRow | undefined) => surface?.provider_label ?? "the provider";
-  const menuKeys = (surface: ApiSurfaceRow | undefined) => (keysQuery.data ? menuProviderKeys(keysQuery.data.keys, surface?.provider) : null);
-  const labelFor = (surface: ApiSurfaceRow | undefined, choice: BackendChoice, defaultLabel = "API default") =>
-    choiceLabel(choice, {
-      defaultLabel,
-      engineLabel: (engine) => BACKEND_LABEL[engine],
-      providerLabel: providerName(surface),
-      keyLabel: (id) => menuKeys(surface)?.find((key) => key.id === id)?.label,
-    });
-  // "API default (Codex subscription)": what a key that follows its API gets right now.
-  const keyDefaultLabel = (surface: ApiSurfaceRow | undefined) => {
-    if (!surface) return "API default";
-    const api = surfaceChoice(surface);
-    const words = api.kind === "default" ? `${BACKEND_LABEL[surface.identity_backend]} subscription` : labelFor(surface, api);
-    return `API default (${words}${surface.source === "upstream" && surface.fallback === "emulated" ? ", then subscription" : ""})`;
-  };
-  function menuEngines(record: KeyRow) {
-    const pin = record.backend_engine ?? null;
-    return [
-      ...$fleet.enabled.map((engine) => ({ engine: engine as ApiBackendEngine, label: BACKEND_LABEL[engine as ApiBackendEngine] })),
-      ...(pin && !$fleet.isEnabled(pin) ? [{ engine: pin, label: BACKEND_LABEL[pin], disabled: true }] : []),
-    ];
-  }
-  function providerReasonOf(surface: ApiSurfaceRow | undefined): string | null {
-    if (!canReadKeys) return missingCapabilityReason("auth.read_metadata");
-    if (keysQuery.isError) return "The provider keys could not be read.";
-    if (!surface) return "Loading the API.";
-    if (!$fleet.isEnabled(providerEngine(surface))) return `${BACKEND_LABEL[providerEngine(surface)]} is switched off fleet-wide, which also stops the ${providerName(surface)} key path.`;
-    if ((surface.provider_keys?.usable ?? 0) === 0) return `No usable ${providerName(surface)} key is stored yet.`;
-    return null;
-  }
-
-  /** Save one key's routing at once; returns the refusal text, or null when it landed. */
-  async function patchRouting(record: KeyRow, patch: UpdateApiKeyPayload, done: string): Promise<string | null> {
-    pendingRow = rowId(record);
-    rowErrors = { ...rowErrors, [rowId(record)]: undefined };
-    try {
-      const updated = await keysApi.update(record.format, record.id, patch);
-      qc.setQueryData<AdminApiKey[]>(keyQueryKeys.list(record.format), (current) => current?.map((k) => (k.id === updated.id ? { ...k, ...updated } : k)));
-      toast.success(done);
-      return null;
-    } catch (err) {
-      const error = err instanceof ApiError ? err : { message: err instanceof Error ? err.message : undefined };
-      return routingErrorText(error);
-    } finally {
-      pendingRow = null;
-      void qc.invalidateQueries({ queryKey: keyQueryKeys.list(record.format) });
-      void qc.invalidateQueries({ queryKey: apiSurfacesQueryKey });
-    }
-  }
-
-  async function chooseBackend(record: KeyRow, choice: BackendChoice) {
-    // Billing a provider account starts here: ask first (INT-4). Everything else applies at once.
-    if (startsBilling(routeOf(record).answer, choice)) {
-      billingError = null;
-      billing = { record, choice };
-      billingOpen = true;
-      return;
-    }
-    const surface = surfaceOf(record);
-    const failed = await patchRouting(record, keyChoicePatch(choice, record, surface), `${record.name} is now answered by ${labelFor(surface, choice, keyDefaultLabel(surface))}`);
-    if (failed) rowErrors = { ...rowErrors, [rowId(record)]: failed };
-  }
-
-  async function chooseFallback(record: KeyRow, fallback: ApiFallback) {
-    const failed = await patchRouting(
-      record,
-      keyFallbackPatch(fallback, record, surfaceOf(record)),
-      fallback ? `${record.name} falls back to the subscription` : `${record.name} no longer falls back`,
-    );
-    if (failed) rowErrors = { ...rowErrors, [rowId(record)]: failed };
-  }
-
-  async function confirmBilling() {
-    if (!billing) return;
-    const { record, choice } = billing;
-    const surface = surfaceOf(record);
-    billingError = null;
-    const failed = await patchRouting(record, keyChoicePatch(choice, record, surface), `${record.name} is now answered by ${labelFor(surface, choice)}`);
-    if (failed) billingError = failed;
-    else { billingOpen = false; billing = null; }
-  }
-
-  const all = $derived(everyKey.filter((record) => { const engine = keyEngine(record); return !engine || $fleet.isEnabled(engine); }));
-  const hiddenKeys = $derived(everyKey.length - all.length);
+  const summaryOf = (record: KeyRow) => backendSummary(effectiveRoute(record, surfaceOf(record)), surfaceOf(record), summaryContext($fleet.isEnabled, keysQuery.data?.keys));
 
   const q = $derived(search.trim().toLowerCase());
   const rows = $derived.by(() => {
-    const filtered = q ? all.filter((r) => r.name?.toLowerCase().includes(q) || r.key_prefix?.toLowerCase().includes(q)) : all;
+    const filtered = q ? everyKey.filter((r) => r.name?.toLowerCase().includes(q) || r.key_prefix?.toLowerCase().includes(q)) : everyKey;
     const dir = sortDir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
       const cmp = sortKey === "name"
@@ -270,7 +162,7 @@
   <Toolbar
     bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()}
     searchPlaceholder="Search keys by name or prefix"
-    count={q ? `${rows.length} of ${all.length}` : `${all.length} ${all.length === 1 ? "key" : "keys"}`}
+    count={q ? `${rows.length} of ${everyKey.length}` : `${everyKey.length} ${everyKey.length === 1 ? "key" : "keys"}`}
   >
     {#snippet filters()}
       <div role="group" aria-label="Filter keys by API" class="inline-flex max-w-full flex-wrap rounded-md border p-0.5">
@@ -293,7 +185,6 @@
     {/snippet}
   </Toolbar>
 
-  <HiddenEngineNote count={hiddenKeys} />
 
   <DataTable
     items={rows}
@@ -307,12 +198,13 @@
     emptyTitle={vendor === "all" ? "No API keys yet" : `No ${vendorLabel(vendor)} keys yet`}
     emptyDescription="Issue a key for each application that calls the fleet API."
     caption="API keys"
+    reflow
   >
     {#snippet emptyAction()}<Button variant="outline" onclick={onCreate} disabled={!canManage} title={canManage ? undefined : missingCapabilityReason("keys.manage")}><Plus class="h-4 w-4" />New key</Button>{/snippet}
     {#snippet head()}
       <SortableHead label="Name" active={sortKey === "name"} dir={sortDir} onclick={() => onSort("name")} />
-      <Table.Head>API</Table.Head>
-      <Table.Head>Answered by</Table.Head>
+      <Table.Head>Frontend</Table.Head>
+      <Table.Head>Backend</Table.Head>
       <Table.Head>Active</Table.Head>
       <SortableHead label="Last used" active={sortKey === "last_used"} dir={sortDir} onclick={() => onSort("last_used")} class="hidden md:table-cell" />
       <Table.Head class="hidden lg:table-cell">Expires</Table.Head>
@@ -326,39 +218,25 @@
           <div class="font-medium">{record.name}</div>
           <code class="font-mono text-caption text-muted-foreground">{record.key_prefix}</code>
         </Table.Cell>
-        <Table.Cell class="text-body-sm">{vendorLabel(record.format)}</Table.Cell>
         <Table.Cell class="text-body-sm">
-          {@const route = routeOf(record)}
-          {@const surface = surfaceOf(record)}
-          <div class="flex flex-wrap items-center gap-1.5">
-            <BackendMenu
-              id={`key-backend-${record.format}-${record.id}`}
-              target={`key ${record.name}`}
-              current={keyChoice(record, surface)}
-              fallback={route.fallback}
-              defaultLabel={keyDefaultLabel(surface)}
-              engines={menuEngines(record)}
-              providerLabel={providerName(surface)}
-              providerKeys={menuKeys(surface)}
-              providerReason={providerReasonOf(surface)}
-              disabledReason={canManage ? null : missingCapabilityReason("keys.manage")}
-              pending={pendingRow === rowId(record)}
-              onChoose={(choice) => void chooseBackend(record, choice)}
-              onFallback={(fallback) => void chooseFallback(record, fallback)}
-            />
-            {#if route.pinned}
-              <Badge variant="secondary" title="Pinned: this key keeps its own answer when the API's default changes.">Pinned</Badge>
-            {:else if route.backendPinned && route.answer === "emulated"}
-              <Badge variant="secondary" title="This key keeps its engine while its API answers with a subscription.">Engine pinned</Badge>
-            {/if}
-          </div>
-          {@const notes = [
-            usesSubscription(route.answer) && route.backend && route.answer !== "emulated" ? `Fallback engine: ${BACKEND_LABEL[route.backend]}${route.backendPinned ? " (pinned)" : ""}` : null,
-          ].filter(Boolean)}
-          {#if notes.length > 0}<p class="text-caption text-muted-foreground">{notes.join(" · ")}</p>{/if}
-          {#if rowErrors[rowId(record)]}<p role="alert" class="mt-1 text-caption text-destructive">{rowErrors[rowId(record)]}</p>{/if}
+          <p class="text-caption text-muted-foreground sm:hidden">Frontend</p>
+          <div>{vendorLabel(record.format)}</div>
+          <code class="font-mono text-caption text-muted-foreground">{surfaceOf(record)?.base_path}</code>
+        </Table.Cell>
+        <Table.Cell class="text-body-sm">
+          <p class="text-caption text-muted-foreground sm:hidden">Backend</p>
+          <BackendCell
+            id={`key-backend-${record.format}-${record.id}`}
+            target={record.name}
+            summary={summaryOf(record)}
+            origin={keyDraft(record, surfaceOf(record)).mode === "follow" ? "Follows API" : "Own choice"}
+            surface={surfaceOf(record)}
+            disabledReason={canManage ? null : missingCapabilityReason("keys.manage")}
+            onEdit={() => { editTarget = record; editOpen = true; }}
+          />
         </Table.Cell>
         <Table.Cell>
+          <span class="mr-2 align-middle text-caption text-muted-foreground sm:hidden" aria-hidden="true">Active</span>
           <Switch
             checked={active && !expired}
             disabled={toggleMutation.isPending || !canManage || expired}
@@ -367,7 +245,7 @@
             onCheckedChange={(next) => toggleMutation.mutate({ engine: record.format, id: Number(record.id), active: next })}
           />
         </Table.Cell>
-        <Table.Cell class="hidden text-body-sm md:table-cell">
+        <Table.Cell class="hidden text-body-sm max-sm:hidden! md:table-cell">
           {#if record.last_used_at}
             <span title={record.last_used_at}><Timestamp value={record.last_used_at} /></span>
           {:else}
@@ -375,7 +253,7 @@
           {/if}
           <div class="text-caption text-muted-foreground">{record.use_count.toLocaleString()} {record.use_count === 1 ? "use" : "uses"}</div>
         </Table.Cell>
-        <Table.Cell class="hidden text-body-sm lg:table-cell">
+        <Table.Cell class="hidden text-body-sm max-sm:hidden! lg:table-cell">
           {#if expired}
             <Badge variant="destructive">Expired</Badge>
           {:else if record.expires_at}
@@ -384,16 +262,16 @@
             <span class="text-muted-foreground">Never</span>
           {/if}
         </Table.Cell>
-        <Table.Cell class="text-right">
+        <Table.Cell class="text-right max-sm:absolute max-sm:right-1 max-sm:top-1">
           <RowActions
             label={`Actions for ${record.name}`}
             actions={[
               {
-                label: "Change routing…",
-                icon: Route,
+                label: "Edit key…",
+                icon: Pencil,
                 disabled: !canManage,
                 reason: canManage ? undefined : missingCapabilityReason("keys.manage"),
-                onClick: () => { routingTarget = record; routingOpen = true; },
+                onClick: () => { editTarget = record; editOpen = true; },
               },
               { label: "Revoke key", icon: Trash2, destructive: true, disabled: !canManage, reason: canManage ? undefined : missingCapabilityReason("keys.manage"), onClick: () => { revokeTarget = record; revokeOpen = true; } },
             ]}
@@ -415,22 +293,6 @@
   onClose={() => (revokeTarget = null)}
 />
 
-<ConfirmDialog
-  bind:open={billingOpen}
-  size="md"
-  title={billing ? `Answer ${billing.record.name} with ${labelFor(surfaceOf(billing.record), billing.choice)}?` : "Answer with a provider API key?"}
-  description={billing
-    ? `This key's requests go unchanged to ${providerName(surfaceOf(billing.record))} and are billed to that account; its subscription stops answering them. "If no key can answer" in the same menu adds the subscription as a fallback.`
-    : undefined}
-  confirmLabel="Switch to provider API key"
-  busyLabel="Switching…"
-  busy={billing !== null && pendingRow === rowId(billing.record)}
-  confirmDisabled={!billing}
-  error={billingError}
-  onConfirm={() => void confirmBilling()}
-  onClose={() => { billing = null; billingError = null; }}
-/>
-
 {#if canManage}
-  <KeyRoutingDialog bind:open={routingOpen} record={routingTarget} surface={routingTarget ? surfaceOf(routingTarget) : undefined} />
+  <BackendSheet bind:open={editOpen} record={editTarget} surface={editTarget ? surfaceOf(editTarget) : undefined} />
 {/if}

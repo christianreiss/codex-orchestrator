@@ -102,9 +102,10 @@ async function fixture(page: Page, options: { disabledEngine?: string; failSetti
   return { writes, release: () => release?.() };
 }
 
+const radio = (page: Page, name: string | RegExp) => page.getByRole('dialog').getByRole('radio', typeof name === 'string' ? { name, exact: true } : { name });
 async function chooseEngine(page: Page, label = 'Claude') {
-  await page.getByRole('dialog').getByRole('combobox', { name: 'Engine', exact: true }).click();
-  await page.getByRole('option', { name: label, exact: true }).click();
+  await radio(page, /^Subscription/).click();
+  await radio(page, label).click();
 }
 async function assertNoOverflow(page: Page) {
   expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -120,12 +121,12 @@ for (const format of ['openai', 'claude', 'grok', 'kimi']) {
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill('CI runner');
     // The engine is optional (D-26): the key can be created as it is, and then follows the API.
-    await expect(dialog.getByRole('combobox', { name: 'Engine', exact: true })).toContainText('API default');
+    await expect(radio(page, /^Follow the API/)).toBeChecked();
     await expect(dialog.getByRole('button', { name: 'Create key', exact: true })).toBeEnabled();
     await chooseEngine(page);
     await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
     await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
-    expect(writes).toEqual([{ path: `/admin/${format}/keys`, body: { name: 'CI runner', expires_at: null, backend_engine: 'claude' } }]);
+    expect(writes).toEqual([{ path: `/admin/${format}/keys`, body: { name: 'CI runner', expires_at: null, source: 'emulated', backend_engine: 'claude' } }]);
     await assertNoOverflow(page);
     expect(await dialog.evaluate(el => [...el.querySelectorAll('*')].every(child => child.scrollHeight <= child.clientHeight + 1 || getComputedStyle(child).overflowY !== 'auto'))).toBe(true);
     await page.screenshot({ path: `test-results/api-access-${format}-created-desktop.png` });
@@ -151,8 +152,7 @@ for (const format of ['openai', 'claude', 'grok', 'kimi']) {
     expect(axe.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual([]);
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(backendMenu(page, 'key CI runner')).toHaveText('Claude subscription');
-    await expect(page.getByRole('row').filter({ hasText: 'CI runner' })).toContainText('Engine pinned');
+    await expect(backend(page, 'CI runner')).toHaveText('Claude Subscription · Own choice');
   });
 }
 
@@ -161,14 +161,14 @@ test('a key without an engine follows the API: nothing is sent and nothing reads
   await page.goto('/admin/api-keys?dialog=new&engine=claude');
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill('Follows the API');
-  await expect(dialog).toContainText("Follows the API's engine, also when it changes later.");
+  await expect(radio(page, /^Follow the API/)).toBeChecked();
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
   expect(writes).toEqual([{ path: '/admin/claude/keys', body: { name: 'Follows the API', expires_at: null } }]);
-  await expect(dialog.getByRole('region', { name: 'Key details' })).toContainText('API default');
+  await expect(dialog.getByRole('region', { name: 'Key details' })).toContainText('Follows API');
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   const row = page.getByRole('row').filter({ hasText: 'Follows the API' });
-  await expect(row).not.toContainText(/pinned/i);
+  await expect(row).toContainText('Follows API');
 });
 
 test('mobile wraps long keys and URLs and keeps actions available', async ({ page }) => {
@@ -193,10 +193,8 @@ test('creation failures preserve the draft and disabled engines are not offered'
   const { writes } = await fixture(page, { disabledEngine: 'grok', failCreate: true });
   await page.goto('/admin/api-keys?dialog=new');
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('combobox', { name: 'Engine', exact: true }).click();
-  await expect(page.getByRole('option', { name: 'Claude', exact: true })).toBeVisible();
-  await expect(page.getByRole('option', { name: /^Grok/ })).toHaveCount(0);
-  await page.getByRole('option', { name: 'Claude', exact: true }).click();
+  await chooseEngine(page);
+  await expect(radio(page, /^Grok/)).toHaveCount(0);
   await dialog.getByLabel('Name', { exact: true }).fill('Keep my draft');
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('Failed to create key');
@@ -253,70 +251,51 @@ test('API format and expiration can change without changing the assigned engine'
   await page.goto('/admin/api-keys?dialog=new');
   const dialog = page.getByRole('dialog');
   await chooseEngine(page, 'Codex');
-  await dialog.getByRole('combobox', { name: 'API format', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Frontend', exact: true }).click();
   await page.getByRole('option', { name: 'Anthropic-compatible', exact: true }).click();
-  await expect(dialog.getByRole('combobox', { name: 'Engine', exact: true })).toHaveText('Codex');
+  await expect(radio(page, 'Codex')).toBeChecked();
   await dialog.getByLabel('Name', { exact: true }).fill('Expiring connection');
   await dialog.getByRole('switch', { name: 'Set an expiration date' }).click();
   await dialog.getByLabel('Expiration date & time', { exact: true }).fill('2099-01-02T12:30');
   const expires = await page.evaluate(() => new Date('2099-01-02T12:30').toISOString());
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
-  expect(writes).toEqual([{ path: '/admin/claude/keys', body: { name: 'Expiring connection', backend_engine: 'codex', expires_at: expires } }]);
+  expect(writes).toEqual([{ path: '/admin/claude/keys', body: { name: 'Expiring connection', source: 'emulated', backend_engine: 'codex', expires_at: expires } }]);
   await expect(dialog.getByRole('region', { name: 'Key details' })).toContainText('Codex');
 });
 
-// "Answered by" pins a key's source; "API default" sends none, which the tests above cover.
-test('Answered by: a provider API key pin sends no engine and shows where it goes', async ({ page }) => {
+test('New key: a provider API key sends its route, names the bill and can start with one key', async ({ page }) => {
   const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 } });
   await page.goto('/admin/api-keys?dialog=new&engine=openai');
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('combobox', { name: 'Answered by', exact: true })).toHaveText('API default (Subscription)');
   await dialog.getByLabel('Name', { exact: true }).fill('Billed to OpenAI');
-  await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
-  await page.getByRole('option', { name: 'Provider API key', exact: true }).click();
-  await expect(dialog.getByRole('combobox', { name: 'Engine', exact: true })).toBeDisabled();
-  await expect(dialog).toContainText('Always forwarded to OpenAI with a stored provider key and billed to that account.');
+  await radio(page, /^OpenAI API key/).click();
+  await expect(dialog).toContainText('Forwarded unchanged to OpenAI and billed to that account.');
+  await expect(dialog.getByRole('radiogroup', { name: /engine/i })).toHaveCount(0);
+  await dialog.getByRole('combobox', { name: 'Provider key', exact: true }).click();
+  await page.getByRole('option', { name: KEY_ONE }).click();
+  await dialog.getByRole('checkbox', { name: 'If no key can answer, use a subscription' }).click();
+  await radio(page, 'Claude').click();
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
-  expect(writes).toEqual([{ path: '/admin/openai/keys', body: { name: 'Billed to OpenAI', source: 'upstream', expires_at: null } }]);
+  expect(writes).toEqual([{ path: '/admin/openai/keys', body: { name: 'Billed to OpenAI', source: 'upstream', fallback: 'emulated', provider_key_id: 1, backend_engine: 'claude', expires_at: null } }]);
   const details = dialog.getByRole('region', { name: 'Key details' });
   await expect(details).toContainText('OpenAI API key');
-  await expect(details).toContainText('Not used');
+  await expect(details).toContainText('then Claude subscription · Own choice');
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(backendMenu(page, 'key Billed to OpenAI')).toHaveText('Any OpenAI key');
+  await expect(backend(page, 'Billed to OpenAI')).toContainText('OpenAI API key');
 });
 
-test('Answered by: the fallback pin sends source, fallback and engine', async ({ page }) => {
-  const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 } });
+test('New key: another frontend drops a provider answer, and an API without a usable key offers none', async ({ page }) => {
+  await fixture(page, { sources: {}, usable: { openai: 1 } });
   await page.goto('/admin/api-keys?dialog=new&engine=openai');
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Name', { exact: true }).fill('Provider first');
-  await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
-  await page.getByRole('option', { name: 'Provider API key, then subscription', exact: true }).click();
-  await expect(dialog).toContainText('the engine below answers instead and spends subscription quota');
-  await chooseEngine(page, 'Claude');
-  await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
-  await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
-  expect(writes).toEqual([{ path: '/admin/openai/keys', body: { name: 'Provider first', backend_engine: 'claude', source: 'upstream', fallback: 'emulated', expires_at: null } }]);
-  await expect(dialog.getByRole('region', { name: 'Key details' })).toContainText('Provider API key, then subscription');
-});
-
-test('Answered by: a subscription pin keeps the chosen engine', async ({ page }) => {
-  const { writes } = await fixture(page, { sources: { anthropic: 'upstream' }, usable: { anthropic: 1 } });
-  await page.goto('/admin/api-keys?dialog=new&engine=claude');
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('combobox', { name: 'Answered by', exact: true })).toHaveText('API default (Provider API key)');
-  await dialog.getByLabel('Name', { exact: true }).fill('Stays on Claude');
-  await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
-  await page.getByRole('option', { name: 'Subscription', exact: true }).click();
-  await chooseEngine(page, 'Claude');
-  await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
-  await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
-  expect(writes).toEqual([{ path: '/admin/claude/keys', body: { name: 'Stays on Claude', backend_engine: 'claude', source: 'emulated', expires_at: null } }]);
-  await expect(dialog.getByRole('region', { name: 'Key details' })).toContainText('Subscription');
-  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(backendMenu(page, 'key Stays on Claude')).toHaveText('Claude subscription');
+  await radio(page, /^OpenAI API key/).click();
+  await dialog.getByRole('combobox', { name: 'Frontend', exact: true }).click();
+  await page.getByRole('option', { name: 'Anthropic-compatible', exact: true }).click();
+  await expect(radio(page, /^Follow the API/)).toBeChecked();
+  await expect(radio(page, /^Anthropic API key/)).toBeDisabled();
+  await expect(radio(page, /^Anthropic API key/)).toContainText('No usable Anthropic key is stored yet.');
 });
 
 test('the page keeps one tab per job in ?tab= and Back walks the tabs', async ({ page }) => {
@@ -348,94 +327,89 @@ test('the page keeps one tab per job in ?tab= and Back walks the tabs', async ({
   await expect(page.getByRole('heading', { name: 'All API traffic' })).toBeVisible();
 });
 
-const backendMenu = (page: Page, target: string) => page.getByRole('button', { name: new RegExp(`^Change backend of ${target.replace(/[/]/g, '\\/')}:`) });
+const backend = (page: Page, target: string) => page.getByRole('button', { name: new RegExp(`^Edit backend of ${target.replace(/[/]/g, '\\/')}:`) });
 const KEY_ONE = /^Production OpenAI account/;
+const save = (page: Page, name = 'Save changes') => page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+const closed = (page: Page) => expect(page.getByRole('dialog')).toHaveCount(0);
 
-test('Change backend: an API moves between default, engines and provider keys; only billing asks', async ({ page }) => {
+test('an API moves between engines and provider keys in one editor, and the button names a new bill', async ({ page }) => {
   const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 } });
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
-  const menu = backendMenu(page, '/v1');
-  const row = page.locator('#exposed-apis').getByRole('row').filter({ has: menu });
-  await expect(menu).toHaveText('Grok subscription');
-  await menu.click();
-  await expect(page.getByRole('menuitemradio', { name: 'Grok', exact: true })).toHaveAttribute('aria-checked', 'true');
-  // Default puts the API back on its own engine, at once.
-  await page.getByRole('menuitemradio', { name: 'Default (Codex subscription)', exact: true }).click();
-  await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0]).toEqual({ path: '/admin/api/surfaces/openai', body: { backend: 'codex' } });
-  await expect(menu).toHaveText('Default (Codex subscription)');
+  const cell = backend(page, '/v1');
+  await expect(cell).toHaveText('Grok Subscription');
+  await cell.click();
+  const dialog = page.getByRole('dialog', { name: 'Backend of /v1' });
+  await expect(radio(page, 'Grok')).toBeChecked();
+  // An API follows nothing, and nothing is written before the save.
+  await expect(radio(page, /^Follow the API/)).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
+  await radio(page, 'Codex').click();
+  expect(writes).toEqual([]);
+  await save(page);
+  await closed(page);
+  expect(writes).toEqual([{ path: '/admin/api/surfaces/openai', body: { backend: 'codex' } }]);
+  await expect(cell).toHaveText('Codex Subscription · Default');
 
-  // One provider key starts billing, so it asks first and names the key.
-  await menu.click();
-  await page.getByRole('menuitemradio', { name: KEY_ONE }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: /^Answer \/v1 with OpenAI · Production OpenAI account/ })).toBeVisible();
-  await expect(dialog).toContainText('billed to that OpenAI account');
-  await expect(dialog).toContainText('is tried first, also ahead of keys with monthly credit left');
-  expect(writes).toHaveLength(1);
-  await dialog.getByRole('button', { name: 'Switch to provider API key', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(writes[1]).toEqual({ path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: null, provider_key_id: 1 } });
-  await expect(menu).toContainText('OpenAI · Production OpenAI account');
-  await expect(row).toContainText('pinned key first');
-  await expect(page.getByRole('combobox', { name: 'Backend for /v1', exact: true })).toBeDisabled();
-
-  // Key to key, and the fallback, apply at once.
-  await menu.click();
-  await page.getByRole('menuitemradio', { name: /^Any OpenAI key/ }).click();
-  await expect.poll(() => writes.length).toBe(3);
-  expect(writes[2]).toEqual({ path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: null, provider_key_id: null } });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await menu.click();
-  await page.getByRole('menuitemradio', { name: 'Use the subscription', exact: true }).click();
-  await expect.poll(() => writes.length).toBe(4);
-  expect(writes[3]).toEqual({ path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: 'emulated', provider_key_id: null } });
-  await expect(menu).toHaveText('Any OpenAI key, then subscription');
-  await expect(row).toContainText('Used when the subscription answers');
-
-  // An engine: the engine first (inert while upstream), then the source, so the old engine never answers in between.
-  await menu.click();
-  await page.getByRole('menuitemradio', { name: 'Claude', exact: true }).click();
-  await expect.poll(() => writes.length).toBe(6);
-  expect(writes.slice(4)).toEqual([
+  // To the provider: the bill is named before the save; the source goes first, the fallback engine second.
+  await cell.click();
+  await radio(page, /^OpenAI API key/).click();
+  await expect(dialog.getByRole('status')).toContainText('go unchanged to OpenAI and are billed to that account.');
+  await dialog.getByRole('combobox', { name: 'Provider key', exact: true }).click();
+  await page.getByRole('option', { name: KEY_ONE }).click();
+  await dialog.getByRole('checkbox', { name: 'If no key can answer, use a subscription' }).click();
+  await radio(page, 'Claude').click();
+  await expect(dialog.getByRole('status')).toContainText('a Claude subscription answers instead and spends its quota');
+  await save(page, 'Save and bill OpenAI');
+  await closed(page);
+  expect(writes.slice(1)).toEqual([
+    { path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: 'emulated', provider_key_id: 1 } },
     { path: '/admin/api/surfaces/openai', body: { backend: 'claude' } },
+  ]);
+  await expect(cell).toContainText('OpenAI API key');
+  await expect(cell).toContainText('then Claude subscription');
+
+  // Already billed: a change says so no more. Back to a subscription, the engine goes first.
+  await cell.click();
+  await radio(page, /^Subscription/).click();
+  await radio(page, 'Kimi Code').click();
+  await save(page);
+  await closed(page);
+  expect(writes.slice(3)).toEqual([
+    { path: '/admin/api/surfaces/openai', body: { backend: 'kimi' } },
     { path: '/admin/api/surfaces/openai/source', body: { source: 'emulated', fallback: null, provider_key_id: null } },
   ]);
-  await expect(menu).toHaveText('Claude subscription');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  // "How routing works" names the menu and the pin.
+  await expect(cell).toHaveText('Kimi Code Subscription');
   const help = page.locator('#exposed-apis details');
   await help.locator('summary').click();
-  await expect(help).toContainText('one key that is always tried first');
-  await expect(help).not.toContainText(/never fall back|tiers do not apply/i);
+  await expect(help).toContainText('One key can be chosen to go first');
 });
 
-test('a menu longer than a short window scrolls inside it, so its last choice stays reachable', async ({ page }) => {
-  const { writes } = await fixture(page, { sources: { openai: 'upstream' }, usable: { openai: 10 } });
+test('the editor keeps its buttons in view in a short window, and works with the keyboard', async ({ page }) => {
+  const { writes } = await fixture(page, { sources: { openai: 'upstream' }, usable: { openai: 10 }, keys: { openai: [KEY] } });
   const keys = Array.from({ length: 10 }, (_, index) => ({ ...PROVIDER_KEYS_FIXTURE.keys[0], id: index + 1, sort_order: index, label: `Key ${index + 1}` }));
   await page.route('**/admin/provider-keys', route => route.request().headers().accept?.includes('application/json')
     ? route.fulfill({ json: { ...PROVIDER_KEYS_FIXTURE, keys } }) : route.fallback());
   await page.setViewportSize({ width: 1280, height: 480 });
-  await page.goto('/admin/api-keys?tab=routing');
-  await backendMenu(page, '/v1').click();
-  const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(18);
-  const inWindow = () => menu.evaluate(el => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; });
-  await expect.poll(inWindow).toBe(true);
-  // With the keyboard and with a pointer.
+  await page.goto('/admin/api-keys');
+  const cell = backend(page, 'CI');
+  await cell.focus();
+  await page.keyboard.press('Enter');
+  await radio(page, /^Follow the API/).focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(radio(page, /^OpenAI API key/)).toBeChecked();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Save changes', exact: true })).toBeInViewport({ ratio: 1 });
+  await page.getByRole('combobox', { name: 'Provider key', exact: true }).click();
   await page.keyboard.press('End');
-  const last = menu.getByRole('menuitemradio', { name: 'Use the subscription', exact: true });
-  await expect(last).toBeFocused();
+  const last = page.getByRole('option', { name: /^Key 10/ });
   await expect(last).toBeInViewport({ ratio: 1 });
-  await page.keyboard.press('Home');
-  await expect(last).not.toBeInViewport();
-  await menu.hover();
-  await page.mouse.wheel(0, 2000);
-  await expect(last).toBeInViewport({ ratio: 1 });
-  expect(await inWindow()).toBe(true);
-  await last.click();
-  await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0]).toEqual({ path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: 'emulated', provider_key_id: null } });
+  await page.keyboard.press('Enter');
+  const axe = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(axe.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual([]);
+  await save(page);
+  await closed(page);
+  expect(writes[0]).toEqual({ method: 'PATCH', path: '/admin/openai/keys/7', body: { source: 'upstream', fallback: null, provider_key_id: 10 } });
+  await expect(cell).toBeFocused();
 });
 
 test('a popover taller than a short window scrolls inside it', async ({ page }) => {
@@ -448,106 +422,95 @@ test('a popover taller than a short window scrolls inside it', async ({ page }) 
   await expect.poll(() => popover.evaluate(el => { const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && el.scrollHeight > el.clientHeight; })).toBe(true);
 });
 
-test('Change backend: no usable key blocks a provider answer and a server refusal stays in the dialog', async ({ page }) => {
+test('no usable key blocks a provider answer, and a server refusal stays in the editor', async ({ page }) => {
   const { writes } = await fixture(page, { sources: { grok: 'upstream' }, usable: { openai: 1 }, sourceError: { status: 409, code: 'provider_key_missing', message: 'No usable provider key' } });
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
   // Already upstream without a key: the row says so and links to the fix on the provider's own tab.
-  const grok = page.locator('#exposed-apis').getByRole('row').filter({ has: backendMenu(page, '/grok/v1') });
-  await expect(grok.getByRole('link', { name: 'No usable xAI key' })).toHaveAttribute('href', '/admin/api-keys?tab=xai');
+  const grok = page.locator('#exposed-apis').getByRole('row').filter({ has: backend(page, '/grok/v1') });
+  await expect(grok).toContainText('No usable xAI key is stored. Requests get no answer.');
+  await expect(grok.getByRole('link', { name: 'Open xAI keys' })).toHaveAttribute('href', '/admin/api-keys?tab=xai');
 
-  // Without a usable Anthropic key the provider items cannot be chosen, and the menu says why.
-  await backendMenu(page, '/anthropic/v1').click();
-  await expect(page.getByRole('menu')).toContainText('No usable Anthropic key is stored yet.');
-  await expect(page.getByRole('menuitemradio', { name: /^Any Anthropic key/ })).toBeDisabled();
+  await backend(page, '/anthropic/v1').click();
+  await expect(radio(page, /^Anthropic API key/)).toBeDisabled();
+  await expect(radio(page, /^Anthropic API key/)).toContainText('No usable Anthropic key is stored yet.');
   await page.keyboard.press('Escape');
-  expect(writes).toEqual([]);
+  await closed(page);
 
-  // The count said one key, but it went away before the switch landed.
-  await backendMenu(page, '/v1').click();
-  await page.getByRole('menuitemradio', { name: /^Any OpenAI key/ }).click();
+  // The count said one key, but it went away before the save landed.
+  await backend(page, '/v1').click();
+  await radio(page, /^OpenAI API key/).click();
+  await save(page, 'Save and bill OpenAI');
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Switch to provider API key', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('No usable OpenAI key is stored. Add one under OpenAI keys before answering with a provider API key.');
-  await expect(dialog.getByRole('heading', { name: 'Answer /v1 with Any OpenAI key?' })).toBeVisible();
+  await expect(radio(page, /^OpenAI API key/)).toBeChecked();
   expect(writes).toEqual([{ path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: null, provider_key_id: null } }]);
-
-  // The link to the fix opens the provider's tab.
+  page.once('dialog', prompt => prompt.accept());
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await grok.getByRole('link', { name: 'No usable xAI key' }).click();
+  await closed(page);
+  await grok.getByRole('link', { name: 'Open xAI keys' }).click();
   await expect(page).toHaveURL(/\/admin\/api-keys\?tab=xai$/);
-  await expect(page.getByRole('tab', { name: 'xAI keys' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('Change backend: a gateway key switches at once, keeps its fallback and asks only when billing starts', async ({ page }) => {
-  const { writes } = await fixture(page, { sources: { openai: 'upstream' }, fallbacks: { openai: 'emulated' }, usable: { openai: 1 }, keys: { openai: [KEY] } });
+test('a key moved from its API to another engine shows that engine at once, and can follow the API again', async ({ page }) => {
+  const { writes } = await fixture(page, { sources: { openai: 'emulated' }, keys: { openai: [KEY] } });
   await page.goto('/admin/api-keys');
-  const menu = backendMenu(page, 'key CI');
-  const row = page.getByRole('row').filter({ has: menu });
-  await expect(menu).toHaveText('API default (Any OpenAI key, then subscription)');
-
-  // Already a provider answer through the API: no question, and the API's fallback travels along.
-  await menu.click();
-  await page.getByRole('menuitemradio', { name: KEY_ONE }).click();
-  await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0]).toEqual({ method: 'PATCH', path: '/admin/openai/keys/7', body: { source: 'upstream', fallback: 'emulated', provider_key_id: 1 } });
-  await expect(menu).toContainText('OpenAI · Production OpenAI account');
-  await expect(row).toContainText('Pinned');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-
-  await menu.click();
-  await page.getByRole('menuitemradio', { name: 'Claude', exact: true }).click();
-  await expect.poll(() => writes.length).toBe(2);
-  expect(writes[1].body).toEqual({ source: 'emulated', fallback: null, backend_engine: 'claude', provider_key_id: null });
-  await expect(menu).toHaveText('Claude subscription');
-
-  // From a subscription onto a provider key: billing starts, so it asks.
-  await menu.click();
-  await page.getByRole('menuitemradio', { name: /^Any OpenAI key/ }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Answer CI with Any OpenAI key?' })).toBeVisible();
-  expect(writes).toHaveLength(2);
-  await dialog.getByRole('button', { name: 'Switch to provider API key', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(writes[2].body).toEqual({ source: 'upstream', fallback: null, provider_key_id: null });
-
-  await menu.click();
-  await page.getByRole('menuitemradio', { name: /^API default/ }).click();
-  await expect.poll(() => writes.length).toBe(4);
-  expect(writes[3].body).toEqual({ source: null, fallback: null, backend_engine: null, provider_key_id: null });
-  await expect(menu).toHaveText('API default (Any OpenAI key, then subscription)');
-});
-
-test('Change backend: a key whose engine was changed in the dialog shows that engine, and Default clears it', async ({ page }) => {
-  const { writes } = await fixture(page, { disabledEngine: 'codex', sources: { openai: 'emulated' }, keys: { openai: [KEY] } });
-  await page.goto('/admin/api-keys');
-  const menu = backendMenu(page, 'key CI');
-  await expect(menu).toHaveText('API default (Grok subscription)');
-  await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Change routing…' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('combobox', { name: 'Engine', exact: true }).click();
-  await page.getByRole('option', { name: 'Claude', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Save routing', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(writes[0].body).toEqual({ backend_engine: 'claude' });
-  await expect(menu).toHaveText('Claude subscription');
-  await menu.click();
-  await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText(/^Claude/);
-  await page.getByRole('menuitemradio', { name: /^API default/ }).click();
-  await expect.poll(() => writes.length).toBe(2);
+  const cell = backend(page, 'CI');
+  await expect(cell).toHaveText('Grok Subscription · Follows API');
+  await cell.click();
+  await chooseEngine(page);
+  await expect(page.getByRole('dialog').getByRole('status')).toContainText('Requests to /v1 with this key are answered by a Claude subscription.');
+  await save(page);
+  await closed(page);
+  expect(writes[0]).toEqual({ method: 'PATCH', path: '/admin/openai/keys/7', body: { source: 'emulated', fallback: null, backend_engine: 'claude', provider_key_id: null } });
+  await expect(cell).toHaveText('Claude Subscription · Own choice');
+  await cell.click();
+  await expect(radio(page, 'Claude')).toBeChecked();
+  await radio(page, /^Follow the API/).click();
+  await save(page);
+  await closed(page);
   expect(writes[1].body).toEqual({ source: null, fallback: null, backend_engine: null, provider_key_id: null });
-  await expect(menu).toHaveText('API default (Grok subscription)');
+  await expect(cell).toHaveText('Grok Subscription · Follows API');
 });
 
-test('Routing reflows at 320 px with the Answered by column reachable', async ({ page }) => {
-  await fixture(page, { sources: { anthropic: 'upstream', grok: 'upstream' }, fallbacks: { grok: 'emulated' }, usable: { anthropic: 1 } });
+test('a key that stores only its engine shows that engine', async ({ page }) => {
+  const { writes } = await fixture(page, { sources: { openai: 'emulated' }, keys: { openai: [{ ...KEY, backend_engine: 'claude' }] } });
+  await page.goto('/admin/api-keys');
+  await expect(backend(page, 'CI')).toHaveText('Claude Subscription · Own choice');
+  await backend(page, 'CI').click();
+  await expect(radio(page, 'Claude')).toBeChecked();
+  await page.getByRole('dialog').getByRole('textbox', { name: /^Name/ }).fill('CI two');
+  await save(page);
+  await closed(page);
+  // A rename leaves the stored backend alone.
+  expect(writes[0].body).toEqual({ name: 'CI two' });
+});
+
+test('a key whose engine is switched off stays listed, says so and can be moved (EX-4)', async ({ page }) => {
+  await fixture(page, { disabledEngine: 'grok', sources: { openai: 'emulated' }, keys: { openai: [KEY] } });
+  await page.goto('/admin/api-keys');
+  const row = page.getByRole('row').filter({ hasText: 'sk-cdx-0123' });
+  await expect(row).toContainText('Grok is switched off fleet-wide. Requests get no answer.');
+  await expect(row.getByRole('link', { name: 'Open Engines' })).toHaveAttribute('href', '/admin/engines');
+  await expect(page.getByText(/from switched-off engines/)).toHaveCount(0);
+  await backend(page, 'CI').click();
+  await radio(page, /^Subscription/).click();
+  await expect(radio(page, /^Grok/)).toHaveCount(0);
+  await radio(page, 'Claude').click();
+  await save(page);
+  await closed(page);
+  await expect(row).not.toContainText('switched off');
+  await expect(backend(page, 'CI')).toContainText('Claude');
+});
+
+test('Routing and the key list reflow at 320 px with the backend reachable', async ({ page }) => {
+  await fixture(page, { sources: { anthropic: 'upstream', grok: 'upstream' }, fallbacks: { grok: 'emulated' }, usable: { anthropic: 1 }, keys: { openai: [KEY] } });
   await page.setViewportSize({ width: 320, height: 800 });
   // Without the hash: a linked section is scrolled to again while the page settles, against this test's own scrolling.
   await page.goto('/admin/api-keys?tab=routing');
-  const select = backendMenu(page, '/grok/v1');
+  const select = backend(page, '/grok/v1');
   await select.scrollIntoViewIfNeeded();
   await expect(select).toBeInViewport();
-  await expect(page.locator('#exposed-apis').getByRole('link', { name: 'No usable xAI key' })).toBeVisible();
+  await expect(page.locator('#exposed-apis').getByRole('link', { name: 'Open xAI keys' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await page.locator('#exposed-apis').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   for (const tab of ['Gateway keys', 'OpenAI keys']) {
@@ -555,99 +518,78 @@ test('Routing reflows at 320 px with the Answered by column reachable', async ({
     await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
+  await page.getByRole('tab', { name: 'Gateway keys' }).click();
+  await backend(page, 'CI').click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Save changes', exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 const KEY = { id: 7, name: 'CI', key_prefix: 'sk-cdx-0123', is_active: true, use_count: 0, created_at: '2026-11-01T00:00:00Z', source: null, fallback: null, backend_engine: null };
 
-test('Change routing: edits a key in place and sends only what changed', async ({ page }) => {
+test('Edit key: renames and moves in one save, and a draft is not dropped by accident', async ({ page }) => {
   const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 }, keys: { openai: [KEY] } });
   await page.goto('/admin/api-keys');
-  const row = page.getByRole('row').filter({ hasText: 'sk-cdx-0123' });
-  await expect(row).toContainText('API default (Grok subscription)');
-  await row.getByRole('button', { name: 'Actions for CI', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Change routing…' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Change routing of CI' })).toBeVisible();
-  const answer = dialog.getByRole('combobox', { name: 'Answered by', exact: true });
-  await expect(answer).toHaveText('API default (Subscription)');
-  await expect(dialog.getByRole('button', { name: 'Save routing', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit key…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit CI' });
+  await expect(dialog).toContainText('OpenAI-compatible /v1');
+  await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
+  const name = dialog.getByRole('textbox', { name: /^Name/ });
+  await name.fill('CI runner');
+  await radio(page, /^OpenAI API key/).click();
+  await dialog.getByRole('checkbox', { name: 'If no key can answer, use a subscription' }).click();
+  await radio(page, 'Claude').click();
 
-  await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('CI runner');
-  await answer.click();
-  await page.getByRole('option', { name: 'Provider API key, then subscription', exact: true }).click();
-  await expect(dialog.getByRole('status')).toContainText("This key's requests will be billed to your OpenAI account; a fallback spends subscription quota.");
-  await expect(dialog).toContainText('Used when the subscription answers.');
-  await dialog.getByRole('combobox', { name: 'Engine', exact: true }).click();
-  await page.getByRole('option', { name: 'Claude', exact: true }).click();
-
-  // A draft is not dropped by accident.
   page.once('dialog', prompt => prompt.dismiss());
   await page.keyboard.press('Escape');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('CI runner');
+  await expect(name).toHaveValue('CI runner');
 
-  await dialog.getByRole('button', { name: 'Save routing', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await save(page, 'Save and bill OpenAI');
+  await closed(page);
   expect(writes).toEqual([{ method: 'PATCH', path: '/admin/openai/keys/7', body: { name: 'CI runner', source: 'upstream', fallback: 'emulated', backend_engine: 'claude', provider_key_id: null } }]);
-  const renamed = page.getByRole('row').filter({ hasText: 'CI runner' });
-  await expect(renamed).toContainText('Any OpenAI key, then subscription');
-  await expect(renamed).toContainText('Pinned');
-  await expect(renamed).toContainText('Fallback engine: Claude (pinned)');
-
-  // Back to the API default clears both halves of the route together.
-  await renamed.getByRole('button', { name: 'Actions for CI runner', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Change routing…' }).click();
-  await dialog.getByRole('combobox', { name: 'Answered by', exact: true }).click();
-  await page.getByRole('option', { name: 'API default (Subscription)', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Save routing', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(writes[1]).toEqual({ method: 'PATCH', path: '/admin/openai/keys/7', body: { source: null, fallback: null } });
+  await expect(backend(page, 'CI runner')).toHaveText('OpenAI API key Billed · then Claude subscription · Own choice');
 });
 
-test('Change routing: a refusal stays in the dialog with the draft', async ({ page }) => {
-  const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 }, keys: { openai: [KEY] }, patchError: { status: 409, code: 'engine_disabled', message: 'Engine is disabled fleet-wide' } });
+test('Edit key: a refusal stays in the editor with the draft', async ({ page }) => {
+  await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 }, keys: { openai: [KEY] }, patchError: { status: 409, code: 'engine_disabled', message: 'Engine is disabled fleet-wide' } });
   await page.goto('/admin/api-keys');
-  await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Change routing…' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('combobox', { name: 'Engine', exact: true }).click();
-  await page.getByRole('option', { name: 'Claude', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Save routing', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('Claude is switched off fleet-wide');
-  await expect(dialog.getByRole('combobox', { name: 'Engine', exact: true })).toHaveText('Claude');
-  expect(writes).toEqual([{ method: 'PATCH', path: '/admin/openai/keys/7', body: { backend_engine: 'claude' } }]);
+  await backend(page, 'CI').click();
+  await chooseEngine(page);
+  await save(page);
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Claude is switched off fleet-wide');
+  await expect(radio(page, 'Claude')).toBeChecked();
 });
 
-test('Change routing: a provider answer of its own can start with one provider key', async ({ page }) => {
-  const upstream = { ...KEY, source: 'upstream' };
-  const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 }, keys: { openai: [upstream] } });
+test('backends are plain text without keys.manage; settings.manage alone still moves an API between engines', async ({ page }) => {
+  const { writes } = await fixture(page, { sources: {}, usable: { openai: 1 }, keys: { openai: [KEY] }, capabilities: CAPABILITIES.filter(c => c !== 'keys.manage') });
   await page.goto('/admin/api-keys');
   await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Change routing…' }).click();
-  const dialog = page.getByRole('dialog');
-  const pin = dialog.getByRole('combobox', { name: 'Provider key', exact: true });
-  await expect(pin).toHaveText('Any OpenAI key (failover order)');
-  await pin.click();
-  await page.getByRole('option', { name: /^Production OpenAI account/ }).click();
-  await expect(dialog).toContainText('Tried first, also ahead of keys with monthly credit left');
-  await dialog.getByRole('button', { name: 'Save routing', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(writes).toEqual([{ method: 'PATCH', path: '/admin/openai/keys/7', body: { provider_key_id: 1 } }]);
-  await expect(backendMenu(page, 'key CI')).toContainText('OpenAI · Production OpenAI account');
-});
-
-test('routing is read-only without keys.manage', async ({ page }) => {
-  await fixture(page, { sources: {}, keys: { openai: [KEY] }, capabilities: CAPABILITIES.filter(c => c !== 'keys.manage') });
-  await page.goto('/admin/api-keys');
-  await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
-  const action = page.getByRole('menuitem', { name: 'Change routing…' });
+  const action = page.getByRole('menuitem', { name: 'Edit key…' });
   await expect(action).toBeDisabled();
   await expect(action).toHaveAttribute('title', /keys\.manage/);
   await page.keyboard.press('Escape');
+  await expect(backend(page, 'CI')).toHaveCount(0);
+  await expect(page.locator('#key-backend-openai-7')).toContainText('Grok');
+  await expect(page.locator('#key-backend-openai-7')).toHaveAttribute('title', /keys\.manage/);
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
-  await expect(backendMenu(page, '/v1')).toBeDisabled();
-  await page.goto('/admin/api-keys');
-  await expect(backendMenu(page, 'key CI')).toBeDisabled();
+  await backend(page, '/v1').click();
+  await expect(radio(page, /^OpenAI API key/)).toBeDisabled();
+  await expect(radio(page, /^OpenAI API key/)).toContainText('keys.manage');
+  await radio(page, 'Claude').click();
+  await save(page);
+  await closed(page);
+  expect(writes).toEqual([{ path: '/admin/api/surfaces/openai', body: { backend: 'claude' } }]);
+});
+
+test('keys.manage alone moves an API between subscription and provider key, not between engines', async ({ page }) => {
+  await fixture(page, { sources: { openai: 'upstream' }, usable: { openai: 1 }, capabilities: CAPABILITIES.filter(c => c !== 'settings.manage') });
+  await page.goto('/admin/api-keys?tab=routing#exposed-apis');
+  await backend(page, '/v1').click();
+  await radio(page, /^Subscription/).click();
+  await expect(radio(page, 'Grok')).toBeChecked();
+  await expect(radio(page, 'Claude')).toBeDisabled();
+  await expect(page.getByRole('dialog')).toContainText('settings.manage');
 });
 
 test('the endpoint summary judges each API by its answer', async ({ page }) => {
@@ -673,7 +615,8 @@ test('read-only roles get disabled controls that name the missing capability', a
   await page.keyboard.press('Escape');
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
   await expect(page.getByRole('switch', { name: 'Enable /v1' })).toBeDisabled();
-  await expect(page.getByRole('combobox', { name: 'Backend for /v1' })).toBeDisabled();
+  await expect(backend(page, '/v1')).toHaveCount(0);
+  await expect(page.locator('#api-backend-openai')).toContainText('Grok');
   await expect(page.getByRole('switch', { name: /^API traffic/ })).toBeDisabled();
   await expect(page.locator('#api-state')).toContainText('settings.manage');
 });

@@ -1,6 +1,6 @@
 /**
  * The gateway API model shared by the API keys page: which key namespace and
- * admin URL belong to each surface, the three "Answered by" choices, how a key
+ * admin URL belong to each surface, the three ways a backend can answer, how a key
  * resolves its route against its API's defaults, and whether an API (or one
  * key's route on it) is serving.
  *
@@ -15,6 +15,7 @@ import type {
   ApiSource,
   ApiSurfaceId,
   ApiSurfaceRow,
+  CreateApiKeyPayload,
   ProviderKey,
   UpdateApiKeyPayload,
 } from "../../api/types";
@@ -59,16 +60,6 @@ export const ANSWER_LABEL: Record<Answer, string> = {
   upstream: "Provider API key",
   "upstream-fallback": "Provider API key, then subscription",
 };
-
-export const ANSWER_OPTIONS: ReadonlyArray<{ value: Answer; label: string }> = [
-  { value: "emulated", label: ANSWER_LABEL.emulated },
-  { value: "upstream", label: ANSWER_LABEL.upstream },
-  { value: "upstream-fallback", label: ANSWER_LABEL["upstream-fallback"] },
-];
-
-export function isAnswer(value: unknown): value is Answer {
-  return value === "emulated" || value === "upstream" || value === "upstream-fallback";
-}
 
 /**
  * The answer a stored source and fallback mean, as the server reads them: only
@@ -135,120 +126,154 @@ export function effectiveRoute(
 }
 
 /* ------------------------------------------------------------------------- */
-/* "Change backend" menu: one choice per row, applied immediately.            */
+/* The backend editor: one draft for a gateway key and for an API.            */
 /* ------------------------------------------------------------------------- */
 
-/**
- * One choice of the Change backend menu. `default` follows the API (a gateway
- * key) or restores the API's own subscription engine (an API); `engine` is a
- * subscription engine; `provider` forwards with the provider's keys, starting
- * with `keyId` (null: any key, in failover order).
- */
-export type BackendChoice =
-  | { kind: "default" }
-  | { kind: "engine"; engine: ApiBackendEngine }
-  | { kind: "provider"; keyId: number | null };
-
-/** The radio value of a choice (`default`, `engine:claude`, `key:any`, `key:12`). */
-export function choiceValue(choice: BackendChoice): string {
-  if (choice.kind === "default") return "default";
-  if (choice.kind === "engine") return `engine:${choice.engine}`;
-  return `key:${choice.keyId ?? "any"}`;
-}
-
-/** Validates a radio value only; the menu lists engines from the fleet store. */
-const BACKEND_ID = /^(codex|claude|grok|kimi)$/;
-
-export function parseChoiceValue(value: string): BackendChoice | null {
-  if (value === "default") return { kind: "default" };
-  if (value.startsWith("engine:")) {
-    const engine = value.slice("engine:".length) as ApiBackendEngine;
-    return BACKEND_ID.test(engine) ? { kind: "engine", engine } : null;
-  }
-  if (value === "key:any") return { kind: "provider", keyId: null };
-  if (value.startsWith("key:")) {
-    const id = Number(value.slice("key:".length));
-    return Number.isSafeInteger(id) && id > 0 ? { kind: "provider", keyId: id } : null;
-  }
-  return null;
-}
+type KeyRoute = Pick<AdminApiKey, "source" | "fallback" | "backend_engine" | "provider_key_id">;
+type SurfaceRoute = Pick<ApiSurfaceRow, "source" | "fallback" | "backend" | "provider_key_id">;
 
 /**
- * The current choice of a gateway key: API default, its subscription engine, or
- * a provider key. A key can pin only its engine and follow the API's source; its
- * engine is the choice while the subscription answers.
+ * What the backend editor edits. `follow` takes everything from the API (a key
+ * only); `subscription` is one engine; `provider` forwards with the provider's
+ * keys, starting with `keyId` (null: any key, in failover order), and may fall
+ * back to `engine`. A null `engine` beside `provider` is the API's engine.
  */
-export function keyChoice(
-  key: Pick<AdminApiKey, "source" | "fallback" | "backend_engine" | "provider_key_id">,
-  surface: Pick<ApiSurfaceRow, "source" | "fallback" | "backend" | "provider_key_id"> | undefined,
-): BackendChoice {
+export interface BackendDraft {
+  mode: "follow" | "subscription" | "provider";
+  engine: ApiBackendEngine | null;
+  keyId: number | null;
+  fallback: ApiFallback;
+}
+
+export const FOLLOW_API: BackendDraft = { mode: "follow", engine: null, keyId: null, fallback: null };
+
+/**
+ * A gateway key's stored backend. A key can store only an engine and follow the
+ * API's source (older keys do); while the subscription answers, that engine is
+ * its own choice.
+ */
+export function keyDraft(key: KeyRoute, surface: SurfaceRoute | undefined): BackendDraft {
   const route = effectiveRoute(key, surface);
-  if (!route.pinned && !(route.backendPinned && route.answer === "emulated")) return { kind: "default" };
-  if (route.answer !== "emulated") return { kind: "provider", keyId: route.providerKeyId };
-  return route.backend ? { kind: "engine", engine: route.backend } : { kind: "default" };
+  if (route.pinned && route.answer !== "emulated") {
+    return { mode: "provider", engine: key.backend_engine ?? null, keyId: route.providerKeyId, fallback: route.fallback };
+  }
+  if (route.answer === "emulated" && (route.pinned || route.backendPinned)) {
+    return { mode: "subscription", engine: route.backend, keyId: null, fallback: null };
+  }
+  return FOLLOW_API;
 }
 
-/** The current choice of an API: its own subscription engine is the default. */
-export function surfaceChoice(row: Pick<ApiSurfaceRow, "source" | "backend" | "identity_backend" | "provider_key_id">): BackendChoice {
-  if (row.source === "upstream") return { kind: "provider", keyId: row.provider_key_id ?? null };
-  return row.backend === row.identity_backend ? { kind: "default" } : { kind: "engine", engine: row.backend };
+/** An API's stored backend; it follows nothing. */
+export function surfaceDraft(row: SurfaceRoute): BackendDraft {
+  return row.source === "upstream"
+    ? { mode: "provider", engine: row.backend, keyId: row.provider_key_id ?? null, fallback: row.fallback === "emulated" ? "emulated" : null }
+    : { mode: "subscription", engine: row.backend, keyId: null, fallback: null };
 }
 
-/**
- * The PATCH that moves a gateway key onto `choice`. A provider choice carries
- * the fallback the key has now (its own, or the API's while it follows the API),
- * so a key that answered "provider, then subscription" keeps its safety net;
- * its engine pin stays as stored for the fallback leg.
- */
-export function keyChoicePatch(
-  choice: BackendChoice,
-  key: Pick<AdminApiKey, "source" | "fallback" | "backend_engine" | "provider_key_id">,
-  surface: Pick<ApiSurfaceRow, "source" | "fallback" | "backend" | "provider_key_id"> | undefined,
-): UpdateApiKeyPayload {
-  if (choice.kind === "default") return { source: null, fallback: null, backend_engine: null, provider_key_id: null };
-  if (choice.kind === "engine") return { source: "emulated", fallback: null, backend_engine: choice.engine, provider_key_id: null };
-  return { source: "upstream", fallback: effectiveRoute(key, surface).fallback, provider_key_id: choice.keyId };
+/** Whether two drafts store the same backend; parts a mode does not use never count. */
+export function sameDraft(a: BackendDraft, b: BackendDraft): boolean {
+  if (a.mode !== b.mode) return false;
+  if (a.mode === "follow") return true;
+  if (a.mode === "subscription") return a.engine === b.engine;
+  return a.keyId === b.keyId && a.fallback === b.fallback && (a.fallback === null || a.engine === b.engine);
 }
 
-/** The PATCH that changes only the fallback of a gateway key on a provider answer, keeping its key. */
-export function keyFallbackPatch(
-  fallback: ApiFallback,
-  key: Pick<AdminApiKey, "source" | "fallback" | "backend_engine" | "provider_key_id">,
-  surface: Pick<ApiSurfaceRow, "source" | "fallback" | "backend" | "provider_key_id"> | undefined,
-): UpdateApiKeyPayload {
-  return { source: "upstream", fallback, provider_key_id: effectiveRoute(key, surface).providerKeyId };
+/** The key fields that store `draft`. An own subscription always stores source and engine together. */
+export function keyDraftPatch(draft: BackendDraft): UpdateApiKeyPayload {
+  if (draft.mode === "follow") return { source: null, fallback: null, backend_engine: null, provider_key_id: null };
+  if (draft.mode === "subscription") return { source: "emulated", fallback: null, backend_engine: draft.engine, provider_key_id: null };
+  return {
+    source: "upstream", fallback: draft.fallback, provider_key_id: draft.keyId,
+    ...(draft.fallback && draft.engine ? { backend_engine: draft.engine } : {}),
+  };
 }
 
-/** One write of an API's choice: its default engine (`settings.manage`) or its source (`keys.manage`). */
+/** The same fields for a new key: creation takes no nulls, an omitted field follows the API. */
+export function newKeyRoute(draft: BackendDraft): Omit<CreateApiKeyPayload, "name" | "expires_at"> {
+  return Object.fromEntries(Object.entries(keyDraftPatch(draft)).filter(([, value]) => value !== null));
+}
+
+/** One write of an API's backend: its engine (`settings.manage`) or its source (`keys.manage`). */
 export type SurfaceStep =
   | { kind: "backend"; backend: ApiBackendEngine }
   | { kind: "source"; source: ApiSource; fallback: ApiFallback; providerKeyId: number | null };
 
 /**
- * The ordered writes that move an API onto `choice`. The engine is set first:
- * it is inert while the source is `upstream`, so the old engine never answers
- * in between, and a failed second write leaves the API where it was.
+ * The ordered writes that move an API onto `draft`. Towards a subscription the
+ * engine goes first (inert while the provider answers); towards the provider
+ * the source goes first. So no engine nobody chose answers in between.
  */
-export function surfaceChoiceSteps(
-  choice: BackendChoice,
-  row: Pick<ApiSurfaceRow, "source" | "fallback" | "backend" | "identity_backend" | "provider_key_id">,
-): SurfaceStep[] {
-  if (choice.kind === "provider") {
-    // A move onto a provider keeps the stored fallback; only `upstream` has one.
-    const fallback = row.source === "upstream" ? row.fallback ?? null : null;
-    return [{ kind: "source", source: "upstream", fallback, providerKeyId: choice.keyId }];
+export function surfaceDraftSteps(draft: BackendDraft, row: SurfaceRoute): SurfaceStep[] {
+  if (sameDraft(draft, surfaceDraft(row))) return [];
+  const engine: SurfaceStep[] = draft.engine && draft.engine !== row.backend ? [{ kind: "backend", backend: draft.engine }] : [];
+  if (draft.mode === "provider") {
+    const stored = surfaceDraft(row);
+    const sourceChanged = stored.mode !== "provider" || stored.keyId !== draft.keyId || stored.fallback !== draft.fallback;
+    return [
+      ...(sourceChanged ? [{ kind: "source", source: "upstream", fallback: draft.fallback, providerKeyId: draft.keyId } as const] : []),
+      ...(draft.fallback ? engine : []),
+    ];
   }
-  const backend = choice.kind === "engine" ? choice.engine : row.identity_backend;
-  const steps: SurfaceStep[] = [];
-  if (backend !== row.backend) steps.push({ kind: "backend", backend });
-  if (row.source === "upstream") steps.push({ kind: "source", source: "emulated", fallback: null, providerKeyId: null });
-  return steps;
+  return [...engine, ...(row.source === "upstream" ? [{ kind: "source", source: "emulated", fallback: null, providerKeyId: null } as const] : [])];
 }
 
-/** Whether moving from `answer` onto `choice` starts billing a provider account (asks first). */
-export const startsBilling = (answer: Answer, choice: BackendChoice) => answer === "emulated" && choice.kind === "provider";
+/** The route `draft` gives a key of this API (or the API itself), before it is saved. */
+export function draftRoute(draft: BackendDraft, surface: SurfaceRoute | undefined): EffectiveRoute {
+  return effectiveRoute(keyDraftPatch(draft), surface);
+}
 
-/** A provider key as the menu offers it: usable ones can be chosen, the others say why not. */
+/** Whether moving from `answer` onto `next` starts billing a provider account. */
+export const startsBilling = (answer: Answer, next: Answer) => answer === "emulated" && next !== "emulated";
+
+/** A backend in words, for the tables, the editor and the new-key preview. */
+export interface BackendSummary {
+  /** The engine whose persona marks the row; null when the provider answers. */
+  engine: ApiBackendEngine | null;
+  title: string;
+  detail: string;
+  /** Why requests get no answer, or not the intended one; null when all is well or unknown. */
+  warning: string | null;
+  /** Where the warning is fixed. */
+  fix: "engines" | "provider-keys" | null;
+}
+
+export function backendSummary(
+  route: EffectiveRoute,
+  row: ApiSurfaceRow | undefined,
+  ctx: {
+    engineLabel: (engine: ApiBackendEngine) => string;
+    engineEnabled: (engine: ApiBackendEngine) => boolean | undefined;
+    /** Label of a stored provider key; undefined when it is gone or cannot be read. */
+    keyLabel?: (id: number) => string | undefined;
+  },
+): BackendSummary {
+  const engine = route.backend ? ctx.engineLabel(route.backend) : null;
+  // Only the backend counts here: the API's own switch and the global one have their own places.
+  const status = row ? surfaceStatus({ ...row, disabled: false }, { allTrafficOff: false, engineEnabled: ctx.engineEnabled, engineLabel: ctx.engineLabel }, route) : null;
+  const failing = status?.serving === false;
+  const warning = failing ? `${status!.detail} Requests get no answer.` : status?.tone === "degraded" ? status.detail : null;
+  if (route.answer === "emulated") {
+    return { engine: route.backend, title: engine ?? "API default", detail: engine ? "Subscription" : "", warning, fix: failing ? "engines" : null };
+  }
+  const provider = row?.provider_label ?? "Provider";
+  const pinned = route.providerKeyId === null ? null : ctx.keyLabel?.(route.providerKeyId);
+  return {
+    engine: null,
+    title: `${provider} API key`,
+    detail: [
+      "Billed",
+      ...(pinned ? [`${pinned} first`] : []),
+      ...(route.answer === "upstream-fallback" ? [`then ${engine ?? "a"} subscription`] : []),
+    ].join(" · "),
+    warning,
+    fix: warning ? ((row?.provider_keys?.usable ?? 0) === 0 ? "provider-keys" : "engines") : null,
+  };
+}
+
+/** The backend in one phrase, for accessible names and toasts: "Claude (Subscription)". */
+export const summaryPhrase = (summary: BackendSummary) => (summary.detail ? `${summary.title} (${summary.detail})` : summary.title);
+
+/** A provider key as the editor offers it: usable ones can be chosen, the others say why not. */
 export interface MenuProviderKey {
   id: number;
   label: string;
@@ -269,29 +294,9 @@ export function menuProviderKeys(keys: readonly ProviderKey[], provider: string 
     });
 }
 
-/** Words for a choice: "API default", "Claude subscription", "OpenAI · Key 1", "Any OpenAI key". */
-export function choiceLabel(
-  choice: BackendChoice,
-  ctx: { defaultLabel: string; engineLabel: (engine: ApiBackendEngine) => string; providerLabel: string; keyLabel: (id: number) => string | undefined },
-): string {
-  if (choice.kind === "default") return ctx.defaultLabel;
-  if (choice.kind === "engine") return `${ctx.engineLabel(choice.engine)} subscription`;
-  if (choice.keyId === null) return `Any ${ctx.providerLabel} key`;
-  return `${ctx.providerLabel} · ${ctx.keyLabel(choice.keyId) ?? "removed key"}`;
-}
-
 /** The engine whose master switch gates an API's provider path (OpenAI by Codex, and so on). */
 export function providerEngine(row: Pick<ApiSurfaceRow, "provider_engine" | "identity_backend">): ApiBackendEngine {
   return row.provider_engine ?? row.identity_backend;
-}
-
-/**
- * The engine a route depends on for the fleet-wide "switched off" rule: the
- * provider's engine for a provider-only route, else the subscription engine.
- */
-export function routeEngine(route: Pick<EffectiveRoute, "answer" | "backend">, row: Pick<ApiSurfaceRow, "provider_engine" | "identity_backend"> | undefined): ApiBackendEngine | null {
-  if (route.answer === "upstream") return row ? providerEngine(row) : null;
-  return route.backend;
 }
 
 export type StatusTone = "ok" | "degraded" | "off" | "unknown";
