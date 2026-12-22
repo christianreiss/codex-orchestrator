@@ -50,6 +50,11 @@ export class ValidationError extends ApiError {
   }
 }
 
+/** Structured cause of a refused host render; the wrapper turns it into "needs X or newer". */
+export function cliTooOld(engine: string, required: string, observed: string | undefined): Record<string, unknown> {
+  return { reason: 'cli_too_old', engine, required_version: required, observed_version: observed ?? null };
+}
+
 export class UnauthorizedError extends ApiError {
   constructor(message = 'Unauthorized', code = 'unauthorized', extra?: Record<string, unknown>) {
     super(message, { status: 401, code, type: 'authentication_error', extra });

@@ -70,6 +70,15 @@ function mergeBootstrap(content: Record<string, unknown>, auth: Record<string, u
   };
 }
 
+/** The structured cause of a refused render (`cliTooOld`), for the reply that must stay an unknown outcome. */
+function renderRefusal(value: unknown): Record<string, unknown> | undefined {
+  const body = object(value);
+  const cause = [body, object(body.error)].find((entry) => entry.reason === 'cli_too_old');
+  if (!cause) return undefined;
+  const { reason, engine, required_version, observed_version } = cause;
+  return { reason, engine, required_version, observed_version };
+}
+
 export async function registerSyncCacheRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {
   const auth = createHostAuthService(ctx);
   const sessions = new McpSessionService(ctx.db);
@@ -148,6 +157,7 @@ export async function registerSyncCacheRoutes(app: FastifyInstance, ctx: RouteCo
         return deadlines.sort()[0] ?? null;
       };
       let unsafeDispatched = false;
+      let contentRefusal: Record<string, unknown> | undefined;
       const dispatch = (body: Record<string, unknown>) => {
         if (pathname === '/auth/sessions' || (pathname === '/sync/bootstrap' && body.include_auth !== false))
           unsafeDispatched = true;
@@ -189,8 +199,13 @@ export async function registerSyncCacheRoutes(app: FastifyInstance, ctx: RouteCo
           delete contentBody.auth_candidate;
           delete contentBody.session_id;
           response = await authoritativeSnapshot(ctx.db, () => dispatch(contentBody));
-          if (response.statusCode >= 400 && unsafeDispatched)
+          if (response.statusCode >= 400 && unsafeDispatched) {
+            // Reading the credential changed nothing, so the refusal is the whole answer.
+            if (input.body.auth_candidate === undefined && input.body.session_id === undefined)
+              return reply.code(response.statusCode).type('application/json').send(response.rawPayload);
+            contentRefusal = renderRefusal(response.json());
             throw new Error('Content read failed after credential exchange');
+          }
           const content = object(response.json());
           body = mergeBootstrap(content, authBody);
           // Standard envelopes duplicate fields under data. Keep both projections identical.
@@ -240,6 +255,7 @@ export async function registerSyncCacheRoutes(app: FastifyInstance, ctx: RouteCo
           throw new ConflictError(
             'Credential exchange or session admission ran; cache response unavailable',
             'communicator_outcome_unknown',
+            contentRefusal,
           );
         throw error;
       }

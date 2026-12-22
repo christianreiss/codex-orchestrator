@@ -266,13 +266,15 @@ func (j *engineUpdateJob) complete(deps hostUpdateDeps) {
 		j.status, j.tone, j.code = "update failed: "+j.failure("update", j.err), ui.ToneFail, 1
 		j.problems = append(j.problems, j.status)
 	}
+	// Report first: the server renders the configuration for the CLI version it
+	// knows, and refuses a model the previous version could not run.
+	reportErr := deps.report(j.ctx, j.e.cfg, j.version)
 	j.row.Observe(updateprogress.Event{Phase: "syncing"})
 	syncErr := deps.sync(j.ctx, j.e.cfg)
 	if j.ctx.Err() != nil {
 		j.cancel()
 		return
 	}
-	reportErr := deps.report(j.ctx, j.e.cfg, j.version)
 	if syncErr == nil {
 		j.status += " · synced"
 	} else if errors.Is(syncErr, ipc.ErrHeld) || strings.Contains(syncErr.Error(), "managed sync paused by an active session") {

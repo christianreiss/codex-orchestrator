@@ -34,6 +34,8 @@ func TestOperatorDiagnostics(t *testing.T) {
 		{"rate limit", "rate limiting", "Wait before retrying", HTTPResponse{Status: 429}},
 		{"unknown outcome", "did not receive a confirmation", "verify its result", HTTPResponse{Status: 409, Code: "communicator_outcome_unknown"}},
 		{"unconfirmed timeout", "timed out", "verify its result", ParseHTTPResponse(409, []byte(`{"error":{"code":"communicator_outcome_unknown","cause":"timeout"}}`))},
+		{"CLI too old", "need Claude Code 2.1.354 or newer", "Installed: 2.1.353. Run `clx update`", ParseHTTPResponse(422, []byte(`{"code":"validation_failed","message":"secret","reason":"cli_too_old","engine":"claude","required_version":"2.1.354","observed_version":"2.1.353"}`))},
+		{"CLI too old after admission", "need Codex 0.177.0 or newer", "version is unknown", ParseHTTPResponse(409, []byte(`{"error":{"code":"communicator_outcome_unknown","message":"secret","reason":"cli_too_old","engine":"codex","required_version":"0.177.0","observed_version":"secret"}}`))},
 		{"legacy TLS", "not trusted", "root CA", ParseHTTPResponse(503, []byte(`{"error":{"code":"communicator_unavailable","message":"x509: certificate signed by unknown authority"}}`))},
 		{"legacy server refusal", "Orchestrator API is disabled", "check the API setting", ParseHTTPResponse(503, []byte(`{"error":{"code":"communicator_unavailable","message":"communicator_unavailable: communicator handshake rejected: HTTP 403 api_disabled (secret)"}}`))},
 	} {

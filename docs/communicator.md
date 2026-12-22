@@ -896,7 +896,11 @@ ran. The local owner retries an idempotent read once on its HTTPS transfer.
 POST bootstrap qualifies only with explicit `include_auth:false`, no auth candidate
 and no session admission. Completed operations that cannot safely be repeated,
 including auth stores and MCP calls, return `409 communicator_outcome_unknown`
-to prevent existing client retry loops from replaying them. The local allow-list strips
+to prevent existing client retry loops from replaying them. A content bootstrap whose
+render is refused after the credential step keeps that `409` only when the request carried an
+`auth_candidate` or `session_id`; a plain credential read answers with the refusal itself (`422`).
+Either body names the cause when the host's engine CLI is too old for its configuration:
+`reason: "cli_too_old"`, `engine`, `required_version` and `observed_version` (null when unreported). The local allow-list strips
 trailing slashes the same way the API router does.
 
 The MCP stdio adapter accepts a correlated response only when

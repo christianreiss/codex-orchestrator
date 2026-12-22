@@ -3,6 +3,7 @@ package libcselect
 import (
 	"context"
 	"errors"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/installspace"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -175,6 +176,43 @@ func TestFailuresBackOffPersistentlyAndForceOnce(t *testing.T) {
 		t.Fatal("new version inherited old backoff", e)
 	}
 }
+func TestSpaceShortageIsMeasuredAgainOnTheNextRun(t *testing.T) {
+	f := setup(t)
+	f.failure = &installspace.Error{Component: "Claude", Path: "/tmp", Free: 490 * installspace.MiB, Required: 640 * installspace.MiB}
+	for range 4 {
+		if e := f.run(f.ctx); e == nil || strings.Contains(e.Error(), "deferred") || !strings.Contains(e.Error(), "insufficient space at /tmp") {
+			t.Fatal(e)
+		}
+	}
+	if s := Status(f.root); !s.Failed || !s.NextCheck.IsZero() || s.Failures != 0 {
+		t.Fatalf("%+v", s)
+	}
+	f.failure = nil
+	if e := f.run(f.ctx); e != nil {
+		t.Fatal("freed space ignored", e)
+	}
+	if Status(f.root).Failed {
+		t.Fatal("success kept the failure")
+	}
+}
+
+func TestRetryFailedSkipsOnlyAFailureDeadline(t *testing.T) {
+	f := setup(t)
+	f.failure = errors.New("checksum mismatch")
+	_ = f.run(f.ctx)
+	if e := f.run(f.ctx); e == nil || !strings.Contains(e.Error(), "deferred") {
+		t.Fatal(e)
+	}
+	f.failure = nil
+	if e := f.run(RetryFailed(f.ctx)); e != nil {
+		t.Fatal(e)
+	}
+	calls := len(f.calls)
+	if e := f.run(RetryFailed(f.ctx)); e != nil || len(f.calls) != calls {
+		t.Fatal("converged installation reinstalled", e, f.calls)
+	}
+}
+
 func TestLoaderIncompatibilityFallsBackButUnknownErrorDoesNot(t *testing.T) {
 	for _, err := range []error{ErrUnavailable, Incompatible(errors.New("glibc too old")), errors.New("timeout"), errors.New("checksum mismatch")} {
 		if got := MayFallback(err); got != (errors.Is(err, ErrUnavailable) || strings.Contains(err.Error(), "too old")) {

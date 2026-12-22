@@ -947,7 +947,7 @@ func executeLifecycleOptions(f flags) lifecycle.Options {
 // Always headless — a maintenance command must fail closed with a reason rather
 // than open a login flow.
 func cmdSync(ctx context.Context, cfg *config.Config, f flags, logger *slog.Logger, stderr io.Writer) int {
-	exit, err := lifecycle.Run(ctx, lifecycle.Options{
+	opts := lifecycle.Options{
 		Config:              cfg,
 		SyncOnly:            true,
 		Headless:            true,
@@ -956,9 +956,18 @@ func cmdSync(ctx context.Context, cfg *config.Config, f flags, logger *slog.Logg
 		AllowConcurrentSync: f.allowConc,
 		Logger:              logger,
 		WrapperVersion:      Version,
-	})
+	}
+	exit, err := lifecycle.Run(ctx, opts)
 	printLifecycleError(stderr, "clx sync", err)
-	if engineExit := ensureEngineForSync(ctx, cfg, f.minimal, logger, stderr); engineExit != 0 && exit == 0 {
+	engineExit, updated := ensureEngineForSync(ctx, cfg, f.minimal, logger, stderr)
+	if exit != 0 && updated {
+		// The configured model or settings can need the CLI that was only
+		// installed just now; the server refuses to render them for the old one.
+		ui.Say(stderr, "clx", ui.ToneDim, ui.TopicSync, "synchronizing again with the updated Claude CLI")
+		exit, err = lifecycle.Run(ctx, opts)
+		printLifecycleError(stderr, "clx sync", err)
+	}
+	if engineExit != 0 && exit == 0 {
 		exit = engineExit
 	}
 	return exit
@@ -1019,16 +1028,16 @@ func ensureCLIForLaunch(ctx context.Context, cfg *config.Config, f flags, logger
 // the wrapper binary, and the Claude CLI itself stayed on its old version
 // until the next cron tick. Best-effort: a failure here is reported but
 // never blocks `clx sync` from having done its own job.
-func ensureEngineForSync(ctx context.Context, cfg *config.Config, minimal bool, logger *slog.Logger, stderr io.Writer) int {
-	res, err := enginecron.EnsureEngineCurrent(ctx, cfg, logger)
+func ensureEngineForSync(ctx context.Context, cfg *config.Config, minimal bool, logger *slog.Logger, stderr io.Writer) (exit int, updated bool) {
+	res, err := enginecron.EnsureEngineCurrent(libcselect.RetryFailed(ctx), cfg, logger)
 	if err != nil {
 		// The sync above already printed the engine_disabled refusal; a raw
 		// 403 from the same decision would only repeat it less clearly.
 		if _, disabled := orchestrator.EngineDisabledScope(err); disabled {
-			return 1
+			return 1, false
 		}
 		terminalui.PrintFailure(stderr, commandCaps(ui.DetectCapsFor(stderr, ""), minimal), "clx", "sync", operatorerror.InStep("Claude engine update", err))
-		return 1
+		return 1, false
 	}
 	if res.CodexAction == "updated" {
 		arrow := "→"
@@ -1037,7 +1046,7 @@ func ensureEngineForSync(ctx context.Context, cfg *config.Config, minimal bool, 
 		}
 		ui.Sayf(stderr, "clx", ui.ToneDim, ui.TopicSync, "Claude updated %s %s %s", res.CodexBefore, arrow, res.CodexVersion)
 	}
-	return 0
+	return 0, res.CodexAction == "updated"
 }
 
 func printLifecycleError(w io.Writer, prefix string, err error) {

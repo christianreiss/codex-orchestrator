@@ -41,6 +41,14 @@ type forceKey struct{}
 
 func Force(ctx context.Context) context.Context { return context.WithValue(ctx, forceKey{}, true) }
 
+type retryKey struct{}
+
+// RetryFailed lets a command the operator typed try again at once after a
+// failed attempt. Unlike Force it keeps a converged installation as it is.
+func RetryFailed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, retryKey{}, true)
+}
+
 type attemptKey struct{}
 type attempt struct {
 	variant, artifact, path string
@@ -205,6 +213,9 @@ func Run(ctx context.Context, root, version string, current func() (string, stri
 		return write(filepath.Join(root, stateName), s)
 	}
 	forced, _ := ctx.Value(forceKey{}).(bool)
+	if retry, _ := ctx.Value(retryKey{}).(bool); retry && old.Failed {
+		forced = true
+	}
 	waitLimit := 24 * time.Hour
 	if old.Failed {
 		waitLimit = 6 * time.Hour
@@ -242,6 +253,13 @@ func Run(ctx context.Context, root, version string, current func() (string, stri
 				delay = 6 * time.Hour
 			}
 			s := State{Policy: policy, Version: version, Host: host.Fingerprint, Path: path, Identity: identity(path), Variant: Inspect(path), Failed: true, Failures: failures, Reason: failureReason(reason, retErr), NextCheck: now.Add(delay)}
+			// A shortage found before anything was downloaded costs one local
+			// measurement, and the operator can end it at any moment: measure
+			// again on the next run instead of waiting out a deadline.
+			var shortage *installspace.Error
+			if errors.As(retErr, &shortage) {
+				s.Failures, s.NextCheck = 0, time.Time{}
+			}
 			if e := persist(s); e != nil {
 				retErr = errors.Join(retErr, e)
 			}

@@ -1,4 +1,4 @@
-import { ValidationError } from '../http/errors.js';
+import { cliTooOld, ValidationError } from '../http/errors.js';
 import type { ModelPolicy } from './model-policy.js';
 import type { Host } from '../db/schema.js';
 import { CLAUDE_MODEL_MIN_CLI_VERSIONS, normalizeClaudeModelReference } from './claude-models.js';
@@ -25,7 +25,7 @@ export function assertClaudeModelVersion(model: unknown, version: unknown, param
   if (!observed || versionCompare(observed, minimum) < 0) {
     throw new ValidationError(
       `${canonicalClaudeModel(model, policy)} requires Claude Code CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run clx update (or cron run to report an installed version), then retry.`,
-      { param },
+      { param, extra: cliTooOld('claude', minimum, observed) },
     );
   }
 }

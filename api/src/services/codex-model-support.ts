@@ -1,4 +1,4 @@
-import { ValidationError } from '../http/errors.js';
+import { cliTooOld, ValidationError } from '../http/errors.js';
 import type { ModelPolicy } from './model-policy.js';
 import type { Host } from '../db/schema.js';
 import { CODEX_MODEL_MIN_CLI_VERSIONS } from './codex-model-capabilities.js';
@@ -15,7 +15,7 @@ export function assertCodexModelVersion(model: unknown, version: unknown, param 
   if (!minimum) return;
   const observed = observedVersion(version);
   if (!observed || versionCompare(observed, minimum) < 0) {
-    throw new ValidationError(`${model} requires Codex CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run cdx update (or cron run to report an installed version), then retry.`, { param });
+    throw new ValidationError(`${model} requires Codex CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run cdx update (or cron run to report an installed version), then retry.`, { param, extra: cliTooOld('codex', minimum, observed) });
   }
 }
 

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -229,7 +230,42 @@ func ipMismatchAdvice(body string) []string {
 	)
 }
 
+var cliVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$`)
+
+// cliTooOld words the server's refusal to render a configuration the host's
+// engine CLI cannot run. Only an engine name and version numbers are rendered.
+func cliTooOld(body string) (string, []string, bool) {
+	type refusal struct {
+		Reason   string `json:"reason"`
+		Engine   string `json:"engine"`
+		Required string `json:"required_version"`
+		Observed string `json:"observed_version"`
+	}
+	var payload struct {
+		refusal
+		Error refusal `json:"error"`
+	}
+	_ = json.Unmarshal([]byte(body), &payload)
+	r := payload.refusal
+	if r.Reason == "" {
+		r = payload.Error
+	}
+	names := map[string][2]string{"codex": {"Codex", "cdx"}, "claude": {"Claude Code", "clx"}, "grok": {"Grok Build", "cgx"}, "kimi": {"Kimi Code", "ckx"}}
+	name, known := names[r.Engine]
+	if r.Reason != "cli_too_old" || !known || !cliVersion.MatchString(r.Required) {
+		return "", nil, false
+	}
+	installed := "The installed version is unknown."
+	if cliVersion.MatchString(r.Observed) {
+		installed = "Installed: " + r.Observed + "."
+	}
+	return "The configured model or settings need " + name[0] + " " + r.Required + " or newer", []string{installed, "Run `" + name[1] + " update` to update it and synchronize again."}, true
+}
+
 func describeHTTP(response HTTPResponse, doctor string) (string, []string) {
+	if summary, details, ok := cliTooOld(response.Body); ok {
+		return summary, details
+	}
 	switch response.Code {
 	case "communicator_unavailable", "communicator_outcome_unknown":
 		var payload struct {

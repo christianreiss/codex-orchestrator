@@ -317,6 +317,31 @@ func TestHostUpdateGuardStopsBeforeReplacingOrSyncing(t *testing.T) {
 	}
 }
 
+func TestUpdateReportsTheInstalledVersionBeforeItSyncs(t *testing.T) {
+	f := newUpdateFixture(t, "grok")
+	var mu sync.Mutex
+	reported := map[string]bool{}
+	f.deps.report = func(_ context.Context, cfg *config.Config, _ string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		reported[cfg.Engine] = true
+		return nil
+	}
+	synced := 0
+	f.deps.sync = func(_ context.Context, cfg *config.Config) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !reported[cfg.Engine] {
+			t.Errorf("%s synced before its version was reported", cfg.Engine)
+		}
+		synced++
+		return nil
+	}
+	if code := updateHost(context.Background(), nil, io.Discard, ui.Caps{}, f.deps, false); code != 0 || synced == 0 {
+		t.Fatalf("code=%d synced=%d", code, synced)
+	}
+}
+
 func TestHostUpdateCancellationAndReportFailure(t *testing.T) {
 	f := newUpdateFixture(t, "grok")
 	f.deps.report = func(context.Context, *config.Config, string) error { return errors.New("report unavailable") }

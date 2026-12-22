@@ -2,7 +2,7 @@ import { kimiNativeMinimum } from './kimi-native-settings.js';
 import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES, GROK_1105_FEATURES, GROK_1106_UI_FIELDS, GROK_1106_NETWORK_FIELDS, GROK_1111_FEATURES } from './grok-native-fields.js';
 import { needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174, needsCodex175, needsCodex176, needsCodex177 } from './codex-native-capabilities.js';
 import type { Host } from '../db/schema.js';
-import { ValidationError } from '../http/errors.js';
+import { cliTooOld, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { versionCompare } from './wrapper-bin-registry.js';
 
@@ -155,7 +155,7 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
     const observed = typeof raw === 'string' ? raw.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/)?.[0] : undefined;
     const minimum = kimiNativeMinimum(record(settings).native_settings);
     if ((observed && versionCompare(observed, minimum) < 0) || (!observed && minimum !== '2.5.3'))
-      throw new ValidationError(`Kimi native settings require CLI ${minimum} or newer (observed ${observed ?? 'unreported'}); run ckx update with a supported fleet version`, { param: 'settings.native_settings' });
+      throw new ValidationError(`Kimi native settings require CLI ${minimum} or newer (observed ${observed ?? 'unreported'}); run ckx update with a supported fleet version`, { param: 'settings.native_settings', extra: cliTooOld('kimi', minimum, observed) });
     return;
   }
   if (engine === 'grok') {
@@ -173,7 +173,7 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
     }
     const minimum = grokNativeMinimum(native, observed);
     if (minimum && (!observed || versionCompare(observed, minimum) < 0)) {
-      throw new ValidationError(`grok native settings require CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run cgx update (or cron run to report an already installed version), then retry sync.`, { param: 'settings.native_settings' });
+      throw new ValidationError(`grok native settings require CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run cgx update (or cron run to report an already installed version), then retry sync.`, { param: 'settings.native_settings', extra: cliTooOld('grok', minimum, observed) });
     }
     return;
   }
@@ -220,6 +220,7 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
   if (!observed || versionCompare(observed, minimum) < 0) {
     throw new ValidationError(`${engine} native settings require CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run ${engine === 'codex' ? 'cdx' : 'clx'} update (or cron run to report an already installed version), then retry sync.`, {
       param: root ? 'settings.native_settings' : profile ? 'settings.profiles' : 'settings',
+      extra: cliTooOld(engine, minimum, observed),
     });
   }
 }

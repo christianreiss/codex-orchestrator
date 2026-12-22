@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { registerSyncCacheRoutes } from '../../../src/routes/sync-cache.js';
-import { ForbiddenError, UnauthorizedError } from '../../../src/http/errors.js';
+import { cliTooOld, ForbiddenError, UnauthorizedError, ValidationError } from '../../../src/http/errors.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { randomUUID } from 'node:crypto';
 import { ownerResponseFinalizer, withOwnerRequestScope } from '../../../src/control-plane/state/runtime.js';
@@ -48,6 +48,7 @@ const nativeSession = (id: string, token: string, engine = 'codex') =>
 async function setup(
   admissionAuth?: Record<string, unknown>,
   nativePair?: { session: string; token: string; engine?: string },
+  contentRefusal?: Error,
 ) {
   app = await buildRouteApp();
   const errors: Error[] = [];
@@ -92,6 +93,7 @@ async function setup(
         };
       if (path === '/mcp')
         return { jsonrpc: '2.0', id: input.id, result: { content: [{ type: 'text', text: 'skill body' }] } };
+      if (path === '/sync/bootstrap' && contentRefusal) throw contentRefusal;
       return { config: { content: 'current config' }, config_seen_digest: input.config ?? null };
     });
   }
@@ -257,6 +259,25 @@ describe('strict communicator cache route', () => {
     expect(reply.json().data.body.status).toBe('update');
     expect(reply.json().data.body.reasons).toEqual(['auth_stored']);
     expect(reply.json().data.body.data.reasons).toEqual(['auth_stored']);
+  });
+
+  it('keeps the reason when the host CLI is too old for its configuration', async () => {
+    const refuse = { extra: cliTooOld('claude', '2.1.354', '2.1.353') };
+    const run = async (body: Record<string, unknown>) => {
+      await setup(undefined, undefined, new ValidationError('claude-sonnet-5-6 requires Claude Code CLI 2.1.354 or newer', refuse));
+      const reply = await app.inject({ method: 'POST', url: '/sync/cache', payload: input('/sync/bootstrap', body) });
+      await app.close();
+      return reply;
+    };
+    const cause = { reason: 'cli_too_old', engine: 'claude', required_version: '2.1.354', observed_version: '2.1.353' };
+    // Retrieval changed nothing: the refusal itself is the answer, and may be repeated.
+    const read = await run({ include_auth: true, include_content: true });
+    expect(read.statusCode).toBe(422);
+    expect(read.json()).toMatchObject({ code: 'validation_failed', ...cause });
+    // A stored candidate must not be replayed, so the outcome stays unknown and names the cause.
+    const store = await run({ include_auth: true, include_content: true, auth_candidate: { tokens: {} } });
+    expect(store.statusCode).toBe(409);
+    expect(store.json()).toMatchObject({ code: 'communicator_outcome_unknown', ...cause });
   });
 
   it('pins MCP credentials, validates engine gates and refuses arbitrary tools/forwarding', async () => {
