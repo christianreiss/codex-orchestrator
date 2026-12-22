@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchpad"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
@@ -101,7 +103,12 @@ func launchpadDefaults(key ed25519.PublicKey) fleetDefaultsClient {
 // launchSelection starts the engine through the managed native path. The
 // operator just picked the engine, so the quota engine-switch chooser is
 // skipped; hard quota enforcement still applies inside the lifecycle.
+//
+// A pending wrapper update restarts this process with its original arguments;
+// the selection travels along, so the operator is not asked twice.
 func launchSelection(s launchpad.Selection, stdout, stderr io.Writer) int {
+	launchupdate.Carry(encodeSelection(s))
+	defer launchupdate.Carry("")
 	args := launchpad.NativeArgs(s)
 	choice := &quotaadvice.Session{Selected: true, HasLaunchOptions: true, Available: engineInstalled}
 	switch s.Engine {
@@ -122,6 +129,31 @@ func launchSelection(s launchpad.Selection, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "cxx launchpad: unknown engine %q\n", s.Engine)
 	return 2
+}
+
+// carriedSelection is a Selection across the update restart. Unlike the
+// remembered selection it keeps the mode: this is still the same launch.
+type carriedSelection struct {
+	launchpad.Selection
+	Mode launchpad.Mode `json:"mode"`
+}
+
+func encodeSelection(s launchpad.Selection) string {
+	raw, err := json.Marshal(carriedSelection{Selection: s, Mode: s.Mode})
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+// decodeSelection reads a carried selection for engine; anything else is none.
+func decodeSelection(raw, engine string) (launchpad.Selection, bool) {
+	var c carriedSelection
+	if raw == "" || json.Unmarshal([]byte(raw), &c) != nil || c.Engine != engine {
+		return launchpad.Selection{}, false
+	}
+	c.Selection.Mode = c.Mode
+	return c.Selection, true
 }
 
 // engineInstalled mirrors the quota chooser's availability test. Grok is

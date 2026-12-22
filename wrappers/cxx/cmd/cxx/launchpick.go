@@ -9,6 +9,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchpad"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/launchupdate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 )
@@ -23,9 +24,10 @@ var (
 		}
 		return launchpadEngines(key, last, engine), launchpadDefaults(key)
 	}
-	pickRun    = launchpad.Run
-	pickLaunch = launchSelection
-	pickState  = launchpad.StatePath
+	pickRun     = launchpad.Run
+	pickLaunch  = launchSelection
+	pickState   = launchpad.StatePath
+	pickCarried = launchupdate.TakeCarried
 	// pickSetting reads the web console's launch-picker setting out of one
 	// engine's signed config. ok is false when there is no config to trust
 	// (missing, expired, badly signed): the launch then goes on as if the
@@ -54,6 +56,10 @@ var (
 // status (130 when the operator left it with esc).
 func launchPick(engine string, args []string, stdout, stderr io.Writer) (rest []string, code int, handled bool) {
 	rest, force, skip := launchpad.SplitPickFlags(args)
+	// The operator already chose before the wrapper updated itself.
+	if selection, ok := decodeSelection(pickCarried(), engine); ok {
+		return rest, pickLaunch(selection, stdout, stderr), true
+	}
 	// Asked as if the setting were on, so that the signed config is read only
 	// for a launch that could show the picker at all.
 	show, reason := launchpad.PickDecision(launchpad.PickInput{

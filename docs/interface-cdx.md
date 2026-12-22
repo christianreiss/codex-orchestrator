@@ -1343,7 +1343,10 @@ The wrapper fetches the signed host config, sends `POST /cron/check` with
 `probe: true` and downloads the artifact over direct HTTPS. Config and probe
 must agree on the newer version and digest. The wrapper verifies and installs
 the download atomically under the shared maintenance lock. cxx then restarts
-the original command once with its original arguments. Routine native package
+the original command once with its original arguments. A choice already made in the
+launch picker or launchpad (model, effort, new or continued chat) travels along in
+`CXX_LAUNCH_SELECTION`, which only the restarted process accepts, so the picker does
+not open a second time. Routine native package
 updates and peer provisioning run in maintenance.
 
 Every released client needs a reachable update origin, verifiable TLS and a
@@ -1879,6 +1882,7 @@ engine starts straight away.
   `TestLaunchPickNeedsTwoModels`, `TestLaunchPickEscCancelsTheLaunch`,
   `TestPickerPreselectsTheLastPresetOrTheFleetDefault`,
   `TestLaunchPickReadsTheSignedSettingLast`,
+  `TestLaunchPickDoesNotAskAgainAfterAnUpdateRestart`,
   `TestLaunchPickerCommandReportsTheConsoleSettingAndRefusesToWrite`.
 
 ## Adding a new config field

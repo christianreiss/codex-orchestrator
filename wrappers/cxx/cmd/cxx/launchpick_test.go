@@ -298,3 +298,28 @@ func TestLaunchPickReadsTheSignedSettingLast(t *testing.T) {
 		t.Fatalf("no config: handled=%v err=%q asked=%v", handled, errOut, h.settingAsked)
 	}
 }
+
+// A wrapper update restarts the launch with its original arguments. The choice
+// made before it is started as it was, and the picker stays closed.
+func TestLaunchPickDoesNotAskAgainAfterAnUpdateRestart(t *testing.T) {
+	old := pickCarried
+	t.Cleanup(func() { pickCarried = old })
+	chosen := launchpad.Selection{Engine: "claude", Model: "claude-opus-5-5", Effort: "high", Mode: launchpad.ModeContinue}
+	for _, args := range [][]string{nil, {"run"}, {"--pick"}} {
+		h := newPickHarness(t)
+		h.setting = true
+		pickCarried = func() string { return encodeSelection(chosen) }
+		_, code, handled, _ := h.pick(args...)
+		if !handled || code != 7 || h.ran != 0 || !reflect.DeepEqual(h.launched, []launchpad.Selection{chosen}) {
+			t.Fatalf("%v: handled=%v code=%d ran=%d launched=%v", args, handled, code, h.ran, h.launched)
+		}
+	}
+	for _, raw := range []string{"", "{", encodeSelection(launchpad.Selection{Engine: "codex", Model: "x"})} {
+		h := newPickHarness(t)
+		h.setting = true
+		pickCarried = func() string { return raw }
+		if _, _, handled, _ := h.pick(); !handled || h.ran != 1 {
+			t.Fatalf("%q must open the picker: ran=%d", raw, h.ran)
+		}
+	}
+}

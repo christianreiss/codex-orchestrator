@@ -34,7 +34,39 @@ const (
 	probeTimeout   = 8 * time.Second
 	installTimeout = 2 * time.Minute
 	restartedEnv   = "CXX_LAUNCH_UPDATED"
+	carriedEnv     = "CXX_LAUNCH_SELECTION"
 )
+
+// carried is what the operator chose before this launch, in the caller's own
+// encoding. The re-exec repeats the original arguments, which do not hold it.
+var carried string
+
+// Carry hands value to the new binary if this launch restarts for an update.
+// An empty value carries nothing.
+func Carry(value string) { carried = value }
+
+// TakeCarried returns, once, what the binary before the restart carried. Only
+// the restarted process itself qualifies, never a child that inherited its
+// environment.
+func TakeCarried() string {
+	value := os.Getenv(carriedEnv)
+	os.Unsetenv(carriedEnv)
+	if os.Getenv(restartedEnv) != strconv.Itoa(os.Getpid()) {
+		return ""
+	}
+	return value
+}
+
+func restartEnv(environ []string, pid int) []string {
+	env := slices.DeleteFunc(environ, func(kv string) bool {
+		return strings.HasPrefix(kv, restartedEnv+"=") || strings.HasPrefix(kv, carriedEnv+"=")
+	})
+	env = append(env, restartedEnv+"="+strconv.Itoa(pid))
+	if carried != "" {
+		env = append(env, carriedEnv+"="+carried)
+	}
+	return env
+}
 
 type launchKey struct{}
 
@@ -97,8 +129,7 @@ func attemptRepair(ctx context.Context, cfg *config.Config, protect func(context
 	if installed != "" {
 		fmt.Fprintf(stderr, "cxx %s → %s installed. Continuing startup.\n", buildinfo.Version, version)
 		argv := launchArgv(installed, cfg.Engine, os.Args)
-		env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, restartedEnv+"=") })
-		err = syscall.Exec(installed, argv, append(env, restartedEnv+"="+strconv.Itoa(os.Getpid())))
+		err = syscall.Exec(installed, argv, restartEnv(os.Environ(), os.Getpid()))
 	}
 	if err != nil && !errors.Is(err, maintenance.ErrBusy) && !errors.Is(err, context.Canceled) {
 		terminalui.Failure(stderr, "cxx", "startup update", err)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -123,5 +124,28 @@ func TestRestartPreservesPersonaNativeGrammarAndArgs(t *testing.T) {
 				t.Errorf("launchArgv(%q)=%q want %q", tt.original, got, tt.want)
 			}
 		}
+	}
+}
+
+func TestCarriedSelectionReachesOnlyTheRestartedProcess(t *testing.T) {
+	t.Cleanup(func() { Carry("") })
+	pid := os.Getpid()
+	stale := []string{"A=1", restartedEnv + "=1", carriedEnv + "=old"}
+	if got := restartEnv(slices.Clone(stale), pid); !slices.Equal(got, []string{"A=1", restartedEnv + "=" + strconv.Itoa(pid)}) {
+		t.Fatalf("nothing carried: %q", got)
+	}
+	Carry("choice")
+	if got := restartEnv(slices.Clone(stale), pid); !slices.Equal(got, []string{"A=1", restartedEnv + "=" + strconv.Itoa(pid), carriedEnv + "=choice"}) {
+		t.Fatalf("carried: %q", got)
+	}
+	t.Setenv(carriedEnv, "choice")
+	t.Setenv(restartedEnv, strconv.Itoa(pid))
+	if first, second := TakeCarried(), TakeCarried(); first != "choice" || second != "" {
+		t.Fatalf("take: %q then %q", first, second)
+	}
+	t.Setenv(carriedEnv, "choice")
+	t.Setenv(restartedEnv, strconv.Itoa(pid+1))
+	if got := TakeCarried(); got != "" {
+		t.Fatalf("a child took %q", got)
 	}
 }
