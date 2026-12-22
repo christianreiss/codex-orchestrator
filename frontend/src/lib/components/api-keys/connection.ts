@@ -1,4 +1,5 @@
 import type { ApiBackendEngine, ApiKeyEngine, ProviderKey } from "#lib/api/types.ts";
+import type { SummaryContext } from "./gateway-model";
 
 export const FORMAT_LABEL: Record<ApiKeyEngine, string> = {
   openai: "OpenAI-compatible", claude: "Anthropic-compatible", grok: "Grok (OpenAI-compatible)", kimi: "Kimi Code (OpenAI-compatible)",
@@ -6,7 +7,7 @@ export const FORMAT_LABEL: Record<ApiKeyEngine, string> = {
 export const BACKEND_LABEL = { codex: "Codex", claude: "Claude", grok: "Grok", kimi: "Kimi Code" } as const;
 
 /** The labels and live switches `backendSummary` reads. */
-export const summaryContext = (engineEnabled: (engine: ApiBackendEngine) => boolean | undefined, keys: readonly ProviderKey[] | undefined) => ({
+export const summaryContext = (engineEnabled: (engine: ApiBackendEngine) => boolean | undefined, keys: readonly ProviderKey[] | undefined): SummaryContext => ({
   engineLabel: (engine: ApiBackendEngine) => BACKEND_LABEL[engine],
   engineEnabled,
   keyLabel: (id: number) => keys?.find((key) => key.id === id)?.label,

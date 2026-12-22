@@ -35,8 +35,10 @@
     record?: KeyRow | null;
     /** The API: the key's, or the one edited. */
     surface: ApiSurfaceRow | undefined;
+    /** Opens with this backend chosen but not saved ("Answer with Claude…"). */
+    initialDraft?: BackendDraft | null;
   };
-  let { open = $bindable(false), record = null, surface }: Props = $props();
+  let { open = $bindable(false), record = null, surface, initialDraft = null }: Props = $props();
 
   const qc = useQueryClient();
   const fleet = useFleetEngines();
@@ -54,8 +56,8 @@
     if (!open) return;
     untrack(() => {
       name = record?.name ?? "";
-      draft = record ? keyDraft(record, surface) : surface ? surfaceDraft(surface) : FOLLOW_API;
-      stored = { name, draft };
+      stored = { name, draft: record ? keyDraft(record, surface) : surface ? surfaceDraft(surface) : FOLLOW_API };
+      draft = initialDraft ?? stored.draft;
       nameError = undefined;
       formError = null;
       saving = false;
@@ -158,7 +160,7 @@
         {/if}
         <div class="grid gap-2">
           <h3 class="text-body-sm font-medium">Backend</h3>
-          <BackendPicker id="backend-edit" {draft} {surface} allowFollow={Boolean(record)} disabled={saving} {engineReason} {sourceReason} onChange={(next) => { draft = next; formError = null; }} />
+          <BackendPicker id="backend-edit" {draft} stored={stored.draft} {surface} allowFollow={Boolean(record)} disabled={saving} {engineReason} {sourceReason} onChange={(next) => { draft = next; formError = null; }} />
         </div>
       </fieldset>
 

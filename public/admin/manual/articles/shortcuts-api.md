@@ -84,8 +84,8 @@ The API's own engine switch under **Engines → Engine master switches** gates b
 
 **The backend editor** opens at the side, for an API here and for a gateway key in the key list. Nothing is saved until you press the button, and closing with changes asks first.
 
-- **Follow the API** (gateway keys only): the key takes everything from its API, also when that changes.
-- **Subscription**: one engine answers and spends its subscription quota. An engine switched off under **Engines → Engine master switches** is not offered.
+- **Follow the API** (gateway keys only): the key takes everything from its API, also when that changes. It cannot be chosen while nobody answers that API; the card says why.
+- **Codex**, **Claude**, **Grok**, **Kimi Code**: that engine answers and spends its subscription quota, whatever the API. So an application that speaks OpenAI can be answered by Claude. An engine switched off under **Engines → Engine master switches** is not offered.
 - **… API key**: requests go unchanged to the API's own provider and are billed to that account. **Provider key** picks **Any … key, in failover order**, or one stored key that is tried first, also ahead of keys with monthly credit left; the others still take over when it fails. **If no key can answer, use a subscription** adds a **Fallback engine**; without it such a request answers 503. It needs at least one usable key. When a save starts billing, the button says so (**Save and bill …**).
 
 A change applies to the next request, without a restart. For an API the engine needs `settings.manage` and the choice between subscription and provider key `keys.manage` (`POST /admin/api/surfaces/:surface` with `{backend}`, `POST /admin/api/surfaces/:surface/source` with `{source, fallback, provider_key_id}`). While an engine is switched off, keys on it answer `503 api_disabled` until it is on again or they are moved.
@@ -122,7 +122,11 @@ Reading the tab needs `auth.read_metadata`; every change needs `keys.manage`. `G
 
 **API filter** — **OpenAI** (`/v1`), **Anthropic** (`/anthropic/v1`), **Grok** (`/grok/v1`) and **Kimi Code** (`/kimi/v1`), next to **All**. Keys belong to the API, not the backend: rerouting an API never invalidates its keys, and a `sk-cdx-` key still only works on `/v1`. The active filter determines which API the **New key** button targets.
 
-**Keys table** — lists the keys for the selected API (or all) with columns: Name, **Frontend** (the API the key works on), **Backend** (who answers it, and whether that is the key's **Own choice** or it **Follows API**; click it to edit), Active (toggle switch), Last used (relative time), Expires (date, "Never", or an "Expired" badge), and an actions menu. A key whose engine is switched off stays listed with a warning, so it can be moved to another engine:
+**Keys table** — lists the keys for the selected API (or all) with columns: Name, **Frontend** (the API the key works on), **Backend** (who answers it, and whether that is the key's **Own choice** or it **Follows API**; click it to edit), Active (toggle switch), Last used (relative time), Expires (date, "Never", or an "Expired" badge), and an actions menu. A key whose engine is switched off stays listed with a warning, so it can be moved to another engine: **Answer with …** below the warning opens the editor with an engine that is on already chosen; press **Save changes**.
+
+**Set all to…** gives every listed key one backend. It works on what the list shows, so set the API filter or search first to move only some keys. Pick an engine or **Follow the API**, untick keys that should stay, and press **Set … keys to …**. Keys that engine already answers are not changed, and keys that would get no answer cannot be ticked. If a key is refused, the others stay changed, the reason is shown beside it, and pressing the button again tries only what is left. It changes keys, not the API's own backend (Routing tab), and needs `keys.manage`.
+
+The actions menu of a key:
 
 - **Edit key…** opens the same editor as a click on the backend: the key's name and its backend. The frontend is fixed; for another API, create a new key. A refusal (for example an engine switched off fleet-wide) stays in the editor. It needs `keys.manage` (`PATCH /admin/{openai|claude|grok|kimi}/keys/:id` with any of `name`, `backend_engine`, `source`, `fallback`, `provider_key_id`; `null` follows the API).
 - **Revoke key** shows a *Revoke API key?* confirmation before permanently deleting the key.
@@ -133,7 +137,7 @@ Click **New key** (or run "New API key" from the command palette). The dialog fo
 
 - **Name** — required text field
 - **Frontend** — OpenAI-compatible, Anthropic-compatible, Grok (OpenAI-compatible) or Kimi Code (OpenAI-compatible), preselected from the active filter; fixed once the key exists
-- **Backend** — **Follow the API** (preselected), **Subscription** with an engine, or the provider's **API key** with an optional fallback engine, exactly as in the backend editor
+- **Backend** — **Follow the API** (preselected; an engine that is on instead when nobody answers that API), an engine, or the provider's **API key** with an optional fallback engine, exactly as in the backend editor
 - **Expires** — toggle off for no expiry; toggle on to reveal a datetime picker
 
 The connection preview shows the base URL and current availability before creation. On success, the wider dialog shows the full key, frontend, backend, expiration and availability, with individual copy buttons for the key, SDK base URL, models URL and generation URLs. Expand the curl example and replace its model placeholder with an ID from the models endpoint. Long values wrap; only the body scrolls when needed on small screens. Save the key before closing — the full key is shown only once.
