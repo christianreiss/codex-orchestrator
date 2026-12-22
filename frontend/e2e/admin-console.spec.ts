@@ -2584,8 +2584,7 @@ test("Access shows the Grok text gateway and issues a scoped client key", async 
   await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("combobox", { name: "Frontend", exact: true })).toContainText("Grok");
-  await dialog.getByRole("radio", { name: /^Subscription/ }).click();
-  await dialog.getByRole("radio", { name: "Grok", exact: true }).click();
+  await dialog.getByRole("radio", { name: /^Grok/ }).click();
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Grok test");
   await dialog.getByRole("button", { name: "Create key" }).click();
   await expect.poll(() => writes.some(w => w.path === "/admin/grok/keys")).toBe(true);
@@ -2907,7 +2906,7 @@ test("Access configuration saves routing and backend defaults and supports keybo
   });
   await page.goto("/admin/api-keys#configuration");
   await page.getByRole("button", { name: /^Edit backend of \/v1:/ }).click();
-  await page.getByRole("radio", { name: "Claude", exact: true }).click();
+  await page.getByRole("radio", { name: /^Claude/ }).click();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/surfaces/openai", body: { backend: "claude" } });
   await page.getByLabel("Max tokens", { exact: true }).fill("4096");

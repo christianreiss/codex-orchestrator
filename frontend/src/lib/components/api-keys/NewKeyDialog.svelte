@@ -18,7 +18,7 @@
   import BackendPicker from "./BackendPicker.svelte";
   import BackendSummary from "./BackendSummary.svelte";
   import { FORMAT_LABEL, BACKEND_LABEL, connectionUrls, curlExample, summaryContext } from "./connection";
-  import { FOLLOW_API, GATEWAY_SURFACES, backendSummary, draftRoute, effectiveRoute, keyDraft, keySurface, newKeyRoute, surfaceStatus, usesSubscription, type BackendDraft, type EffectiveRoute } from "./gateway-model";
+  import { GATEWAY_SURFACES, backendSummary, draftRoute, effectiveRoute, keyDraft, keySurface, newKeyDraft, newKeyRoute, surfaceStatus, usesSubscription, type BackendDraft, type EffectiveRoute } from "./gateway-model";
 
   type Props = {
     open: boolean;
@@ -31,7 +31,8 @@
   const engines = engineStateQuery();
   const apiState = apiStateQuery();
   let format = $state<ApiKeyEngine>("openai");
-  let draft = $state.raw<BackendDraft>(FOLLOW_API);
+  /** What the operator picked; null until then. */
+  let chosen = $state.raw<BackendDraft | null>(null);
   let name = $state("");
   let expiresEnabled = $state(false);
   let expiresAt = $state("");
@@ -46,9 +47,11 @@
   const keysQuery = providerKeysQuery();
   const engineEnabled = (engine: string) => engineRows.find((entry) => entry.engine === engine)?.enabled;
   const context = $derived(summaryContext(engineEnabled, keysQuery.data?.keys));
+  /** Until something is picked the key follows its API, or starts on an engine that is on when nobody answers the API. */
+  const draft = $derived(chosen ?? newKeyDraft(selected, context, engineRows.filter((entry) => entry.enabled).map((entry) => entry.engine)));
   /** The route this key will get: its own, or the API's. */
   const route = $derived(draftRoute(draft, selected));
-  /** An engine the operator picked must be on; following the API is allowed while its engine is off. */
+  /** A picked engine must be on; following the API is only left without an answer when no engine is on. */
   const engineReady = $derived(draft.mode === "follow" || !usesSubscription(route.answer) || (route.backend !== null && engineEnabled(route.backend) === true));
   /** Serving state of a key's route on its API (one rule with the Endpoints summary and Routing). */
   function keyStatus(row: ApiSurfaceRow, keyRoute: EffectiveRoute) {
@@ -94,7 +97,7 @@
   $effect(() => {
     if (open) {
       format = defaultEngine;
-      draft = FOLLOW_API;
+      chosen = null;
       name = "";
       expiresEnabled = false;
       expiresAt = "";
@@ -122,8 +125,8 @@
 
   function chooseFormat(value: string) {
     format = value as ApiKeyEngine;
-    // Another API has another provider, so a provider answer does not carry over.
-    if (draft.mode === "provider") draft = FOLLOW_API;
+    // Another API has another provider and another default, so only a chosen engine carries over.
+    if (chosen?.mode !== "subscription") chosen = null;
   }
 
   function handleDialogOpenChange(next: boolean) {
@@ -209,7 +212,7 @@
               </div>
               <div class="grid gap-2">
                 <h3 class="text-body-sm font-medium">Backend</h3>
-                <BackendPicker id="key-backend" {draft} surface={selected} allowFollow disabled={!setupReady || creating} onChange={(next) => { draft = next; }} />
+                <BackendPicker id="key-backend" {draft} surface={selected} allowFollow disabled={!setupReady || creating} onChange={(next) => { chosen = next; }} />
               </div>
             </div>
             <div class="min-w-0 space-y-5">

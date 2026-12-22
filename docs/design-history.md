@@ -1147,3 +1147,14 @@ Owner request: the "Answered by" menu was heavy, mixed several questions and hid
 - **One editor.** `BackendSheet` replaces `BackendMenu`, `KeyRoutingDialog` and both billing confirmations; `NewKeyDialog` embeds the same `BackendPicker`. It asks one question at a time: follow, subscription or provider key, then only what that choice needs. Explicit save again (INT-3); one sentence says the outcome, and a save that starts a bill is labelled "Save and bill OpenAI" (INT-4: the consequence is on the action, so no second dialog).
 - **No half choices.** "Subscription" stores source and engine together. Keys that store only an engine read as that engine and stay as they are until their backend is edited.
 - **Switched-off engines.** Such keys stay listed with a warning and can be moved (EX-4).
+
+### API keys: engines on the first level, no dead choices, Set all to… (2026-12-22)
+
+Owner request: with Codex switched off, a key on `/v1` read "Codex … Requests get no answer" and the way to Claude was not visible; many keys had to be moved one by one. It changes the slice above.
+
+- **Engines are the choices.** "Subscription" hid the engines behind a second step. `BackendPicker` now lists Follow the API, each engine that is on, and the provider key. Only a provider answer with a fallback still asks a second question.
+- **No dead choices.** "Follow the API" is disabled with its reason while nobody answers that API; the saved choice always stays offered. An unknown state never blocks. A new key starts on the first engine that is on in that case.
+- **From the warning to the fix.** "Answer with …" under a dead key opens the editor with that engine chosen. It does not save, so the setting keeps one control and an explicit save (INT-3).
+- **Set all to….** A sheet for the listed keys (filter and search named, INT-1): one engine or Follow the API, a preview per key, one PATCH per key. A key that follows an API the engine already answers is left alone, because pinning it would only detach it. Provider keys are not a target: they differ per API and start a bill. A refusal stays beside its key and saving again tries only the rest (INT-5).
+
+Checked: `npm run check`, Playwright `admin-api-access`, `admin-console`, `admin-provider-keys` and `admin-capability-gating` (axe on the new sheet, 320 px), screenshots in both themes. Not run: other browsers, screen-reader checks.

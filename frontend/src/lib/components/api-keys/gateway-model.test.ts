@@ -4,7 +4,7 @@ import type { ApiBackendEngine, ApiSurfaceRow } from "../../api/types";
 
 const mod: string = "./gateway-model.ts";
 const {
-  FOLLOW_API, GATEWAY_SURFACES, answerOf, answeredByLabel, backendSummary, draftRoute, effectiveRoute, keyApiLabel, keyDraft, keyDraftPatch, keySurface,
+  FOLLOW_API, GATEWAY_SURFACES, answerOf, answeredByLabel, backendSummary, bulkBackendPlan, draftRoute, engineDraft, followBlocked, newKeyDraft, effectiveRoute, keyApiLabel, keyDraft, keyDraftPatch, keySurface,
   menuProviderKeys, newKeyRoute, routeOf, routingErrorText, sameDraft, startsBilling, surfaceDraft, surfaceDraftSteps, surfaceKeys, surfaceStatus,
 } = (await import(mod)) as typeof import("./gateway-model");
 
@@ -192,7 +192,7 @@ describe("gateway model", () => {
 
     it("puts a backend into words and says when requests get no answer", () => {
       const read = (route: Parameters<typeof keyDraft>[0], api = row(), ...enabled: ApiBackendEngine[]) => backendSummary(effectiveRoute(route, api), api, words(...enabled));
-      assert.deepEqual(read(key({ backend_engine: "claude" }), row(), "claude"), { engine: "claude", title: "Claude", detail: "Subscription", warning: null, fix: null });
+      assert.deepEqual(read(key({ backend_engine: "claude" }), row(), "claude"), { engine: "claude", title: "Claude", detail: "Subscription", warning: null, fix: null, unanswered: false });
       const off = read(key(), row(), "claude");
       assert.equal(off.warning, "Codex is switched off fleet-wide. Requests get no answer.");
       assert.equal(off.fix, "engines");
@@ -205,6 +205,44 @@ describe("gateway model", () => {
       assert.equal(noKey.fix, "provider-keys");
       assert.equal(backendSummary(effectiveRoute(key(), undefined), undefined, words()).title, "API default");
       assert.equal(backendSummary(draftRoute(sub("grok"), row()), row(), words("grok")).title, "Grok");
+    });
+
+    it("blocks following an API nobody answers, never on a guess", () => {
+      assert.equal(followBlocked(row(), words("codex")), null);
+      assert.equal(followBlocked(row(), words("claude")), "Codex is switched off fleet-wide. Requests get no answer.");
+      // The API's own switch is no reason: it is shown and changed elsewhere.
+      assert.equal(followBlocked(row({ disabled: true }), words("codex")), null);
+      assert.equal(followBlocked(undefined, words()), null);
+      assert.equal(followBlocked(row(), { ...words(), engineEnabled: () => undefined }), null);
+      // A fallback that still answers is an answer.
+      const noKey = { provider_keys: { active: 0, usable: 0 }, source: "upstream" } as const;
+      assert.equal(followBlocked(row({ ...noKey, fallback: "emulated", backend: "claude" }), words("codex", "claude")), null);
+      assert.match(followBlocked(row(noKey), words("codex"))!, /^No usable OpenAI key is stored\./);
+    });
+
+    it("starts a new key on an engine that is on when nobody answers its API", () => {
+      assert.deepEqual(newKeyDraft(row(), words("codex", "claude"), ["codex", "claude"]), FOLLOW_API);
+      assert.deepEqual(newKeyDraft(row(), words("claude"), ["claude"]), engineDraft("claude"));
+      assert.deepEqual(newKeyDraft(row(), words(), []), FOLLOW_API);
+      assert.deepEqual(newKeyDraft(undefined, words("claude"), ["claude"]), FOLLOW_API);
+    });
+
+    it("plans one backend for many keys: changes, keys that already match, and dead ends", () => {
+      const openai = row();
+      const anthropic = row({ surface: "anthropic", backend: "claude", identity_backend: "claude", provider_engine: "claude", provider_label: "Anthropic", source: "upstream" });
+      const states = (keys: ReturnType<typeof key>[], api: ApiSurfaceRow | undefined, draft: Parameters<typeof draftRoute>[0], ...enabled: ApiBackendEngine[]) =>
+        bulkBackendPlan(keys as never[], () => api, draft, words(...enabled)).map((item) => [item.state, item.now.title, item.next.title, item.bills]);
+      assert.deepEqual(states([key(), key({ backend_engine: "claude" }), key({ source: "upstream" })], openai, sub("claude"), "claude"), [
+        ["change", "Codex", "Claude", false], ["same", "Claude", "Claude", false], ["change", "OpenAI API key", "Claude", false],
+      ]);
+      // A key following an API that Claude answers is not pinned.
+      assert.deepEqual(states([key()], row({ backend: "claude" }), sub("claude"), "claude"), [["same", "Claude", "Claude", false]]);
+      assert.deepEqual(states([key({ source: "emulated", backend_engine: "claude" }), key()], openai, FOLLOW_API, "claude"), [
+        ["blocked", "Claude", "Codex", false], ["same", "Codex", "Codex", false],
+      ]);
+      // Following an API its provider key answers starts a bill.
+      assert.deepEqual(states([key({ source: "emulated", backend_engine: "grok" })], anthropic, FOLLOW_API, "claude", "grok"), [["change", "Grok", "Anthropic API key", true]]);
+      assert.equal(bulkBackendPlan([key()] as never[], () => undefined, sub("claude"), words("claude"))[0]!.reason, "The API could not be read.");
     });
 
     it("offers the provider's keys in stored order and says why one cannot be chosen", () => {

@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
    * The one control that chooses a backend, for a gateway key, a new key and an
-   * API: follow the API, a subscription engine, or the provider's API keys. It
-   * edits a draft; the surrounding form saves it.
+   * API: follow the API, one of the engines, or the provider's API keys, all on
+   * one level. A choice nobody would answer is disabled and says why. It edits a
+   * draft; the surrounding form saves it.
    */
   import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
@@ -14,11 +15,13 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
   import { BACKEND_LABEL, summaryContext } from "./connection";
-  import { FOLLOW_API, backendSummary, draftRoute, menuProviderKeys, providerEngine, summaryPhrase, type BackendDraft } from "./gateway-model";
+  import { FOLLOW_API, backendSummary, draftRoute, engineDraft, followBlocked, menuProviderKeys, providerEngine, summaryPhrase, type BackendDraft } from "./gateway-model";
 
   type Props = {
     id: string;
     draft: BackendDraft;
+    /** The saved backend: it stays offered, also when it no longer answers. */
+    stored?: BackendDraft;
     surface: ApiSurfaceRow | undefined;
     /** A key may follow its API; an API follows nothing. */
     allowFollow?: boolean;
@@ -29,7 +32,7 @@
     sourceReason?: string | null;
     onChange: (draft: BackendDraft) => void;
   };
-  let { id, draft, surface, allowFollow = false, disabled = false, engineReason = null, sourceReason = null, onChange }: Props = $props();
+  let { id, draft, stored, surface, allowFollow = false, disabled = false, engineReason = null, sourceReason = null, onChange }: Props = $props();
 
   const fleet = useFleetEngines();
   const keysQuery = providerKeysQuery();
@@ -40,7 +43,10 @@
   const canReadKeys = $derived($authStore.can("auth.read_metadata"));
   const provider = $derived(surface?.provider_label ?? "Provider");
 
-  const words = (route: BackendDraft) => summaryPhrase(backendSummary(draftRoute(route, surface), surface, summaryContext($fleet.isEnabled, keysQuery.data?.keys)));
+  const context = $derived(summaryContext($fleet.isEnabled, keysQuery.data?.keys));
+  const words = (route: BackendDraft) => summaryPhrase(backendSummary(draftRoute(route, surface), surface, context));
+  const followReason = $derived(followBlocked(surface, context));
+  const followDisabled = $derived(Boolean(followReason) && draft.mode !== "follow" && stored?.mode !== "follow");
 
   const providerReason = $derived.by(() => {
     if (sourceReason) return sourceReason;
@@ -51,13 +57,20 @@
     return null;
   });
 
-  /** The engine of the subscription leg: the draft's, else the API's. */
-  const engine = $derived<ApiBackendEngine | null>(draft.engine ?? surface?.backend ?? null);
-  // Engines switched on fleet-wide, plus the chosen one so the choice stays visible when it is off.
-  const engines = $derived((Object.keys(BACKEND_LABEL) as ApiBackendEngine[]).filter((value) => $fleet.isEnabled(value) || value === engine));
-  const usesEngine = $derived(draft.mode === "subscription" || (draft.mode === "provider" && draft.fallback === "emulated"));
+  const ENGINES = Object.keys(BACKEND_LABEL) as ApiBackendEngine[];
+  const engineTitle = (value: ApiBackendEngine) => `${BACKEND_LABEL[value]}${$fleet.isEnabled(value) ? "" : " (off)"}`;
+  // Engines switched on fleet-wide, plus the chosen and the saved one so the way back stays visible when it is off.
+  const engineChoices = $derived(ENGINES.filter((value) => $fleet.isEnabled(value)
+    || [draft, stored].some((route) => route?.mode === "subscription" && route.engine === value)
+    || (Boolean(engineReason) && surface?.backend === value)));
+  /** Why an engine cannot answer instead: leaving the provider changes the source, another engine changes the engine. */
+  const engineBlocked = (value: ApiBackendEngine) => (draft.mode === "provider" && sourceReason) || (engineReason && value !== surface?.backend ? engineReason : null);
 
-  /** The engine a move onto the subscription starts with: the current one while it is on, else the first that is. */
+  /** The engine behind a provider answer: the draft's, else the API's. */
+  const engine = $derived<ApiBackendEngine | null>(draft.engine ?? surface?.backend ?? null);
+  const fallbackEngines = $derived(ENGINES.filter((value) => $fleet.isEnabled(value) || value === engine));
+
+  /** The engine a new fallback starts with: the current one while it is on, else the first that is. */
   const startEngine = () => (engine && (engineReason || $fleet.isEnabled(engine)) ? engine : $fleet.enabled[0] ?? engine);
 
   const keyOptions = $derived([
@@ -69,26 +82,32 @@
   const keysReason = $derived(!canReadKeys ? missingCapabilityReason("auth.read_metadata") : keysQuery.isError ? "The provider keys could not be read." : null);
 </script>
 
+{#snippet dot(value: ApiBackendEngine)}<span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={`hsl(var(--persona-${value}))`} aria-hidden="true"></span>{/snippet}
+
 <div class="grid min-w-0 gap-3">
   <div role="radiogroup" aria-label="Backend" class="grid gap-2">
     {#if allowFollow}
       <ChoiceCard
         size="sm"
         title="Follow the API"
-        description={surface ? `Now ${words(FOLLOW_API)}. Changes with the API.` : "Uses whatever answers the API."}
+        description={!surface ? "Uses whatever answers the API." : followReason ? `Now ${words(FOLLOW_API)}. ${followReason}` : `Now ${words(FOLLOW_API)}. Changes with the API.`}
         checked={draft.mode === "follow"}
-        {disabled}
+        disabled={disabled || followDisabled}
         onSelect={() => onChange(FOLLOW_API)}
       />
     {/if}
-    <ChoiceCard
-      size="sm"
-      title="Subscription"
-      description={draft.mode === "provider" && sourceReason ? sourceReason : "One of the fleet's engines answers and spends its subscription quota."}
-      checked={draft.mode === "subscription"}
-      disabled={disabled || (draft.mode === "provider" && Boolean(sourceReason))}
-      onSelect={() => { if (draft.mode !== "subscription") onChange({ mode: "subscription", engine: startEngine(), keyId: null, fallback: null }); }}
-    />
+    {#each engineChoices as value (value)}
+      <ChoiceCard
+        size="sm"
+        title={engineTitle(value)}
+        description={engineBlocked(value) || "Answers and spends its subscription quota."}
+        checked={draft.mode === "subscription" && draft.engine === value}
+        disabled={disabled || Boolean(engineBlocked(value))}
+        onSelect={() => onChange(engineDraft(value))}
+      >
+        {#snippet badge()}{@render dot(value)}{/snippet}
+      </ChoiceCard>
+    {/each}
     <ChoiceCard
       size="sm"
       title={`${provider} API key`}
@@ -135,19 +154,19 @@
     </div>
   {/if}
 
-  {#if usesEngine}
+  {#if draft.mode === "provider" && draft.fallback === "emulated"}
     <div class="grid gap-1.5">
-      <p id={`${id}-engine`} class="text-body-sm font-medium">{draft.mode === "provider" ? "Fallback engine" : "Engine"}</p>
+      <p id={`${id}-engine`} class="text-body-sm font-medium">Fallback engine</p>
       <div role="radiogroup" aria-labelledby={`${id}-engine`} class="grid grid-cols-2 gap-2">
-        {#each engines as value (value)}
+        {#each fallbackEngines as value (value)}
           <ChoiceCard
             size="sm"
-            title={`${BACKEND_LABEL[value]}${$fleet.isEnabled(value) ? "" : " (off)"}`}
+            title={engineTitle(value)}
             checked={engine === value}
             disabled={disabled || Boolean(engineReason)}
             onSelect={() => onChange({ ...draft, engine: value })}
           >
-            {#snippet badge()}<span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={`hsl(var(--persona-${value}))`} aria-hidden="true"></span>{/snippet}
+            {#snippet badge()}{@render dot(value)}{/snippet}
           </ChoiceCard>
         {/each}
       </div>

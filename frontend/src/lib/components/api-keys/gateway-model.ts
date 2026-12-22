@@ -235,25 +235,47 @@ export interface BackendSummary {
   warning: string | null;
   /** Where the warning is fixed. */
   fix: "engines" | "provider-keys" | null;
+  /** Requests get no answer at all (a warning alone can also mean "not the intended one"). */
+  unanswered: boolean;
+}
+
+/** The labels and live switches a summary reads (`summaryContext` in `connection.ts`). */
+export interface SummaryContext {
+  engineLabel: (engine: ApiBackendEngine) => string;
+  engineEnabled: (engine: ApiBackendEngine) => boolean | undefined;
+  /** Label of a stored provider key; undefined when it is gone or cannot be read. */
+  keyLabel?: (id: number) => string | undefined;
+}
+
+/** Whether a route is answered. Only the backend counts: the API's own switch and the global one have their own places. */
+const routeStatus = (route: EffectiveRoute, row: ApiSurfaceRow, ctx: SummaryContext) =>
+  surfaceStatus({ ...row, disabled: false }, { allTrafficOff: false, engineEnabled: ctx.engineEnabled, engineLabel: ctx.engineLabel }, route);
+
+/** Why a key must not start to follow this API: nobody answers it. Null when it may, also while that is unknown. */
+export function followBlocked(row: ApiSurfaceRow | undefined, ctx: SummaryContext): string | null {
+  const status = row ? routeStatus(draftRoute(FOLLOW_API, row), row, ctx) : null;
+  return status?.serving === false ? `${status.detail} Requests get no answer.` : null;
+}
+
+/** An engine's subscription as a draft. */
+export const engineDraft = (engine: ApiBackendEngine | null): BackendDraft => ({ mode: "subscription", engine, keyId: null, fallback: null });
+
+/** What a new key starts with: its API, or the first engine that is on when nobody answers the API. */
+export function newKeyDraft(row: ApiSurfaceRow | undefined, ctx: SummaryContext, enabled: readonly ApiBackendEngine[]): BackendDraft {
+  return enabled[0] && followBlocked(row, ctx) ? engineDraft(enabled[0]) : FOLLOW_API;
 }
 
 export function backendSummary(
   route: EffectiveRoute,
   row: ApiSurfaceRow | undefined,
-  ctx: {
-    engineLabel: (engine: ApiBackendEngine) => string;
-    engineEnabled: (engine: ApiBackendEngine) => boolean | undefined;
-    /** Label of a stored provider key; undefined when it is gone or cannot be read. */
-    keyLabel?: (id: number) => string | undefined;
-  },
+  ctx: SummaryContext,
 ): BackendSummary {
   const engine = route.backend ? ctx.engineLabel(route.backend) : null;
-  // Only the backend counts here: the API's own switch and the global one have their own places.
-  const status = row ? surfaceStatus({ ...row, disabled: false }, { allTrafficOff: false, engineEnabled: ctx.engineEnabled, engineLabel: ctx.engineLabel }, route) : null;
+  const status = row ? routeStatus(route, row, ctx) : null;
   const failing = status?.serving === false;
   const warning = failing ? `${status!.detail} Requests get no answer.` : status?.tone === "degraded" ? status.detail : null;
   if (route.answer === "emulated") {
-    return { engine: route.backend, title: engine ?? "API default", detail: engine ? "Subscription" : "", warning, fix: failing ? "engines" : null };
+    return { engine: route.backend, title: engine ?? "API default", detail: engine ? "Subscription" : "", warning, fix: failing ? "engines" : null, unanswered: failing };
   }
   const provider = row?.provider_label ?? "Provider";
   const pinned = route.providerKeyId === null ? null : ctx.keyLabel?.(route.providerKeyId);
@@ -267,7 +289,49 @@ export function backendSummary(
     ].join(" · "),
     warning,
     fix: warning ? ((row?.provider_keys?.usable ?? 0) === 0 ? "provider-keys" : "engines") : null,
+    unanswered: failing,
   };
+}
+
+/** What "Set all to…" does to one key. */
+export interface BulkBackendItem<K> {
+  key: K;
+  now: BackendSummary;
+  next: BackendSummary;
+  /** `same`: already answered that way, so it is not written. `blocked`: would get no answer. */
+  state: "change" | "same" | "blocked";
+  /** Why it is blocked. */
+  reason: string | null;
+  /** The change starts billing a provider account (an API answered by its provider key). */
+  bills: boolean;
+}
+
+/**
+ * The plan of one backend for many keys. A key that follows an API the chosen
+ * engine already answers stays as it is: pinning it would change nothing now
+ * and detach it from its API later.
+ */
+export function bulkBackendPlan<K extends KeyRoute>(
+  keys: readonly K[],
+  surfaceOf: (key: K) => ApiSurfaceRow | undefined,
+  draft: BackendDraft,
+  ctx: SummaryContext,
+): BulkBackendItem<K>[] {
+  return keys.map((key) => {
+    const row = surfaceOf(key);
+    const current = effectiveRoute(key, row);
+    const route = draftRoute(draft, row);
+    const next = backendSummary(route, row, ctx);
+    const same = draft.mode === "subscription"
+      ? current.answer === "emulated" && current.backend === draft.engine
+      : sameDraft(keyDraft(key, row), draft);
+    const reason = row ? next.unanswered ? next.warning : null : "The API could not be read.";
+    return {
+      key, now: backendSummary(current, row, ctx), next, reason: same ? null : reason,
+      state: same ? "same" : reason ? "blocked" : "change",
+      bills: !same && startsBilling(current.answer, route.answer),
+    };
+  });
 }
 
 /** The backend in one phrase, for accessible names and toasts: "Claude (Subscription)". */

@@ -12,6 +12,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Pencil from "@lucide/svelte/icons/pencil";
+  import Replace from "@lucide/svelte/icons/replace";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
@@ -25,10 +26,11 @@
   import { providerKeysQuery } from "#lib/api/provider-keys.ts";
   import BackendCell from "./BackendCell.svelte";
   import BackendSheet from "./BackendSheet.svelte";
+  import SetAllBackendsSheet from "./SetAllBackendsSheet.svelte";
   import { cn } from "#lib/utils/cn.ts";
   import { summaryContext } from "./connection";
   import EndpointSummary from "./EndpointSummary.svelte";
-  import { GATEWAY_SURFACES, backendSummary, effectiveRoute, keyApiLabel, keyDraft, keySurface } from "./gateway-model";
+  import { GATEWAY_SURFACES, backendSummary, effectiveRoute, engineDraft, keyApiLabel, keyDraft, keySurface, type BackendDraft } from "./gateway-model";
   import { authStore } from "#lib/stores/auth.ts";
   import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
   import { loadFailure } from "#lib/api/access-denied.ts";
@@ -55,6 +57,13 @@
   let revokeTarget = $state<KeyRow | null>(null);
   let editOpen = $state(false);
   let editTarget = $state<KeyRow | null>(null);
+  let editDraft = $state.raw<BackendDraft | null>(null);
+  let setAllOpen = $state(false);
+  function edit(record: KeyRow, draft: BackendDraft | null = null) {
+    editTarget = record;
+    editDraft = draft;
+    editOpen = true;
+  }
   // Editing a key is `keys.manage`; without it the action is disabled and says why.
   const canManage = $derived($authStore.can("keys.manage"));
   const filterState = new UrlFilters({ q: "" });
@@ -91,6 +100,19 @@
       return (cmp || (a.name ?? "").localeCompare(b.name ?? "") || a.id - b.id) * dir;
     });
   });
+
+  // "Set all to…" works on the keys the list shows, so its scope names the filter and the search.
+  const totalKeys = $derived(sources.reduce((sum, entry) => sum + (entry.q.data?.length ?? 0), 0));
+  const setAllScope = $derived.by(() => {
+    const filters = [...(vendor === "all" ? [] : [`API: ${vendorLabel(vendor)}`]), ...(q ? [`search: “${search.trim()}”`] : [])];
+    if (filters.length) return `${rows.length} of ${totalKeys} keys (${filters.join(", ")})`;
+    return rows.length === 1 ? "The only key" : `All ${rows.length} keys`;
+  });
+  const setAllReason = $derived(
+    !canManage ? missingCapabilityReason("keys.manage")
+      : loading || error || !surfaces.data ? "The keys and their APIs are not loaded."
+      : rows.length === 0 ? "No key is listed." : null,
+  );
 
   function onSort(key: "name" | "last_used") {
     if (sortKey === key) sortDir = sortDir === "asc" ? "desc" : "asc";
@@ -181,6 +203,7 @@
     {/snippet}
     {#snippet actions()}
       <EndpointSummary onSelect={(next) => (vendor = next)} />
+      <Button variant="outline" onclick={() => (setAllOpen = true)} disabled={Boolean(setAllReason)} title={setAllReason ?? undefined}><Replace class="h-4 w-4" />Set all to…</Button>
       <Button onclick={onCreate} disabled={!canManage} title={canManage ? undefined : missingCapabilityReason("keys.manage")}><Plus class="h-4 w-4" />New key</Button>
     {/snippet}
   </Toolbar>
@@ -232,7 +255,9 @@
             origin={keyDraft(record, surfaceOf(record)).mode === "follow" ? "Follows API" : "Own choice"}
             surface={surfaceOf(record)}
             disabledReason={canManage ? null : missingCapabilityReason("keys.manage")}
-            onEdit={() => { editTarget = record; editOpen = true; }}
+            onEdit={() => edit(record)}
+            alternative={$fleet.enabled[0]}
+            onAnswerWith={(engine) => edit(record, engineDraft(engine))}
           />
         </Table.Cell>
         <Table.Cell>
@@ -271,7 +296,7 @@
                 icon: Pencil,
                 disabled: !canManage,
                 reason: canManage ? undefined : missingCapabilityReason("keys.manage"),
-                onClick: () => { editTarget = record; editOpen = true; },
+                onClick: () => edit(record),
               },
               { label: "Revoke key", icon: Trash2, destructive: true, disabled: !canManage, reason: canManage ? undefined : missingCapabilityReason("keys.manage"), onClick: () => { revokeTarget = record; revokeOpen = true; } },
             ]}
@@ -294,5 +319,6 @@
 />
 
 {#if canManage}
-  <BackendSheet bind:open={editOpen} record={editTarget} surface={editTarget ? surfaceOf(editTarget) : undefined} />
+  <BackendSheet bind:open={editOpen} record={editTarget} surface={editTarget ? surfaceOf(editTarget) : undefined} initialDraft={editDraft} />
+  <SetAllBackendsSheet bind:open={setAllOpen} keys={rows} scope={setAllScope} {surfaceOf} />
 {/if}
