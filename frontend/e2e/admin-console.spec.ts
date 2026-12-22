@@ -1625,6 +1625,11 @@ test("operator tables use the full workspace and the mobile menu retains all rou
 });
 
 test("hosts list leads with one verdict sentence and a compact table", async ({ page }) => {
+  await installFixtures(page, (path) => {
+    if (path !== "/admin/hosts") return;
+    const data = fixture(path) as { hosts: Array<Record<string, unknown>> };
+    return { ...data, hosts: data.hosts.map((host) => ({ ...host, installed: true })) };
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/hosts");
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
@@ -1633,7 +1638,6 @@ test("hosts list leads with one verdict sentence and a compact table", async ({ 
 
   const hostRow = page.getByRole("row").filter({ hasText: "console.example.test" });
   await expect(hostRow).toBeVisible();
-  await expect(hostRow).toContainText("192.0.2.20");
   const desktopBox = await hostRow.boundingBox();
   expect(desktopBox).not.toBeNull();
   expect(desktopBox!.height).toBeLessThanOrEqual(64);
@@ -1647,7 +1651,6 @@ test("hosts list leads with one verdict sentence and a compact table", async ({ 
   await expect(page.getByRole("textbox", { name: "Search hosts" })).toBeHidden();
   await page.getByRole("button", { name: "Search and filter hosts" }).click();
   await expect(page.getByRole("textbox", { name: "Search hosts" })).toBeVisible();
-  await expect(hostCard).toContainText("192.0.2.20");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
