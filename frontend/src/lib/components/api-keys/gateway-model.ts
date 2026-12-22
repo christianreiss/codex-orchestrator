@@ -173,13 +173,17 @@ export function parseChoiceValue(value: string): BackendChoice | null {
   return null;
 }
 
-/** The current choice of a gateway key: API default, its subscription engine, or a provider key. */
+/**
+ * The current choice of a gateway key: API default, its subscription engine, or
+ * a provider key. A key can pin only its engine and follow the API's source; its
+ * engine is the choice while the subscription answers.
+ */
 export function keyChoice(
   key: Pick<AdminApiKey, "source" | "fallback" | "backend_engine" | "provider_key_id">,
   surface: Pick<ApiSurfaceRow, "source" | "fallback" | "backend" | "provider_key_id"> | undefined,
 ): BackendChoice {
   const route = effectiveRoute(key, surface);
-  if (!route.pinned) return { kind: "default" };
+  if (!route.pinned && !(route.backendPinned && route.answer === "emulated")) return { kind: "default" };
   if (route.answer !== "emulated") return { kind: "provider", keyId: route.providerKeyId };
   return route.backend ? { kind: "engine", engine: route.backend } : { kind: "default" };
 }

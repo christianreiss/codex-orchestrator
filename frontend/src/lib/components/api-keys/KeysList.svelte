@@ -348,11 +348,11 @@
             />
             {#if route.pinned}
               <Badge variant="secondary" title="Pinned: this key keeps its own answer when the API's default changes.">Pinned</Badge>
+            {:else if route.backendPinned && route.answer === "emulated"}
+              <Badge variant="secondary" title="This key keeps its engine while its API answers with a subscription.">Engine pinned</Badge>
             {/if}
           </div>
           {@const notes = [
-            // A key that follows its API but pins its own engine: the menu's "API default" does not show that engine.
-            !route.pinned && route.backendPinned && route.answer === "emulated" && route.backend ? `Engine: ${BACKEND_LABEL[route.backend]} (pinned)` : null,
             usesSubscription(route.answer) && route.backend && route.answer !== "emulated" ? `Fallback engine: ${BACKEND_LABEL[route.backend]}${route.backendPinned ? " (pinned)" : ""}` : null,
           ].filter(Boolean)}
           {#if notes.length > 0}<p class="text-caption text-muted-foreground">{notes.join(" · ")}</p>{/if}

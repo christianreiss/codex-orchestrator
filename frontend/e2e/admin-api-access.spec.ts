@@ -151,7 +151,8 @@ for (const format of ['openai', 'claude', 'grok', 'kimi']) {
     expect(axe.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual([]);
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('row').filter({ hasText: 'CI runner' })).toContainText('Engine: Claude (pinned)');
+    await expect(backendMenu(page, 'key CI runner')).toHaveText('Claude subscription');
+    await expect(page.getByRole('row').filter({ hasText: 'CI runner' })).toContainText('Engine pinned');
   });
 }
 
@@ -167,8 +168,7 @@ test('a key without an engine follows the API: nothing is sent and nothing reads
   await expect(dialog.getByRole('region', { name: 'Key details' })).toContainText('API default');
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   const row = page.getByRole('row').filter({ hasText: 'Follows the API' });
-  await expect(row).not.toContainText('(pinned)');
-  await expect(row).not.toContainText('Pinned');
+  await expect(row).not.toContainText(/pinned/i);
 });
 
 test('mobile wraps long keys and URLs and keeps actions available', async ({ page }) => {
@@ -515,6 +515,28 @@ test('Change backend: a gateway key switches at once, keeps its fallback and ask
   await expect.poll(() => writes.length).toBe(4);
   expect(writes[3].body).toEqual({ source: null, fallback: null, backend_engine: null, provider_key_id: null });
   await expect(menu).toHaveText('API default (Any OpenAI key, then subscription)');
+});
+
+test('Change backend: a key whose engine was changed in the dialog shows that engine, and Default clears it', async ({ page }) => {
+  const { writes } = await fixture(page, { disabledEngine: 'codex', sources: { openai: 'emulated' }, keys: { openai: [KEY] } });
+  await page.goto('/admin/api-keys');
+  const menu = backendMenu(page, 'key CI');
+  await expect(menu).toHaveText('API default (Grok subscription)');
+  await page.getByRole('button', { name: 'Actions for CI', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Change routing…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'Engine', exact: true }).click();
+  await page.getByRole('option', { name: 'Claude', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save routing', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes[0].body).toEqual({ backend_engine: 'claude' });
+  await expect(menu).toHaveText('Claude subscription');
+  await menu.click();
+  await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText(/^Claude/);
+  await page.getByRole('menuitemradio', { name: /^API default/ }).click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1].body).toEqual({ source: null, fallback: null, backend_engine: null, provider_key_id: null });
+  await expect(menu).toHaveText('API default (Grok subscription)');
 });
 
 test('Routing reflows at 320 px with the Answered by column reachable', async ({ page }) => {

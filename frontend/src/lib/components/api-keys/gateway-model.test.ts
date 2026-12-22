@@ -153,6 +153,9 @@ describe("gateway model", () => {
       assert.deepEqual(keyChoice(key({ source: "emulated", backend_engine: "grok" }), api), { kind: "engine", engine: "grok" });
       // A subscription pin without its own engine shows the engine it gets from the API.
       assert.deepEqual(keyChoice(key({ source: "emulated" }), row({ backend: "claude" })), { kind: "engine", engine: "claude" });
+      // An engine pin alone is the choice while the API answers with a subscription, not while it forwards to its provider.
+      assert.deepEqual(keyChoice(key({ backend_engine: "claude" }), row()), { kind: "engine", engine: "claude" });
+      assert.deepEqual(keyChoice(key({ backend_engine: "claude" }), api), { kind: "default" });
       assert.deepEqual(keyChoice(key({ source: "upstream", provider_key_id: 7 }), api), { kind: "provider", keyId: 7 });
       assert.deepEqual(keyChoice(key({ source: "upstream" }), api), { kind: "provider", keyId: null });
     });
