@@ -49,7 +49,9 @@
 
 <PageShell title="Account" description="Your sign-in security, appearance and paired devices." width="narrow">
   <ProfileSection />
-  <Tabs.Root value={current} onValueChange={selectTab} class="mt-6 space-y-6">
+  <!-- Function binding: the URL alone selects. A plain `value` lets the tab strip
+       mark a tab before its navigation lands, and keep it if that never happens. -->
+  <Tabs.Root bind:value={() => current, selectTab} class="mt-6 space-y-6">
     <div bind:this={tabScroller} class="max-w-full overflow-x-auto p-1 -m-1">
       <Tabs.List aria-label="Account settings" class="w-max justify-start">
         {#each tabs as tab (tab.value)}

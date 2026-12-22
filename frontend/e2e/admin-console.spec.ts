@@ -1731,10 +1731,20 @@ test("account tabs preserve drafts, deep links and browser history", async ({ pa
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await page.getByRole("tab", { name: "Security", exact: true }).focus();
+  // A tab is selected by the URL alone: never before the navigation it starts
+  // has landed, or a later link or Back would be overwritten by that navigation.
+  const hashAtSelection = await page.getByRole("tab", { name: "Appearance", exact: true }).evaluateHandle((tab) => {
+    const seen: string[] = [];
+    new MutationObserver(() => { if (tab.getAttribute("aria-selected") === "true") seen.push(location.hash); })
+      .observe(tab, { attributeFilter: ["aria-selected"] });
+    return seen;
+  });
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Appearance", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("tab", { selected: true })).toHaveText("Appearance");
+  await expect(page).toHaveURL(/\/admin\/account#appearance$/);
+  expect(await hashAtSelection.jsonValue()).toEqual(["#appearance"]);
   await page.goto("/admin/account#unknown");
   await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
   await page.goto("/admin/account#profile");
