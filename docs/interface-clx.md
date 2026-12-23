@@ -1976,16 +1976,19 @@ auto or bypass mode before do not change that (measured with 2.1.357). So:
   (`api/src/services/mcp-tools/read-only.ts`) for the orchestrator MCP and
   `readOnlyTools` (`wrappers/cxx/internal/agentbus/mcp_catalog.go`) for
   `cxx-agent`, from cxx 1.1.18. A new tool that only reads belongs in its list.
-- A few `cxx-agent` tools write only the session's own record or speak to its
-  operator (`sessionTools` in `wrappers/cxx/internal/agentportal/session_tools.go`:
+- A few `cxx-agent` tools write only the session's own record, speak to its
+  operator or talk to other agents (`sessionTools` in `wrappers/cxx/internal/agentportal/session_tools.go`:
   `agent_session_name`, `agent_work_state`, `agent_context_update`,
   `agent_listen`, `agent_processed`, `agent_receiver_status`,
   `agent_receiver_reply`, `agent_portal_say`, `agent_portal_ask`,
-  `agent_portal_resolve`, `agent_attachment_get`). They are not marked read-only;
+  `agent_portal_resolve`, `agent_attachment_get`; from cxx 1.1.19 also
+  `agent_send`, `agent_reply`, `agent_chat_send`, `agent_room_send` and
+  `agent_conf_say`). They are not marked read-only;
   the `cxx-receiver` plugin's `PermissionRequest` hook answers for exactly these.
   A `permissions.deny` rule still wins.
-- Every other write (peer messages, claims, Git Director, memory, spawn) still
-  asks in plan mode.
+- Every other write still asks in plan mode: handing out work (`agent_request`,
+  `agent_conf_dispatch`, `agent_spawn`), claims, Git Director and memory. The
+  text of an `agent_send` can still ask a peer to act; no tool rule prevents that.
 
 ## Adding fields
 

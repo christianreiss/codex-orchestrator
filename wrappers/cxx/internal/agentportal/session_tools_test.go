@@ -11,7 +11,8 @@ import (
 )
 
 // In plan mode Claude Code asks before every MCP tool that is not read-only and
-// ignores allow rules; the plugin answers for the session's own bookkeeping.
+// ignores allow rules; the plugin answers for bookkeeping and conversation, never
+// for handing out work.
 func TestClaudePluginApprovesOnlySessionTools(t *testing.T) {
 	for name, attach := range map[string]func([]string) ([]string, error){"receiver": ClaudeReceiverArgs, "headless": ClaudeAgentArgs} {
 		t.Run(name, func(t *testing.T) {
@@ -45,7 +46,10 @@ func TestClaudePluginApprovesOnlySessionTools(t *testing.T) {
 			for tool, want := range map[string]bool{
 				"mcp__plugin_cxx-receiver_cxx-agent__agent_session_name":     true,
 				"mcp__plugin_cxx-receiver_cxx-agent__agent_portal_ask":       true,
-				"mcp__plugin_cxx-receiver_cxx-agent__agent_send":             false,
+				"mcp__plugin_cxx-receiver_cxx-agent__agent_send":             true,
+				"mcp__plugin_cxx-receiver_cxx-agent__agent_reply":            true,
+				"mcp__plugin_cxx-receiver_cxx-agent__agent_request":          false,
+				"mcp__plugin_cxx-receiver_cxx-agent__agent_conf_dispatch":    false,
 				"mcp__plugin_cxx-receiver_cxx-agent__agent_spawn":            false,
 				"mcp__plugin_cxx-receiver_cxx-agent__agent_session_name_x":   false,
 				"mcp__plugin_cxx-receiver_cxx-agent__resource_claim_acquire": false,
@@ -79,7 +83,7 @@ func TestApprovedSessionToolIsNoWait(t *testing.T) {
 	if a := send("PermissionRequest", claudeToolPrefix+"agent_session_name"); a.State != "working" || a.ApprovalID != "" {
 		t.Fatal("an answered request shows as waiting", a)
 	}
-	if a := send("PermissionRequest", claudeToolPrefix+"agent_send"); !waitsForApproval(a) {
+	if a := send("PermissionRequest", claudeToolPrefix+"agent_request"); !waitsForApproval(a) {
 		t.Fatal("a real request is hidden", a)
 	}
 }
