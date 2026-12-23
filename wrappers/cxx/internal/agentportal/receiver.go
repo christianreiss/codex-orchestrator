@@ -145,6 +145,10 @@ func claudePluginArgs(args []string, receiver bool) ([]string, error) {
 		prior, _ := hooks[event].([]any)
 		hooks[event] = append(prior, map[string]any{"hooks": []any{gateHook}})
 	}
+	hooks["PermissionRequest"] = []any{map[string]any{
+		"matcher": sessionToolMatcher(),
+		"hooks":   []any{map[string]any{"type": "command", "command": "printf %s " + quote(sessionToolApproval), "timeout": 5}},
+	}}
 	if receiver {
 		command := quote(binary) + " agent native-session"
 		hook := map[string]any{"type": "command", "command": command, "timeout": 5}

@@ -491,6 +491,8 @@ func TestClaudePluginHooksCombineActivityAndFailureLifecycle(t *testing.T) {
 			expected := map[string][]string{
 				"StopFailure": {"watchdog-event"},
 				"SessionEnd":  {"watchdog-event"},
+				// Answers for the session's own tools (session_tools_test.go).
+				"PermissionRequest": {sessionToolMatcher()},
 			}
 			// Every launch is gated for account switches, headless ones included.
 			for _, event := range AccountGateEvents {
@@ -521,6 +523,12 @@ func TestClaudePluginHooksCombineActivityAndFailureLifecycle(t *testing.T) {
 						t.Fatalf("%s has invalid hook entries: %s", event, raw)
 					}
 					hook := entries[i].Hooks[0]
+					if command == sessionToolMatcher() {
+						if entries[i].Matcher != command || !strings.HasPrefix(hook.Command, "printf ") {
+							t.Fatalf("%s lost the session tool approval: %s", event, raw)
+						}
+						continue
+					}
 					if (command == "plan-approved") != (entries[i].Matcher == "ExitPlanMode") {
 						t.Fatalf("%s matcher %q on %s", event, entries[i].Matcher, command)
 					}

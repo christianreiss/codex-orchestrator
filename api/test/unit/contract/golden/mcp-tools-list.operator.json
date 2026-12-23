@@ -113,6 +113,9 @@
             }
           }
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -220,6 +223,9 @@
             }
           }
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -237,6 +243,9 @@
               "format": "uuid"
             }
           }
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -488,6 +497,9 @@
             "operation_id"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -532,6 +544,9 @@
             "id"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -556,6 +571,9 @@
           "required": [
             "query"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -601,6 +619,9 @@
             }
           }
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -633,6 +654,9 @@
             "query"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -663,6 +687,9 @@
           "required": [
             "slug"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -822,6 +849,9 @@
             }
           }
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -841,6 +871,9 @@
             }
           }
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -857,6 +890,9 @@
           "required": [
             "slug"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -925,6 +961,9 @@
           },
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -968,6 +1007,9 @@
             "slug"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -984,6 +1026,9 @@
           "required": [
             "slug"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -1002,6 +1047,9 @@
             "slug"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -1019,6 +1067,9 @@
             "slug"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -1035,6 +1086,9 @@
           "required": [
             "slug"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -1065,6 +1119,9 @@
           "required": [
             "slug"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -1415,6 +1472,9 @@
             "slug"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -1497,6 +1557,9 @@
             "slug"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -1517,6 +1580,9 @@
             "slug",
             "key"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -1651,6 +1717,9 @@
           "required": [
             "slug"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -1829,6 +1898,9 @@
             "slug"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -1879,6 +1951,9 @@
           },
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -1903,6 +1978,9 @@
             }
           }
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -1921,6 +1999,9 @@
           "required": [
             "slug"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -2003,6 +2084,9 @@
           },
           "required": []
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -2023,6 +2107,9 @@
           "required": [
             "workflow_id"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -2061,6 +2148,9 @@
           },
           "required": []
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -2098,6 +2188,9 @@
             "run_id"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -2106,6 +2199,9 @@
         "inputSchema": {
           "type": "object",
           "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -2122,6 +2218,9 @@
           "required": [
             "uri"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -2211,6 +2310,9 @@
           ],
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -2237,6 +2339,9 @@
           ],
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -2262,6 +2367,9 @@
             "slug"
           ],
           "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -2353,6 +2461,9 @@
           ],
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -2413,6 +2524,9 @@
           ],
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -2450,6 +2564,9 @@
             "slug"
           ],
           "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -4138,6 +4255,9 @@
           },
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -4162,6 +4282,9 @@
             }
           },
           "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -4633,6 +4756,9 @@
           },
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -4919,6 +5045,9 @@
             "card"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -5018,6 +5147,9 @@
             }
           }
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -5098,6 +5230,9 @@
           "required": [
             "request_id"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -5311,6 +5446,9 @@
             "job_id"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -5343,6 +5481,9 @@
           "required": [
             "job_id"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -5377,6 +5518,9 @@
             "job_id"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -5394,6 +5538,9 @@
           "required": [
             "project"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -5425,6 +5572,9 @@
               "type": "integer"
             }
           }
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -5494,6 +5644,9 @@
             "id"
           ]
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -5509,6 +5662,9 @@
           "required": [
             "id"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -5548,6 +5704,9 @@
           "required": [
             "path"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         }
       },
       {
@@ -5593,6 +5752,9 @@
           "required": [
             "path"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         }
       },
       {
@@ -5609,6 +5771,9 @@
           "required": [
             "path"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         }
       },
       {
@@ -5625,6 +5790,9 @@
           "required": [
             "path"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         }
       },
       {
@@ -5651,6 +5819,9 @@
             "path",
             "pattern"
           ]
+        },
+        "annotations": {
+          "readOnlyHint": true
         }
       },
       {
@@ -5698,6 +5869,9 @@
           "required": [],
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -5714,6 +5888,9 @@
             "id"
           ],
           "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -5924,6 +6101,9 @@
           },
           "additionalProperties": false
         },
+        "annotations": {
+          "readOnlyHint": true
+        },
         "capability": "host"
       },
       {
@@ -5939,6 +6119,9 @@
             }
           },
           "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },
@@ -5998,6 +6181,9 @@
             "plan"
           ],
           "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
         },
         "capability": "host"
       },

@@ -153,3 +153,32 @@ func TestMCPCatalogCompatibility(t *testing.T) {
 		})
 	}
 }
+
+// Claude Code's plan mode asks before every MCP tool without readOnlyHint, so a
+// read must carry it and a write must not.
+func TestMCPCatalogMarksReadOnlyTools(t *testing.T) {
+	var catalog []struct {
+		Name        string `json:"name"`
+		Annotations struct {
+			ReadOnlyHint bool `json:"readOnlyHint"`
+		} `json:"annotations"`
+	}
+	if err := json.Unmarshal(toolCatalogJSON(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	marked := 0
+	for _, tool := range catalog {
+		if tool.Annotations.ReadOnlyHint != readOnlyTools[tool.Name] {
+			t.Errorf("%s: readOnlyHint %v", tool.Name, tool.Annotations.ReadOnlyHint)
+		}
+		if tool.Annotations.ReadOnlyHint {
+			marked++
+		}
+		if mcpTools[tool.Name].notSentSafe && !tool.Annotations.ReadOnlyHint {
+			t.Errorf("%s is declared read-only in mcpTools but not marked", tool.Name)
+		}
+	}
+	if marked != len(readOnlyTools) {
+		t.Errorf("readOnlyTools names %d tools, %d are served", len(readOnlyTools), marked)
+	}
+}

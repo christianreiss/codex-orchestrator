@@ -1,5 +1,5 @@
 import { ValidationError } from '../../http/errors.js';
-import { ENGINE_CLAUDE } from '../../util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_COMMANDS } from '../../util/engine.js';
 import { AGENT_MESSAGING_TOOLS, CLAUDE_AGENT_MESSAGING_SERVER } from '../agent-messaging-tool-names.js';
 import { RESPONSE_VERBOSITY_OUTPUT_STYLE_NAMES } from '../agent-response-style.js';
 import { assertClaudeSettingsModelSupport } from '../claude-model-support.js';
@@ -14,6 +14,7 @@ import {
   validateClaudeFastModeAuthoring,
   type NormalizedSettings,
 } from '../config-normalizer.js';
+import { PREAPPROVED_READ_TOOLS } from '../mcp-tools/read-only.js';
 import { assertNativeConfigSupport } from '../native-config-support.js';
 import { sha256Hex } from '../../security/hash.js';
 import { versionCompare } from '../wrapper-bin-registry.js';
@@ -97,9 +98,8 @@ export function renderClaudeSettings(settings: NormalizedSettings): string {
 }
 
 /**
- * The memory tools an agent needs to CURATE rather than merely read. Listing,
- * searching, and reading are deliberately absent: they were already allowed, and
- * that asymmetry is the problem being fixed, not a pattern to extend.
+ * The memory tools an agent needs to CURATE rather than merely read. The reads
+ * are `PREAPPROVED_READ_TOOLS`, approved on the orchestrator's own server only.
  *
  * Every name must be a tool `mcp-tools.ts` registers; the rename guard is
  * `test/unit/services/mcp-tool-name-liveness.test.ts`.
@@ -283,6 +283,13 @@ export function renderClaudeSettingsPartial(
   const curationAllow = Object.keys(servers).flatMap((server) =>
     CURATION_TOOLS.map((tool) => `mcp__${server}__${tool}`),
   );
+  // The orchestrator's own reads. Plan mode runs an MCP tool without asking only
+  // if it is both annotated read-only and allowed here; without the rule the
+  // auto-mode classifier or the user decides on every lookup.
+  const orchestrator = ENGINE_COMMANDS[ENGINE_CLAUDE];
+  const readAllow = orchestrator in servers
+    ? PREAPPROVED_READ_TOOLS.map((tool) => `mcp__${orchestrator}__${tool}`)
+    : [];
   // Not derived from `servers` like the curation rules above: on Claude the
   // messaging server is provided by clx's per-launch `cxx-receiver` plugin and
   // therefore never appears in the rendered `mcpServers`. The fleet switch is
@@ -309,7 +316,7 @@ export function renderClaudeSettingsPartial(
   if (curationAllow.length > 0 || agentMessagingAllow.length > 0 || WRAPPER_COMMAND_ALLOW.length > 0) {
     const existing = Array.isArray(perms['allow']) ? (perms['allow'] as string[]) : [];
     perms['allow'] = [
-      ...new Set([...existing, ...curationAllow, ...agentMessagingAllow, ...WRAPPER_COMMAND_ALLOW]),
+      ...new Set([...existing, ...curationAllow, ...readAllow, ...agentMessagingAllow, ...WRAPPER_COMMAND_ALLOW]),
     ];
     if (!owned.includes('permissions.allow')) owned.push('permissions.allow');
   }

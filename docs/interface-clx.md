@@ -1931,6 +1931,9 @@ change the model.
   on Claude the messaging server is provided by the wrapper's own `cxx-receiver`
   plugin (see below), and Claude Code keys a plugin-provided server as
   `plugin:<plugin>:<server>`, normalising `:` to `_` in the tool identifier.
+  The orchestrator's own reads (`mcp__clx__<tool>` for `PREAPPROVED_READ_TOOLS`,
+  `api/src/services/mcp-tools/read-only.ts`; not `secret_get` and `fs_*`) are
+  allowed on the `clx` server only. For plan mode see *Plan mode and MCP tools*.
   `Bash(clx:*)` and `Bash(cxx:*)` are always added: the wrapper's own CLI is how
   an agent inspects the fleet it is running inside, and the fleet documentation
   tells it to.
@@ -1961,6 +1964,28 @@ change the model.
   `ANTHROPIC_MODEL` after inheriting the environment, so the signed override
   wins; an existing `ANTHROPIC_MODEL` is only the fallback when the signed
   override is absent. Subagent-level model lives in each file's frontmatter.
+
+## Plan mode and MCP tools
+
+In plan mode Claude Code asks before every MCP tool whose `tools/list` entry
+lacks `annotations.readOnlyHint: true` ("Cannot call … while in plan mode").
+`permissions.allow`, a `PreToolUse` hook that allows, and a session that was in
+auto or bypass mode before do not change that (measured with 2.1.357). So:
+
+- Both servers mark their reads: `READ_ONLY_TOOLS`
+  (`api/src/services/mcp-tools/read-only.ts`) for the orchestrator MCP and
+  `readOnlyTools` (`wrappers/cxx/internal/agentbus/mcp_catalog.go`) for
+  `cxx-agent`, from cxx 1.1.18. A new tool that only reads belongs in its list.
+- A few `cxx-agent` tools write only the session's own record or speak to its
+  operator (`sessionTools` in `wrappers/cxx/internal/agentportal/session_tools.go`:
+  `agent_session_name`, `agent_work_state`, `agent_context_update`,
+  `agent_listen`, `agent_processed`, `agent_receiver_status`,
+  `agent_receiver_reply`, `agent_portal_say`, `agent_portal_ask`,
+  `agent_portal_resolve`, `agent_attachment_get`). They are not marked read-only;
+  the `cxx-receiver` plugin's `PermissionRequest` hook answers for exactly these.
+  A `permissions.deny` rule still wins.
+- Every other write (peer messages, claims, Git Director, memory, spawn) still
+  asks in plan mode.
 
 ## Adding fields
 

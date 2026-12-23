@@ -4,6 +4,37 @@ import (
 	"encoding/json"
 )
 
+// readOnlyTools are the tools whose every call only reads. The catalogue marks
+// them with annotations.readOnlyHint: in plan mode Claude Code asks before each
+// MCP tool without that mark, whatever its allow rules or the mode before say.
+// A write listed here would run in plan mode without a question, so
+// resource_claim_status (it can renew) and agent_work_state (it reports) are not.
+var readOnlyTools = map[string]bool{
+	"quota_get":                  true,
+	"account_status":             true,
+	"watchdog_get":               true,
+	"advisor_status":             true,
+	"agent_spawn_status":         true,
+	"agent_reboot_status":        true,
+	"agent_chat_list":            true,
+	"agent_chat_read":            true,
+	"agent_context_get":          true,
+	"agent_room_list":            true,
+	"agent_room_read":            true,
+	"agent_workflow_run_current": true,
+	"agent_self":                 true,
+	"agent_translate":            true,
+	"agent_list":                 true,
+	"agent_group_list":           true,
+	"agent_group_members":        true,
+	"agent_subscriptions":        true,
+	"agent_wait":                 true,
+	"agent_digest_get":           true,
+	"agent_message_get":          true,
+	"agent_conf_roster":          true,
+	"agent_conf_list":            true,
+}
+
 func deliveryClaimProperty() map[string]any {
 	return map[string]any{"type": "string", "format": "uuid", "description": "Original accepted delivery claim UUID. Omit when the receiver holds this message locally; it is injected by message_id. Supply the original claim when reconciling a result without local receipt state. Never invent a claim; server ownership and lease checks still apply."}
 }
@@ -174,6 +205,11 @@ func toolCatalogJSON() []byte {
 	tools = append(tools, chatTools()...)
 	tools = append(tools, coordinationTools()...)
 	tools = append(tools, workflowTools()...)
+	for _, t := range tools {
+		if name, _ := t["name"].(string); readOnlyTools[name] {
+			t["annotations"] = map[string]any{"readOnlyHint": true}
+		}
+	}
 	raw, _ := json.Marshal(tools)
 	return raw
 }

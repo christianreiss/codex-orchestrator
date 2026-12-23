@@ -73,6 +73,10 @@ func (b *Broker) activityHook(w http.ResponseWriter, raw []byte) {
 		writeBrokerError(w, 400, "activity_hook_invalid", "Invalid hook")
 		return
 	}
+	if h.Event == "PermissionRequest" && approvedSessionTool(h.Tool) {
+		// Answered by the plugin's own hook: the tool goes on, nobody waits.
+		h.Event = "PreToolUse"
+	}
 	b.nativeMu.Lock()
 	defer b.nativeMu.Unlock()
 	// SessionStart can only warn. Recheck a picked transcript before native

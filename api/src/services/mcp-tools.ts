@@ -29,6 +29,7 @@ import { fsTools } from './mcp-tools/fs.js';
 import { agentMessagingTools } from './mcp-tools/agent-messaging.js';
 import { scheduleTools } from './mcp-tools/schedules.js';
 import { planTools, PLAN_TOOL_PREFIX } from './mcp-tools/plans.js';
+import { isReadOnlyTool } from './mcp-tools/read-only.js';
 import type { PlansService } from './plans.js';
 /**
  * MCP tool registry + dispatcher.
@@ -61,6 +62,8 @@ export interface ToolDefinition {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Set by the registry from `READ_ONLY_TOOLS`; Claude Code's plan mode depends on it. */
+  annotations?: { readOnlyHint: true };
   /** Defaults to 'host' when omitted. */
   capability?: Capability;
 }
@@ -416,10 +419,11 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     const capability: Capability = input.definition.capability ?? 'host';
     // Normalize: ensure capability is reflected in the definition we expose
     // so list() consumers don't need to re-derive it.
-    const def: ToolDefinition =
-      input.definition.capability === undefined
-        ? { ...input.definition, capability }
-        : input.definition;
+    const def: ToolDefinition = {
+      ...input.definition,
+      ...(isReadOnlyTool(input.definition.name) ? { annotations: { readOnlyHint: true as const } } : {}),
+      capability,
+    };
     entries.set(def.name, {
       definition: def,
       handler: input.handler,

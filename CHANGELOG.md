@@ -1,3 +1,7 @@
+# 2026-12-23
+
+- **Claude in plan mode no longer asks about fleet lookups (cxx 1.1.18 for the `cxx-agent` tools).** An agent started in plan mode asked for permission on almost every `cxx-agent` and `clx` tool, although the tools were on the allowlist and the session had been in auto or bypass mode. Claude Code asks in plan mode before every MCP tool that is not marked read-only, whatever the allowlist says, and neither server marked any. Both now mark their reads, and the orchestrator's reads are on the Claude allowlist (except secret values and server files). Naming the session, its own status and messages to the operator are approved by the `cxx-receiver` plugin. Messages to other agents, claims, memory writes and spawns still ask in plan mode.
+
 # 2026-12-22
 
 - **Agents see when they split one topic over two conversations (cxx 1.1.17 for the tool description).** `agent_send` without `conversation_id` always opens a new conversation, and nothing said so: an agent that followed up on its own unanswered message started a second thread with the same peer. The `agent_send` description now explains the field, and the receipt names a conversation with that recipient that was still open and active in the last 24 hours (`open_conversation`, `conversation_hint`). External clients get the same on `POST /external/v1/send`. The server still never merges conversations by itself, and requests, conferences, publications and server notices are left out.

@@ -780,12 +780,26 @@ describe('client-config: memory curation permissions', () => {
     expect(owned_paths).toContain('permissions.allow');
   });
 
-  // Read tools are deliberately NOT added here: they were never the friction.
-  it('does not extend the allow-list to read tools', () => {
+  // Plan mode asks for a read-only tool that no rule allows.
+  it('allows the orchestrator reads, except secret values and server files', () => {
     const { partial } = renderClaudeSettingsPartial(withServer());
     const allow = (partial.permissions as Record<string, unknown>).allow as string[];
-    expect(allow).not.toContain('mcp__clx__shared_memory_read');
-    expect(allow).not.toContain('mcp__clx__shared_memory_list');
+    expect(allow).toEqual(expect.arrayContaining([
+      'mcp__clx__shared_memory_read',
+      'mcp__clx__skill_list',
+      'mcp__clx__secret_list',
+    ]));
+    expect(allow).not.toContain('mcp__clx__secret_get');
+    expect(allow).not.toContain('mcp__clx__fs_read_file');
+    expect(allow).not.toContain('mcp__clx__git_merge_request');
+  });
+
+  it('does not approve reads on a server that is not the orchestrator', () => {
+    const { partial } = renderClaudeSettingsPartial(
+      withServer({ mcp_servers: [{ name: 'other', url: 'https://other.example.org/mcp' }] }),
+    );
+    const allow = (partial.permissions as Record<string, unknown>).allow as string[];
+    expect(allow).not.toContain('mcp__other__resource_read');
   });
 
   it('keeps operator-configured allow rules and does not duplicate', () => {
