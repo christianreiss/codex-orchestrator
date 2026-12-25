@@ -27,6 +27,9 @@ const DOC = resolve(import.meta.dirname, '../../../../docs/interface-db.md');
  * is normally to fix the doc, not to list the name here.
  */
 const NOT_A_COLUMN = new Set<string>([
+  'agent_resource_claims.owner_offline', // A value of its uncertainty_reason column.
+  'agent_resource_claims.owner_offline_24h', // A value of its uncertainty_reason column.
+  'agent_resource_claims.session_ended', // A value of its uncertainty_reason column.
   'coord_project_board_columns.project_card_release', // An MCP tool name, not a column.
   'coord_project_cards.project_changes', // An MCP tool name, not a column.
   'coord_project_memories.deleted_at', // Names the column this table deliberately lacks.
