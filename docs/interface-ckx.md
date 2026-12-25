@@ -456,6 +456,18 @@ Full managed hook table (`internal/kimi/runtime.go`, `[[hooks]]`, each
 | `Interrupt` | `agent activity-event` | Idle after interruption |
 | `SessionEnd` | `agent activity-event` | Idle at session end |
 
+Only the root agent's hooks count. Kimi 2.11.0 and later send `agent_id` with
+every agent-level hook: `"main"` for the root, the subagent's own id (such as
+`agent-0`) inside a subagent. 2.10.0 sends it only with the permission hooks,
+and session-level hooks (`SessionStart`, `SessionEnd`) never carry one. For Kimi
+an empty id or `main` is the root turn (`agentportal.SubagentHook`); for every
+other engine any id is a subagent. A hook with another id reports no activity,
+moves neither the turn proof nor the idle point of an account switch, rings no
+pending message, blocks no `Stop` and sends no watchdog or quota report. A
+subagent's `Stop` fires while the root turn still runs; a release that names no
+agent there cannot be told apart and still reports the root idle until the next
+hook.
+
 The two poll commands are:
 `cxx agent poll --hook UserPromptSubmit --dialect kimi` and
 `cxx agent poll --hook Stop --dialect kimi`. The `kimi` dialect maps the
@@ -483,7 +495,10 @@ ordinary durable claim and explicit result. The opt-in
 `TestKimiNativeHooksCanary` (`CXX_KIMI_CANARY_BIN` names a real binary; loopback
 provider, temporary home) checks that the provider receives the
 `UserPromptSubmit` ring and a later request carrying the blocking `Stop` hook's
-stderr; use a canonical absolute temporary directory for it.
+stderr, and that `UserPromptSubmit` and `Stop` name the root agent as `main`
+(2.11.0 and later); use a canonical absolute temporary directory for it. A
+release whose `-p` run exits before `Stop` fails its last check, after the
+identity checks.
 
 `UserPromptSubmit` also carries the credential notice (for
 example "now runs on account …" after an account switch) when the mailbox is
@@ -649,8 +664,8 @@ is the way to verify it.
   `quota_limit: true`, so the server marks the account exhausted and requests
   an urgent move; `APIProviderRateLimitError` and
   `APIProviderOverloadedError` report capacity only and never mark the
-  account. Subagent failures and other classes are not reported; that
-  includes a rejected login: no Kimi error class for it has been captured, so
+  account. Subagent failures (any `agent_id` but `main`) and other classes are
+  not reported; that includes a rejected login: no Kimi error class for it has been captured, so
   ckx sends no `failure: auth` (Claude and Codex do). The capacity report also
   feeds the existing per-engine quota recovery of the session watchdog
   (`watchdog/activity`), whatever the switching setting says; the exhaustion

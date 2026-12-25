@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -43,6 +44,17 @@ type ActivityHook struct {
 // an occupied transcript before the model or tool runs.
 func ClaudeWriterHook(event string) bool {
 	return event == "UserPromptSubmit" || event == "PreToolUse"
+}
+
+// kimiRootAgentID is Kimi's id for a session's main agent (MAIN_AGENT_ID).
+const kimiRootAgentID = "main"
+
+// SubagentHook reports whether a hook's agent_id names a subagent. Only Kimi
+// also names the root agent: 2.11.0 on every agent-level hook, 2.10.0 on the
+// permission hooks. Every other engine sends an id for subagents only.
+func SubagentHook(engine, agentID string) bool {
+	agentID = strings.TrimSpace(agentID)
+	return agentID != "" && (engine != "kimi" || agentID != kimiRootAgentID)
 }
 
 func ClaudeActivity(h ActivityHook) ActivityObservation {
@@ -109,6 +121,9 @@ func (b *Broker) activityHook(w http.ResponseWriter, raw []byte) {
 			if h.AgentID != "" || h.Event == "SubagentStop" {
 				h.Event = ""
 			}
+		} else if SubagentHook(b.session.Engine, h.AgentID) {
+			// A Kimi subagent's turn is not the root turn either.
+			h.Event = ""
 		}
 	}
 	if h.Event != "" {

@@ -165,12 +165,18 @@ func runKimiPoll(event string, stdin io.Reader, stdout, stderr io.Writer) error 
 	var input struct {
 		ID    string `json:"session_id"`
 		Event string `json:"hook_event_name"`
+		Agent string `json:"agent_id"`
 		// Kimi 2.9.0+ runs Stop again after a Stop continuation turn with
 		// stop_hook_active true and discards any block it returns. Older
 		// releases never call Stop for that turn and send no such field.
 		Continuation any `json:"stop_hook_active"`
 	}
 	if json.Unmarshal(raw, &input) != nil || !kimiSessionID(input.ID) || input.Event != event {
+		return nil
+	}
+	// A subagent's prompt or Stop is no root turn boundary: it reports nothing
+	// and leaves the once-per-message ring to the root agent.
+	if subagentHook(input.Agent) {
 		return nil
 	}
 	client, err := sessionClientFromEnv(3 * time.Second)
