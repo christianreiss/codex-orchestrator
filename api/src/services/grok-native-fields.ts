@@ -1,7 +1,8 @@
 /** Grok Build native field registry, audited 2026-12-04.
- * Published npm latest and native stable: 1.0.112 (2026-12-12); fields audited through 1.0.112 (2026-12-13). Bundled 26-config-reference.md
- * SHA-256: df2ed9bef58d253dfccce3b4f55e58667b2a8a768e01883e041d10f250257c6e
- * (1.0.98–1.0.103 shipped 6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51;
+ * Published npm latest and native stable: 1.0.112 (2026-12-12); fields audited through 1.0.116 (2026-12-25). Bundled 26-config-reference.md
+ * SHA-256 (1.0.116): e8f2958ed9eb71362ba311ff2aed2a3291716bb85ff47cd13e8b83a572c67f51
+ * (1.0.112 shipped df2ed9bef58d253dfccce3b4f55e58667b2a8a768e01883e041d10f250257c6e;
+ * 1.0.98–1.0.103 shipped 6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51;
  * 1.0.92 reference
  * ff38e8d0ba54e357f58e211a873e57235a8c170829465ccbf872db43eb854387).
  * Public source (Apache-2.0; supplemented by the newer bundled reference):
@@ -52,6 +53,12 @@ export const GROK_1106_UI_FIELDS = ['double_escape', 'shortcut_hints'] as const;
 export const GROK_1106_NETWORK_FIELDS = ['http_compatibility'] as const;
 /** First accepted by the 1.0.111 offline inspector (1.0.110 reports them as unrecognized). */
 export const GROK_1111_FEATURES = ['saved_cloud_turns', 'collapsed_shortcuts_footer', 'cursor_project_policy'] as const;
+/** First accepted by each release's offline inspector (the release before reports them as unrecognized). */
+export const GROK_1113_FEATURES = ['agentic_auto_review', 'math_rendering', 'plugin_refresh_on_open'] as const;
+export const GROK_1114_FEATURES = ['dashboard', 'detached_command_teardown', 'math_images'] as const;
+export const GROK_1114_UI_FIELDS = ['render_math'] as const;
+export const GROK_1115_FEATURES = ['own_mode_session_takeover', 'relay_idle_detach'] as const;
+export const GROK_1116_UI_FIELDS = ['sidebar_default_open'] as const;
 
 export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "env.*": ["string"],
@@ -75,6 +82,14 @@ export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "features.saved_cloud_turns": ["boolean"],
   "features.collapsed_shortcuts_footer": ["boolean"],
   "features.cursor_project_policy": ["boolean"],
+  "features.agentic_auto_review": ["boolean"],
+  "features.math_rendering": ["boolean"],
+  "features.plugin_refresh_on_open": ["boolean"],
+  "features.dashboard": ["boolean"],
+  "features.detached_command_teardown": ["boolean"],
+  "features.math_images": ["boolean"],
+  "features.own_mode_session_takeover": ["boolean"],
+  "features.relay_idle_detach": ["boolean"],
   "features.slow_link_paint_floor": ["boolean"],
   "mcp_servers.*.headers_helper": ["string"],
   "model.*.prompt_harness": ["string"],
@@ -89,6 +104,8 @@ export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "ui.shortcut_hints": ["=full", "=minimal"],
   "ui.inline_turn_status": ["boolean"],
   "ui.link_urls": ["=auto", "=show"],
+  "ui.render_math": ["=auto", "=unicode", "=simple", "=off"],
+  "ui.sidebar_default_open": ["boolean"],
   "ui.timestamp_format": ["=12h", "=24h"],
   "ui.turn_token_count": ["boolean"],
 

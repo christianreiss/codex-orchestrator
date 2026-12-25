@@ -190,6 +190,7 @@ export function normalizeGrokNativeSettings(raw: unknown, nestedOverride = false
     headless_team_check: policyOnly,
     first_party_plugin_list_check: policyOnly,
     third_party_plugin_import_check: policyOnly,
+    required_team_plugins: policyOnly,
     idle_root_unload: 'background root unloading is not integrated with the lifetime of the managed native receiver',
     proc_protection: 'same-user /proc isolation has not been verified with managed process identity and shutdown checks',
   };
@@ -289,12 +290,13 @@ export function normalizeGrokNativeSettings(raw: unknown, nestedOverride = false
     [['prompt_suggestions', 'max_output_tokens'], 16, 256],
     [['long_reasoning_reminder', 'tokens'], 100, 200000],
     [['long_reasoning_reminder', 'delay'], 0, 10],
-    [['models', 'subagent_rate_limit_max_attempts'], 0, 32],
+    // 0–32 before 1.0.113; grokNativeMinimum gates values above 32.
+    [['models', 'subagent_rate_limit_max_attempts'], 0, 64],
   ];
   for (const name of Object.keys(grokRecord(value.model))) {
     ranges.push(
       [['model', name, 'auto_compact_threshold_percent'], 0, 100],
-      [['model', name, 'subagent_rate_limit_max_attempts'], 0, 32],
+      [['model', name, 'subagent_rate_limit_max_attempts'], 0, 64],
     );
   }
   for (const [path, min, max] of ranges) {

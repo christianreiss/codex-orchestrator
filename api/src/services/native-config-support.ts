@@ -1,5 +1,5 @@
 import { kimiNativeMinimum } from './kimi-native-settings.js';
-import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES, GROK_1105_FEATURES, GROK_1106_UI_FIELDS, GROK_1106_NETWORK_FIELDS, GROK_1111_FEATURES } from './grok-native-fields.js';
+import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES, GROK_1105_FEATURES, GROK_1106_UI_FIELDS, GROK_1106_NETWORK_FIELDS, GROK_1111_FEATURES, GROK_1113_FEATURES, GROK_1114_FEATURES, GROK_1114_UI_FIELDS, GROK_1115_FEATURES, GROK_1116_UI_FIELDS } from './grok-native-fields.js';
 import { needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174, needsCodex175, needsCodex176, needsCodex177 } from './codex-native-capabilities.js';
 import type { Host } from '../db/schema.js';
 import { cliTooOld, ValidationError } from '../http/errors.js';
@@ -96,6 +96,13 @@ function grokNativeMinimum(native: Record<string, unknown>, observed?: string, i
     || GROK_1106_NETWORK_FIELDS.some(key => has(record(native.network), key))) require('1.0.106');
   // 1.0.111: the 1.0.110 offline inspector reports all three as unrecognized config keys.
   if (GROK_1111_FEATURES.some(key => has(features, key))) require('1.0.111');
+  // 1.0.113–1.0.116 additions, floors proven with each release's offline inspector.
+  // 1.0.113 also raised the subagent rate-limit retries from 0–32 to 0–64; older hosts would not honour more.
+  if (GROK_1113_FEATURES.some(key => has(features, key))
+    || [native.models, ...Object.values(record(native.model))].some(value => Number(record(value).subagent_rate_limit_max_attempts) > 32)) require('1.0.113');
+  if (GROK_1114_FEATURES.some(key => has(features, key)) || GROK_1114_UI_FIELDS.some(key => has(ui, key))) require('1.0.114');
+  if (GROK_1115_FEATURES.some(key => has(features, key))) require('1.0.115');
+  if (GROK_1116_UI_FIELDS.some(key => has(ui, key))) require('1.0.116');
   if (includeOverrides && Array.isArray(native.version_overrides)) for (const layer of native.version_overrides) {
     const patch = record(layer);
     if (observed && !grokLayerApplies(patch, observed)) continue;
