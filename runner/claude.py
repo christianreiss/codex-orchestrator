@@ -419,7 +419,7 @@ def starts_with_command(prompt: str) -> bool:
     `/name`; `--disable-slash-commands` still answers the built-in ones. Such
     a prompt goes as a `stream_input` message, which the CLI delivers as
     written (2.1.337; probe_no_tools re-proves the delivery on every pin, last
-    on 2.1.355).
+    on 2.1.358).
     """
     return prompt.lstrip().startswith("/")
 

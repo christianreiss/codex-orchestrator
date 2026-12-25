@@ -68,7 +68,7 @@ RUN set -euo pipefail; \
     npm --version
 
 # --- Claude Code CLI (exact latest-normal release, verified) ---
-# npm `latest` (and `next`) as of 2026-12-22 (published 2026-12-22); vendor `stable` is 2.1.352.
+# npm `latest` (and `next`) as of 2026-12-25 (published 2026-12-24); vendor `stable` is 2.1.352.
 # Claude Opus 5.6 / Sonnet 5.6 need Claude Code >= 2.1.354.
 # No `|| true`. The previous form installed whatever npm served that minute and
 # swallowed the failure, so a registry hiccup produced an image that claimed
@@ -79,9 +79,9 @@ RUN set -euo pipefail; \
 # version; npm's postinstall hard-links or copies that binary to the `claude`
 # entry unchanged. The check runs after npm, so it detects a substituted
 # binary and fails the build; it does not stop the postinstall from running.
-ARG CLAUDE_CODE_VERSION=2.1.355
-ARG CLAUDE_CODE_SHA256_AMD64=74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2
-ARG CLAUDE_CODE_SHA256_ARM64=9122e782be1afe2477fc686d38ef821670a92d5a9ae1b7a24835bf924b4d9947
+ARG CLAUDE_CODE_VERSION=2.1.358
+ARG CLAUDE_CODE_SHA256_AMD64=b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5
+ARG CLAUDE_CODE_SHA256_ARM64=8e28298e689f84b8fbe66f09ecf9acade601a50383a2bf4631bb33dd1c21c401
 RUN set -euo pipefail; \
     case "${TARGETARCH:-amd64}" in \
       amd64) sha="$CLAUDE_CODE_SHA256_AMD64" ;; \
