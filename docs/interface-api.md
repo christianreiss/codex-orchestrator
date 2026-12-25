@@ -5768,9 +5768,10 @@ and native details in the final empty-choices chunk.
 Kimi stream-json reports neither token usage nor a stop reason: OpenAI usage
 and finish reason are `null`; Anthropic usage integers are zero (unavailable),
 with `stop_reason: null`. These are not measured zero-token requests.
-Rendered prompt plus system instructions are limited to **100000 UTF-8 bytes**
-for every Kimi backend route (`413 prompt_too_large` before credential access).
-NUL characters return `400 invalid_prompt` because prompts travel as argv.
+The former limit of 100000 UTF-8 bytes for prompt plus system instructions is gone:
+the runner's Kimi reads the prompt from a private file. The runner's own bounds
+apply as for every engine ([auth runner](auth-runner.md)). NUL characters return
+`400 invalid_prompt` before credential access.
 The runner uses `--agent-file` with `tools: []`, never `-p` with `--auto`/`--yolo`;
 permission deny rules alone are insufficient. See [runner isolation](auth-runner.md#kimi-execution-isolation).
 
@@ -6890,7 +6891,7 @@ Every turn is recorded in `advisor_turns`, with question and answer encrypted (s
 
 A bundle that cannot be built (no transcript, not a git repository, upload failure) never fails the ask. It is left out, and the tool result names it in `context_errors`. The role prompt lists each bundle with what it holds and marks it as evidence, not instructions. The server never reads the caller's checkout itself.
 
-**Kimi.** Kimi takes its prompt as one argv string capped at 100,000 UTF-8 bytes. When the question of a Kimi advisor is over 80,000 bytes, the server stores it as a 6-hour transfer (`advisor-question-<client_message_id>.md`), and the prompt names the transfer instead of cutting the question. With File Transfer switched off, that ask returns 422 `advisor_question_too_large`.
+**Kimi.** A headless Kimi prompt is capped at 100,000 UTF-8 bytes (see *Kimi headless prompt size*). When the question of a Kimi advisor is over 80,000 bytes, the server stores it as a 6-hour transfer (`advisor-question-<client_message_id>.md`), and the prompt names the transfer instead of cutting the question. With File Transfer switched off, that ask returns 422 `advisor_question_too_large`.
 
 During the first answer, `status: open`, `busy: true`, and `turns: 0` show an attached advisor at work. The counter records completed answers.
 
@@ -7096,7 +7097,8 @@ See [Android companion](android-companion.md#hosts) for the device-bearer host/s
 
 ### Kimi headless prompt size
 
-Kimi Code accepts headless prompts only through argv. Kimi daemon starts and
+Kimi Code before 2.11.0 accepts headless prompts only through argv, and the
+server does not know which release a host will run. Kimi daemon starts and
 follow-up turns reject input above **100000 UTF-8 bytes** at acceptance with
 HTTP 422 (`validation_failed`, `param: prompt`). The limit applies to agent,
 WebUI, companion and internally staged starts. Other engines keep their own
@@ -7104,7 +7106,8 @@ limits. Wake/Schedules accept at most 30000 UTF-8 bytes and peer
 instructions at most 32 KiB. Generated workflow coordination prompts also enforce
 the Kimi byte limit before queue acceptance. Both wrapper workers also check the
 fully rendered Kimi prompt (including delivery framing and session titles) before
-exec and report `Kimi prompt exceeds 100000 UTF-8 bytes` on failure.
+exec and report `Kimi prompt exceeds 100000 UTF-8 bytes` on failure, unless the
+installed Kimi Code proves to be 2.11.0 or newer.
 
 ### Daemon working directory
 

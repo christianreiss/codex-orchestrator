@@ -1621,7 +1621,8 @@ in one request, including Kimi.
 
 ### Kimi headless prompt size
 
-Kimi Code accepts headless prompts only through argv. Kimi daemon starts and
+Kimi Code before 2.11.0 accepts headless prompts only through argv, and the
+server does not know which release a host will run. Kimi daemon starts and
 follow-up turns reject input above **100000 UTF-8 bytes** at acceptance with
 HTTP 422 (`validation_failed`, `param: prompt`). The limit applies to agent,
 WebUI, companion and internally staged starts. Other engines keep their existing
@@ -1629,7 +1630,8 @@ limits. Wake/Schedules already accept at most 30000 UTF-8 bytes and peer
 instructions at most 32 KiB. Generated workflow coordination prompts also enforce
 the Kimi byte limit before queue acceptance. Both wrapper workers also check the
 fully rendered Kimi prompt (including delivery framing and session titles) before
-exec and report `Kimi prompt exceeds 100000 UTF-8 bytes` on failure.
+exec and report `Kimi prompt exceeds 100000 UTF-8 bytes` on failure, unless the
+installed Kimi Code proves to be 2.11.0 or newer.
 
 ### Daemon working directory
 
@@ -2036,8 +2038,7 @@ account selection, quota_get and warnings use 5 h / 7 d respectively.
 `/admin/kimi/*` mirrors the Grok administration surface. The independent gateway
 surface `/kimi/v1` uses `sk-ckx-` keys and starts disabled
 (`kimi_api_disabled=1`); operators may enable it explicitly. Kimi can serve any
-surface with its own model catalog and central auth owner. Text/system prompts
-are limited to 100000 UTF-8 bytes before credentials are read. Its runner
+surface with its own model catalog and central auth owner. Its runner
 invocations remove native tools with `--agent-file` / `tools: []`, since deny
 permission rules do not block Bash in print mode. Sampling, caps and images
 are rejected; usage and stop reasons remain unknown. See

@@ -140,7 +140,7 @@ func runOptions(o options, stdout, stderr io.Writer) int {
 		return 0
 	}
 	// Only `run` carries native argv; --execute words are a prompt that is sent
-	// through --prompt-file and must not be read as native commands or flags.
+	// on stdin and must not be read as native commands or flags.
 	if o.command == "run" {
 		if refusal := managedNativeRefusal(o.args); refusal != "" {
 			fmt.Fprintln(stderr, "ckx:", refusal)
@@ -158,7 +158,7 @@ func runOptions(o options, stdout, stderr io.Writer) int {
 			terminalui.Failure(stderr, "ckx", o.command, err)
 			return 1
 		}
-		return execute(ctx, path, o.args, native.NativeEnv(os.Environ()), stdout, stderr)
+		return execute(ctx, path, o.args, native.NativeEnv(os.Environ()), os.Stdin, stdout, stderr)
 	}
 	if o.command == "run" {
 		if service := nativeargs.UnsupportedService("kimi", o.args); service != "" {
@@ -492,10 +492,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	}
 	restorePool := pool.ActivateEnvironment()
 	defer restorePool()
-	args := append([]string(nil), o.args...)
-	if o.command == "execute" {
-		args = []string{"-p", strings.Join(o.args, " "), "--output-format", "stream-json"}
-	}
+	args, stdin := launchInput(o)
 	connection, portalErr := agentportal.StartConnection(ctx, cfg, agentportal.StartInput{NativeArgs: args, Engine: "kimi", InvocationKind: map[bool]string{true: "execute", false: "interactive"}[headless], Resumed: nativeargs.Resumed("kimi", args), UpstreamSessionID: agentportal.NativeResumeSessionID("kimi", args)})
 	identity, identityErr := connection.RequireIdentity(ctx, cfg)
 	if identityErr != nil {
@@ -636,6 +633,11 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			launchcard.PrintVerbose(stderr, caps, "ckx", daemonStatus, commStats)
 		}
 	}
+	if !o.nativeInvocation {
+		if args, err = native.PromptArgs(version, args, stdin); err != nil {
+			return 1, err
+		}
+	}
 	restarts := newNativeRestart(connection.NativeSessionID)
 	// Without the portal no hooks run: no turn evidence and no native session
 	// id, so the launch never restarts. Its lease states no mode then: modes
@@ -658,7 +660,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	started = time.Now()
 	quotaadvice.ArmLaunch(activityCtx)
 	code, err := restarts.run(activityCtx, args, func(c context.Context, args []string) int {
-		return execute(c, path, args, env, stdout, stderr, rt, rtkSession)
+		return execute(c, path, args, env, stdin, stdout, stderr, rt, rtkSession)
 	}, func(args []string) error {
 		// Helpers of the resumed process inherit the switched account.
 		if account, _ := pool.Binding(); account > 0 {
@@ -676,6 +678,16 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	}
 	return code, nil
 }
+
+// launchInput is the native argv and stdin of a launch. The words of --execute
+// are one prompt on stdin; PromptArgs moves it for a Kimi older than 2.11.0.
+func launchInput(o options) ([]string, io.Reader) {
+	if o.command == "execute" {
+		return []string{"-p", "--stdin", "--output-format", "stream-json"}, strings.NewReader(strings.Join(o.args, " "))
+	}
+	return append([]string(nil), o.args...), os.Stdin
+}
+
 func nativeAnyFlag(args []string, names ...string) bool {
 	return accessonly.NativeAnyFlag(config.EngineKimi, args, names...)
 }
@@ -686,10 +698,10 @@ type childLeaseAttacher interface {
 	AttachChild(*exec.Cmd) (func(), error)
 }
 
-func execute(ctx context.Context, path string, args, env []string, stdout, stderr io.Writer, runtimes ...childLeaseAttacher) int {
+func execute(ctx context.Context, path string, args, env []string, stdin io.Reader, stdout, stderr io.Writer, runtimes ...childLeaseAttacher) int {
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = env
-	cmd.Stdin = os.Stdin
+	cmd.Stdin = stdin
 	supervisor := nativeprocess.Prepare(ctx, cmd, nativeprocess.Headless(cmd.Stdin))
 	defer supervisor.Close()
 	cmd.Stdout = schedulewatch.Writer(ctx, stdout)

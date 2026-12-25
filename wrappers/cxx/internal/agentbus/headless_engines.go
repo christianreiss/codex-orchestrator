@@ -15,7 +15,7 @@ type promptChannel int
 const (
 	promptOnStdin promptChannel = iota
 	promptInFile
-	promptAsArgument
+	promptOnKimiStdin
 )
 
 // headlessEngine is everything a headless turn needs to know about one engine.
@@ -29,7 +29,7 @@ var headlessEngines = map[string]headlessEngine{
 	config.EngineCodex:  {codexArgs, promptOnStdin, parseCodexOutput},
 	config.EngineClaude: {claudeArgs, promptOnStdin, parseClaudeOutput},
 	config.EngineGrok:   {grokArgs, promptInFile, parseGrokOutput},
-	config.EngineKimi:   {kimiArgs, promptAsArgument, parseKimiOutput},
+	config.EngineKimi:   {kimiArgs, promptOnKimiStdin, parseKimiOutput},
 }
 
 // nativeArgs keeps the wrapper's lifecycle, auth and sync supervision while

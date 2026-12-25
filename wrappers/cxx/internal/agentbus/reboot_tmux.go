@@ -32,10 +32,13 @@ func rebootTmuxAttach(r rebootresume.Record) string {
 }
 
 func rebootInteractiveArgs(engine, id, prompt string) []string {
-	if engine == "kimi" {
-		return []string{engine, "--skip-boot", "run", "-S", id, "-p", prompt, "--output-format", "stream-json"}
-	}
 	return []string{engine, "--skip-boot", "resume", id, prompt}
+}
+
+// rebootKimiArgs is Kimi's print mode in the pane. The pane's terminal stays
+// its stdin, so the prompt comes from a file.
+func rebootKimiArgs(id, promptFile string) []string {
+	return []string{"kimi", "--skip-boot", "run", "-S", id, "-p", "--file=" + promptFile, "--output-format", "stream-json"}
 }
 
 type rebootTmuxHandoff struct {

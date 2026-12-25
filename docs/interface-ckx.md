@@ -356,12 +356,34 @@ the snapshot nor that probe proves a live account's model entitlement.
 `kimi -p "<prompt>" --output-format stream-json [-m <alias>] [-S <session>]`.
 Prompt mode already runs in Never Ask mode: Kimi rejects `-p` combined with
 `--auto` (`Cannot combine --prompt with --auto.`), so headless starts never pass
-`--auto`/`--yolo`. The prompt travels as argv (no prompt-file option, and no stdin: Kimi Code 2.10.0 takes `-p <prompt>` only, verified against its option parser). It is therefore readable in `/proc/<pid>/cmdline` of both the `cxx kimi` wrapper and the native `kimi` process by every local user while the turn runs, unless `/proc` is mounted with `hidepid` (`docs/SECURITY.md`). Codex and Claude get the prompt on stdin and Grok in a 0600 file. Its ceiling is **100000
-UTF-8 bytes**, not characters: the server (`assertHeadlessPrompt`, daemon/Wake
-admission), wrapper worker/daemon (`checkKimiPrompt`) and gateway adapter
-(`assertRunnerPrompt`, which counts the system text too and answers 413
-`prompt_too_large`) reject over-limit content before native execution.
-A 25000-emoji prompt is exactly 100000 bytes; 25001 is rejected. Kimi also rejects `-p` with `--plan`. The server returns
+`--auto`/`--yolo`.
+
+How the prompt reaches Kimi depends on the installed release
+(`wrappers/cxx/internal/kimi/prompt.go`, `PromptArgs`):
+
+| Kimi Code | Native form | On the command line | Limit |
+| --- | --- | --- | --- |
+| 2.11.0 and newer | `-p --stdin`; `-p --file=PATH` (private 0600 file) for the reboot continuation in tmux, whose stdin is the terminal | no | none in the wrapper |
+| older, prerelease | `--prompt=<text>` | yes, of the native `kimi` process | 100000 UTF-8 bytes |
+
+2.11.0 made the value of `-p` optional, so `-p "- item"` fails there with
+`unknown option`; `--prompt=<text>` works in both. Worker, daemon, reboot and
+`--execute` turns always hand the prompt to `cxx kimi` on stdin or in that file.
+`cxx kimi` probes the version anyway and builds the older form only when it needs
+it. The words of `ckx --execute` are arguments of `ckx` itself and stay readable
+there. Native arguments you pass yourself through the `kimi` command are not
+rewritten. On an older release the prompt is readable in `/proc/<pid>/cmdline`
+by every local user while the turn runs, unless `/proc` is mounted with `hidepid`
+(`docs/SECURITY.md`).
+
+The server still rejects more than **100000 UTF-8 bytes** (not characters) at
+daemon/Wake admission (`assertHeadlessPrompt`), because it does not know which
+release will run the prompt. The wrapper (`checkKimiPrompt`) checks the rendered
+prompt, with delivery framing and titles, and refuses more than that before
+native execution unless the installed CLI proves to be 2.11.0 or newer. The
+gateway has no such limit: the runner image pins 2.11.0 and uses `-p --file`.
+Where the limit applies, a 25000-emoji prompt is exactly 100000 bytes and 25001 is
+rejected. Kimi also rejects `-p` with `--plan`. The server returns
 `422 permission_mode_engine_unsupported` for daemon plan starts; wrappers reject
 stored Kimi plan operations before execution, never dropping the constraint.
 
@@ -404,7 +426,7 @@ block is withheld while the installed cxx or an executing host daemon's private
 copy is older than 1.1.9.
 
 A Kimi **advisor** (the advisor container runs Kimi for the turn) is bound by the
-100000-byte argv ceiling above. A question over 80000 UTF-8 bytes is stored by the
+100000-byte admission limit above. A question over 80000 UTF-8 bytes is stored by the
 server as a 6-hour transfer that the prompt names, instead of being cut; with File
 Transfer off that ask returns 422 `advisor_question_too_large`. Effort for a Kimi
 advisor: see [engine-parity.md](engine-parity.md) (Fleet Advisor effort).

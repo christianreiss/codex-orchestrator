@@ -132,12 +132,13 @@ Session title: test" ] || exit 43; found=true; break; fi
 done
 [ "$found" = true ] || exit 45
 elif [ "$1" = kimi ]; then
- [ -z "$(cat)" ] || exit 46
+ [ "$(cat)" = "hello
+
+Session title: test" ] || exit 46
  found=false
  while [ "$#" -gt 0 ]; do
- if [ "$1" = -p ]; then shift; [ "$1" = "hello
-
-Session title: test" ] || exit 47; found=true; break; fi
+ case "$1" in *hello*) exit 47 ;; esac
+ if [ "$1" = -p ]; then [ "$2" = --stdin ] || exit 49; found=true; fi
  shift
  done
  [ "$found" = true ] || exit 48

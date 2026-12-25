@@ -210,15 +210,18 @@ describe('generation controls the Claude CLI cannot honor', () => {
 });
 
 describe('Kimi backend on Anthropic wire', () => {
-  it('refuses oversized UTF-8 prompts including system instructions before reading auth', async () => {
-    let touched = false;
+  it('sends system instructions above the former argument limit whole', async () => {
+    let sent: Record<string, unknown> = {};
     const adapter = createRunnerClaudeAdapter({
       env: { ...baseEnv, AUTH_RUNNER_URL: 'http://runner/verify-kimi' }, engine: 'kimi',
-      getAuthSnapshot: async () => { touched = true; return {}; },
+      getAuthSnapshot: async () => ({ kimi_code: { access_token: 'access', refresh_token: '' } }),
+      fetcher: (async (_url: string, init: RequestInit) => {
+        sent = JSON.parse(String(init.body));
+        return new Response(JSON.stringify({ status: 'ok', output: 'answer' }));
+      }) as typeof fetch,
     })!;
-    await expect(adapter.messages([{ role: 'user', content: 'hi' }], 'k3', { max_tokens: 64, system: '😀'.repeat(25000) }))
-      .rejects.toMatchObject({ status: 413, code: 'prompt_too_large' });
-    expect(touched).toBe(false);
+    await adapter.messages([{ role: 'user', content: 'hi' }], 'k3', { max_tokens: 64, system: '😀'.repeat(25000) });
+    expect(sent.system).toBe('😀'.repeat(25000));
   });
 
   it('sends inference text to /exec without client controls and reports usage/stop unknown', async () => {

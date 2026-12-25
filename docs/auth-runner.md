@@ -241,7 +241,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 - Runner is enabled only when `AUTH_RUNNER_URL` is a non-empty string; otherwise the runner client is not created.
 - API boot checks probe the runner's derived `/health` endpoint once for per-engine runner health (`runner_health[_<engine>]`), and setup's "Check again" probes it again; neither writes the credential-verdict telemetry. Credential verification itself sends one `POST` directly to `/verify` or `/verify-claude`; transport/parse/HTTP failures are non-definitive and report `reachable=false` only for an actual transport/provider-unreachable signal.
 - Runner request payload includes only `auth_json` and `timeout_seconds`. When `AUTH_RUNNER_SHARED_SECRET` is set, the client also sends `X-Runner-Auth`. The API HTTP transport allows an additional bounded six-second response/readback grace beyond the native probe deadline; this lets a timed-out CLI return any rotated credential bytes safely instead of losing them at the transport boundary.
-- Large payloads: Linux caps one command-line argument at 128 KiB, which a long conversation or a tool catalog passes easily. Above 96 KiB (`ARGV_SAFE_BYTES`) Claude gets its system prompt through `--system-prompt-file` and the transcript on stdin (no trailing prompt argument), and Codex reads the transcript from stdin (`codex exec … -- -`); both files are `0600` in the private exec HOME and go with it. Grok reads prompt (`--prompt-file`) and system prompt (`--system-prompt-file`) from such files at any size, and a Claude web search turn does the same through stdin and `--system-prompt-file`. Kimi's gateway cap is 100,000 bytes for prompt plus system (below).
+- Large payloads: Linux caps one command-line argument at 128 KiB, which a long conversation or a tool catalog passes easily. Above 96 KiB (`ARGV_SAFE_BYTES`) Claude gets its system prompt through `--system-prompt-file` and the transcript on stdin (no trailing prompt argument), and Codex reads the transcript from stdin (`codex exec … -- -`); both files are `0600` in the private exec HOME and go with it. Grok reads prompt (`--prompt-file`) and system prompt (`--system-prompt-file`) from such files at any size, and a Claude web search turn does the same through stdin and `--system-prompt-file`. Kimi reads its prompt from such a file (`-p --file`) and its system prompt from its agent file at any size.
 - OpenAI-compatible `/exec` request payload includes `auth_json`, `prompt`, `images[]`, `model`, `engine`, `timeout_seconds`, and whichever of `max_tokens`, `temperature`, `top_p`, `system`, and `stop_sequences` the caller supplied; the Anthropic-compatible adapter can additionally send `top_k`. When `model` is present the runner invokes `codex exec --model <id> ...`, and each image is materialized to a temp file then passed through as `--image <file>`.
 - Project assist request payload includes `auth_json`, `slug`, `project`, and `timeout_seconds`. The API uses it for the admin-only project roster draft flow (`api/src/services/project-drafts.ts`).
 - Skill draft request payload includes `auth_json`, `prompt`, optional `slug_hint`, and `timeout_seconds`. The API uses it only for the admin-only `POST /admin/skills/generate` draft flow; generated drafts are not persisted until the admin later calls `POST /admin/skills/store`.
@@ -495,9 +495,10 @@ Kimi 2.11.0 rejects `-p` together with `--auto`; runner invocations never combin
 The API's OpenAI and Anthropic gateway adapters send `engine: "kimi"` to the
 shared `/exec` endpoint, which dispatches to `kimi.build_command` and always
 uses the tool-free agent profile. Clients cannot supply an agent file or CLI
-flags. Gateway prompts (rendered transcript plus system instructions) are capped
-at 100000 UTF-8 bytes before auth access; oversize input returns
-`413 prompt_too_large`, and NUL input returns `400 invalid_prompt`.
+flags. The prompt is written to a 0600 `prompt.txt` in the private home and passed
+as `-p --file` (Kimi 2.11.0+), so a prompt may start with `-` and exceed the size
+of one argument, and it is not on the command line. NUL input returns
+`400 invalid_prompt` before auth access.
 The gateway obtains a fresh access-only snapshot from the shared Kimi auth owner,
 with timeout plus 300 seconds of validity, and includes the true expiry bound
 for the runner's lifetime check. The runner writes expiry zero only in its
@@ -512,7 +513,7 @@ in that order. The runner retains `credentials/kimi-code.json` and writes an
 identical access-only scoped alias; config references that slot and OAuth host.
 Neither file contains a spendable refresh token.
 
-The runner image pins Kimi 2.11.0. Its CDN manifest (SHA-256 `691874f492fc10c3d49966d67987cbda75ff94bb2d97cb9346c4d924768a6614`) lists the linux-x64 binary SHA-256 `6c2beb8e2c9aa8f5e98e5d0aca1be6e760a489943ad859946ae5bb61939210f6` and linux-arm64 `1a404e7b5918590c03454d99b323cdffb8334752fef20bee955000f7dbf557e3`. With the runner's argv (`-p`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`) Kimi emits `system.version`, the assistant message and `session.resume_hint` and sends no tools; `-p` with `--auto` is rejected. This was checked against a mock provider, not a real account. Host discovery and global recovery minimums are separate policies.
+The runner image pins Kimi 2.11.0. Its CDN manifest (SHA-256 `691874f492fc10c3d49966d67987cbda75ff94bb2d97cb9346c4d924768a6614`) lists the linux-x64 binary SHA-256 `6c2beb8e2c9aa8f5e98e5d0aca1be6e760a489943ad859946ae5bb61939210f6` and linux-arm64 `1a404e7b5918590c03454d99b323cdffb8334752fef20bee955000f7dbf557e3`. With the runner's argv (`-p --file`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`) Kimi emits `system.version`, the assistant message and `session.resume_hint` and sends no tools; `-p` with `--auto` is rejected. This was checked against a mock provider, not a real account. Host discovery and global recovery minimums are separate policies.
 
 ## Auth-login sidecar
 

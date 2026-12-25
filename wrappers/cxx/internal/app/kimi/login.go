@@ -200,7 +200,7 @@ func runLogin(ctx context.Context, cfg *config.Config, client *orchestrator.Clie
 		env = native.SetEnv(env, "KIMI_CODE_HOME", dir)
 		env = native.SetEnv(env, "KIMI_CODE_OAUTH_HOST", "https://auth.kimi.com")
 		env = native.SetEnv(env, "KIMI_CODE_BASE_URL", "https://api.kimi.com/coding/v1")
-		if code := execute(ctx, path, append([]string{"login"}, args...), env, stdout, stderr, private); code != 0 {
+		if code := execute(ctx, path, append([]string{"login"}, args...), env, os.Stdin, stdout, stderr, private); code != 0 {
 			return fmt.Errorf("Kimi subscription login exited %d", code)
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, "credentials", "kimi-code.json"))

@@ -352,6 +352,8 @@ def main() -> int:
         faults += probe("kimi", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None))
         faults += probe("kimi command", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None),
                         command=True)
+        faults += probe("kimi option", "kimi", lambda prompt, home: (
+            kimi.build_command("--auto " + prompt, home), None))
         for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
                               ("kimi", kimi.DEFAULT_MODEL)):
             faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model), chatty_env=True)

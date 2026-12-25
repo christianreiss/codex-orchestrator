@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
 
 import pytest
 
@@ -73,3 +74,49 @@ def test_native_access_projection_stream_and_tool_denial(tmp_path, region):
     finally:
         server.shutdown()
         thread.join(timeout=2)
+
+
+@pytest.mark.skipif(not os.environ.get("KIMI_TEST_BINARY"), reason="set KIMI_TEST_BINARY for native acceptance")
+@pytest.mark.parametrize("prompt", ["- list item", "--auto", "- one\n--two\n'three' \"four\" $(five)\n", "- " + "\u754c" * 100_000],
+                         ids=["dash", "option", "lines", "300 KB"])
+def test_native_prompt_arrives_as_written_and_never_in_the_process_list(tmp_path, prompt):
+    asked = []
+    listed = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            events = b"{}"
+            if self.path.endswith("/chat/completions"):
+                asked.append(body)
+                chunk = {"id": "test", "object": "chat.completion.chunk",
+                         "choices": [{"index": 0, "delta": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}]}
+                events = ("data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(events)
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    payload = {"kimi_code": {"access_token": "local-test-access", "expires_at": time.time() + 1800}, "device_id": "a" * 32}
+    with patch.object(kimi, "selected_credential", return_value=(f"http://127.0.0.1:{server.server_port}/v1", payload["kimi_code"])):
+        env, home, _ = kimi.prepare_env(payload, str(tmp_path), 900)
+    try:
+        cmd = kimi.build_command(prompt, home)
+        cmd[0] = os.environ["KIMI_TEST_BINARY"]
+        proc = subprocess.Popen(cmd, env=env, cwd=home, text=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        while proc.poll() is None:  # from the start: Kimi renames its process later
+            listed.append(Path(f"/proc/{proc.pid}/cmdline").read_bytes().decode(errors="replace"))
+            time.sleep(0.02)
+        stdout, stderr = proc.communicate(timeout=30)
+        assert proc.returncode == 0, stderr
+        assert kimi.parse_result(stdout)["output"] == "OK"
+        assert json.dumps(prompt)[1:-1] in json.dumps(asked)
+        assert any("--file" in line for line in listed)
+        assert not [line for line in listed if prompt[:11] in line]
+    finally:
+        server.shutdown()

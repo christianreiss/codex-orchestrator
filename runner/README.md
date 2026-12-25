@@ -690,6 +690,7 @@ projection, preventing native refresh. A canonical token must outlive the
 request timeout plus 300 seconds. Only allowlisted locale/certificate environment
 values survive; telemetry and updates are disabled. Homes are removed after
 success, failure, timeout or cancellation. `system` uses a private agent profile (and `SYSTEM.md`); the profile explicitly sets `tools: []`.
+The prompt goes through a private 0600 file (`-p --file`), never the command line.
 The runner rejects images, sampling, stop sequences and output caps before launch.
 `stream-json` 2.11.0 exposes assistant text but no usage or stop reason; output
 therefore carries `usage_known: false`, `finish_reason: null` and

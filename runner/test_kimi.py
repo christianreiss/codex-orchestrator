@@ -121,7 +121,12 @@ def test_exec_parses_output_and_always_cleans_home():
     seen = {}
     def run(cmd, **kwargs):
         seen.update(kwargs["env"])
-        assert cmd[cmd.index("-p") + 1] == "-literal prompt"
+        # 2.11.0 reads a prompt after -p that starts with `-` as an option.
+        assert cmd[cmd.index("-p") + 1] == "--file"
+        prompt = Path(cmd[cmd.index("--file") + 1])
+        assert prompt.read_text() == "-literal prompt"
+        assert prompt.stat().st_mode & 0o777 == 0o600
+        assert not [arg for arg in cmd if "literal" in arg]
         assert cmd[cmd.index("-m") + 1] == "kimi-code/k3.1-pro"
         assert "--auto" not in cmd
         assert "tools: []" in Path(cmd[cmd.index("--agent-file") + 1]).read_text()
@@ -132,6 +137,14 @@ def test_exec_parses_output_and_always_cleans_home():
     assert result["status"] == "ok" and result["output"] == "OK"
     assert result["usage_known"] is False and result["finish_reason"] is None
     assert not Path(seen["HOME"]).exists()
+
+
+def test_prompt_of_any_size_and_shape_stays_off_the_command_line(tmp_path):
+    (tmp_path / ".kimi-code").mkdir()
+    for prompt in ("--auto", "- one\n- two\r\n", "\u754c" * 100_000):
+        cmd = kimi.build_command(prompt, str(tmp_path), system=prompt)
+        assert Path(cmd[cmd.index("--file") + 1]).read_bytes().decode() == prompt
+        assert prompt not in cmd and all(len(arg) < 1000 for arg in cmd)
 
 
 @pytest.mark.parametrize("control", [{"temperature": 0}, {"max_tokens": 1}, {"top_p": .5},
