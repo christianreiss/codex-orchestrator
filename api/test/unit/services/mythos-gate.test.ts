@@ -213,6 +213,17 @@ describe('rendered Claude settings with the gate', () => {
     expect(open.hooks.Stop[0]!.hooks[0]!.model).toBe('claude-mythos-5');
   });
 
+  it.each(['CLAUDE_CODE_WEB_SEARCH_MODEL', 'CLAUDE_CODE_AUTO_MODE_MODEL'])('falls back in %s while closed, and leaves other values', (key) => {
+    const envOf = (value: string, open: boolean) =>
+      (render({ model: 'claude-sonnet-5', native_settings: { env: { [key]: value } } }, open).partial as { env: Record<string, string> }).env[key];
+    expect(envOf('claude-mythos-5-2', false)).toBe(MYTHOS_FALLBACK_MODEL);
+    expect(envOf('claude-mythos-5-1[1m]', false)).toBe(`${MYTHOS_FALLBACK_MODEL}[1m]`);
+    expect(envOf('claude-mythos-5-2', true)).toBe('claude-mythos-5-2');
+    for (const value of ['inherit', 'sonnet', 'provider/custom-model']) expect(envOf(value, false)).toBe(value);
+    // The gate matches every Mythos spelling (isMythosModel), provider-prefixed ids included.
+    expect(envOf('us.anthropic.claude-mythos-5', false)).toBe(MYTHOS_FALLBACK_MODEL);
+  });
+
   it('applies the same fallback in the legacy settings.json render', () => {
     const legacy = (open: boolean) => renderTomlForHost({ settings: { model: 'claude-mythos-5-2' }, host: host(), baseUrl: null, apiKey: null, engine: 'claude', modelPolicy: buildModelPolicy('claude', false, open ? OPEN : undefined) });
     expect(JSON.parse(legacy(false).content).model).toBe(MYTHOS_FALLBACK_MODEL);

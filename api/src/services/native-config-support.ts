@@ -227,11 +227,15 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
   const claudeInterruptHook = engine === 'claude' && claudeHasInterruptHook(record(value.native_settings).hooks);
   const claudeAttributionProject = engine === 'claude' ? claudeAttributionProjectMinimum(record(value.native_settings)) : null;
   // 2.1.341 added sandbox.credentials.preset; an older CLI ignores it and keeps
-  // reading saved logins. 2.1.346 added sandbox.allowNewRepositories.
+  // reading saved logins. 2.1.346 added sandbox.allowNewRepositories, 2.1.352
+  // sandbox.network.allowLocalPorts. 2.1.354 added sandbox.filesystem.ask: an
+  // older CLI does not know the key, so the listed paths would stay open.
   const claudeSandbox = engine === 'claude' ? record(record(value.native_settings).sandbox) : {};
   const claudeNewRepositories = Object.hasOwn(claudeSandbox, 'allowNewRepositories');
+  const claudeLocalPorts = Object.hasOwn(record(claudeSandbox.network), 'allowLocalPorts');
+  const claudeFilesystemAsk = Object.hasOwn(record(claudeSandbox.filesystem), 'ask');
   const claudeCredentialsPreset = Object.hasOwn(record(claudeSandbox.credentials), 'preset');
-  const minimum = codex180 ? '0.180.0' : codex179 ? '0.179.0' : codex178 ? '0.178.0' : codex177 ? '0.177.0' : codex176 ? '0.176.0' : codex175 ? '0.175.0' : codex174 ? '0.174.0' : codex173 ? '0.173.0' : codex172 ? '0.172.0' : codex171 ? '0.171.0' : codex170 ? '0.170.0' : codex169 ? '0.169.0' : codex168 ? '0.168.0' : codex167 ? '0.167.0' : codex166 ? '0.166.0' : codex165 ? '0.165.0' : codex164 ? '0.164.0' : codex163 ? '0.163.0' : claudeNewRepositories ? '2.1.346' : claudeCredentialsPreset ? '2.1.341' : claudeInterruptHook ? '2.1.335' : claudeSkillShellHook ? '2.1.332' : claudeMcpHookOnFailure ? '2.1.328' : claudeDenyPrompts ? '2.1.319' : claudeAttributionProject === '2.1.318' ? '2.1.318' : claudeWriteBoundary ? '2.1.314' : claudeNestedNamespaces || claudeAttributionProject ? '2.1.305' : NATIVE_CONFIG_MIN_VERSIONS[engine];
+  const minimum = codex180 ? '0.180.0' : codex179 ? '0.179.0' : codex178 ? '0.178.0' : codex177 ? '0.177.0' : codex176 ? '0.176.0' : codex175 ? '0.175.0' : codex174 ? '0.174.0' : codex173 ? '0.173.0' : codex172 ? '0.172.0' : codex171 ? '0.171.0' : codex170 ? '0.170.0' : codex169 ? '0.169.0' : codex168 ? '0.168.0' : codex167 ? '0.167.0' : codex166 ? '0.166.0' : codex165 ? '0.165.0' : codex164 ? '0.164.0' : codex163 ? '0.163.0' : claudeFilesystemAsk ? '2.1.354' : claudeLocalPorts ? '2.1.352' : claudeNewRepositories ? '2.1.346' : claudeCredentialsPreset ? '2.1.341' : claudeInterruptHook ? '2.1.335' : claudeSkillShellHook ? '2.1.332' : claudeMcpHookOnFailure ? '2.1.328' : claudeDenyPrompts ? '2.1.319' : claudeAttributionProject === '2.1.318' ? '2.1.318' : claudeWriteBoundary ? '2.1.314' : claudeNestedNamespaces || claudeAttributionProject ? '2.1.305' : NATIVE_CONFIG_MIN_VERSIONS[engine];
   if (!observed || versionCompare(observed, minimum) < 0) {
     throw new ValidationError(`${engine} native settings require CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run ${engine === 'codex' ? 'cdx' : 'clx'} update (or cron run to report an already installed version), then retry sync.`, {
       param: root ? 'settings.native_settings' : profile ? 'settings.profiles' : 'settings',
