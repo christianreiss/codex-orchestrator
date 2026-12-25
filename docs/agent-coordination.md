@@ -261,6 +261,10 @@ New owned claims use a proven native connection (`ownership_mode: connection`),
 not a renewable 60-second lease. Their public `expires_at` is null while the exact
 native session/generation/instance attachment holds ownership. There are no
 timed claims; a timestamp never establishes a connection grant. Check status before each protected mutation.
+An owner that stays disconnected for the 5-minute reconnect grace loses the claim even
+when its process keeps running (the server cannot tell a network outage from a crash).
+The released claim then shows `release_reason` and `released_at`, and the owner gets a
+`CLAIM/1` notice when it is back; see `docs/interface-api.md`, "Release reason and time".
 
 Native engine children can share the parent's session and broker. A separate
 transcript or worktree is not a separate fleet identity. Children read `agent_self`

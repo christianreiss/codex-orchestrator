@@ -2020,7 +2020,7 @@
     "name": "resource_claim_acquire"
    },
    {
-    "description": "Inspect a claim; renew only while its operation is active. Connection claims have no TTL. Your own disconnected claim may be continued with renew:true from a later binding of this launch or a resumed transcript whose earlier lifecycle is detached. Unknown outcomes cannot be renewed. A conflicting owner can respond wait or isolate.",
+    "description": "Inspect a claim; renew only while its operation is active. Connection claims have no TTL while the session is connected; once it has been disconnected for 5 minutes the server releases them. A released claim shows released_at and, when the server ended it, release_reason. Your own disconnected claim may be continued with renew:true from a later binding of this launch or a resumed transcript whose earlier lifecycle is detached. Unknown outcomes cannot be renewed. A conflicting owner can respond wait or isolate.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -6487,7 +6487,7 @@
     "name": "resource_claim_acquire"
    },
    {
-    "description": "Inspect a claim; renew only while its operation is active. Connection claims have no TTL. Your own disconnected claim may be continued with renew:true from a later binding of this launch or a resumed transcript whose earlier lifecycle is detached. Unknown outcomes cannot be renewed. A conflicting owner can respond wait or isolate.",
+    "description": "Inspect a claim; renew only while its operation is active. Connection claims have no TTL while the session is connected; once it has been disconnected for 5 minutes the server releases them. A released claim shows released_at and, when the server ended it, release_reason. Your own disconnected claim may be continued with renew:true from a later binding of this launch or a resumed transcript whose earlier lifecycle is detached. Unknown outcomes cannot be renewed. A conflicting owner can respond wait or isolate.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -10914,7 +10914,7 @@
     "name": "resource_claim_acquire"
    },
    {
-    "description": "Inspect a claim; renew only while its operation is active. Connection claims have no TTL. Your own disconnected claim may be continued with renew:true from a later binding of this launch or a resumed transcript whose earlier lifecycle is detached. Unknown outcomes cannot be renewed. A conflicting owner can respond wait or isolate.",
+    "description": "Inspect a claim; renew only while its operation is active. Connection claims have no TTL while the session is connected; once it has been disconnected for 5 minutes the server releases them. A released claim shows released_at and, when the server ended it, release_reason. Your own disconnected claim may be continued with renew:true from a later binding of this launch or a resumed transcript whose earlier lifecycle is detached. Unknown outcomes cannot be renewed. A conflicting owner can respond wait or isolate.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {

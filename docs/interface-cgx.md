@@ -2624,7 +2624,7 @@ when reserving a provider account; a reservation without that request gets a
 renewable timed grant. See [communicator.md](communicator.md) for attachment and compatibility
 rules shared by all four engines.
 
-Native claim/Git continuation follows the completed exact-transcript proof in `interface-api.md` (Explicit native lock continuation). Connection claims have no TTL; unknown outcomes cannot be renewed, Git merge grants are absolute, and resumed Git registrations require new merge permission.
+Native claim/Git continuation follows the completed exact-transcript proof in `interface-api.md` (Explicit native lock continuation). Connection claims have no TTL while their session is connected (released after 5 minutes offline, with `release_reason` and a `CLAIM/1` notice); unknown outcomes cannot be renewed, Git merge grants are absolute, and resumed Git registrations require new merge permission.
 
 
 ### Communication acceptance reconciliation

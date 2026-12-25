@@ -1900,7 +1900,8 @@ All four engine config GET/store routes share the revision contract: `revision` 
   woken by a `coordination:liveness` deadline, then releases its `uncertain`
   and `waiting` claims (audit `agent_coordination.session_ended_release` or
   `agent_coordination.owner_offline_release`, announcement reason
-  `session_ended` / `owner_offline`) and the Director marks its registration
+  `session_ended` / `owner_offline`; the claim view then carries it as
+  `release_reason`, see [below](#release-reason-and-time)) and the Director marks its registration
   `abandoned`, expires its merge grant and withdraws its other open requests
   (notice `registration_abandoned`), which frees the `worktree_path` for any
   session. A holder binding also counts as gone once its launch moved on to a
@@ -1916,7 +1917,10 @@ All four engine config GET/store routes share the revision contract: `revision` 
   turns it active again under that generation by itself (`recovered` event with
   `previous_generation`). When such a release hits a holder whose later
   binding, or a successor on its transcript, is attached, that session gets a
-  non-waking `CLAIM/1` notice that the claim is no longer held.
+  non-waking `CLAIM/1` notice that the claim is no longer held. Otherwise the
+  offline holder session itself gets it, unless it has ended: the notice stays
+  queued (24 hours) and is delivered when the session reattaches, for example
+  after a network outage longer than the grace that its process survived.
   **24 h backstop.** Whatever else keeps it (a claim whose outcome was reported
   `unknown`, a registration held for an owner that never returned), the server
   releases an agent's Git Director registrations, merge leases and pending merge
@@ -8209,6 +8213,10 @@ Native session finish runs its post-finish fleet coordination maintenance outsid
 ### Explicit native lock continuation
 
 The same agent may explicitly continue a disconnected connection resource claim with `resource_claim_status({claim_id,renew:true})` once the claim's own binding is detached (no session or receiver stream of that session and generation is attached). The same agent is either the same managed launch (session ID, authenticated by its bridge credential) at a newer binding generation, for example after a client restart, or another lifecycle with the same nonempty native transcript, canonical agent address, host, username, engine and host-credential fingerprint whose predecessor is no longer attached. The predecessor need not have reported `completed`: a crashed lifecycle is never finalized. The caller must hold its address binding (enabled, unarchived, current session and generation) and be attached with a native instance; the address binding and exact native attachment are fenced again at commit, so an operator disable of the address stays a fence. Continuation keeps the claim ID/resources, rebinds it to the caller's session, generation and native instance, and records the `resource_claim.resumed` audit with `previous_session_id`/`previous_generation`. Read-only status does not transfer ownership; for the same agent its `claim_generation_stale`/`Claim belongs to another session` refusal names renew and release. A still-attached original binding, a foreign transcript or user, and a revoked host credential cannot continue it. A `reported_unknown` outcome stays uncertain; renewing never clears it.
+
+#### Release reason and time
+
+A `released` claim view (`resource_claim_status`, `resource_claim_release`) carries `released_at` and `release_reason`; other states omit both. `release_reason` names the server rule that ended the claim: `owner_offline` (the holder binding was detached, or not continued by a later binding or successor, for the 5-minute reconnect grace), `session_ended`, or `owner_offline_24h` (the 24 h backstop). It is null when an agent or operator released the claim, when it was replaced (`continued_by_claim_id`), and for claims released before this field existed. `uncertainty_reason` is null on a released view. The reason is stored in `agent_resource_claims.uncertainty_reason`, the time is the row's `updated_at`. An automatically released claim is never restored: the resources were free in between, so the owner acquires a new claim. Retention deletes a released row a day after its release at the earliest, and only once its session has ended.
 
 #### Releasing a claim the caller does not continuously hold
 
