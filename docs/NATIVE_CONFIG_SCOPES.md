@@ -383,7 +383,8 @@ other logins' refresh tokens in the fleet-managed `auth.json`),
 scans) and `tui.recap_2026_seen` (per-device state the TUI writes). Credential
 file masking (`permissions.<profile>.credentials`) can be authored as a user
 default; the managed policy in `requirements.toml` keeps precedence and remains
-native-owned. Exact key list and load rules:
+native-owned. Guardian elastic budgets follow the rule of each host's release
+(exact sum below 0.176, at most 128000 from there, one shared table from 0.178). Exact key list and load rules:
 [Codex 0.180.0 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01800).
 
 ### Codex 0.177 scope update (2026-12-13)

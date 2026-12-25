@@ -3381,6 +3381,22 @@ the fleet document keeps the value for older hosts):
 | `features.analytics_plan_history` | 0.180.0 | stage Removed; always on |
 | `features.incremental_tools_legacy_gcp` | 0.180.0 | deleted; `--strict-config` refuses it |
 
+Guardian elastic budgets are checked per host release (`validateCodexGuardianElasticBudgets`
+and `codexGuardianElasticMinimum`, judged on structured over native settings).
+The fleet document may hold whatever one release loads; a host that would refuse
+it at load is refused at render with the release it needs:
+
+| Host | Sum of section minimums | Table for async scoring |
+| --- | --- | --- |
+| below 0.176 | exactly 128000 | `async_elastic_sections`, required while async budgeting is on |
+| 0.176 and 0.177 | at most 128000 | the same |
+| from 0.178 | at most 128000 | `sync_elastic_sections`, shared; `async_elastic_sections` is ignored and omitted |
+
+With sync `false` and async `true` the shared table is checked too, and may hold
+`transcript_selected_exec_results`; leave it out for the native policy. The
+section `transcript_audio` (default 0) needs an observed 0.174.0 host. From 0.179
+an unset `async_elastic_budgeting` follows the sync switch.
+
 Changed defaults, no validation change: `tui_multi_backend` and
 `tui_extensions_statusline` are stable and on from 0.178,
 `external_agent_memory_import` from 0.179, `incremental_exec_tools` from 0.180.
@@ -3432,8 +3448,8 @@ Semantics only, no validation change: an omitted
 `plugins.<id>.mcp_servers.<name>.enabled` now keeps the plugin's bundled value
 (0.176 dropped the `true` default); the fleet never invents the key. The
 Guardian sync elastic budget is on by default from 0.176 and its sections only
-apply when `sync_elastic_budgeting` is explicitly `true`, which is exactly when
-the fleet validates them, so no rule changed.
+apply when `sync_elastic_budgeting` is explicitly `true`. (Corrected 2026-12-25:
+0.176 also relaxed the section sum, see the Codex 0.180.0 section.)
 
 The opt-in oracle in `codex-native-177.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads a
 rendered document with every new key through the real 0.177.4 loader.
@@ -3663,7 +3679,8 @@ feature is disabled, an enabled budget needs one of them, and
 `reminder_at_remaining_tokens` stays required. `otel.headers_helper` names a
 command that the native host runs; validation and rendering never execute it.
 
-Guardian elastic budgets follow `resolve_elastic_budget` (core config) and
+Guardian elastic budgets (as of 0.171; the current rules per host release are in the
+Codex 0.180.0 section) follow `resolve_elastic_budget` (core config) and
 `ElasticBudgetConfig` (`codex-rs/guardian-context/src/budget.rs`). Native Codex
 checks a side only while `features.guardianv2.sync_elastic_budgeting` or
 `async_elastic_budgeting` is `true`; Guardian's own `enabled` does not matter,

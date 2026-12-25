@@ -326,7 +326,7 @@ function validateCodexGuardianV3Instructions(guardian: unknown, path: string): v
 
 /** Native minimum assumed for each omitted section (canonical names only). */
 const elasticSectionDefaults: Readonly<Record<string, number>> = {
-  transcript_messages: 5000, transcript_tools: 1000, transcript_selected_exec_results: 0,
+  transcript_messages: 5000, transcript_tools: 1000, transcript_selected_exec_results: 0, transcript_audio: 0,
   root_conversation_messages: 900, retained_user_instructions: 900, trusted_user_answers: 900,
   sender_user_messages: 900, planned_action: 900, previous_reviews: 900, trusted_tools: 900,
   trusted_skills: 900, transcript_images: 900, node_repl_evidence: 900, permission_context: 900,
@@ -338,34 +338,58 @@ const elasticSectionAliases: Readonly<Record<string, string>> = {
   images: 'transcript_images', repl_evidence: 'node_repl_evidence',
 };
 
+/** Canonical section behind a name or native alias. */
+const elasticSection = (name: string): string | undefined => Object.hasOwn(elasticSectionAliases, name) ? elasticSectionAliases[name]
+  : Object.hasOwn(elasticSectionDefaults, name) ? name : undefined;
+
+/** DEFAULT_MAX_INPUT_TOKENS in codex-rs/guardian-context/src/budget.rs. */
+export const CODEX_ELASTIC_INPUT_BUDGET = 128000;
+
+/** `total_minimum_tokens`: configured section minimums plus native defaults for omitted sections. */
+export function codexElasticMinimumTotal(sections: NativeSettings): number {
+  const minimums = { ...elasticSectionDefaults };
+  for (const [name, limits] of Object.entries(sections)) {
+    const section = elasticSection(name);
+    if (section !== undefined) minimums[section] = Number(nativeRecord(limits).min_total_section_tokens);
+  }
+  return Object.values(minimums).reduce((sum, minimum) => sum + minimum, 0);
+}
+
 /**
- * Guardian elastic budgets: `resolve_elastic_budget` in codex-rs/core/src/config/mod.rs and
+ * Guardian elastic budgets: the resolver in codex-rs/core/src/config/mod.rs and
  * `ElasticBudgetConfig`/`ElasticSectionLimits` in codex-rs/guardian-context/src/budget.rs
- * (rust-v0.171.0; sync is unchanged since 0.170). A side is checked only when its
- * `<side>_elastic_budgeting` is true; Guardian's own `enabled` switch does not matter.
- * Section minimums, with native defaults for omitted sections, must equal
- * DEFAULT_MAX_INPUT_TOKENS (128000) exactly; entry caps are bounded by
- * MAX_TEXT_PART_ESTIMATED_TOKENS (9000) up to 0.174; 0.175 dropped that cap
- * (`EntryExceedsDeliveryLimit` is gone), so a larger cap validates here and
- * `needsCodex175` gates it to observed >= 0.175.0 hosts. Runs after the schema has checked types.
+ * (rust-v0.171.0 to rust-v0.180.0). Guardian's own `enabled` switch does not matter.
+ * A fleet document serves hosts of every release, so this accepts what any release loads
+ * and refuses what none does; `codexGuardianElasticMinimum` gates the rest per host:
+ * - up to 0.177 each side checks its own table while `<side>_elastic_budgeting` is true;
+ *   from 0.178 `async_elastic_sections` is ignored and `sync_elastic_sections` also serves
+ *   asynchronous scoring, so it is checked when sync is false and async is true as well;
+ * - section minimums sum to exactly 128000 up to 0.175 and to at most 128000 from 0.176;
+ * - entry caps above 9000 need 0.175, the `transcript_audio` section needs 0.174.
+ * Runs after the schema has checked types.
  */
 function validateCodexGuardianElasticBudgets(guardian: NativeSettings, path: string): void {
+  const asyncOn = guardian.async_elastic_budgeting === true;
+  const shared = asyncOn && guardian.sync_elastic_budgeting === false && Object.hasOwn(guardian, 'sync_elastic_sections');
   for (const side of ['sync', 'async'] as const) {
-    if (guardian[`${side}_elastic_budgeting`] !== true) continue;
+    if (guardian[`${side}_elastic_budgeting`] !== true && !(side === 'sync' && shared)) continue;
     const field = `${path}.features.guardianv2.${side}_elastic_sections`;
     const sections = nativeRecord(guardian[`${side}_elastic_sections`]);
     if (Object.keys(sections).length === 0) {
+      if (side === 'async') continue; // 0.178 takes the shared table or its built-in policy
+      if (shared) {
+        throw new ValidationError(`${field}: at least one section is required when only async_elastic_budgeting is enabled (Codex 0.178 shares this table); omit the table for the native policy`, { param: field });
+      }
       throw new ValidationError(`${field}: at least one section is required when ${side}_elastic_budgeting is enabled`, { param: field });
     }
-    const minimums = new Map<string, number>();
+    const seen = new Set<string>();
     // Native decodes a BTreeMap, so the first reported problem follows sorted names.
     for (const name of Object.keys(sections).sort()) {
       const at = `${field}.${name}`;
       const fail = (key: string, message: string): never => {
         throw new ValidationError(`${at}${key}: ${message}`, { param: `${at}${key}` });
       };
-      const section = Object.hasOwn(elasticSectionAliases, name) ? elasticSectionAliases[name]
-        : Object.hasOwn(elasticSectionDefaults, name) ? name : undefined;
+      const section = elasticSection(name);
       if (section === undefined) fail('', `unknown elastic section; expected one of ${Object.keys(elasticSectionDefaults).join(', ')} or a native alias`);
       const limits = nativeRecord(sections[name]);
       const toolNames = Array.isArray(limits.nested_tool_names) ? limits.nested_tool_names : [];
@@ -385,13 +409,12 @@ function validateCodexGuardianElasticBudgets(guardian: NativeSettings, path: str
       if (Object.hasOwn(limits, 'max_total_section_tokens') && Number(limits.max_total_section_tokens) < minimum) {
         fail('.max_total_section_tokens', 'must be at least min_total_section_tokens');
       }
-      if (minimums.has(section!)) fail('', `duplicates the ${section} section; native aliases name the same section`);
-      minimums.set(section!, minimum);
+      if (seen.has(section!)) fail('', `duplicates the ${section} section; native aliases name the same section`);
+      seen.add(section!);
     }
-    const total = Object.entries(elasticSectionDefaults)
-      .reduce((sum, [section, fallback]) => sum + (minimums.get(section) ?? fallback), 0);
-    if (total !== 128000) {
-      throw new ValidationError(`${field}: section minimums (including native defaults for omitted sections: transcript_messages 5000, transcript_tools 1000, transcript_selected_exec_results 0, every other section 900) must sum to exactly 128000; got ${total}`, { param: field });
+    const total = codexElasticMinimumTotal(sections);
+    if (total > CODEX_ELASTIC_INPUT_BUDGET) {
+      throw new ValidationError(`${field}: section minimums (including native defaults for omitted sections: transcript_messages 5000, transcript_tools 1000, transcript_selected_exec_results and transcript_audio 0, every other section 900) must sum to at most 128000 (exactly 128000 before Codex 0.176); got ${total}`, { param: field });
     }
   }
 }

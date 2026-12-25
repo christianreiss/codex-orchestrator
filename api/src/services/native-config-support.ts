@@ -1,6 +1,7 @@
 import { kimiNativeMinimum } from './kimi-native-settings.js';
 import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES, GROK_1105_FEATURES, GROK_1106_UI_FIELDS, GROK_1106_NETWORK_FIELDS, GROK_1111_FEATURES } from './grok-native-fields.js';
-import { needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174, needsCodex175, needsCodex176, needsCodex177, needsCodex178, needsCodex179, needsCodex180 } from './codex-native-capabilities.js';
+import { codexGuardianElasticMinimum, needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174, needsCodex175, needsCodex176, needsCodex177, needsCodex178, needsCodex179, needsCodex180 } from './codex-native-capabilities.js';
+import { mergeNativeSettings } from './codex-native-settings.js';
 import type { Host } from '../db/schema.js';
 import { cliTooOld, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
@@ -183,6 +184,10 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
     && value.profiles.some(p => Object.keys(record(record(p).native_settings)).length > 0);
   const scopes = [value, record(value.native_settings), ...(Array.isArray(value.profiles)
     ? value.profiles.flatMap(profile => [record(profile), record(record(profile).native_settings)]) : [])];
+  // Elastic budgets combine a switch with tables, so judge each layer as it renders:
+  // structured features over native ones.
+  const elastic = engine === 'codex' ? [value, ...(Array.isArray(value.profiles) ? value.profiles.map(record) : [])]
+    .map(layer => codexGuardianElasticMinimum(record(mergeNativeSettings(record(record(layer.native_settings).features), record(layer.features)).guardianv2))) : [];
   const codex163 = engine === 'codex' && scopes.some(needsCodex163);
   const codex164 = engine === 'codex' && scopes.some(needsCodex164);
   const codex165 = engine === 'codex' && scopes.some(needsCodex165);
@@ -194,11 +199,11 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
   const codex171 = engine === 'codex' && scopes.some(needsCodex171);
   const codex172 = engine === 'codex' && scopes.some(needsCodex172);
   const codex173 = engine === 'codex' && scopes.some(needsCodex173);
-  const codex174 = engine === 'codex' && scopes.some(needsCodex174);
-  const codex175 = engine === 'codex' && scopes.some(needsCodex175);
-  const codex176 = engine === 'codex' && scopes.some(needsCodex176);
+  const codex174 = engine === 'codex' && (scopes.some(needsCodex174) || elastic.includes('0.174.0'));
+  const codex175 = engine === 'codex' && (scopes.some(needsCodex175) || elastic.includes('0.175.0'));
+  const codex176 = engine === 'codex' && (scopes.some(needsCodex176) || elastic.includes('0.176.0'));
   const codex177 = engine === 'codex' && scopes.some(needsCodex177);
-  const codex178 = engine === 'codex' && scopes.some(needsCodex178);
+  const codex178 = engine === 'codex' && (scopes.some(needsCodex178) || elastic.includes('0.178.0'));
   const codex179 = engine === 'codex' && scopes.some(needsCodex179);
   const codex180 = engine === 'codex' && scopes.some(needsCodex180);
   if (!root && !profile && !codex173 && !codex174 && !codex175 && !codex176 && !codex177 && !codex178 && !codex179 && !codex180 && !codex168 && !codex169 && !codex170 && !codex171 && !codex172 && !codex163 && !codex164 && !codex165 && !codex166 && !codex167) return;
