@@ -925,8 +925,8 @@ describe('monthly credit on provider keys', () => {
       h.app.inject({ method: 'POST', url: '/v1/responses', headers: { authorization: `Bearer ${GW_UP}`, 'content-type': 'application/json' }, payload: '{}' });
     await send();
     await vi.waitFor(async () => expect((await creditOf(h, id)).unpricedModel).toBe('gpt-99-hyper'));
-    // Never 0: the most expensive OpenAI input rate in the table ($30 per MTok, gpt-5.5-pro).
-    expect((await creditOf(h, id)).spentMicros).toBe(30_000);
+    // Never 0: the most expensive OpenAI input rate in the table ($40 per MTok, gpt-6.2-cyber).
+    expect((await creditOf(h, id)).spentMicros).toBe(40_000);
     body = '{"ok":true}';
     await send();
     await vi.waitFor(async () => expect((await creditOf(h, id)).unmetered).toBe(1));

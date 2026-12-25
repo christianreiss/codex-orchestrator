@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lookupPrice, normalizeModel, priceUsage, type MeteredUsage } from '../../../../src/services/provider-credit/pricing.js';
+import { PRICE_TABLES, lookupPrice, normalizeModel, priceUsage, type MeteredUsage, type Rates } from '../../../../src/services/provider-credit/pricing.js';
 import { UsageReader, isMeteredPath, meteredUsage } from '../../../../src/services/provider-credit/usage.js';
 import { creditRank, creditView, estimateErrorPercent, isCreditExhaustedBody, type CreditRow } from '../../../../src/services/provider-credit/state.js';
 import { classifyCreditProbe } from '../../../../src/services/gateway-upstream/credit-probe.js';
@@ -30,6 +30,7 @@ describe('price table', () => {
     expect(normalizeModel('gpt-4o-2024-08-06')).toBe('gpt-4o');
     expect(normalizeModel('Claude-Opus-5-5')).toBe('claude-opus-5-5');
     expect(normalizeModel('claude-3-7-sonnet-latest')).toBe('claude-3-7-sonnet');
+    expect(normalizeModel('openai/chat-latest')).toBe('chat-latest');
     expect(lookupPrice('anthropic', 'claude-opus-4-0').known).toBe(true);
     expect(lookupPrice('openai', 'gpt-4o-2024-08-06').known).toBe(true);
   });
@@ -39,6 +40,51 @@ describe('price table', () => {
     expect(unknown).toEqual({ micros: 75_000_000, model: 'claude-next-9', known: false });
     expect(priceUsage('openai', usage({ outputTokens: 1 })).known).toBe(false);
     expect(priceUsage('openai', usage({ outputTokens: 1 })).micros).toBeGreaterThan(0);
+  });
+
+  it('knows the trusted-access, Codex and ChatGPT models of the pricing page', () => {
+    // [input, output, cached, 30m write, 12h write]; a missing rate is billed as input.
+    const listed: Record<string, [number[], number[]?]> = {
+      'gpt-6.2-cyber': [[40, 200, 2, 50, 100], [80, 300, 4, 100, 200]],
+      'gpt-6-cyber': [[20, 100, 2, 25, 50], [40, 150, 4, 50, 100]],
+      'gpt-5.6-cyber': [[12.5, 75, 1.25, 15.625, 31.25]],
+      'gpt-5.5-cyber-preview': [[12.5, 75, 1.25]],
+      'gpt-6-rosalind': [[10, 50, 1, 12.5, 25], [20, 75, 2, 25, 50]],
+      'gpt-rosalind-research': [[5, 25, 0.5]],
+      'gpt-5.3-codex': [[1.75, 14, 0.175]],
+      'chat-latest': [[5, 30, 0.5]],
+    };
+    const rates = ([input, output, cacheRead, cacheWriteShort, cacheWriteLong]: number[]) =>
+      JSON.parse(JSON.stringify({ input, output, cacheRead, cacheWriteShort, cacheWriteLong })) as Rates;
+    for (const [model, [short, long]] of Object.entries(listed)) {
+      const { price, known } = lookupPrice('openai', model);
+      expect(known, model).toBe(true);
+      expect(price.rates, model).toEqual(rates(short));
+      expect(price.long, model).toEqual(long && { above: 272_000, rates: rates(long) });
+    }
+  });
+
+  it('prices an unknown model no lower than any listed rate, in short and long context', () => {
+    const effective = (r: Rates) => ({
+      input: r.input,
+      output: r.output,
+      cacheRead: r.cacheRead ?? r.input,
+      cacheWriteShort: r.cacheWriteShort ?? r.input,
+      cacheWriteLong: r.cacheWriteLong ?? r.cacheWriteShort ?? r.input,
+    });
+    for (const provider of ['openai', 'anthropic'] as const) {
+      const fallback = lookupPrice(provider, 'next-9').price;
+      for (const [model, price] of Object.entries(PRICE_TABLES[provider])) {
+        for (const prompt of [1, 100_001, 272_001]) {
+          const at = (p: typeof price) => effective(p.long && prompt > p.long.above ? p.long.rates : p.rates);
+          for (const [field, rate] of Object.entries(at(price))) {
+            expect(at(fallback)[field as keyof Rates], `${provider} ${model} ${field} at ${prompt}`).toBeGreaterThanOrEqual(rate);
+          }
+        }
+      }
+    }
+    expect(priceUsage('openai', usage({ model: 'next-9', outputTokens: 1000 })).micros).toBe(200_000);
+    expect(priceUsage('openai', usage({ model: 'next-9', inputTokens: 300_000, outputTokens: 1000 })).micros).toBe(24_300_000);
   });
 
   it('applies cache rates, the long-context tier, fast mode and web searches', () => {

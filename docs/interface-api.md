@@ -834,7 +834,7 @@ estimates the spend itself (`api/src/services/provider-credit/`,
   1,000, and OpenAI's long-context tier above 272K input tokens, Priority/Fast
   ×2 and Flex ×0.5. Dated model ids (`…-20250929`, `…-2024-08-06`) match their
   base id. A model the table lacks is priced at the provider's most expensive
-  model and shown in `unpriced_model`, never at 0. Batch discounts and requests
+  listed rate, per token kind and context tier, and shown in `unpriced_model`, never at 0. Batch discounts and requests
   outside this gateway are not seen; correct them with
   `POST /admin/provider-keys/{id}/credit`.
 - **Storage.** Spend accumulates in memory and is flushed every 30 s with the

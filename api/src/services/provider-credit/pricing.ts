@@ -2,7 +2,8 @@
  * Dated price table for the monthly API credit of a provider key: what one
  * upstream answer costs, from the token counts the provider reported.
  *
- * Sources, retrieved 2026-12-04 (USD per million tokens, standard tier):
+ * Sources, retrieved 2026-12-25 (USD per million tokens, standard tier; both
+ * pages also serve Markdown at the same address with `.md` appended):
  *  - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
  *    (model table with 5-minute / 1-hour cache writes and cache hits; fast
  *    mode is twice the standard rate on every model that has it; US-only
@@ -10,13 +11,14 @@
  *    use its higher row; web search $10 per 1,000 searches).
  *  - OpenAI: https://developers.openai.com/api/docs/pricing (Standard text
  *    tokens: input, output, cached input, 30-minute and 12-hour cache writes,
- *    short context ≤272K input tokens and long context above; Fast (formerly
+ *    short context ≤272K input tokens and long context above; the specialized
+ *    models table for Cyber, Rosalind, Codex and ChatGPT; Fast (formerly
  *    Priority) about ×2, Flex about ×0.5).
  *
  * A model that is not in the table is priced with the provider's most
- * expensive known model (highest output rate) and flagged by the caller, never
- * priced at 0. When the provider changes its prices, update the table, its
- * date above and `PRICE_TABLE_DATE`.
+ * expensive listed rate, taken per token kind and per context tier, and flagged
+ * by the caller, never priced at 0. When the provider changes its prices,
+ * update the table and its date above.
  *
  * Rates are USD per million tokens, which is also micro-USD per token: the
  * cost of one answer in micros is the plain sum of tokens × rate.
@@ -100,8 +102,14 @@ const openaiLong = (short: number[], long: number[]): ModelPrice => {
   });
   return { rates: rates(short), long: { above: OPENAI_LONG_ABOVE, rates: rates(long) } };
 };
-const openai = (input: number, output: number, cached?: number): ModelPrice => ({
-  rates: { input, output, ...(cached !== undefined ? { cacheRead: cached } : {}) },
+const openai = (input: number, output: number, cached?: number, write30?: number, write12?: number): ModelPrice => ({
+  rates: {
+    input,
+    output,
+    ...(cached !== undefined ? { cacheRead: cached } : {}),
+    ...(write30 !== undefined ? { cacheWriteShort: write30 } : {}),
+    ...(write12 !== undefined ? { cacheWriteLong: write12 } : {}),
+  },
 });
 /** "-" on the pricing page: not offered, so cached tokens are billed as input. */
 const NONE = -1;
@@ -137,6 +145,14 @@ const OPENAI: Record<string, ModelPrice> = {
   'gpt-4o-mini': openai(0.15, 0.6, 0.075),
   'o3-pro': openai(20, 80),
   o3: openai(2, 8, 0.5),
+  'gpt-6.2-cyber': openaiLong([40, 200, 2, 50, 100], [80, 300, 4, 100, 200]),
+  'gpt-6-cyber': openaiLong([20, 100, 2, 25, 50], [40, 150, 4, 50, 100]),
+  'gpt-5.6-cyber': openai(12.5, 75, 1.25, 15.625, 31.25),
+  'gpt-5.5-cyber-preview': openai(12.5, 75, 1.25),
+  'gpt-6-rosalind': openaiLong([10, 50, 1, 12.5, 25], [20, 75, 2, 25, 50]),
+  'gpt-rosalind-research': openai(5, 25, 0.5),
+  'gpt-5.3-codex': openai(1.75, 14, 0.175),
+  'chat-latest': openai(5, 30, 0.5),
   'text-embedding-3-small': openai(0.02, 0),
   'text-embedding-3-large': openai(0.13, 0),
   'text-embedding-ada-002': openai(0.1, 0),
@@ -144,18 +160,39 @@ const OPENAI: Record<string, ModelPrice> = {
 
 export const PRICE_TABLES: Record<CreditProvider, Record<string, ModelPrice>> = { openai: OPENAI, anthropic: ANTHROPIC };
 
-/** The provider's most expensive known model by output rate: the price of an unknown model. */
-function fallbackPrice(provider: CreditProvider): ModelPrice {
-  return Object.values(PRICE_TABLES[provider]).reduce((max, price) => (price.rates.output > max.rates.output ? price : max));
+/** The dearest of each token kind; a rate a row does not list is what that row bills instead. */
+function dearest(all: Rates[]): Rates {
+  const max = (rate: (r: Rates) => number): number => Math.max(...all.map(rate));
+  return {
+    input: max((r) => r.input),
+    output: max((r) => r.output),
+    cacheRead: max((r) => r.cacheRead ?? r.input),
+    cacheWriteShort: max((r) => r.cacheWriteShort ?? r.input),
+    cacheWriteLong: max((r) => r.cacheWriteLong ?? r.cacheWriteShort ?? r.input),
+  };
 }
 
-/** `gpt-4o-2024-08-06` → `gpt-4o`, `claude-sonnet-4-5-20250929` → `claude-sonnet-4-5`, `…-latest` → `…`. */
+/**
+ * The price of an unknown model: the provider's dearest listed rates, which no
+ * single row need hold. Its long tier starts at the lowest listed threshold.
+ */
+function fallbackPrice(provider: CreditProvider): ModelPrice {
+  const prices = Object.values(PRICE_TABLES[provider]);
+  const short = prices.map((p) => p.rates);
+  const long = prices.flatMap((p) => (p.long ? [p.long] : []));
+  return {
+    rates: dearest(short),
+    long: { above: Math.min(...long.map((l) => l.above)), rates: dearest([...short, ...long.map((l) => l.rates)]) },
+  };
+}
+
+/** `gpt-4o-2024-08-06` → `gpt-4o`, `claude-sonnet-4-5-20250929` → `claude-sonnet-4-5`, `…-latest` → `…` (`chat-latest` is a model's own name). */
 export function normalizeModel(model: string): string {
   return model
     .trim()
     .toLowerCase()
     .replace(/^(?:models\/|anthropic\/|openai\/)/, '')
-    .replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8}|latest)$/, '');
+    .replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8}|(?<!^chat-)latest)$/, '');
 }
 
 export function lookupPrice(provider: CreditProvider, model: string | null | undefined): { price: ModelPrice; known: boolean } {
