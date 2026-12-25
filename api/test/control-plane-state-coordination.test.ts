@@ -499,7 +499,7 @@ describe('connection-owned coordination claims', () => {
       const h = setup(), claim = await claimed(h);
       endSession(h);
       await h.service.reconcileOwned();
-      expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'released', uncertaintyReason: null });
+      expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'released', uncertaintyReason: 'session_ended' });
       const blockers = h.state.snapshot().claims.all().filter((row) => ['active', 'uncertain'].includes(row.state));
       expect(blockers).toEqual([]);
     });
@@ -836,8 +836,34 @@ describe('offline owners', () => {
     await h.service.reconcileOwned(Date.now() + GRACE - 30_000);
     expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'uncertain', uncertaintyReason: 'disconnected' });
     await h.service.reconcileOwned(Date.now() + GRACE + 30_000);
-    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'released', uncertaintyReason: null });
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'released', uncertaintyReason: 'owner_offline' });
     expect(h.state.snapshot().sessions.get(h.sessionId)?.endedAt).toBeNull();
+  });
+  it('tells a living owner that comes back after the grace why and when its claim was released (feedback 5ca4d7bb)', async () => {
+    // 2026-12-22: a 12-minute network outage; the process kept running and reattached.
+    const h = setup(), claim = await disconnected(h);
+    expect(await h.service.claims.status(h.sessionId, h.token, { claim_id: claim.id })).not.toHaveProperty('released_at');
+    const releasedAt = Date.now() + GRACE + 30_000;
+    await h.service.reconcileOwned(releasedAt);
+    h.attach();
+    expect(await h.service.claims.status(h.sessionId, h.token, { claim_id: claim.id })).toMatchObject({
+      state: 'released', uncertainty_reason: null, release_reason: 'owner_offline', released_at: new Date(releasedAt).toISOString(),
+    });
+    const notices = h.fake.inserts.filter((row) => row.table === schema.agentBusMessages)
+      .map((row) => row.values as schema.AgentBusMessage)
+      .filter((row) => row.targetSessionId === h.sessionId && decrypt(row.contentEnc, testKeyring()).includes('was released automatically'));
+    expect(notices).toMatchObject([{ kind: 'presence_notice', status: 'queued', targetBindingGeneration: 1 }]);
+    const text = decrypt(notices[0]!.contentEnc, testKeyring());
+    expect(text).toContain(claim.id);
+    expect(text).toContain('disconnected for more than 300 seconds');
+  });
+  it('reports the time but no server reason for a claim its owner released itself', async () => {
+    const h = setup();
+    const claim = await h.service.claims.acquire(h.sessionId, h.token, {
+      client_request_id: randomUUID(), purpose: 'finished work', resources: [{ kind: 'path', host_id: 1, path: '/repo' }],
+    });
+    const released = await h.service.claims.release(h.sessionId, h.token, { claim_id: claim.id, outcome: 'completed', reason: 'done' });
+    expect(released).toMatchObject({ state: 'released', release_reason: null, released_at: expect.any(String) });
   });
   it('never releases the claim of an owner that reconnected, however long ago it first dropped', async () => {
     const h = setup(), claim = await disconnected(h);
@@ -1013,7 +1039,7 @@ describe('own claims across a client restart of the same launch (feedback e2b5fa
     await h.service.reconcileOwned(Date.now() + GRACE - 30_000);
     expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('uncertain');
     await h.service.reconcileOwned(Date.now() + GRACE + 30_000);
-    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'released', uncertaintyReason: null });
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'released', uncertaintyReason: 'owner_offline' });
     expect(audits(h, 'agent_coordination.owner_offline_release')).toHaveLength(1);
     expect(autoReleaseNotices(h, h.sessionId)).toHaveLength(1);
   });
@@ -1166,6 +1192,13 @@ describe('the 24 h backstop for claims of an offline agent', () => {
     expect(audits(h, 'agent_coordination.owner_offline_24h_release')).toHaveLength(1);
     expect((audits(h, 'agent_coordination.owner_offline_24h_release')[0]!.values as { payload: Record<string, unknown> }).payload)
       .toMatchObject({ claim_id: claim.id, reason: 'owner_offline_24h', previous_state: 'uncertain' });
+    const owner = h.peers[0]!;
+    expect(await h.service.claims.status(owner.id, owner.token, { claim_id: claim.id }))
+      .toMatchObject({ state: 'released', uncertainty_reason: null, release_reason: 'owner_offline_24h' });
+    expect(h.fake.inserts.filter((row) => row.table === schema.agentBusMessages)
+      .map((row) => row.values as schema.AgentBusMessage)
+      .filter((row) => row.targetSessionId === owner.id && decrypt(row.contentEnc, testKeyring()).includes('disconnected for more than 24 hours')))
+      .toHaveLength(1);
   });
 
   it('releases a git claim of such an agent too', async () => {

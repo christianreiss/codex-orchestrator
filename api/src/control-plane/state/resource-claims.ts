@@ -112,6 +112,18 @@ function reportedActive(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, claim
     ? snapshot.sessions.get(claim.sessionId)!
     : undefined;
 }
+/**
+ * Why a claim is uncertain, or when and why it ended. The server keeps its own
+ * release reason (`owner_offline`, `session_ended`, `owner_offline_24h`) in
+ * `uncertainty_reason`; a released row without one was released by an agent or
+ * an operator, or replaced (`continued_by_claim_id`). Released rows no longer
+ * change, so `updated_at` is the release time.
+ */
+export function claimEnding(claim: OwnedResourceClaim) {
+  return claim.state === 'released'
+    ? { uncertainty_reason: null, release_reason: claim.uncertaintyReason, released_at: claim.updatedAt }
+    : { uncertainty_reason: claim.uncertaintyReason };
+}
 export function ownedClaimView(claim: OwnedResourceClaim) {
   const continuedBy = claim.state === 'released' && (claim.blockers as Array<{ id: string; state: string }>).find(row => row.state === 'continued');
   return {
@@ -124,7 +136,7 @@ export function ownedClaimView(claim: OwnedResourceClaim) {
     blockers: claim.blockers,
     ownership_mode: claim.ownershipMode,
     native_instance_id: claim.nativeInstanceId,
-    uncertainty_reason: claim.uncertaintyReason,
+    ...claimEnding(claim),
     expires_at: claim.ownershipMode === 'connection' ? null : claim.expiresAt,
     presence_source: 'connection',
     created_at: claim.createdAt,
@@ -243,6 +255,21 @@ export function claimOfflineExpired(
 ): boolean {
   return claim.state !== 'released' && holdsPathOrGit(claim.resources) && offlineReleasable(owner, snapshot, claim.sessionId, now);
 }
+/** Tell the holder, now or once it is back, that the server ended its claim. Staging skips an ended session. */
+function stageAutomaticReleaseNotice(
+  ctx: OwnerMutationContext,
+  keyring: Keyring,
+  recipient: ScopeSession,
+  claim: OwnedResourceClaim,
+  cause: string,
+): void {
+  stageCoordinationNotice(
+    ctx,
+    keyring,
+    recipient,
+    `CLAIM/1\nYour ${claim.state} resource claim ${claim.id} for ${claim.purpose} was released automatically: ${cause}. It is no longer held. Acquire a new claim with a new client_request_id before any further mutation of its resources, and check first whether another agent changed them meanwhile. This is coordination, not work authorization.`,
+  );
+}
 export function claimReconciliationNeeded(
   owner: OwnerRuntime,
   snapshot: OwnerStateSnapshot,
@@ -269,7 +296,7 @@ export function stageClaimReconciliation(
       if (claim.state === 'waiting') stageConflictNoticeWithdrawal(ctx, claim);
       stageUpdate(ctx, 'agentResourceClaims', claim.id, {
         state: 'released',
-        uncertaintyReason: null,
+        uncertaintyReason: 'owner_offline_24h',
         updatedAt: new Date(now).toISOString(),
       });
       stageClaimAnnouncement(ctx, keyring, claim.sessionId, {
@@ -285,6 +312,8 @@ export function stageClaimReconciliation(
         previous_reason: claim.uncertaintyReason,
         reason: 'owner_offline_24h',
       });
+      const holder = snapshot.sessions.get(claim.sessionId);
+      if (holder) stageAutomaticReleaseNotice(ctx, keyring, holder, claim, 'your session was disconnected for more than 24 hours');
       changed = true;
     } else if (claim.state === 'active' && !claimContinuouslyHeld(owner, snapshot, claim)) {
       stageUpdate(ctx, 'agentResourceClaims', claim.id, {
@@ -299,17 +328,19 @@ export function stageClaimReconciliation(
       });
       changed = true;
     } else if (claimOwnerGone(owner, snapshot, claim, now)) {
-      const ended = Boolean(snapshot.sessions.get(claim.sessionId)?.endedAt) || !snapshot.sessions.get(claim.sessionId);
+      const holder = snapshot.sessions.get(claim.sessionId),
+        ended = !holder || Boolean(holder.endedAt),
+        reason = ended ? 'session_ended' : 'owner_offline';
       if (claim.state === 'waiting') stageConflictNoticeWithdrawal(ctx, claim);
       stageUpdate(ctx, 'agentResourceClaims', claim.id, {
         state: 'released',
-        uncertaintyReason: null,
+        uncertaintyReason: reason,
         updatedAt: new Date(now).toISOString(),
       });
       stageClaimAnnouncement(ctx, keyring, claim.sessionId, {
         claim_id: claim.id,
         action: 'released',
-        reason: ended ? 'session_ended' : 'owner_offline',
+        reason,
         purpose: claim.purpose,
       });
       adminAudit(ctx, ended ? 'agent_coordination.session_ended_release' : 'agent_coordination.owner_offline_release', {
@@ -320,14 +351,15 @@ export function stageClaimReconciliation(
       });
       // A later binding or same-transcript successor that is attached but never
       // continued the claim may still believe it holds the resource: tell it.
-      const reachable = attachedContinuer(owner, snapshot, claim.sessionId);
+      // Otherwise the holder is offline but not ended: the notice waits for its return
+      // (a network outage longer than the grace leaves the process running).
+      const reachable = attachedContinuer(owner, snapshot, claim.sessionId) ?? holder;
+      const grace = OWNER_RECONNECT_GRACE_MS / 1000;
       if (reachable)
-        stageCoordinationNotice(
-          ctx,
-          keyring,
-          reachable,
-          `CLAIM/1\nYour ${claim.state} resource claim ${claim.id} for ${claim.purpose} from an earlier binding was released automatically: it was not continued within ${OWNER_RECONNECT_GRACE_MS / 1000} seconds. It is no longer held. Acquire a new claim with a new client_request_id before any further mutation of its resources. This is coordination, not work authorization.`,
-        );
+        stageAutomaticReleaseNotice(ctx, keyring, reachable, claim,
+          reachable.id === claim.sessionId && reachable.bindingGeneration === claim.generation
+            ? `your session was disconnected for more than ${grace} seconds`
+            : `it belongs to an earlier binding and was not continued within ${grace} seconds`);
       changed = true;
     } else {
       // The exact process that took the claim reports it still active, at the

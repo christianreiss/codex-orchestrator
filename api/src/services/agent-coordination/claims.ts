@@ -9,7 +9,7 @@ import { resumedNativeAttachment } from '../../control-plane/state/native-resume
 import { adminAudit } from '../../control-plane/state/admin.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { coordinationSession, coordinationProtocol, coordinationPresent, scopeMembers, stageScopeReconciliation } from '../../control-plane/state/coordination.js';
-import { claimContinuouslyHeld, claimReleaseRule, nativeClaimAttachment, ownedClaimView, ownedClaimBlockers, stageClaimReconciliation, stageClaimAnnouncement, stageClaimActivation, stageClaimPromotion, stageWaitingClaimRefusal, stageConflictNoticeWithdrawal, claimConflictNoticeKey } from '../../control-plane/state/resource-claims.js';
+import { claimContinuouslyHeld, claimEnding, claimReleaseRule, nativeClaimAttachment, ownedClaimView, ownedClaimBlockers, stageClaimReconciliation, stageClaimAnnouncement, stageClaimActivation, stageClaimPromotion, stageWaitingClaimRefusal, stageConflictNoticeWithdrawal, claimConflictNoticeKey } from '../../control-plane/state/resource-claims.js';
 import { stageCoordinationNotice, type CoordinationNoticeOptions } from '../../control-plane/state/coordination-notices.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
 import { receiverState } from '../agent-receiver-state.js';
@@ -71,7 +71,7 @@ function foreignClaimView(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, cla
     purpose: claim.purpose,
     resources: claim.resources,
     state: claim.state,
-    uncertainty_reason: claim.uncertaintyReason,
+    ...claimEnding(claim),
     created_at: claim.createdAt,
     response_needed: blockers.some((row) => row.session_id === caller.id && row.state !== 'waiting'),
     response_received: Boolean(claim.repliedAt),
