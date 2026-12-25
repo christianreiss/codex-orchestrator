@@ -3582,7 +3582,7 @@ are never interpreted; an unreported version omits nothing.
 | `features.hosted_search_policy` | 0.173.0 | deleted from the feature registry; only an "unknown feature key" warning |
 | `tools.client_search_provider` | 0.173.0 | field deleted; ignored at load |
 | `features.skill_search` | 0.174.0 | stage Removed (stable, default on through 0.173) |
-| `features.command_sessions_world_state` | 0.174.0 | stage Removed |
+| `features.command_sessions_world_state` | 0.174.0 up to 0.175.x | stage Removed in these two only; stable and default on from 0.176.0, where an authored value renders again (2026-12-25) |
 | `realtime.voice` | 0.174.0 | read into an ignored `legacy_voice` field |
 
 `cdx --strict-config` is passed through to Codex, and a 0.174.0 binary refuses

@@ -92,8 +92,9 @@ export function codexUsesProfileFiles(clientVersion: string | null | undefined):
  *   from the 0.173.0 registry (an unknown-key warning only).
  * - `tools.client_search_provider`: 0.168-0.172; 0.173.0's ToolsToml has no such
  *   field and ignores it.
- * - `features.skill_search` (stable, default on) and
- *   `features.command_sessions_world_state`: stage Removed in 0.174.0.
+ * - `features.skill_search` (stable, default on): stage Removed in 0.174.0.
+ * - `features.command_sessions_world_state`: stage Removed in 0.174 and 0.175
+ *   only; stable and default on from 0.176.0, so an opt-out renders again.
  * - `realtime.voice`: 0.174.0 reads it into an ignored `legacy_voice` field.
  * - `features.guardianv2.async_elastic_sections`: ignored with a startup warning
  *   from 0.178.0; asynchronous scoring uses `sync_elastic_sections`.
@@ -101,13 +102,16 @@ export function codexUsesProfileFiles(clientVersion: string | null | undefined):
  * - `features.analytics_plan_history`: stage Removed in 0.180.0 (always on).
  * - `features.incremental_tools_legacy_gcp`: deleted from the 0.180.0 registry
  *   and schema; `--strict-config` refuses it there.
+ *
+ * A value is the first release without the path, or `[first, back]` when a later
+ * release honours it again.
  */
-export const CODEX_REMOVED_PATH_VERSIONS: Readonly<Record<string, string>> = {
+export const CODEX_REMOVED_PATH_VERSIONS: Readonly<Record<string, string | readonly [from: string, until: string]>> = {
   'features.code_mode_host_grpc': '0.172.0',
   'features.hosted_search_policy': '0.173.0',
   'tools.client_search_provider': '0.173.0',
   'features.skill_search': '0.174.0',
-  'features.command_sessions_world_state': '0.174.0',
+  'features.command_sessions_world_state': ['0.174.0', '0.176.0'],
   'realtime.voice': '0.174.0',
   'features.guardianv2.async_elastic_sections': '0.178.0',
   'features.defer_environment_context': '0.179.0',
@@ -126,7 +130,10 @@ export function omitCodexRemovedPaths(settings: unknown, clientVersion: string |
   const observed = typeof clientVersion === 'string' ? clientVersion.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/)?.[0] : undefined;
   if (!observed || !settings || typeof settings !== 'object' || Array.isArray(settings)) return settings;
   const removed = Object.entries(CODEX_REMOVED_PATH_VERSIONS)
-    .filter(([, version]) => versionCompare(observed, version) >= 0)
+    .filter(([, range]) => {
+      const [from, until] = typeof range === 'string' ? [range] : range;
+      return versionCompare(observed, from) >= 0 && (until === undefined || versionCompare(observed, until) < 0);
+    })
     .map(([path]) => path.split('.'));
   if (removed.length === 0) return settings;
   const without = (scope: Record<string, unknown>, [key = '', ...rest]: string[]): Record<string, unknown> => {

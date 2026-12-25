@@ -10,8 +10,9 @@ honour it, so since 2026-11-29 it is retired per host: input is accepted and
 stored, and the render omits it from root and profile sidecars only for a host
 observed on 0.172.0 or newer. The same per-host omission covers
 `features.hosted_search_policy` and `tools.client_search_provider` from 0.173.0,
-and `features.skill_search`, `features.command_sessions_world_state` and
-`realtime.voice` from 0.174.0 (2026-12-04), `features.guardianv2.async_elastic_sections`
+`features.skill_search` and `realtime.voice` from 0.174.0 (2026-12-04),
+`features.command_sessions_world_state` on 0.174 and 0.175 only (0.176.0 honours it
+again), `features.guardianv2.async_elastic_sections`
 from 0.178.0, `features.defer_environment_context` from 0.179.0, and
 `features.analytics_plan_history` and `features.incremental_tools_legacy_gcp` from
 0.180.0 (2026-12-25).
