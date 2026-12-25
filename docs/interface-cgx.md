@@ -332,9 +332,11 @@ preferences and workspace capture share required/optional value boundaries,
 short/long aliases, attached/equal forms and `--`. In particular `-p`, `--single`
 and `--print` take an optional prompt value (a following non-flag word or a bare
 `-` is the prompt; a following flag such as `-p --always-approve` is a flag), `--system-prompt-file <PATH>` takes an opaque required value, and
-`-r` / `--resume` and `-w` / `--worktree` have optional values. Comma-separated permission/tool lists take one argv value.
+`-r` / `--resume`, `--fork` and `-w` / `--worktree` have optional values. Comma-separated permission/tool lists take one argv value.
 An explicit resume UUID may follow global options; a title, picker or fork does
-not prove continuity with an existing native session. Native help and version
+not prove continuity with an existing native session. `--fork [ID_OR_TITLE]`,
+`--fork-session` and a resume with `--worktree` (native forks the source into a
+new session there) start with their own launch identity, never the source's. Native help and version
 requests bypass signed config, account leasing, sync and private-runtime starts.
 
 From Grok 1.0.91, consecutive positional words following an initial prompt
@@ -345,6 +347,13 @@ arguments would dispatch differently, cxx checks the selected executable's
 version before auth dispatch; a 1.0.89 host keeps its one-prompt grammar. If the
 executable cannot report its version for an ambiguous invocation, the wrapper
 requests an unambiguous prompt or command.
+
+`--fork [ID_OR_TITLE]` exists from Grok 1.0.113. `grok --fork ID login` is the
+managed login, `grok --fork ID worker start` is refused like `grok worker start`,
+and `grok --fork login` forks the session named `login`. The wrapper reads the
+flag this way on every host without a version check: 1.0.112 and older refuse
+`--fork` as an unexpected argument whatever follows it, so no launch they accept
+changes meaning.
 
 The utility/service value grammar covers
 agent-leader Cursor-worker settings, worker PID/controller fields, clone redirect
@@ -371,8 +380,10 @@ tree includes `mcp enable|disable|doctor|list-tools|login`,
 login/logout grammar accepts root `--system-prompt <VALUE>` and the hidden root
 booleans `--show-thinking` and `--stream-partial-output`.
 
-The pinned native help corpora (`testdata/grok-1.0.70-help.json`, 84 paths, and
-`testdata/grok-1.0.100-help.json`, 86 paths; 1.0.112 is identical to 1.0.100 apart from one sentence in `worktree rm --help`)
+The pinned native help corpora (`testdata/grok-1.0.70-help.json`, 84 paths,
+`testdata/grok-1.0.100-help.json` and `testdata/grok-1.0.116-help.json`, 86 paths
+each; 1.0.116 differs from 1.0.100 only in the root `--fork` option and the
+`worktree rm --force` help text)
 cover value declarations. The opt-in `NATIVE_GROK_ORACLE` check picks the newest
 corpus not newer than the binary and probes only `--help`, without starting a
 leader, worker, login or inference request. Hidden Cursor-compatibility root

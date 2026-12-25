@@ -94,7 +94,9 @@ func NativeResumeSessionID(engine string, args []string) string {
 	if engine == "kimi" {
 		candidate = kimiResumeID(args)
 	} else if engine == "grok" {
-		if nativeargs.Has(engine, args, "--fork-session") {
+		// A worktree never opens the source in place: native forks it into a
+		// new session there (--resume and --load, on 1.0.112 and 1.0.116 alike).
+		if nativeargs.Has(engine, args, "--fork", "--fork-session", "--worktree") {
 			return ""
 		}
 		candidate = nativeargs.Value(engine, args, "--resume", "--load")

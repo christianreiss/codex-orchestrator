@@ -150,7 +150,7 @@ func TestNativeGlobalOptionsKeepManagedAuthAndUpdates(t *testing.T) {
 			}
 		}
 	}
-	for _, args := range [][]string{{"--debug-file", "login"}, {"--worktree", "logout"}, {"--print", "update"}, {"--", "login"}} {
+	for _, args := range [][]string{{"--debug-file", "login"}, {"--worktree", "logout"}, {"--print", "update"}, {"--fork", "login"}, {"--fork", "logout"}, {"--fork=update"}, {"--", "login"}} {
 		o, err := nativeOptions(args)
 		if err != nil || o.command != "run" {
 			t.Fatalf("value %q became managed command: %+v %v", args, o, err)
@@ -160,7 +160,7 @@ func TestNativeGlobalOptionsKeepManagedAuthAndUpdates(t *testing.T) {
 
 func TestNativeServiceRefusalPrecedesConfig(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	for _, args := range [][]string{{"agent"}, {"agent", "--no-leader"}, {"agent", "--model", "stdio"}, {"--debug", "cursor-worker", "start"}, {"worker", "start"}, {"--add-dir", "login", "worker", "controller"}, {"--leader-socket", "/unmanaged/leader.sock"}, {"agent", "--agent-profile", "leader", "serve"}, {"agent", "headless"}, {"agent", "leader"}} {
+	for _, args := range [][]string{{"agent"}, {"agent", "--no-leader"}, {"agent", "--model", "stdio"}, {"--debug", "cursor-worker", "start"}, {"worker", "start"}, {"--add-dir", "login", "worker", "controller"}, {"--fork", "x", "worker", "start"}, {"--fork=x", "worker", "start"}, {"--leader-socket", "/unmanaged/leader.sock"}, {"agent", "--agent-profile", "leader", "serve"}, {"agent", "headless"}, {"agent", "leader"}} {
 		var out, stderr bytes.Buffer
 		if code := RunNative(args, &out, &stderr); code != 2 || !strings.Contains(stderr.String(), "separate managed auth/session lifecycle") {
 			t.Fatalf("%q: %d %s", args, code, stderr.String())
@@ -177,6 +177,7 @@ func TestNativeUpdateOptionsCannotBypassFleetInstall(t *testing.T) {
 		{"--debug", "update", "--version", "1.0.73"}, {"install", "--version", "x"},
 		{"upgrade", "--version", "x"}, {"update", "--check"}, {"update", "--alpha"},
 		{"update", "--stable"}, {"update", "--force-reinstall"},
+		{"--fork", "x", "update"}, {"--fork=x", "update"},
 	} {
 		if o, err := nativeOptions(args); err == nil || !strings.Contains(err.Error(), "fleet-managed") {
 			t.Fatalf("%q bypassed fleet-managed install: %+v %v", args, o, err)

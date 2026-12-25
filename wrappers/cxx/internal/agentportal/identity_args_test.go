@@ -226,6 +226,16 @@ func TestNativeResumeIdentityUsesOptionBoundaries(t *testing.T) {
 		{"grok", []string{"-p", "--resume=" + id}, id},
 		{"grok", []string{"--load", id}, id},
 		{"grok", []string{"--resume", id, "--fork-session"}, ""},
+		// --fork (1.0.113+) and a worktree start a new session from the source.
+		{"grok", []string{"--fork", id}, ""},
+		{"grok", []string{"--fork=" + id}, ""},
+		{"grok", []string{"--fork", "--resume", id}, ""},
+		{"grok", []string{"--resume", id, "--worktree"}, ""},
+		{"grok", []string{"--resume", id, "--worktree=feat"}, ""},
+		{"grok", []string{"-w", "feat", "-r", id}, ""},
+		{"grok", []string{"--load", id, "-w"}, ""},
+		{"grok", []string{"--rules", "--worktree", "--resume", id}, id},
+		{"grok", []string{"--resume", id, "--", "--worktree"}, id},
 		{"grok", []string{"--", "--resume", id}, ""},
 	} {
 		if got := NativeResumeSessionID(tc.engine, tc.args); got != tc.want {

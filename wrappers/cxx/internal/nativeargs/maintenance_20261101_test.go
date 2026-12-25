@@ -18,14 +18,15 @@ type grokHelpCorpus struct {
 }
 
 // grokCorpora are the pinned complete native help trees, oldest first. 1.0.100
-// adds `mcp list-tools` and `mcp login` (1.0.94) to the 84 paths of 1.0.70.
+// adds `mcp list-tools` and `mcp login` (1.0.94) to the 84 paths of 1.0.70;
+// 1.0.116 adds the root `--fork [<SESSION_ID_OR_TITLE>]` (1.0.113).
 func grokCorpora(t *testing.T) []grokHelpCorpus {
 	t.Helper()
 	var corpora []grokHelpCorpus
 	for _, pin := range []struct {
 		version string
 		paths   int
-	}{{"1.0.70", 84}, {"1.0.100", 86}} {
+	}{{"1.0.70", 84}, {"1.0.100", 86}, {"1.0.116", 86}} {
 		data, err := os.ReadFile("testdata/grok-" + pin.version + "-help.json")
 		if err != nil {
 			t.Fatal(err)
