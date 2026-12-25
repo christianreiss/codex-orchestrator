@@ -198,7 +198,8 @@ export function migrateStoredKimiNativeSettings(value: unknown): unknown {
   }
   // Retired managed models (K3, K3 256K): their managed entries go, since the
   // fleet no longer renders them and a partial entry would lack a provider;
-  // pool references move to the successor's managed key.
+  // pool aliases (the keys of secondary_model.models; the values are hint texts)
+  // move to the successor's managed key. An entry already there keeps its hint.
   const upgrades = upgradeMap('kimi');
   const healKey = (value: unknown) => {
     const id = typeof value === 'string' && value.startsWith('kimi-code/') ? value.slice('kimi-code/'.length) : undefined;
@@ -207,9 +208,14 @@ export function migrateStoredKimiNativeSettings(value: unknown): unknown {
   const models = record(root.models);
   if (models) for (const id of Object.keys(upgrades)) delete models[`kimi-code/${id}`];
   if (secondary) {
-    if (Object.hasOwn(secondary, 'model')) secondary.model = healKey(secondary.model);
+    for (const key of ['default_model', 'model']) if (Object.hasOwn(secondary, key)) secondary[key] = healKey(secondary[key]);
     const pool = record(secondary.models);
-    if (pool) for (const alias of Object.keys(pool)) pool[alias] = healKey(pool[alias]);
+    if (pool) for (const alias of Object.keys(pool)) {
+      const next = healKey(alias) as string;
+      if (next === alias) continue;
+      if (!Object.hasOwn(pool, next)) pool[next] = pool[alias];
+      delete pool[alias];
+    }
   }
   return out;
 }

@@ -90,7 +90,11 @@ Moonshot retires K3 and K3 256K (`k3`, `k3-256k`) from the Kimi Code Plan on
   window wins.
 - Stored native settings drop the managed `models."kimi-code/k3"` and
   `models."kimi-code/k3-256k"` entries (the fleet no longer renders their provider
-  fields), and `secondary_model` pool references to them move to `kimi-code/k3.1-pro`.
+  fields). In the subagent pool, `secondary_model.default_model`, the older `model`
+  and the keys of `secondary_model.models` (the model aliases) move to
+  `kimi-code/k3.1-pro`; when that entry already exists it wins and the retired one is
+  dropped. The hint texts are never changed. Without this an alias has no model
+  entry: Kimi Code 2.10 refuses to start a session, 2.11 fails every subagent on it.
 - Tier: healed selections are Tier 3. Operator placements stored for the retired
   ids are ignored. There are no Kimi `version_overrides` for models.
 

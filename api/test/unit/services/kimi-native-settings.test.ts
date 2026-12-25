@@ -99,6 +99,25 @@ describe('Kimi native settings schema and retirements', () => {
     expect(rendered.content).toContain('[models."secondary_model.force"]');
     expect(rendered.settings.native_settings).toEqual(expected);
   });
+  it('moves retired K3 aliases of the subagent pool to K3.1 Pro and merges into an existing entry', () => {
+    const heal = (secondary_model: unknown) => (migrateStoredKimiNativeSettings({ secondary_model }) as { secondary_model: unknown }).secondary_model;
+    const pool = { default_model: 'kimi-code/k3-256k', models: { 'kimi-code/k3-256k': 'Long context', custom: 'kimi-code/k3' } };
+    const healed = { default_model: 'kimi-code/k3.1-pro', models: { 'kimi-code/k3.1-pro': 'Long context', custom: 'kimi-code/k3' } };
+    expect(heal(pool)).toEqual(healed);
+    expect(heal(healed)).toEqual(healed);
+    expect(pool.default_model).toBe('kimi-code/k3-256k');
+    // The entry already written for the successor keeps its own hint, whatever the order.
+    for (const models of [{ 'kimi-code/k3': 'Old', 'kimi-code/k3.1-pro': 'New' }, { 'kimi-code/k3.1-pro': 'New', 'kimi-code/k3': 'Old', 'kimi-code/k3-256k': 'Older' }])
+      expect(heal({ default_model: 'kimi-code/k3', models })).toEqual({ default_model: 'kimi-code/k3.1-pro', models: { 'kimi-code/k3.1-pro': 'New' } });
+    expect(heal({ default_model: 'kimi-code/k3' })).toEqual({ default_model: 'kimi-code/k3.1-pro' });
+    expect(heal({ model: 'kimi-code/k3' })).toEqual({ model: 'kimi-code/k3.1-pro' });
+    // An alias that only looks similar belongs to the operator.
+    expect(heal({ default_model: 'k3', models: { k3: '' } })).toEqual({ default_model: 'k3', models: { k3: '' } });
+    const rendered = renderTomlForHost({ settings: { native_settings: { secondary_model: pool } }, engine: 'kimi', host: null, baseUrl: null, apiKey: null });
+    expect(rendered.content).toContain('default_model = "kimi-code/k3.1-pro"');
+    expect(rendered.content).toContain('"kimi-code/k3.1-pro" = "Long context"');
+    expect(rendered.content).not.toContain('k3-256k');
+  });
   it('retains invalid stored values and unknown siblings as actionable errors', () => {
     for (const input of [{ loop_control: { max_retries_per_step: 'bad' } }, { loop_control: { max_steps_per_run: -1 } }, { thinking: { unknown: true } }]) {
       expect(migrateStoredKimiNativeSettings(input)).toEqual(input);
