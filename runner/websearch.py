@@ -77,7 +77,7 @@ class PolicyError(ValueError):
 
 
 #: What each CLI's search can be told. Codex has no per-turn cap and no block
-#: list (0.177.3 refuses both settings); Claude's WebSearch takes no location.
+#: list (0.180.0 refuses both settings); Claude's WebSearch takes no location.
 OPTIONS = {
     "claude": ("max_uses", "allowed_domains", "blocked_domains"),
     "codex": ("allowed_domains", "user_location"),

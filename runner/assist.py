@@ -254,7 +254,7 @@ def _draft(payload, prompt: str, normalize, failure: str) -> dict:
             drafted = normalize(_extract_json_payload(stdout))
         except Exception as exc:
             drafted = None
-            parse_error = str(exc)
+            parse_error = str(exc)[:200]
         else:
             parse_error = ""
 
@@ -269,9 +269,10 @@ def _draft(payload, prompt: str, normalize, failure: str) -> dict:
             result.update(drafted)
             return result
 
-        parts = [p for p in [parse_error, stderr, stdout] if p]
-        message = "\n".join(parts).strip()
-        result["reason"] = message[:600] if message else failure
+        # The CLI's warnings, banner and prompt come before its actual error, so
+        # keep the end of what it wrote, like the probes do.
+        written = "\n".join(p for p in (stderr, stdout) if p)[-(599 - len(parse_error)):]
+        result["reason"] = "\n".join(p for p in (parse_error, written) if p) or failure
         return result
     finally:
         shutil.rmtree(home_dir, ignore_errors=True)

@@ -344,6 +344,26 @@ class RunnerAppTest(unittest.TestCase):
         self.assertIn(failure, result["reason"])
         self.assertLessEqual(len(result["reason"]), 400)
 
+    def test_draft_failure_keeps_the_provider_error_after_codex_warnings_and_banner(self):
+        # Codex 0.180.0 opens stderr with a warning per deprecated `-c` key, then
+        # its banner and the prompt; the provider's error is the last line.
+        noise = ("Warning: -c/--config for web_search is deprecated. Use --web-search <MODE>.\n"
+                 "Warning: -c/--config for agents.enabled is deprecated. Use --subagents or --no-subagents.\n"
+                 + "CLI banner\n" * 80)
+        failure = "ERROR: The 'gpt-6-astra' model requires a newer version of Codex."
+        payload = assist.SkillGenerateRequest(auth_json={"tokens": {"access_token": "test-token"}}, prompt="Draft it.")
+        for label, code, stdout, stderr, last in (
+            ("provider error", 1, "", noise + failure, failure),
+            ("prose instead of JSON", 0, "I cannot draft this.", noise, "I cannot draft this."),
+        ):
+            with self.subTest(label), \
+                 patch_launch(return_value=subprocess.CompletedProcess([], code, stdout=stdout, stderr=stderr)):
+                result = assist.generate_skill(payload)
+                self.assertEqual("fail", result["status"])
+                self.assertTrue(result["reason"].startswith("Expecting value"), result["reason"])
+                self.assertTrue(result["reason"].endswith(last), result["reason"])
+                self.assertLessEqual(len(result["reason"]), 600)
+
     def test_codex_version_probe_is_bounded(self):
         captured = {}
 
