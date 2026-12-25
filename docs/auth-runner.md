@@ -2,7 +2,7 @@
 
 The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) that sanity-checks auth payloads, generates short skill/memory summaries, drafts new skill manifests, revises skill and project drafts from a conversation, and executes one-shot prompts by running `/usr/local/bin/codex` (or the selected Claude, Grok or Kimi CLI) in an isolated temp `$HOME`.
 
-The runner image pins Codex CLI 0.180.0, Claude Code 2.1.355, Grok Build 1.0.116
+The runner image pins Codex CLI 0.180.0, Claude Code 2.1.358, Grok Build 1.0.116
 and Kimi Code 2.10.0 (`runner/Dockerfile`), matching the fleet catalog. These image
 pins do not change host minimum-version policy. The runner pins
 `-c approval_policy="never"` for Codex (see the probe step). A model the pinned CLI
@@ -444,7 +444,10 @@ that catalog, so a verdict never depends on it.
 
 `python /app/probe_no_tools.py` proves this with the CLIs of the image, without
 network or login: a local stand-in for the providers records every request and
-answers with tool calls. Its `command` cases (one per engine, plus Claude's web
+answers with tool calls. Its web search cases also run one search against the
+stand-in: the hits must arrive, the request's domains must replace the model's, a
+call past `max_uses` must be denied, and a stop text after a search must cut the
+answer. Its `command` cases (one per engine, plus Claude's web
 search) also send a prompt that starts with `/context` and fail when it does not reach the provider as written, and
 every Grok case fails when Grok no longer wraps a prompt as `grok.user_query`
 does. Run it after every CLI pin change:
@@ -536,7 +539,7 @@ SIGKILL to the group and remove the home. Startup removes every
 
 Commands (CLI pins from `runner/Dockerfile`):
 
-- Claude 2.1.355: `claude auth login --claudeai [--email <hint>]`. It
+- Claude 2.1.358: `claude auth login --claudeai [--email <hint>]`. It
   prints `https://claude.ai/oauth/authorize?z-…` and reads `code#state`
   from a non-TTY stdin line. A malformed line gets a complaint and the CLI
   keeps waiting (`input_problem`); a refused code exits 1
