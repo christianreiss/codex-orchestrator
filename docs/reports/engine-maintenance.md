@@ -128,7 +128,8 @@ VERIFICATION
 - `cxx transfer` and `cxx project file` still fall back to Codex outside a session.
 - The wrapper still shows the top-level effort for the Claude selections `best`, `opusplan` and `default`.
 - Kimi's headless Stop continuation still fails upstream; the canary stays red at that check.
-- `TestStalledDaemonReaderIsDisconnectedPromptly` (`internal/communicator`) is a 5-second timing test that also fails on the unchanged base under load.
+- Kimi asks Moonshot for the instructions a business workspace admin publishes (`business_system_prompt`) at every start, in 2.10.0 as well, and has no switch for it. Such a text would reach runner turns, and a hanging endpoint delays them by a few seconds.
+- `TestStalledDaemonReaderIsDisconnectedPromptly` (`internal/communicator`) fails on hosts whose TCP buffers may grow large (biest: 64 MiB): its 16 MB never fill them, so nothing stalls. The code is unchanged and the test passes in CI; it needs a volume above the host's limit.
 - From 2027-02-28 Anthropic's Defense Access requires phishing-resistant MFA; accounts without it can lose Mythos.
 
 **Not verified**
