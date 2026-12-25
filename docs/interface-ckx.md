@@ -879,11 +879,9 @@ Claude projects `voice.enabled` while preserving other voice settings; it requir
 
 ## Native configuration maintenance
 
-The reviewed native baseline is Kimi Code 2.10.0, which the runner image pins.
+The native settings were last reviewed against Kimi Code 2.11.0 (2026-12-23).
 The Engines editor validates user `config.toml` defaults against the
-source-tagged [Kimi Code configuration sections](https://github.com/MoonshotAI/kimi-code/tree/56145f849caa305d42acd09b67fb65d11146f887/packages/agent-core-v2/src)
-plus the 2.9.0 additions below (`[experimental]` tables, `[mcp] startup_wait_ms`,
-provider `display_name`). Fixed root and nested keys reject unknown settings,
+source-tagged [Kimi Code configuration sections](https://github.com/MoonshotAI/kimi-code/tree/5ee2c92e37516b7cb4dbc3315d1e6de9959caee2/packages/agent-core-v2/src). Fixed root and nested keys reject unknown settings,
 wrong types and ignored retirements. Map names (provider/model aliases,
 headers, environment variables, secondary-model aliases) remain literal,
 including dots; validation executes no hook, helper, provider request, remote
@@ -895,7 +893,9 @@ unsafe stored numbers remain visible for correction.
 The inventory covers default model/provider, permission/plan defaults, skill and
 agent paths, telemetry/session-title/survey flags, providers/models and model
 overrides, model catalog refresh, thinking, loop control, token counting,
-task/background, subagent/swarm timeouts, MCP timeouts, identity, tool selection,
+task/background, subagent pool, subagent/swarm timeouts, MCP timeouts and message
+size, Skill on/off rules, cloud instructions, request overrides
+(`model_overrides`), approval review (`auto_review`), identity, tool selection,
 read/image limits, database base/watch, workspace trust requirement,
 experimental flags, the two built-in service configurations, permission rules,
 remote declarations and lifecycle hooks. Separate native `tui.toml`, projects
@@ -911,6 +911,11 @@ install or activate its remote environment or credential.
 | `task` / legacy `background` | Nonnegative integer timeouts/grace periods; positive `print_wait_ceiling_s` / `print_max_turns`; `print_background_mode = exit|drain|steer` |
 | Subagent/swarm timeouts | Nonnegative integer milliseconds, including zero |
 | MCP timeout/reconnect fields | Integer milliseconds 1–2,147,483,647; `startup_wait_ms` 0–2,147,483,647 |
+| `[mcp] max_stdio_message_bytes` | Integer 1–536,870,888 (native default 32 MiB) |
+| `[[skills.config]]` | `enabled` boolean and exactly one of `name` / `path`, both nonempty |
+| `cloud_instructions` | Boolean |
+| `[model_overrides]` | `temperature` / `top_p` numbers, `thinking_keep` text, `max_completion_tokens` integer (0 or less removes the cap), `stream` boolean. The native client does not validate this table, so only the editor catches a wrong type |
+| `[auto_review]` | Nonempty `model` / `effort`, `timeout_ms` 1,000–120,000 |
 | `experimental` | Flat flags are booleans; `cli` / `desktop` are only flag tables of booleans |
 | Model context/input/output and read/image limits | Positive integers, including model `overrides`; identity/routing fields are rejected in model overrides |
 | Permission rules | `allow|deny|ask`, nonempty native pattern, persistent `user|project` scope; transient turn/session scopes are ignored by the user consumer and rejected here |
@@ -966,7 +971,26 @@ draft. The server never rewrites the stored values. `follow_main = true` without
 
 `[mcp] startup_wait_ms` (default 2000, env `KIMI_MCP_STARTUP_WAIT_MS`) and
 `providers.<name>.display_name` need no gate: older clients accept and ignore
-them. `[mcp] default_deferred` defaults to true.
+them. The same holds for `[[skills.config]]` and `[mcp] max_stdio_message_bytes`
+(both 2.10.1), and `cloud_instructions`, `[auto_review]` and `[model_overrides]`
+(documented since 2.11.0): `doctor config` of 2.5.3 and 2.10.0 accepts them, at most
+with an "ignored" warning. On an older host the setting has no effect, so a Skill switched
+off here stays available there. 2.10.0 already reads `[model_overrides]` except
+`stream`. `[mcp] default_deferred` defaults to true.
+
+Notes on the newer settings:
+
+- `[[skills.config]]` is one list. Once the fleet sets it, it replaces the list a
+  user keeps on the host. The last matching rule wins; names ignore case and a plugin
+  Skill is `plugin:skill`.
+- `[auto_review]` only configures the experimental review of `Bash` and MCP calls by
+  a model. It does nothing until the operator also sets
+  `experimental.cli.auto_review = true`; the fleet never sets that flag. Reviews may
+  use the subscription quota.
+- `cloud_instructions` is left unset by the fleet, and the native default is **on**: for
+  a signed-in Kimi model Moonshot can then supply the main agent's built-in
+  instructions from the cloud in place of the bundled ones. Whether the fleet turns
+  this off is an operator decision; set `cloud_instructions = false` to do so.
 
 New input rejects `loop_control.max_retries_per_step` and
 `max_steps_per_run` with their `max_attempts_per_step` / `max_steps_per_turn`
@@ -991,6 +1015,24 @@ read, like the other retirements above: the editor no longer shows it, the next
 save (including a model or effort change through `POST /admin/model-defaults/kimi`
 or `/host/model-defaults`) drops it from the stored document, and it is never
 written to the rendered `config.toml`. An emptied `[database]` table goes with it.
+
+Kimi 2.11 removed the `wait_for` flag and the WaitFor tool (`TaskOutput` waits now).
+New input refuses `experimental.wait_for`, also inside `cli` and `desktop`. A
+stored flag is removed on read in the same way, together with a table it leaves
+empty; hosts on 2.9 and 2.10 therefore lose the tool as well.
+
+Refused with their own reason:
+
+- `provider_registries` and `providers.<id>.registry` (2.11). The native import
+  (`kimi provider add`) writes them and, on each refresh, rewrites the providers,
+  the models and the `exclude` list of the registry. A central copy would undo that on
+  every sync, and older clients find no credential on such a provider. Import on the
+  host (the sync keeps entries the fleet does not own) or declare the providers and
+  models here. `providers.<id>.source` of the older import stays accepted; 2.11
+  converts one with `kind = "apiJson"` into a registry at startup.
+- `update_channel`. The fleet decides the version and hosts follow with `ckx update`;
+  managed starts switch the native updater off.
+
 Internal environment-bound `cron` controls and `thinking.forced_effort` are not
 persistent user settings; the latter uses `KIMI_MODEL_THINKING_EFFORT`, while
 `thinking.effort` remains the user default. The `[hosts."<name>"]` section
@@ -1001,6 +1043,18 @@ generic "unsupported user setting" error. A `permission` or `[environments]`
 section that fails native validation falls back to defaults or the
 last-known-good value with diagnostics only, so central validation remains the
 gate.
+
+**Changed native behavior in 2.11** that a stored configuration meets without any
+edit (checked against the 2.11.0 source):
+
+- An explicit `allow` rule now runs a dangerous command without a prompt. Up to 2.10
+  the dangerous-command guard came first in interactive sessions. Review broad rules
+  such as `Bash(*)`; `deny` still wins, and `ask` outranks `allow`
+  except in `auto` mode, which approves by itself as before.
+- Background `Bash` tasks have no default timeout any more (10 minutes before). Set
+  `task.bash_task_timeout_s` to bring one back.
+- `image.read_byte_budget` defaults to 500 KB (256 KB before) and now caps every image
+  sent inline. Images uploaded as files do not count.
 
 Generated configs keep the fleet privacy defaults (`telemetry = false`,
 `auto_session_title = false`, `disable_feedback_survey = true`). Native

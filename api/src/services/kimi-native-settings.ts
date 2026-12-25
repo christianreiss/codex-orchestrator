@@ -3,11 +3,15 @@ import { ValidationError } from '../http/errors.js';
 import { renderGrokNativeToml } from './grok-native-settings.js';
 import { upgradeMap } from './model-registry/index.js';
 
-// Audited against MoonshotAI/kimi-code tag @moonshot-ai/kimi-code@2.9.0
-// (914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58, 2026-12-04), configSection
-// contributions. 2.9.0 added [experimental.cli|desktop] flag tables (hard 2.9.0
-// gate), [mcp] startup_wait_ms and provider display_name (older CLIs ignore
-// both, so no gate); 2.8.1 changed no key or provider type since 2.7.2.
+// Audited against MoonshotAI/kimi-code tag @moonshot-ai/kimi-code@2.11.0
+// (5ee2c92e37516b7cb4dbc3315d1e6de9959caee2, 2026-12-23), configSection
+// contributions. 2.11.0 rebuilt the subagent pool (gated) and added
+// cloud_instructions, [auto_review] and a documented [model_overrides]; 2.10.1
+// added [[skills.config]] and [mcp] max_stdio_message_bytes. Older CLIs accept and
+// ignore those five, so they need no gate. 2.9.0 added [experimental.cli|desktop]
+// flag tables (hard 2.9.0 gate), [mcp] startup_wait_ms and provider display_name
+// (older CLIs ignore both, so no gate); 2.8.1 changed no key or provider type
+// since 2.7.2.
 // Fixed schema keys are strict; record names and header/env keys remain literal.
 // Keep the original JSON after validation: parsing must never inject defaults or
 // silently strip an authored setting. Native files/auth/registry state are separate.
@@ -106,15 +110,25 @@ const secondaryModel = object({
   if (reserved && needsKimi211Pool(pool))
     ctx.addIssue({ code: 'custom', path: reserved, message: "inherit is reserved by Kimi 2.11; set follow_main = true to offer the main agent's model" });
 });
+const skillRule = object({ name: str.min(1).optional(), path: str.min(1).optional(), enabled: bool })
+  .refine(rule => (rule.name === undefined) !== (rule.path === undefined), 'Exactly one of name or path is required');
 const schema = object({
   default_model: str.optional(), default_provider: str.optional(),
   default_permission_mode: z.enum(['manual', 'yolo', 'auto']).optional(), default_plan_mode: bool.optional(),
   merge_all_available_skills: bool.optional(), extra_skill_dirs: strings.optional(), extra_agent_dirs: strings.optional(),
-  builtin_product_skills: bool.optional(), telemetry: bool.optional(), auto_session_title: bool.optional(), disable_feedback_survey: bool.optional(),
+  builtin_product_skills: bool.optional(), skills: object({ config: z.array(skillRule).optional() }).optional(),
+  cloud_instructions: bool.optional(), telemetry: bool.optional(), auto_session_title: bool.optional(), disable_feedback_survey: bool.optional(),
   providers: z.record(z.string(), provider).optional(), models: z.record(z.string(), model).optional(),
   model_catalog: object({ refresh_interval_ms: int().optional(), refresh_on_start: bool.optional() }).optional(),
   secondary_model: secondaryModel.optional(),
   thinking: object({ enabled: bool.optional(), effort: str.optional(), keep: str.optional() }).optional(),
+  // The native client does not validate this table; a cap of 0 or less means no cap.
+  model_overrides: object({
+    temperature: z.number().finite().optional(), top_p: z.number().finite().optional(), thinking_keep: str.optional(),
+    max_completion_tokens: int(Number.MIN_SAFE_INTEGER).optional(), stream: bool.optional(),
+  }).optional(),
+  // Read only while the experimental flag auto_review is on; the fleet never sets that flag.
+  auto_review: object({ model: str.min(1).optional(), effort: str.min(1).optional(), timeout_ms: int(1000).max(120000).optional() }).optional(),
   loop_control: object({
     max_steps_per_turn: int().optional(), max_attempts_per_step: int().optional(), max_ralph_iterations: int(-1).optional(),
     reserved_context_size: int().optional(), compaction_trigger_ratio: z.number().min(0.5).max(0.99).optional(), compaction_max_attempts: int(1).optional(),
@@ -124,7 +138,7 @@ const schema = object({
   subagent: object({ timeout_ms: int().optional() }).optional(), swarm: object({ timeout_ms: int().optional() }).optional(),
   mcp: object({
     startup_timeout_ms: int(1).max(2147483647).optional(), startup_wait_ms: int(0).max(2147483647).optional(),
-    tool_timeout_ms: int(1).max(2147483647).optional(), default_deferred: bool.optional(),
+    tool_timeout_ms: int(1).max(2147483647).optional(), max_stdio_message_bytes: int(1).max(536870888).optional(), default_deferred: bool.optional(),
     reconnect_initial_delay_ms: int(1).max(2147483647).optional(), reconnect_max_delay_ms: int(1).max(2147483647).optional(),
   }).optional(),
   identity: object({ name: str.optional(), slug: str.optional() }).optional(),
@@ -151,6 +165,16 @@ const renames = { max_retries_per_step: 'max_attempts_per_step', max_steps_per_r
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
+/** [experimental] itself and its cli/desktop tables, each with its path. */
+function experimentalTables(root: Record<string, unknown>): [string[], Record<string, unknown>][] {
+  const flags = record(root.experimental);
+  if (!flags) return [];
+  return [[['experimental'], flags], ...experimentalBuckets.flatMap((name): [string[], Record<string, unknown>][] => {
+    const bucket = record(flags[name]);
+    return bucket ? [[['experimental', name], bucket]] : [];
+  })];
+}
+const registryReason = 'written by the native registry import, which rewrites its providers, models and exclude list on every refresh; run kimi provider add on the host, or declare the providers and models here';
 function reject(path: string, message: string): never {
   throw new ValidationError(`Kimi native_settings.${path}: ${message}`, { param: `settings.native_settings.${path}` });
 }
@@ -167,6 +191,12 @@ export function normalizeKimiNativeSettings(value: unknown): Record<string, unkn
     reject(`${section}.max_running_tasks`, 'removed in Kimi 2.6; no current replacement');
   for (const key of removedKimiSearchKeys) if (Object.hasOwn(record(input.database) ?? {}, key))
     reject(`database.${key}`, 'removed in Kimi 2.10; ignored with a warning because global search no longer exists');
+  for (const [path, flags] of experimentalTables(input)) if (Object.hasOwn(flags, 'wait_for'))
+    reject([...path, 'wait_for'].join('.'), 'removed in Kimi 2.11 together with the WaitFor tool; remove the flag, TaskOutput waits for background tasks');
+  if (Object.hasOwn(input, 'provider_registries')) reject('provider_registries', registryReason);
+  for (const [id, entry] of Object.entries(record(input.providers) ?? {})) if (Object.hasOwn(record(entry) ?? {}, 'registry'))
+    reject(`providers.${id}.registry`, registryReason);
+  if (Object.hasOwn(input, 'update_channel')) reject('update_channel', 'the fleet decides the Kimi version; choose it under Engines, hosts follow with ckx update');
   if (Object.hasOwn(input, 'cron')) reject('cron', 'internal environment-bound controls are not persistent user settings');
   if (Object.hasOwn(input, 'hosts')) reject('hosts', 'SSH hosts are consumed only by the Kimi web/desktop server bridge, which is outside the managed ckx lifecycle');
   if (Object.hasOwn(record(input.thinking) ?? {}, 'forced_effort')) reject('thinking.forced_effort', 'owned by KIMI_MODEL_THINKING_EFFORT; use thinking.effort for user defaults');
@@ -205,6 +235,16 @@ export function migrateStoredKimiNativeSettings(value: unknown): unknown {
   if (database && removedKimiSearchKeys.some(key => Object.hasOwn(database, key))) {
     for (const key of removedKimiSearchKeys) delete database[key];
     if (Object.keys(database).length === 0) delete root.database;
+  }
+  // Kimi 2.11 removed the wait_for flag; tables it leaves empty go with it.
+  const experiments = record(root.experimental);
+  if (experiments && experimentalTables(root).some(([, flags]) => Object.hasOwn(flags, 'wait_for'))) {
+    for (const [path, flags] of experimentalTables(root)) {
+      if (!Object.hasOwn(flags, 'wait_for')) continue;
+      delete flags.wait_for;
+      if (path[1] !== undefined && Object.keys(flags).length === 0) delete experiments[path[1]];
+    }
+    if (Object.keys(experiments).length === 0) delete root.experimental;
   }
   // Retired managed models (K3, K3 256K): their managed entries go, since the
   // fleet no longer renders them and a partial entry would lack a provider;
