@@ -354,9 +354,10 @@ the account-dialog switch stay in force. What clx merges into
 `~/.claude/settings.json` does not: the fleet `statusLine` (so
 `cxx claude-quota-statusline` reports no usage from that session), fleet
 permissions and every `native_settings` value. MCP servers from
-`~/.claude.json` still load unless `--strict-mcp-config` is added. Whether the
-receiver plugin's hooks (`--plugin-dir`) run in restricted mode has not been
-measured.
+`~/.claude.json` still load unless `--strict-mcp-config` is added. Hooks of a
+`--plugin-dir` plugin, the receiver plugin's way in, still run; hooks from user
+settings do not (measured on 2.1.358 with `SessionStart`, `UserPromptSubmit` and
+`Stop`).
 
 **Service integration boundary:** managed starts explicitly refuse `daemon`,
 `remote-control` (including `rc`, `remote`, `bridge` and native `sync` aliases),
@@ -558,8 +559,11 @@ These are launch selections; provider or organization limits may adjust them
 after native startup.
 Any missing field falls back independently to `model` and the selected canonical
 model’s `modelSettings[model].effortLevel` in `~/.claude/settings.json`. Older
-models may fall back to the legacy top-level `effortLevel`; Opus 5.5/5.6, Sonnet 5.5/5.6,
-and Haiku 5.5 ignore that user key. An effort-only value is still shown. When
+models may fall back to the legacy top-level `effortLevel`; Mythos 5.2, Fable 5.2,
+Opus 5.5/5.6, Sonnet 5.5/5.6 and Haiku 5.5 ignore that user key. The family aliases
+`opus`, `sonnet`, `haiku` and `fable` ignore it too: they read the entry of the newest
+model of their family (Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2) and then an entry
+under the alias itself. An effort-only value is still shown. When
 `/sync/bootstrap` supplies its compatibility `sessions` object, the Activity
 section matches cdx: `local procs` is the same-UID `clx` wrapper process count,
 `hosts 30m` is distinct hosts with an `agents.retrieve` event in the prior 30
@@ -1509,6 +1513,9 @@ move cannot wait for it.
 ([2.1.316 release notes](https://github.com/anthropics/claude-code/releases/tag/v2.1.316));
 native requests with it fail rather than falling back to standard speed.
 Set `fastMode` to `false` to retain Opus 4.8, or choose Opus 5.5 for fast mode.
+`fastMode: true` with Opus 5.6 is accepted, but it does not make the session
+faster on the Anthropic API: Claude Code 2.1.358 reports that Opus 5.6 runs at
+standard speed.
 Opus 4.8 itself remains active, and other/custom model IDs retain their mode.
 The check follows [native model precedence](https://code.claude.com/docs/en/model-config):
 authored `ANTHROPIC_MODEL` overrides `model` (including a host override);
