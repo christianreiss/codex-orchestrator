@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // payload is a secret_get reply as the orchestrator sends it.
@@ -118,7 +119,7 @@ func TestGetReadsTheExactValueAcrossEngines(t *testing.T) {
 		t.Run(engine, func(t *testing.T) {
 			server, calls := serve(t, vault(map[string]string{"ca-key": pem}))
 			// The server normalises a slug's case; the reply still names that secret.
-			got, err := get(context.Background(), server.Client(), server.URL, "test", engine, "ca-key")
+			got, err := get(context.Background(), server.Client(), server.URL, "test", engine, "ca-key", time.Time{})
 			if err != nil || got != pem {
 				t.Fatalf("value=%q err=%v", got, err)
 			}
@@ -157,7 +158,7 @@ func TestGetNeverQuotesAReply(t *testing.T) {
 	for name, reply := range replies {
 		t.Run(name, func(t *testing.T) {
 			server, _ := serve(t, reply)
-			value, err := get(context.Background(), server.Client(), server.URL, "test", "codex", "demo")
+			value, err := get(context.Background(), server.Client(), server.URL, "test", "codex", "demo", time.Time{})
 			if err == nil || value != "" {
 				t.Fatalf("accepted: value=%q", value)
 			}
@@ -168,7 +169,7 @@ func TestGetNeverQuotesAReply(t *testing.T) {
 	}
 	// The server's own structured refusal is the one diagnostic passed on.
 	server, _ := serve(t, vault(nil))
-	if _, err := get(context.Background(), server.Client(), server.URL, "test", "codex", "demo"); err == nil || !strings.Contains(err.Error(), "secret_not_found: No secret with slug 'demo'") {
+	if _, err := get(context.Background(), server.Client(), server.URL, "test", "codex", "demo", time.Time{}); err == nil || !strings.Contains(err.Error(), "secret_not_found: No secret with slug 'demo'") {
 		t.Fatalf("error=%v", err)
 	}
 }

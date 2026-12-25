@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 )
 
 const execUsage = "cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... [--overwrite-env] [--engine codex|claude|grok|kimi] -- COMMAND [ARGS...]\n" +
@@ -128,7 +129,7 @@ func alreadySet(bindings []binding, environ []string) []string {
 // get reads one secret. A reply that is not understood may still carry the
 // value, so no error here ever quotes reply text: only fixed wording and the
 // server's structured error code and message.
-func get(ctx context.Context, httpClient *http.Client, base, key, engine, slug string) (string, error) {
+func get(ctx context.Context, httpClient *http.Client, base, key, engine, slug string, until time.Time) (string, error) {
 	fail := func(format string, a ...any) (string, error) {
 		return "", fmt.Errorf("secret %q was not read: %s", slug, fmt.Sprintf(format, a...))
 	}
@@ -140,15 +141,16 @@ func get(ctx context.Context, httpClient *http.Client, base, key, engine, slug s
 	if err != nil {
 		return fail("the request could not be built: %v", err)
 	}
-	resp, err := httpClient.Do(req)
+	// A read may be repeated even when the outcome of the first is unknown.
+	resp, refused, err := do(httpClient, req, until, false)
 	if err != nil {
 		// A *url.Error names the method and URL; no reply has been read yet.
 		return fail("%s", redact(err.Error(), nil))
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fail("HTTP %d", resp.StatusCode)
+	if refused != nil {
+		return fail("%s", redact(refused.Error(), nil))
 	}
+	defer resp.Body.Close()
 	var reply rpcReply
 	// A reply cut off at the limit fails to decode; it is never used in part.
 	if err = json.NewDecoder(io.LimitReader(resp.Body, getReplyLimit)).Decode(&reply); err != nil {
@@ -246,13 +248,15 @@ func execCommand(args []string, engine string, stdout, stderr io.Writer) int {
 	}
 	// Every secret is read before the command exists: a failure on any of them
 	// starts nothing, so the command never runs with part of its environment.
+	// One time limit covers all of them, so waiting out a restart stays short.
+	until := time.Now().Add(retryBudget)
 	values := map[string]string{}
 	var known [][]byte
 	for _, b := range o.bindings {
 		if _, done := values[b.slug]; done {
 			continue
 		}
-		value, getErr := get(ctx, client, base, key, o.engine, b.slug)
+		value, getErr := get(ctx, client, base, key, o.engine, b.slug, until)
 		if getErr != nil {
 			return fail(exitNotStarted, fmt.Errorf("%s; the command was not started", redactAll(getErr.Error(), known)))
 		}

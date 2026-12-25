@@ -19,6 +19,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	engines "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/engine"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/fleetconfig"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/update"
@@ -88,18 +89,53 @@ func parse(args []string, engine string) (options, error) {
 	return o, err
 }
 
-// resolveEngine applies the session's engine, then Codex, to an unset choice.
+// resolveEngine applies the session's engine, then the first one this host has
+// a config for (codex, claude, grok, kimi), to an unset choice.
 func resolveEngine(engine string) (string, error) {
 	if engine == "" {
 		engine = os.Getenv("CXX_AGENT_PORTAL_ENGINE")
 	}
 	if engine == "" {
 		engine = "codex"
+		if present := configuredEngines(); len(present) > 0 {
+			engine = present[0].Name
+		}
 	}
 	if engine != "codex" && engine != "claude" && engine != "grok" && engine != "kimi" {
 		return engine, fmt.Errorf("engine must be codex, claude, grok or kimi")
 	}
 	return engine, nil
+}
+
+// configuredEngines lists the engines whose signed config exists for this user.
+func configuredEngines() []engines.Descriptor {
+	var present []engines.Descriptor
+	for _, d := range engines.All() {
+		if path, err := config.DefaultPathForEngine(d.Name); err == nil && exists(path) {
+			present = append(present, d)
+		}
+	}
+	return present
+}
+
+// exists is false only for a file that is certainly not there: one that cannot
+// be read keeps its own diagnosis.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// missingConfig names the way out when the chosen engine has no config here.
+func missingConfig(err error) error {
+	present := configuredEngines()
+	if len(present) == 0 {
+		return fmt.Errorf("%w; no engine is configured for this user: run this as the user who installed the wrapper, or run the installer registered for this host", err)
+	}
+	var wrappers, names []string
+	for _, d := range present {
+		wrappers, names = append(wrappers, d.Wrapper), append(names, d.Name)
+	}
+	return fmt.Errorf("%w; use %s, or --engine %s", err, strings.Join(wrappers, " or "), strings.Join(names, " or "))
 }
 
 // readValue reads the secret before any network use. Errors never quote it.
@@ -146,7 +182,7 @@ type Result struct {
 	OwnedByYou bool   `json:"owned_by_you"`
 }
 
-func store(ctx context.Context, httpClient *http.Client, base, key string, o options, value []byte) (Result, error) {
+func store(ctx context.Context, httpClient *http.Client, base, key string, o options, value []byte, until time.Time) (Result, error) {
 	out := Result{ValueBytes: len(value)}
 	args := map[string]any{"slug": o.slug, "value": string(value)}
 	if o.name != "" {
@@ -166,15 +202,17 @@ func store(ctx context.Context, httpClient *http.Client, base, key string, o opt
 	if err != nil {
 		return out, fmt.Errorf("secret store request could not be built; nothing was sent: %w", err)
 	}
-	resp, err := httpClient.Do(req)
+	// Only a store that provably never ran is repeated: after a lost reply, the
+	// receipt of a repeat would say "unchanged" for a value that was rotated.
+	resp, refused, err := do(httpClient, req, until, true)
 	if err != nil {
 		// A *url.Error names the method and URL, never the request body.
 		return out, fmt.Errorf("secret store outcome unconfirmed (%s); %s", redact(err.Error(), value), retrySafe)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return out, fmt.Errorf("secret store HTTP %d; %s", resp.StatusCode, retrySafe)
+	if refused != nil {
+		return out, fmt.Errorf("secret store %s; %s", redact(refused.Error(), value), retrySafe)
 	}
+	defer resp.Body.Close()
 	var reply rpcReply
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&reply); err != nil {
 		return out, fmt.Errorf("secret store receipt incomplete; %s", retrySafe)
@@ -291,6 +329,9 @@ func connect(ctx context.Context, engine string) (*http.Client, string, string, 
 	}
 	cfg, _, err := fleetconfig.LoadOrRecover(ctx, path, key, engine)
 	if err != nil {
+		if !exists(path) {
+			err = missingConfig(err)
+		}
 		return nil, "", "", err
 	}
 	if cfg.EngineSuspended(engine) {
@@ -335,7 +376,7 @@ func Command(args []string, engine string, stdin io.Reader, stdout, stderr io.Wr
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	result, err := store(ctx, client, base, key, o, value)
+	result, err := store(ctx, client, base, key, o, value, time.Now().Add(retryBudget))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

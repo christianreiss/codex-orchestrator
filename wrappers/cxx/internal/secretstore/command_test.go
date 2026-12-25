@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const pem = "-----BEGIN PRIVATE KEY-----\nMIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBDBtopsecretmaterial\n-----END PRIVATE KEY-----\n"
@@ -66,7 +67,7 @@ func TestStoreSendsExactFileBytesAcrossEngines(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := store(context.Background(), server.Client(), server.URL, "test", o, value)
+			got, err := store(context.Background(), server.Client(), server.URL, "test", o, value, time.Time{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +99,7 @@ func TestStoreOmitsUnsetFieldsSoRotationKeepsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store(context.Background(), server.Client(), server.URL, "test", o, value); err != nil {
+	if _, err := store(context.Background(), server.Client(), server.URL, "test", o, value, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	args := (*calls)[0].arguments
@@ -174,7 +175,7 @@ func TestNoOutputEverContainsTheValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := store(context.Background(), server.Client(), server.URL, "test", o, []byte(secret))
+			got, err := store(context.Background(), server.Client(), server.URL, "test", o, []byte(secret), time.Time{})
 			printed, _ := json.Marshal(got)
 			text := string(printed)
 			if err != nil {
@@ -199,12 +200,12 @@ func TestNoOutputEverContainsTheValue(t *testing.T) {
 func TestUncertainOutcomesSayARetryIsSafe(t *testing.T) {
 	server, _ := serve(t, func(map[string]any) (int, string) { return 502, "" })
 	o, _ := parse([]string{"store", "demo", "--stdin"}, "codex")
-	if _, err := store(context.Background(), server.Client(), server.URL, "test", o, []byte("v")); err == nil || !strings.Contains(err.Error(), "same command again is safe") {
+	if _, err := store(context.Background(), server.Client(), server.URL, "test", o, []byte("v"), time.Time{}); err == nil || !strings.Contains(err.Error(), "same command again is safe") {
 		t.Fatalf("error=%v", err)
 	}
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
-	if _, err := store(context.Background(), closed.Client(), closed.URL, "test", o, []byte("value-123")); err == nil || !strings.Contains(err.Error(), "unconfirmed") || strings.Contains(err.Error(), "value-123") {
+	if _, err := store(context.Background(), closed.Client(), closed.URL, "test", o, []byte("value-123"), time.Time{}); err == nil || !strings.Contains(err.Error(), "unconfirmed") || strings.Contains(err.Error(), "value-123") {
 		t.Fatalf("error=%v", err)
 	}
 }

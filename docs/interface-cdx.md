@@ -4389,6 +4389,18 @@ count and `owned_by_you`; there is no value digest, for the reason the store kee
 none (a digest of a chosen password is offline-crackable). Server diagnostics are
 bounded and any echo of the value is redacted. Because storing an identical value
 again reports `unchanged`, an uncertain outcome may be retried with the same command.
+The wrapper itself repeats only a store that provably never ran: the host's
+communicator had no control connection (503 `communicator_unavailable`) or refused it
+at its in-flight cap (429 `communicator_busy`). It waits as described for
+`secret exec` below.
+
+Without `--engine`, `cxx secret ...` uses the session's engine. Outside a session it
+uses the first engine, in the order codex, claude, grok, kimi, whose signed
+configuration exists for this user, so a host with only `clx.json` needs no option in
+a cron job or a systemd unit. An alias (`clx secret ...`) or `--engine` is never
+replaced; when that engine has no configuration here, the error names the aliases that
+do, or says that none is configured for this user. `cxx transfer` and
+`cxx project file` still fall back to Codex outside a session.
 
 ### Local command with fleet secrets in its environment
 
@@ -4414,6 +4426,15 @@ written to stdout, stderr, a file or an argument.
   secret, then start. A failed or malformed read of any slug starts nothing, so the
   command never runs with part of its environment, and a mistyped command costs no
   audited read.
+- A refusal that passes on its own is waited out for up to 30 seconds per command,
+  before `COMMAND` starts: an API restart (502, 504, a 503 without a code or with
+  `owner_unavailable`), a communicator that is reconnecting or lost the reply (503
+  `communicator_unavailable`, 409 `communicator_outcome_unknown`) and its in-flight
+  cap (429 `communicator_busy`). `Retry-After` is honoured; when it asks for more than
+  the time left, the command fails at once and says how long to wait. Every other
+  refusal fails at once with its code: the kill switch (`api_disabled`), a disabled
+  secrets module, a refused credential, an untrusted TLS certificate. A repeated read
+  can write a second `secret.read` audit row.
 - Diagnostics go to stderr with the prefix `cxx secret exec:` and carry only fixed
   wording plus the server's structured error code and message. Reply text that is
   not understood is never quoted, because it may be the text that holds the value.
