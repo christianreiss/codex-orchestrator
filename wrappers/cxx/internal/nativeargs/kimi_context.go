@@ -32,8 +32,8 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--auto":            {"--auto", 0},
 		"-m":                {"--model", required},
 		"--model":           {"--model", required},
-		"-p":                {"--prompt", required},
-		"--prompt":          {"--prompt", required},
+		"-p":                {"--prompt", optionalPrompt},
+		"--prompt":          {"--prompt", optionalPrompt},
 		"--stdin":           {"--stdin", 0},
 		"--file":            {"--file", required},
 		"--output-format":   {"--output-format", required},
@@ -259,6 +259,21 @@ var kimiScopedOptions = map[string]map[string]spec{
 var kimi = kimiScopedOptions[""]
 var kimiChildren = map[string]string{"provider": "add remove list catalog help", "provider catalog": "list add help", "session": "list help", "web": "rotate-token", "server": "rotate-token kill ensure-daemon", "doctor": "path config tui"}
 
+// kimiPromptSource reports 2.11.0's --stdin or --file. Without one, 2.11.0
+// cannot run a bare -p followed by an option (help and version aside), so such
+// argv keeps the older reading in which that token is the prompt.
+func kimiPromptSource(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if flag, _, _ := strings.Cut(arg, "="); flag == "--stdin" || flag == "--file" {
+			return true
+		}
+	}
+	return false
+}
+
 func kimiTable(path string) map[string]spec {
 	table := maps.Clone(kimi)
 	if path == "remote" {
@@ -274,7 +289,7 @@ func kimiOptionTable(args []string, at int) map[string]spec {
 	path := ""
 	for i := 0; i < at && args[i] != "--"; i++ {
 		if strings.HasPrefix(args[i], "-") {
-			_, _, i = optionFromTable("kimi", args[:at], i, kimiTable(path))
+			_, _, i = optionFromTable("kimi", args, i, kimiTable(path))
 			continue
 		}
 		if path == "" {
