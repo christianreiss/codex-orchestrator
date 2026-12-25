@@ -72,9 +72,9 @@ IDs are per run; they do not continue the numbering of 2026-12-13, except for Cl
 | ID | Finding | Verdict | Commit |
 | --- | --- | --- | --- |
 | ENG-KIMI-00 | Runner pin 2.10.0 | fixed: 2.11.0 with `cloud_instructions = false`, so a runner turn never waits for or runs under a remotely fetched prompt | `53e9951b4` |
-| ENG-KIMI-01 | Prompts that start with `-` fail on 2.11.0 | KIMI01_VERDICT | `KIMI01_SHA` |
+| ENG-KIMI-01 | Prompts that start with `-` fail on 2.11.0 | fixed: the runner passes a 0600 file, hosts on 2.11.0 or newer stdin, older ones `--prompt=<text>`; 300 KB prompts proven on the real binary, and the prompt no longer shows in the process list there | `110701135` |
 | ENG-KIMI-02 | The main agent's hooks were taken for a subagent's: no idle after an interrupt | fixed; a subagent's `Stop` no longer marks the root idle | `9fff25496` |
-| ENG-KIMI-03 | Native argument tables behind 2.11.0 | KIMI03_VERDICT | `KIMI03_SHA` |
+| ENG-KIMI-03 | Native argument tables behind 2.11.0 | fixed: `--stdin`, `--file` and `doctor path` tabled, `-p` reads its value as native does, and the model policy sees `-m` behind `-p`; 35 help scopes match 2.11.0 | `0c7777475` |
 | ENG-KIMI-04 | `k3.2-flash` missing | fixed: catalog, launch catalog, gateway, runner, Tier 2 | `56c327a65` |
 | ENG-KIMI-05 | Settings of 2.10.1 and 2.11.0 refused | fixed; provider registries, `update_channel` and `wait_for` refused with a reason | `be71c55d9` |
 | ENG-KIMI-06 | Subagent pool follows the 2.11.0 model | fixed, gated on 2.11.0; the editor warns about keys 2.11 ignores | `85637d6e0` |
@@ -112,7 +112,15 @@ IDs are per run; they do not continue the numbering of 2026-12-13, except for Cl
 
 ## Verification
 
-VERIFICATION
+All on the integrated branch, 2026-12-25:
+
+- `scripts/gate.sh --all` (types, lint, build, guards, frontend, wrappers, runner). The pre-push hook repeats it for the released commit.
+- Full API suite: 13,684 passed, 1,839 skipped (no database here; CI runs them), 1 shellcheck timeout under load that passes alone.
+- Full Go suite: green except the host-specific communicator test named below.
+- Runner: 429 passed, 6 skipped, ruff clean.
+- Runner image built for amd64; all four CLIs report their pins, and `probe_no_tools.py` passes all 38 cases in the image without network.
+- Browser tests of the native settings, provider key and API access pages.
+- Native oracles against the real binaries: Codex 0.180.0, Claude Code 2.1.358, Grok 1.0.116, Kimi 2.11.0.
 
 ## Limits and open points
 
@@ -139,4 +147,4 @@ VERIFICATION
 
 ## Delivery
 
-DELIVERY
+Merge, push, deploy and rollback are recorded in the project changelog (`project_changelog_search`, tag `cxx-1.1.20`) and in the coordinator's final report, because they happen after this commit.
