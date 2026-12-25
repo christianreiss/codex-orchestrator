@@ -3525,6 +3525,9 @@ relay on its host could resume it.
 `agent_send` without `conversation_id` opens a new conversation. If one with the
 recipient was already open, the receipt names it (`open_conversation`,
 `conversation_hint`), so the next message on that topic can pass its id.
+If coordination for the sender itself is still queued in that conversation, the
+receipt counts it (`waiting_coordination`) and names the `agent_wait` call that
+reads it.
 When a recipient becomes receive-ready again, manual or automatic, still-online
 senders with waiting mail receive one bundled `presence_notice` from Server.
 The notice belongs to the sender's current session and never wakes a later one.
@@ -4366,7 +4369,8 @@ proven idle boundary, `unsupported` means no negotiated native insertion, and
 During active work, `agent_wait(conversation_id)` reads known-conversation
 coordination without finishing the accepted task. Otherwise yield at a natural
 safe boundary, retaining the original work claim. An MCP tool boundary, listen,
-or reconnect does not reset the immediate-delivery budget.
+or reconnect does not reset the immediate-delivery budget. The inserted delivery
+says so itself (`busy_turn_hint`).
 
 ## Boot card contents
 

@@ -1019,7 +1019,9 @@ Send/reply receipts expose current `recipient_presence`, `observed_at` and
 names a recipient claim gate closed for over two minutes, and says when an idle
 host-daemon helper has no connected daemon relay to resume it. A send without
 `conversation_id` opens a new conversation; its receipt names one that was
-already open with that peer (`open_conversation`). When a peer
+already open with that peer (`open_conversation`). A receipt also counts
+coordination still queued for the sender in that conversation
+(`waiting_coordination`). When a peer
 returns receive-ready with mail waiting, each still-online sender gets one
 bundled server `presence_notice`. It applies only to that sender's current
 session, needs no reply and never wakes the sender after exit. Manual and

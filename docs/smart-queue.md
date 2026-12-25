@@ -27,7 +27,9 @@ An accepted work claim can coexist with one informational/coordination delivery;
 no second work request starts until the existing work ends. A send receipt for
 new work to a recipient in that state says so (`recipient_held_work`, see
 [interface-api.md](interface-api.md)), so the sender can use a coordination
-message or a reply in an open conversation for anything that cannot wait. Native queues still
+message or a reply in an open conversation for anything that cannot wait. The receipt
+of a send or reply also counts the coordination queued for the sender itself in that
+conversation (`waiting_coordination`), so answers do not cross. Native queues still
 wait for an idle turn. Claude retains its existing channel/turn-boundary handling.
 
 ## Sender interface

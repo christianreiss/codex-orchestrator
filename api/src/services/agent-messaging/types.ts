@@ -66,6 +66,8 @@ export interface MessageDelivery {
   kind: string;
   delivery_class?: string;
   delivery_timing?: string;
+  /** Set only on an immediate delivery to a native receiver. */
+  busy_turn_hint?: string;
   coalesce_key?: string | null;
   related_work_id?: string | null;
   event_count?: number;

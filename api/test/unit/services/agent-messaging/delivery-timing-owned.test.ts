@@ -534,6 +534,27 @@ it('lets a Claude turn the owner still sees as busy take immediate information t
 });
 
 describe.each(['codex', 'claude', 'grok', 'kimi'])('%s owned immediate admission', (engine) => {
+  it('says on an immediate delivery that later immediate mail stays queued and how to read it (feedback 7ca4c81e)', async () => {
+    const f = fixture(engine);
+    try {
+      const delivery = await f.claim();
+      expect(delivery?.busy_turn_hint).toContain('stay queued');
+      expect(delivery?.busy_turn_hint).toContain('agent_wait');
+      expect(delivery!.busy_turn_hint!.length).toBeLessThan(200);
+      // The one-insertion limit itself stays: the next immediate message is not offered.
+      expect(await f.claim()).toBeNull();
+    } finally { await f.close(); }
+    const g = fixture(engine, 1);
+    try {
+      const draft = g.state.begin();
+      draft.upsert('agentBusMessages', { ...g.state.snapshot().messages.get(g.messages[0]!.id)!, deliveryTiming: 'after_turn' });
+      g.state.publish(draft.seal({ ...g.state.revision(), sequence: g.state.revision().sequence + 1n }));
+      const ordinary = await g.claim(randomUUID(), { immediateOnly: false, informationalOnly: false });
+      expect(ordinary?.message_id).toBe(g.messages[0]!.id);
+      expect(ordinary).not.toHaveProperty('busy_turn_hint');
+    } finally { await g.close(); }
+  });
+
   it('batches legacy after-turn information without delivery-timing negotiation', async () => {
     const f = fixture(engine);
     try {
