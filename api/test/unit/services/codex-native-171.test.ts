@@ -198,6 +198,7 @@ const elasticGuardian = (side: 'sync' | 'async', spec: ElasticSpec) => ({ ...spe
   ...(spec.sections !== undefined && { [`${side}_elastic_sections`]: spec.sections }) });
 const ok = null;
 const S = (rest: string) => `features\\.guardianv2\\.SIDE_elastic_sections${rest}`;
+// What some release loads is accepted here; codex-guardian-elastic-versions covers the per-host gates.
 // [name, spec, sync result, async result]: null accepts, otherwise the expected error pattern.
 const elasticCases: Array<[string, ElasticSpec, string | null, string | null]> = [
   ['default minimums plus one widened section', { budgeting: true, sections: validSections() }, ok, ok],
@@ -218,8 +219,8 @@ const elasticCases: Array<[string, ElasticSpec, string | null, string | null]> =
   ['disabled budgeting with invalid sections', { budgeting: false, sections: { 'section.with.dots': limits(0, 9001, { max_total_section_tokens: 0, nested_tool_names: [''] }) } }, ok, ok],
   ['omitted budgeting with invalid sections', { sections: { bogus: limits(0, 9001, { nested_tool_names: [' '] }) } }, ok, ok],
   ['disabled selected exec results without names', { budgeting: false, sections: { transcript_selected_exec_results: limits(1, 1) } }, ok, ok],
-  ['enabled without sections', { budgeting: true }, S(': at least one section is required when SIDE_elastic_budgeting is enabled'), 'same'],
-  ['enabled with an empty section map', { budgeting: true, sections: {} }, S(': at least one section is required'), 'same'],
+  ['enabled without sections', { budgeting: true }, S(': at least one section is required when SIDE_elastic_budgeting is enabled'), ok],
+  ['enabled with an empty section map', { budgeting: true, sections: {} }, S(': at least one section is required'), ok],
   ['an unknown section', { budgeting: true, sections: { bogus: limits(117100, 9000) } }, S('\\.bogus: unknown elastic section'), 'same'],
   ['a literal dotted name', { budgeting: true, sections: { 'section.with.dots': limits(117100, 9000) } }, S('\\.section\\.with\\.dots: unknown elastic section'), 'same'],
   ['a wrong-case section', { budgeting: true, sections: { Transcript_Messages: limits(117100, 9000) } }, S('\\.Transcript_Messages: unknown elastic section'), 'same'],
@@ -228,8 +229,8 @@ const elasticCases: Array<[string, ElasticSpec, string | null, string | null]> =
     root_conversation_messages: limits(900, 900) } }, S('\\.root_messages: duplicates the root_conversation_messages section'), 'same'],
   ['two aliases of one section', { budgeting: true, sections: { ...validSections(), tool_descriptions: limits(900, 900),
     planned_action_tool_descriptions: limits(900, 900) } }, S('\\.tool_descriptions: duplicates the planned_action section'), 'same'],
-  ['minimums one above the budget', { budgeting: true, sections: { transcript_messages: limits(117101, 9000) } }, S(': section minimums .* must sum to exactly 128000.*got 128001'), 'same'],
-  ['minimums one below the budget', { budgeting: true, sections: { transcript_messages: limits(117099, 9000) } }, S(': section minimums .* must sum to exactly 128000.*got 127999'), 'same'],
+  ['minimums one above the budget', { budgeting: true, sections: { transcript_messages: limits(117101, 9000) } }, S(': section minimums .* must sum to at most 128000.*got 128001'), 'same'],
+  ['minimums one below the budget', { budgeting: true, sections: { transcript_messages: limits(117099, 9000) } }, ok, ok],
   ['a maximum below its minimum', { budgeting: true, sections: { transcript_messages: limits(117100, 9000, { max_total_section_tokens: 117099 }) } },
     S('\\.transcript_messages\\.max_total_section_tokens: must be at least min_total_section_tokens'), 'same'],
   ['a zero entry cap', { budgeting: true, sections: { transcript_messages: limits(117100, 0) } },
@@ -322,7 +323,7 @@ describe('Codex 0.170/0.171 Guardian elastic budgeting semantics', () => {
     expect(fetched.revision).toBe(stored.revision);
     expect(fetched.content).toBe(stored.content);
     expect(fetched.validation_error?.param).toBe('native_settings.features.guardianv2.sync_elastic_sections');
-    expect(fetched.validation_error?.message).toMatch(/sum to exactly 128000.*got 128001/);
+    expect(fetched.validation_error?.message).toMatch(/sum to at most 128000.*got 128001/);
     expect(row.settings).toEqual(authored);
     expect(() => render('0.171.0', authored)).toThrow(/sync_elastic_sections: section minimums/);
   });
@@ -344,13 +345,18 @@ describe.skipIf(!process.env.CODEX_NATIVE_TEST_BIN)('Codex actual Guardian elast
       const version = spawnSync(bin, ['--version'], { env, encoding: 'utf8', timeout: 15000 }).stdout;
       // Async elastic budgeting is a 0.171 key; 0.170 still checks the sync side.
       const modern = /\b0\.(17[5-9]|1[89]\d)\./.test(version);
+      const relaxedSum = /\b0\.(17[6-9]|1[89]\d)\./.test(version), ignoresAsync = /\b0\.(17[89]|1[89]\d)\./.test(version);
       const sides = /\b0\.170\./.test(version) ? ['sync'] : ['sync', 'async'];
       for (const { name, side, spec, error } of elasticRows.filter(row => sides.includes(row.side))) {
         writeFileSync(join(home, 'config.toml'), `[features]\nguardianv2 = ${toml(elasticGuardian(side, spec))}\n`);
         const probe = spawnSync(bin, ['features', 'list'], { env, encoding: 'utf8', timeout: 15000 });
         expect(probe.error).toBeUndefined();
         // Native < 0.175 still refuses an entry cap above 9000; the central table is the 0.175 rule.
-        const refused = error !== null || (!modern && spec.budgeting === true && JSON.stringify(spec.sections).includes('"max_section_entry_tokens":9001'));
+        // Up to 0.175 the sum must be exact; up to 0.177 async needs its own table, which 0.178 ignores.
+        const refused = side === 'async' && ignoresAsync ? false
+          : error !== null || (!modern && spec.budgeting === true && JSON.stringify(spec.sections).includes('"max_section_entry_tokens":9001'))
+          || (!relaxedSum && name === 'minimums one below the budget')
+          || (side === 'async' && spec.budgeting === true && Object.keys(spec.sections ?? {}).length === 0);
         expect(probe.status, `${side}: ${name}\n${probe.stderr}`).toBe(refused ? 1 : 0);
         if (refused) expect(probe.stderr).toContain('failed to load configuration');
         expect(existsSync(join(home, 'auth.json'))).toBe(false);

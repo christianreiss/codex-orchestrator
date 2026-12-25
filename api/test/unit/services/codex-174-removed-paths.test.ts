@@ -8,8 +8,8 @@ import { normalizeSettings } from '../../../src/services/config-normalizer.js';
 
 // Same per-host retirement as code_mode_host_grpc (operator decision 2026-11-29):
 // 0.173.0 drops features.hosted_search_policy and tools.client_search_provider,
-// 0.174.0 drops features.skill_search, features.command_sessions_world_state and
-// realtime.voice. Older hosts still honour them, so fleet documents keep them.
+// 0.174.0 drops features.skill_search, features.command_sessions_world_state (back
+// from 0.176.0) and realtime.voice. Older hosts still honour them, so fleet documents keep them.
 const service = new ClientConfigService({} as never);
 const render = (settings: unknown, clientVersion: string | null) =>
   renderTomlForHost({ settings, host: { clientVersion } as never, baseUrl: null, apiKey: null });
@@ -52,6 +52,29 @@ describe('Codex paths removed in 0.173/0.174 are omitted per host', () => {
       expect(at(version)).not.toContain('[tools]');
     }
     expect(settings).toEqual(before);
+  });
+
+  // Stable and on by default again from 0.176.0, so the opt-out matters there.
+  it.each([false, true])('omits command_sessions_world_state only on 0.174 and 0.175 (profile: %s)', profile => {
+    for (const scope of [{ native_settings: { features: { command_sessions_world_state: false, hooks: false } } },
+      { features: { command_sessions_world_state: false, hooks: false } }]) {
+      const settings = profile ? { profiles: [{ name: 'review', ...scope }] } : scope;
+      for (const version of ['0.173.0', 'codex-cli 0.173.9', '0.176.0', '0.177.4', '0.180.0']) {
+        expect(body(render(settings, version), profile), version).toMatch(/^command_sessions_world_state = false$/m);
+      }
+      for (const version of ['0.174.0', '0.175.0', 'codex-cli 0.175.3']) {
+        const rendered = body(render(settings, version), profile);
+        expect(rendered, version).not.toContain('command_sessions_world_state');
+        expect(rendered, version).toMatch(/^hooks = false$/m);
+      }
+    }
+  });
+
+  it('keeps the other removals on every later release', () => {
+    for (const version of ['0.176.0', '0.180.0']) {
+      const rendered = render({ native_settings: native() }, version).content;
+      for (const key of [...removed173, /^skill_search = /m, /^voice = /m]) expect(rendered, version).not.toMatch(key);
+    }
   });
 
   it('keeps the existing gates for unreported and older hosts', () => {
@@ -117,6 +140,7 @@ describe.skipIf(!process.env.CODEX_NATIVE_TEST_BIN)('Codex removed paths under t
           }
         }
       }
-    } finally { rmSync(home, { recursive: true, force: true }); }
+    // A child of the timed-out exec may still write its caches for a moment.
+    } finally { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
   }, 60000);
 });

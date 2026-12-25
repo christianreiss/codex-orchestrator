@@ -166,11 +166,14 @@ describe('Codex 0.172 Guardian V3 instruction cap', () => {
 
 describe('Codex 0.172 permission profile credentials', () => {
   it.each([
-    [{}, null], [{ x: 1 }, 'x'], [{ allow: [] }, 'allow'], ['x', 'string'], [true, 'boolean'], [[], 'array'],
-  ] as const)('credentials %j', (credentials, _label) => {
+    [{}, null], [{ x: 1 }, /^native_settings\.permissions\.audit\.credentials\.x: unknown credentials setting/],
+    [{ allow: [] }, /^native_settings\.permissions\.audit\.credentials\.allow: unknown credentials setting/],
+    ['x', /^native_settings\.permissions\.audit\.credentials: must be object/], [true, /^native_settings\.permissions\.audit\.credentials: must be object/],
+    [[], /^native_settings\.permissions\.audit\.credentials: must be object/],
+  ] as const)('credentials %j', (credentials, error) => {
     const check = () => normalizeCodexNativeSettings({ permissions: { audit: { credentials } } });
-    if (_label === null) expect(check).not.toThrow();
-    else expect(check).toThrow(/^native_settings\.permissions\.audit\.credentials: Codex 0\.172 accepts only an empty table/);
+    if (error === null) expect(check).not.toThrow();
+    else expect(check).toThrow(error);
   });
 
   it('keeps an invalid historical credentials table editable with a field error', async () => {
@@ -184,9 +187,11 @@ describe('Codex 0.172 permission profile credentials', () => {
     expect(fetched.settings).toEqual(authored);
     expect(fetched.revision).toBe(stored.revision);
     expect(fetched.content).toBe(stored.content);
-    expect(fetched.validation_error?.param).toBe('native_settings.permissions.audit.credentials');
+    expect(fetched.validation_error?.param).toBe('native_settings.permissions.audit.credentials.x');
     expect(row.settings).toEqual(authored);
-    expect(() => render('0.172.0', authored)).toThrow(/credentials: Codex 0\.172 accepts only an empty table/);
+    // 0.172-0.179 refuse any key in the table, so the 0.180 gate answers first there.
+    expect(() => render('0.172.0', authored)).toThrow(/0\.180\.0/);
+    expect(() => render('0.180.0', authored)).toThrow(/credentials\.x: unknown credentials setting/);
   });
 });
 
@@ -236,14 +241,17 @@ describe.skipIf(!process.env.CODEX_NATIVE_TEST_BIN)('Codex 0.172 actual loader',
 
   it('accepts only an empty credentials table', () => {
     withNativeHome('codex-172-credentials-', (bin, home, env) => {
+      // 0.180 has credential settings and ignores an unknown key; the central rule stays strict.
+      const ignoresKeys = !/\b0\.17\d\./.test(spawnSync(bin, ['--version'], { env, encoding: 'utf8', timeout: 15000 }).stdout);
       for (const [name, credentials, error] of credentialCases) {
         // The loader requires a default when [permissions] profiles exist.
         writeFileSync(join(home, 'config.toml'), `default_permissions = "audit"\n[permissions.audit]\ncredentials = ${toml(credentials)}\n`);
         const probe = load(bin, env);
-        expect(probe.status, `${name}\n${probe.stderr}`).toBe(error === null ? 0 : 1);
-        if (error !== null) expect(probe.stderr).toContain(error);
-        else expect(normalizeCodexNativeSettings({ permissions: { audit: { credentials } } })).toBeDefined();
-        if (error !== null) expect(() => normalizeCodexNativeSettings({ permissions: { audit: { credentials } } })).toThrow(/accepts only an empty table/);
+        const refused = error !== null && !(ignoresKeys && name === 'a key');
+        expect(probe.status, `${name}\n${probe.stderr}`).toBe(refused ? 1 : 0);
+        if (refused) expect(probe.stderr).toContain(error);
+        if (error === null) expect(normalizeCodexNativeSettings({ permissions: { audit: { credentials } } })).toBeDefined();
+        if (error !== null) expect(() => normalizeCodexNativeSettings({ permissions: { audit: { credentials } } })).toThrow(/credentials(?:\.x: unknown credentials setting|: must be object)/);
       }
     });
   });

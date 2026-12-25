@@ -162,6 +162,8 @@ describe('Codex 0.169 actual parser', () => {
         // warns about an unknown key), so a newer oracle must no longer list it.
         const version = spawnSync(process.env.CODEX_NATIVE_TEST_BIN!, ['--version'], { env, encoding: 'utf8', timeout: 15000 }).stdout;
         const registryDropped = /\b0\.(17[3-9]|1[89]\d)\./.test(version) ? ['hosted_search_policy'] : [];
+        // 0.180 dropped incremental_tools_legacy_gcp the same way.
+        if (/\b0\.1[89]\d\./.test(version)) registryDropped.push('incremental_tools_legacy_gcp');
         for (const key of [...flags168, ...flags169]) {
           if (registryDropped.includes(key)) expect(probe.stdout).not.toMatch(new RegExp(`^${key}\\s`, 'm'));
           else expect(probe.stdout).toMatch(new RegExp(`^${key}\\s.*false\\s*$`, 'm'));

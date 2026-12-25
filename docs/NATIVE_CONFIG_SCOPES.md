@@ -10,15 +10,19 @@ honour it, so since 2026-11-29 it is retired per host: input is accepted and
 stored, and the render omits it from root and profile sidecars only for a host
 observed on 0.172.0 or newer. The same per-host omission covers
 `features.hosted_search_policy` and `tools.client_search_provider` from 0.173.0,
-and `features.skill_search`, `features.command_sessions_world_state` and
-`realtime.voice` from 0.174.0 (2026-12-04).
+`features.skill_search` and `realtime.voice` from 0.174.0 (2026-12-04),
+`features.command_sessions_world_state` on 0.174 and 0.175 only (0.176.0 honours it
+again), `features.guardianv2.async_elastic_sections`
+from 0.178.0, `features.defer_environment_context` from 0.179.0, and
+`features.analytics_plan_history` and `features.incremental_tools_legacy_gcp` from
+0.180.0 (2026-12-25).
 
 The Engines page authors fleet **user defaults**: Codex `config.toml` and named
 profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `config.toml`. The generic
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
-can be authored centrally. Coverage was reviewed against Codex 0.177.4
-(2026-12-13), Claude Code 2.1.346 (2026-12-13), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.10.0 (2026-12-13).
+can be authored centrally. Coverage was reviewed against Codex 0.180.0
+(2026-12-25), Claude Code 2.1.346 (2026-12-13), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.10.0 (2026-12-13).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -378,6 +382,21 @@ from `requirements.toml`/MDM), `features.guardian_native_action_framing`
 (a host-local Cloud choice the TUI writes; Cloud chats are not supported under
 `cdx`).
 See [Codex 0.174 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01740).
+
+### Codex 0.180 scope update (2026-12-25)
+
+Shared user defaults now cover the 0.180.0 schema. Each new path needs an observed
+host of its release (0.178.0, 0.179.0 or 0.180.0), in root settings and profile
+sidecars, even when false. Three inputs stay out of shared defaults and are
+refused with their reason: `features.chatgpt_account_switching = true` (it keeps
+other logins' refresh tokens in the fleet-managed `auth.json`),
+`features.rollout_image_blobs = true` (images leave the files session housekeeping
+scans) and `tui.recap_2026_seen` (per-device state the TUI writes). Credential
+file masking (`permissions.<profile>.credentials`) can be authored as a user
+default; the managed policy in `requirements.toml` keeps precedence and remains
+native-owned. Guardian elastic budgets follow the rule of each host's release
+(exact sum below 0.176, at most 128000 from there, one shared table from 0.178). Exact key list and load rules:
+[Codex 0.180.0 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01800).
 
 ### Codex 0.177 scope update (2026-12-13)
 
