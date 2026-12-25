@@ -18,7 +18,7 @@ profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `conf
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
 can be authored centrally. Coverage was reviewed against Codex 0.177.4
-(2026-12-13), Claude Code 2.1.346 (2026-12-13), Grok Build 1.0.112 (2026-12-13) and Kimi Code 2.10.0 (2026-12-13).
+(2026-12-13), Claude Code 2.1.346 (2026-12-13), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.10.0 (2026-12-13).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -189,6 +189,15 @@ and `features.cursor_project_policy` (each requires 1.0.111); the requirements-o
 pins (`features.headless_team_check`, `first_party_plugin_list_check`,
 `third_party_plugin_import_check`, `endpoints.backend_url`) and `sandbox.profiles`
 are refused with a reason. See the [1.0.112 fields](interface-cgx.md#grok-10112-settings).
+Grok 1.0.113 adds `features.agentic_auto_review`, `features.math_rendering` and
+`features.plugin_refresh_on_open`; 1.0.114 `features.dashboard`,
+`features.detached_command_teardown`, `features.math_images` and `ui.render_math`;
+1.0.115 `features.own_mode_session_takeover` and `features.relay_idle_detach`;
+1.0.116 `ui.sidebar_default_open`. Each requires its release, as do
+`subagent_rate_limit_max_attempts` values 33–64 (1.0.113). The requirements-only
+`features.required_team_plugins` is refused with a reason. See the
+[1.0.116 fields](interface-cgx.md#grok-10116-settings), including the session
+takeover risk.
 
 ## Native version compatibility
 
@@ -262,7 +271,8 @@ enforces its 1.0.50 native floor. Grok additions use exact conditional floors:
 1.0.63 for hook args/program status, 1.0.67 for inherited worktree approvals,
 1.0.68 for Vim keys (1.0.71 for `keys.vim = "all"`), 1.0.70 for additions without
 a proven earlier release, 1.0.71–1.0.77 for the 1.0.77 audit's additions, and
-1.0.93/1.0.94 for the 1.0.100 audit's additions, 1.0.105/1.0.106 for the next two, and 1.0.111 for the 1.0.112 audit's.
+1.0.93/1.0.94 for the 1.0.100 audit's additions, 1.0.105/1.0.106 for the next two, 1.0.111 for the 1.0.112 audit's, and
+1.0.113–1.0.116 for the 1.0.116 audit's.
 Only applicable version overrides contribute to the floor. Native experiments
 and independent Cursor-worker settings are rejected because they require separate
 rollout-state and auth/session-lifecycle ownership. Project Grok configuration

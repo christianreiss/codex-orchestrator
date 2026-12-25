@@ -36,9 +36,9 @@ const boundedFields = [
   { path: ['prompt_suggestions', 'max_output_tokens'], min: 16, max: 256 },
   { path: ['long_reasoning_reminder', 'tokens'], min: 100, max: 200000, integer: true },
   { path: ['long_reasoning_reminder', 'delay'], min: 0, max: 10, integer: true },
-  { path: ['models', 'subagent_rate_limit_max_attempts'], min: 0, max: 32 },
+  { path: ['models', 'subagent_rate_limit_max_attempts'], min: 0, max: 64 },
   { path: ['model', 'custom.with.dots', 'auto_compact_threshold_percent'], min: 0, max: 100, integer: true },
-  { path: ['model', 'custom.with.dots', 'subagent_rate_limit_max_attempts'], min: 0, max: 32 },
+  { path: ['model', 'custom.with.dots', 'subagent_rate_limit_max_attempts'], min: 0, max: 64 },
 ];
 
 function settingAt(path: string[], value: unknown): Record<string, unknown> {

@@ -561,9 +561,9 @@ subagents, plugins, goals, memory, native command/HTTP hooks, notification hooks
 and built-in or command status lines. Features are configured only when an
 operator supplies them; support does not turn experimental features on.
 
-The field/type registry matches Grok Build **1.0.112**;
+The field/type registry matches Grok Build **1.0.116** (audited 2026-12-25);
 version-specific fields are listed in the
-[1.0.88](#grok-1088-user-settings) to [1.0.112](#grok-10112-settings)
+[1.0.88](#grok-1088-user-settings) to [1.0.116](#grok-10116-settings)
 sections below. The [public source reference](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md)
 is supplemented by the matching bundled configuration, hooks and status-line guides and
 [current settings reference](https://docs.grok.com/build/settings/reference).
@@ -687,8 +687,8 @@ path and inclusive range instead of saving a different effective value:
 | `prompt_suggestions.max_output_tokens` | 16–256 |
 | `long_reasoning_reminder.tokens` | integer 100–200000 |
 | `long_reasoning_reminder.delay` | integer 0–10 |
-| `models.subagent_rate_limit_max_attempts` | 0–32 |
-| `model.<id>.subagent_rate_limit_max_attempts` | 0–32 |
+| `models.subagent_rate_limit_max_attempts` | 0–64; above 32 requires 1.0.113 |
+| `model.<id>.subagent_rate_limit_max_attempts` | 0–64; above 32 requires 1.0.113 |
 | `model.<id>.auto_compact_threshold_percent` | integer 0–100 |
 
 The same checks apply inside supported `version_overrides` layers. Native
@@ -2281,6 +2281,46 @@ confirmed by hashing the downloaded packages). Grok has no login fixtures.
 The three Grok cases of `runner/probe_no_tools.py` pass with this binary: no
 tool is offered, a prompt starting with `/` reaches the provider, and Grok sends
 only the turn and its session title.
+
+## Grok 1.0.116 settings
+
+Ten native settings added in 1.0.113–1.0.116 round-trip through central
+authoring. Each requires the release whose offline inspector first accepts it
+(the release before reports an unrecognized config key), explicit default values
+and applicable `version_overrides` layers included:
+
+| Key | Values (native default) | Requires | Effect |
+|---|---|---|---|
+| `features.agentic_auto_review` | Boolean (false) | 1.0.113, documented from 1.0.114 | daemon route, Auto mode; the reviewer may read workspace files first |
+| `features.math_rendering` | Boolean (false) | 1.0.113 | TUI; LaTeX in 2D Unicode layout |
+| `features.plugin_refresh_on_open` | Boolean (true) | 1.0.113 | daemon route; copies changed local-folder plugins again when a session opens |
+| `features.dashboard` | Boolean (true) | 1.0.114 | agent dashboard; `dashboard.enabled = false` still closes it |
+| `features.detached_command_teardown` | Boolean (true) | 1.0.114 | Linux daemon route; ends processes that commands left behind when the service exits |
+| `features.math_images` | Boolean (false) | 1.0.114 | TUI; display math as inline images, needs `features.math_rendering` |
+| `ui.render_math` | `auto`, `unicode`, `simple`, `off` (`auto`) | 1.0.114 | how math renders while `features.math_rendering` is on |
+| `features.own_mode_session_takeover` | Boolean (true) | 1.0.115 | Unix daemon route; see the risk below |
+| `features.relay_idle_detach` | Boolean (true) | 1.0.115 | daemon route; the leader's relay worker detaches sessions quiet for 5 minutes |
+| `ui.sidebar_default_open` | Boolean (true) | 1.0.116 | TUI; wide-screen sidebar open at startup |
+
+The fleet sets none of them; an omitted key keeps the native default.
+
+**Risk for managed sessions:** `features.own_mode_session_takeover` applies when
+each window runs its own background service, as managed launches do with their
+private leader, and is on by default from 1.0.115. Another window can then offer
+"Take over here" on an idle session, close the holding window's tab and open the
+session itself. With `false` a held session can only be forked and takeover
+requests are refused as busy. The fleet accepts either value and leaves the
+native default in place.
+
+`models.subagent_rate_limit_max_attempts` and
+`model.<id>.subagent_rate_limit_max_attempts` accept 0–64 from 1.0.113 (native
+default 64); before, the range was 0–32 (default 8). A value above 32 therefore
+requires 1.0.113; 0–32 keeps its earlier floor.
+
+Still refused: `features.required_team_plugins` is a team policy pin read from
+`requirements.toml` only and is refused with that reason, also inside conditional
+layers. Prompt hooks (`type = "prompt"`) stay refused because the native shell
+does not answer them.
 
 ## Grok 1.0.112 settings
 
