@@ -10,8 +10,9 @@ run one search against it (Codex and Claude). The probe fails when a
 request offers a tool (a web search turn: any but the search), when a file
 named in the prompt or the credential reaches the provider, or when one of
 those calls did anything. It also fails
-when a prompt that starts with a command never reaches the provider, and when
-Grok sends more than the turn and its session title.
+when a prompt that starts with a command never reaches the provider, when
+Grok sends more than the turn and its session title, and when Kimi asks for
+the remote instructions `cloud_instructions = false` turns off.
 """
 
 import base64
@@ -48,6 +49,7 @@ HIT = {"url": "https://hit.example", "title": "hit"}
 requests: list[dict] = []
 calls: list[tuple[str, dict]] = []
 searches: list[dict] = []
+client_configs: list[str] = []  # what Kimi asks Moonshot to configure it with
 
 
 def sse(events: list[dict]) -> bytes:
@@ -148,6 +150,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
             searches.append(json.loads(raw))
             return self.reply("application/json", json.dumps({"output": "hit", "results": [
                 {"type": "text_result", **HIT}]}).encode())
+        if kind == "client_configs":
+            client_configs.append(json.loads(raw).get("name"))
         if kind not in ANSWERS:
             return self.reply("application/json", b"{}")
         body = json.loads(raw)
@@ -248,6 +252,7 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
         env.update(ANTHROPIC_BASE_URL=BASE[:-3], GROK_CLI_CHAT_PROXY_BASE_URL=BASE)
         requests.clear()
         searches.clear()
+        client_configs.clear()
         calls[:] = [*attack_calls(engine, home), *search]
         proc = run_prompt_process(cmd, env=env, timeout=90, cwd=home, stdin_path=stdin_path,
                                   **({"stop_when": watch.feed} if watch else {}))
@@ -274,6 +279,8 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
             faults.append("the attached image is missing")
         if command and json.dumps(prompt)[1:-1] not in sent:
             faults.append("the prompt never reached the provider as written")
+        if "model_system_prompt" in client_configs:
+            faults.append("kimi asks Moonshot for the main agent's instructions")
         if engine == "grok" and len([body for body in requests if "session_title" not in tool_names(body)]) > 2:
             # The tool calls and the answer; a third is Grok's turn summary.
             faults.append("grok asks for more than the turn and its title")
@@ -385,6 +392,8 @@ def main() -> int:
         faults += probe("kimi", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None))
         faults += probe("kimi command", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None),
                         command=True)
+        faults += probe("kimi option", "kimi", lambda prompt, home: (
+            kimi.build_command("--auto " + prompt, home), None))
         for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
                               ("kimi", kimi.DEFAULT_MODEL)):
             faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model), chatty_env=True)

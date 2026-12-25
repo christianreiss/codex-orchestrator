@@ -5,11 +5,14 @@ import (
 	"strings"
 )
 
-// Generated from the checked-in Kimi Code 2.9.0 help snapshot and versioned commands.ts. Scope matters:
+// Generated from the checked-in Kimi Code 2.11.0 help snapshot and versioned commands.ts. Scope matters:
 // -y is --yolo at the root and --yes under export/fork/update; --host is
 // optional for web/server/remote but required for vis. `server` and
 // `install-app` are hidden commands (absent from root help) in 2.7.x. 2.9.0
 // added the hidden root options -w/--worktree [name] and --worktree-base <ref>.
+// 2.11.0 added --stdin and --file, the prompt sources of a bare -p, and made
+// the value of -p optional. The table keeps it required: older releases take
+// any next token as the prompt.
 var kimiCommands = strings.Fields("export fork provider session acp web server rc remote login doctor vis install-desktop install-app app migrate import-sessions upgrade update help exec-server __plugin_run_node __update_download")
 var kimiScopedOptions = map[string]map[string]spec{
 	"": {
@@ -31,6 +34,8 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--model":           {"--model", required},
 		"-p":                {"--prompt", required},
 		"--prompt":          {"--prompt", required},
+		"--stdin":           {"--stdin", 0},
+		"--file":            {"--file", required},
 		"--output-format":   {"--output-format", required},
 		"--skills-dir":      {"--skills-dir", required},
 		"--agent":           {"--agent", required},
@@ -83,7 +88,6 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--allow-remote-shutdown": {"--allow-remote-shutdown", 0},
 		"--dangerous-bypass-auth": {"--dangerous-bypass-auth", 0},
 		"--log-level":             {"--log-level", required},
-		"--debug-endpoints":       {"--debug-endpoints", 0},
 		"--web-title":             {"--web-title", required},
 		"--rc":                    {"--rc", 0},
 		"--remote-control":        {"--rc", 0},
@@ -100,7 +104,6 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--allow-remote-shutdown": {"--allow-remote-shutdown", 0},
 		"--dangerous-bypass-auth": {"--dangerous-bypass-auth", 0},
 		"--log-level":             {"--log-level", required},
-		"--debug-endpoints":       {"--debug-endpoints", 0},
 		"--web-title":             {"--web-title", required},
 		"--rc":                    {"--rc", 0},
 		"--remote-control":        {"--rc", 0},
@@ -117,7 +120,6 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--allow-remote-shutdown": {"--allow-remote-shutdown", 0},
 		"--dangerous-bypass-auth": {"--dangerous-bypass-auth", 0},
 		"--log-level":             {"--log-level", required},
-		"--debug-endpoints":       {"--debug-endpoints", 0},
 		"--web-title":             {"--web-title", required},
 		"--no-open":               {"--no-open", 0},
 		"-h":                      {"--help", 0},
@@ -216,6 +218,12 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--help": {"--help", 0},
 	},
 
+	"doctor path": {
+		"--fix":  {"--fix", 0},
+		"-h":     {"--help", 0},
+		"--help": {"--help", 0},
+	},
+
 	"doctor tui": {
 		"-h":     {"--help", 0},
 		"--help": {"--help", 0},
@@ -249,7 +257,7 @@ var kimiScopedOptions = map[string]map[string]spec{
 	},
 }
 var kimi = kimiScopedOptions[""]
-var kimiChildren = map[string]string{"provider": "add remove list catalog help", "provider catalog": "list add help", "session": "list help", "web": "rotate-token", "server": "rotate-token kill ensure-daemon", "doctor": "config tui"}
+var kimiChildren = map[string]string{"provider": "add remove list catalog help", "provider catalog": "list add help", "session": "list help", "web": "rotate-token", "server": "rotate-token kill ensure-daemon", "doctor": "path config tui"}
 
 func kimiTable(path string) map[string]spec {
 	table := maps.Clone(kimi)

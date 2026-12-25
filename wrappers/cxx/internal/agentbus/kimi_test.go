@@ -43,8 +43,8 @@ func TestKimiHeadlessAndRebootArgs(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
-	got = rebootInteractiveArgs("kimi", testKimiID, "checkpoint")
-	if !strings.Contains(strings.Join(got, " "), "-S "+testKimiID+" -p checkpoint") {
+	got = rebootKimiArgs(testKimiID, "/private/prompt")
+	if !strings.Contains(strings.Join(got, " "), "-S "+testKimiID+" -p --file=/private/prompt") {
 		t.Fatal(got)
 	}
 	if strings.Contains(strings.Join(got, " "), "--auto") {
@@ -426,18 +426,33 @@ func TestKimiBrokenSessionStoreNeverAuthorizesReplacement(t *testing.T) {
 	}
 }
 
+// installKimi makes this host's native CLI a fake that reports version; an
+// empty version is a CLI whose probe fails.
+func installKimi(t *testing.T, version string) {
+	t.Helper()
+	cli := filepath.Join(t.TempDir(), "kimi")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\ntest -n '"+version+"' && echo '"+version+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CKX_KIMI_BIN", cli)
+}
+
 func TestKimiPromptByteBound(t *testing.T) {
-	for _, prompt := range []string{strings.Repeat("a", 100000), strings.Repeat("é", 50000), strings.Repeat("😀", 25000)} {
-		if err := checkKimiPrompt(prompt); err != nil {
-			t.Fatal(err)
-		}
-		if err := checkKimiPrompt(prompt + "a"); err == nil {
-			t.Fatal("oversize UTF-8 prompt accepted")
+	for version, limited := range map[string]bool{"": true, "2.10.0": true, "2.11.0-beta.1": true, "2.11.0": false, "2.12.3": false} {
+		installKimi(t, version)
+		for _, prompt := range []string{strings.Repeat("a", 100000), strings.Repeat("é", 50000), strings.Repeat("😀", 25000)} {
+			if err := checkKimiPrompt(context.Background(), prompt); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkKimiPrompt(context.Background(), prompt+"a"); (err != nil) != limited {
+				t.Fatalf("Kimi %q, oversize UTF-8 prompt: %v", version, err)
+			}
 		}
 	}
 }
 
 func TestKimiWorkersRejectOversizeArgvBeforeExec(t *testing.T) {
+	installKimi(t, "2.10.0")
 	content := strings.Repeat("界", 40000)
 	result := (&relayClient{}).runNative(context.Background(), &config.Config{}, &relayDelivery{
 		Target: map[string]any{"engine": "kimi"}, Content: content,

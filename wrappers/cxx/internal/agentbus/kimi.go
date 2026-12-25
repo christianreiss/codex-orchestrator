@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
+	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeentry"
 	"github.com/google/uuid"
 )
@@ -438,12 +439,18 @@ func (r *autoReceiver) validateKimiNative(ctx context.Context) error {
 	return nil
 }
 
-// Guard the rendered argv too: delivery framing and titles add bytes to the input.
-const kimiPromptMaxBytes = 100000
-
-func checkKimiPrompt(prompt string) error {
-	if len(prompt) > kimiPromptMaxBytes {
-		return errors.New("Kimi prompt exceeds 100000 UTF-8 bytes")
+// checkKimiPrompt refuses a rendered prompt the installed Kimi could only take
+// as an argument, before anything starts: delivery framing and titles add bytes
+// to the input. Only a long prompt asks the CLI for its version, and one that
+// cannot be proven counts as too old.
+func checkKimiPrompt(ctx context.Context, prompt string) error {
+	if len(prompt) <= native.PromptArgumentMaxBytes {
+		return nil
 	}
-	return nil
+	if path, err := native.FindCLI(); err == nil {
+		if version, err := native.ProbeVersion(ctx, path); err == nil && native.ReadsPromptInput(version) {
+			return nil
+		}
+	}
+	return native.ErrPromptTooLong
 }

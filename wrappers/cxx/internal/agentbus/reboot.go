@@ -690,7 +690,16 @@ waitLoop:
 // runRebootTerminal resumes the session in the tmux pane's own terminal. The
 // operator can answer there, so it is the one resume that is not headless.
 func runRebootTerminal(ctx context.Context, r rebootresume.Record, prompt string, env []string) error {
-	cmd := exec.Command(r.Executable, rebootInteractiveArgs(r.Engine, r.NativeID, prompt)...)
+	args := rebootInteractiveArgs(r.Engine, r.NativeID, prompt)
+	if r.Engine == "kimi" {
+		path, err := writePromptFile(prompt)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(path)
+		args = rebootKimiArgs(r.NativeID, path)
+	}
+	cmd := exec.Command(r.Executable, args...)
 	cmd.Dir = r.Cwd
 	// Pipes/tee hide the TTY from provider CLIs. tmux pipe-pane owns logging.
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

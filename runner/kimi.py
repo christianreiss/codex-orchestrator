@@ -14,6 +14,7 @@ import time
 import httpx
 from fastapi import HTTPException
 
+from engine_env import write_exec_file
 from exec_process import NativeOutputError, run_prompt_process
 
 CLI_PATH = shutil.which("kimi") or "/usr/local/bin/kimi"
@@ -88,8 +89,11 @@ def prepare_env(auth: dict, home_parent: str, minimum_seconds: float) -> tuple[d
             suffix = hashlib.sha256(identity.encode()).hexdigest()[:16]
             oauth_key = "oauth/kimi-code-env-" + suffix
             write(os.path.join(native, "credentials", f"kimi-code-env-{suffix}.json"), json.dumps(projection))
+        # cloud_instructions: 2.11.0 otherwise asks Moonshot for the built-in
+        # instructions and waits up to 5 s for them; ${base_prompt} becomes them.
         config = ('default_model = "kimi-code/kimi-for-coding"\ndefault_permission_mode = "auto"\n'
                   'telemetry = false\nauto_session_title = false\ndisable_feedback_survey = true\n'
+                  'cloud_instructions = false\n'
                   '[providers."managed:kimi-code"]\ntype = "kimi"\n'
                   f'base_url = {json.dumps(base)}\napi_key = ""\n'
                   f'oauth = {{ storage = "file", key = {json.dumps(oauth_key)}, oauth_host = {json.dumps(oauth_host)} }}\n')
@@ -162,8 +166,11 @@ def build_command(prompt: str, home: str, model: str | None = None, system: str 
         output.write('---\nname: runner-inference\ndescription: Inference only\ntools: []\n---\n')
         output.write(system or "Answer the user request directly. No tools are available.")
     os.chmod(agent, 0o600)
+    # A private file (2.11.0+): -p reads a prompt that starts with `-` as an
+    # option, and an argument is limited to 128 KiB and visible to every process.
+    prompt_file = write_exec_file(home, "prompt.txt", prompt)
     # 2.5.3 rejects -p together with --auto; print mode is already auto.
-    return [CLI_PATH, "-p", prompt, "--output-format", "stream-json", "-m", model_alias(model),
+    return [CLI_PATH, "-p", "--file", prompt_file, "--output-format", "stream-json", "-m", model_alias(model),
             "--agent-file", agent]
 
 

@@ -87,6 +87,7 @@ func tmuxFixture(t *testing.T, engine string) (rebootresume.Record, string) {
 	script := "#!/bin/sh\nif [ \"$1\" = reboot ]; then exec " + rebootShellQuote(testExe) + " -test.run=^TestRebootTmuxHelper$ -- \"$3\"; fi\n" + `
 test -t 0 && test -t 1 && test -t 2 || exit 91
 printf '%s\n' "$@" > "$CXX_TEST_REBOOT_DIR/args"
+for arg in "$@"; do case "$arg" in --file=*) cat "${arg#--file=}" >> "$CXX_TEST_REBOOT_DIR/prompt"; ls -l "${arg#--file=}" | cut -c1-10 > "$CXX_TEST_REBOOT_DIR/promptmode";; esac; done
 pwd > "$CXX_TEST_REBOOT_DIR/cwd"
 printf '%s\n' "$CXX_REBOOT_REQUEST_ID" "$CXX_REBOOT_WRITER_ID" "$CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID" > "$CXX_TEST_REBOOT_DIR/identity"
 trap 'exit 0' INT TERM
@@ -211,7 +212,18 @@ func TestRebootTmuxInteractiveTerminalAndCompletion(t *testing.T) {
 				t.Fatal("supervisor did not complete")
 			}
 			args, _ := os.ReadFile(filepath.Join(r.Cwd, "args"))
-			if strings.Count(string(args), "UNIQUE-CHECKPOINT") != 1 || !strings.Contains(string(args), r.NativeID) || !strings.Contains(string(args), "original-work") || strings.Contains(string(args), "--prompt-file") {
+			prompt := args
+			if engine == "kimi" {
+				// Its prompt is in a private file, never on the command line.
+				if strings.Contains(string(args), "UNIQUE-CHECKPOINT") {
+					t.Fatalf("checkpoint on the command line: %s", args)
+				}
+				prompt, _ = os.ReadFile(filepath.Join(r.Cwd, "prompt"))
+				if mode, _ := os.ReadFile(filepath.Join(r.Cwd, "promptmode")); string(mode) != "-rw-------\n" {
+					t.Fatalf("prompt file mode %q", mode)
+				}
+			}
+			if strings.Count(string(prompt), "UNIQUE-CHECKPOINT") != 1 || !strings.Contains(string(args), r.NativeID) || !strings.Contains(string(prompt), "original-work") || strings.Contains(string(args), "--prompt-file") {
 				t.Fatalf("interactive arguments lost checkpoint/identity: %s", args)
 			}
 			identity, _ := os.ReadFile(filepath.Join(r.Cwd, "identity"))
