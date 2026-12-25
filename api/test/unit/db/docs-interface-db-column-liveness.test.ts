@@ -31,6 +31,7 @@ const NOT_A_COLUMN = new Set<string>([
   'coord_project_cards.project_changes', // An MCP tool name, not a column.
   'coord_project_memories.deleted_at', // Names the column this table deliberately lacks.
   'coord_project_memories.utf8mb4_unicode_ci', // A MySQL collation.
+  'openai_api_keys.credit_drain', // A value of its fallback column.
   'secrets.secret_get', // An MCP tool name, not a column.
   'secrets.secret_list', // An MCP tool name, not a column.
   'secrets.secret_search', // An MCP tool name, not a column.
