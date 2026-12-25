@@ -40,6 +40,8 @@ def test_access_only_projection_is_private_and_environment_is_allowlisted(tmp_pa
         assert config["models"]["kimi-code/k3.1-pro"]["model"] == "k3.1-pro"
         assert config["models"]["kimi-code/k3.1-pro"]["max_context_size"] == 1048576
         assert not {"kimi-code/k3", "kimi-code/k3-256k"} & config["models"].keys()
+        # 2.11.0 fetches the main agent's instructions from Moonshot unless this is false.
+        assert config["cloud_instructions"] is False
         assert config["permission"]["rules"] == [{"decision": "deny", "scope": "user", "pattern": "*"}]
         assert env["KIMI_DISABLE_TELEMETRY"] == env["KIMI_CODE_NO_AUTO_UPDATE"] == "1"
         assert not {"KIMI_MODEL_API_KEY", "KIMI_CODE_OAUTH_HOST", "RUNNER_SHARED_SECRET"} & env.keys()

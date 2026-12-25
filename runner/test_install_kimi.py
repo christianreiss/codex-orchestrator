@@ -11,8 +11,8 @@ import pytest
 
 INSTALLER = Path(__file__).with_name("install-kimi.sh")
 README = Path(__file__).with_name("README.md")
-PINS = {"linux-x64": "065a41113b5d7f917e3a9d67314d0ba3620f79fcfd9b2ed29071293918083b14",
-        "linux-arm64": "e45cd5ef7ca02a773ca5314763520d1d55f02744cbb959f4e6322bf53f1aa8d9"}
+PINS = {"linux-x64": "6c2beb8e2c9aa8f5e98e5d0aca1be6e760a489943ad859946ae5bb61939210f6",
+        "linux-arm64": "1a404e7b5918590c03454d99b323cdffb8334752fef20bee955000f7dbf557e3"}
 
 
 def fixture_installer(tmp_path, platform, checksum):
@@ -48,7 +48,7 @@ def test_verified_manifest_install_or_refusal(tmp_path, arch, platform, failure)
         pytest.skip("jq required by installer")
     fixture = tmp_path / "fixtures"
     fixture.mkdir()
-    binary = b'#!/bin/sh\nprintf "2.10.0\\n"\n' if failure != "version" else b'#!/bin/sh\nprintf "2.0.0\\n"\n'
+    binary = b'#!/bin/sh\nprintf "2.11.0\\n"\n' if failure != "version" else b'#!/bin/sh\nprintf "2.0.0\\n"\n'
     (fixture / "binary").write_bytes(binary)
     checksum = hashlib.sha256(binary).hexdigest() if failure != "checksum" else "0" * 64
     entry = {"filename": "kimi.bin" if failure != "path" else "../unsafe", "checksum": checksum}
@@ -91,7 +91,7 @@ def test_a_manifest_that_disagrees_with_the_pin_installs_nothing(tmp_path, arch,
         pytest.skip("jq required by installer")
     fixture = tmp_path / "fixtures"
     fixture.mkdir()
-    binary = b'#!/bin/sh\nprintf "2.10.0\\n"\n'
+    binary = b'#!/bin/sh\nprintf "2.11.0\\n"\n'
     (fixture / "binary").write_bytes(binary)
     entry = {"filename": "kimi.bin", "checksum": hashlib.sha256(binary).hexdigest()}
     (fixture / "manifest").write_text(json.dumps({"platforms": {platform: entry}}))
@@ -113,5 +113,5 @@ def test_another_version_fails_before_any_download(tmp_path):
                             env={**os.environ, "PATH": f"{fake_curl(tmp_path)}:{os.defpath}", "FIXTURE": str(fixture),
                                  "KIMI_VERSION": "2.9.0", "KIMI_INSTALL_PATH": str(destination)}, timeout=10)
     assert result.returncode != 0 and not destination.exists()
-    assert "pins Kimi 2.10.0" in result.stderr
+    assert "pins Kimi 2.11.0" in result.stderr
     assert not (fixture / "fetched").exists()
