@@ -558,8 +558,11 @@ These are launch selections; provider or organization limits may adjust them
 after native startup.
 Any missing field falls back independently to `model` and the selected canonical
 model’s `modelSettings[model].effortLevel` in `~/.claude/settings.json`. Older
-models may fall back to the legacy top-level `effortLevel`; Opus 5.5/5.6, Sonnet 5.5/5.6,
-and Haiku 5.5 ignore that user key. An effort-only value is still shown. When
+models may fall back to the legacy top-level `effortLevel`; Mythos 5.2, Fable 5.2,
+Opus 5.5/5.6, Sonnet 5.5/5.6 and Haiku 5.5 ignore that user key. The family aliases
+`opus`, `sonnet`, `haiku` and `fable` ignore it too: they read the entry of the newest
+model of their family (Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2) and then an entry
+under the alias itself. An effort-only value is still shown. When
 `/sync/bootstrap` supplies its compatibility `sessions` object, the Activity
 section matches cdx: `local procs` is the same-UID `clx` wrapper process count,
 `hosts 30m` is distinct hosts with an `agents.retrieve` event in the prior 30
