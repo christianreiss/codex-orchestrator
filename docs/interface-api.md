@@ -285,8 +285,9 @@ The independent OpenAI-shaped `/grok/v1` group serves `POST /grok/v1/chat/comple
 under that prefix. `POST /grok/v1/embeddings` returns unsupported endpoint.
 `/admin/grok/keys` CRUD issues engine-scoped `sk-cgx-` gateway client keys.
 `/admin/api/surfaces/grok` (the switch), `/admin/grok/settings`, and `/admin/grok/models` control the
-independent gateway. Model/system/text controls are supported; sampling, caps,
-stop sequences, tools, streaming, and images fail explicitly before execution.
+independent gateway. Model, system and text controls, client tools, JSON output and streaming (synthesized
+from the finished answer) are supported; sampling, caps, stop sequences and images fail
+explicitly before execution, except after a fallback (see the upstream source).
 Unknown native usage is `null`; native stop reason is mapped when available.
 
 Grok's native receiver protocol is `grok-acp-v1`; receiver readiness and delivery
@@ -335,7 +336,7 @@ current state, so a change applies without a restart.
   keeps its engine and follows the surface's source.
   Creation also accepts an optional `source` (`emulated`|`upstream`; omitted or
   null follows the surface default, anything else is `400 invalid_request`)
-  and an optional `fallback` (`emulated`|null; non-null requires
+  and an optional `fallback` (`emulated`|`credit_drain`|null; non-null requires
   `source:"upstream"`, otherwise `400 invalid_request` with `param:"fallback"`),
   and an optional `provider_key_id` (a provider key id or null; non-null requires
   `source:"upstream"`, see the PATCH below), and records carry nullable `source`,
@@ -343,12 +344,15 @@ current state, so a change applies without a restart.
 - `PATCH /admin/openai/keys/{id}`, `PATCH /admin/claude/keys/{id}`,
   `PATCH /admin/grok/keys/{id}` and `PATCH /admin/kimi/keys/{id}` (`keys.manage`)
   edit a key in place with `{name?, backend_engine?: "codex"|"claude"|"grok"|"kimi"|null,
-  source?: "emulated"|"upstream"|null, fallback?: "emulated"|null,
+  source?: "emulated"|"upstream"|null, fallback?: "emulated"|"credit_drain"|null,
   provider_key_id?: number|null}` (at least one field) and returns the record. Unlike creation, `null` is accepted for
   `backend_engine`, `source` and `fallback` and means "follow the API default"
   (no fallback for `fallback`). An omitted `fallback` is kept while it stays valid
   for the resulting `source` and cleared otherwise; an explicit `fallback` beside
   any source but `upstream` is `400 invalid_request` (`param:"fallback"`).
+  Choosing `credit_drain` needs an OpenAI or Anthropic surface (`400 credit_not_supported`)
+  and a usable provider key with a monthly credit (`409 provider_key_no_credit`); on
+  creation as well.
   `provider_key_id` follows the same rule (`param:"provider_key_id"`): it pins
   the provider key the key's own provider answer starts with. A new pin must
   name a key of the API's own provider (`400 invalid_request` otherwise) that is
@@ -401,7 +405,7 @@ current state, so a change applies without a restart.
   `{surfaces:[{surface,label,base_path,wire,backend,identity_backend,disabled,key_count,source,fallback,provider_key_id,provider,provider_engine,provider_label,provider_keys:{active,usable}}],
   backends:[{engine,label}]}`; `key_count` counts gateway keys in use (enabled, not expired). `source` is
   the surface default (`emulated`|`upstream`), `fallback` the default fallback
-  (`emulated`, only beside `source:"upstream"`; otherwise null), `provider_key_id`
+  (`emulated` or `credit_drain`, only beside `source:"upstream"`; otherwise null), `provider_key_id`
   the provider key the surface's `upstream` default starts with (null: any key
   in failover order, and always null beside `emulated`), `provider` its fixed upstream
   provider (`openai`|`anthropic`|`xai`|`moonshot`), `provider_engine` the fleet
@@ -441,22 +445,23 @@ provider API key stored server-side in `provider_api_keys` (see
   provider's fleet engine master switch (`503 api_disabled`,
   `extra.reason:"provider_engine_disabled"`, `extra.engine`) → key candidates →
   forward.
-- **Fallback ("Provider API key, then subscription").** A route may name a
-  fallback source; only `upstream` → `emulated` exists. A key with NULL `source`
+- **Fallback.** An `upstream` route may fall back to the subscription, in one of
+  two modes: `emulated` ("Provider API key, then subscription": every provider key
+  first) or `credit_drain` ("Monthly credit, then subscription", see
+  *Draining the monthly credit* below). A key with NULL `source`
   takes both the source and the fallback from the surface defaults
-  (`api_surface_source_<surface>`, `api_surface_fallback_<surface>`: exactly
-  `emulated` is a fallback, anything else or missing is none, and it only applies
+  (`api_surface_source_<surface>`, `api_surface_fallback_<surface>`:
+  `emulated` or `credit_drain`, anything else or missing is none, and it only applies
   beside an `upstream` default); its own `fallback` is ignored. A key with a
   pinned `source` uses its own `openai_api_keys.fallback` (NULL = none) and ignores
-  the surface fallback. A fallback equal to the source is none, and an unknown
-  stored fallback is none. The fallback answers only when the forward provably
+  the surface fallback. An unknown stored fallback is none. The fallback answers only when the forward provably
   sent nothing a provider acted on, and only when the route's emulated handler
   would take the request (the backend engine is on, the runner adapter is wired,
-  the backend accepts the controls, the model resolves as below, `/responses` is
-  not streaming, the request's tools are ones the emulated path runs (function
-  tools on `/v1`; custom tools, or one `web_search` server tool on the Claude
-  backend, on `/anthropic/v1/messages`; see
-  [Client tools on the emulated source](#client-tools-on-the-emulated-source-gateway-tool-protocol)),
+  the model resolves as below, the request's tools are ones the emulated path runs
+  (see [Client tools](#client-tools-on-the-emulated-source-gateway-tool-protocol) and
+  [Web search](#web-search-web_search-server-tool)), it refers to no state the
+  provider keeps (`previous_response_id`, `conversation`, a stored `prompt`, an
+  `item_reference`), it holds no image for a Grok or Kimi backend,
   a supported `anthropic-version` with its body rules).
   While that readiness check fails, the forward runs exactly as without a
   fallback, so the provider's last 401/403/429 passes through unchanged.
@@ -470,6 +475,7 @@ provider API key stored server-side in `provider_api_keys` (see
   | Provider engine switched off | `503 api_disabled` | emulated, reason `provider_engine_disabled` |
   | Upstream forward not wired | `503 backend_unavailable` | emulated, reason `upstream_unavailable` |
   | No candidate key | `503 upstream_unconfigured` | emulated, reason `upstream_unconfigured` |
+  | `credit_drain` and no monthly credit left | — | emulated, reason `credit_used_up`; `402 credit_used_up` where the emulated route would refuse |
   | Every candidate cooling down | tried anyway, in cooldown order | emulated without asking them, reason `upstream_cooling` |
   | No candidate could connect | `502 upstream_unreachable` | emulated, reason `upstream_unreachable` |
   | Last key answered 401/403/429 | passed through | recorded on the key as usual, then emulated, reason `upstream_refused` |
@@ -494,6 +500,34 @@ provider API key stored server-side in `provider_api_keys` (see
   kill switch. Once a request has fallen back, the emulated route's own errors
   (no canonical credential, a runner failure) are the answer, with the
   `x-gateway-*` headers; the provider's refusal is not replayed.
+  Generation controls after a fallback: the request was valid for the provider's
+  API, so it is not refused for a control the CLI lacks. `temperature`, `top_p`
+  and `top_k` (on Grok and Kimi also the token limit) are left out and named in
+  `x-gateway-ignored` (`temperature, top_p`; CORS exposes it). Stop sequences are
+  applied by the gateway: the answer is cut at the first one (`finish_reason: "stop"`;
+  Messages: `stop_reason: "stop_sequence"`), and tool calls after it are dropped.
+  A direct subscription request with such a control stays
+  `400 unsupported_generation_control`.
+- **Draining the monthly credit (`credit_drain`).** Only keys with monthly credit
+  left ([Monthly API credit](#monthly-api-credit)) are candidates, soonest reset
+  first. A key without a credit or with a used-up one is never asked, not even as a
+  last resort, and the pinned and the preferred key only lead while they are
+  candidates. Used up means whatever comes first: this server's estimate reaches
+  the credit, or the provider refuses the key for it. Then the subscription
+  answers (reason `credit_used_up`), until a new cycle, a correction or the
+  renewal probe gives a key credit again. While credit is left the table above
+  applies: a rate limit, for example, also goes to the subscription.
+  The rule covers every route. One the subscription cannot answer (embeddings, a
+  catch-all path such as files, batches or audio, an unsupported tool) spends
+  credit while there is some and is then `402 credit_used_up`, whose message names
+  the renewal and why the subscription cannot answer. SDKs do not retry a 402. On
+  the wire its type is `insufficient_quota` (OpenAI) or `billing_error` (Anthropic).
+  Limits: the estimate is priced when an answer ends, so requests already running
+  can overshoot the credit a little; and it does not see batches, audio or use
+  outside this gateway, where only the provider's refusal ends the spending. Turn
+  off automatic reload at the provider to rule out extra cost.
+  `key_order` and `current_key_id` of `GET /admin/provider-keys` list the normal
+  order of all usable keys; the console filters them for this mode.
 - **Paths.** Under `upstream` the routes listed for each surface forward as well
   as every other path below the base path: `GET /v1/*`, `POST /v1/*`,
   `PUT /v1/*`, `PATCH /v1/*`, `DELETE /v1/*`, `GET /anthropic/v1/*`,
@@ -571,11 +605,11 @@ provider API key stored server-side in `provider_api_keys` (see
   only while the stored value still equals the one the request started with, so a
   slow request cannot move it back. A passed-through 401/403/429 of the last
   candidate leaves it unchanged. Before the first byte reaches the client a failure to connect,
-  `401`, `403`, `429` or Anthropic's refusal of a used-up credit moves to the
+  `401`, `403`, `429` or the provider's refusal of a used-up credit moves to the
   next key; the last key's answer is passed through, byte for byte. The credit
   refusal is recognised by reading at most 64 KiB of an Anthropic 4xx error body
   (not 401/404/429) for "credit balance is too low"; the text is never stored or
-  returned, and the key gets `last_error_reason` `credit_exhausted (HTTP …)`, a
+  returned; OpenAI's refusal is a 429 whose error code is `insufficient_quota`. The key gets `last_error_reason` `credit_exhausted (HTTP …)`, a
   300 s cooldown and, with a credit configured, `credit.provider_refused_at` for
   the rest of the cycle. Anthropic documents the message but not the status
   (observed as HTTP 400). Only a failure to open the connection (refused, DNS, TLS, blocked
@@ -727,10 +761,12 @@ credit*).
   `provider_key_id: null`), so those routes use any key in failover order again,
   and a preference for it (`provider_key_preferred_<provider>` becomes `none`).
 - `POST /admin/api/surfaces/{surface}/source` (`keys.manage`) with
-  `{source: "emulated"|"upstream", fallback?: "emulated"|null,
+  `{source: "emulated"|"upstream", fallback?: "emulated"|"credit_drain"|null,
   provider_key_id?: number|null}` → the surface's
   `GET /admin/api/surfaces` row. Valid defaults are `emulated`, `upstream` and
-  `upstream` with fallback `emulated`; a fallback beside `emulated` (or any other
+  `upstream` with either fallback; `credit_drain` needs OpenAI or Anthropic
+  (`400 credit_not_supported`) and a usable key with a monthly credit
+  (`409 provider_key_no_credit`, checked when the mode is chosen); a fallback beside `emulated` (or any other
   value) is `400 invalid_request` (`param:"fallback"`). An omitted `fallback`
   keeps the stored one while the new source is `upstream` and clears it
   otherwise. `provider_key_id` pins the key the `upstream` default starts with
@@ -743,7 +779,7 @@ credit*).
   (`409 engine_disabled`) and at least one usable key
   (`409 provider_key_missing`). Switching back to `emulated` is always
   allowed. A change writes `api_surface_source_<surface>`,
-  `api_surface_fallback_<surface>` (`emulated` or `none`) and
+  `api_surface_fallback_<surface>` (`emulated`, `credit_drain` or `none`) and
   `api_surface_provider_key_<surface>` (an id or `none`) as needed, the audit row
   `admin.api.surface_source {surface, source, previous, fallback, previous_fallback,
   provider_key_id, previous_provider_key_id}`
@@ -786,7 +822,9 @@ estimates the spend itself (`api/src/services/provider-credit/`,
   be read counts in `unmetered_requests`, so the spend is then a lower bound.
   Usage comes from a JSON body (read up to 16 MiB) or from server-sent events
   (Anthropic `message_start` and `message_delta`, OpenAI's final chunk, which
-  Chat Completions sends only with `stream_options.include_usage`, and
+  Chat Completions sends only with `stream_options.include_usage`; without it the
+  spend is estimated from the length of request and answer, three characters per
+  token, and the answer still counts in `unmetered_requests`; and
   Responses' `response.completed`). A client that disconnects is charged what
   was read until then.
 - **Price.** Tokens (input, cache reads, short and long cache writes, output)
@@ -821,7 +859,8 @@ estimates the spend itself (`api/src/services/provider-credit/`,
 - **Renewal.** Plans renew their credit on their own date, not on the 1st.
   A key with a refusal this cycle is checked again: the
   `provider-credit-probe` owner worker sends its smallest billable request
-  (`POST {base}/messages`, `claude-haiku-5-5`, `max_tokens: 1`, a
+  (Anthropic `POST {base}/messages`, `claude-haiku-5-5`, `max_tokens: 1`; OpenAI
+  `POST {base}/responses`, `gpt-6-luna`, `max_output_tokens: 16`; a
   one-character prompt; a few millionths of a dollar, not metered) 10 minutes
   after the refusal and then every 30 minutes, through the forward's guarded
   agent; and a forwarded 2xx answer to a metered path on that key, from a
@@ -834,8 +873,7 @@ estimates the spend itself (`api/src/services/provider-credit/`,
   cycle counts as fully metered (the key was empty until then), and spend
   still buffered from before is dropped. Another refusal, a 404 for a retired
   probe model, a 429, a 5xx or a timeout leaves the refusal in place for the
-  next probe. Anthropic only: it is the provider whose refusal is recognised.
-  The Claude engine master switch suspends the probes. Limits: a credit that
+  next probe. The provider's engine master switch suspends the probes. Limits: a credit that
   renews while it still has money left is not seen (it shows as spent until
   the configured reset day; the learned day then fixes the next months), and
   a success cannot tell a monthly renewal from bought credits.
@@ -1200,10 +1238,10 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   - Native execution failures return `502 runner_failed`; the runner retains the last 500 characters of its diagnostic so a CLI banner cannot hide the provider error. The runner image pins its Codex CLI (a build argument in `runner/Dockerfile`); successful key validation and model listing alone do not verify generation.
   - Gateway execution uses `AUTH_RUNNER_EXEC_TIMEOUT` (default 600 seconds), independently of the 8-second `AUTH_RUNNER_TIMEOUT` credential-probe budget. The runner enforces a 600-second maximum.
   - `POST /v1/chat/completions` — OpenAI-compatible chat completions. `messages[].content` may be a plain string or an OpenAI-style content-part array. Text parts plus `image_url` / `input_image` parts are normalized and forwarded to the runner, which materializes image URLs or base64 `data:` URLs into real `codex exec --image` attachments. Non-streaming returns a standard `chat.completion` object. Streaming now emits SDK-compatible `chat.completion.chunk` SSE payloads with `choices[].delta.content` and a final `[DONE]`. `model` must be one of the shared supported Codex models returned by `/v1/models`; when omitted, the API resolves the default from the saved main config model and falls back to `versions.cdx_model`.
-  - `POST /v1/responses` — minimal OpenAI-compatible Responses API compatibility adapter for non-streaming clients. Accepts `input` as a string, a bare content-part array, or a message-style array plus optional `instructions`, maps the request onto the backend chat flow, and returns a `response` object with `output[0].content[0].type="output_text"`. Text parts plus `image_url` / `input_image` parts are supported, including base64 `data:` URLs. `stream:true` is currently rejected on this endpoint. `model` uses the same strict allowlist and default-resolution behavior as chat completions. `stream:true` is rejected with `400 unsupported_stream`.
+  - `POST /v1/responses` — minimal OpenAI-compatible Responses API compatibility adapter. Accepts `input` as a string, a bare content-part array, or a message-style array plus optional `instructions`, maps the request onto the backend chat flow, and returns a `response` object with `output[0].content[0].type="output_text"`. Text parts plus `image_url` / `input_image` parts are supported, including base64 `data:` URLs. `stream:true` sends the finished response as the API's event sequence (`response.created` … `response.completed` or `response.incomplete`, no `[DONE]`), with `: keepalive` comments every 15 s before it; a late failure is an `error` event. `previous_response_id`, `conversation`, a stored `prompt`, `background: true` and `item_reference` inputs return `400 unsupported_parameter`: this backend keeps no state. `model` uses the same strict allowlist and default-resolution behavior as chat completions.
   - `POST /v1/completions` — legacy text completions endpoint. `model` uses the same strict allowlist and default-resolution behavior as chat completions.
   - `POST /v1/embeddings` — placeholder endpoint; returns `501` / `not_implemented` against the current backend.
-  - Function tools (`tools`, legacy `functions`, every `tool_choice`) work on every backend through the [gateway tool protocol](#client-tools-on-the-emulated-source-gateway-tool-protocol); other tool types return `400 tools_not_supported`. Streaming chat keeps a failure of the first 1.5 s as a normal HTTP error; after that it sends `: keepalive` SSE comments every 15 s while the backend works, and a later failure arrives as an `error` data frame without `[DONE]`. Codex Chat Completions reports `finish_reason: "stop"` when the runner observes a successful native turn with an agent reply. Missing stop evidence remains `null`.
+  - Function tools (`tools`, legacy `functions`, every `tool_choice`) work on every backend through the [gateway tool protocol](#client-tools-on-the-emulated-source-gateway-tool-protocol), and web search on the Codex and Claude backends ([Web search on `/v1`](#web-search-on-the-openai-wire)); other tool types return `400 tools_not_supported`. JSON output formats: [JSON output](#json-output-on-the-emulated-source). Streaming chat keeps a failure of the first 1.5 s as a normal HTTP error; after that it sends `: keepalive` SSE comments every 15 s while the backend works, and a later failure arrives as an `error` data frame without `[DONE]`. Codex Chat Completions reports `finish_reason: "stop"` when the runner observes a successful native turn with an agent reply. Missing stop evidence remains `null`.
   - `GET /v1/models` — lists the supported Codex model ids from the shared config/model allowlist used by the OpenAI-compatible API.
   - `GET /v1/models/{model}` — retrieves a single model object. Legacy aliases resolve to their current id; an empty or unknown id returns `404 model_not_found`.
   - `OPTIONS /v1/*` — CORS preflight for every OpenAI-compatible route; returns 204.
@@ -2419,7 +2457,7 @@ Anthropic-compatible Messages API.
 | `top_k` | integer | no | Top-k sampling. Same version rule as `temperature`. |
 | `stop_sequences` | string[] | no | Stop sequences. |
 | `stream` | boolean | no | Enable SSE streaming. |
-| `tools` / `tool_choice` | array / object | no | Custom (client) tools on every backend — see [Client tools on the emulated source](#client-tools-on-the-emulated-source-gateway-tool-protocol) — or exactly one `web_search` server tool on the Claude backend — see [Web search](#web-search-web_search-server-tool). Other server tools (`web_fetch`, bash, code execution, computer use, MCP, …), or `web_search` next to custom tools, return 400 `tools_not_supported` rather than silently generating a text-only reply. |
+| `tools` / `tool_choice` | array / object | no | Custom (client) tools on every backend — see [Client tools on the emulated source](#client-tools-on-the-emulated-source-gateway-tool-protocol) — and one `web_search` server tool on the Claude backend, alone or next to them — see [Web search](#web-search-web_search-server-tool). Other server tools (`web_fetch`, bash, code execution, computer use, MCP, …) return 400 `tools_not_supported` rather than silently generating a text-only reply. |
 
 `messages[].content` may be a plain string or an array of content blocks:
 - `{type: "text", text: "..."}` for text
@@ -2476,14 +2514,14 @@ A Messages request may carry the [web search server tool](https://platform.claud
 | | Upstream (provider API key) | Emulated (Claude subscription) |
 |---|---|---|
 | Who searches | Anthropic, billed to the provider key ($10 per 1,000 searches plus tokens) | The Claude Code CLI's native `WebSearch` tool on the runner, on the subscription account; every search also spends a small inner model request of that account |
-| Request | Forwarded byte for byte, every option and every other tool included | Exactly one `web_search` tool and nothing else, on the Claude backend only; no image inputs (the search turn has no file tools to read them) → 400 `unsupported_tool_option` |
+| Request | Forwarded byte for byte, every option and every other tool included | One `web_search` tool, alone or next to custom tools (which run through the [gateway tool protocol](#client-tools-on-the-emulated-source-gateway-tool-protocol)), on the Claude backend only; images are fine |
 | `max_uses` | Provider-enforced per search | Caps the CLI's `WebSearch` calls (1–50); a call past the cap is denied before it runs and answered as `max_uses_exceeded`. One call normally runs one search, but the CLI allows its inner request up to 8, so the count of searches can exceed `max_uses` in rare cases |
 | `allowed_domains` / `blocked_domains` | Provider-enforced | Enforced: a runner `PreToolUse` hook replaces the domains on every CLI call, and the CLI hands them to the provider's search unchanged. Both at once → 400 `invalid_tool` |
 | `user_location` | Provider-enforced | 400 `unsupported_tool_option` (the CLI search has no location input) |
 | `allowed_callers` (dynamic filtering) | Provider default `["code_execution_20260120"]` on `_20260209`+ | Always a direct call: omitted or a list containing `"direct"` is accepted, a list without it → 400 `unsupported_tool_option`. No code-execution blocks, no `caller` field |
 | `response_inclusion` (`_20260318`) | Provider-enforced | `full` or `excluded` accepted; equivalent, because no nested pairs exist |
 | `cache_control` on the tool | Provider prompt caching | Accepted and ignored (no prompt cache) |
-| `tool_choice` | Provider rules | `auto` or omitted searches as the model decides; `none` runs a turn without search; `any`/`tool` and `disable_parallel_tool_use: true` → 400 `unsupported_tool_option` |
+| `tool_choice` | Provider rules | `auto` or omitted searches as the model decides; `none` runs a turn without search; `any`/`tool` and `disable_parallel_tool_use: true` → 400 `unsupported_tool_option`. Next to custom tools, `tool` naming a custom one runs that tool without a search, and `disable_parallel_tool_use` applies to the custom tools |
 | Response blocks | Provider blocks unchanged (`server_tool_use`, `web_search_tool_result` with `encrypted_content`/`page_age`, `text` with `web_search_result_location` citations) | `text`, `server_tool_use` (`id` `srvtoolu_…`, `name: "web_search"`, `input: {query}`), `web_search_tool_result` (`tool_use_id`, `content` a list of `{type: "web_search_result", url, title, encrypted_content: "", page_age: null}` or `{type: "web_search_tool_result_error", error_code}`), in transcript order |
 | Citations | `citations` on the cited `text` blocks | Not synthesized: sources stay markdown links in the text (the CLI's search tool instructs the model to link them) |
 | `usage.server_tool_use.web_search_requests` | Provider count | Searches that returned results in this turn |
@@ -2507,23 +2545,57 @@ path produced **cannot be replayed upstream**: Anthropic rejects a missing or
 modified `encrypted_content` with 400, so a conversation that a fallback
 answered once continues on the emulated path, or without those blocks.
 
-Fallback: a request with only the `web_search` tool falls back like any other
+Fallback: a request with the `web_search` tool falls back like any other
 Messages request, under the same "provably sent nothing" rule. A request the
-emulated path would refuse (another tool next to it, an option from the table
+emulated path would refuse (another server tool next to it, an option from the table
 above, a forcing `tool_choice`, a non-Claude backend on the surface) never arms
 the fallback, so the provider's 401/403/429 passes through unchanged.
 
 Runner contract: the runner's exec request takes `web_search: {max_uses?, allowed_domains?,
-blocked_domains?}` (`docs/auth-runner.md`) and answers with
+blocked_domains?, user_location?}` (`docs/auth-runner.md`) and answers with
 `web_search: {protocol: 1, requests, content}`; the API answers 502
 `runner_bad_response` when a runner ignores the field (an older image) rather
 than passing a plain turn off as a search turn.
 
-Engine parity: web search is a feature of the Anthropic surface on the Claude
-backend only. `/anthropic/v1` routed to the Codex, Grok or Kimi backend answers
-a `web_search` tool with 400 `tools_not_supported` (no fallback); upstream
-sources forward whatever the provider supports, unchanged. Client tools are a
-different matter: they run on every surface and backend (next section).
+Engine parity: `/anthropic/v1` routed to the Codex, Grok or Kimi backend answers
+a `web_search` tool with 400 `tools_not_supported` (no fallback). The OpenAI wire
+searches on Codex and Claude (next section). Upstream sources forward whatever the
+provider supports, unchanged. Client tools run on every surface and backend.
+
+### Web search on the OpenAI wire
+
+On an emulated `/v1`, `/grok/v1` or `/kimi/v1` the Responses tool `web_search` (also
+`web_search_2025_08_26`, `web_search_preview`, `web_search_preview_2025_03_11`) and
+the Chat Completions `web_search_options` run the backend CLI's own search, alone
+or next to function tools. Code: `api/src/services/gateway-emulated/openai-web-search.ts`.
+
+| | Codex backend | Claude backend |
+|---|---|---|
+| `filters.allowed_domains` | yes | yes |
+| `user_location` | yes | 400 `unsupported_tool_option` |
+| `search_context_size` | accepted, no effect | accepted, no effect |
+| Any other option | 400 `unsupported_tool_option` | 400 `unsupported_tool_option` |
+
+Grok and Kimi backends refuse the search (400 `tools_not_supported`). `tool_choice`
+`auto` searches as the model decides, `none` runs without; `required` or naming the
+search tool is 400 `unsupported_tool_option`, because no CLI can be made to search.
+A Responses answer lists one `web_search_call` item per search (`action.query`,
+`queries` when the model batched several, `sources` where the CLI names its hits),
+then the message, then function calls. The CLIs do not say which source backs which
+statement, so `url_citation` annotations come from the Markdown links in the answer.
+
+### JSON output on the emulated source
+
+`response_format` (Chat Completions), `text.format` (Responses) and
+`output_config.format` (Messages) work on every backend. The CLIs have no constrained
+decoding: the format goes into the instructions, the answer is parsed (a surrounding
+code fence is removed) and checked against the schema, and one that does not fit gets
+one corrected retry, then `502 structured_output_invalid`; `usage` covers both
+attempts. Checked are types, `enum`, `const`, `properties`, `required`,
+`additionalProperties`, `items`, item counts, `minimum`/`maximum`, `anyOf`, `oneOf`
+(at least one branch), `allOf` and local `$ref`; `pattern` and `format` are not. An answer with tool
+calls, or one the provider cut short, is handed on unchecked. Code:
+`api/src/services/gateway-emulated/structured-output.ts`.
 
 ### Client tools on the emulated source (gateway tool protocol)
 
@@ -2557,8 +2629,8 @@ in the same format (`<tool_result_NONCE id="…" name="…">…</tool_result_NON
 | Choice | `tool_choice` `auto`, `any`, `tool` (named), `none`; `disable_parallel_tool_use` | `tool_choice` `auto`, `none`, `required`, a named function, `allowed_tools` (narrows the catalog; mode `auto`/`required`); legacy `function_call`; `parallel_tool_calls: false` |
 | History | `tool_use` / `tool_result` blocks (string, text, image and `search_result` content; `is_error`); `thinking` / `redacted_thinking` blocks are dropped | Chat: assistant `tool_calls` / `function_call`, `tool` / `function` messages. Responses: `function_call` / `function_call_output` items; `reasoning` items are dropped |
 | Answer | `text` (if any), then one `tool_use` block per call (`id` `toolu_…`), `stop_reason: "tool_use"` | Chat: `message.tool_calls` (`id` `call_…`, `arguments` a JSON string), `content: null` without text, `finish_reason: "tool_calls"`; legacy: `function_call`, `finish_reason: "function_call"`. Responses: a `message` item (if text), then `function_call` items (`id` `fc_…`, `call_id` `call_…`); `tools`, `tool_choice` and `parallel_tool_calls` echoed |
-| Streaming | Synthesized after the turn: a `tool_use` starts with `input: {}` and gets its input as one `input_json_delta`; pings as above | Synthesized after the turn: each call arrives whole in one `tool_calls` delta (index, id, name, full arguments); `: keepalive` comments every 15 s before. Responses streaming stays refused (`unsupported_stream`) |
-| Refused (400 `tools_not_supported`) | Server tools other than a lone `web_search`; `web_search` next to custom tools | Every non-function tool (custom free-form, web search, file search, code interpreter, MCP, computer use) |
+| Streaming | Synthesized after the turn: a `tool_use` starts with `input: {}` and gets its input as one `input_json_delta`; pings as above | Synthesized after the turn: each call arrives whole in one `tool_calls` delta (index, id, name, full arguments); `: keepalive` comments every 15 s before. Responses: the full event sequence, a call's arguments in one delta |
+| Refused (400 `tools_not_supported`) | Server tools other than `web_search` | Every tool that is neither a function nor a web search (custom free-form, file search, code interpreter, MCP, computer use) |
 
 Validation: tool names must match `^[a-zA-Z0-9_-]{1,128}$` and be unique; a
 named choice must name a provided tool; a forced choice without tools is 400.
@@ -2682,7 +2754,7 @@ Legacy text completion endpoint. `POST /anthropic/v1/complete` is the upstream s
 
 ### `POST /anthropic/v1/responses`
 
-Responses API compatibility adapter (non-streaming only).
+Responses API compatibility adapter.
 
 **Request body:**
 
@@ -2691,7 +2763,8 @@ Responses API compatibility adapter (non-streaming only).
 | `input` | string/array | yes | Plain string, content-part array, or message-style array. |
 | `instructions` | string | no | Injected as a system message. |
 | `model` | string | no | Model id. |
-| `stream` | boolean | no | Must be `false` or omitted. `true` returns 400 `unsupported_stream`. |
+| `stream` | boolean | no | `true` sends the finished response as the Responses event sequence, as `/v1/responses` does. |
+| `text.format` | object | no | See [JSON output](#json-output-on-the-emulated-source). |
 
 **Response:**
 ```json
@@ -2767,7 +2840,7 @@ All Anthropic endpoint errors use this envelope (distinct from the OpenAI `{"err
 
 | Status | Error type | When |
 |---|---|---|
-| 400 | `invalid_request_error` | Missing/invalid parameters, `unsupported_stream`, `invalid_max_tokens`, `missing_max_tokens`, `invalid_anthropic_version`, `unsupported_in_api_version` (a construct removed in the requested `anthropic-version`), `empty_messages`, `invalid_message_role`, `invalid_message_role_sequence`, `tools_not_supported`, `unsupported_tool_option` and `invalid_tool` (a `web_search` tool option the emulated path cannot honor, or an invalid one) |
+| 400 | `invalid_request_error` | Missing/invalid parameters, `invalid_max_tokens`, `missing_max_tokens`, `invalid_anthropic_version`, `unsupported_in_api_version` (a construct removed in the requested `anthropic-version`), `empty_messages`, `invalid_message_role`, `invalid_message_role_sequence`, `tools_not_supported`, `unsupported_tool_option` and `invalid_tool` (a `web_search` tool option the emulated path cannot honor, or an invalid one) |
 | 401 | `authentication_error` | Missing or invalid API key |
 | 403 | `permission_error` | Model disabled by administrator (`model_disabled`) |
 | 404 | `not_found_error` | Unknown model id (`model_not_found`), unmatched route |

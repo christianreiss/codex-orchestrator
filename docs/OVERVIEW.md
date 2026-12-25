@@ -498,20 +498,23 @@ streaming, status and errors) to the surface's fixed provider: OpenAI for `/v1`,
 the server (`provider_api_keys`, managed on the per-provider tabs of **Access → API keys** or `/admin/provider-keys`),
 with several keys per provider failing over before the first response byte. The surface default is
 `versions.api_surface_source_*` (`POST /admin/api/surfaces/:surface/source`); a gateway key can pin
-either source (`openai_api_keys.source`). An `upstream` route may carry the fallback `emulated`
-(`api_surface_fallback_*`, `openai_api_keys.fallback`; in the console "If no key can answer, use a
-subscription"): when no provider key could take the request, the subscription backend answers and
+either source (`openai_api_keys.source`). An `upstream` route may fall back to the subscription
+(`api_surface_fallback_*`, `openai_api_keys.fallback`; in the console "When to use a subscription"):
+`emulated` once no provider key could take the request, or `credit_drain` once the monthly credit of
+all the provider's keys is used up, without ever asking a key that would be billed
+([draining the credit](interface-api.md#upstream-source-provider-api-keys)). The subscription backend then answers and
 spends subscription quota. It never falls back once the provider answered; see
 [the upstream source](interface-api.md). An `upstream` route can also pin the provider key it starts
 with (`api_surface_provider_key_*`, `openai_api_keys.provider_key_id`), ahead of the credit order and
 failing over to the provider's other keys; the console's **Backend** column on the Routing tab
 and in the key list opens one editor that chooses between following the API (keys only), one of the engines and the provider keys; **Set all to…** gives every listed key one backend. The upstream mode records no request or answer bodies. Provider keys are never leased to hosts and never leave the server. An OpenAI or Anthropic key can carry the plan's monthly API credit (amount and reset day): the forward then reads the usage of each answer, prices it with a dated price table and keeps the estimate per key and cycle; keys with credit left are tried first, soonest reset first, and a used-up credit stays a last-resort fallback ([Monthly API credit](interface-api.md#monthly-api-credit)). The estimate sees only this gateway's traffic; an admin can correct it.
 See [Upstream source](interface-api.md#upstream-source-provider-api-keys).
-The emulated `/anthropic/v1` path refuses client tools, with one exception: a request whose only
-tool is Anthropic's `web_search` server tool runs on the Claude backend as a CLI WebSearch turn
-(domains and `max_uses` enforced by the runner) and answers with `server_tool_use` /
-`web_search_tool_result` blocks; `upstream` forwards it unchanged. See
-[Web search](interface-api.md#web-search-web_search-server-tool).
+The emulated paths run a client's own tools on every backend, web search through the Claude CLI
+(`/anthropic/v1`, `/v1`) or the Codex CLI (`/v1`), JSON output formats, and streaming on every
+generation route; `upstream` forwards everything unchanged. See
+[Client tools](interface-api.md#client-tools-on-the-emulated-source-gateway-tool-protocol),
+[Web search](interface-api.md#web-search-web_search-server-tool) and
+[JSON output](interface-api.md#json-output-on-the-emulated-source).
 
 Each engine has a fleet-wide master switch (Engines page; `GET/POST
 /admin/engines/*`, `versions.<engine>_engine_disabled`). Off suspends the
@@ -2034,8 +2037,8 @@ surface `/kimi/v1` uses `sk-ckx-` keys and starts disabled
 surface with its own model catalog and central auth owner. Text/system prompts
 are limited to 100000 UTF-8 bytes before credentials are read. Its runner
 invocations remove native tools with `--agent-file` / `tools: []`, since deny
-permission rules do not block Bash in print mode. Sampling, caps, tools, images
-and streaming are rejected; usage and stop reasons remain unknown. See
+permission rules do not block Bash in print mode. Sampling, caps and images
+are rejected; usage and stop reasons remain unknown. See
 [the gateway contract](interface-api.md#kimi-inference-gateway). Native config
 projects Kimi TOML owned paths and manual/yolo/auto permission modes, with no OS
 sandbox claim. `kimi-hooks-v1` uses UserPromptSubmit/Stop turn boundaries for

@@ -1,3 +1,10 @@
+# 2026-12-25
+
+- **API keys: use up the monthly credit first, then the subscription.** An OpenAI or Anthropic API, or a single gateway key, can now spend the API credit included in your plans, across all stored keys, and switch to a subscription as soon as it is used up. Keys without a credit are never asked in this mode, so nothing is billed on top. Until now the subscription took over only after every key had refused, paid ones included. When a credit renews, its key answers again by itself. Requests a subscription cannot answer, such as embeddings or batches, then fail with `402 credit_used_up` and the renewal date. Choose it under API keys, in the backend editor: "When to use a subscription".
+- **OpenAI keys: a used-up quota is recognised.** OpenAI's `insufficient_quota` now marks the credit as used up, like Anthropic's refusal, and the server checks when it works again. Before, it counted as a short rate limit. Chat streams that report no usage are now estimated from their length instead of counting as free.
+- **Subscription answers keep provider clients working.** After a switch from a provider key, a request with `temperature`, `top_p` or `top_k` is answered without them (named in `x-gateway-ignored`) instead of failing, and stop sequences are applied.
+- **Gateway: streaming everywhere, JSON output and more web search.** `/responses` streams, and so do the Grok and Kimi backends. JSON output formats are checked and corrected once instead of being ignored. `/v1` searches the web through Codex or Claude, and web search works next to a client's own tools. Requests that point at a conversation stored by the provider (`previous_response_id`) are refused instead of being answered without it.
+
 # 2026-12-23
 
 - **Claude can ask other agents in plan mode (cxx 1.1.19).** Sending and answering messages, shared chat rooms and speaking in a conference no longer ask for permission in plan mode. Handing out work (`agent_request`, `agent_conf_dispatch`, `agent_spawn`), claims and memory writes still ask.
