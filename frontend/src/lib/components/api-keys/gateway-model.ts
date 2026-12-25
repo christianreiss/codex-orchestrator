@@ -301,6 +301,35 @@ export function backendSummary(
   };
 }
 
+/** Who may answer, in the order they are asked, each with what it costs in plain words. */
+export interface AnswerStep {
+  /** The engine whose persona marks the step; null for the provider's API key. */
+  engine: ApiBackendEngine | null;
+  title: string;
+  detail: string;
+}
+
+/**
+ * A route for somebody who does not know the terms: one step, or the provider
+ * key first and the subscription that takes over.
+ */
+export function answerSteps(route: EffectiveRoute, row: ApiSurfaceRow | undefined, ctx: SummaryContext): AnswerStep[] {
+  const provider = row?.provider_label ?? "the provider";
+  const engine = route.backend ? ctx.engineLabel(route.backend) : null;
+  const subscription = (detail: string): AnswerStep => ({ engine: route.backend, title: engine ? `${engine} subscription` : "Subscription", detail });
+  const covered = "Covered by the subscription, but uses up its limit.";
+  if (route.answer === "emulated") return [subscription(covered)];
+  const pinned = route.providerKeyId === null ? null : ctx.keyLabel?.(route.providerKeyId);
+  const draining = route.answer === "credit-drain";
+  const key: AnswerStep = {
+    engine: null,
+    title: `${row?.provider_label ?? "Provider"} API key`,
+    detail: `${draining ? `Spends only the monthly credit of your ${provider} keys.` : `Every request is charged to your ${provider} account.`}${pinned ? ` Starts with the key “${pinned}”.` : ""}`,
+  };
+  if (!usesSubscription(route.answer)) return [key];
+  return [key, subscription(`${draining ? "Takes over when that credit is used up, until it renews." : "Takes over when no key can answer."} ${covered}`)];
+}
+
 /** What "Set all to…" does to one key. */
 export interface BulkBackendItem<K> {
   key: K;

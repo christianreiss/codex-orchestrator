@@ -58,6 +58,6 @@ after reviewing whether subscription-backed third-party gateway use fits your
 terms. The fleet master switch, surface switch and per-key backend selection
 remain independent. Managed `ckx` hosts do not require gateway opt-in.
 
-**Subscription defaults** on the same tab provides Kimi's gateway model and per-model gates. Disabled
+**Subscription settings → Kimi Code** on the same tab provides Kimi's standard model and per-model gates. Disabled
 models leave `/kimi/v1/models` and are refused at inference. Use the model list
 from your configured endpoint rather than a model from another provider.

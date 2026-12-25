@@ -1,33 +1,29 @@
 <script lang="ts">
   /**
-   * The Routing tab of API keys: who answers each API and its default engine,
-   * the subscription engines' gateway defaults and the global kill switch.
-   * Flat sections (VIS-5); the ids of the retired Configure panel stay, so old
-   * links still land on their control.
+   * The Routing tab of API keys, written for somebody who does not know the
+   * terms: who answers each API, the subscriptions' settings one at a time, and
+   * the switch for everything. The ids of the retired Configure panel stay, so
+   * old links still land on their control.
    */
   import { Section } from "#lib/components/page/index.ts";
-  import ExposedApisTable from "./ExposedApisTable.svelte";
   import ApiStateSection from "#lib/components/settings/ApiStateSection.svelte";
-  import KimiEngineSection from "#lib/components/settings/KimiEngineSection.svelte";
-  import GrokEngineSection from "#lib/components/settings/GrokEngineSection.svelte";
-  import ClaudeEngineSection from "#lib/components/settings/ClaudeEngineSection.svelte";
   import type { ApiKeyEngine } from "#lib/api/types.ts";
+  import ApiCards from "./ApiCards.svelte";
+  import SubscriptionSettings from "./SubscriptionSettings.svelte";
 
   let { onShowKeys }: { onShowKeys?: (vendor: ApiKeyEngine) => void } = $props();
 </script>
 
-<div id="configuration" class="scroll-mt-20 space-y-8">
-  <Section id="exposed-apis" title="Exposed APIs" description="Turn an API on or off, choose its backend: who answers the keys that follow it.">
-    <ExposedApisTable {onShowKeys} />
+<div id="configuration" class="scroll-mt-20 space-y-10">
+  <Section id="exposed-apis" title="Who answers your apps" description="An app needs an address from here and a key from the Gateway keys tab. For each address you choose who answers.">
+    <ApiCards {onShowKeys} />
   </Section>
 
-  <Section id="backend-settings" title="Subscription defaults" description="Model and limits each subscription engine uses when it answers an API, also after a fallback.">
-    <div id="claude-proxy" class="scroll-mt-20"><ClaudeEngineSection headingLevel={3} /></div>
-    <div id="grok-proxy" class="scroll-mt-20"><GrokEngineSection headingLevel={3} /></div>
-    <div id="kimi-proxy" class="scroll-mt-20"><KimiEngineSection headingLevel={3} /></div>
+  <Section id="backend-settings" title="Subscription settings" description="Which model a subscription uses when it answers an app. The settings of your hosts are separate.">
+    <SubscriptionSettings />
   </Section>
 
-  <Section id="service-availability" title="All API traffic">
+  <Section id="service-availability" title="All API traffic" description="The emergency switch for the whole server, not only for the addresses above.">
     <ApiStateSection bordered={false} />
   </Section>
 </div>

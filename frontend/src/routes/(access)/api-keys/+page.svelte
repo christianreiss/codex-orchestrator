@@ -71,7 +71,7 @@
   });
 </script>
 
-<PageShell title="API keys" description="Who may call the fleet's API endpoints, who answers each API, and the provider API keys a provider answer spends." width="wide">
+<PageShell title="API keys" description="Let your apps use AI through this server: the keys they sign in with, who answers them, and the provider keys that pay for it." width="wide">
   <Tabs.Root value={current} onValueChange={selectTab} class="flex flex-col gap-4">
     <!-- At 320 px the tabs scroll inside this strip, never the page. -->
     <div class="-m-1 max-w-full overflow-x-auto p-1">

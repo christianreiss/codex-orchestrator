@@ -27,7 +27,7 @@
         <span>{formatBytes(version?.size_bytes ?? 0)}</span>
         {#if version?.sha256}
           <span>·</span>
-          <details class="inline"><summary class="inline cursor-pointer">Details</summary> <span class="break-all font-mono">sha256: {version.sha256}</span></details>
+          <details class="inline"><summary class="inline cursor-pointer pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center">Details</summary> <span class="break-all font-mono">sha256: {version.sha256}</span></details>
         {/if}
       </div>
       <Textarea aria-label="Version preview" class="min-h-[50vh] font-mono text-caption" readonly value={version?.content ?? ""} />

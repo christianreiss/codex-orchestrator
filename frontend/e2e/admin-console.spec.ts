@@ -2585,7 +2585,8 @@ test("Access shows the Grok text gateway and issues a scoped client key", async 
   await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "Routing", exact: true }).click();
   await page.getByRole("switch", { name: "Enable /grok/v1", exact: true }).click();
-  await expect(page.locator("#grok-engine").getByText("Streaming, tools, images, sampling controls, and token limits are unavailable.", { exact: false })).toBeVisible();
+  await page.locator("#grok-proxy > summary").click();
+  await expect(page.locator("#grok-engine")).toContainText("Grok cannot read images sent by an app.");
   await expect(page.getByRole("switch", { name: "Grok 4.7", exact: true })).toBeChecked();
   await page.getByRole("switch", { name: "Grok 4.5", exact: true }).click();
   await expect.poll(() => writes.some(w => w.path === "/admin/grok/models/grok-4.5/toggle")).toBe(true);
@@ -2593,7 +2594,7 @@ test("Access shows the Grok text gateway and issues a scoped client key", async 
   await page.getByRole("group", { name: "Filter keys by API" }).getByRole("button", { name: "Grok", exact: true }).click();
   await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("combobox", { name: "Frontend", exact: true })).toContainText("Grok");
+  await expect(dialog.getByRole("combobox", { name: "API", exact: true })).toContainText("Grok");
   await dialog.getByRole("radio", { name: /^Grok/ }).click();
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Grok test");
   await dialog.getByRole("button", { name: "Create key" }).click();
@@ -2805,19 +2806,19 @@ test("Access keeps keys visible, copies endpoints and preserves the vendor filte
   await expect(page.getByRole("heading", { name: "API keys", exact: true })).toBeInViewport();
   await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).toBeVisible();
   await expect(page.getByRole("switch", { name: /^API traffic/ })).not.toBeVisible();
-  await expect(page.getByRole("button", { name: /^Edit backend of \/v1:/ })).not.toBeVisible();
+  await expect(page.getByRole("button", { name: /^Change who answers \/v1$/ })).not.toBeVisible();
   await page.getByRole("button", { name: "API endpoints", exact: true }).click();
   await page.getByRole("button", { name: "Copy /anthropic/v1 URL", exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(new URL("/anthropic/v1", page.url()).href);
   await page.getByRole("button", { name: "Show Anthropic keys" }).click();
   await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("tab", { name: "Routing", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Exposed APIs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who answers your apps" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).not.toBeVisible();
   await page.getByRole("tab", { name: "Gateway keys", exact: true }).click();
   await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
-  await expect(page.getByRole("dialog").getByRole("combobox", { name: "Frontend", exact: true })).toContainText("Anthropic");
+  await expect(page.getByRole("dialog").getByRole("combobox", { name: "API", exact: true })).toContainText("Anthropic");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10000 });
@@ -2838,7 +2839,7 @@ test("Access resolves legacy API anchors and the new-key deep link", async ({ pa
     await expect(page.getByRole("tab", { name: "Routing", exact: true })).toHaveAttribute("aria-selected", "true");
   }
   await page.goto("/admin/api-keys?dialog=new&engine=grok");
-  await expect(page.getByRole("dialog").getByRole("combobox", { name: "Frontend", exact: true })).toContainText("Grok");
+  await expect(page.getByRole("dialog").getByRole("combobox", { name: "API", exact: true })).toContainText("Grok");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page).not.toHaveURL(/dialog=new/);
   await expect(keyFilter(page).getByRole("button", { name: "Grok", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -2915,15 +2916,19 @@ test("Access configuration saves routing and backend defaults and supports keybo
     }
   });
   await page.goto("/admin/api-keys#configuration");
-  await page.getByRole("button", { name: /^Edit backend of \/v1:/ }).click();
+  await page.getByRole("button", { name: /^Change who answers \/v1$/ }).click();
   await page.getByRole("radio", { name: /^Claude/ }).click();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/surfaces/openai", body: { backend: "claude" } });
-  await page.getByLabel("Max tokens", { exact: true }).fill("4096");
-  await page.getByRole("button", { name: "Save proxy defaults" }).click();
-  await expect.poll(() => writes).toContainEqual({ path: "/admin/claude/settings", body: { default_model: "claude-sonnet-5", max_tokens: 4096 } });
-  await page.locator("#grok-engine").getByRole("button", { name: "Save gateway default" }).click();
-  await expect.poll(() => writes).toContainEqual({ path: "/admin/grok/settings", body: { default_model: "grok-4.6" } });
+  for (const [engine, model, option] of [["claude", "claude-opus-5-6", "Opus 5.6"], ["grok", "grok-4.7", "Grok 4.7"]] as const) {
+    const row = page.locator(`#${engine}-proxy`);
+    await row.locator("> summary").click();
+    await expect(row.getByRole("button", { name: /^Save standard model/ })).toBeDisabled();
+    await row.getByRole("combobox", { name: "Standard model" }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+    await row.getByRole("button", { name: /^Save standard model/ }).click();
+    await expect.poll(() => writes).toContainEqual({ path: `/admin/${engine}/settings`, body: { default_model: model } });
+  }
   await page.getByRole("switch", { name: "API traffic: On" }).click();
   await page.getByRole("dialog", { name: "Turn off all API traffic?" }).getByRole("button", { name: "Turn off API traffic" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/state", body: { disabled: true } });

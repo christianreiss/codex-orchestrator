@@ -117,7 +117,7 @@
         <span>{formatBytes(rendered.size_bytes ?? 0)}</span>
         {#if rendered.sha256}
           <span aria-hidden="true">·</span>
-          <details class="inline"><summary class="inline cursor-pointer">Details</summary> <span class="break-all font-mono">sha256: {rendered.sha256}</span></details>
+          <details class="inline"><summary class="inline cursor-pointer pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center">Details</summary> <span class="break-all font-mono">sha256: {rendered.sha256}</span></details>
         {/if}
       </p>
       {#if preview.renderedSections.length > 0}

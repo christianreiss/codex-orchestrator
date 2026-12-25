@@ -31,7 +31,7 @@
     };
     return (query.data?.surfaces ?? []).map((row) => {
       const status = surfaceStatus(row, ctx);
-      const title = `Backend: ${answeredByLabel(row.source, row.fallback)}. ${status.detail}`;
+      const title = `Answered by: ${answeredByLabel(row.source, row.fallback)}. ${status.detail}`;
       return { row, url: `${origin}${row.base_path}`, status, title };
     });
   });

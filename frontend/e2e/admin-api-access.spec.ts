@@ -109,7 +109,7 @@ async function fixture(page: Page, options: { disabledEngine?: string; failSetti
 
 const radio = (page: Page, name: string | RegExp) => page.getByRole('dialog').getByRole('radio', typeof name === 'string' ? { name, exact: true } : { name });
 /** An engine card of the backend choice; the plain name is the fallback engine's card. */
-const engine = (page: Page, label = 'Claude') => page.getByRole('dialog').getByRole('radiogroup', { name: 'Backend', exact: true }).getByRole('radio', { name: new RegExp(`^${label}`) });
+const engine = (page: Page, label = 'Claude') => page.getByRole('dialog').getByRole('radiogroup', { name: 'Who answers', exact: true }).getByRole('radio', { name: new RegExp(`^${label}`) });
 const chooseEngine = (page: Page, label = 'Claude') => engine(page, label).click();
 async function assertNoOverflow(page: Page) {
   expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -255,7 +255,7 @@ test('API format and expiration can change without changing the assigned engine'
   await page.goto('/admin/api-keys?dialog=new');
   const dialog = page.getByRole('dialog');
   await chooseEngine(page, 'Codex');
-  await dialog.getByRole('combobox', { name: 'Frontend', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'API', exact: true }).click();
   await page.getByRole('option', { name: 'Anthropic-compatible', exact: true }).click();
   await expect(engine(page, 'Codex')).toBeChecked();
   await dialog.getByLabel('Name', { exact: true }).fill('Expiring connection');
@@ -295,7 +295,7 @@ test('New key: another frontend drops a provider answer, and an API without a us
   await page.goto('/admin/api-keys?dialog=new&engine=openai');
   const dialog = page.getByRole('dialog');
   await radio(page, /^OpenAI API key/).click();
-  await dialog.getByRole('combobox', { name: 'Frontend', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'API', exact: true }).click();
   await page.getByRole('option', { name: 'Anthropic-compatible', exact: true }).click();
   await expect(radio(page, /^Follow the API/)).toBeChecked();
   await expect(radio(page, /^Anthropic API key/)).toBeDisabled();
@@ -310,7 +310,7 @@ test('the page keeps one tab per job in ?tab= and Back walks the tabs', async ({
   await expect(tabs.getByRole('tab', { name: 'Gateway keys' })).toHaveAttribute('aria-selected', 'true');
   await tabs.getByRole('tab', { name: 'Routing' }).click();
   await expect(page).toHaveURL(/\/admin\/api-keys\?q=ci&tab=routing$/);
-  await expect(page.getByRole('heading', { name: 'Exposed APIs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Who answers your apps' })).toBeVisible();
   await tabs.getByRole('tab', { name: 'OpenAI keys' }).click();
   await expect(page).toHaveURL(/\?q=ci&tab=openai$/);
   await page.goBack();
@@ -326,12 +326,19 @@ test('the page keeps one tab per job in ?tab= and Back walks the tabs', async ({
   await page.goto('/admin/api-keys#kimi-proxy');
   await expect(page).toHaveURL(/\/admin\/api-keys\?tab=routing#kimi-proxy$/);
   await expect(page.locator('#kimi-proxy')).toBeVisible();
-  await expect(page.locator('#kimi-proxy details')).toHaveCount(0);
+  // The link opens its subscription, and only one is open at a time.
+  await expect(page.locator('#kimi-proxy-model')).toBeVisible();
+  await expect(page.locator('#grok-proxy-model')).not.toBeVisible();
+  await page.locator('#grok-proxy > summary').click();
+  await expect(page.locator('#grok-proxy-model')).toBeVisible();
+  await expect(page.locator('#kimi-proxy-model')).not.toBeVisible();
   await page.goto('/admin/api-keys?tab=routing');
   await expect(page.getByRole('heading', { name: 'All API traffic' })).toBeVisible();
 });
 
-const backend = (page: Page, target: string) => page.getByRole('button', { name: new RegExp(`^Edit backend of ${target.replace(/[/]/g, '\\/')}:`) });
+const backend = (page: Page, target: string) => page.getByRole('button', { name: new RegExp(`^Change who answers ${target.replace(/[/]/g, '\\/')}(:|$)`) });
+/** The answer an API's card on the Routing tab names, in words. */
+const answer = (page: Page, surface: string) => page.locator(`#api-backend-${surface}`);
 const KEY_ONE = /^Production OpenAI account/;
 const save = (page: Page, name = 'Save changes') => page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
 const closed = (page: Page) => expect(page.getByRole('dialog')).toHaveCount(0);
@@ -340,9 +347,9 @@ test('an API moves between engines and provider keys in one editor, and the butt
   const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 } });
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
   const cell = backend(page, '/v1');
-  await expect(cell).toHaveText('Grok Subscription');
+  await expect(answer(page, 'openai')).toContainText('Grok subscription Covered by the subscription, but uses up its limit.');
   await cell.click();
-  const dialog = page.getByRole('dialog', { name: 'Backend of /v1' });
+  const dialog = page.getByRole('dialog', { name: 'Who answers /v1?' });
   await expect(engine(page, 'Grok')).toBeChecked();
   // An API follows nothing, and nothing is written before the save.
   await expect(radio(page, /^Follow the API/)).toHaveCount(0);
@@ -352,7 +359,8 @@ test('an API moves between engines and provider keys in one editor, and the butt
   await save(page);
   await closed(page);
   expect(writes).toEqual([{ path: '/admin/api/surfaces/openai', body: { backend: 'codex' } }]);
-  await expect(cell).toHaveText('Codex Subscription · Default');
+  await expect(answer(page, 'openai')).toContainText('Codex subscription');
+  await expect(cell).toBeFocused();
 
   // To the provider: the bill is named before the save; the source goes first, the fallback engine second.
   await cell.click();
@@ -369,8 +377,7 @@ test('an API moves between engines and provider keys in one editor, and the butt
     { path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: 'emulated', provider_key_id: 1 } },
     { path: '/admin/api/surfaces/openai', body: { backend: 'claude' } },
   ]);
-  await expect(cell).toContainText('OpenAI API key');
-  await expect(cell).toContainText('then Claude subscription');
+  await expect(answer(page, 'openai').getByRole('listitem')).toHaveText([/^\s*First: OpenAI API key Every request is charged to your OpenAI account\. Starts with the key “Production OpenAI account[^”]*”\.$/, /^\s*Then: Claude subscription Takes over when no key can answer\./]);
 
   // Already billed: a change says so no more. Back to a subscription, the engine goes first.
   await cell.click();
@@ -381,10 +388,10 @@ test('an API moves between engines and provider keys in one editor, and the butt
     { path: '/admin/api/surfaces/openai', body: { backend: 'kimi' } },
     { path: '/admin/api/surfaces/openai/source', body: { source: 'emulated', fallback: null, provider_key_id: null } },
   ]);
-  await expect(cell).toHaveText('Kimi Code Subscription');
+  await expect(answer(page, 'openai')).toContainText('Kimi Code subscription');
   const help = page.locator('#exposed-apis details');
   await help.locator('summary').click();
-  await expect(help).toContainText('One key can be chosen to go first');
+  await expect(help).toContainText('An app made for OpenAI can be answered by Claude.');
 });
 
 test('the editor keeps its buttons in view in a short window, and works with the keyboard', async ({ page }) => {
@@ -430,7 +437,7 @@ test('no usable key blocks a provider answer, and a server refusal stays in the 
   const { writes } = await fixture(page, { sources: { grok: 'upstream' }, usable: { openai: 1 }, sourceError: { status: 409, code: 'provider_key_missing', message: 'No usable provider key' } });
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
   // Already upstream without a key: the row says so and links to the fix on the provider's own tab.
-  const grok = page.locator('#exposed-apis').getByRole('row').filter({ has: backend(page, '/grok/v1') });
+  const grok = page.locator('[data-api="grok"]');
   await expect(grok).toContainText('No usable xAI key is stored. Requests get no answer.');
   await expect(grok.getByRole('link', { name: 'Open xAI keys' })).toHaveAttribute('href', '/admin/api-keys?tab=xai');
 
@@ -514,6 +521,8 @@ test('Routing and the key list reflow at 320 px with the backend reachable', asy
   await select.scrollIntoViewIfNeeded();
   await expect(select).toBeInViewport();
   await expect(page.locator('#exposed-apis').getByRole('link', { name: 'Open xAI keys' })).toBeVisible();
+  await page.locator('#grok-proxy > summary').click();
+  await expect(page.locator('#grok-proxy-model')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await page.locator('#exposed-apis').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   for (const tab of ['Gateway keys', 'OpenAI keys']) {
@@ -557,14 +566,13 @@ test('Edit key: renames and moves in one save, and a draft is not dropped by acc
 test('Routing: an API can spend its monthly credit only, once a key carries one', async ({ page }) => {
   await fixture(page, { sources: { openai: 'upstream', grok: 'upstream' }, usable: { openai: 1, grok: 1 } });
   await page.goto('/admin/api-keys?tab=routing');
-  const row = (label: string) => page.getByRole('row').filter({ hasText: label });
-  await row('OpenAI-compatible').getByRole('button', { name: /OpenAI API key/ }).click();
+  await backend(page, '/v1').click();
   await expect(radio(page, /^Never/)).toBeChecked();
   await expect(radio(page, /^When the monthly credit is used up/)).toBeDisabled();
   await expect(radio(page, /^When the monthly credit is used up/)).toContainText('No usable OpenAI key carries a monthly credit yet.');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   // No price table for xAI: the choice is not offered at all.
-  await row('/grok/v1').getByRole('button', { name: /xAI API key/ }).click();
+  await backend(page, '/grok/v1').click();
   await expect(radio(page, /^When no key can answer/)).toBeVisible();
   await expect(radio(page, /^When the monthly credit is used up/)).toHaveCount(0);
 });
@@ -706,10 +714,10 @@ test('New key: starts on an engine that is on when nobody answers its API', asyn
   await expect(engine(page, 'Codex')).toBeChecked();
   await expect(radio(page, /^Follow the API/)).toBeDisabled();
   // Untouched, it takes the default of whichever API is picked.
-  await dialog.getByRole('combobox', { name: 'Frontend', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'API', exact: true }).click();
   await page.getByRole('option', { name: 'Anthropic-compatible', exact: true }).click();
   await expect(radio(page, /^Follow the API/)).toBeChecked();
-  await dialog.getByRole('combobox', { name: 'Frontend', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'API', exact: true }).click();
   await page.getByRole('option', { name: 'OpenAI-compatible', exact: true }).click();
   await dialog.getByLabel('Name', { exact: true }).fill('Works at once');
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
@@ -787,3 +795,24 @@ test('Set all to…: takes the filtered list, blocks an API without an answer an
   await expect(setAll(page).getByRole('button', { name: 'Set 0 keys to Claude', exact: true })).toBeDisabled();
   expect(writes).toEqual([]);
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`Routing says who answers and what it costs, without serious axe findings (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await fixture(page, { sources: { anthropic: 'upstream' }, fallbacks: { anthropic: 'credit_drain' }, usable: { anthropic: 1 }, disabledEngine: 'kimi' });
+    await page.goto('/admin/api-keys?tab=routing');
+    await expect(answer(page, 'anthropic').getByRole('listitem')).toHaveText([/^\s*First: Anthropic API key Spends only the monthly credit of your Anthropic keys\./, /^\s*Then: Claude subscription Takes over when that credit is used up, until it renews\./]);
+    // Switched off by default: the card says what that means and raises no alarm about its engine.
+    const kimi = page.locator('[data-api="kimi"]');
+    await expect(kimi).toContainText('Switched off: apps that use this address get an error.');
+    await expect(kimi).not.toContainText('switched off fleet-wide');
+    await expect(page.locator('#claude-proxy')).toContainText('Answers the Anthropic API');
+    // A switched-off engine has no row (INT-1), and the page says so.
+    await expect(page.locator('#kimi-proxy')).toHaveCount(0);
+    await expect(page.locator('#backend-settings')).toContainText('1 item from switched-off engines is hidden.');
+    await page.locator('#claude-proxy > summary').click();
+    await page.locator('#exposed-apis summary').click();
+    const axe = await new AxeBuilder({ page }).include('#configuration').analyze();
+    expect(axe.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual([]);
+  });
+}

@@ -226,8 +226,8 @@
     {#snippet emptyAction()}<Button variant="outline" onclick={onCreate} disabled={!canManage} title={canManage ? undefined : missingCapabilityReason("keys.manage")}><Plus class="h-4 w-4" />New key</Button>{/snippet}
     {#snippet head()}
       <SortableHead label="Name" active={sortKey === "name"} dir={sortDir} onclick={() => onSort("name")} />
-      <Table.Head>Frontend</Table.Head>
-      <Table.Head>Backend</Table.Head>
+      <Table.Head>API</Table.Head>
+      <Table.Head>Answered by</Table.Head>
       <Table.Head>Active</Table.Head>
       <SortableHead label="Last used" active={sortKey === "last_used"} dir={sortDir} onclick={() => onSort("last_used")} class="hidden md:table-cell" />
       <Table.Head class="hidden lg:table-cell">Expires</Table.Head>
@@ -242,12 +242,12 @@
           <code class="font-mono text-caption text-muted-foreground">{record.key_prefix}</code>
         </Table.Cell>
         <Table.Cell class="text-body-sm">
-          <p class="text-caption text-muted-foreground sm:hidden">Frontend</p>
+          <p class="text-caption text-muted-foreground sm:hidden">API</p>
           <div>{vendorLabel(record.format)}</div>
           <code class="font-mono text-caption text-muted-foreground">{surfaceOf(record)?.base_path}</code>
         </Table.Cell>
         <Table.Cell class="text-body-sm">
-          <p class="text-caption text-muted-foreground sm:hidden">Backend</p>
+          <p class="text-caption text-muted-foreground sm:hidden">Answered by</p>
           <BackendCell
             id={`key-backend-${record.format}-${record.id}`}
             target={record.name}

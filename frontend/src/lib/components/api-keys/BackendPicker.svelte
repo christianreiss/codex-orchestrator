@@ -91,7 +91,7 @@
 {#snippet dot(value: ApiBackendEngine)}<span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={`hsl(var(--persona-${value}))`} aria-hidden="true"></span>{/snippet}
 
 <div class="grid min-w-0 gap-3">
-  <div role="radiogroup" aria-label="Backend" class="grid gap-2">
+  <div role="radiogroup" aria-label="Who answers" class="grid gap-2">
     {#if allowFollow}
       <ChoiceCard
         size="sm"

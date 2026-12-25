@@ -18,10 +18,11 @@ test('Kimi gateway starts off and explains the explicit opt-in', async ({ page }
   await installFixtures(page);
   await page.goto('/admin/api-keys#kimi-proxy');
   await expect(page).toHaveURL(/\/admin\/api-keys\?tab=routing#kimi-proxy$/);
-  await expect(page.locator('#kimi-proxy')).toBeVisible();
-  await expect(page.locator('#kimi-engine')).toContainText('off by default');
-  await expect(page.locator('#kimi-engine')).toContainText('subscription-backed third-party gateway');
-  await expect(page.locator('#exposed-apis').getByRole('row').filter({ hasText: '/kimi/v1' })).toContainText('/kimi/v1');
+  await expect(page.locator('#kimi-proxy-model')).toBeVisible();
+  const card = page.locator('[data-api="kimi"]');
+  await expect(card).toContainText('/kimi/v1');
+  await expect(card.getByRole('switch')).not.toBeChecked();
+  await expect(card).toContainText('check that your Kimi Code subscription may be used by other apps');
 });
 
 test('Kimi usage retains zero and all four independent windows', async ({ page }, info) => {

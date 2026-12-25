@@ -163,12 +163,12 @@
               <p class="mt-3 text-caption text-muted-foreground">Save this key before closing. If you lose it, create a replacement.</p>
             </div>
             <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-body">
-              <dt class="text-muted-foreground">Frontend</dt><dd>{FORMAT_LABEL[connection.format]}</dd>
-              <dt class="text-muted-foreground">Backend</dt><dd>{#if connectionRoute}<BackendSummary summary={backendSummary(connectionRoute, connectionSurface, context)} origin={connectionOrigin} />{/if}</dd>
+              <dt class="text-muted-foreground">API</dt><dd>{FORMAT_LABEL[connection.format]}</dd>
+              <dt class="text-muted-foreground">Answered by</dt><dd>{#if connectionRoute}<BackendSummary summary={backendSummary(connectionRoute, connectionSurface, context)} origin={connectionOrigin} />{/if}</dd>
               <dt class="text-muted-foreground">Expires</dt><dd>{issued.record.expires_at ? formatDateTime(issued.record.expires_at) : "Never"}</dd>
               <dt class="text-muted-foreground">Availability</dt><dd><span role="status">{availability}</span></dd>
             </dl>
-            <p class="text-caption text-muted-foreground">{connectionOrigin === "Own choice" ? "This key keeps its backend when the API's changes." : "This key follows the API, also when its backend changes."} Change it later in the key list, under Backend.</p>
+            <p class="text-caption text-muted-foreground">{connectionOrigin === "Own choice" ? "This key keeps its own choice when the API's changes." : "This key follows the API, also when somebody else answers it later."} Change it later in the key list, under Answered by.</p>
           </section>
           <section class="min-w-0 space-y-3" aria-label="Connection URLs">
             <h3 class="text-body font-semibold">Connect your application</h3>
@@ -198,7 +198,7 @@
                 <Input id="key-name" bind:value={name} placeholder="e.g. CI runner, laptop" required autocomplete="off" />
               </div>
               <div class="grid gap-2">
-                <Label for="key-format">Frontend</Label>
+                <Label for="key-format">API</Label>
                 <SimpleSelect
                   id="key-format"
                   class="w-full"
@@ -211,7 +211,7 @@
                 <p id="key-format-hint" class="text-caption text-muted-foreground">Matches your application’s SDK and request format. Fixed once the key exists.</p>
               </div>
               <div class="grid gap-2">
-                <h3 class="text-body-sm font-medium">Backend</h3>
+                <h3 class="text-body-sm font-medium">Who answers</h3>
                 <BackendPicker id="key-backend" {draft} surface={selected} allowFollow disabled={!setupReady || creating} onChange={(next) => { chosen = next; }} />
               </div>
             </div>

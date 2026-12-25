@@ -139,10 +139,10 @@
   <Sheet.Content side="right" class="w-full scroll-pb-24 sm:max-w-md">
     <form onsubmit={submit} class="flex min-h-full min-w-0 flex-col gap-5" novalidate>
       <Sheet.Header>
-        <Sheet.Title class="pr-8 [overflow-wrap:anywhere]">{record ? `Edit ${record.name}` : `Backend of ${target}`}</Sheet.Title>
+        <Sheet.Title class="pr-8 [overflow-wrap:anywhere]">{record ? `Edit ${record.name}` : `Who answers ${target}?`}</Sheet.Title>
         <Sheet.Description>
           {#if record}Gateway key <code class="font-mono">{record.key_prefix}</code>. The key itself does not change.
-          {:else}Who answers the gateway keys that follow this API. Keys with their own choice keep it.{/if}
+          {:else}Applies to every gateway key that follows this API. Keys with their own choice keep it.{/if}
         </Sheet.Description>
       </Sheet.Header>
 
@@ -154,13 +154,13 @@
             {/snippet}
           </FormField>
           <div class="grid gap-1">
-            <h3 class="text-body-sm font-medium">Frontend</h3>
+            <h3 class="text-body-sm font-medium">API</h3>
             <p class="text-body-sm">{FORMAT_LABEL[record.format]} <code class="font-mono text-caption text-muted-foreground">{surface?.base_path}</code></p>
             <p class="text-caption text-muted-foreground">Fixed for this key. For another API, create a new key.</p>
           </div>
         {/if}
         <div class="grid gap-2">
-          <h3 class="text-body-sm font-medium">Backend</h3>
+          <h3 class="text-body-sm font-medium">Who answers</h3>
           <BackendPicker id="backend-edit" {draft} stored={stored.draft} {surface} allowFollow={Boolean(record)} disabled={saving} {engineReason} {sourceReason} onChange={(next) => { draft = next; formError = null; }} />
         </div>
       </fieldset>

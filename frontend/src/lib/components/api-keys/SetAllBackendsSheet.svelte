@@ -129,18 +129,18 @@
     <form onsubmit={submit} class="flex min-h-full min-w-0 flex-col gap-5" novalidate>
       <Sheet.Header>
         <Sheet.Title class="pr-8">Set all to…</Sheet.Title>
-        <Sheet.Description class="[overflow-wrap:anywhere]">{scope}, as listed. The keys themselves do not change, and no API changes its own backend.</Sheet.Description>
+        <Sheet.Description class="[overflow-wrap:anywhere]">{scope}, as listed. The keys themselves do not change, and no API changes who answers it.</Sheet.Description>
       </Sheet.Header>
 
       <div class="grid gap-2">
-        <h3 id="set-all-target" class="text-body-sm font-medium">Backend</h3>
+        <h3 id="set-all-target" class="text-body-sm font-medium">Who answers</h3>
         <div role="radiogroup" aria-labelledby="set-all-target" class="grid gap-2">
           {#each $fleet.enabled as engine (engine)}
             <ChoiceCard size="sm" title={BACKEND_LABEL[engine]} description="Answers and spends its subscription quota." checked={choice === engine} disabled={saving} onSelect={() => choose(engine)}>
               {#snippet badge()}<span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={`hsl(var(--persona-${engine}))`} aria-hidden="true"></span>{/snippet}
             </ChoiceCard>
           {/each}
-          <ChoiceCard size="sm" title="Follow the API" description="Each key takes the backend of its own API, also when that changes." checked={choice === "follow"} disabled={saving} onSelect={() => choose("follow")} />
+          <ChoiceCard size="sm" title="Follow the API" description="Whoever answers the API answers its keys, also when that changes." checked={choice === "follow"} disabled={saving} onSelect={() => choose("follow")} />
         </div>
       </div>
 
