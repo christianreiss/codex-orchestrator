@@ -1,4 +1,4 @@
-import type { FastifyBaseLogger, FastifyInstance, FastifyRequest, preHandlerHookHandler } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import type { RouteContext } from '../index.js';
 import { ApiError } from '../../http/errors.js';
 import { createGatewayLifecycle } from '../../http/gateway-lifecycle.js';
@@ -10,6 +10,10 @@ import {
   makeGatewayDispatch,
   refusalOf,
 } from '../../http/gateway-dispatch.js';
+import { runChatTurn, type ChatTurnRequest } from '../../services/gateway-emulated/chat-turn.js';
+import { assertImagesSupported, assertNoProviderState, cutText, fallbackControls } from '../../services/gateway-emulated/controls.js';
+import { chatSearchPolicy } from '../../services/gateway-emulated/openai-web-search.js';
+import { chatFormat, responsesFormat } from '../../services/gateway-emulated/structured-output.js';
 import { OpenAiKeyService } from '../../services/openai-keys.js';
 import { makeOpenAiKeyResolver } from '../../services/openai-key-resolver.js';
 import { makeOpenAiKillSwitch, type KillSwitch } from '../../services/openai-kill-switch.js';
@@ -21,12 +25,12 @@ import {
   responseFromChatCompletion,
   type ChatCompletionResult,
   type OpenAiGenerationParams,
-  type OpenAiMessage,
   type ResponsesResult,
 } from '../../services/adapters/runner-openai.js';
 import {
   chatCompletionStreamEvents,
   pipeOpenAiStream,
+  responsesStreamEvents,
   streamOpenAiWithKeepalive,
 } from '../../services/stream/openai-sse.js';
 import {
@@ -36,10 +40,7 @@ import {
   responsesTools,
   rewriteChatToolHistory,
   rewriteResponsesToolInput,
-  sumChatUsage,
-  withToolInstructions,
 } from '../../services/gateway-tools/openai.js';
-import { runToolTurn, toolCallTags, toolEndTexts, toolInstructions, toolQuotedTags, toolStopTexts, type ToolProtocol } from '../../services/gateway-tools/protocol.js';
 import { capabilitiesFor } from '../../services/transport-capabilities.js';
 import { API_SURFACES, type ApiSurfaceId } from '../../services/api-surfaces.js';
 import {
@@ -149,9 +150,11 @@ async function mountOpenAiCompatRoutes(
     backend.engine === identity && overrides.models
       ? overrides.models.resolveRequestedModel(value)
       : resolveGenerationModel(backend, identity, value, { lenient: req.gatewayFallback != null });
-  const validateBackendControls = (backend: GatewayBackend, payload: Record<string, unknown>) =>
-    // Tools are not a CLI control: the gateway tool protocol runs them on every backend.
-    assertBackendRequestControls(backend.engine, { stream: payload.stream, top_k: payload.top_k });
+  // Tools are not a CLI control: the gateway tool protocol runs them on every
+  // backend. A fallen-back request drops `top_k` like the other sampling
+  // controls (`fallbackControls`) instead of failing on it.
+  const validateBackendControls = (backend: GatewayBackend, payload: Record<string, unknown>, fallback: boolean) =>
+    assertBackendRequestControls(backend.engine, { stream: payload.stream, top_k: fallback ? undefined : payload.top_k });
   const lookupModel = (backend: GatewayBackend, id: string): Promise<string> =>
     backend.engine === identity && overrides.models ? overrides.models.resolveRequestedModel(id) : backend.models.resolve(id);
 
@@ -174,10 +177,15 @@ async function mountOpenAiCompatRoutes(
     makeGatewayDispatch(dispatch, {
       fallbackRefusal: emulatedRefusal(async (req, backend) => {
         const payload = parseBody(req.body);
-        validateBackendControls(backend, payload);
-        if (kind === 'chat') chatTools(payload);
-        if (kind === 'responses') responsesTools(payload);
-        if (kind === 'responses' && payload.stream === true) throw new Error('streaming responses are not emulated');
+        validateBackendControls(backend, payload, true);
+        if (kind === 'chat') {
+          chatRequest(payload, backend.engine);
+          assertImagesSupported(backend.engine, payload.messages);
+        }
+        if (kind === 'responses') {
+          responsesRequest(payload, backend.engine);
+          assertImagesSupported(backend.engine, payload.input);
+        }
         // The handler resolves with `lenient` once the request has fallen back.
         await (backend.engine === identity && overrides.models
           ? overrides.models.resolveRequestedModel(payload.model)
@@ -210,8 +218,8 @@ async function mountOpenAiCompatRoutes(
       const adapter = adapterFor(backend);
       ensureAdapter(adapter);
       const payload = parseBody(req.body);
-      validateBackendControls(backend, payload);
-      const tools = chatTools(payload);
+      validateBackendControls(backend, payload, req.gatewayFallback != null);
+      const { tools, webSearch, format } = chatRequest(payload, backend.engine);
       const messages = normalizeChatMessages(tools ? rewriteChatToolHistory(payload.messages, tools.protocol) : payload.messages);
       if (messages === null) {
         throw new ApiError('Missing required parameter: messages', {
@@ -222,11 +230,13 @@ async function mountOpenAiCompatRoutes(
         });
       }
       const model = await resolveRequested(backend, payload.model, req);
-      const params = extractParams(payload, { capKeys: ['max_completion_tokens', 'max_tokens'] });
+      const { params, stops } = turnControls(req, reply, backend.engine, payload, ['max_completion_tokens', 'max_tokens']);
       const turn = async (): Promise<ChatCompletionResult> => {
-        if (!tools) return adapter.chatCompletions(messages, model, params, signal);
-        const { results, turn: parsed } = await runChatToolTurn(adapter, tools.protocol, messages, model, params, signal, req.log);
-        return chatToolAnswer(results.at(-1)!, parsed, tools.legacy, sumChatUsage(results.map((r) => r.usage)));
+        const { completion, calls } = await runChatTurn(adapter, {
+          messages, model, params, stops, protocol: tools?.protocol ?? null, webSearch, format, signal, onRetry: retryLog(req.log),
+        });
+        if (!tools) return completion;
+        return chatToolAnswer(completion, { text: completion.choices[0]?.message.content ?? '', calls }, tools.legacy, completion.usage);
       };
 
       if (payload.stream === true) {
@@ -249,8 +259,8 @@ async function mountOpenAiCompatRoutes(
       const adapter = adapterFor(backend);
       ensureAdapter(adapter);
       const payload = parseBody(req.body);
-      validateBackendControls(backend, payload);
-      const protocol = responsesTools(payload);
+      validateBackendControls(backend, payload, req.gatewayFallback != null);
+      const { protocol, webSearch, format } = responsesRequest(payload, backend.engine);
       const messages = normalizeResponsesInput(protocol ? rewriteResponsesToolInput(payload.input, protocol) : payload.input, payload.instructions);
       if (messages === null) {
         throw new ApiError('Missing required parameter: input', {
@@ -261,25 +271,22 @@ async function mountOpenAiCompatRoutes(
         });
       }
       const model = await resolveRequested(backend, payload.model, req);
-      const params = extractParams(payload, { capKeys: ['max_output_tokens'] });
+      const { params, stops } = turnControls(req, reply, backend.engine, payload, ['max_output_tokens']);
+      const turn = async (): Promise<ResponsesResult> => {
+        const { completion, calls, searches } = await runChatTurn(adapter, {
+          messages, model, params, stops, protocol, webSearch, format, signal, onRetry: retryLog(req.log),
+        });
+        const response: ResponsesResult = responseFromChatCompletion(completion, capabilitiesFor('runner-cli', backend.engine).reportsStopReason);
+        const base = format ? { ...response, text: { format: (payload.text as { format: unknown }).format } } : response;
+        return protocol || webSearch ? responsesToolAnswer(base, payload, protocol, calls, searches) : base;
+      };
       if (payload.stream === true) {
-        throw new ApiError(
-          'Streaming responses are not implemented for this backend yet.',
-          {
-            status: 400,
-            code: 'unsupported_stream',
-            type: 'invalid_request_error',
-          },
+        await streamOpenAiWithKeepalive(
+          reply, async () => responsesStreamEvents((await turn()) as unknown as Record<string, unknown>), undefined, undefined, 'responses',
         );
+        return reply;
       }
-      if (!protocol) return adapter.responses(messages, model, params, signal);
-      const { results, turn: parsed } = await runChatToolTurn(adapter, protocol, messages, model, params, signal, req.log);
-      const completion = { ...results.at(-1)!, usage: sumChatUsage(results.map((r) => r.usage)) };
-      const base: ResponsesResult = responseFromChatCompletion(
-        { ...completion, choices: [{ ...completion.choices[0]!, message: { role: 'assistant', content: parsed.text } }] },
-        capabilitiesFor('runner-cli', backend.engine).reportsStopReason,
-      );
-      return responsesToolAnswer(base, payload, protocol, parsed.calls);
+      return turn();
     }),
   });
 
@@ -290,7 +297,7 @@ async function mountOpenAiCompatRoutes(
       const adapter = adapterFor(backend);
       ensureAdapter(adapter);
       const payload = parseBody(req.body);
-      validateBackendControls(backend, payload);
+      validateBackendControls(backend, payload, req.gatewayFallback != null);
       const prompt = typeof payload.prompt === 'string' ? payload.prompt : '';
       if (!prompt.trim()) {
         throw new ApiError('Missing required parameter: prompt', {
@@ -301,8 +308,11 @@ async function mountOpenAiCompatRoutes(
         });
       }
       const model = await resolveRequested(backend, payload.model, req);
-      const params = extractParams(payload, { capKeys: ['max_tokens'] });
-      const result = await adapter.completions(prompt, model, params, signal);
+      const { params, stops } = turnControls(req, reply, backend.engine, payload, ['max_tokens']);
+      const answer = await adapter.completions(prompt, model, params, signal);
+      const result = stops.length === 0
+        ? answer
+        : { ...answer, choices: answer.choices.map((choice) => ({ ...choice, text: cutText(choice.text, stops) })) };
 
       if (payload.stream === true) {
         await pipeOpenAiStream(reply, asyncIter([{ data: result as unknown }]));
@@ -473,34 +483,24 @@ function wantsUsageChunk(payload: Record<string, unknown>): boolean {
   return !!so && typeof so === 'object' && (so as Record<string, unknown>).include_usage === true;
 }
 
-/**
- * One Chat-shaped turn under the gateway tool protocol (Chat Completions and
- * Responses share it): the instructions as a system message, the CLI's own
- * tools off, and one corrected retry (`runToolTurn`).
- */
-function runChatToolTurn(
-  adapter: RunnerOpenAiAdapter,
-  protocol: ToolProtocol,
-  messages: OpenAiMessage[],
-  model: string,
-  params: OpenAiGenerationParams,
-  signal: AbortSignal,
-  log: FastifyBaseLogger,
-) {
-  const instructions = toolInstructions(protocol);
-  return runToolTurn(
-    protocol,
-    (correction) => adapter.chatCompletions(
-      withToolInstructions(messages, correction ? `${instructions}\n\n${correction}` : instructions),
-      model,
-      params,
-      signal,
-      { toolTurn: true, stopTexts: toolStopTexts(protocol), callTags: toolCallTags(protocol), endTexts: toolEndTexts(), quotedTags: toolQuotedTags(protocol) },
-    ),
-    (result) => result.choices[0]?.message.content ?? '',
-    (problem) => log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),
-  );
+/** What a Chat Completions body asks the backend for beside the conversation; throws what it cannot give. */
+function chatRequest(payload: Record<string, unknown>, engine: Engine) {
+  return { tools: chatTools(payload), webSearch: chatSearchPolicy(payload, engine), format: chatFormat(payload) };
 }
+
+/** The same for a Responses body. */
+function responsesRequest(payload: Record<string, unknown>, engine: Engine) {
+  assertNoProviderState(payload);
+  return { ...responsesTools(payload, engine), format: responsesFormat(payload) };
+}
+
+/** The generation controls of a turn; after a fallback without the ones the backend lacks. */
+function turnControls(req: FastifyRequest, reply: FastifyReply, engine: Engine, payload: Record<string, unknown>, capKeys: readonly string[]) {
+  const params = extractParams(payload, { capKeys });
+  return fallbackControls(req, reply, engine, typeof payload.top_k === 'number' && req.gatewayFallback ? { ...params, top_k: payload.top_k } : params);
+}
+
+const retryLog = (log: FastifyBaseLogger): ChatTurnRequest['onRetry'] => (problem, kind) => log.warn({ problem }, `gateway ${kind}: corrected retry`);
 
 async function* asyncIter<T>(items: Iterable<T>): AsyncIterable<T> {
   for (const item of items) yield item;

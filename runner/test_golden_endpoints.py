@@ -257,7 +257,9 @@ case("exec codex empty prompt", "/exec", {**codex_exec, "prompt": "   "})
 case("exec codex timeout", "/exec", codex_exec, raises(subprocess.TimeoutExpired("codex", 1)))
 case("exec codex native output error", "/exec", codex_exec, raises(NativeOutputError("cut")))
 case("exec codex crash", "/exec", codex_exec, raises(RuntimeError("boom")))
-case("exec codex web_search refused", "/exec", {**codex_exec, "web_search": {}})
+case("exec codex web search", "/exec", {**codex_exec, "web_search": {
+    "allowed_domains": ["a.test"], "user_location": {"country": "DE", "city": "Köln"}}}, const(proc(CODEX_OK)))
+case("exec codex web search max_uses refused", "/exec", {**codex_exec, "web_search": {"max_uses": 1}})
 case("exec codex no token", "/exec", {**codex_exec, "auth_json": {}})
 case("exec invalid temperature", "/exec", {**codex_exec, "temperature": 9})
 case("exec no secret", "/exec", codex_exec, headers=False)
@@ -318,7 +320,7 @@ case("exec claude web search nonzero", "/exec", web, const(proc("", 1, "search f
 case("exec claude web search not a stream", "/exec", web, const(proc("x")))
 case("exec claude web search big system", "/exec",
      {**web, "system": "s" * (runner_app.ARGV_SAFE_BYTES + 5)}, const(proc("", 1, "x")))
-case("exec claude web search with images", "/exec", {**web, "images": [{"url": PNG_URL}]})
+case("exec claude web search with images", "/exec", {**web, "images": [{"url": PNG_URL}]}, const(proc("", 1, "x")))
 case("exec claude web search slash command", "/exec", {**web, "prompt": "/context"},
      const(proc(fixture("claude-2.1.332-web-search-max-uses.stream.jsonl"))))
 case("exec claude web search bad policy", "/exec", {**claude_exec, "web_search": {"max_uses": "many"}})

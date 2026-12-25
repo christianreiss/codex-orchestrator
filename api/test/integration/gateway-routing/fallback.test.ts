@@ -219,11 +219,11 @@ describe('upstream source with the emulated fallback', () => {
     await h.addKey('openai', KEY_A, provider.base);
     await h.addKey('anthropic', ANT_KEY, provider.base);
     const cases = [
-      // Streaming /responses is not emulated.
+      // The conversation is kept by the provider.
       () => h.app.inject({
         method: 'POST', url: '/v1/responses',
         headers: { authorization: `Bearer ${GW_UPF}`, 'content-type': 'application/json' },
-        payload: JSON.stringify({ model: OPENAI_DEFAULT_MODEL, input: 'hi', stream: true }),
+        payload: JSON.stringify({ model: OPENAI_DEFAULT_MODEL, input: 'hi', previous_response_id: 'resp_1' }),
       }),
       // A model of another family is not resolvable even leniently.
       () => chat(h, GW_UPF, { model: 'davinci-002', messages: [{ role: 'user', content: 'hi' }] }),
@@ -245,7 +245,7 @@ describe('upstream source with the emulated fallback', () => {
     expect(h.runner).not.toHaveBeenCalled();
   });
 
-  it('falls back with the web_search server tool only when the forward sent nothing, and never with other tools', async () => {
+  it('falls back with the web_search server tool only when the forward sent nothing, and never with an option it cannot honor', async () => {
     const webSearch = { tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 1 }] };
     const unconfigured = await harness();
     const searched = await messages(unconfigured, ANT_UPF, webSearch);
@@ -263,9 +263,7 @@ describe('upstream source with the emulated fallback', () => {
     expect(refused.statusCode, refused.body).toBe(200);
     expectFallback(refused, 'upstream_refused');
     const passThrough = [
-      // Another tool next to web_search is never emulated.
-      { tools: [...webSearch.tools, { name: 't', input_schema: { type: 'object' } }] },
-      // Neither is an option the emulated search cannot honor.
+      { tools: [...webSearch.tools, { type: 'bash_20250124', name: 'bash' }] },
       { tools: [{ type: 'web_search_20260209', name: 'web_search', user_location: { type: 'approximate', country: 'DE' } }] },
       { tools: webSearch.tools, tool_choice: { type: 'tool', name: 'web_search' } },
     ];
@@ -367,7 +365,7 @@ describe('upstream source with the emulated fallback', () => {
     expect(provider.seen).toHaveLength(1);
   });
 
-  it('falls back on /grok/v1, and passes a streaming request\'s 429 through (Grok refuses stream)', async () => {
+  it('falls back on /grok/v1, also for a stream, and passes the 429 of an image request through (Grok reads none)', async () => {
     const answer = '{"error":"rate limited"}';
     const provider = await fakeProvider(status(429, answer));
     const h = await harness();
@@ -384,10 +382,15 @@ describe('upstream source with the emulated fallback', () => {
     expect(h.dispatched()).toMatchObject({ engine: 'grok' });
 
     await h.addKey('xai', XAI_KEY, provider.base);
+    const image = await send({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://a.test/x.png' } }] }] });
+    expect(image.statusCode).toBe(429);
+    expect(image.payload).toBe(answer);
+    expectNoGatewayHeaders(image);
     const streaming = await send({ stream: true });
-    expect(streaming.statusCode).toBe(429);
-    expect(streaming.payload).toBe(answer);
-    expectNoGatewayHeaders(streaming);
+    expect(streaming.statusCode).toBe(200);
+    // The image request's 429 already cooled the only key.
+    expectFallback(streaming, 'upstream_cooling');
+    expect(streaming.payload).toContain('from grok');
   });
 
   it('cuts an open upstream stream when the key route is edited', async () => {

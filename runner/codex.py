@@ -126,9 +126,30 @@ def prepare_env(auth_json: dict) -> tuple[dict, str, str]:
     return env, home_dir, auth_path
 
 
+def _search_block(item: dict) -> Optional[dict]:
+    """The neutral block of a `web_search` item, or None for a page it opened or read.
+
+    Newer models search through Codex's own `web.run`, whose item carries the
+    hits (and several queries, if the model batched them); the hosted tool of
+    older ones reports the query only. Codex marks no search as failed.
+    """
+    action = item.get("action")
+    if not isinstance(action, dict) or action.get("type") != "search":
+        return None
+    queries = [query for query in action.get("queries") or [action.get("query")] if isinstance(query, str) and query]
+    results = [{"url": hit["url"], "title": hit["title"] if isinstance(hit.get("title"), str) and hit["title"] else hit["url"]}
+               for hit in item.get("results") or [] if isinstance(hit, dict) and isinstance(hit.get("url"), str)]
+    return {"type": "web_search", "id": None, "query": queries[0] if queries else "", "results": results,
+            **({"queries": queries} if len(queries) > 1 else {})}
+
+
 def parse_result(stdout: str) -> Optional[dict]:
-    """Read the final agent message and explicit terminal event from native JSONL."""
+    """Read the final agent message and explicit terminal event from native JSONL.
+
+    `content` lists every message and web search in order (`websearch.transcript`).
+    """
     output = ""
+    content: list[dict] = []
     started = False
     terminal = None
     error = ""
@@ -150,6 +171,12 @@ def parse_result(stdout: str) -> Optional[dict]:
             item = event.get("item")
             if isinstance(item, dict) and item.get("type") == "agent_message" and isinstance(item.get("text"), str):
                 output = item["text"].strip()
+                if output:
+                    content.append({"type": "text", "text": output})
+            elif isinstance(item, dict) and item.get("type") == "web_search":
+                block = _search_block(item)
+                if block is not None:
+                    content.append(block)
         elif kind in ("turn.completed", "turn.failed"):
             if not started or terminal:
                 return None
@@ -163,6 +190,7 @@ def parse_result(stdout: str) -> Optional[dict]:
         return None
     return {
         "output": output,
+        "content": content,
         "finish_reason": "stop" if terminal == "turn.completed" and output else None,
         "failed": terminal == "turn.failed" or (terminal is None and bool(error)),
         "error": error,
@@ -171,15 +199,16 @@ def parse_result(stdout: str) -> Optional[dict]:
 
 def build_command(
     prompt: str, model: Optional[str], image_paths: Optional[list[str]] = None, *, json_output: bool = False,
-    catalog: bool = False,
+    catalog: bool = False, search: Optional[list[str]] = None,
 ) -> list[str]:
     """`catalog` also takes the tools out of the model's own description; the
-    verification probe goes without, so its verdict never hangs on that file."""
+    verification probe goes without, so its verdict never hangs on that file.
+    `search` holds the settings of a web search turn (`websearch.codex_settings`)."""
     # Codex 0.174 exec honours the configured approval policy instead of forcing
     # `never` as 0.172 did, and then rejects every approval request it raises
     # (plus a stderr WARNING that would prefix failure messages). Pin the
     # pre-0.174 headless semantics; the read-only sandbox below is unchanged.
-    cmd = ["/usr/local/bin/codex", "exec", "-c", 'approval_policy="never"', *no_tools.codex_args(model if catalog else None)]
+    cmd = ["/usr/local/bin/codex", "exec", "-c", 'approval_policy="never"', *no_tools.codex_args(model if catalog else None, search)]
     if json_output:
         cmd.append("--json")
     if isinstance(model, str) and model.strip():

@@ -10,16 +10,16 @@
  * dropped (the backend cannot continue the provider's signed reasoning, and
  * the Messages API ignores it outside the last turn anyway).
  *
+ * The web search server tool (`anthropic-web-search.ts`) runs alone or beside
+ * custom tools: the CLI searches natively and writes the custom calls as text.
+ *
  * Refused (400 `tools_not_supported`): other server tools (computer use,
- * bash, text editor, code execution, MCP), and the web search server tool
- * combined with custom tools (the CLI's search turn has no room for client
- * tools). A request with only the web search tool keeps its own path
- * (`anthropic-web-search.ts`).
+ * bash, text editor, code execution, MCP).
  */
 import { ApiError } from '../../http/errors.js';
 import type { Engine } from '../../util/engine.js';
 import type { ClaudeUsage } from '../adapters/runner-claude.js';
-import { emulatedWebSearch, WEB_SEARCH_TOOL_TYPES, type WebSearchPolicy } from '../anthropic-web-search.js';
+import { emulatedWebSearch, WEB_SEARCH_TOOL_NAME, WEB_SEARCH_TOOL_TYPES, type WebSearchPolicy } from '../anthropic-web-search.js';
 import {
   conversationNonce,
   createToolProtocol,
@@ -40,7 +40,7 @@ export interface AnthropicToolUseBlock {
   input: Record<string, unknown>;
 }
 
-/** What an emulated Messages request asks for: nothing, the web search tool, or client tools. */
+/** What an emulated Messages request asks for: the web search tool, client tools, both or neither. */
 export interface EmulatedTools {
   webSearch: WebSearchPolicy | null;
   protocol: ToolProtocol | null;
@@ -71,23 +71,28 @@ export function emulatedTools(payload: Record<string, unknown>, engine: Engine):
     return { webSearch: null, protocol: null };
   }
   if (tools.every(isWebSearchTool)) return { webSearch: emulatedWebSearch(payload, engine), protocol: null };
-  if (tools.some(isWebSearchTool)) {
-    throw invalid(
-      'tools: The web_search server tool cannot be combined with custom tools on this backend. Send them in separate requests, or use a key that answers from the Anthropic API.',
-      'tools',
-      'tools_not_supported',
-    );
-  }
-  const specs: GatewayTool[] = tools.map((raw, i) => customTool(raw, i));
+  const search = tools.filter(isWebSearchTool);
+  // Checked at their place in the request, so an error names the right tool.
+  const specs: GatewayTool[] = tools.flatMap((raw, i) => (isWebSearchTool(raw) ? [] : [customTool(raw, i)]));
   const names = new Set<string>();
   specs.forEach((tool, i) => {
     if (names.has(tool.name)) throw invalid(`tools.${i}.name: Tool names must be unique.`, `tools.${i}.name`);
     names.add(tool.name);
   });
   const { choice, parallel } = toolChoice(payload.tool_choice, names);
+  let webSearch: WebSearchPolicy | null = null;
+  if (search.length > 0) {
+    if (names.has(WEB_SEARCH_TOOL_NAME)) throw invalid('tools: Tool names must be unique.', 'tools');
+    // Validated in every case; a named custom tool leaves no room for a search in this turn.
+    const policy = emulatedWebSearch({ ...payload, tools: search, tool_choice: undefined }, engine);
+    if (choice.mode === 'any') {
+      throw invalid('tool_choice: This backend cannot force a tool while web_search is offered; use {"type": "auto"}.', 'tool_choice.type', 'unsupported_tool_option');
+    }
+    if (choice.mode === 'auto') webSearch = policy;
+  }
   const first = Array.isArray(payload.messages) ? payload.messages[0] : undefined;
   const nonce = conversationNonce({ system: payload.system, tools, first });
-  return { webSearch: null, protocol: createToolProtocol(specs, choice, parallel, nonce) };
+  return { webSearch, protocol: createToolProtocol(specs, choice, parallel, nonce) };
 }
 
 function customTool(raw: unknown, i: number): GatewayTool {
@@ -224,8 +229,10 @@ export function sumUsage(usages: ClaudeUsage[]): ClaudeUsage {
   const add = (key: 'input_tokens' | 'output_tokens' | 'cache_creation_input_tokens' | 'cache_read_input_tokens') =>
     usages.reduce<number | null>((sum, u) => (sum === null || u[key] === null ? null : sum + u[key]!), 0);
   const last = usages[usages.length - 1]!;
+  const searches = usages.reduce((sum, u) => sum + (u.server_tool_use?.web_search_requests ?? 0), 0);
   return {
     ...last,
+    ...(last.server_tool_use ? { server_tool_use: { ...last.server_tool_use, web_search_requests: searches } } : {}),
     input_tokens: add('input_tokens'),
     output_tokens: add('output_tokens'),
     cache_creation_input_tokens: add('cache_creation_input_tokens'),

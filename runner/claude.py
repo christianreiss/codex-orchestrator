@@ -543,6 +543,26 @@ def run(prompt: str, env: dict, timeout: float) -> tuple[subprocess.CompletedPro
     return proc, latency_ms
 
 
+def stop_watch(payload) -> Optional[claude_stream.StopWatch]:
+    """The watcher of a gateway tool turn; None for a turn without stop markers."""
+    if not (payload.stop_texts or payload.call_tags or payload.end_texts):
+        return None
+    pairs, quoted = ([(pair[0][:200], pair[1][:200]) for pair in tags or [] if len(pair) == 2]
+                     for tags in (payload.call_tags, payload.quoted_tags))
+    return claude_stream.StopWatch([text[:200] for text in payload.stop_texts or []], pairs,
+                                   [text[:200] for text in payload.end_texts or []], quoted)
+
+
+def stopped_result(watch: claude_stream.StopWatch) -> dict:
+    """A run stopped at a stop text: the answer is what came before it. The CLI
+    wrote no result, so usage is unknown."""
+    return {
+        "status": "ok", "output": watch.answer(), "native_stop_reason": "stop_sequence", "finish_reason": "stop",
+        "usage_known": False, "reasoning_tokens": None, "input_tokens": None, "output_tokens": None,
+        "cache_creation_input_tokens": None, "cache_read_input_tokens": None,
+    }
+
+
 def exec_web_search(
     payload,
     prompt: str,
@@ -551,27 +571,34 @@ def exec_web_search(
     policy: dict,
     timeout: float,
     cancelled: Optional[threading.Event],
+    image_paths: Optional[list[str]] = None,
 ) -> dict:
     """A Claude turn whose only tool is the CLI's native WebSearch (see websearch.py).
 
     Same result contract as the plain Claude exec, plus `web_search`: the
     protocol marker the API requires before it answers with search blocks,
-    the provider searches that ran and the ordered text/search blocks.
+    the provider searches that ran and the ordered text/search blocks. A
+    gateway tool turn stops at its markers here too, with the searches so far.
     """
     system = (payload.system or "").strip()
-    composed = starts_with_command(prompt)
+    composed = bool(image_paths) or starts_with_command(prompt)
+    watch = stop_watch(payload)
     cmd = websearch.build_command(
         CLI_PATH, home_dir=home_dir, policy=policy, model=payload.model,
         system_file=write_exec_file(home_dir, "system-prompt.txt", system) if system else None,
-        stream_input=composed,
+        stream_input=composed, partial=watch is not None,
     )
-    stdin_path = (write_exec_file(home_dir, "input.jsonl", stream_input(prompt, [])) if composed
+    stdin_path = (write_exec_file(home_dir, "input.jsonl", stream_input(prompt, image_paths or [])) if composed
                   else write_exec_file(home_dir, "prompt.txt", prompt))
     start = time.perf_counter()
     # The private HOME is the working directory: the CLI has no file tools,
     # and nothing under the runner's own directory is in reach.
-    proc = run_prompt_process(cmd, env=env, timeout=timeout, cancelled=cancelled, cwd=home_dir, stdin_path=stdin_path)
+    proc = run_prompt_process(cmd, env=env, timeout=timeout, cancelled=cancelled, cwd=home_dir, stdin_path=stdin_path,
+                              **({"stop_when": watch.feed} if watch is not None else {}))
     result: dict = {"latency_ms": int((time.perf_counter() - start) * 1000), "reachable": True}
+    if watch is not None and getattr(proc, "stopped_early", False):
+        result.update(stopped_result(watch), web_search=websearch.stopped_transcript(proc.stdout, watch.answer()))
+        return result
     parsed = websearch.parse_stream_result((proc.stdout or "").strip())
     if proc.returncode != 0 or parsed is None or parsed["is_error"]:
         # The stream carries the whole transcript; only the terminal result

@@ -67,13 +67,15 @@ export const OPENAI_SSE_KEEPALIVE_MS = 15_000;
  * are committed, an SSE comment (`: keepalive`, ignored by every SSE parser)
  * goes out every `OPENAI_SSE_KEEPALIVE_MS` while `produce` runs, then its
  * chunks and `[DONE]`. A later failure is sent as an `error` data frame, as
- * the OpenAI API does mid-stream.
+ * the OpenAI API does mid-stream. A Responses stream (`responses`) ends without
+ * `[DONE]` and fails with an `error` event.
  */
 export async function streamOpenAiWithKeepalive(
   reply: FastifyReply,
   produce: () => Promise<SseEvent[]>,
   intervalMs = OPENAI_SSE_KEEPALIVE_MS,
   graceMs = SSE_EARLY_FAILURE_MS,
+  wire: 'chat' | 'responses' = 'chat',
 ): Promise<void> {
   const pending = produce();
   const early = await settledWithin(pending, graceMs);
@@ -99,19 +101,14 @@ export async function streamOpenAiWithKeepalive(
     const events = await pending;
     if (!early) guard();
     for (const ev of events) write(formatSseFrame(ev));
-    write(SSE_DONE);
+    if (wire === 'chat') write(SSE_DONE);
   } catch (err) {
     const e = err && typeof err === 'object' ? (err as { message?: unknown; type?: unknown; code?: unknown }) : {};
-    write(formatSseFrame({
-      data: {
-        error: {
-          message: typeof e.message === 'string' && e.message ? e.message : 'Internal server error',
-          type: typeof e.type === 'string' ? e.type : 'api_error',
-          code: typeof e.code === 'string' ? e.code : null,
-          param: null,
-        },
-      },
-    }));
+    const message = typeof e.message === 'string' && e.message ? e.message : 'Internal server error';
+    const code = typeof e.code === 'string' ? e.code : null;
+    write(formatSseFrame(wire === 'responses'
+      ? { event: 'error', data: { type: 'error', code, message, param: null, sequence_number: 0 } }
+      : { data: { error: { message, type: typeof e.type === 'string' ? e.type : 'api_error', code, param: null } } }));
   } finally {
     clearInterval(timer);
     if (!res.writableEnded) res.end();
@@ -194,6 +191,12 @@ export function chatCompletionStreamEvents(
     });
   }
 
+  if (Array.isArray(message?.annotations)) {
+    events.push({
+      data: { ...base, choices: [{ index: 0, delta: { annotations: message.annotations }, finish_reason: null }], ...usageField },
+    });
+  }
+
   events.push({
     data: {
       ...base,
@@ -212,6 +215,53 @@ export function chatCompletionStreamEvents(
     });
   }
 
+  return events;
+}
+
+/**
+ * The event sequence of a Responses stream, built from the finished response:
+ * every output item is added, filled in one delta and completed, in order, and
+ * `response.completed` (or `response.incomplete`) carries the whole object.
+ */
+export function responsesStreamEvents(response: Record<string, unknown>): SseEvent[] {
+  const events: SseEvent[] = [];
+  const emit = (type: string, fields: Record<string, unknown>) => {
+    events.push({ event: type, data: { type, sequence_number: events.length, ...fields } });
+  };
+  const items = Array.isArray(response.output) ? (response.output as Array<Record<string, unknown>>) : [];
+  const started = { ...response, status: 'in_progress', incomplete_details: null, output: [], usage: null };
+  emit('response.created', { response: started });
+  emit('response.in_progress', { response: started });
+  items.forEach((item, output_index) => {
+    const at = { item_id: item.id, output_index };
+    const added = (fields: Record<string, unknown>) =>
+      emit('response.output_item.added', { output_index, item: { ...item, status: 'in_progress', ...fields } });
+    if (item.type === 'message') {
+      added({ content: [] });
+      const parts = Array.isArray(item.content) ? (item.content as Array<Record<string, unknown>>) : [];
+      parts.forEach((part, content_index) => {
+        const here = { ...at, content_index };
+        emit('response.content_part.added', { ...here, part: { ...part, text: '', annotations: [] } });
+        if (part.text !== '') emit('response.output_text.delta', { ...here, delta: part.text, logprobs: [] });
+        const annotations = Array.isArray(part.annotations) ? part.annotations : [];
+        annotations.forEach((annotation, annotation_index) =>
+          emit('response.output_text.annotation.added', { ...here, annotation_index, annotation }));
+        emit('response.output_text.done', { ...here, text: part.text, logprobs: [] });
+        emit('response.content_part.done', { ...here, part });
+      });
+    } else if (item.type === 'function_call') {
+      added({ arguments: '' });
+      emit('response.function_call_arguments.delta', { ...at, delta: item.arguments });
+      emit('response.function_call_arguments.done', { ...at, name: item.name, arguments: item.arguments });
+    } else {
+      added({});
+      if (item.type === 'web_search_call') {
+        for (const step of ['in_progress', 'searching', 'completed']) emit(`response.web_search_call.${step}`, at);
+      }
+    }
+    emit('response.output_item.done', { output_index, item });
+  });
+  emit(response.status === 'incomplete' ? 'response.incomplete' : 'response.completed', { response });
   return events;
 }
 

@@ -13,13 +13,18 @@
  * `function_call_output` input items (`reasoning` items are dropped); the
  * answer carries `function_call` output items.
  *
- * Refused (400 `tools_not_supported`): every non-function tool (custom
- * free-form tools, web search, file search, code interpreter, MCP, computer
- * use). Those need the provider; a key that answers from the OpenAI API has
- * them.
+ * The Responses `web_search` tool runs on the backend CLI's own search, alone
+ * or beside function tools (`gateway-emulated/openai-web-search.ts`).
+ *
+ * Refused (400 `tools_not_supported`): every other tool (custom free-form
+ * tools, file search, code interpreter, MCP, computer use). Those need the
+ * provider; a key that answers from the OpenAI API has them.
  */
 import { ApiError } from '../../http/errors.js';
+import type { Engine } from '../../util/engine.js';
 import type { ChatCompletionResult, OpenAiMessage, ResponsesResult } from '../adapters/runner-openai.js';
+import type { WebSearchPolicy } from '../anthropic-web-search.js';
+import { isSearchTool, searchToolPolicy, type WebSearchCallItem } from '../gateway-emulated/openai-web-search.js';
 import {
   conversationNonce,
   createToolProtocol,
@@ -60,7 +65,7 @@ function invalid(message: string, param: string, code = 'invalid_request'): ApiE
 
 function notSupported(message: string, param: string): ApiError {
   return invalid(
-    `${message} This backend runs function tools only; use a key that answers from the OpenAI API for the others.`,
+    `${message} This backend runs function tools and web search only; use a key that answers from the OpenAI API for the others.`,
     param,
     'tools_not_supported',
   );
@@ -173,9 +178,38 @@ export function chatTools(payload: Record<string, unknown>): ChatToolRequest | n
   return { protocol: createToolProtocol(active, choice, parallel, conversationNonce({ tools: specs, opening: openingMessages(payload.messages) })), legacy };
 }
 
-/** The tool request of a Responses body, or null when it has none. */
-export function responsesTools(payload: Record<string, unknown>): ToolProtocol | null {
+/** What a Responses body asks for: function tools, the backend's web search, both or neither. */
+export interface ResponsesToolRequest {
+  protocol: ToolProtocol | null;
+  webSearch: WebSearchPolicy | null;
+}
+
+/** The tool request of a Responses body. */
+export function responsesTools(payload: Record<string, unknown>, engine: Engine): ResponsesToolRequest {
   const tools = Array.isArray(payload.tools) ? payload.tools : [];
+  const at = tools.findIndex(isSearchTool);
+  if (at === -1) return { protocol: functionProtocol(payload, tools), webSearch: null };
+  if (tools.filter(isSearchTool).length > 1) throw invalid('tools: Send one web_search tool.', 'tools');
+  const policy = searchToolPolicy(tools[at] as Record<string, unknown>, engine, `tools.${at}`);
+  const functions = tools.filter((tool) => !isSearchTool(tool));
+  const choice = payload.tool_choice;
+  const cannotForce = () => invalid('tool_choice: This backend cannot force a web search; use "auto".', 'tool_choice', 'unsupported_tool_option');
+  if (choice === 'required' || isSearchTool(choice)) throw cannotForce();
+  // A named function leaves no room for a search in this turn, and `none` for neither.
+  if (choice === 'none' || (isObject(choice) && choice.type === 'function')) return { protocol: functionProtocol(payload, functions), webSearch: null };
+  if (isObject(choice) && choice.type === 'allowed_tools' && Array.isArray(choice.tools)) {
+    const allowed = choice.tools.filter((entry) => !isSearchTool(entry));
+    const searchAllowed = allowed.length < choice.tools.length;
+    if (searchAllowed && choice.mode === 'required') throw cannotForce();
+    return {
+      protocol: allowed.length > 0 ? functionProtocol({ ...payload, tool_choice: { ...choice, tools: allowed } }, functions) : null,
+      webSearch: searchAllowed ? policy : null,
+    };
+  }
+  return { protocol: functions.length > 0 ? functionProtocol(payload, functions) : null, webSearch: policy };
+}
+
+function functionProtocol(payload: Record<string, unknown>, tools: unknown[]): ToolProtocol | null {
   if (tools.length === 0) {
     refuseChoiceWithoutTools(payload.tool_choice, undefined);
     return null;
@@ -333,7 +367,7 @@ export function chatToolAnswer(
   const choice = last.choices[0]!;
   const content = turn.text === '' && turn.calls.length > 0 ? null : turn.text;
   if (turn.calls.length === 0) {
-    return { ...last, choices: [{ ...choice, message: { role: 'assistant', content: turn.text } }], usage };
+    return { ...last, choices: [{ ...choice, message: { ...choice.message, role: 'assistant', content: turn.text } }], usage };
   }
   if (legacy) {
     const call = turn.calls[0]!;
@@ -371,19 +405,20 @@ export function responsesFunctionCalls(calls: GatewayToolCall[]): ResponsesFunct
   }));
 }
 
-/** A Responses answer with the tool request echoed and the calls as output items. */
+/** A Responses answer with the tool request echoed: the searches, the message, then the calls as output items. */
 export function responsesToolAnswer(
   base: ResponsesResult,
   payload: Record<string, unknown>,
-  p: ToolProtocol,
+  p: ToolProtocol | null,
   calls: GatewayToolCall[],
+  searches: WebSearchCallItem[] = [],
 ): ResponsesResult {
-  const message = base.output.filter((item) => item.type !== 'message' || item.content.some((c) => c.text !== ''));
+  const message = p ? base.output.filter((item) => item.type !== 'message' || item.content.some((c) => c.text !== '')) : base.output;
   return {
     ...base,
     tools: (payload.tools as ResponsesResult['tools']) ?? [],
     tool_choice: (payload.tool_choice as ResponsesResult['tool_choice']) ?? 'auto',
-    parallel_tool_calls: p.parallel,
-    output: [...message, ...responsesFunctionCalls(calls)],
+    parallel_tool_calls: p?.parallel ?? false,
+    output: [...searches, ...message, ...responsesFunctionCalls(calls)],
   };
 }

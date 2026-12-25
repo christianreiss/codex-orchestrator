@@ -164,7 +164,8 @@ describe('any-to-any gateway routing', () => {
         if (assigned === 'grok' || assigned === 'kimi') {
           const streaming = await app.inject({ method: 'POST', url: `${surface.base}${surface.generate}`, headers,
             payload: { stream: true, messages: [{ role: 'user', content: 'hi' }], max_tokens: 64 } });
-          expect(streaming.statusCode).toBe(400);
+          // The OpenAI wire refuses the token limit these CLIs cannot enforce; the Messages API requires one.
+          expect(streaming.statusCode, streaming.body).toBe(surface.surface === 'anthropic' ? 200 : 400);
         }
       } finally { await close(app); }
     });
@@ -504,7 +505,7 @@ describe('any-to-any gateway routing', () => {
     } finally { await close(app); }
   });
 
-  it('applies the backend rules: Grok refuses stream and images on the Anthropic wire', async () => {
+  it('applies the backend rules: Grok streams but refuses images on the Anthropic wire', async () => {
     const { app, runner } = await harness('grok');
     try {
       const headers = { 'x-api-key': KEYS.claude, 'anthropic-version': '2023-06-01' };
@@ -512,8 +513,9 @@ describe('any-to-any gateway routing', () => {
         method: 'POST', url: '/anthropic/v1/messages', headers,
         payload: { model: 'claude-opus-5', max_tokens: 64, stream: true, messages: [{ role: 'user', content: 'hi' }] },
       });
-      expect(streamed.statusCode).toBe(400);
-      expect(streamed.json()).toMatchObject({ type: 'error', error: { code: 'unsupported_generation_control' } });
+      expect(streamed.statusCode, streamed.body).toBe(200);
+      expect(streamed.body).toContain('event: message_stop');
+      runner.mockClear();
       const image = await app.inject({
         method: 'POST', url: '/anthropic/v1/messages', headers,
         payload: { model: 'claude-opus-5', max_tokens: 64, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'url', url: 'https://example.test/a.png' } }, { type: 'text', text: 'hi' }] }] },

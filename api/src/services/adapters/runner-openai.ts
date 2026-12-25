@@ -2,6 +2,8 @@ import { assertRunnerPrompt } from './runner-prompt.js';
 import { runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
 import { randomBytes } from 'node:crypto';
 import { ApiError } from '../../http/errors.js';
+import { requireWebSearch, type WebSearchPolicy } from '../anthropic-web-search.js';
+import { searchCallItems, searchText, type UrlCitation, type WebSearchCallItem } from '../gateway-emulated/openai-web-search.js';
 import {
   assertControlsSupported,
   capabilitiesFor,
@@ -53,6 +55,8 @@ export interface ChatCompletionResult {
       role: 'assistant';
       /** Null only on a tool-call answer without text, as the OpenAI API sends it. */
       content: string | null;
+      /** The web links of a search turn's answer. */
+      annotations?: Array<{ type: 'url_citation'; url_citation: UrlCitation }>;
       tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
       function_call?: { name: string; arguments: string };
     };
@@ -95,7 +99,7 @@ export interface ResponsesMessageItem {
   content: Array<{
     type: 'output_text';
     text: string;
-    annotations: never[];
+    annotations: Array<{ type: 'url_citation' } & UrlCitation>;
     logprobs: never[];
   }>;
 }
@@ -116,8 +120,9 @@ export interface ResponsesResult {
   /** The request's tools, echoed (empty without tools). */
   tools: unknown[];
   tool_choice: unknown;
-  text: { format: { type: 'text' } };
-  output: Array<ResponsesMessageItem | {
+  /** The request's output format, echoed. */
+  text: { format: unknown };
+  output: Array<ResponsesMessageItem | WebSearchCallItem | {
     id: string;
     type: 'function_call';
     call_id: string;
@@ -205,6 +210,36 @@ export class RunnerOpenAiAdapter {
     signal?: AbortSignal,
     options: RunnerTurnOptions = {},
   ): Promise<ChatCompletionResult> {
+    return (await this.chatTurn(messages, model, params, signal, options)).completion;
+  }
+
+  /** A turn with the CLI's native web search; the route checked that this backend has one. */
+  async searchCompletions(
+    messages: OpenAiMessage[],
+    model: string,
+    policy: WebSearchPolicy,
+    params: OpenAiGenerationParams = {},
+    signal?: AbortSignal,
+    options: RunnerTurnOptions = {},
+  ): Promise<{ completion: ChatCompletionResult; searches: WebSearchCallItem[]; tail: string }> {
+    const { completion, result } = await this.chatTurn(messages, model, params, signal, { ...options, webSearch: policy });
+    const transcript = requireWebSearch(result.web_search);
+    const choice = completion.choices[0]!;
+    const { text, tail } = searchText(transcript, choice.message.content ?? '');
+    return {
+      completion: { ...completion, choices: [{ ...choice, message: { ...choice.message, content: text } }] },
+      searches: searchCallItems(transcript),
+      tail,
+    };
+  }
+
+  private async chatTurn(
+    messages: OpenAiMessage[],
+    model: string,
+    params: OpenAiGenerationParams,
+    signal: AbortSignal | undefined,
+    options: RunnerTurnOptions & { webSearch?: WebSearchPolicy },
+  ): Promise<{ completion: ChatCompletionResult; result: RunnerResponse }> {
     // A backend that enforces `system` (Grok, Claude) gets system/developer
     // turns as its system instruction; Codex has nowhere to put one, so they
     // stay inline as `system:` transcript lines.
@@ -217,7 +252,7 @@ export class RunnerOpenAiAdapter {
     if (system) params = { ...params, system: [params.system, system].filter(Boolean).join('\n') };
     const result = await this.runPrompt(prompt, model, images, params, signal, options);
     const usage = runnerOpenAiUsage(result, this.config.engine ?? ENGINE_CODEX);
-    return {
+    return { result, completion: {
       id: `chatcmpl-${randomBytes(12).toString('hex')}`,
       object: 'chat.completion',
       created: Math.floor(Date.now() / 1000),
@@ -230,7 +265,7 @@ export class RunnerOpenAiAdapter {
         },
       ],
       usage,
-    };
+    } };
   }
 
   async responses(
@@ -274,7 +309,7 @@ export class RunnerOpenAiAdapter {
     images: OpenAiMessageImage[],
     params: OpenAiGenerationParams,
     signal?: AbortSignal,
-    options: RunnerTurnOptions = {},
+    options: RunnerTurnOptions & { webSearch?: WebSearchPolicy } = {},
   ): Promise<RunnerResponse> {
     signal?.throwIfAborted();
     assertRunnerPrompt(this.config.engine ?? ENGINE_CODEX, prompt, params.system);
@@ -327,6 +362,7 @@ export class RunnerOpenAiAdapter {
       if (params.max_tokens !== undefined) body.max_tokens = params.max_tokens;
       if (params.system !== undefined) body.system = params.system;
       // A gateway tool turn: the client's tools are in the instructions, the CLI's own stay off.
+      if (options.webSearch) body.web_search = options.webSearch;
       if (options.toolTurn) body.builtin_tools = false;
       if (options.stopTexts?.length) body.stop_texts = options.stopTexts;
       if (options.callTags?.length) body.call_tags = options.callTags;
@@ -396,6 +432,7 @@ export class RunnerOpenAiAdapter {
 }
 
 interface RunnerResponse {
+  web_search?: unknown;
   status?: string;
   usage_known?: boolean;
   output?: unknown;
@@ -554,7 +591,7 @@ export function responseFromChatCompletion(
           {
             type: 'output_text',
             text: content,
-            annotations: [],
+            annotations: (completion.choices[0]?.message.annotations ?? []).map(({ type, url_citation }) => ({ type, ...url_citation })),
             logprobs: [],
           },
         ],

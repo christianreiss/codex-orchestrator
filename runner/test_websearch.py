@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from urllib.parse import urlparse
 
@@ -24,6 +25,7 @@ asyncio.set_event_loop(asyncio.new_event_loop())
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "fixtures", "websearch")
 AUTH = {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test"}}
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
 
 def fixture(name: str) -> str:
@@ -66,10 +68,26 @@ class OptionsTest(unittest.TestCase):
             {"allowed_domains": []},
             {"allowed_domains": ["https://a.test"]},
             {"blocked_domains": "a.test"},
+            {"user_location": {"city": "Berlin"}},
             [],
         ):
             with self.subTest(options=options), self.assertRaises(websearch.PolicyError):
                 websearch.validate_options(options)
+
+    def test_codex_takes_domains_and_a_location(self):
+        location = {"timezone": "Europe/Berlin", "city": 'Si"egen', "country": "DE"}
+        policy = websearch.validate_options({"allowed_domains": ["a.test"], "user_location": location, "max_uses": None}, "codex")
+        settings = websearch.codex_settings(policy)
+        self.assertEqual(settings, [
+            'web_search="live"',
+            'tools.web_search={allowed_domains=["a.test"],location={country="DE",city="Si\\"egen",timezone="Europe/Berlin"}}',
+        ])
+        self.assertEqual(tomllib.loads(settings[1])["tools"]["web_search"]["location"], location)
+        self.assertEqual(websearch.codex_settings({}), ['web_search="live"'])
+        for options in ({"max_uses": 1}, {"blocked_domains": ["b.test"]}, {"user_location": {}}, {"user_location": {"zip": "1"}},
+                        {"user_location": {"city": "a\nb"}}, {"user_location": {"city": 1}}, {"allowed_domains": ["a\n.test"]}):
+            with self.subTest(options=options), self.assertRaises(websearch.PolicyError):
+                websearch.validate_options(options, "codex")
 
     def test_turn_ceiling(self):
         self.assertEqual(websearch.max_turns({"max_uses": 2}), 4)
@@ -290,13 +308,102 @@ class ExecTest(unittest.TestCase):
                 self.assertEqual((result["status"], result["error"], result["output"]), ("fail", message, ""))
                 self.assertNotIn("web_search", result)
 
+    def test_a_tool_turn_stops_at_its_markers_and_keeps_the_searches(self):
+        def delta(text):
+            return line({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}}})
+
+        def block(text):
+            return line({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [{"type": "text", "text": text}]}})
+
+        searched = [delta("Searching."), block("Searching."), call_event("toolu_1", "q"), line({
+            "type": "user", "parent_tool_use_id": None,
+            "tool_use_result": {"query": "q", "results": [{"tool_use_id": "srvtoolu_1", "content": [{"title": "A", "url": "https://a.test/"}]}]},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "x"}]}})]
+        search = {"type": "web_search", "id": "srvtoolu_1", "query": "q", "results": [{"url": "https://a.test/", "title": "A"}]}
+        start = {"type": "text", "text": "Searching."}
+        call = '<call>{"name": "f"}</call>'
+        cases = {
+            "after a search": ([*searched, delta(f"So {call}"), block(f"So {call}"), delta("<result>made up")], [start, search], f"So {call}"),
+            "without a search": ([delta(f"So {call} <result>"), '{"type": "assis'], [], f"So {call} "),
+        }
+        for label, (events, before, answer) in cases.items():
+            def run(cmd, **kwargs):
+                self.assertIn("--include-partial-messages", cmd)
+                self.assertEqual(cmd[cmd.index("--tools") + 1], "WebSearch")
+                stdout = "\n".join(events)
+                proc = subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+                proc.stopped_early = kwargs["stop_when"](stdout.encode() + b"\n")
+                return proc
+
+            with self.subTest(case=label), patch_launch(side_effect=run):
+                result = runner_app._exec_prompt(self.payload(
+                    web_search={}, stop_texts=["<result>"], call_tags=[["<call>", "</call>"]], quoted_tags=[["<call>", "</call>"]]))
+                self.assertEqual((result["status"], result["output"].strip(), result["native_stop_reason"], result["usage_known"]),
+                                 ("ok", answer.strip(), "stop_sequence", False))
+                self.assertEqual(result["web_search"]["requests"], len(before) // 2)
+                *head, last = result["web_search"]["content"]
+                self.assertEqual((head, last["text"].strip()), (before, answer.strip()))
+
+    def test_images_travel_in_the_stream_message(self):
+        seen = {}
+
+        def run(cmd, **kwargs):
+            with open(kwargs["stdin_path"], encoding="utf-8") as handle:
+                seen.update(cmd=cmd, message=json.load(handle))
+            return subprocess.CompletedProcess(cmd, 0, stdout=result_event("seen"), stderr="")
+
+        with patch_launch(side_effect=run):
+            result = runner_app._exec_prompt(self.payload(web_search={}, images=[{"url": PNG}]))
+        self.assertEqual([part["type"] for part in seen["message"]["message"]["content"]], ["image", "text"])
+        self.assertEqual(seen["cmd"][seen["cmd"].index("--input-format") + 1], "stream-json")
+        self.assertEqual(result["web_search"], {"protocol": 1, "requests": 0, "content": []})
+
+    def codex(self, events, **extra):
+        proc = subprocess.CompletedProcess([], 0, stdout="\n".join(map(line, [{"type": "turn.started"}, *events, {"type": "turn.completed"}])), stderr="")
+        payload = self.payload(engine="codex", auth_json={"tokens": {"access_token": "t"}}, model="gpt-6-luna", **extra)
+        with patch_launch(return_value=proc) as launch:
+            return runner_app._exec_prompt(payload), launch.call_args.args[0]
+
+    def test_codex_searches_with_its_own_tool_only(self):
+        def item(**fields):
+            return {"type": "item.completed", "item": fields}
+
+        events = [
+            item(type="agent_message", text="Looking."),
+            {"type": "item.started", "item": {"type": "web_search", "query": "", "action": {"type": "other"}}},
+            # `web.run` (0.177.3): hits, and several queries in one call.
+            item(type="web_search", query="a ...", action={"type": "search", "queries": ["a", "b"]},
+                 results=[{"type": "text_result", "url": "https://a.test", "title": "A", "snippet": "s"}, {"ref_id": "x"}]),
+            # The hosted tool of older models: the query only.
+            item(type="web_search", query="c", action={"type": "search", "query": "c"}),
+            item(type="web_search", query="https://a.test", action={"type": "open_page", "url": "https://a.test"}),
+            item(type="agent_message", text="Done."),
+        ]
+        result, cmd = self.codex(events, web_search={"allowed_domains": ["a.test"]})
+        self.assertEqual((result["status"], result["output"], result["finish_reason"]), ("ok", "Done.", "stop"))
+        self.assertEqual(result["web_search"], {"protocol": 1, "requests": 2, "content": [
+            {"type": "text", "text": "Looking."},
+            {"type": "web_search", "id": None, "query": "a", "queries": ["a", "b"], "results": [{"url": "https://a.test", "title": "A"}]},
+            {"type": "web_search", "id": None, "query": "c", "results": []},
+            {"type": "text", "text": "Done."},
+        ]})
+        self.assertIn('web_search="live"', cmd)
+        self.assertIn('tools.web_search={allowed_domains=["a.test"]}', cmd)
+        self.assertNotIn('web_search="disabled"', cmd)
+        self.assertIn("features.shell_tool=false", cmd)
+
+        plain, cmd = self.codex(events)
+        self.assertNotIn("web_search", plain)
+        self.assertIn('web_search="disabled"', cmd)
+
     def test_refuses_other_engines_and_invalid_options_before_any_process(self):
         with patch_launch() as launch:
             for payload in (
-                runner_app.ExecRequest(auth_json={"tokens": {"access_token": "t"}}, engine="codex", prompt="hi", web_search={}),
+                self.payload(engine="grok", web_search={}),
+                self.payload(engine="kimi", web_search={}),
+                self.payload(engine="codex", web_search={"max_uses": 1}),
                 self.payload(web_search={"user_location": {"city": "Berlin"}}),
                 self.payload(web_search={"allowed_domains": ["a.test"], "blocked_domains": ["b.test"]}),
-                self.payload(web_search={}, images=[{"url": "https://example.com/x.png"}]),
             ):
                 with self.subTest(payload=payload.web_search), self.assertRaises(HTTPException) as ctx:
                     runner_app._exec_prompt(payload)

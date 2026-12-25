@@ -14,16 +14,15 @@
  * (`emulatedWebSearch`), so the two can never disagree about which requests
  * the emulated path takes. Everything it cannot honor is a 400, never a
  * silently dropped option:
- *  - any tool other than one `web_search` server tool (`tools_not_supported`);
+ *  - any other server tool (`tools_not_supported`); custom tools beside the
+ *    search run through the gateway tool protocol (`gateway-tools/anthropic.ts`);
  *  - a backend other than Claude (the CLIs of Codex, Grok and Kimi have no
  *    such tool on this transport);
  *  - `user_location` (the CLI's WebSearch has no location input);
  *  - `allowed_callers` without `"direct"` (dynamic filtering runs search from
  *    code execution, which the CLI does not offer; the default of the
  *    `_20260209`+ versions is answered as a direct call);
- *  - a forcing `tool_choice` (`any` / `tool`) and `disable_parallel_tool_use`;
- *  - image inputs (the search turn runs without the CLI's file tools, so an
- *    attached image could not be read).
+ *  - a forcing `tool_choice` (`any` / `tool`) and `disable_parallel_tool_use`.
  *
  * Synthesized, documented in `docs/interface-api.md`: `encrypted_content` is
  * empty and `page_age` null (the CLI exposes title and URL only), text blocks
@@ -47,6 +46,8 @@ export interface WebSearchPolicy {
   max_uses?: number;
   allowed_domains?: string[];
   blocked_domains?: string[];
+  /** Codex backend only. */
+  user_location?: { country?: string; region?: string; city?: string; timezone?: string };
 }
 
 export interface WebSearchResultBlock {
@@ -164,43 +165,18 @@ export function emulatedWebSearch(payload: Record<string, unknown>, engine: Engi
   }
 
   const choice = payload.tool_choice;
-  if (choice == null) return withoutImages(policy, payload.messages);
+  if (choice == null) return policy;
   if (typeof choice !== 'object' || Array.isArray(choice)) throw invalidTool('tool_choice: Must be an object.', 'tool_choice');
   const { type: choiceType, disable_parallel_tool_use: noParallel } = choice as Record<string, unknown>;
   if (noParallel === true) {
     throw unsupportedOption('tool_choice.disable_parallel_tool_use: This backend cannot prevent parallel web searches.', 'tool_choice.disable_parallel_tool_use');
   }
   if (choiceType === 'none') return null;
-  if (choiceType === 'auto') return withoutImages(policy, payload.messages);
+  if (choiceType === 'auto') return policy;
   if (choiceType === 'any' || choiceType === 'tool') {
     throw unsupportedOption('tool_choice: This backend cannot force a web search; use {"type": "auto"}.', 'tool_choice.type');
   }
   throw invalidTool('tool_choice.type: Use "auto", "any", "tool" or "none".', 'tool_choice.type');
-}
-
-const IMAGE_BLOCK_TYPES = new Set(['image', 'image_url', 'input_image']);
-
-/** A search turn cannot read images; `tool_choice: none` runs as a plain turn and keeps them. */
-function withoutImages(policy: WebSearchPolicy, messages: unknown): WebSearchPolicy {
-  assertNoImages(messages);
-  return policy;
-}
-
-function assertNoImages(messages: unknown): void {
-  if (!Array.isArray(messages)) return;
-  messages.forEach((message, i) => {
-    const content = message && typeof message === 'object' ? (message as Record<string, unknown>).content : undefined;
-    const blocks = Array.isArray(content) ? content : content && typeof content === 'object' ? [content] : [];
-    blocks.forEach((block, j) => {
-      const type = block && typeof block === 'object' ? (block as Record<string, unknown>).type : undefined;
-      if (typeof type === 'string' && IMAGE_BLOCK_TYPES.has(type.toLowerCase().trim())) {
-        throw unsupportedOption(
-          `messages.${i}.content.${j}: Image inputs cannot be combined with web_search on this backend.`,
-          `messages.${i}.content.${j}`,
-        );
-      }
-    });
-  });
 }
 
 /** The runner's neutral transcript (`runner/websearch.py` `parse_stream_result`). */
@@ -208,11 +184,21 @@ export interface RunnerWebSearch {
   requests: number;
   content: Array<
     | { type: 'text'; text: string }
-    | { type: 'web_search'; id: string | null; query: string; results?: Array<{ url: string; title: string }>; error_code?: string }
+    /** `queries`: every query of a call that batched several (Codex); `query` is the first. */
+    | { type: 'web_search'; id: string | null; query: string; queries?: string[]; results?: Array<{ url: string; title: string }>; error_code?: string }
   >;
 }
 
-/** Null when the runner did not answer in the web search protocol (an older runner ignores the field). */
+/** The transcript of a search turn; an older runner ignores the field, and its plain answer must not pass as one. */
+export function requireWebSearch(value: unknown): RunnerWebSearch {
+  const transcript = runnerWebSearch(value);
+  if (transcript) return transcript;
+  throw new ApiError('The runner does not support web search; update the auth runner.', {
+    status: 502, code: 'runner_bad_response', type: 'api_error',
+  });
+}
+
+/** Null when the runner did not answer in the web search protocol. */
 export function runnerWebSearch(value: unknown): RunnerWebSearch | null {
   if (!value || typeof value !== 'object') return null;
   const obj = value as Record<string, unknown>;

@@ -148,9 +148,15 @@ describe('/v1/responses', () => {
     });
   });
 
-  it('refuses non-function tools and a forced call without tools', async () => {
+  it('refuses tools without an equivalent, provider state and a forced call without tools', async () => {
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ tools: [{ type: 'web_search' }] }, 'tools_not_supported'],
+      [{ tools: [{ type: 'web_search', filters: { blocked_domains: ['a.test'] } }] }, 'unsupported_tool_option'],
+      [{ tools: [{ type: 'web_search' }], tool_choice: { type: 'web_search' } }, 'unsupported_tool_option'],
+      [{ previous_response_id: 'resp_1' }, 'unsupported_parameter'],
+      [{ conversation: 'conv_1' }, 'unsupported_parameter'],
+      [{ prompt: { id: 'pmpt_1' } }, 'unsupported_parameter'],
+      [{ input: [{ type: 'item_reference', id: 'msg_1' }, { role: 'user', content: 'x' }] }, 'unsupported_parameter'],
+      [{ text: { format: { type: 'json_schema' } } }, 'invalid_request'],
       [{ tools: [{ type: 'file_search', vector_store_ids: ['vs'] }] }, 'tools_not_supported'],
       [{ tool_choice: 'required' }, 'invalid_request'],
     ];
@@ -166,16 +172,28 @@ describe('/v1/responses', () => {
     }
   });
 
-  it('refuses streaming for /v1/responses', async () => {
+  it('streams the finished response as events without [DONE]', async () => {
     const r = await app.inject({
       method: 'POST',
       url: '/v1/responses',
       headers: { authorization: `Bearer ${key}` },
       payload: { input: 'hi', stream: true },
     });
-    expect(r.statusCode).toBe(400);
-    expect(JSON.parse(r.payload)).toMatchObject({
-      error: { code: 'unsupported_stream' },
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(r.headers['content-type']).toContain('text/event-stream');
+    const events = r.payload.trim().split('\n\n').map((frame) => {
+      const [event, data] = frame.split('\n') as [string, string];
+      const parsed = JSON.parse(data.slice('data: '.length)) as { type: string; sequence_number: number; response?: { status: string; output: unknown[] } };
+      expect(event).toBe(`event: ${parsed.type}`);
+      return parsed;
     });
+    expect(events.map((event) => event.sequence_number)).toEqual(events.map((_, i) => i));
+    expect(events.map((event) => event.type)).toEqual([
+      'response.created', 'response.in_progress', 'response.output_item.added', 'response.content_part.added', 'response.output_text.delta',
+      'response.output_text.done', 'response.content_part.done', 'response.output_item.done', 'response.completed',
+    ]);
+    expect(events[0]!.response).toMatchObject({ status: 'in_progress', output: [] });
+    expect(events[4]).toMatchObject({ delta: 'answer', output_index: 0, content_index: 0 });
+    expect(events.at(-1)!.response).toMatchObject({ status: 'completed', output: [{ content: [{ text: 'answer' }] }] });
   });
 });

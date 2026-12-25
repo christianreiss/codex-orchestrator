@@ -34,7 +34,7 @@ import {
 } from '../transport-capabilities.js';
 import { nativeTokenCount, runnerExecUrl } from './runner-openai.js';
 import {
-  runnerWebSearch,
+  requireWebSearch,
   webSearchContent,
   type ServerToolUseBlock,
   type WebSearchPolicy,
@@ -305,17 +305,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
             });
           }
 
-          // A runner without the web search protocol ignores the field and
-          // answers a plain turn: refuse that answer instead of passing it off
-          // as a search turn that happened to search nothing.
-          const transcript = webSearch ? runnerWebSearch(obj.web_search) : null;
-          if (webSearch && !transcript) {
-            throw new ApiError('The runner does not support web search; update the auth runner.', {
-              status: 502,
-              code: 'runner_bad_response',
-              type: 'api_error',
-            });
-          }
+          const transcript = webSearch ? requireWebSearch(obj.web_search) : null;
 
           activeSignal.throwIfAborted();
           deps.onExecSuccess?.(auth);

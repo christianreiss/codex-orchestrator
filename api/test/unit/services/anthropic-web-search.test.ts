@@ -80,7 +80,6 @@ describe('emulatedWebSearch', () => {
       [{ tools: [tool({ blocked_domains: [] })] }, 'invalid_tool', 'tools.0.blocked_domains'],
       [{ tools: [tool({ name: 'search' })] }, 'invalid_tool', 'tools.0.name'],
       [{ tools: [tool(), tool()] }, 'invalid_tool', 'tools.1'],
-      [{ tools: [tool()], messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }, { type: 'image', source: { type: 'url', url: 'https://a.test/x.png' } }] }] }, 'unsupported_tool_option', 'messages.0.content.1'],
     ];
     for (const [payload, code, param] of cases) {
       expect(refusal(payload), JSON.stringify(payload)).toMatchObject({ status: 400, type: 'invalid_request_error', code, param });

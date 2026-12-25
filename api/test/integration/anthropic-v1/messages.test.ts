@@ -817,7 +817,7 @@ describe('POST /anthropic/v1/responses', () => {
     await app.close();
   });
 
-  it('refuses stream:true with unsupported_stream', async () => {
+  it('streams the finished response as events', async () => {
     const app = await buildApp();
     const r = await app.inject({
       method: 'POST',
@@ -825,11 +825,11 @@ describe('POST /anthropic/v1/responses', () => {
       headers: { authorization: `Bearer ${VALID_KEY}`, ...AV },
       payload: { input: 'hi', stream: true },
     });
-    expect(r.statusCode).toBe(400);
-    expect(JSON.parse(r.payload)).toMatchObject({
-      type: 'error',
-      error: { type: 'invalid_request_error', code: 'unsupported_stream' },
-    });
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(r.payload).toMatch(/^event: response\.created\n/);
+    expect(r.payload).toContain('event: response.output_text.delta\n');
+    expect(r.payload).toContain('event: response.completed\n');
+    expect(r.payload).not.toContain('[DONE]');
     await app.close();
   });
 });
@@ -1113,7 +1113,8 @@ describe('web_search server tool on the emulated path', () => {
   it('refuses what it cannot honor before the runner is asked', async () => {
     const { app, dispatched } = await runnerApp();
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ tools: [{ type: 'web_search_20260209', name: 'web_search' }, { name: 'get_weather', input_schema: { type: 'object' } }] }, 'tools_not_supported'],
+      [{ tools: [{ type: 'web_search_20260209', name: 'web_search' }, { type: 'bash_20250124', name: 'bash' }] }, 'tools_not_supported'],
+      [{ tools: [{ type: 'web_search_20260209', name: 'web_search' }, { name: 'get_weather', input_schema: { type: 'object' } }], tool_choice: { type: 'any' } }, 'unsupported_tool_option'],
       [{ tools: [{ type: 'web_search_20260209', name: 'web_search', user_location: { type: 'approximate', city: 'Berlin' } }] }, 'unsupported_tool_option'],
       [{ tools: [{ type: 'web_search_20260209', name: 'web_search', allowed_callers: ['code_execution_20260120'] }] }, 'unsupported_tool_option'],
       [{ tools: [{ type: 'web_search_20260209', name: 'web_search' }], tool_choice: { type: 'any' } }, 'unsupported_tool_option'],
@@ -1319,7 +1320,8 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
   it('refuses tool requests it cannot honor before the runner is asked', async () => {
     const { app, dispatched } = await toolApp([]);
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ tools: [...TOOLS, { type: 'web_search_20260209', name: 'web_search_server' }] }, 'tools_not_supported'],
+      // The client's own `web_search` tool and the server tool of that name.
+      [{ tools: [...TOOLS, { type: 'web_search_20260209', name: 'web_search' }] }, 'invalid_request'],
       [{ tools: [{ type: 'computer_20250124', name: 'computer', display_width_px: 1, display_height_px: 1 }] }, 'tools_not_supported'],
       [{ tools: [TOOLS[0], TOOLS[0]] }, 'invalid_request'],
       [{ tools: [{ name: 'bad name', input_schema: { type: 'object' } }] }, 'invalid_request'],

@@ -58,15 +58,28 @@ describe('Kimi subscription gateway', () => {
     } finally { await app.close(); }
   });
 
-  it.each(['max_tokens', 'temperature', 'top_p', 'top_k', 'stop', 'stream'])('rejects %s before requesting auth or executing', async control => {
+  it.each(['max_tokens', 'temperature', 'top_p', 'top_k', 'stop'])('rejects %s before requesting auth or executing', async control => {
     const { app, snapshot, dispatched } = await harness();
     try {
-      const values: Record<string, unknown> = { max_tokens: 10, temperature: 0, top_p: 0.5, top_k: 3, stop: ['END'], stream: true, tools: [{ type: 'function', function: { name: 'call' } }] };
+      const values: Record<string, unknown> = { max_tokens: 10, temperature: 0, top_p: 0.5, top_k: 3, stop: ['END'], tools: [{ type: 'function', function: { name: 'call' } }] };
       const reply = await app.inject({ method: 'POST', url: '/kimi/v1/chat/completions', headers: { authorization: 'Bearer kimi-key' }, payload: { messages: [{ role: 'user', content: 'hi' }], [control]: values[control] } });
       expect(reply.statusCode).toBe(400);
       expect(reply.json().error.code).toBe('unsupported_generation_control');
       expect(snapshot).not.toHaveBeenCalled();
       expect(dispatched).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
+  it('streams the finished answer as chunks', async () => {
+    const { app } = await harness();
+    try {
+      const reply = await app.inject({ method: 'POST', url: '/kimi/v1/chat/completions', headers: { authorization: 'Bearer kimi-key' }, payload: {
+        stream: true, messages: [{ role: 'user', content: 'hi' }],
+      } });
+      expect(reply.statusCode, reply.body).toBe(200);
+      expect(reply.headers['content-type']).toContain('text/event-stream');
+      expect(reply.body).toContain('Kimi answer');
+      expect(reply.body.endsWith('data: [DONE]\n\n')).toBe(true);
     } finally { await app.close(); }
   });
 

@@ -81,6 +81,9 @@ import {
   type GatewayWiring,
 } from '../../services/gateway-backends.js';
 import type { Engine } from '../../util/engine.js';
+import { assertImagesSupported, assertNoProviderState, cutMessage, cutText, fallbackControls } from '../../services/gateway-emulated/controls.js';
+import { messagesFormat, responsesFormat, runStructured } from '../../services/gateway-emulated/structured-output.js';
+import { responsesStreamEvents, streamOpenAiWithKeepalive } from '../../services/stream/openai-sse.js';
 import { emulatedTools, rewriteToolHistory, sumUsage, toolUseBlocks } from '../../services/gateway-tools/anthropic.js';
 import type { ClaudeMessageResponse } from '../../services/adapters/runner-claude.js';
 import { runToolTurn, toolCallTags, toolEndTexts, toolInstructions, toolQuotedTags, toolStopTexts } from '../../services/gateway-tools/protocol.js';
@@ -241,6 +244,8 @@ async function mountAnthropicCompatRoutes(
     // The handler's own rule (custom tools on every backend, the web_search
     // server tool on Claude); anything else keeps the provider's answer.
     emulatedTools(payload, backend.engine);
+    messagesFormat(payload);
+    assertImagesSupported(backend.engine, payload.messages);
     assertBackendRequestControls(backend.engine, { stream: payload.stream });
     await models.resolveRequestedModel(payload.model, { lenient: true });
   }, { adapter: true, messagesRules: true });
@@ -255,7 +260,8 @@ async function mountAnthropicCompatRoutes(
   }, { adapter: true });
   const responsesHook = fallbackDispatch(async (req, { backend, models }) => {
     const payload = body(req);
-    if (payload.stream === true) throw new Error('streaming responses are not emulated');
+    assertNoProviderState(payload);
+    responsesFormat(payload);
     assertBackendRequestControls(backend.engine, { stream: payload.stream });
     await models.resolveRequestedModel(payload.model, { lenient: true });
   }, { adapter: true });
@@ -304,7 +310,8 @@ async function mountAnthropicCompatRoutes(
       }
       assertBackendRequestControls(backend.engine, { stream: payload.stream });
       const model = await models.resolveRequestedModel(payload.model, lenient(req));
-      const params = extractParams(payload, { requireMaxTokens: true });
+      const format = messagesFormat(payload);
+      const { params, stops } = fallbackControls(req, reply, backend.engine, extractParams(payload, { requireMaxTokens: true }));
 
       // Prefer top-level `system` over inline system messages. `extractParams`
       // already normalized the string-or-block-array form onto params.system.
@@ -320,7 +327,8 @@ async function mountAnthropicCompatRoutes(
       messages = mergeConsecutiveSameRole(messages);
 
       ensureAdapter(adapter);
-      const turn = async (): Promise<ClaudeMessageResponse> => {
+      const attempt = async (rules: string | null): Promise<ClaudeMessageResponse> => {
+        const system = [params.system, rules].filter(Boolean).join('\n\n') || undefined;
         if (protocol) {
           const instructions = toolInstructions(protocol);
           const { results, turn: parsed } = await runToolTurn(
@@ -328,23 +336,37 @@ async function mountAnthropicCompatRoutes(
             (correction) => adapter.messages(
               messages,
               model,
-              { ...params, system: [params.system, instructions, correction].filter(Boolean).join('\n\n') },
+              { ...params, system: [system, instructions, correction].filter(Boolean).join('\n\n') },
               signal,
-              { toolTurn: true, stopTexts: toolStopTexts(protocol), callTags: toolCallTags(protocol), endTexts: toolEndTexts(), quotedTags: toolQuotedTags(protocol) },
+              { ...(webSearch ? { webSearch } : {}), toolTurn: true, stopTexts: toolStopTexts(protocol), callTags: toolCallTags(protocol), endTexts: toolEndTexts(), quotedTags: toolQuotedTags(protocol) },
             ),
-            (r) => r.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
+            (r) => messageText(afterSearch(r.content)),
             (problem) => req.log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),
           );
           const last = results[results.length - 1]!;
           return {
             ...last,
-            content: [...(parsed.text ? [{ type: 'text' as const, text: parsed.text }] : []), ...toolUseBlocks(parsed.calls)],
+            // The searches and what was said between them, then the parsed end of the answer.
+            content: [
+              ...last.content.slice(0, last.content.length - afterSearch(last.content).length),
+              ...(parsed.text ? [{ type: 'text' as const, text: parsed.text }] : []),
+              ...toolUseBlocks(parsed.calls),
+            ],
             stop_reason: parsed.calls.length > 0 ? 'tool_use' : last.stop_reason,
             usage: sumUsage(results.map((r) => r.usage)),
           };
         }
-        return adapter.messages(messages, model, params, signal, webSearch ? { webSearch } : undefined);
+        return adapter.messages(messages, model, { ...params, ...(system === undefined ? {} : { system }) }, signal, webSearch ? { webSearch } : undefined);
       };
+      const turn = (): Promise<ClaudeMessageResponse> => runStructured(format, async (rules) => cutMessage(await attempt(rules), stops), {
+        textOf: (message) =>
+          ['tool_use', 'max_tokens', 'refusal'].includes(message.stop_reason ?? '') ? null : messageText(afterSearch(message.content)),
+        withText: (message, json) => ({
+          ...message,
+          content: [...message.content.slice(0, message.content.length - afterSearch(message.content).length), { type: 'text', text: json }],
+        }),
+        merge: (first, second) => ({ ...second, usage: sumUsage([first.usage, second.usage]) }),
+      }, (problem) => req.log.warn({ problem }, 'gateway structured output: corrected retry'));
 
       if (payload.stream === true) {
         // Headers and pings go out while the backend works: clients drop a
@@ -414,7 +436,7 @@ async function mountAnthropicCompatRoutes(
     }
     assertBackendRequestControls(backend.engine, { stream: payload.stream });
     const model = await models.resolveRequestedModel(payload.model, lenient(req));
-    const params = extractParams(payload);
+    const { params, stops } = fallbackControls(req, reply, backend.engine, extractParams(payload));
     ensureAdapter(adapter);
     const result = await adapter.messages(
       [{ role: 'user', content: prompt }],
@@ -423,8 +445,7 @@ async function mountAnthropicCompatRoutes(
       signal,
     );
 
-    let text = '';
-    for (const b of result.content ?? []) if (b.type === 'text') text += b.text;
+    const text = cutText(messageText(result.content ?? []), stops);
 
     if (payload.stream === true) {
       // Re-shape as a Message before streaming so the event sequence matches.
@@ -501,8 +522,7 @@ async function mountAnthropicCompatRoutes(
     },
   });
 
-  // POST /anthropic/v1/responses — OpenAI-style responses wrapping a Claude
-  // call. Streaming is refused here: the wrapped call has no SSE mapping.
+  // POST /anthropic/v1/responses — OpenAI-style responses wrapping a Claude call.
   app.route({
     method: 'POST',
     url: '/anthropic/v1/responses',
@@ -516,16 +536,8 @@ async function mountAnthropicCompatRoutes(
     handler: async (req, reply) => runGeneration(reply, async (signal) => {
       const { backend, adapter, models } = await deps.backend(req);
       const payload = (req.body ?? {}) as Record<string, unknown>;
-      if (payload.stream === true) {
-        throw new ApiError(
-          'Streaming responses are not implemented for this backend yet.',
-          {
-            status: 400,
-            code: 'unsupported_stream',
-            type: 'invalid_request_error',
-          },
-        );
-      }
+      assertNoProviderState(payload);
+      const format = responsesFormat(payload);
       assertBackendRequestControls(backend.engine, { stream: payload.stream });
       const messages = normalizeResponsesInput(payload.input, payload.instructions);
       if (!messages) {
@@ -537,10 +549,23 @@ async function mountAnthropicCompatRoutes(
         });
       }
       const model = await models.resolveRequestedModel(payload.model, lenient(req));
-      const params = extractParams(payload);
+      const { params, stops } = fallbackControls(req, reply, backend.engine, extractParams(payload));
       ensureAdapter(adapter);
-      const result = await adapter.messages(messages, model, params, signal);
-      return responseFromMessage(result, backend.engine);
+      const turn = async () => {
+        const result = await runStructured<ClaudeMessageResponse>(format, async (rules) => cutMessage(await adapter.messages(
+          messages, model, rules ? { ...params, system: [params.system, rules].filter(Boolean).join('\n\n') } : params, signal,
+        ), stops), {
+          textOf: (message) => (['max_tokens', 'refusal'].includes(message.stop_reason ?? '') ? null : messageText(message.content)),
+          withText: (message, json) => ({ ...message, content: [{ type: 'text' as const, text: json }] }),
+          merge: (first, second) => ({ ...second, usage: sumUsage([first.usage, second.usage]) }),
+        }, (problem) => req.log.warn({ problem }, 'gateway structured output: corrected retry'));
+        return responseFromMessage(result, backend.engine);
+      };
+      if (payload.stream === true) {
+        await streamOpenAiWithKeepalive(reply, async () => responsesStreamEvents(await turn()), undefined, undefined, 'responses');
+        return reply;
+      }
+      return turn();
     }),
   });
 
@@ -636,6 +661,14 @@ function asAnthropicNotFound(err: unknown): never {
     throw new ApiError(err.message, { status: 404, code: err.code, type: 'not_found_error', param: err.param ?? 'model' });
   }
   throw err;
+}
+
+const messageText = (content: ClaudeMessageResponse['content']): string =>
+  content.map((block) => (block.type === 'text' ? block.text : '')).join('');
+
+/** The blocks after the last web search result: the answer itself, without what was said between searches. */
+function afterSearch(content: ClaudeMessageResponse['content']): ClaudeMessageResponse['content'] {
+  return content.slice(content.findLastIndex((block) => block.type !== 'text') + 1);
 }
 
 function ensureAdapter(adapter: RunnerClaudeAdapter | null): asserts adapter is RunnerClaudeAdapter {

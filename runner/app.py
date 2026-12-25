@@ -288,8 +288,9 @@ class ExecRequest(BaseModel):
     web_search: Optional[dict] = Field(
         None,
         description=(
-            "Claude only: run the turn with the CLI's native WebSearch tool, bounded by "
-            "max_uses / allowed_domains / blocked_domains (see websearch.py)"
+            "Claude and Codex: run the turn with the CLI's own web search as its only tool. Claude takes "
+            "max_uses / allowed_domains / blocked_domains, Codex allowed_domains / user_location "
+            "(see websearch.py)"
         ),
     )
     builtin_tools: Optional[bool] = Field(
@@ -368,15 +369,12 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
     timeout = payload.timeout_seconds or 30.0
     web_search_policy = None
     if payload.web_search is not None:
-        if engine != "claude":
+        if engine not in websearch.OPTIONS:
             raise HTTPException(400, f"{engine} exec does not support web_search")
         try:
-            web_search_policy = websearch.validate_options(payload.web_search)
+            web_search_policy = websearch.validate_options(payload.web_search, engine)
         except websearch.PolicyError as exc:
             raise HTTPException(400, str(exc)) from None
-        if payload.images:
-            # The search turn has no file tools, so the CLI could not read them.
-            raise HTTPException(400, "web_search cannot be combined with image inputs")
     if engine in ("grok", "kimi"):
         backend = grok if engine == "grok" else kimi
         supplied = [name for name in ("max_tokens", "temperature", "top_p", "top_k", "stop_sequences")
@@ -392,12 +390,14 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
     try:
         timeout = payload.timeout_seconds or 30.0
         image_paths = _materialize_exec_images(payload.images or [], home_dir)
-        if web_search_policy is not None:
-            return claude.exec_web_search(payload, prompt, env, home_dir, web_search_policy, timeout, cancelled)
+        if web_search_policy is not None and engine == "claude":
+            return claude.exec_web_search(payload, prompt, env, home_dir, web_search_policy, timeout, cancelled,
+                                          image_paths)
         stdin_path = None
         debug_file = None
         watch = None
         if engine == "claude":
+            watch = claude.stop_watch(payload)
             debug_file = os.path.join(home_dir, "cli-debug.log")
             system_file = None
             if payload.system and len(payload.system.strip().encode("utf-8")) > ARGV_SAFE_BYTES:
@@ -414,26 +414,21 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 payload.model,
                 system=payload.system,
                 max_tokens=payload.max_tokens,
-                output_format="stream-json" if payload.stop_texts or payload.call_tags or payload.end_texts else "json",
+                output_format="json" if watch is None else "stream-json",
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
                 stream_input=composed,
                 debug_file=debug_file,
             )
-            if payload.stop_texts or payload.call_tags or payload.end_texts:
-                pairs = [(pair[0][:200], pair[1][:200]) for pair in payload.call_tags or [] if len(pair) == 2]
-                quoted = [(pair[0][:200], pair[1][:200]) for pair in payload.quoted_tags or [] if len(pair) == 2]
-                watch = claude_stream.StopWatch([text[:200] for text in payload.stop_texts or []], pairs,
-                                                [text[:200] for text in payload.end_texts or []], quoted)
         elif engine in ("grok", "kimi"):
             cmd = (grok if engine == "grok" else kimi).build_command(prompt, home_dir, payload.model, payload.system)
         elif engine == "codex":
+            search = websearch.codex_settings(web_search_policy) if web_search_policy is not None else None
             if len(prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
                 # `codex exec -` reads the prompt from stdin.
                 stdin_path = write_exec_file(home_dir, "prompt.txt", prompt)
-                cmd = codex.build_command("-", payload.model, image_paths, json_output=True, catalog=True)
-            else:
-                cmd = codex.build_command(prompt, payload.model, image_paths, json_output=True, catalog=True)
+            cmd = codex.build_command("-" if stdin_path else prompt, payload.model, image_paths,
+                                      json_output=True, catalog=True, search=search)
         start = time.perf_counter()
         proc = None
         outcome = "error"
@@ -470,13 +465,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         # rewrite carries no lineage worth returning.
 
         if watch is not None and getattr(proc, "stopped_early", False):
-            # Stopped at a stop text: the answer is what came before it. The
-            # CLI wrote no result, so usage is unknown.
-            result.update(
-                status="ok", output=watch.answer(), native_stop_reason="stop_sequence", finish_reason="stop",
-                usage_known=False, reasoning_tokens=None, input_tokens=None, output_tokens=None,
-                cache_creation_input_tokens=None, cache_read_input_tokens=None,
-            )
+            result.update(claude.stopped_result(watch))
             return result
 
         parsed = (claude.parse_result(stdout) if engine == "claude" else
@@ -544,6 +533,8 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             result.update(status="fail", output="", error=(parsed["error"] or "codex exec failed")[-500:])
         else:
             result.update(status="ok", output=parsed["output"], finish_reason=parsed["finish_reason"])
+            if web_search_policy is not None:
+                result["web_search"] = websearch.transcript(parsed["content"])
         return result
     finally:
         shutil.rmtree(home_dir, ignore_errors=True)

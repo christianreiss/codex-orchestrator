@@ -2,8 +2,8 @@
 
 Every runner turn answers someone else's text while a leased subscription
 credential lies in the CLI's home. So no turn gets a built-in tool, and no CLI
-may attach a local file because the text names it. The web-search turn keeps
-exactly one tool (`websearch.py`). Kimi carries its switches in `kimi.py`.
+may attach a local file because the text names it. A web search turn (Claude,
+Codex) keeps exactly one tool, the engine's own search (`websearch.py`). Kimi carries its switches in `kimi.py`.
 
 `probe_no_tools.py` proves the result with the real CLIs of the image; run it
 whenever a CLI pin moves.
@@ -30,17 +30,24 @@ _CODEX_FEATURES_OFF = (
     "shell_tool", "unified_exec", "multi_agent", "multi_agent_v2", "view_image", "apps",
     "plugins", "image_generation", "goals", "hooks", "tool_suggest",
 )
+CODEX_NO_SEARCH = ('web_search="disabled"',)
+
+
+def _codex_switches(search: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        part for setting in (
+            *(f"features.{name}=false" for name in _CODEX_FEATURES_OFF),
+            "agents.enabled=false",
+            "mcp_servers={}",
+            *search,
+            "tools.experimental_request_user_input={enabled=false}",
+        ) for part in ("-c", setting)
+    )
+
+
 #: An unknown key makes Codex refuse to start, so a pin that renames one fails
 #: the image build (see `write_codex_models`), not a request.
-CODEX_SWITCHES = tuple(
-    part for setting in (
-        *(f"features.{name}=false" for name in _CODEX_FEATURES_OFF),
-        "agents.enabled=false",
-        "mcp_servers={}",
-        'web_search="disabled"',
-        "tools.experimental_request_user_input={enabled=false}",
-    ) for part in ("-c", setting)
-)
+CODEX_SWITCHES = _codex_switches(CODEX_NO_SEARCH)
 
 #: The model catalog names tools no setting can switch off (apply_patch, the
 #: code-mode `exec`, the clock).
@@ -63,10 +70,11 @@ def _codex_catalog_models() -> frozenset:
         return frozenset()
 
 
-def codex_args(model: str | None) -> list[str]:
+def codex_args(model: str | None, search: list[str] | None = None) -> list[str]:
     """Switches for `codex exec`. A model newer than the pinned CLI keeps its
-    online catalog entry: it may still name a tool, but none that can act."""
-    args = list(CODEX_SWITCHES)
+    online catalog entry: it may still name a tool, but none that can act.
+    `search` (`websearch.codex_settings`) leaves Codex's web search as the only tool."""
+    args = list(_codex_switches(tuple(search)) if search else CODEX_SWITCHES)
     if isinstance(model, str) and model.strip() in _codex_catalog_models():
         args.extend(["-c", f"model_catalog_json={json.dumps(CODEX_MODELS_FILE)}"])
     return args

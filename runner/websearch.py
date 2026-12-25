@@ -1,4 +1,9 @@
-"""Anthropic web search on the emulated `/anthropic/v1` surface.
+"""Web search turns: a CLI turn whose only tool is the engine's own web search.
+
+Claude and Codex have one; `validate_options` says what each can honor, and
+both answer with the same neutral block list (`web_search` in the result).
+Codex's search is a config switch (`codex_settings`) and its events are read
+in `codex.py`; the rest of this module is Claude's.
 
 The Messages API's server tool `web_search` has no provider-side equivalent on
 a subscription credential, but Claude Code has a native `WebSearch` tool that
@@ -71,14 +76,36 @@ class PolicyError(ValueError):
     """A web search option this transport cannot honor or does not accept."""
 
 
-def validate_options(options: dict) -> dict:
+#: What each CLI's search can be told. Codex has no per-turn cap and no block
+#: list (0.177.3 refuses both settings); Claude's WebSearch takes no location.
+OPTIONS = {
+    "claude": ("max_uses", "allowed_domains", "blocked_domains"),
+    "codex": ("allowed_domains", "user_location"),
+}
+LOCATION_KEYS = ("country", "region", "city", "timezone")
+MAX_LOCATION_CHARS = 100
+
+
+def _location(value: object) -> dict:
+    if not isinstance(value, dict) or not value or set(value) - set(LOCATION_KEYS):
+        raise PolicyError(f"web_search.user_location takes: {', '.join(LOCATION_KEYS)}")
+    for key, entry in value.items():
+        if not isinstance(entry, str) or not entry.strip() or len(entry) > MAX_LOCATION_CHARS or not entry.isprintable():
+            raise PolicyError(f"web_search.user_location.{key} must be a short text")
+    return {key: value[key].strip() for key in LOCATION_KEYS if key in value}
+
+
+def validate_options(options: dict, engine: str = "claude") -> dict:
     """Return the normalized policy, or raise PolicyError."""
     if not isinstance(options, dict):
         raise PolicyError("web_search must be an object")
-    unknown = sorted(set(options) - {"max_uses", "allowed_domains", "blocked_domains"})
+    options = {key: value for key, value in options.items() if value is not None}
+    unknown = sorted(set(options) - set(OPTIONS[engine]))
     if unknown:
-        raise PolicyError(f"web_search does not accept: {', '.join(unknown)}")
+        raise PolicyError(f"web_search on {engine} does not accept: {', '.join(unknown)}")
     policy: dict = {}
+    if "user_location" in options:
+        policy["user_location"] = _location(options["user_location"])
     max_uses = options.get("max_uses")
     if max_uses is not None:
         if type(max_uses) is not int or not 1 <= max_uses <= MAX_USES_LIMIT:
@@ -91,12 +118,26 @@ def validate_options(options: dict) -> dict:
         if not isinstance(value, list) or not value or len(value) > MAX_DOMAINS:
             raise PolicyError(f"web_search.{key} must list 1 to {MAX_DOMAINS} domains")
         for entry in value:
-            if not isinstance(entry, str) or not entry.strip() or len(entry) > MAX_DOMAIN_CHARS or "://" in entry:
+            if not isinstance(entry, str) or not entry.strip() or len(entry) > MAX_DOMAIN_CHARS or "://" in entry or not entry.isprintable():
                 raise PolicyError(f"web_search.{key} entries must be bare domains without a scheme")
         policy[key] = [entry.strip() for entry in value]
     if "allowed_domains" in policy and "blocked_domains" in policy:
         raise PolicyError("web_search accepts allowed_domains or blocked_domains, not both")
     return policy
+
+
+def codex_settings(policy: dict) -> list[str]:
+    """The `-c` values that switch Codex's own search on, bounded by the policy."""
+    # A JSON string is a valid TOML string for the printable text allowed above.
+    def text(value):
+        return json.dumps(value, ensure_ascii=False)
+    fields = []
+    if "allowed_domains" in policy:
+        fields.append(f"allowed_domains={text(policy['allowed_domains'])}")
+    if "user_location" in policy:
+        location = ",".join(f"{key}={text(value)}" for key, value in policy["user_location"].items())
+        fields.append(f"location={{{location}}}")
+    return ['web_search="live"', *([f"tools.web_search={{{','.join(fields)}}}"] if fields else [])]
 
 
 def max_turns(policy: dict) -> int:
@@ -126,10 +167,12 @@ def build_command(
     model: Optional[str] = None,
     system_file: Optional[str] = None,
     stream_input: bool = False,
+    partial: bool = False,
 ) -> list[str]:
     """`claude --print` with the native WebSearch tool as its only tool. The
     caller feeds the prompt as stdin: a conversation can outgrow one argument.
-    `stream_input` reads it as a stream-json message (`claude.stream_input`)."""
+    `stream_input` reads it as a stream-json message (`claude.stream_input`);
+    `partial` streams the text as it is written, for `claude_stream.StopWatch`."""
     settings, mcp_path = prepare(home_dir, policy)
     cmd = [cli_path, "--print"]
     if isinstance(model, str) and model.strip():
@@ -149,6 +192,8 @@ def build_command(
     ])
     if stream_input:
         cmd.extend(["--input-format", "stream-json"])
+    if partial:
+        cmd.append("--include-partial-messages")
     return cmd
 
 
@@ -284,15 +329,11 @@ def _searches(call: dict, tool_result: dict, structured: object) -> list[dict]:
     return out
 
 
-def parse_stream_result(stdout: str) -> Optional[dict]:
-    """Parse `claude --print --output-format stream-json --verbose` stdout.
-
-    Returns None when the stream is not the expected shape (unparseable line,
-    no terminal `result` event): the caller fails closed, exactly like the
-    `--output-format json` parser.
-    """
+def _read_stream(stdout: str) -> Optional[tuple[list[dict], int, Optional[dict]]]:
+    """(blocks, how many of them precede the last tool result's answer, `result` event)."""
     calls: dict[str, dict] = {}
     content: list[dict] = []
+    answered = 0
     final = None
     for line in stdout.split("\n"):
         if not line.strip():
@@ -334,11 +375,14 @@ def parse_stream_result(stdout: str) -> Optional[dict]:
                     continue
                 structured = event.get("tool_use_result") if len(results) == 1 else None
                 call["searches"] = _searches(call, tool_result, structured)
-    if not isinstance(final, dict) or not isinstance(final.get("result"), str):
-        return None
+            if results:
+                answered = len(content)
 
     blocks_out: list[dict] = []
-    for block in content:
+    before_answer = 0
+    for at, block in enumerate(content):
+        if at == answered:
+            before_answer = len(blocks_out)
         if block["type"] != "pending":
             blocks_out.append(block)
             continue
@@ -347,7 +391,38 @@ def parse_stream_result(stdout: str) -> Optional[dict]:
         blocks_out.extend(call.get("searches") or [
             {"type": "web_search", "id": None, "query": call["query"], "error_code": "unavailable"},
         ])
-    requests = sum(1 for b in blocks_out if b["type"] == "web_search" and "results" in b)
+    return blocks_out, before_answer if answered < len(content) else len(blocks_out), final
+
+
+def transcript(blocks: list[dict]) -> dict:
+    """The `web_search` object of a result; the API refuses an answer without it."""
+    requests = sum(1 for block in blocks if block["type"] == "web_search" and "results" in block)
+    return {"protocol": PROTOCOL, "requests": requests, "content": blocks}
+
+
+def stopped_transcript(stdout: str, answer: str) -> dict:
+    """The transcript of a run stopped at a stop text: the searches that ran,
+    then the answer up to the stop (`claude_stream.StopWatch.answer`)."""
+    # The stop can cut the last line short; a search turn has no other reason
+    # for an unreadable one.
+    read = _read_stream(stdout[:stdout.rfind("\n") + 1])
+    blocks = read[0][:read[1]] if read is not None else []
+    return transcript([*blocks, *([{"type": "text", "text": answer}] if answer.strip() else [])])
+
+
+def parse_stream_result(stdout: str) -> Optional[dict]:
+    """Parse `claude --print --output-format stream-json --verbose` stdout.
+
+    Returns None when the stream is not the expected shape (unparseable line,
+    no terminal `result` event): the caller fails closed, exactly like the
+    `--output-format json` parser.
+    """
+    read = _read_stream(stdout)
+    if read is None:
+        return None
+    blocks, _, final = read
+    if not isinstance(final, dict) or not isinstance(final.get("result"), str):
+        return None
 
     usage = final.get("usage") if isinstance(final.get("usage"), dict) else {}
     counts = {key: _count(usage.get(key)) for key in (
@@ -371,7 +446,7 @@ def parse_stream_result(stdout: str) -> Optional[dict]:
         "usage_known": all(value is not None for value in counts.values()),
         "reasoning_tokens": _count(details.get("thinking_tokens")) if isinstance(details, dict) else None,
         **counts,
-        "web_search": {"protocol": PROTOCOL, "requests": requests, "content": blocks_out},
+        "web_search": transcript(blocks),
     }
 
 

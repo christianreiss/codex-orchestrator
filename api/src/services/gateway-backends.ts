@@ -417,10 +417,10 @@ export function anthropicModelObject(info: GatewayModelInfo): { id: string } & R
 // Controls.
 
 /**
- * Request-level controls the surface itself would otherwise synthesize
- * (`stream`) or reject later (`tools`, `top_k`). The Grok gateway contract
- * refuses them outright before any credential is touched; the other backends
- * keep their existing behaviour (SSE synthesized from the completed answer).
+ * Request-level controls, checked before any credential is touched. `stream`
+ * only has to be a boolean: no CLI streams to the gateway, so it writes the
+ * SSE itself from the finished answer on every backend. Grok and Kimi refuse
+ * `tools` and `top_k` here; the other backends refuse theirs in the adapter.
  */
 export function assertBackendRequestControls(
   engine: Engine,
@@ -438,7 +438,7 @@ export function assertBackendRequestControls(
   }
   if (engine !== ENGINE_GROK && engine !== ENGINE_KIMI) return;
   assertControlsSupported(
-    { stream: controls.stream === true ? true : undefined, tools: controls.tools, top_k: controls.top_k },
+    { tools: controls.tools, top_k: controls.top_k },
     capabilitiesFor('runner-cli', engine),
   );
 }

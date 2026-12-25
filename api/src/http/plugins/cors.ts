@@ -93,6 +93,7 @@ export const corsPlugin = fp(
             // provider API key source did nothing (see gateway-dispatch.ts).
             'x-gateway-source',
             'x-gateway-fallback',
+            'x-gateway-ignored',
             // Upstream source: the provider's rate-limit headers, which the
             // forward passes through (CORS has no wildcard with credentials).
             ...PROVIDER_QUOTA_HEADERS,
