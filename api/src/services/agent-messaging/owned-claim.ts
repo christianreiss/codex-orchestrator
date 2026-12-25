@@ -30,7 +30,7 @@ import {
   ownedFreshStartAllowed,
   type OwnedMessage,
 } from './owned-delivery.js';
-import { isImmediateInformation } from './smart-queue.js';
+import { BUSY_TURN_HINT, isImmediateInformation } from './smart-queue.js';
 import { prepareOwnedPresentations } from './owned-presentations.js';
 import { ownedConferenceAdmissionOpen, stageConferenceInviteOutcome } from './conference-protocol.js';
 import { isInFlightMessage, isWorkMessage } from './held-work.js';
@@ -605,7 +605,11 @@ export async function claimOwnedDelivery(
         JSON.stringify(
           decorate(
             snapshot,
-            { ...deliveryView(selected, decrypt(body.contentEnc, keyring), sender, target), ...forwardedView(body, keyring) },
+            {
+              ...deliveryView(selected, decrypt(body.contentEnc, keyring), sender, target),
+              ...forwardedView(body, keyring),
+              ...(options.pollReceiver !== true && isImmediateInformation(selected, true) ? { busy_turn_hint: BUSY_TURN_HINT } : {}),
+            },
             selected,
           ),
         ),

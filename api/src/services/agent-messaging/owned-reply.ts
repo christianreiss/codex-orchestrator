@@ -41,6 +41,7 @@ import {
 } from './normalize.js';
 import { messageForParticipant, messageMetadata, newQueuedMessage } from './views.js';
 import { deliveryReceiptFields } from './presence-feedback.js';
+import { waitingCoordinationFields } from './waiting-coordination.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import { TERMINAL_MESSAGE_STATUSES } from './constants.js';
 import { stageConferenceInviteOutcome } from './conference-protocol.js';
@@ -486,6 +487,7 @@ export async function replyOwnedMessage(
     ...deliveryTimingReceipt(String(result.message.delivery_timing ?? 'after_turn'), !!target?.currentSessionId &&
       receivesImmediately(target.engine, current.sessions.get(target.currentSessionId)?.receiver)),
     ...deliveryReceiptFields(presence, target ? ownedDeliveryHintContext(runtime, current, target, presence) : {}),
+    ...waitingCoordinationFields(current, String(result.message.conversation_id), session!.agentBusAddressId!, parentId),
     observed_at: nowIso(),
   };
 }

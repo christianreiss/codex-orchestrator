@@ -544,7 +544,11 @@ func TestImmediateBudgetRestartAndStaleClaudeIdleCannotReopenTurn(t *testing.T) 
 
 func TestImmediatePromptKeepsCurrentWorkUntilNaturalTurnBoundary(t *testing.T) {
 	for _, kind := range []string{"message", "reply", "publication"} {
-		prompt := nativePeerPrompt(map[string]any{"message_id": "update", "kind": kind, "delivery_timing": "immediate", "content": "information"})
+		prompt := nativePeerPrompt(map[string]any{"message_id": "update", "kind": kind, "delivery_timing": "immediate", "content": "information", "busy_turn_hint": "later ones stay queued"})
+		// The server's hint about later immediate messages reaches the model unchanged.
+		if !strings.Contains(prompt, `"busy_turn_hint":"later ones stay queued"`) {
+			t.Fatalf("immediate prompt lost the busy turn hint: %s", prompt)
+		}
 		if !strings.Contains(prompt, "continue your current work") || !strings.Contains(prompt, "leave this informational delivery pending") || !strings.Contains(prompt, "only at a natural turn boundary") {
 			t.Fatalf("immediate guidance does not preserve current work: %s", prompt)
 		}

@@ -49,6 +49,10 @@ nothing while another Portal message is on offer; the registration reports
 else the claim is refused with `delivery_timing_unsupported`). Exact native/receiver authorization is revalidated at commit.
 Claude's separate ordered `turn_proof` activity evidence governs turn boundaries,
 without replacing existing activity-progress freshness or creating SQL probes.
+A claimed immediate delivery to a native receiver carries `busy_turn_hint`, a fixed
+sentence saying that later immediate messages of this busy turn stay queued and that
+`agent_wait` reads them. Receivers pass the delivery on whole, so it needs no wrapper
+update; other deliveries, digests and external polls never have it.
 See [delivery timing](agent-messaging-timing.md) for ordering and native limits.
 
 ## Owner stream negotiation
@@ -3265,6 +3269,13 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `agent_send` with `delivery_class: "coordination"` or `agent_reply` in an
   open conversation, which are delivered beside held work. Information,
   non-listening recipients and messages no longer queued never carry it.
+  When coordination addressed to the sender is still queued in the same
+  conversation, the receipt adds `waiting_coordination: {count, after,
+  last_sequence}` and `waiting_hint`: `agent_wait` with that `conversation_id` and
+  `after` reads those messages. Reading acknowledges nothing, so they stay counted
+  until delivered; a sender that has read up to `last_sequence` can ignore the
+  field. Expired messages, other delivery classes and the message a reply answers
+  are not counted. Relay replies and `/external/v1` responses never carry it.
   Local messaging tools show operation/error code without internal session
   paths. Uncertain transport/server errors and HTTP 408/429 retain the same-UUID
   retry hint; permanent 4xx rejections require correcting the request instead.

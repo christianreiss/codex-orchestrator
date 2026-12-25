@@ -66,7 +66,14 @@ SUPERVISOR/1 result notice still queued for that work are then settled as
 processed and present no further native turn. Questions and every other
 delivery keep their normal path; the busy-spell budget is unchanged.
 
-Additional updates remain queued rather than flooding a running turn.
+Additional updates remain queued rather than flooding a running turn. The recipient
+learns this inside the turn, from the server and without a wrapper update (feedback
+7ca4c81e): an immediate delivery carries `busy_turn_hint`, which says that later
+immediate messages of this turn stay queued and that `agent_wait` reads them; and the
+receipt of its own `agent_send` or `agent_reply` counts the coordination still queued
+for it in that conversation (`waiting_coordination`, `waiting_hint`; see
+[interface-api.md](interface-api.md)). Neither changes the budget or acknowledges
+anything. Kimi has no immediate insertion, so it gets the receipt fields only.
 
 The operator's answer to the agent's own `agent_portal_ask` question takes the same
 path (cxx 1.0.1, server capability `portal_answer_immediate_v1`): a busy receiver

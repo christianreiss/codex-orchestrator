@@ -25,6 +25,7 @@ import { stageUpdate } from '../../control-plane/state/rows.js';
 import { ownedAddressPresence, ownedDeliveryHintContext } from '../../control-plane/state/presence-notices.js';
 import { openConversationFields } from './open-conversation.js';
 import { deliveryReceiptFields } from './presence-feedback.js';
+import { waitingCoordinationFields } from './waiting-coordination.js';
 import {
   assertQueuePolicyReplay,
   coalescedEventStats,
@@ -386,6 +387,7 @@ export async function sendOwnedMessage(
     ...deliveryTimingReceipt(String(result.message.delivery_timing ?? 'after_turn'), !!target?.currentSessionId &&
       receivesImmediately(target.engine, current.sessions.get(target.currentSessionId)?.receiver)),
     ...deliveryReceiptFields(presence, target ? ownedDeliveryHintContext(runtime, current, target, presence, message) : {}),
+    ...waitingCoordinationFields(current, String(result.message.conversation_id), first.agentBusAddressId),
     observed_at: nowIso(),
   };
 }

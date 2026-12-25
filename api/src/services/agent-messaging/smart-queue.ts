@@ -87,6 +87,13 @@ export function isImmediateInformation(
 }
 
 /**
+ * Travels inside an immediate delivery, so the turn it lands in knows that the
+ * slot is spent (feedback 7ca4c81e). Costs context on every such delivery.
+ */
+export const BUSY_TURN_HINT =
+  'Later immediate messages of this busy turn are not inserted; they stay queued. Read them with agent_wait (conversation_id, after = last sequence you saw).';
+
+/**
  * Whether the recipient takes `immediate` mail as such. An external REST client
  * (`/external/v1`, engine `external`) has no native turn: its poll fetches every
  * message as it comes, so immediate is what it always gets (feedback bc801c25).
