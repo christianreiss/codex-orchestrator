@@ -3305,9 +3305,11 @@ not touch `sandbox_mode`, and no MCP tool that needs approval runs under either
 policy. It is skipped when the caller chose a policy (`-c approval_policy=…`,
 `-a`, `--dangerously-bypass-approvals-and-sandbox`/`--yolo`,
 `--approve-for-me`/`--not-so-yolo`) or when the effective reviewer is
-`auto_review` (explicit `-c approvals_reviewer`, else the selected profile
+`auto_review` (`--approvals-reviewer auto-review` or `auto_review` from 0.180, which
+beats every `-c`, else an explicit `-c approvals_reviewer`, else the selected profile
 sidecar, else root `config.toml`): Guardian then reviews requests under the
-configured policy. When the override is added, the broker's unattended granular
+configured policy. With no reviewer chosen anywhere, `never` stays, although Codex
+0.180 itself defaults an OpenAI `workspace-write` session to automatic review. When the override is added, the broker's unattended granular
 policy is left out, so a launch carries one `approval_policy`. A user-typed
 `cdx exec …` keeps native behaviour, and unattended peer deliveries keep the
 broker's granular policy (under which native exec also refuses escalations and

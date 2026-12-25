@@ -31,7 +31,7 @@ func TestExecuteApprovalOverride(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{"no config reads as the default user reviewer", nil, execute(), never},
+		{"no reviewer chosen keeps never", nil, execute(), never},
 		{"fleet posture with user reviewer", userRoot, execute(), never},
 		{"auto_review keeps Guardian on the configured policy", autoRoot, execute(), ""},
 		{"legacy guardian_subagent alias", map[string]string{"config.toml": "approvals_reviewer = 'guardian_subagent'\n"}, execute(), ""},
@@ -40,6 +40,14 @@ func TestExecuteApprovalOverride(t *testing.T) {
 		{"profile without its own reviewer falls back to root", map[string]string{"config.toml": autoRoot["config.toml"], "review.config.toml": "model = \"x\"\n"}, execute("--profile", "review"), ""},
 		{"explicit reviewer override wins over files", autoRoot, execute("-c", "approvals_reviewer='user'"), never},
 		{"explicit auto_review override", userRoot, execute("--config", `approvals_reviewer="auto_review"`), ""},
+		{"reviewer flag auto-review", userRoot, execute("--approvals-reviewer", "auto-review"), ""},
+		{"reviewer flag auto_review", userRoot, execute("--approvals-reviewer=auto_review"), ""},
+		{"reviewer flag without any config", nil, execute("--approvals-reviewer", "auto-review"), ""},
+		{"reviewer flag user wins over files", autoRoot, execute("--approvals-reviewer", "user"), never},
+		{"reviewer flag wins over a later -c", userRoot, execute("--approvals-reviewer", "auto-review", "-c", "approvals_reviewer='user'"), ""},
+		{"reviewer flag wins over an earlier -c", userRoot, execute("-c", `approvals_reviewer="auto_review"`, "--approvals-reviewer", "user"), never},
+		{"reviewer flag after -- stays data", userRoot, execute("--", "--approvals-reviewer", "auto-review"), never},
+		{"reviewer flag as another option's value", userRoot, execute("-m", "--approvals-reviewer", "auto-review"), never},
 		{"explicit approval policy is the caller's", userRoot, execute("-c", `approval_policy="on-request"`), ""},
 		{"attached explicit approval policy", userRoot, execute(`-capproval_policy="on-request"`), ""},
 		{"spaced explicit approval policy", userRoot, execute("-c", ` approval_policy = "untrusted"`), ""},
