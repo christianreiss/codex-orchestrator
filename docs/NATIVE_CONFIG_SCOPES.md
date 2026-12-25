@@ -22,7 +22,7 @@ profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `conf
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
 can be authored centrally. Coverage was reviewed against Codex 0.180.0
-(2026-12-25), Claude Code 2.1.358 (2026-12-25), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.10.0 (2026-12-13).
+(2026-12-25), Claude Code 2.1.358 (2026-12-25), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.11.0 (2026-12-25).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -71,11 +71,16 @@ See [the detailed contracts and ranges](interface-cgx.md#native-configuration-ma
 Kimi user settings preserve literal map names, reject wrong nested types and
 ignored retirements, and support existing `default_provider` / `model_catalog`
 fields. The floor remains 2.5.3; only newly audited provider endpoint fields and
-the newly unreserved `primary` subagent-pool alias require observed 2.6.2+.
+the newly unreserved `primary` subagent-pool alias require observed 2.6.2+, and
+the per-start subagent pool (`follow_main`, `providers`, `rule`, entries with an
+`effort`, no `default_model`) requires 2.11.0. `[[skills.config]]`,
+`max_stdio_message_bytes`, `cloud_instructions`, `[model_overrides]` and
+`[auto_review]` need no gate: older clients accept and ignore them. Provider
+registries, `update_channel` and the removed `wait_for` flag are refused with a reason.
 Migration 0134 and stored reads heal exact old loop names and remove obsolete
 secondary tuning/force and task concurrency keys while preserving siblings,
 other engines and historical body/hash snapshots. Stored reads also remove the
-`database` search keys Kimi 2.10 dropped, so the next save no longer carries them. Unknown or invalid legacy data
+`database` search keys Kimi 2.10 dropped and the `wait_for` flag 2.11 dropped, so the next save no longer carries them. Unknown or invalid legacy data
 stays visible for correction. See [the inventory, ranges and verification limits](interface-ckx.md#native-configuration-maintenance).
 
 Use the official native mechanisms for the separate scopes:

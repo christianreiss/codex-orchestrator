@@ -13,7 +13,7 @@
   import { CODEX_MODELS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
   import { nativeSettingsApi, nativeSettingsKeys, type EngineConfig } from "#lib/api/nativeSettings.ts";
   import { claudeSettingsKeys } from "#lib/api/claudeSettings.ts";
-  import { mergeNativeSettings, nativeSettingsOf, parseNativeSettings, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles } from "./config-edit";
+  import { mergeNativeSettings, nativeSettingsOf, parseNativeSettings, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes } from "./config-edit";
 
   let { engine, profiles = false }: { engine: Engine; profiles?: boolean } = $props();
   const policy = modelPolicyQuery(untrack(() => engine));
@@ -27,7 +27,7 @@
     codex: { version: "0.180.0", url: "https://learn.chatgpt.com/docs/config-file/config-reference" },
     claude: { version: "2.1.358", url: "https://code.claude.com/docs/en/settings-reference" },
     grok: { version: "1.0.116", url: "https://docs.grok.com/build/settings/reference" },
-    kimi: { version: "2.10.0", url: "https://moonshotai.github.io/kimi-code/en/configuration/config-files.html" },
+    kimi: { version: "2.11.0", url: "https://moonshotai.github.io/kimi-code/en/configuration/config-files.html" },
   };
   const qc = useQueryClient();
   const query = createQuery<EngineConfig>(() => ({
@@ -47,6 +47,7 @@
     try { return { value: parse(draft), error: null }; }
     catch (e) { return { value: null, error: e instanceof Error ? e.message : "Invalid JSON" }; }
   });
+  const poolNotes = $derived(engine === "kimi" && !profiles && parsed.value && !Array.isArray(parsed.value) ? kimiPoolNotes(parsed.value) : []);
   const dirty = $derived(baseline !== null && (parsed.error
     ? draft !== JSON.stringify(readSettings(baseline.settings), null, 2)
     : !sameSettings(parsed.value, readSettings(baseline.settings))));
@@ -174,6 +175,7 @@
             {/if}
             {#if parsed.error}<p class="text-destructive">{parsed.error}</p>{/if}
             {#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
+            {#each poolNotes as note (note)}<p class="text-warning-muted-foreground">{note}</p>{/each}
             {#if conflict}<p class="text-warning-muted-foreground">Native settings changed elsewhere. Your draft is kept; copy it before loading the saved settings.</p>{/if}
             {#if !error && !parsed.error && !conflict && !baseline.validation_error}
               <p class="text-muted-foreground">{dirty ? "Unsaved changes" : saved ? "Saved" : baseline.status === "missing" ? "No fleet configuration saved yet" : "Saved settings loaded"}</p>

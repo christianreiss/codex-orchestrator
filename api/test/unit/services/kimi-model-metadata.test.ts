@@ -255,11 +255,14 @@ describe('K3 and K3 256K retirement', () => {
   it('drops stored managed entries of retired models and moves pool references to the successor', () => {
     const settings = normalizeKimiSettings({ model: 'k3', native_settings: {
       models: { 'kimi-code/k3': { display_name: 'Old' }, 'kimi-code/k3-256k': { overrides: { capabilities: ['thinking'] } } },
-      secondary_model: { default_model: 'fast', models: { fast: 'kimi-code/k3-256k', other: 'kimi-code/kimi-for-coding' } },
+      secondary_model: { default_model: 'kimi-code/k3', models: { 'kimi-code/k3': 'Hard problems, like kimi-code/k3', 'kimi-code/kimi-for-coding': 'kimi-code/k3-256k' } },
     } }, true);
     const document = kimiSettingsDocument(settings);
     expect(Object.keys(document.models as Row)).not.toContain('kimi-code/k3');
     expect(Object.keys(document.models as Row)).not.toContain('kimi-code/k3-256k');
-    expect(document.secondary_model).toEqual({ default_model: 'fast', models: { fast: 'kimi-code/k3.1-pro', other: 'kimi-code/kimi-for-coding' } });
+    // Pool keys are the model aliases; the values are hint texts and stay as written.
+    expect(document.secondary_model).toEqual({ default_model: 'kimi-code/k3.1-pro',
+      models: { 'kimi-code/k3.1-pro': 'Hard problems, like kimi-code/k3', 'kimi-code/kimi-for-coding': 'kimi-code/k3-256k' } });
+    for (const alias of Object.keys((document.secondary_model as Row).models as Row)) expect(Object.keys(document.models as Row)).toContain(alias);
   });
 });
