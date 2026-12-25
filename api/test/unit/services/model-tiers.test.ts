@@ -133,7 +133,7 @@ describe('buildModelTierTable', () => {
     expect(guidance).toContain('configured codex model is `gpt-6.1-sol` (Tier 3)');
   });
 
-  it('drops the retired K3 and K3 256K from the rendered Kimi Model Class Check (2026-12-18)', () => {
+  it('drops the retired K3 and K3 256K from the rendered Kimi Model Class Check', () => {
     const table = buildModelTierTable([ENGINE_KIMI], latest);
     const models = table.flatMap((row) => row.models.map((entry) => entry.model));
     expect(models).toContain('k3.1-pro');
@@ -142,6 +142,14 @@ describe('buildModelTierTable', () => {
     const guidance = renderModelTierGuidance(table, { engine: ENGINE_KIMI, model: 'k3.1-pro' });
     expect(guidance).not.toMatch(/`k3(?:-256k)?`/);
     expect(guidance).toContain('configured kimi model is `k3.1-pro` (Tier 3)');
+  });
+
+  it('lists K3.2 Flash at Tier 2 in the rendered Kimi Model Class Check', () => {
+    const table = buildModelTierTable([ENGINE_KIMI], latest);
+    expect(table.find((row) => row.tier === 2)?.models).toContainEqual({ engine: ENGINE_KIMI, model: 'k3.2-flash' });
+    const guidance = renderModelTierGuidance(table, { engine: ENGINE_KIMI, model: 'k3.2-flash' });
+    expect(guidance.split('\n').find((line) => line.startsWith('| 2 |'))).toContain('`k3.2-flash`');
+    expect(guidance).toContain('configured kimi model is `k3.2-flash` (Tier 2)');
   });
 
   it('omits empty tiers', () => {

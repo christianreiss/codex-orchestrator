@@ -133,6 +133,7 @@ describe('Kimi engine administration', () => {
     expect(service.supportedModels()).toEqual([
       'k3.1-pro',
       'k3.1-pro-highspeed',
+      'k3.2-flash',
       'kimi-for-coding',
       'kimi-for-coding-highspeed',
     ]);
@@ -140,6 +141,7 @@ describe('Kimi engine administration', () => {
       models: [
         { id: 'k3.1-pro', enabled: true, ownedBy: 'moonshotai' },
         { id: 'k3.1-pro-highspeed', enabled: true, ownedBy: 'moonshotai' },
+        { id: 'k3.2-flash', enabled: true, ownedBy: 'moonshotai' },
         { id: 'kimi-for-coding', enabled: true, ownedBy: 'moonshotai' },
         { id: 'kimi-for-coding-highspeed', enabled: true, ownedBy: 'moonshotai' },
       ],
@@ -157,6 +159,7 @@ describe('Kimi engine administration', () => {
     expect((await service.modelsResponse()).data.map((model) => model.id)).toEqual([
       'k3.1-pro',
       'k3.1-pro-highspeed',
+      'k3.2-flash',
       'kimi-for-coding-highspeed',
     ]);
     await expect(service.resolveRequestedModel('kimi-api-model')).rejects.toMatchObject({
@@ -184,7 +187,7 @@ describe('Kimi engine administration', () => {
     expect(db.tables.get(versions)?.filter((row) => row.name === 'kimi_models_disabled').at(-1)).toMatchObject({ version: '' });
   });
 
-  it('heals the retired K3 and K3 256K (2026-12-18) to K3.1 Pro without toggling the successor by their name', async () => {
+  it('heals the retired K3 and K3 256K to K3.1 Pro without toggling the successor by their name', async () => {
     const { app, db } = await buildApp();
     const service = createKimiModelsService(db as unknown as Database);
     db.tables.set(versions, [{ name: 'kimi_default_model', version: 'k3-256k' }]);

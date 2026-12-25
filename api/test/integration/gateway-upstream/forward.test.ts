@@ -860,6 +860,19 @@ describe('gateway upstream source', () => {
       expect(keyOf(provider.seen.at(-1)!)).toBe(provider_key);
     }
   });
+
+  it('lists what Moonshot lists on /kimi/v1/models, never the subscription catalog (K3.2 Flash)', async () => {
+    const list = '{"object":"list","data":[{"id":"kimi-k3.1-pro","object":"model"}]}';
+    const provider = await fakeProvider((_seen, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(list);
+    });
+    const h = await harness();
+    await h.addKey('moonshot', 'sk-EEEEEEEEEEEEEEEEEEEEEEEEEEEE', provider.base);
+    const r = await h.app.inject({ method: 'GET', url: '/kimi/v1/models', headers: { authorization: `Bearer ${GW_KIMI}` } });
+    expect(r.statusCode).toBe(200);
+    expect(r.payload).toBe(list);
+  });
 });
 
 describe('monthly credit on provider keys', () => {

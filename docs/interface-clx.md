@@ -879,7 +879,7 @@ host's configured model and tier (host override, then fleet config, then engine 
 reports none when unpinned) and a tier table of the latest, non-disabled models of the host's active
 engines (`activeHostEngines`, so fleet-suspended engines are never recommended). Default tiers come
 from the model registry through `api/src/services/model-tiers.ts` (five tiers): 1 Haiku/Luna/Grok
-4.5; 2 Terra/Grok 4.6, 4.7 and 4.7-build-fast/Kimi for Coding; 3 Sonnet/Sol/K3.1 Pro; 4 Opus; 5
+4.5; 2 Terra/Grok 4.6, 4.7 and 4.7-build-fast/K3.2 Flash/Kimi for Coding; 3 Sonnet/Sol/K3.1 Pro; 4 Opus; 5
 Fable/Astra. The operator can move models between the five tiers in Settings → Agents → Model tiers
 (`GET`/`POST /admin/model-tiers`); those placements win in the table and the configured-model line
 (`docs/model-tiers.md`). An agent one tier below the task states `Underclassed: …` with a

@@ -53,8 +53,8 @@ resolves missing capabilities as no thinking or media support, so a configured
 `max` effort alone can silently become `off`.
 
 Per the [official model table](https://www.kimi.com/code/docs/en/kimi-code/models.html),
-both K3.1 Pro models require thinking; the other models allow it to be disabled.
-All four offered models accept images and video. Coding Highspeed supports
+both K3.1 Pro models and K3.2 Flash require thinking; the other models allow it to be
+disabled. All five offered models accept images and video. Coding Highspeed supports
 thinking without adjustable effort: its fleet effort list is empty, its default
 is null, and obsolete low/high/max settings are removed from rendered native
 defaults. These declarations do not verify account or plan entitlement, nor
@@ -62,11 +62,25 @@ raise the fleet's configured context limits. The aliases name moving provider
 models (`kimi-for-coding` is currently K2.8 Preview, `kimi-for-coding-highspeed`
 K2.7 Code Highspeed), so fleet labels stay alias-neutral.
 
+### K3.2 Flash
+
+`k3.2-flash` ([model table](https://www.kimi.com/code/docs/en/kimi-code/models.html),
+live since 2026-12-21, read 2026-12-25) is offered as `kimi-code/k3.2-flash`: 1,048,576
+context tokens, images and video, tool use, efforts `low|high|max` with default `high`.
+Thinking cannot be disabled, so it carries `always_thinking` and a stored thinking-off
+control resolves to `high`. Moonshot includes it from the Plus plan (legacy plans: from
+Andante). The fleet places it at Tier 2 ([model tiers](model-tiers.md)).
+
+It is a subscription model. The Moonshot API platform names it `kimi-k3.2-flash` and
+[does not serve it yet](https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart.md).
+The emulated `/kimi/v1` lists and answers `k3.2-flash`; with `source=upstream` the model
+list and every request are Moonshot's own, so the id is neither listed nor translated.
+
 ### K3 and K3 256K retired
 
-Moonshot retires K3 and K3 256K (`k3`, `k3-256k`) from the Kimi Code Plan on
-2026-12-18 12:00Z. Both ids left the registry and are `upgradesFrom` of
-`k3.1-pro`, its named successor ([model registry](model-registry.md)):
+Moonshot lists K3 and K3 256K (`k3`, `k3-256k`) as "retiring soon", without a date
+(read 2026-12-25), and named K3.1 Pro as the move. The fleet already retired both: they
+left the registry and are `upgradesFrom` of `k3.1-pro` ([model registry](model-registry.md)):
 
 - Pickers, the model-defaults catalog, the signed launch catalog, `/admin/kimi/models`,
   `/kimi/v1/models`, the runner's native model table and the Model Class Check do

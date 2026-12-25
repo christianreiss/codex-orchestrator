@@ -255,10 +255,10 @@ describe('wrapper-config', () => {
     }
   });
 
-  it('signs a stored retired Kimi K3 or K3 256K override as K3.1 Pro (2026-12-18) and keeps current ids', async () => {
+  it('signs a stored retired Kimi K3 or K3 256K override as K3.1 Pro and keeps current ids', async () => {
     const { privateKey } = generateKeyPairSync('ed25519');
     const signer: WrapperSigner = { kid: '1', fingerprint: FAKE_FINGERPRINT, publicKey: 'pk', sign: payload => cryptoSign(null, Buffer.from(payload), privateKey) };
-    for (const [stored, signed] of [['k3', 'k3.1-pro'], ['k3-256k', 'k3.1-pro'], ['kimi-for-coding', 'kimi-for-coding']] as const) {
+    for (const [stored, signed] of [['k3', 'k3.1-pro'], ['k3-256k', 'k3.1-pro'], ['k3.2-flash', 'k3.2-flash'], ['kimi-for-coding', 'kimi-for-coding']] as const) {
       const host = fakeHost({ engines: 'kimi', kimiModelOverride: stored });
       const svc = createWrapperConfigService({ db: ownedDb([host]), keyring: makeKeyring(), binaries: fakeBinaries(), signing: makeSigningService(signer), installationId: 'kimi-legacy' });
       const { payload } = await svc.bakeForHost(host, 'kimi', 'https://co.example');
@@ -266,6 +266,7 @@ describe('wrapper-config', () => {
       expect(payload.engine_options.model_override).toBe(signed);
       const catalog = payload.engine_options.model_catalog as { models: { model: string }[] };
       expect(catalog.models.map(entry => entry.model)).not.toContain('k3');
+      expect(catalog.models.map(entry => entry.model)).toContain('k3.2-flash');
     }
   });
 

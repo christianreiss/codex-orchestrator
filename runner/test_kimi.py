@@ -39,6 +39,9 @@ def test_access_only_projection_is_private_and_environment_is_allowlisted(tmp_pa
         assert config["providers"]["managed:kimi-code"]["oauth"] == {"storage": "file", "key": "oauth/kimi-code", "oauth_host": "https://auth.kimi.com"}
         assert config["models"]["kimi-code/k3.1-pro"]["model"] == "k3.1-pro"
         assert config["models"]["kimi-code/k3.1-pro"]["max_context_size"] == 1048576
+        assert config["models"]["kimi-code/k3.2-flash"]["model"] == "k3.2-flash"
+        assert config["models"]["kimi-code/k3.2-flash"]["max_context_size"] == 1048576
+        assert config["models"]["kimi-code/kimi-for-coding"]["max_context_size"] == 262144
         assert not {"kimi-code/k3", "kimi-code/k3-256k"} & config["models"].keys()
         assert config["permission"]["rules"] == [{"decision": "deny", "scope": "user", "pattern": "*"}]
         assert env["KIMI_DISABLE_TELEMETRY"] == env["KIMI_CODE_NO_AUTO_UPDATE"] == "1"
@@ -109,7 +112,7 @@ def test_rejects_invalid_or_tool_output(raw):
 
 @pytest.mark.parametrize("model", ["k3", "k3-256k", "kimi-code/k3"])
 def test_retired_models_are_unknown(model):
-    # Retired 2026-12-18; the API heals stored and requested ids to k3.1-pro first.
+    # Retired in the fleet; the API heals stored and requested ids to k3.1-pro first.
     with pytest.raises(HTTPException) as error:
         kimi.model_alias(model)
     assert error.value.status_code == 400
