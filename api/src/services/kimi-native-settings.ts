@@ -93,6 +93,19 @@ const environments = z.record(z.string(), z.union([str, remote])).superRefine((e
       ctx.addIssue({ code: 'custom', path: ['default'], message: 'Default environment must reference an entry with defaultCwd' });
   }
 });
+// 2.11 replaced the pool's default_model/default_effort with a choice per spawn:
+// follow_main, providers and rule are new, and an entry may pin an effort.
+const poolEntry = z.union([str, object({ description: str.optional(), effort: str.optional() })], { error: 'Expected a hint text or { description, effort }' });
+const secondaryModel = object({
+  default_model: str.min(1).optional(), models: z.record(z.string(), poolEntry).optional(), model: str.min(1).optional(), default_effort: str.optional(),
+  follow_main: bool.optional(), providers: z.array(str.min(1)).optional(), rule: str.optional(),
+}).superRefine((pool, ctx) => {
+  if (pool.models !== undefined && pool.default_model !== undefined && !Object.hasOwn(pool.models, pool.default_model))
+    ctx.addIssue({ code: 'custom', path: ['default_model'], message: 'Must name a secondary_model.models entry' });
+  const reserved = Object.hasOwn(pool.models ?? {}, 'inherit') ? ['models', 'inherit'] : pool.default_model === 'inherit' ? ['default_model'] : undefined;
+  if (reserved && needsKimi211Pool(pool))
+    ctx.addIssue({ code: 'custom', path: reserved, message: "inherit is reserved by Kimi 2.11; set follow_main = true to offer the main agent's model" });
+});
 const schema = object({
   default_model: str.optional(), default_provider: str.optional(),
   default_permission_mode: z.enum(['manual', 'yolo', 'auto']).optional(), default_plan_mode: bool.optional(),
@@ -100,10 +113,7 @@ const schema = object({
   builtin_product_skills: bool.optional(), telemetry: bool.optional(), auto_session_title: bool.optional(), disable_feedback_survey: bool.optional(),
   providers: z.record(z.string(), provider).optional(), models: z.record(z.string(), model).optional(),
   model_catalog: object({ refresh_interval_ms: int().optional(), refresh_on_start: bool.optional() }).optional(),
-  secondary_model: object({ default_model: str.min(1).optional(), models: stringMap.optional(), model: str.min(1).optional(), default_effort: str.optional() }).superRefine((pool, ctx) => {
-    if (pool.models !== undefined && (!pool.default_model || !Object.hasOwn(pool.models, pool.default_model)))
-      ctx.addIssue({ code: 'custom', path: ['default_model'], message: 'Required and must name a secondary_model.models entry when a pool is configured' });
-  }).optional(),
+  secondary_model: secondaryModel.optional(),
   thinking: object({ enabled: bool.optional(), effort: str.optional(), keep: str.optional() }).optional(),
   loop_control: object({
     max_steps_per_turn: int().optional(), max_attempts_per_step: int().optional(), max_ralph_iterations: int(-1).optional(),
@@ -220,9 +230,20 @@ export function migrateStoredKimiNativeSettings(value: unknown): unknown {
   return out;
 }
 
+/**
+ * A pool only 2.11 reads: older CLIs reject an entry table with the whole config,
+ * ignore follow_main, providers and rule, and start no session on a models table
+ * without default_model.
+ */
+function needsKimi211Pool(pool: Record<string, unknown>): boolean {
+  return ['follow_main', 'providers', 'rule'].some(key => Object.hasOwn(pool, key))
+    || (pool.models !== undefined && pool.default_model === undefined)
+    || Object.values(record(pool.models) ?? {}).some(entry => typeof entry !== 'string');
+}
 /** Additions relative to the source-audited 2.5.3 floor; map names are opaque. */
-export function kimiNativeMinimum(value: unknown): '2.5.3' | '2.6.2' | '2.7.0' | '2.9.0' {
+export function kimiNativeMinimum(value: unknown): '2.5.3' | '2.6.2' | '2.7.0' | '2.9.0' | '2.11.0' {
   const root = record(value) ?? {};
+  if (needsKimi211Pool(record(root.secondary_model) ?? {})) return '2.11.0';
   // 2.5.3-2.8.1 reject the whole config when an experimental value is a table.
   if (Object.values(record(root.experimental) ?? {}).some(flag => record(flag) !== undefined)) return '2.9.0';
   const providers = Object.values(record(root.providers) ?? {}).map(value => record(value) ?? {});

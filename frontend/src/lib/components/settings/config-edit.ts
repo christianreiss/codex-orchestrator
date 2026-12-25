@@ -116,3 +116,18 @@ export function hasAdvancedHooks(value: unknown): boolean {
       || Object.keys(hook).some(key => !["type", "command"].includes(key)));
   }));
 }
+/** What Kimi Code 2.11 does differently with a valid pool. The server saves such a pool as written. */
+export function kimiPoolNotes(settings: Settings): string[] {
+  const pool = settings.secondary_model;
+  if (!object(pool)) return [];
+  const notes: string[] = [];
+  const older = ["default_model", "model"].find(key => pool[key] !== undefined);
+  const listed = pool.models !== undefined || pool.providers !== undefined;
+  if (older && listed) notes.push(`secondary_model.${older} applies up to Kimi Code 2.10. Kimi Code 2.11 ignores it beside models or providers.`);
+  if (pool.default_effort !== undefined) notes.push("secondary_model.default_effort applies up to Kimi Code 2.10. For 2.11, set effort on each entry of secondary_model.models.");
+  const entries = object(pool.models) ? Object.keys(pool.models).length : older && !listed ? 1 : 0;
+  const providers = Array.isArray(pool.providers) && pool.providers.length > 0;
+  if (providers || entries + (entries && pool.follow_main === true ? 1 : 0) > 1)
+    notes.push("Kimi Code 2.11 has no default among several subagent models: a subagent start that names no model fails. Keep one entry to run every subagent on it.");
+  return notes;
+}

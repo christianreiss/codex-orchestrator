@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 const modulePath = "./config-edit.ts";
-const { parseNativeSettings, mergeNativeSettings, mergeFormSettings, hasAdvancedHooks, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles } = await import(modulePath) as typeof import("./config-edit");
+const { parseNativeSettings, mergeNativeSettings, mergeFormSettings, hasAdvancedHooks, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes } = await import(modulePath) as typeof import("./config-edit");
 
 describe("Codex profile editing", () => {
   it("creates, edits and removes profiles without touching root or unrelated legacy fields", () => {
@@ -73,5 +73,26 @@ describe("Claude form three-way saves", () => {
     ]) assert.equal(hasAdvancedHooks(hooks), true);
     assert.equal(hasAdvancedHooks({ Stop: [{ hooks: [{ type: "command", command: "true" }] }] }), false);
     assert.equal(hasAdvancedHooks({ Stop: [{ commands: ["true"] }] }), false);
+  });
+});
+describe("Kimi subagent pool notes", () => {
+  const notes = (secondary_model: unknown) => kimiPoolNotes({ secondary_model });
+  const ignoredModel = /default_model .*ignores it beside models or providers/, ignoredEffort = /default_effort/, choice = /names no model/;
+  it("names the older keys Kimi Code 2.11 ignores", () => {
+    const both = notes({ default_model: "a", default_effort: "high", models: { a: "" } });
+    assert.equal(both.length, 2);
+    assert.match(both[0]!, ignoredModel);
+    assert.match(both[1]!, ignoredEffort);
+    assert.match(notes({ default_model: "a", providers: ["p"] })[0]!, ignoredModel);
+    assert.match(notes({ default_model: "a", default_effort: "high" })[0]!, ignoredEffort);
+  });
+  it("warns once a subagent has more than one model to choose from", () => {
+    for (const pool of [{ models: { a: "", b: { effort: "high" } } }, { models: { a: "" }, follow_main: true }, { providers: ["p"] }, { default_model: "a", follow_main: true }])
+      assert.match(notes(pool).at(-1)!, choice, JSON.stringify(pool));
+  });
+  it("stays silent for one model, no pool and malformed drafts", () => {
+    for (const pool of [{ default_model: "a" }, { models: { a: "" } }, { follow_main: true }, {}, undefined, [], "x", { models: ["a", "b"], providers: "p" }])
+      assert.deepEqual(notes(pool), [], JSON.stringify(pool));
+    assert.deepEqual(kimiPoolNotes({}), []);
   });
 });

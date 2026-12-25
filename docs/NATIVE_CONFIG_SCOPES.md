@@ -67,7 +67,9 @@ See [the detailed contracts and ranges](interface-cgx.md#native-configuration-ma
 Kimi user settings preserve literal map names, reject wrong nested types and
 ignored retirements, and support existing `default_provider` / `model_catalog`
 fields. The floor remains 2.5.3; only newly audited provider endpoint fields and
-the newly unreserved `primary` subagent-pool alias require observed 2.6.2+.
+the newly unreserved `primary` subagent-pool alias require observed 2.6.2+, and
+the per-start subagent pool (`follow_main`, `providers`, `rule`, entries with an
+`effort`, no `default_model`) requires 2.11.0.
 Migration 0134 and stored reads heal exact old loop names and remove obsolete
 secondary tuning/force and task concurrency keys while preserving siblings,
 other engines and historical body/hash snapshots. Stored reads also remove the

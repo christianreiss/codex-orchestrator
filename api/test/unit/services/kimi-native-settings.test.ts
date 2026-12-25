@@ -26,6 +26,10 @@ const invalid = [
   { hosts: { box: { host: 'example', enabled: true } } }, { hosts: {} },
   { token_counting: { strategy: 'bogus' } }, { model_catalog: { refresh_interval_ms: -1 } },
   { environments: { default: 'missing' } }, { environments: { local: { type: 'ssh', host: 'test' } } },
+  { secondary_model: { default_model: 'missing', models: { primary: '' } } }, { secondary_model: { follow_main: 'yes' } },
+  { secondary_model: { providers: [''] } }, { secondary_model: { providers: 'managed:kimi-code' } }, { secondary_model: { rule: ['x'] } },
+  { secondary_model: { models: { primary: { effort: 1 } } } }, { secondary_model: { models: { primary: { hint: 'x' } } } },
+  { secondary_model: { models: { inherit: '' } } }, { secondary_model: { default_model: 'inherit', follow_main: true } },
   { nativeTypo: true },
   { experimental: { cli: true } }, { experimental: { desktop: false } }, { experimental: { cli: { beta: 'yes' } } },
   { experimental: { tower: { nested: true } } }, { experimental: { tower: 'yes' } },
@@ -209,5 +213,54 @@ describe('Kimi native conditional capabilities', () => {
     expect(kimiNativeMinimum({ providers: { example: { search_url: '' } } })).toBe('2.6.2');
     expect(kimiNativeMinimum(undefined)).toBe('2.5.3');
     expect(() => render('2.5.3', { providers: { bedrock: { type: 'openai' } } })).not.toThrow();
+  });
+});
+
+describe('Kimi 2.11 subagent pool', () => {
+  const render = (version: string | null, native: unknown) => renderTomlForHost({ settings: { native_settings: native }, engine: 'kimi',
+    host: { kimiClientVersion: version } as never, baseUrl: null, apiKey: null });
+  const pool = { follow_main: true, providers: ['managed:kimi-code'], rule: 'Prefer the light model for searches.',
+    models: { 'kimi-code/k3.1-pro': { description: 'Hard problems', effort: 'max' }, 'kimi-code/kimi-for-coding': 'Everyday work', bare: {} } };
+  it('round-trips follow_main, providers, rule and per-entry description and effort', () => {
+    const native = { secondary_model: pool };
+    expect(normalizeKimiNativeSettings(native)).toEqual(native);
+    expect(migrateStoredKimiNativeSettings(native)).toEqual(native);
+    const rendered = render('2.11.0', native);
+    expect(rendered.settings.native_settings).toEqual(native);
+    for (const line of ['follow_main = true', 'providers = ["managed:kimi-code"]', 'rule = "Prefer the light model for searches."',
+      '[secondary_model.models."kimi-code/k3.1-pro"]', 'description = "Hard problems"', 'effort = "max"', '"kimi-code/kimi-for-coding" = "Everyday work"',
+    ]) expect(rendered.content).toContain(line);
+    expect(kimiNativeOwnedPaths(native)).toContain('json:["secondary_model","models","kimi-code/k3.1-pro","effort"]');
+  });
+  it.each([
+    { follow_main: false }, { providers: [] }, { rule: '' }, { models: {} }, { models: { primary: '' } },
+    { default_model: 'primary', models: { primary: { effort: 'high' } } }, { default_model: 'primary', models: { primary: '', other: {} } },
+    { default_model: 'primary', follow_main: true }, { model: 'primary', models: { primary: '' } }, pool,
+  ])('requires 2.11.0 for %j', secondary_model => {
+    const native = { secondary_model };
+    expect(kimiNativeMinimum(native)).toBe('2.11.0');
+    for (const version of ['2.10.2', '2.10.0', '2.5.3']) expect(() => render(version, native)).toThrow(/2\.11\.0.*ckx update/);
+    expect(() => render(null, native)).toThrow(/2\.11\.0.*unreported/);
+    for (const version of ['2.11.0', 'Kimi Code 2.11.0', '2.12.0']) expect(() => render(version, native)).not.toThrow();
+  });
+  it('renders the older pool unchanged for 2.10 and 2.11 hosts, including keys 2.11 ignores', () => {
+    const native = { secondary_model: { default_model: 'fast', default_effort: 'high', models: { fast: 'Quick', deep: 'Thorough' } } };
+    expect(kimiNativeMinimum(native)).toBe('2.5.3');
+    const older = render('2.10.0', native);
+    expect(render('2.11.0', native).content).toBe(older.content);
+    expect(older.settings.native_settings).toEqual(native);
+    expect(older.content).toContain('[secondary_model]\ndefault_model = "fast"\ndefault_effort = "high"\n\n[secondary_model.models]\nfast = "Quick"\ndeep = "Thorough"');
+    expect(kimiNativeMinimum({ secondary_model: { default_model: 'fast' } })).toBe('2.5.3');
+    expect(kimiNativeMinimum({ secondary_model: { default_model: 'primary', models: { primary: '' } } })).toBe('2.6.2');
+  });
+  it('names the accepted shapes and the reserved alias', () => {
+    expect(() => normalizeKimiNativeSettings({ secondary_model: { models: { a: 1 } } })).toThrow(/secondary_model\.models\.a: Expected a hint text or \{ description, effort \}/);
+    expect(() => normalizeKimiNativeSettings({ secondary_model: { models: { inherit: '' } } })).toThrow(/secondary_model\.models\.inherit: .*follow_main/);
+    // Kimi 2.10 and older have no reserved alias, so a stored older pool keeps working there.
+    expect(() => render('2.10.0', { secondary_model: { default_model: 'inherit', models: { inherit: '' } } })).not.toThrow();
+  });
+  it('heals a retired alias that carries an effort', () => {
+    const entry = { description: 'Hard problems', effort: 'max' };
+    expect(migrateStoredKimiNativeSettings({ secondary_model: { models: { 'kimi-code/k3': entry } } })).toEqual({ secondary_model: { models: { 'kimi-code/k3.1-pro': entry } } });
   });
 });

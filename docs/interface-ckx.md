@@ -914,6 +914,7 @@ install or activate its remote environment or credential.
 | `experimental` | Flat flags are booleans; `cli` / `desktop` are only flag tables of booleans |
 | Model context/input/output and read/image limits | Positive integers, including model `overrides`; identity/routing fields are rejected in model overrides |
 | Permission rules | `allow|deny|ask`, nonempty native pattern, persistent `user|project` scope; transient turn/session scopes are ignored by the user consumer and rejected here |
+| `secondary_model` | `models` values are a hint text or `{ description, effort }`; `follow_main` is a boolean, `providers` nonempty provider ids, `rule` text; `default_model` must name a `models` entry when both are set |
 | Hooks | Native event enum, nonempty command, optional string matcher, integer timeout 1–600 seconds; unsupported hook fields rejected |
 | Services | Only `moonshot_search` / `moonshot_fetch`; unsupported service names cannot be silently ignored |
 
@@ -939,6 +940,29 @@ independent of installed hosts. `kimiNativeMinimum` returns:
   flat boolean named `cli` or `desktop` is rejected with its own reason, both in
   the editor and when a stored setting is rendered for a host; remove it in the
   editor.
+- **2.11.0** for a subagent pool only that version reads: `secondary_model.follow_main`,
+  `providers` or `rule`, a `models` entry written as `{ description, effort }`, or a
+  `models` table without `default_model`. Kimi Code 2.10.0 rejects the whole file
+  for an entry table (`doctor config`), ignores the other three keys, and starts
+  no session on a table without `default_model`.
+
+**Subagent pool on 2.11.** Kimi Code 2.11 replaced the fixed default with a
+choice per start. A pool written for older clients is still rendered unchanged for
+every host, but 2.11 reads it differently:
+
+- `default_model` counts only on its own (it is then a pool of one). Beside a
+  `models` or `providers` key it is ignored without a message.
+- `default_effort` is ignored without a message. Set `effort` per entry; the native
+  client checks it against the model when a subagent starts.
+- With two or more models (`follow_main` adds the main agent's own as `inherit`) a
+  start that names no model fails with "The model parameter is required because
+  multiple subagent models are configured". One entry pins every subagent to it.
+- The alias `inherit` is reserved. New settings in the 2.11 form refuse it.
+
+The Engines editor shows these points under the JSON while such a pool is in the
+draft. The server never rewrites the stored values. `follow_main = true` without
+`models` or `providers` has no effect. A fleet with hosts on both sides of 2.11 keeps
+`default_model`, `models` with hint texts and no 2.11 key.
 
 `[mcp] startup_wait_ms` (default 2000, env `KIMI_MCP_STARTUP_WAIT_MS`) and
 `providers.<name>.display_name` need no gate: older clients accept and ignore
