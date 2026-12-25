@@ -1,6 +1,7 @@
 import { kimiNativeMinimum } from './kimi-native-settings.js';
 import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES, GROK_1105_FEATURES, GROK_1106_UI_FIELDS, GROK_1106_NETWORK_FIELDS, GROK_1111_FEATURES, GROK_1113_FEATURES, GROK_1114_FEATURES, GROK_1114_UI_FIELDS, GROK_1115_FEATURES, GROK_1116_UI_FIELDS } from './grok-native-fields.js';
-import { needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174, needsCodex175, needsCodex176, needsCodex177 } from './codex-native-capabilities.js';
+import { codexGuardianElasticMinimum, needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172, needsCodex173, needsCodex174, needsCodex175, needsCodex176, needsCodex177, needsCodex178, needsCodex179, needsCodex180 } from './codex-native-capabilities.js';
+import { mergeNativeSettings } from './codex-native-settings.js';
 import type { Host } from '../db/schema.js';
 import { cliTooOld, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
@@ -190,6 +191,10 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
     && value.profiles.some(p => Object.keys(record(record(p).native_settings)).length > 0);
   const scopes = [value, record(value.native_settings), ...(Array.isArray(value.profiles)
     ? value.profiles.flatMap(profile => [record(profile), record(record(profile).native_settings)]) : [])];
+  // Elastic budgets combine a switch with tables, so judge each layer as it renders:
+  // structured features over native ones.
+  const elastic = engine === 'codex' ? [value, ...(Array.isArray(value.profiles) ? value.profiles.map(record) : [])]
+    .map(layer => codexGuardianElasticMinimum(record(mergeNativeSettings(record(record(layer.native_settings).features), record(layer.features)).guardianv2))) : [];
   const codex163 = engine === 'codex' && scopes.some(needsCodex163);
   const codex164 = engine === 'codex' && scopes.some(needsCodex164);
   const codex165 = engine === 'codex' && scopes.some(needsCodex165);
@@ -201,11 +206,14 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
   const codex171 = engine === 'codex' && scopes.some(needsCodex171);
   const codex172 = engine === 'codex' && scopes.some(needsCodex172);
   const codex173 = engine === 'codex' && scopes.some(needsCodex173);
-  const codex174 = engine === 'codex' && scopes.some(needsCodex174);
-  const codex175 = engine === 'codex' && scopes.some(needsCodex175);
-  const codex176 = engine === 'codex' && scopes.some(needsCodex176);
+  const codex174 = engine === 'codex' && (scopes.some(needsCodex174) || elastic.includes('0.174.0'));
+  const codex175 = engine === 'codex' && (scopes.some(needsCodex175) || elastic.includes('0.175.0'));
+  const codex176 = engine === 'codex' && (scopes.some(needsCodex176) || elastic.includes('0.176.0'));
   const codex177 = engine === 'codex' && scopes.some(needsCodex177);
-  if (!root && !profile && !codex173 && !codex174 && !codex175 && !codex176 && !codex177 && !codex168 && !codex169 && !codex170 && !codex171 && !codex172 && !codex163 && !codex164 && !codex165 && !codex166 && !codex167) return;
+  const codex178 = engine === 'codex' && (scopes.some(needsCodex178) || elastic.includes('0.178.0'));
+  const codex179 = engine === 'codex' && scopes.some(needsCodex179);
+  const codex180 = engine === 'codex' && scopes.some(needsCodex180);
+  if (!root && !profile && !codex173 && !codex174 && !codex175 && !codex176 && !codex177 && !codex178 && !codex179 && !codex180 && !codex168 && !codex169 && !codex170 && !codex171 && !codex172 && !codex163 && !codex164 && !codex165 && !codex166 && !codex167) return;
   const raw = engine === 'codex' ? host.clientVersion : host.claudeClientVersion;
   const observed = typeof raw === 'string' ? raw.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/)?.[0] : undefined;
   const claudeNestedNamespaces = engine === 'claude'
@@ -219,11 +227,15 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
   const claudeInterruptHook = engine === 'claude' && claudeHasInterruptHook(record(value.native_settings).hooks);
   const claudeAttributionProject = engine === 'claude' ? claudeAttributionProjectMinimum(record(value.native_settings)) : null;
   // 2.1.341 added sandbox.credentials.preset; an older CLI ignores it and keeps
-  // reading saved logins. 2.1.346 added sandbox.allowNewRepositories.
+  // reading saved logins. 2.1.346 added sandbox.allowNewRepositories, 2.1.352
+  // sandbox.network.allowLocalPorts. 2.1.354 added sandbox.filesystem.ask: an
+  // older CLI does not know the key, so the listed paths would stay open.
   const claudeSandbox = engine === 'claude' ? record(record(value.native_settings).sandbox) : {};
   const claudeNewRepositories = Object.hasOwn(claudeSandbox, 'allowNewRepositories');
+  const claudeLocalPorts = Object.hasOwn(record(claudeSandbox.network), 'allowLocalPorts');
+  const claudeFilesystemAsk = Object.hasOwn(record(claudeSandbox.filesystem), 'ask');
   const claudeCredentialsPreset = Object.hasOwn(record(claudeSandbox.credentials), 'preset');
-  const minimum = codex177 ? '0.177.0' : codex176 ? '0.176.0' : codex175 ? '0.175.0' : codex174 ? '0.174.0' : codex173 ? '0.173.0' : codex172 ? '0.172.0' : codex171 ? '0.171.0' : codex170 ? '0.170.0' : codex169 ? '0.169.0' : codex168 ? '0.168.0' : codex167 ? '0.167.0' : codex166 ? '0.166.0' : codex165 ? '0.165.0' : codex164 ? '0.164.0' : codex163 ? '0.163.0' : claudeNewRepositories ? '2.1.346' : claudeCredentialsPreset ? '2.1.341' : claudeInterruptHook ? '2.1.335' : claudeSkillShellHook ? '2.1.332' : claudeMcpHookOnFailure ? '2.1.328' : claudeDenyPrompts ? '2.1.319' : claudeAttributionProject === '2.1.318' ? '2.1.318' : claudeWriteBoundary ? '2.1.314' : claudeNestedNamespaces || claudeAttributionProject ? '2.1.305' : NATIVE_CONFIG_MIN_VERSIONS[engine];
+  const minimum = codex180 ? '0.180.0' : codex179 ? '0.179.0' : codex178 ? '0.178.0' : codex177 ? '0.177.0' : codex176 ? '0.176.0' : codex175 ? '0.175.0' : codex174 ? '0.174.0' : codex173 ? '0.173.0' : codex172 ? '0.172.0' : codex171 ? '0.171.0' : codex170 ? '0.170.0' : codex169 ? '0.169.0' : codex168 ? '0.168.0' : codex167 ? '0.167.0' : codex166 ? '0.166.0' : codex165 ? '0.165.0' : codex164 ? '0.164.0' : codex163 ? '0.163.0' : claudeFilesystemAsk ? '2.1.354' : claudeLocalPorts ? '2.1.352' : claudeNewRepositories ? '2.1.346' : claudeCredentialsPreset ? '2.1.341' : claudeInterruptHook ? '2.1.335' : claudeSkillShellHook ? '2.1.332' : claudeMcpHookOnFailure ? '2.1.328' : claudeDenyPrompts ? '2.1.319' : claudeAttributionProject === '2.1.318' ? '2.1.318' : claudeWriteBoundary ? '2.1.314' : claudeNestedNamespaces || claudeAttributionProject ? '2.1.305' : NATIVE_CONFIG_MIN_VERSIONS[engine];
   if (!observed || versionCompare(observed, minimum) < 0) {
     throw new ValidationError(`${engine} native settings require CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run ${engine === 'codex' ? 'cdx' : 'clx'} update (or cron run to report an already installed version), then retry sync.`, {
       param: root ? 'settings.native_settings' : profile ? 'settings.profiles' : 'settings',

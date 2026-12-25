@@ -48,9 +48,10 @@ describe('Kimi gateway backend', () => {
     const catalog = await models.catalog();
     expect(catalog).not.toContainEqual(expect.objectContaining({ id: 'k3.1-pro-highspeed' }));
     expect(catalog).toContainEqual(expect.objectContaining({ id: 'kimi-for-coding-highspeed', owned_by: 'moonshotai', max_input_tokens: 262144 }));
+    expect(catalog).toContainEqual(expect.objectContaining({ id: 'k3.2-flash', owned_by: 'moonshotai', max_input_tokens: 1048576 }));
   });
 
-  it('answers requests and a stored default naming the retired K3 or K3 256K with K3.1 Pro (2026-12-18)', async () => {
+  it('answers requests and a stored default naming the retired K3 or K3 256K with K3.1 Pro', async () => {
     for (const latestOnly of ['0', '1']) {
       const db = createDbFake(new Map([[versions, [
         { name: 'kimi_default_model', version: 'k3-256k' },

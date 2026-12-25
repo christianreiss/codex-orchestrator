@@ -10,6 +10,9 @@ import (
 // optional for web/server/remote but required for vis. `server` and
 // `install-app` are hidden commands (absent from root help) in 2.7.x. 2.9.0
 // added the hidden root options -w/--worktree [name] and --worktree-base <ref>.
+// 2.11.0 added --stdin and --file, the prompt sources of a bare -p, and made
+// the value of -p optional. The table keeps it required: older releases take
+// any next token as the prompt.
 var kimiCommands = strings.Fields("export fork provider session acp web server rc remote login doctor vis install-desktop install-app app migrate import-sessions upgrade update help exec-server __plugin_run_node __update_download")
 var kimiScopedOptions = map[string]map[string]spec{
 	"": {
@@ -254,7 +257,7 @@ var kimiScopedOptions = map[string]map[string]spec{
 	},
 }
 var kimi = kimiScopedOptions[""]
-var kimiChildren = map[string]string{"provider": "add remove list catalog help", "provider catalog": "list add help", "session": "list help", "web": "rotate-token", "server": "rotate-token kill ensure-daemon", "doctor": "config path tui"}
+var kimiChildren = map[string]string{"provider": "add remove list catalog help", "provider catalog": "list add help", "session": "list help", "web": "rotate-token", "server": "rotate-token kill ensure-daemon", "doctor": "path config tui"}
 
 // kimiPromptSource reports 2.11.0's --stdin or --file. Without one, 2.11.0
 // cannot run a bare -p followed by an option (help and version aside), so such

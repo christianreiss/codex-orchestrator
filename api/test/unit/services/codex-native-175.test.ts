@@ -193,7 +193,9 @@ describe.skipIf(!process.env.CODEX_NATIVE_TEST_BIN)('Codex 0.175 actual loader',
       const flat = (value: Record<string, unknown>) => Object.entries(value).filter(([, item]) => typeof item !== 'object')
         .map(([key, item]) => `${key} = ${JSON.stringify(item)}`).join('\n');
       const crossOrigin = gatewayProvider('https://usage.example.test/me');
-      for (const body of [flat(provider({ requires_openai_auth: true })), flat(provider({ usage_url: 'http://llm.example.test/usage' })),
+      // 0.178 dropped the requires_openai_auth refusal; the central rule keeps it for every host.
+      const strict = /\b0\.17[5-7]\./.test(spawnSync(bin, ['--version'], { env, encoding: 'utf8', timeout: 15000 }).stdout);
+      for (const body of [...(strict ? [flat(provider({ requires_openai_auth: true }))] : []), flat(provider({ usage_url: 'http://llm.example.test/usage' })),
         `${flat(crossOrigin)}\n[model_providers.acme.gateway_oauth]\n${flat(gatewayOAuth)}`]) {
         writeFileSync(join(home, 'config.toml'), `model_provider = "acme"\n[model_providers.acme]\n${body}\n`);
         const probe = load(bin, env);

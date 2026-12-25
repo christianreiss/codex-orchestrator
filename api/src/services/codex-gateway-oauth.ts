@@ -28,7 +28,9 @@ export function endpoint(value: unknown, field: string): URL {
 }
 
 /** Native cross-field constraints absent from the published JSON schema.
- * Source: codex-rs/model-provider-info/src/gateway_oauth.rs, rust-v0.169.0.
+ * Source: codex-rs/model-provider-info/src/gateway_oauth.rs, rust-v0.169.0;
+ * `openai_delivery` (rust-v0.178.0) moves the provider credential into its own header,
+ * so it may accompany a gateway Bearer token in Authorization.
  * Caller has already checked schema types and built-in provider restrictions.
  */
 export function validateCodexGatewayOAuth(provider: RecordValue, field: string): void {
@@ -67,21 +69,30 @@ export function validateCodexGatewayOAuth(provider: RecordValue, field: string):
     && endpoint(provider.usage_url, `${field}.usage_url`).origin !== gateway.origin) {
     invalid(`${field}.usage_url`, 'gateway credentials require the same scheme, host, and port as base_url; remove usage_url or point it at the gateway');
   }
+  const reservedHeader = (value: string) => !token.test(value) || reserved.has(value.toLowerCase())
+    || ['x-codex-', 'x-openai-', 'sec-websocket-'].some(prefix => value.toLowerCase().startsWith(prefix));
+  const openai = Object.hasOwn(oauth, 'openai_delivery') ? String(record(oauth.openai_delivery).name) : undefined;
+  if (openai !== undefined) {
+    if (reservedHeader(openai)) invalid(`${oauthField}.openai_delivery`, 'expected an unreserved HTTP header name');
+    if (provider.requires_openai_auth !== true || !primary) {
+      invalid(`${oauthField}.openai_delivery`, 'requires requires_openai_auth = true and the gateway token as a Bearer token in Authorization');
+    }
+  }
   let header = name;
   if (primary) {
     if (provider.name === 'Google Cloud Vertex AI') invalid(oauthField, 'Google Cloud owns the Authorization header; choose custom gateway delivery');
-    if (provider.requires_openai_auth === true || ['env_key', 'experimental_bearer_token', 'auth'].some(key => Object.hasOwn(provider, key))) {
-      invalid(`${oauthField}.delivery`, 'the model provider credential and gateway token conflict in Authorization; choose a custom header or cookie accepted by the gateway');
+    if (openai === undefined && (provider.requires_openai_auth === true || ['env_key', 'experimental_bearer_token', 'auth'].some(key => Object.hasOwn(provider, key)))) {
+      invalid(`${oauthField}.delivery`, 'the model provider credential and gateway token conflict in Authorization; choose a custom header or cookie accepted by the gateway, or send an OpenAI credential in its own header with openai_delivery (Codex 0.178+)');
     }
   } else if (delivery.kind === 'cookie') {
     if (!token.test(String(delivery.name))) invalid(`${oauthField}.delivery`, 'expected a valid cookie name');
     header = 'cookie';
-  } else if (!token.test(String(delivery.name)) || reserved.has(name)
-    || ['x-codex-', 'x-openai-', 'sec-websocket-'].some(prefix => name.startsWith(prefix)) || !token.test(scheme)) {
+  } else if (reservedHeader(name) || !token.test(scheme)) {
     invalid(`${oauthField}.delivery`, 'expected an unreserved HTTP header name and valid authentication scheme');
   }
+  const taken = [header, openai?.toLowerCase()];
   for (const key of ['http_headers', 'env_http_headers']) {
-    if (provider[key] !== undefined && Object.keys(record(provider[key])).some(key => key.toLowerCase() === header)) {
+    if (provider[key] !== undefined && Object.keys(record(provider[key])).some(key => taken.includes(key.toLowerCase()))) {
       invalid(`${field}.${key}`, 'duplicate gateway delivery header; remove the provider header or choose another gateway delivery');
     }
   }

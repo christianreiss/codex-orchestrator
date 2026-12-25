@@ -35,3 +35,35 @@ func TestFable52UsesOnlyItsOwnUserEffort(t *testing.T) {
 		}
 	}
 }
+
+// Measured on Claude Code 2.1.358 against a local mock: the top-level key does
+// not reach these selections, and an alias reads the entry of the model it
+// resolves to before an entry under the alias itself.
+func TestUserSettingsLegacyEffortPerSelection(t *testing.T) {
+	for _, tc := range []struct{ selected, canonical, legacy string }{
+		{"claude-mythos-5-2", "", ""},
+		{"claude-mythos-5-1", "", "low"},
+		{"claude-fable-5-1", "", "low"},
+		{"opus", "claude-opus-5-6", ""},
+		{"sonnet", "claude-sonnet-5-6", ""},
+		{"haiku", "claude-haiku-5-5", ""},
+		{"fable", "claude-fable-5-2", ""},
+	} {
+		for _, selected := range []string{tc.selected, tc.selected + "[1m]"} {
+			if _, effort := UserSettingsPreferences([]byte(`{"effortLevel":"low"}`), selected); effort != tc.legacy {
+				t.Errorf("%s: top-level effort = %q, want %q", selected, effort, tc.legacy)
+			}
+			if tc.canonical == "" {
+				continue
+			}
+			for raw, want := range map[string]string{
+				`{"effortLevel":"low","modelSettings":{"` + tc.canonical + `":{"effortLevel":"xhigh"},"` + tc.selected + `":{"effortLevel":"high"}}}`: "xhigh",
+				`{"effortLevel":"low","modelSettings":{"` + tc.selected + `":{"effortLevel":"high"}}}`:                                                "high",
+			} {
+				if _, effort := UserSettingsPreferences([]byte(raw), selected); effort != want {
+					t.Errorf("%s with %s: effort = %q, want %q", selected, raw, effort, want)
+				}
+			}
+		}
+	}
+}

@@ -107,6 +107,13 @@ telemetry = false
     provider = "managed:kimi-code"
     support_efforts = ["low", "high", "max"]
 
+  [models."kimi-code/k3.2-flash"]
+    default_effort = "high"
+    max_context_size = 1048576
+    model = "k3.2-flash"
+    provider = "managed:kimi-code"
+    support_efforts = ["low", "high", "max"]
+
   [models."kimi-code/kimi-for-coding"]
     default_effort = "high"
     max_context_size = 262144

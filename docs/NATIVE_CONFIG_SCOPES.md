@@ -10,15 +10,19 @@ honour it, so since 2026-11-29 it is retired per host: input is accepted and
 stored, and the render omits it from root and profile sidecars only for a host
 observed on 0.172.0 or newer. The same per-host omission covers
 `features.hosted_search_policy` and `tools.client_search_provider` from 0.173.0,
-and `features.skill_search`, `features.command_sessions_world_state` and
-`realtime.voice` from 0.174.0 (2026-12-04).
+`features.skill_search` and `realtime.voice` from 0.174.0 (2026-12-04),
+`features.command_sessions_world_state` on 0.174 and 0.175 only (0.176.0 honours it
+again), `features.guardianv2.async_elastic_sections`
+from 0.178.0, `features.defer_environment_context` from 0.179.0, and
+`features.analytics_plan_history` and `features.incremental_tools_legacy_gcp` from
+0.180.0 (2026-12-25).
 
 The Engines page authors fleet **user defaults**: Codex `config.toml` and named
 profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `config.toml`. The generic
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
-can be authored centrally. Coverage was reviewed against Codex 0.177.4
-(2026-12-13), Claude Code 2.1.346 (2026-12-13), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.10.0 (2026-12-13).
+can be authored centrally. Coverage was reviewed against Codex 0.180.0
+(2026-12-25), Claude Code 2.1.358 (2026-12-25), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.11.0 (2026-12-25).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -67,11 +71,16 @@ See [the detailed contracts and ranges](interface-cgx.md#native-configuration-ma
 Kimi user settings preserve literal map names, reject wrong nested types and
 ignored retirements, and support existing `default_provider` / `model_catalog`
 fields. The floor remains 2.5.3; only newly audited provider endpoint fields and
-the newly unreserved `primary` subagent-pool alias require observed 2.6.2+.
+the newly unreserved `primary` subagent-pool alias require observed 2.6.2+, and
+the per-start subagent pool (`follow_main`, `providers`, `rule`, entries with an
+`effort`, no `default_model`) requires 2.11.0. `[[skills.config]]`,
+`max_stdio_message_bytes`, `cloud_instructions`, `[model_overrides]` and
+`[auto_review]` need no gate: older clients accept and ignore them. Provider
+registries, `update_channel` and the removed `wait_for` flag are refused with a reason.
 Migration 0134 and stored reads heal exact old loop names and remove obsolete
 secondary tuning/force and task concurrency keys while preserving siblings,
 other engines and historical body/hash snapshots. Stored reads also remove the
-`database` search keys Kimi 2.10 dropped, so the next save no longer carries them. Unknown or invalid legacy data
+`database` search keys Kimi 2.10 dropped and the `wait_for` flag 2.11 dropped, so the next save no longer carries them. Unknown or invalid legacy data
 stays visible for correction. See [the inventory, ranges and verification limits](interface-ckx.md#native-configuration-maintenance).
 
 Use the official native mechanisms for the separate scopes:
@@ -254,7 +263,9 @@ unless authored, and removal withdraws only that owned permission leaf.
 2.1.318 when its value starts with `chan_` (the newer Project IDs). The hook
 event `native_settings.hooks.PreSkillShellCommand` requires 2.1.332 and
 `native_settings.hooks.Interrupt` 2.1.335 whenever named, an empty array
-included.
+included. `native_settings.sandbox.network.allowLocalPorts` requires 2.1.352 and
+`native_settings.sandbox.filesystem.ask` 2.1.354 whenever present, an empty array
+included: an older CLI does not know `ask`, so the listed paths would stay open.
 Claude Desktop 3.6556.0+ owns `sshHostCommands`; CLI defaults reject it with a scope explanation.
 `disableRemotePreviewScripts` belongs exclusively to Desktop managed settings on
 the Desktop machine, not to CLI user settings or the connected SSH/WSL target.
@@ -264,6 +275,12 @@ Claude 2.1.323 removed `subagentStatusLine`: new input is rejected, and migratio
 0133 plus stored-read normalization remove only that native root key. Siblings,
 literal map names and historical body/hash snapshots remain unchanged; no
 replacement command is run or setting activated.
+Claude 2.1.353 made `skipAutoPermissionPrompt` inert: new input is rejected and
+stored-read normalization drops that native root key.
+`pluginRedirects`, `inferenceIdpOidc`, `allowNestedModelAccessUnderForceLogin` and
+`allowMobileSimulatorToolsOutsideSandbox` belong to native managed settings, and
+`showNotificationPreviews` to `~/.claude.json`; user defaults reject all five with
+that scope as the reason.
 Older or unreported versions receive an actionable config validation
 error with observed and required versions. Empty extensions and existing
 structured-only settings do not raise either fleet-wide minimum. Grok already
@@ -378,6 +395,21 @@ from `requirements.toml`/MDM), `features.guardian_native_action_framing`
 (a host-local Cloud choice the TUI writes; Cloud chats are not supported under
 `cdx`).
 See [Codex 0.174 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01740).
+
+### Codex 0.180 scope update (2026-12-25)
+
+Shared user defaults now cover the 0.180.0 schema. Each new path needs an observed
+host of its release (0.178.0, 0.179.0 or 0.180.0), in root settings and profile
+sidecars, even when false. Three inputs stay out of shared defaults and are
+refused with their reason: `features.chatgpt_account_switching = true` (it keeps
+other logins' refresh tokens in the fleet-managed `auth.json`),
+`features.rollout_image_blobs = true` (images leave the files session housekeeping
+scans) and `tui.recap_2026_seen` (per-device state the TUI writes). Credential
+file masking (`permissions.<profile>.credentials`) can be authored as a user
+default; the managed policy in `requirements.toml` keeps precedence and remains
+native-owned. Guardian elastic budgets follow the rule of each host's release
+(exact sum below 0.176, at most 128000 from there, one shared table from 0.178). Exact key list and load rules:
+[Codex 0.180.0 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01800).
 
 ### Codex 0.177 scope update (2026-12-13)
 

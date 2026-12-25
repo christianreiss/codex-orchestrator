@@ -1532,7 +1532,7 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
   - `GET /admin/claude/{kind}/{slug}` — one artifact with its frontmatter and body; unknown slugs return `404 artifact_not_found`.
   - `POST /admin/claude/{kind}/store` — create/update an artifact; the kind's required frontmatter keys (`name`/`description` for subagents, `description` for commands) are enforced.
   - `DELETE /admin/claude/{kind}/{slug}` — soft-delete an artifact so hosts retrieve `status:deleted`.
-- `GET /admin/claude/settings` / `POST /admin/claude/settings` — read/set the separate Anthropic-compatible API proxy defaults (`default_model`, `max_tokens`). `default_model` answers gateway requests that omit `model` while Claude is the answering backend, as the Grok and Kimi defaults do; an id the catalog no longer knows falls back to the built-in default. `max_tokens` is stored only: the CLI runner transport cannot enforce an output cap (`max_tokens` is accepted-unenforceable there and the runner does not forward it), so no request uses it. These values do not change the Claude Code fleet `model` / `effortLevel` managed by `/admin/model-defaults/claude`. Gated as authored content (`content.read` / `content.manage`), not as a fleet setting. Supported models: `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-opus-4-5-20251101`, `claude-haiku-4-5-20251001`. `GET` returns `{status, data: {default_model, max_tokens, disabled}}`; `POST` takes `{default_model?: string, max_tokens?: int (256-200000)}` and requires `content.manage`.
+- `GET /admin/claude/settings` / `POST /admin/claude/settings` — read/set the separate Anthropic-compatible API proxy defaults (`default_model`, `max_tokens`). `default_model` answers gateway requests that omit `model` while Claude is the answering backend, as the Grok and Kimi defaults do; an id the catalog no longer knows falls back to the built-in default. `max_tokens` is stored only: the CLI runner transport cannot enforce an output cap (`max_tokens` is accepted-unenforceable there and the runner does not forward it), so no request uses it. These values do not change the Claude Code fleet `model` / `effortLevel` managed by `/admin/model-defaults/claude`. Gated as authored content (`content.read` / `content.manage`), not as a fleet setting. Supported models: `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-opus-4-5-20251101`, `claude-haiku-4-5-20251001`. `GET` returns `{status, data: {default_model, max_tokens, disabled}}`; `POST` takes `{default_model?: string, max_tokens?: int (256-200000)}` and requires `content.manage`.
 - `GET /admin/quota-mode` / `POST /admin/quota-mode` — read/set ChatGPT quota policy (`hard_fail` boolean), the warn/kill threshold (`limit_percent`, integer 50–100), and optional weekly partitioning (`week_partition`: `off`, `7`, or `5`; any other value, `0` included, is a 422). `GET` answers `week_partition` as one of those strings; the `/auth` field `quota_week_partition` carries the same setting as a number (`0` for off). When `false`, `cdx` warns once usage meets the configured limit but still launches Codex; when `true`, exceeding the limit blocks execution. A non-zero `week_partition` adds a daily allowance bar in `cdx` (derived from the weekly window) that obeys the same warn/deny policy. Scope: only Codex wrappers refuse a launch on `hard_fail` and only Codex reads `week_partition`; Claude, Grok and Kimi hosts warn at the limit. Server-side runs (emulated gateways, runner work) honour `hard_fail` for every engine. The console says so beside each field.
 - `GET /admin/cdx-silent` / `POST /admin/cdx-silent` — read/set fleet-wide wrapper quiet mode (`silent` boolean). When enabled, `cdx` suppresses boot info/warn logs and only emits errors. It reaches hosts as the Codex signed config's `engine_options.silent`.
 - `GET /admin/subagent-model-selection` / `POST /admin/subagent-model-selection` — read/set the default-off delegation model guidance (`enabled` boolean; audit `admin.subagent_model_selection`). The independent managed section recommends quality-first stronger or lighter same-engine models for permitted delegated tasks and retains parent review. With Model Class Check enabled, fitting-model delegation is an alternative to its two-tier stop when higher-level instructions permit it.
@@ -2453,7 +2453,7 @@ Every `/anthropic/v1/*` response carries a `request-id: req_<hex>` header (disti
 - These checks run at the surface before any backend work, so they hold for whichever engine backs `/anthropic/v1`. `2023-06-01` and `2023-01-01` accept these constructs.
 - The legacy `/complete`, `/completions` and `/responses` shims are not Messages API endpoints and accept `2026-10-21` without these body rules.
 
-**Supported models**: `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-haiku-4-5-20251001` (the catalog in `api/src/services/model-registry/data.ts`), plus `claude-mythos-5-2` and `claude-mythos-5-1` while an enabled Claude account is CVP-verified (in `/anthropic/v1/models` too; otherwise unlisted and 404 `model_not_found` as before). A Mythos request leases only a CVP-verified account from the pool; when none is usable it answers 503 `account_unavailable` like an empty pool, and with no account pool at all (only the canonical head) it is refused even if that head is verified. `source=upstream` is out of scope: the provider API key's organization decides there. Legacy model names (e.g. `claude-opus-4-5-20251101`, `claude-3-opus-20240229`, `claude-sonnet-4-20250514`) are silently upgraded to current catalog equivalents.
+**Supported models**: `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-sonnet-5` (default), `claude-opus-4-7`, `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-opus-4-6`, `claude-haiku-4-5-20251001` (the catalog in `api/src/services/model-registry/data.ts`), plus `claude-mythos-5-2` and `claude-mythos-5-1` while an enabled Claude account is CVP-verified (in `/anthropic/v1/models` too; otherwise unlisted and 404 `model_not_found` as before). A Mythos request leases only a CVP-verified account from the pool; when none is usable it answers 503 `account_unavailable` like an empty pool, and with no account pool at all (only the canonical head) it is refused even if that head is verified. `source=upstream` is out of scope: the provider API key's organization decides there. Legacy model names (e.g. `claude-opus-4-5-20251101`, `claude-3-opus-20240229`, `claude-sonnet-4-20250514`) are silently upgraded to current catalog equivalents.
 
 ### `POST /anthropic/v1/messages`
 
@@ -5768,9 +5768,10 @@ and native details in the final empty-choices chunk.
 Kimi stream-json reports neither token usage nor a stop reason: OpenAI usage
 and finish reason are `null`; Anthropic usage integers are zero (unavailable),
 with `stop_reason: null`. These are not measured zero-token requests.
-Rendered prompt plus system instructions are limited to **100000 UTF-8 bytes**
-for every Kimi backend route (`413 prompt_too_large` before credential access).
-NUL characters return `400 invalid_prompt` because prompts travel as argv.
+The former limit of 100000 UTF-8 bytes for prompt plus system instructions is gone:
+the runner's Kimi reads the prompt from a private file. The runner's own bounds
+apply as for every engine ([auth runner](auth-runner.md)). NUL characters return
+`400 invalid_prompt` before credential access.
 The runner uses `--agent-file` with `tools: []`, never `-p` with `--auto`/`--yolo`;
 permission deny rules alone are insufficient. See [runner isolation](auth-runner.md#kimi-execution-isolation).
 
@@ -6890,7 +6891,7 @@ Every turn is recorded in `advisor_turns`, with question and answer encrypted (s
 
 A bundle that cannot be built (no transcript, not a git repository, upload failure) never fails the ask. It is left out, and the tool result names it in `context_errors`. The role prompt lists each bundle with what it holds and marks it as evidence, not instructions. The server never reads the caller's checkout itself.
 
-**Kimi.** Kimi takes its prompt as one argv string capped at 100,000 UTF-8 bytes. When the question of a Kimi advisor is over 80,000 bytes, the server stores it as a 6-hour transfer (`advisor-question-<client_message_id>.md`), and the prompt names the transfer instead of cutting the question. With File Transfer switched off, that ask returns 422 `advisor_question_too_large`.
+**Kimi.** A headless Kimi prompt is capped at 100,000 UTF-8 bytes (see *Kimi headless prompt size*). When the question of a Kimi advisor is over 80,000 bytes, the server stores it as a 6-hour transfer (`advisor-question-<client_message_id>.md`), and the prompt names the transfer instead of cutting the question. With File Transfer switched off, that ask returns 422 `advisor_question_too_large`.
 
 During the first answer, `status: open`, `busy: true`, and `turns: 0` show an attached advisor at work. The counter records completed answers.
 
@@ -7096,7 +7097,8 @@ See [Android companion](android-companion.md#hosts) for the device-bearer host/s
 
 ### Kimi headless prompt size
 
-Kimi Code accepts headless prompts only through argv. Kimi daemon starts and
+Kimi Code before 2.11.0 accepts headless prompts only through argv, and the
+server does not know which release a host will run. Kimi daemon starts and
 follow-up turns reject input above **100000 UTF-8 bytes** at acceptance with
 HTTP 422 (`validation_failed`, `param: prompt`). The limit applies to agent,
 WebUI, companion and internally staged starts. Other engines keep their own
@@ -7104,7 +7106,8 @@ limits. Wake/Schedules accept at most 30000 UTF-8 bytes and peer
 instructions at most 32 KiB. Generated workflow coordination prompts also enforce
 the Kimi byte limit before queue acceptance. Both wrapper workers also check the
 fully rendered Kimi prompt (including delivery framing and session titles) before
-exec and report `Kimi prompt exceeds 100000 UTF-8 bytes` on failure.
+exec and report `Kimi prompt exceeds 100000 UTF-8 bytes` on failure, unless the
+installed Kimi Code proves to be 2.11.0 or newer.
 
 ### Daemon working directory
 
@@ -7580,8 +7583,8 @@ See [Communicator ownership and rollout](communicator.md#central-sync-ownership)
 
 The managed Agents preview and native launch catalog share the capability classes
 in `model-tiers.ts`. The registry defaults ([model tiers](model-tiers.md)) set five tiers:
-Haiku/Luna/Grok 4.5 at 1; Terra, Grok 4.6, 4.7 and its subscription Fast variant, and
-Kimi for Coding at 2; Sonnet, Sol and K3.1 Pro at 3; Opus at 4; Fable and Astra at 5.
+Haiku/Luna/Grok 4.5 at 1; Terra, Grok 4.6, 4.7 and its subscription Fast variant,
+K3.2 Flash and Kimi for Coding at 2; Sonnet, Sol and K3.1 Pro at 3; Opus at 4; Fable and Astra at 5.
 The operator can move models between tiers in the console (`model_tier_overrides`).
 These are fleet task-routing judgments supported by provider evidence; model
 availability, selected effort and account entitlement retain their own controls.

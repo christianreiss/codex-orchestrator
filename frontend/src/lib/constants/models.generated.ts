@@ -64,6 +64,7 @@ export const GROK_MODEL_OPTIONS: ModelOption[] = [
 export const KIMI_MODEL_OPTIONS: ModelOption[] = [
   { label: "K3.1 Pro", value: "k3.1-pro" },
   { label: "K3.1 Pro HighSpeed", value: "k3.1-pro-highspeed" },
+  { label: "K3.2 Flash", value: "k3.2-flash" },
   { label: "Kimi for Coding", value: "kimi-for-coding" },
   { label: "Kimi for Coding HighSpeed", value: "kimi-for-coding-highspeed" },
 ];
@@ -118,6 +119,7 @@ export const MODEL_EFFORTS: Record<ModelEngine, Record<string, string[]>> = {
   kimi: {
     "k3.1-pro": ["low","high","max"],
     "k3.1-pro-highspeed": ["low","high","max"],
+    "k3.2-flash": ["low","high","max"],
     "kimi-for-coding": ["low","high","max"],
     "kimi-for-coding-highspeed": [],
   },
@@ -146,6 +148,7 @@ export const MODEL_MIN_CLI_VERSIONS: Record<ModelEngine, Record<string, string>>
   kimi: {
     "k3.1-pro": "2.5.3",
     "k3.1-pro-highspeed": "2.5.3",
+    "k3.2-flash": "2.5.3",
     "kimi-for-coding": "2.5.3",
     "kimi-for-coding-highspeed": "2.5.3",
   },

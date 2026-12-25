@@ -68,3 +68,26 @@ func TestKimi2110DoctorPath(t *testing.T) {
 		t.Fatalf("doctor path argument refused as %q", got)
 	}
 }
+
+// Session and identity options after -p are read the same way as the model.
+func TestKimi2110PromptSourceKeepsSessionIdentity(t *testing.T) {
+	for _, args := range [][]string{
+		{"-p", "-S", "session_1", "--stdin"},
+		{"-p", "--resume", "session_1", "--file", "task.md"},
+		{"--prompt", "--session=session_1", "--stdin"},
+	} {
+		if !Resumed("kimi", args) || Value("kimi", args, "--session") != "session_1" {
+			t.Fatalf("%q: session lost", args)
+		}
+	}
+	if !Resumed("kimi", []string{"-p", "-c", "--stdin"}) {
+		t.Fatal("continue lost")
+	}
+	if got := Value("kimi", []string{"-p", "--agent", "server", "--stdin"}, "--agent"); got != "server" {
+		t.Fatalf("agent=%q", got)
+	}
+	// Without a source, 2.10.0 reads the token as the prompt.
+	if Resumed("kimi", []string{"-p", "-S"}) || Value("kimi", []string{"-p", "-S"}, "--prompt") != "-S" {
+		t.Fatal("prompt became a session option")
+	}
+}

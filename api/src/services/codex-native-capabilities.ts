@@ -1,5 +1,6 @@
 import { codexKeymapNeeds175 } from './codex-native-keymap.js';
-/** Exact 0.164.0–0.175.0 field paths; map identifiers are never interpreted as paths. */
+import { CODEX_ELASTIC_INPUT_BUDGET, codexElasticMinimumTotal } from './codex-native-settings.js';
+/** Exact 0.164.0–0.180.0 field paths; map identifiers are never interpreted as paths. */
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -153,9 +154,13 @@ export function needsCodex172(value: Record<string, unknown>): boolean {
 /** New 0.173 field: `onFailure` on any hook handler. 0.172's handler config has no
  * deny_unknown_fields, so an older host loads the key, ignores it and fails open. */
 export function needsCodex173(value: Record<string, unknown>): boolean {
+  return anyHookHandlerHas(value, 'onFailure');
+}
+
+function anyHookHandlerHas(value: Record<string, unknown>, key: string): boolean {
   return Object.values(record(value.hooks)).some(groups => Array.isArray(groups) && groups.some(group => {
     const handlers = record(group).hooks;
-    return Array.isArray(handlers) && handlers.some(handler => Object.hasOwn(record(handler), 'onFailure'));
+    return Array.isArray(handlers) && handlers.some(handler => Object.hasOwn(record(handler), key));
   }));
 }
 
@@ -181,14 +186,24 @@ const features175 = ['mcp_refresh_reason_telemetry', 'pets', 'pets_creation'];
 /** New 0.175 fields only (schema diff 0.174 to 0.175). Provider identifiers stay
  * opaque: only `model_providers.<id>.usage_url` gates, never an ID of that name. */
 export function needsCodex175(value: Record<string, unknown>): boolean {
-  const guardian = record(record(value.features).guardianv2);
-  // 0.174 refuses an entry cap above 9000 (EntryExceedsDeliveryLimit) when a side's
-  // elastic budgeting is on; 0.175 dropped the check. Non-ASCII keys: see the keymap module.
-  const largeEntry = (['sync', 'async'] as const).some(side => guardian[`${side}_elastic_budgeting`] === true
-    && Object.values(record(guardian[`${side}_elastic_sections`])).some(section => Number(record(section).max_section_entry_tokens) > 9000));
-  return largeEntry || codexKeymapNeeds175(record(value.tui).keymap) || features175.some(key => Object.hasOwn(record(value.features), key))
+  // Non-ASCII keys: see the keymap module.
+  return codexKeymapNeeds175(record(value.tui).keymap) || features175.some(key => Object.hasOwn(record(value.features), key))
     || Object.hasOwn(record(value.tui), 'max_conversation_width')
     || Object.values(record(value.model_providers)).some(provider => Object.hasOwn(record(provider), 'usage_url'));
+}
+
+/** The release a Guardian elastic budget needs, from the merged `features.guardianv2`
+ * table (rules: `validateCodexGuardianElasticBudgets`). Only tables an older host reads
+ * count: it checks a side's own table while that side's budgeting is on.
+ * 0.178 made the async table optional, 0.176 allows a sum below 128000, 0.175 dropped
+ * the 9000 entry cap (EntryExceedsDeliveryLimit), 0.174 added `transcript_audio`. */
+export function codexGuardianElasticMinimum(guardian: Record<string, unknown>): '0.178.0' | '0.176.0' | '0.175.0' | '0.174.0' | null {
+  if (guardian.async_elastic_budgeting === true && Object.keys(record(guardian.async_elastic_sections)).length === 0) return '0.178.0';
+  const tables = (['sync', 'async'] as const).filter(side => guardian[`${side}_elastic_budgeting`] === true)
+    .map(side => record(guardian[`${side}_elastic_sections`])).filter(table => Object.keys(table).length > 0);
+  if (tables.some(table => codexElasticMinimumTotal(table) < CODEX_ELASTIC_INPUT_BUDGET)) return '0.176.0';
+  if (tables.some(table => Object.values(table).some(section => Number(record(section).max_section_entry_tokens) > 9000))) return '0.175.0';
+  return tables.some(table => Object.hasOwn(table, 'transcript_audio')) ? '0.174.0' : null;
 }
 
 const features176 = ['code_mode_schema_composition', 'compress_skill_paths', 'config_tools', 'defer_async_user_messaging',
@@ -213,4 +228,34 @@ export function needsCodex177(value: Record<string, unknown>): boolean {
   return Object.hasOwn(record(value.features), 'defer_current_time_tool')
     || ['delete_char_backward', 'paste_before', 'substitute_line'].some(key => Object.hasOwn(record(record(record(value.tui).keymap).vim_normal), key))
     || ['exporter', 'trace_exporter', 'metrics_exporter'].some(key => otel[key] === 'gateway');
+}
+
+const features178 = ['chatgpt_account_switching', 'host_skills_read', 'pathless_host_skills', 'prefer_search_mcp',
+  'reuse_executor_config_for_mcp'];
+
+/** New 0.178.0 fields only (schema diff 0.177.4 to 0.178.0), gating even when false.
+ * An older host ignores `includeWorkspaceRoots` and starts the hook without the roots. */
+export function needsCodex178(value: Record<string, unknown>): boolean {
+  return features178.some(key => Object.hasOwn(record(value.features), key))
+    || Object.hasOwn(record(value.skills), 'catalog_layout')
+    || Object.values(record(value.model_providers)).some(provider => Object.hasOwn(record(record(provider).gateway_oauth), 'openai_delivery'))
+    || anyHookHandlerHas(value, 'includeWorkspaceRoots');
+}
+
+/** New 0.179.0 fields only (schema diff 0.178.0 to 0.179.0). `tui.recap_2026_seen` is refused at authoring. */
+export function needsCodex179(value: Record<string, unknown>): boolean {
+  const tui = record(value.tui);
+  return Object.hasOwn(tui, 'close_command_center_on_chat_switch')
+    || Object.hasOwn(record(record(tui.keymap).global), 'hide_all_sidebars');
+}
+
+/** New 0.180.0 fields only (schema diff 0.179.0 to 0.180.0). An empty
+ * `permissions.<profile>.credentials` table stays on its 0.172 floor; 0.172–0.179 refuse any key in it. */
+export function needsCodex180(value: Record<string, unknown>): boolean {
+  const features = record(value.features);
+  return ['mcp_direct_call_mixed_output', 'rollout_image_blobs'].some(key => Object.hasOwn(features, key))
+    || Object.hasOwn(record(features.guardianv3), 'shadow_variant_split')
+    || Object.hasOwn(record(value.otel), 'resource_attributes')
+    || Object.hasOwn(record(value.tools), 'image_generation')
+    || Object.values(record(value.permissions)).some(profile => Object.keys(record(record(profile).credentials)).length > 0);
 }

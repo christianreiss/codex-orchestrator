@@ -109,6 +109,6 @@ The four signed fixtures above cover Codex, Claude and Grok. Kimi wrapper tests
 use synthetic configs. To extend signed round-trip coverage to Kimi, add a baker
 case and corresponding Go consumer assertions, then regenerate with the
 `UPDATE_GOLDEN=1` command above. The native option snapshot is separate:
-`cxx/internal/nativeargs/testdata/kimi-help.json` records Kimi Code 2.7.2 root and
+`cxx/internal/nativeargs/testdata/kimi-help.json` records Kimi Code 2.11.0 root and
 subcommand `--help`, captured with a throwaway `KIMI_CODE_HOME`, telemetry and
 self-updates disabled. Keep that snapshot and `kimi_context.go` in lock-step.

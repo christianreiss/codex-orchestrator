@@ -26,6 +26,18 @@ const invalid = [
   { hosts: { box: { host: 'example', enabled: true } } }, { hosts: {} },
   { token_counting: { strategy: 'bogus' } }, { model_catalog: { refresh_interval_ms: -1 } },
   { environments: { default: 'missing' } }, { environments: { local: { type: 'ssh', host: 'test' } } },
+  { secondary_model: { default_model: 'missing', models: { primary: '' } } }, { secondary_model: { follow_main: 'yes' } },
+  { secondary_model: { providers: [''] } }, { secondary_model: { providers: 'managed:kimi-code' } }, { secondary_model: { rule: ['x'] } },
+  { secondary_model: { models: { primary: { effort: 1 } } } }, { secondary_model: { models: { primary: { hint: 'x' } } } },
+  { secondary_model: { models: { inherit: '' } } }, { secondary_model: { default_model: 'inherit', follow_main: true } },
+  { skills: { config: [{ enabled: false }] } }, { skills: { config: [{ name: 'a', path: '/a/SKILL.md', enabled: false }] } },
+  { skills: { config: [{ name: 'a' }] } }, { skills: { config: [{ name: '', enabled: false }] } }, { skills: { config: [{ name: 'a', enabled: false, reason: 'x' }] } },
+  { skills: { disabled: ['a'] } },
+  { mcp: { max_stdio_message_bytes: 0 } }, { mcp: { max_stdio_message_bytes: 536870889 } }, { mcp: { max_stdio_message_bytes: 1.5 } },
+  { cloud_instructions: 'no' }, { auto_review: true }, { auto_review: { model: '' } }, { auto_review: { effort: '' } }, { auto_review: { enabled: true } },
+  { auto_review: { timeout_ms: 999 } }, { auto_review: { timeout_ms: 120001 } }, { auto_review: { timeout_ms: 1000.5 } },
+  { model_overrides: { temperature: '0.5' } }, { model_overrides: { top_p: false } }, { model_overrides: { thinking_keep: true } },
+  { model_overrides: { max_completion_tokens: 1.5 } }, { model_overrides: { stream: 'no' } }, { model_overrides: { seed: 1 } }, { modelOverrides: { stream: false } },
   { nativeTypo: true },
   { experimental: { cli: true } }, { experimental: { desktop: false } }, { experimental: { cli: { beta: 'yes' } } },
   { experimental: { tower: { nested: true } } }, { experimental: { tower: 'yes' } },
@@ -98,6 +110,25 @@ describe('Kimi native settings schema and retirements', () => {
     expect(rendered.content).not.toContain('max_retries_per_step');
     expect(rendered.content).toContain('[models."secondary_model.force"]');
     expect(rendered.settings.native_settings).toEqual(expected);
+  });
+  it('moves retired K3 aliases of the subagent pool to K3.1 Pro and merges into an existing entry', () => {
+    const heal = (secondary_model: unknown) => (migrateStoredKimiNativeSettings({ secondary_model }) as { secondary_model: unknown }).secondary_model;
+    const pool = { default_model: 'kimi-code/k3-256k', models: { 'kimi-code/k3-256k': 'Long context', custom: 'kimi-code/k3' } };
+    const healed = { default_model: 'kimi-code/k3.1-pro', models: { 'kimi-code/k3.1-pro': 'Long context', custom: 'kimi-code/k3' } };
+    expect(heal(pool)).toEqual(healed);
+    expect(heal(healed)).toEqual(healed);
+    expect(pool.default_model).toBe('kimi-code/k3-256k');
+    // The entry already written for the successor keeps its own hint, whatever the order.
+    for (const models of [{ 'kimi-code/k3': 'Old', 'kimi-code/k3.1-pro': 'New' }, { 'kimi-code/k3.1-pro': 'New', 'kimi-code/k3': 'Old', 'kimi-code/k3-256k': 'Older' }])
+      expect(heal({ default_model: 'kimi-code/k3', models })).toEqual({ default_model: 'kimi-code/k3.1-pro', models: { 'kimi-code/k3.1-pro': 'New' } });
+    expect(heal({ default_model: 'kimi-code/k3' })).toEqual({ default_model: 'kimi-code/k3.1-pro' });
+    expect(heal({ model: 'kimi-code/k3' })).toEqual({ model: 'kimi-code/k3.1-pro' });
+    // An alias that only looks similar belongs to the operator.
+    expect(heal({ default_model: 'k3', models: { k3: '' } })).toEqual({ default_model: 'k3', models: { k3: '' } });
+    const rendered = renderTomlForHost({ settings: { native_settings: { secondary_model: pool } }, engine: 'kimi', host: null, baseUrl: null, apiKey: null });
+    expect(rendered.content).toContain('default_model = "kimi-code/k3.1-pro"');
+    expect(rendered.content).toContain('"kimi-code/k3.1-pro" = "Long context"');
+    expect(rendered.content).not.toContain('k3-256k');
   });
   it('retains invalid stored values and unknown siblings as actionable errors', () => {
     for (const input of [{ loop_control: { max_retries_per_step: 'bad' } }, { loop_control: { max_steps_per_run: -1 } }, { thinking: { unknown: true } }]) {
@@ -190,5 +221,101 @@ describe('Kimi native conditional capabilities', () => {
     expect(kimiNativeMinimum({ providers: { example: { search_url: '' } } })).toBe('2.6.2');
     expect(kimiNativeMinimum(undefined)).toBe('2.5.3');
     expect(() => render('2.5.3', { providers: { bedrock: { type: 'openai' } } })).not.toThrow();
+  });
+});
+
+describe('Kimi 2.11 subagent pool', () => {
+  const render = (version: string | null, native: unknown) => renderTomlForHost({ settings: { native_settings: native }, engine: 'kimi',
+    host: { kimiClientVersion: version } as never, baseUrl: null, apiKey: null });
+  const pool = { follow_main: true, providers: ['managed:kimi-code'], rule: 'Prefer the light model for searches.',
+    models: { 'kimi-code/k3.1-pro': { description: 'Hard problems', effort: 'max' }, 'kimi-code/kimi-for-coding': 'Everyday work', bare: {} } };
+  it('round-trips follow_main, providers, rule and per-entry description and effort', () => {
+    const native = { secondary_model: pool };
+    expect(normalizeKimiNativeSettings(native)).toEqual(native);
+    expect(migrateStoredKimiNativeSettings(native)).toEqual(native);
+    const rendered = render('2.11.0', native);
+    expect(rendered.settings.native_settings).toEqual(native);
+    for (const line of ['follow_main = true', 'providers = ["managed:kimi-code"]', 'rule = "Prefer the light model for searches."',
+      '[secondary_model.models."kimi-code/k3.1-pro"]', 'description = "Hard problems"', 'effort = "max"', '"kimi-code/kimi-for-coding" = "Everyday work"',
+    ]) expect(rendered.content).toContain(line);
+    expect(kimiNativeOwnedPaths(native)).toContain('json:["secondary_model","models","kimi-code/k3.1-pro","effort"]');
+  });
+  it.each([
+    { follow_main: false }, { providers: [] }, { rule: '' }, { models: {} }, { models: { primary: '' } },
+    { default_model: 'primary', models: { primary: { effort: 'high' } } }, { default_model: 'primary', models: { primary: '', other: {} } },
+    { default_model: 'primary', follow_main: true }, { model: 'primary', models: { primary: '' } }, pool,
+  ])('requires 2.11.0 for %j', secondary_model => {
+    const native = { secondary_model };
+    expect(kimiNativeMinimum(native)).toBe('2.11.0');
+    for (const version of ['2.10.2', '2.10.0', '2.5.3']) expect(() => render(version, native)).toThrow(/2\.11\.0.*ckx update/);
+    expect(() => render(null, native)).toThrow(/2\.11\.0.*unreported/);
+    for (const version of ['2.11.0', 'Kimi Code 2.11.0', '2.12.0']) expect(() => render(version, native)).not.toThrow();
+  });
+  it('renders the older pool unchanged for 2.10 and 2.11 hosts, including keys 2.11 ignores', () => {
+    const native = { secondary_model: { default_model: 'fast', default_effort: 'high', models: { fast: 'Quick', deep: 'Thorough' } } };
+    expect(kimiNativeMinimum(native)).toBe('2.5.3');
+    const older = render('2.10.0', native);
+    expect(render('2.11.0', native).content).toBe(older.content);
+    expect(older.settings.native_settings).toEqual(native);
+    expect(older.content).toContain('[secondary_model]\ndefault_model = "fast"\ndefault_effort = "high"\n\n[secondary_model.models]\nfast = "Quick"\ndeep = "Thorough"');
+    expect(kimiNativeMinimum({ secondary_model: { default_model: 'fast' } })).toBe('2.5.3');
+    expect(kimiNativeMinimum({ secondary_model: { default_model: 'primary', models: { primary: '' } } })).toBe('2.6.2');
+  });
+  it('names the accepted shapes and the reserved alias', () => {
+    expect(() => normalizeKimiNativeSettings({ secondary_model: { models: { a: 1 } } })).toThrow(/secondary_model\.models\.a: Expected a hint text or \{ description, effort \}/);
+    expect(() => normalizeKimiNativeSettings({ secondary_model: { models: { inherit: '' } } })).toThrow(/secondary_model\.models\.inherit: .*follow_main/);
+    // Kimi 2.10 and older have no reserved alias, so a stored older pool keeps working there.
+    expect(() => render('2.10.0', { secondary_model: { default_model: 'inherit', models: { inherit: '' } } })).not.toThrow();
+  });
+  it('heals a retired alias that carries an effort', () => {
+    const entry = { description: 'Hard problems', effort: 'max' };
+    expect(migrateStoredKimiNativeSettings({ secondary_model: { models: { 'kimi-code/k3': entry } } })).toEqual({ secondary_model: { models: { 'kimi-code/k3.1-pro': entry } } });
+  });
+});
+
+describe('Kimi 2.10.1 and 2.11 settings', () => {
+  const native = {
+    skills: { config: [{ name: 'plugin:review', enabled: false }, { path: '/opt/skills/deploy/SKILL.md', enabled: true }] },
+    mcp: { max_stdio_message_bytes: 536870888 }, cloud_instructions: false,
+    model_overrides: { temperature: 0, top_p: 0.95, thinking_keep: 'all', max_completion_tokens: 0, stream: false },
+    auto_review: { model: 'kimi-code/kimi-for-coding', effort: 'high', timeout_ms: 1000 },
+  };
+  const render = (version: string | null, value: unknown) => renderTomlForHost({ settings: { native_settings: value }, engine: 'kimi',
+    host: { kimiClientVersion: version } as never, baseUrl: null, apiKey: null });
+  it('round-trips the settings and needs no gate, since older clients ignore them', () => {
+    expect(normalizeKimiNativeSettings(native)).toEqual(native);
+    expect(migrateStoredKimiNativeSettings(native)).toEqual(native);
+    expect(kimiNativeMinimum(native)).toBe('2.5.3');
+    for (const version of ['2.5.3', '2.10.0', '2.11.0', null]) {
+      const { content, settings } = render(version, native);
+      expect(settings.native_settings).toEqual(native);
+      for (const line of ['[skills]', 'max_stdio_message_bytes = 536870888', 'cloud_instructions = false', '[model_overrides]', 'max_completion_tokens = 0',
+        'stream = false', '[auto_review]', 'timeout_ms = 1000']) expect(content).toContain(line);
+    }
+    for (const bound of [{ mcp: { max_stdio_message_bytes: 1 } }, { auto_review: { timeout_ms: 120000 } }, { model_overrides: { max_completion_tokens: -1 } }])
+      expect(normalizeKimiNativeSettings(bound)).toEqual(bound);
+  });
+  it('never turns cloud instructions or the approval review on or off by itself', () => {
+    expect(render('2.11.0', {}).content).not.toMatch(/cloud_instructions|auto_review/);
+    expect(render('2.11.0', { auto_review: { timeout_ms: 30000 } }).content).not.toContain('experimental');
+    expect(render('2.11.0', { experimental: { cli: { auto_review: true } } }).content).toContain('[experimental.cli]\nauto_review = true');
+  });
+  it.each([
+    [{ provider_registries: { corp: { url: 'https://example.com/api.json' } } }, /native_settings\.provider_registries: .*kimi provider add/],
+    [{ providers: { corp: { type: 'openai', registry: 'corp' } } }, /native_settings\.providers\.corp\.registry: .*kimi provider add/],
+    [{ update_channel: 'stable' }, /native_settings\.update_channel: .*ckx update/],
+    [{ experimental: { wait_for: true } }, /native_settings\.experimental\.wait_for: removed in Kimi 2\.11/],
+    [{ experimental: { cli: { wait_for: false } } }, /native_settings\.experimental\.cli\.wait_for: removed in Kimi 2\.11/],
+    [{ experimental: { desktop: { wait_for: true } } }, /native_settings\.experimental\.desktop\.wait_for: removed in Kimi 2\.11/],
+  ])('refuses %j with the reason', (input, reason) => {
+    expect(() => normalizeKimiNativeSettings(input)).toThrow(reason);
+  });
+  it('drops a stored wait_for flag on read and keeps every other flag', () => {
+    expect(migrateStoredKimiNativeSettings({ experimental: { wait_for: true, tower: true, cli: { wait_for: true, beta: true }, desktop: { wait_for: false } } }))
+      .toEqual({ experimental: { tower: true, cli: { beta: true } } });
+    expect(migrateStoredKimiNativeSettings({ telemetry: false, experimental: { cli: { wait_for: true } } })).toEqual({ telemetry: false });
+    for (const untouched of [{ experimental: {} }, { experimental: { cli: {}, tower: true } }, { experimental: 'invalid' }])
+      expect(migrateStoredKimiNativeSettings(untouched)).toEqual(untouched);
+    expect(render('2.10.0', { experimental: { cli: { wait_for: true } } }).content).not.toContain('experimental');
   });
 });

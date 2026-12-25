@@ -75,8 +75,8 @@ describe('Kimi native model metadata consumer', () => {
     expect(model.spec.capability.video_in).toBe(true);
     expect(model.spec.capability.audio_in).toBe(false);
     expect(model.spec.capability.tool_use).toBe(true);
-    expect(model.spec.thinking?.alwaysThinking).toBe(id.startsWith('k3.1-pro'));
-    const expected = id === 'kimi-for-coding-highspeed' ? 'on' : id === 'kimi-for-coding' ? 'high' : 'max';
+    expect(model.spec.thinking?.alwaysThinking).toBe(id.startsWith('k3.'));
+    const expected = id === 'kimi-for-coding-highspeed' ? 'on' : id === 'kimi-for-coding' || id === 'k3.2-flash' ? 'high' : 'max';
     expect(effectiveEffort(model)).toBe(expected);
   });
 
@@ -88,6 +88,7 @@ describe('Kimi native model metadata consumer', () => {
     expect(effectiveEffort(model, 'off')).toBe('max');
     expect(effectiveEffort(model, undefined, { enabled: false })).toBe('max');
     expect(effectiveEffort(nativeModel(models['kimi-code/kimi-for-coding']!), 'off')).toBe('off');
+    expect(effectiveEffort(nativeModel(models['kimi-code/k3.2-flash']!), 'off')).toBe('high');
   });
 
   it('clears obsolete Highspeed effort settings and exposes no adjustable effort', () => {
@@ -223,7 +224,7 @@ describe('Kimi effort authoring versus stored projection', () => {
   });
 });
 
-describe('K3 and K3 256K retirement (2026-12-18)', () => {
+describe('K3 and K3 256K retirement', () => {
   const row = (settings: ReturnType<typeof normalizeKimiSettings>, id: string) =>
     (kimiSettingsDocument(settings).models as Record<string, Row>)[`kimi-code/${id}`]!;
 
@@ -254,11 +255,14 @@ describe('K3 and K3 256K retirement (2026-12-18)', () => {
   it('drops stored managed entries of retired models and moves pool references to the successor', () => {
     const settings = normalizeKimiSettings({ model: 'k3', native_settings: {
       models: { 'kimi-code/k3': { display_name: 'Old' }, 'kimi-code/k3-256k': { overrides: { capabilities: ['thinking'] } } },
-      secondary_model: { default_model: 'fast', models: { fast: 'kimi-code/k3-256k', other: 'kimi-code/kimi-for-coding' } },
+      secondary_model: { default_model: 'kimi-code/k3', models: { 'kimi-code/k3': 'Hard problems, like kimi-code/k3', 'kimi-code/kimi-for-coding': 'kimi-code/k3-256k' } },
     } }, true);
     const document = kimiSettingsDocument(settings);
     expect(Object.keys(document.models as Row)).not.toContain('kimi-code/k3');
     expect(Object.keys(document.models as Row)).not.toContain('kimi-code/k3-256k');
-    expect(document.secondary_model).toEqual({ default_model: 'fast', models: { fast: 'kimi-code/k3.1-pro', other: 'kimi-code/kimi-for-coding' } });
+    // Pool keys are the model aliases; the values are hint texts and stay as written.
+    expect(document.secondary_model).toEqual({ default_model: 'kimi-code/k3.1-pro',
+      models: { 'kimi-code/k3.1-pro': 'Hard problems, like kimi-code/k3', 'kimi-code/kimi-for-coding': 'kimi-code/k3-256k' } });
+    for (const alias of Object.keys((document.secondary_model as Row).models as Row)) expect(Object.keys(document.models as Row)).toContain(alias);
   });
 });

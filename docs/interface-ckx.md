@@ -53,8 +53,8 @@ resolves missing capabilities as no thinking or media support, so a configured
 `max` effort alone can silently become `off`.
 
 Per the [official model table](https://www.kimi.com/code/docs/en/kimi-code/models.html),
-both K3.1 Pro models require thinking; the other models allow it to be disabled.
-All four offered models accept images and video. Coding Highspeed supports
+both K3.1 Pro models and K3.2 Flash require thinking; the other models allow it to be
+disabled. All five offered models accept images and video. Coding Highspeed supports
 thinking without adjustable effort: its fleet effort list is empty, its default
 is null, and obsolete low/high/max settings are removed from rendered native
 defaults. These declarations do not verify account or plan entitlement, nor
@@ -62,11 +62,25 @@ raise the fleet's configured context limits. The aliases name moving provider
 models (`kimi-for-coding` is currently K2.8 Preview, `kimi-for-coding-highspeed`
 K2.7 Code Highspeed), so fleet labels stay alias-neutral.
 
+### K3.2 Flash
+
+`k3.2-flash` ([model table](https://www.kimi.com/code/docs/en/kimi-code/models.html),
+live since 2026-12-21, read 2026-12-25) is offered as `kimi-code/k3.2-flash`: 1,048,576
+context tokens, images and video, tool use, efforts `low|high|max` with default `high`.
+Thinking cannot be disabled, so it carries `always_thinking` and a stored thinking-off
+control resolves to `high`. Moonshot includes it from the Plus plan (legacy plans: from
+Andante). The fleet places it at Tier 2 ([model tiers](model-tiers.md)).
+
+It is a subscription model. The Moonshot API platform names it `kimi-k3.2-flash` and
+[does not serve it yet](https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart.md).
+The emulated `/kimi/v1` lists and answers `k3.2-flash`; with `source=upstream` the model
+list and every request are Moonshot's own, so the id is neither listed nor translated.
+
 ### K3 and K3 256K retired
 
-Moonshot retires K3 and K3 256K (`k3`, `k3-256k`) from the Kimi Code Plan on
-2026-12-18 12:00Z. Both ids left the registry and are `upgradesFrom` of
-`k3.1-pro`, its named successor ([model registry](model-registry.md)):
+Moonshot lists K3 and K3 256K (`k3`, `k3-256k`) as "retiring soon", without a date
+(read 2026-12-25), and named K3.1 Pro as the move. The fleet already retired both: they
+left the registry and are `upgradesFrom` of `k3.1-pro` ([model registry](model-registry.md)):
 
 - Pickers, the model-defaults catalog, the signed launch catalog, `/admin/kimi/models`,
   `/kimi/v1/models`, the runner's native model table and the Model Class Check do
@@ -90,7 +104,11 @@ Moonshot retires K3 and K3 256K (`k3`, `k3-256k`) from the Kimi Code Plan on
   window wins.
 - Stored native settings drop the managed `models."kimi-code/k3"` and
   `models."kimi-code/k3-256k"` entries (the fleet no longer renders their provider
-  fields), and `secondary_model` pool references to them move to `kimi-code/k3.1-pro`.
+  fields). In the subagent pool, `secondary_model.default_model`, the older `model`
+  and the keys of `secondary_model.models` (the model aliases) move to
+  `kimi-code/k3.1-pro`; when that entry already exists it wins and the retired one is
+  dropped. The hint texts are never changed. Without this an alias has no model
+  entry: Kimi Code 2.10 refuses to start a session, 2.11 fails every subagent on it.
 - Tier: healed selections are Tier 3. Operator placements stored for the retired
   ids are ignored. There are no Kimi `version_overrides` for models.
 
@@ -367,12 +385,34 @@ the snapshot nor that probe proves a live account's model entitlement.
 `kimi -p "<prompt>" --output-format stream-json [-m <alias>] [-S <session>]`.
 Prompt mode already runs in Never Ask mode: Kimi rejects `-p` combined with
 `--auto` (`Cannot combine --prompt with --auto.`), so headless starts never pass
-`--auto`/`--yolo`. The prompt travels as argv (no prompt-file option, and no stdin: Kimi Code 2.10.0 takes `-p <prompt>` only, verified against its option parser). It is therefore readable in `/proc/<pid>/cmdline` of both the `cxx kimi` wrapper and the native `kimi` process by every local user while the turn runs, unless `/proc` is mounted with `hidepid` (`docs/SECURITY.md`). Codex and Claude get the prompt on stdin and Grok in a 0600 file. Its ceiling is **100000
-UTF-8 bytes**, not characters: the server (`assertHeadlessPrompt`, daemon/Wake
-admission), wrapper worker/daemon (`checkKimiPrompt`) and gateway adapter
-(`assertRunnerPrompt`, which counts the system text too and answers 413
-`prompt_too_large`) reject over-limit content before native execution.
-A 25000-emoji prompt is exactly 100000 bytes; 25001 is rejected. Kimi also rejects `-p` with `--plan`. The server returns
+`--auto`/`--yolo`.
+
+How the prompt reaches Kimi depends on the installed release
+(`wrappers/cxx/internal/kimi/prompt.go`, `PromptArgs`):
+
+| Kimi Code | Native form | On the command line | Limit |
+| --- | --- | --- | --- |
+| 2.11.0 and newer | `-p --stdin`; `-p --file=PATH` (private 0600 file) for the reboot continuation in tmux, whose stdin is the terminal | no | none in the wrapper |
+| older, prerelease | `--prompt=<text>` | yes, of the native `kimi` process | 100000 UTF-8 bytes |
+
+2.11.0 made the value of `-p` optional, so `-p "- item"` fails there with
+`unknown option`; `--prompt=<text>` works in both. Worker, daemon, reboot and
+`--execute` turns always hand the prompt to `cxx kimi` on stdin or in that file.
+`cxx kimi` probes the version anyway and builds the older form only when it needs
+it. The words of `ckx --execute` are arguments of `ckx` itself and stay readable
+there. Native arguments you pass yourself through the `kimi` command are not
+rewritten. On an older release the prompt is readable in `/proc/<pid>/cmdline`
+by every local user while the turn runs, unless `/proc` is mounted with `hidepid`
+(`docs/SECURITY.md`).
+
+The server still rejects more than **100000 UTF-8 bytes** (not characters) at
+daemon/Wake admission (`assertHeadlessPrompt`), because it does not know which
+release will run the prompt. The wrapper (`checkKimiPrompt`) checks the rendered
+prompt, with delivery framing and titles, and refuses more than that before
+native execution unless the installed CLI proves to be 2.11.0 or newer. The
+gateway has no such limit: the runner image pins 2.11.0 and uses `-p --file`.
+Where the limit applies, a 25000-emoji prompt is exactly 100000 bytes and 25001 is
+rejected. Kimi also rejects `-p` with `--plan`. The server returns
 `422 permission_mode_engine_unsupported` for daemon plan starts; wrappers reject
 stored Kimi plan operations before execution, never dropping the constraint.
 
@@ -415,7 +455,7 @@ block is withheld while the installed cxx or an executing host daemon's private
 copy is older than 1.1.9.
 
 A Kimi **advisor** (the advisor container runs Kimi for the turn) is bound by the
-100000-byte argv ceiling above. A question over 80000 UTF-8 bytes is stored by the
+100000-byte admission limit above. A question over 80000 UTF-8 bytes is stored by the
 server as a 6-hour transfer that the prompt names, instead of being cut; with File
 Transfer off that ask returns 422 `advisor_question_too_large`. Effort for a Kimi
 advisor: see [engine-parity.md](engine-parity.md) (Fleet Advisor effort).
@@ -467,6 +507,18 @@ Full managed hook table (`internal/kimi/runtime.go`, `[[hooks]]`, each
 | `Interrupt` | `agent activity-event` | Idle after interruption |
 | `SessionEnd` | `agent activity-event` | Idle at session end |
 
+Only the root agent's hooks count. Kimi 2.11.0 and later send `agent_id` with
+every agent-level hook: `"main"` for the root, the subagent's own id (such as
+`agent-0`) inside a subagent. 2.10.0 sends it only with the permission hooks,
+and session-level hooks (`SessionStart`, `SessionEnd`) never carry one. For Kimi
+an empty id or `main` is the root turn (`agentportal.SubagentHook`); for every
+other engine any id is a subagent. A hook with another id reports no activity,
+moves neither the turn proof nor the idle point of an account switch, rings no
+pending message, blocks no `Stop` and sends no watchdog or quota report. A
+subagent's `Stop` fires while the root turn still runs; a release that names no
+agent there cannot be told apart and still reports the root idle until the next
+hook.
+
 The two poll commands are:
 `cxx agent poll --hook UserPromptSubmit --dialect kimi` and
 `cxx agent poll --hook Stop --dialect kimi`. The `kimi` dialect maps the
@@ -494,7 +546,10 @@ ordinary durable claim and explicit result. The opt-in
 `TestKimiNativeHooksCanary` (`CXX_KIMI_CANARY_BIN` names a real binary; loopback
 provider, temporary home) checks that the provider receives the
 `UserPromptSubmit` ring and a later request carrying the blocking `Stop` hook's
-stderr; use a canonical absolute temporary directory for it.
+stderr, and that `UserPromptSubmit` and `Stop` name the root agent as `main`
+(2.11.0 and later); use a canonical absolute temporary directory for it. A
+release whose `-p` run exits before `Stop` fails its last check, after the
+identity checks.
 
 `UserPromptSubmit` also carries the credential notice (for
 example "now runs on account …" after an account switch) when the mailbox is
@@ -660,8 +715,8 @@ is the way to verify it.
   `quota_limit: true`, so the server marks the account exhausted and requests
   an urgent move; `APIProviderRateLimitError` and
   `APIProviderOverloadedError` report capacity only and never mark the
-  account. Subagent failures and other classes are not reported; that
-  includes a rejected login: no Kimi error class for it has been captured, so
+  account. Subagent failures (any `agent_id` but `main`) and other classes are
+  not reported; that includes a rejected login: no Kimi error class for it has been captured, so
   ckx sends no `failure: auth` (Claude and Codex do). The capacity report also
   feeds the existing per-engine quota recovery of the session watchdog
   (`watchdog/activity`), whatever the switching setting says; the exhaustion
@@ -886,11 +941,9 @@ Claude projects `voice.enabled` while preserving other voice settings; it requir
 
 ## Native configuration maintenance
 
-The reviewed native baseline is Kimi Code 2.10.0, which the runner image pins.
+The runner image pins Kimi Code 2.11.0. The native settings were last reviewed against Kimi Code 2.11.0 (2026-12-23).
 The Engines editor validates user `config.toml` defaults against the
-source-tagged [Kimi Code configuration sections](https://github.com/MoonshotAI/kimi-code/tree/56145f849caa305d42acd09b67fb65d11146f887/packages/agent-core-v2/src)
-plus the 2.9.0 additions below (`[experimental]` tables, `[mcp] startup_wait_ms`,
-provider `display_name`). Fixed root and nested keys reject unknown settings,
+source-tagged [Kimi Code configuration sections](https://github.com/MoonshotAI/kimi-code/tree/5ee2c92e37516b7cb4dbc3315d1e6de9959caee2/packages/agent-core-v2/src). Fixed root and nested keys reject unknown settings,
 wrong types and ignored retirements. Map names (provider/model aliases,
 headers, environment variables, secondary-model aliases) remain literal,
 including dots; validation executes no hook, helper, provider request, remote
@@ -902,7 +955,9 @@ unsafe stored numbers remain visible for correction.
 The inventory covers default model/provider, permission/plan defaults, skill and
 agent paths, telemetry/session-title/survey flags, providers/models and model
 overrides, model catalog refresh, thinking, loop control, token counting,
-task/background, subagent/swarm timeouts, MCP timeouts, identity, tool selection,
+task/background, subagent pool, subagent/swarm timeouts, MCP timeouts and message
+size, Skill on/off rules, cloud instructions, request overrides
+(`model_overrides`), approval review (`auto_review`), identity, tool selection,
 read/image limits, database base/watch, workspace trust requirement,
 experimental flags, the two built-in service configurations, permission rules,
 remote declarations and lifecycle hooks. Separate native `tui.toml`, projects
@@ -918,9 +973,15 @@ install or activate its remote environment or credential.
 | `task` / legacy `background` | Nonnegative integer timeouts/grace periods; positive `print_wait_ceiling_s` / `print_max_turns`; `print_background_mode = exit|drain|steer` |
 | Subagent/swarm timeouts | Nonnegative integer milliseconds, including zero |
 | MCP timeout/reconnect fields | Integer milliseconds 1–2,147,483,647; `startup_wait_ms` 0–2,147,483,647 |
+| `[mcp] max_stdio_message_bytes` | Integer 1–536,870,888 (native default 32 MiB) |
+| `[[skills.config]]` | `enabled` boolean and exactly one of `name` / `path`, both nonempty |
+| `cloud_instructions` | Boolean |
+| `[model_overrides]` | `temperature` / `top_p` numbers, `thinking_keep` text, `max_completion_tokens` integer (0 or less removes the cap), `stream` boolean. The native client does not validate this table, so only the editor catches a wrong type |
+| `[auto_review]` | Nonempty `model` / `effort`, `timeout_ms` 1,000–120,000 |
 | `experimental` | Flat flags are booleans; `cli` / `desktop` are only flag tables of booleans |
 | Model context/input/output and read/image limits | Positive integers, including model `overrides`; identity/routing fields are rejected in model overrides |
 | Permission rules | `allow|deny|ask`, nonempty native pattern, persistent `user|project` scope; transient turn/session scopes are ignored by the user consumer and rejected here |
+| `secondary_model` | `models` values are a hint text or `{ description, effort }`; `follow_main` is a boolean, `providers` nonempty provider ids, `rule` text; `default_model` must name a `models` entry when both are set |
 | Hooks | Native event enum, nonempty command, optional string matcher, integer timeout 1–600 seconds; unsupported hook fields rejected |
 | Services | Only `moonshot_search` / `moonshot_fetch`; unsupported service names cannot be silently ignored |
 
@@ -946,10 +1007,52 @@ independent of installed hosts. `kimiNativeMinimum` returns:
   flat boolean named `cli` or `desktop` is rejected with its own reason, both in
   the editor and when a stored setting is rendered for a host; remove it in the
   editor.
+- **2.11.0** for a subagent pool only that version reads: `secondary_model.follow_main`,
+  `providers` or `rule`, a `models` entry written as `{ description, effort }`, or a
+  `models` table without `default_model`. Kimi Code 2.10.0 rejects the whole file
+  for an entry table (`doctor config`), ignores the other three keys, and starts
+  no session on a table without `default_model`.
+
+**Subagent pool on 2.11.** Kimi Code 2.11 replaced the fixed default with a
+choice per start. A pool written for older clients is still rendered unchanged for
+every host, but 2.11 reads it differently:
+
+- `default_model` counts only on its own (it is then a pool of one). Beside a
+  `models` or `providers` key it is ignored without a message.
+- `default_effort` is ignored without a message. Set `effort` per entry; the native
+  client checks it against the model when a subagent starts.
+- With two or more models (`follow_main` adds the main agent's own as `inherit`) a
+  start that names no model fails with "The model parameter is required because
+  multiple subagent models are configured". One entry pins every subagent to it.
+- The alias `inherit` is reserved. New settings in the 2.11 form refuse it.
+
+The Engines editor shows these points under the JSON while such a pool is in the
+draft. The server never rewrites the stored values. `follow_main = true` without
+`models` or `providers` has no effect. A fleet with hosts on both sides of 2.11 keeps
+`default_model`, `models` with hint texts and no 2.11 key.
 
 `[mcp] startup_wait_ms` (default 2000, env `KIMI_MCP_STARTUP_WAIT_MS`) and
 `providers.<name>.display_name` need no gate: older clients accept and ignore
-them. `[mcp] default_deferred` defaults to true.
+them. The same holds for `[[skills.config]]` and `[mcp] max_stdio_message_bytes`
+(both 2.10.1), and `cloud_instructions`, `[auto_review]` and `[model_overrides]`
+(documented since 2.11.0): `doctor config` of 2.5.3 and 2.10.0 accepts them, at most
+with an "ignored" warning. On an older host the setting has no effect, so a Skill switched
+off here stays available there. 2.10.0 already reads `[model_overrides]` except
+`stream`. `[mcp] default_deferred` defaults to true.
+
+Notes on the newer settings:
+
+- `[[skills.config]]` is one list. Once the fleet sets it, it replaces the list a
+  user keeps on the host. The last matching rule wins; names ignore case and a plugin
+  Skill is `plugin:skill`.
+- `[auto_review]` only configures the experimental review of `Bash` and MCP calls by
+  a model. It does nothing until the operator also sets
+  `experimental.cli.auto_review = true`; the fleet never sets that flag. Reviews may
+  use the subscription quota.
+- `cloud_instructions` is left unset by the fleet, and the native default is **on**: for
+  a signed-in Kimi model Moonshot can then supply the main agent's built-in
+  instructions from the cloud in place of the bundled ones. Whether the fleet turns
+  this off is an operator decision; set `cloud_instructions = false` to do so.
 
 New input rejects `loop_control.max_retries_per_step` and
 `max_steps_per_run` with their `max_attempts_per_step` / `max_steps_per_turn`
@@ -974,6 +1077,24 @@ read, like the other retirements above: the editor no longer shows it, the next
 save (including a model or effort change through `POST /admin/model-defaults/kimi`
 or `/host/model-defaults`) drops it from the stored document, and it is never
 written to the rendered `config.toml`. An emptied `[database]` table goes with it.
+
+Kimi 2.11 removed the `wait_for` flag and the WaitFor tool (`TaskOutput` waits now).
+New input refuses `experimental.wait_for`, also inside `cli` and `desktop`. A
+stored flag is removed on read in the same way, together with a table it leaves
+empty; hosts on 2.9 and 2.10 therefore lose the tool as well.
+
+Refused with their own reason:
+
+- `provider_registries` and `providers.<id>.registry` (2.11). The native import
+  (`kimi provider add`) writes them and, on each refresh, rewrites the providers,
+  the models and the `exclude` list of the registry. A central copy would undo that on
+  every sync, and older clients find no credential on such a provider. Import on the
+  host (the sync keeps entries the fleet does not own) or declare the providers and
+  models here. `providers.<id>.source` of the older import stays accepted; 2.11
+  converts one with `kind = "apiJson"` into a registry at startup.
+- `update_channel`. The fleet decides the version and hosts follow with `ckx update`;
+  managed starts switch the native updater off.
+
 Internal environment-bound `cron` controls and `thinking.forced_effort` are not
 persistent user settings; the latter uses `KIMI_MODEL_THINKING_EFFORT`, while
 `thinking.effort` remains the user default. The `[hosts."<name>"]` section
@@ -984,6 +1105,18 @@ generic "unsupported user setting" error. A `permission` or `[environments]`
 section that fails native validation falls back to defaults or the
 last-known-good value with diagnostics only, so central validation remains the
 gate.
+
+**Changed native behavior in 2.11** that a stored configuration meets without any
+edit (checked against the 2.11.0 source):
+
+- An explicit `allow` rule now runs a dangerous command without a prompt. Up to 2.10
+  the dangerous-command guard came first in interactive sessions. Review broad rules
+  such as `Bash(*)`; `deny` still wins, and `ask` outranks `allow`
+  except in `auto` mode, which approves by itself as before.
+- Background `Bash` tasks have no default timeout any more (10 minutes before). Set
+  `task.bash_task_timeout_s` to bring one back.
+- `image.read_byte_budget` defaults to 500 KB (256 KB before) and now caps every image
+  sent inline. Images uploaded as files do not count.
 
 Generated configs keep the fleet privacy defaults (`telemetry = false`,
 `auto_session_title = false`, `disable_feedback_survey = true`). Native

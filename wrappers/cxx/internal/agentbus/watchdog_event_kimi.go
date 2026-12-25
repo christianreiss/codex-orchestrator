@@ -23,7 +23,7 @@ func kimiStopFailure(v map[string]any) (string, bool) {
 	if os.Getenv("CXX_AGENT_PORTAL_ENGINE") != "kimi" {
 		return "", false
 	}
-	if stringArg(v, "subagent_type") != "" || stringArg(v, "subagentType") != "" {
+	if stringArg(v, "subagent_type") != "" || stringArg(v, "subagentType") != "" || subagentHook(stringArg(v, "agent_id")) {
 		// A subagent's failure is not the root turn's: claimed, unreported.
 		return "", true
 	}

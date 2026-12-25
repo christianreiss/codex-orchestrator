@@ -34,9 +34,9 @@ const render = (version: string | null, settings: unknown) => renderTomlForHost(
 const profileOf = (native: unknown) => ({ profiles: [{ name: 'audit', native_settings: native }] });
 
 describe('Codex 0.177 bundled schema', () => {
-  it('is upstream rust-v0.177.4 plus the three retained definitions', () => {
+  it('keeps every 0.177 key in the bundled schema (now rust-v0.180.0, see codex-native-180)', () => {
     expect(createHash('sha256').update(readFileSync(new URL('../../../src/services/codex-config-schema.json', import.meta.url))).digest('hex'))
-      .toBe('714929744f2efd92cb1f95ce90852b5d1f1ab01261782edf6fa5589890f0ce3a');
+      .toBe('d3430393dd78aac8bae25f0eeff31e3b8fb194a8abec824dcc8882aa956cb5c8');
     const definitions = schema.definitions as Record<string, { properties?: Record<string, unknown> }>;
     const rootFeatures = Object.keys((schema.properties.features as { properties: object }).properties);
     const profileFeatures = Object.keys((definitions.ConfigProfile?.properties?.features as { properties: object }).properties);

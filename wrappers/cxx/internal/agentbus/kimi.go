@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
+	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeentry"
 	"github.com/google/uuid"
 )
@@ -165,12 +166,18 @@ func runKimiPoll(event string, stdin io.Reader, stdout, stderr io.Writer) error 
 	var input struct {
 		ID    string `json:"session_id"`
 		Event string `json:"hook_event_name"`
+		Agent string `json:"agent_id"`
 		// Kimi 2.9.0+ runs Stop again after a Stop continuation turn with
 		// stop_hook_active true and discards any block it returns. Older
 		// releases never call Stop for that turn and send no such field.
 		Continuation any `json:"stop_hook_active"`
 	}
 	if json.Unmarshal(raw, &input) != nil || !kimiSessionID(input.ID) || input.Event != event {
+		return nil
+	}
+	// A subagent's prompt or Stop is no root turn boundary: it reports nothing
+	// and leaves the once-per-message ring to the root agent.
+	if subagentHook(input.Agent) {
 		return nil
 	}
 	client, err := sessionClientFromEnv(3 * time.Second)
@@ -432,12 +439,18 @@ func (r *autoReceiver) validateKimiNative(ctx context.Context) error {
 	return nil
 }
 
-// Guard the rendered argv too: delivery framing and titles add bytes to the input.
-const kimiPromptMaxBytes = 100000
-
-func checkKimiPrompt(prompt string) error {
-	if len(prompt) > kimiPromptMaxBytes {
-		return errors.New("Kimi prompt exceeds 100000 UTF-8 bytes")
+// checkKimiPrompt refuses a rendered prompt the installed Kimi could only take
+// as an argument, before anything starts: delivery framing and titles add bytes
+// to the input. Only a long prompt asks the CLI for its version, and one that
+// cannot be proven counts as too old.
+func checkKimiPrompt(ctx context.Context, prompt string) error {
+	if len(prompt) <= native.PromptArgumentMaxBytes {
+		return nil
 	}
-	return nil
+	if path, err := native.FindCLI(); err == nil {
+		if version, err := native.ProbeVersion(ctx, path); err == nil && native.ReadsPromptInput(version) {
+			return nil
+		}
+	}
+	return native.ErrPromptTooLong
 }

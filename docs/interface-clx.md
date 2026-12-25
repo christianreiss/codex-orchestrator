@@ -354,9 +354,10 @@ the account-dialog switch stay in force. What clx merges into
 `~/.claude/settings.json` does not: the fleet `statusLine` (so
 `cxx claude-quota-statusline` reports no usage from that session), fleet
 permissions and every `native_settings` value. MCP servers from
-`~/.claude.json` still load unless `--strict-mcp-config` is added. Whether the
-receiver plugin's hooks (`--plugin-dir`) run in restricted mode has not been
-measured.
+`~/.claude.json` still load unless `--strict-mcp-config` is added. Hooks of a
+`--plugin-dir` plugin, the receiver plugin's way in, still run; hooks from user
+settings do not (measured on 2.1.358 with `SessionStart`, `UserPromptSubmit` and
+`Stop`).
 
 **Service integration boundary:** managed starts explicitly refuse `daemon`,
 `remote-control` (including `rc`, `remote`, `bridge` and native `sync` aliases),
@@ -558,8 +559,11 @@ These are launch selections; provider or organization limits may adjust them
 after native startup.
 Any missing field falls back independently to `model` and the selected canonical
 model’s `modelSettings[model].effortLevel` in `~/.claude/settings.json`. Older
-models may fall back to the legacy top-level `effortLevel`; Opus 5.5/5.6, Sonnet 5.5/5.6,
-and Haiku 5.5 ignore that user key. An effort-only value is still shown. When
+models may fall back to the legacy top-level `effortLevel`; Mythos 5.2, Fable 5.2,
+Opus 5.5/5.6, Sonnet 5.5/5.6 and Haiku 5.5 ignore that user key. The family aliases
+`opus`, `sonnet`, `haiku` and `fable` ignore it too: they read the entry of the newest
+model of their family (Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2) and then an entry
+under the alias itself. An effort-only value is still shown. When
 `/sync/bootstrap` supplies its compatibility `sessions` object, the Activity
 section matches cdx: `local procs` is the same-UID `clx` wrapper process count,
 `hosts 30m` is distinct hosts with an `agents.retrieve` event in the prior 30
@@ -875,7 +879,7 @@ host's configured model and tier (host override, then fleet config, then engine 
 reports none when unpinned) and a tier table of the latest, non-disabled models of the host's active
 engines (`activeHostEngines`, so fleet-suspended engines are never recommended). Default tiers come
 from the model registry through `api/src/services/model-tiers.ts` (five tiers): 1 Haiku/Luna/Grok
-4.5; 2 Terra/Grok 4.6, 4.7 and 4.7-build-fast/Kimi for Coding; 3 Sonnet/Sol/K3.1 Pro; 4 Opus; 5
+4.5; 2 Terra/Grok 4.6, 4.7 and 4.7-build-fast/K3.2 Flash/Kimi for Coding; 3 Sonnet/Sol/K3.1 Pro; 4 Opus; 5
 Fable/Astra. The operator can move models between the five tiers in Settings → Agents → Model tiers
 (`GET`/`POST /admin/model-tiers`); those placements win in the table and the configured-model line
 (`docs/model-tiers.md`). An agent one tier below the task states `Underclassed: …` with a
@@ -1509,6 +1513,9 @@ move cannot wait for it.
 ([2.1.316 release notes](https://github.com/anthropics/claude-code/releases/tag/v2.1.316));
 native requests with it fail rather than falling back to standard speed.
 Set `fastMode` to `false` to retain Opus 4.8, or choose Opus 5.5 for fast mode.
+`fastMode: true` with Opus 5.6 is accepted, but it does not make the session
+faster on the Anthropic API: Claude Code 2.1.358 reports that Opus 5.6 runs at
+standard speed.
 Opus 4.8 itself remains active, and other/custom model IDs retain their mode.
 The check follows [native model precedence](https://code.claude.com/docs/en/model-config):
 authored `ANTHROPIC_MODEL` overrides `model` (including a host override);
@@ -1550,6 +1557,23 @@ owned, so local `sandbox.credentials` siblings stay. `sandbox.allowNewRepositori
 `true` weakens the sandbox) requires an observed CLI of 2.1.346. The fleet sets
 neither by default. The 2.1.346 parser (`claude doctor`, offline) accepts all
 three keys and reports a wrong type or preset value as invalid.
+
+`sandbox.filesystem.ask` lists paths that stay closed to sandboxed commands until
+someone approves them on a native permission prompt; where nobody can be asked
+(`claude -p`) they stay closed. An entry is a path string, or
+`{path, access?, reason?, yesLasts?}`: `access` is only `"write"` (block writes,
+keep reads), `reason` is the text shown in the prompt, and `yesLasts` is only
+`"session"` (no saved approval). Other values and unknown fields are rejected with
+HTTP 422 at the entry's path, for example
+`native_settings.sandbox.filesystem.ask.0.access`; native would keep such a path
+closed without a prompt. Naming the key, even with an empty array, requires an
+observed CLI of 2.1.354, which introduced it: an older CLI does not know it, so the
+listed paths would stay open. `sandbox.network.allowLocalPorts` (macOS) lists the
+localhost ports, integers from 1 to 65535, that sandboxed commands may connect to,
+and requires an observed 2.1.352. It is in the native changelog and parser but not
+in the settings reference. Both are single leaves: the fleet owns only the
+configured one and sets neither by default. The shapes were checked against the
+2.1.358 parser (`claude doctor`, offline) on 2026-12-25.
 
 `sandbox.allowNestedUserNamespaces` is an optional boolean, default `false`.
 Configuring either boolean value requires a
@@ -1617,7 +1641,9 @@ missing. Thinking tokens are reported only when the native result supplies them.
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference).
 `enforceAnthropicSignIn`, `disableDirectMcpSkills`, `attributionProjectPolicy`,
 `disableWindowsBashCommandSplit`, `allowedAdminConsoleOrgUUIDs`, `lockedEffortLevel`,
-`allowManagedModsOnly`, `permissions.webFetchAllowRulesSkipAsk` and
+`allowManagedModsOnly`, `pluginRedirects`, `inferenceIdpOidc`,
+`allowNestedModelAccessUnderForceLogin`, `allowMobileSimulatorToolsOutsideSandbox`
+(read by Claude Desktop only), `permissions.webFetchAllowRulesSkipAsk` and
 `sandbox.allowManagedExcludedCommandsOnly`
 require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
 The user-scope string `attributionProject` (the claude.ai Project
@@ -1689,6 +1715,9 @@ is rejected with that explanation. Idempotent migration 0133 and stored-read
 normalization remove only `native_settings.subagentStatusLine`, preserving other
 settings, literal map names and historical body/hash snapshots. No command is
 executed and no replacement UI setting is enabled.
+`skipAutoPermissionPrompt` does nothing since Claude Code 2.1.353. New authoring is
+rejected with that reason, and stored-read normalization drops it; a host still on
+an older CLI may show the one-time auto mode notice again.
 `disableRemotePreviewScripts` is a Desktop managed policy read on the Desktop
 machine. CLI user defaults reject it with an explicit scope diagnosis, including
 the fact that setting it on a connected SSH/WSL target has no effect.
@@ -1696,7 +1725,7 @@ the fact that setting it on a connected SSH/WSL target has no effect.
 rejected the same way.
 Managed-only policy keys return an actionable scope error; putting them in user
 settings would not apply them. Global preferences that belong in `~/.claude.json`
-are also rejected by this user-settings field.
+(such as `showNotificationPreviews`) are also rejected by this user-settings field.
 
 Explicit structured values and host posture override the same native fields;
 native siblings survive. In particular, a native `permissions.defaultMode`
@@ -1762,7 +1791,8 @@ still checked upstream.
 Known retired or deprecated IDs migrate on store and render, including the now
 deprecated Sonnet 4.5 (replacement: Sonnet 5.6; Opus 4.5 heals to Opus 5.6). This also covers native
 `modelSettings`, fallback/allowlist models, picker entries, model
-remappings, model environment variables, and hook models. Explicit current
+remappings, model environment variables (also `CLAUDE_CODE_WEB_SEARCH_MODEL` and
+`CLAUDE_CODE_AUTO_MODE_MODEL`), and hook models. Explicit current
 per-model settings win when an old entry migrates onto the same model. Unknown
 custom deployment IDs remain intact.
 
@@ -2711,7 +2741,10 @@ price with its Fable counterpart; Claude Code 2.1.347 or later carries the ids.
   row after Fable, the Fleet Advisor and `/anthropic/v1`). The Fleet Advisor takes Mythos only
   when asked for it, never as its default. While no flagged account is enabled, a stored
   Mythos default or host override is rendered as `claude-fable-5-2` (a `[1m]` suffix kept)
-  and is not rewritten, so it returns when the gate opens; the console warns. On the
+  and is not rewritten, so it returns when the gate opens; the console warns. Hook models in
+  `native_settings` and the model env keys, in `native_settings.env` and in the structured
+  `env` block that overlays it, fall back the same way, including
+  `CLAUDE_CODE_WEB_SEARCH_MODEL` and `CLAUDE_CODE_AUTO_MODE_MODEL`. On the
   launchpad's one-engine model cross a launchable Mythos takes Fable's place (cxx
   1.1.12; `docs/terminal-design.md` §8).
 - **Reporting the model.** `clx` (cxx 1.1.10) sends the launch model (`--model`/`-m`, else

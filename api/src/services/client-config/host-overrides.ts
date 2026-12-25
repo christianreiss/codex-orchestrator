@@ -31,8 +31,9 @@ import { normalizeName } from './records.js';
  * while the gate is closed. Only the rendered copy changes: the fleet default
  * and the host override keep the stored id, so reopening the gate restores it.
  * No policy means no known entitlement, which is closed. Besides the
- * structured `model`, the native model env keys (`ANTHROPIC_MODEL` outranks
- * `model` at launch) and hook models of `native_settings` fall back too.
+ * structured `model`, the model env keys (`ANTHROPIC_MODEL` outranks `model`
+ * at launch) of the structured `env` block and of `native_settings`, and the
+ * hook models of `native_settings` fall back too.
  */
 export function applyGatedModelFallback(
   settings: Record<string, unknown>,
@@ -45,6 +46,8 @@ export function applyGatedModelFallback(
   let out = settings;
   const model = fallbackOf(settings['model']);
   if (model) out = { ...out, model };
+  const env = gatedModelEnv(settings['env'], fallbackOf);
+  if (env) out = { ...out, env };
   const native = settings['native_settings'];
   if (native && typeof native === 'object' && !Array.isArray(native)) {
     const next = gatedNativeSettings(native as Record<string, unknown>, fallbackOf);
@@ -53,22 +56,29 @@ export function applyGatedModelFallback(
   return out;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** An `env` block with its gated model keys replaced, or null when nothing is gated. */
+function gatedModelEnv(env: unknown, fallbackOf: (value: unknown) => string | null): Record<string, unknown> | null {
+  if (!isRecord(env)) return null;
+  const replaced = Object.fromEntries(
+    CLAUDE_MODEL_ENV_KEYS.flatMap((key) => {
+      const fallback = fallbackOf(env[key]);
+      return fallback ? [[key, fallback]] : [];
+    }),
+  );
+  return Object.keys(replaced).length ? { ...env, ...replaced } : null;
+}
+
 /** `native_settings` with gated env and hook models replaced; the same object when nothing is gated. */
 function gatedNativeSettings(native: Record<string, unknown>, fallbackOf: (value: unknown) => string | null): Record<string, unknown> {
-  const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
   let out = native;
-  const env = native['env'];
-  if (record(env)) {
-    const replaced = Object.fromEntries(
-      CLAUDE_MODEL_ENV_KEYS.flatMap((key) => {
-        const fallback = fallbackOf(env[key]);
-        return fallback ? [[key, fallback]] : [];
-      }),
-    );
-    if (Object.keys(replaced).length) out = { ...out, env: { ...env, ...replaced } };
-  }
+  const env = gatedModelEnv(native['env'], fallbackOf);
+  if (env) out = { ...out, env };
   const hooks = native['hooks'];
-  if (record(hooks)) {
+  if (isRecord(hooks)) {
     let changed = false;
     const nextHooks = Object.fromEntries(
       Object.entries(hooks).map(([event, groups]) => {
@@ -76,9 +86,9 @@ function gatedNativeSettings(native: Record<string, unknown>, fallbackOf: (value
         return [
           event,
           groups.map((group) => {
-            if (!record(group) || !Array.isArray(group['hooks'])) return group;
+            if (!isRecord(group) || !Array.isArray(group['hooks'])) return group;
             const list = (group['hooks'] as unknown[]).map((hook) => {
-              const fallback = record(hook) ? fallbackOf(hook['model']) : null;
+              const fallback = isRecord(hook) ? fallbackOf(hook['model']) : null;
               if (!fallback) return hook;
               changed = true;
               return { ...(hook as Record<string, unknown>), model: fallback };

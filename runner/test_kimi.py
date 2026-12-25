@@ -39,7 +39,12 @@ def test_access_only_projection_is_private_and_environment_is_allowlisted(tmp_pa
         assert config["providers"]["managed:kimi-code"]["oauth"] == {"storage": "file", "key": "oauth/kimi-code", "oauth_host": "https://auth.kimi.com"}
         assert config["models"]["kimi-code/k3.1-pro"]["model"] == "k3.1-pro"
         assert config["models"]["kimi-code/k3.1-pro"]["max_context_size"] == 1048576
+        assert config["models"]["kimi-code/k3.2-flash"]["model"] == "k3.2-flash"
+        assert config["models"]["kimi-code/k3.2-flash"]["max_context_size"] == 1048576
+        assert config["models"]["kimi-code/kimi-for-coding"]["max_context_size"] == 262144
         assert not {"kimi-code/k3", "kimi-code/k3-256k"} & config["models"].keys()
+        # 2.11.0 fetches the main agent's instructions from Moonshot unless this is false.
+        assert config["cloud_instructions"] is False
         assert config["permission"]["rules"] == [{"decision": "deny", "scope": "user", "pattern": "*"}]
         assert env["KIMI_DISABLE_TELEMETRY"] == env["KIMI_CODE_NO_AUTO_UPDATE"] == "1"
         assert not {"KIMI_MODEL_API_KEY", "KIMI_CODE_OAUTH_HOST", "RUNNER_SHARED_SECRET"} & env.keys()
@@ -109,7 +114,7 @@ def test_rejects_invalid_or_tool_output(raw):
 
 @pytest.mark.parametrize("model", ["k3", "k3-256k", "kimi-code/k3"])
 def test_retired_models_are_unknown(model):
-    # Retired 2026-12-18; the API heals stored and requested ids to k3.1-pro first.
+    # Retired in the fleet; the API heals stored and requested ids to k3.1-pro first.
     with pytest.raises(HTTPException) as error:
         kimi.model_alias(model)
     assert error.value.status_code == 400
@@ -119,7 +124,12 @@ def test_exec_parses_output_and_always_cleans_home():
     seen = {}
     def run(cmd, **kwargs):
         seen.update(kwargs["env"])
-        assert cmd[cmd.index("-p") + 1] == "-literal prompt"
+        # 2.11.0 reads a prompt after -p that starts with `-` as an option.
+        assert cmd[cmd.index("-p") + 1] == "--file"
+        prompt = Path(cmd[cmd.index("--file") + 1])
+        assert prompt.read_text() == "-literal prompt"
+        assert prompt.stat().st_mode & 0o777 == 0o600
+        assert not [arg for arg in cmd if "literal" in arg]
         assert cmd[cmd.index("-m") + 1] == "kimi-code/k3.1-pro"
         assert "--auto" not in cmd
         assert "tools: []" in Path(cmd[cmd.index("--agent-file") + 1]).read_text()
@@ -130,6 +140,14 @@ def test_exec_parses_output_and_always_cleans_home():
     assert result["status"] == "ok" and result["output"] == "OK"
     assert result["usage_known"] is False and result["finish_reason"] is None
     assert not Path(seen["HOME"]).exists()
+
+
+def test_prompt_of_any_size_and_shape_stays_off_the_command_line(tmp_path):
+    (tmp_path / ".kimi-code").mkdir()
+    for prompt in ("--auto", "- one\n- two\r\n", "\u754c" * 100_000):
+        cmd = kimi.build_command(prompt, str(tmp_path), system=prompt)
+        assert Path(cmd[cmd.index("--file") + 1]).read_bytes().decode() == prompt
+        assert prompt not in cmd and all(len(arg) < 1000 for arg in cmd)
 
 
 @pytest.mark.parametrize("control", [{"temperature": 0}, {"max_tokens": 1}, {"top_p": .5},

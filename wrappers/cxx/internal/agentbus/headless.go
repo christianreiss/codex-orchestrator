@@ -94,11 +94,13 @@ func (h headlessRun) run(ctx context.Context) headlessResult {
 		}
 		defer os.Remove(path)
 		args = append(args, "--prompt-file", path)
-	case promptAsArgument:
-		if err := checkKimiPrompt(h.Prompt); err != nil {
+	case promptOnKimiStdin:
+		if err := checkKimiPrompt(ctx, h.Prompt); err != nil {
 			return fail(err)
 		}
-		args = append(args, "-p", h.Prompt)
+		// ckx turns this into an argument for a Kimi older than 2.11.0.
+		stdin = strings.NewReader(h.Prompt)
+		args = append(args, "-p", "--stdin")
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

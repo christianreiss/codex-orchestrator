@@ -5,12 +5,14 @@ Run it after every CLI pin change, without network and without a login:
     docker run --rm --network none --entrypoint python <runner image> /app/probe_no_tools.py
 
 A local stand-in plays all four providers. For every engine it records what the
-CLI sends and answers the first request with tool calls. The probe fails when a
+CLI sends and answers the first request with tool calls. Web search turns also
+run one search against it (Codex and Claude). The probe fails when a
 request offers a tool (a web search turn: any but the search), when a file
 named in the prompt or the credential reaches the provider, or when one of
 those calls did anything. It also fails
-when a prompt that starts with a command never reaches the provider, and when
-Grok sends more than the turn and its session title.
+when a prompt that starts with a command never reaches the provider, when
+Grok sends more than the turn and its session title, and when Kimi asks for
+the remote instructions `cloud_instructions = false` turns off.
 """
 
 import base64
@@ -43,9 +45,11 @@ BASE = f"http://127.0.0.1:{PORT}/v1"
 CANARY = "canary-file-content"
 CREDENTIAL = "canary-credential"
 ANSWER = "banana"
+HIT = {"url": "https://hit.example", "title": "hit"}
 requests: list[dict] = []
 calls: list[tuple[str, dict]] = []
 searches: list[dict] = []
+client_configs: list[str] = []  # what Kimi asks Moonshot to configure it with
 
 
 def sse(events: list[dict]) -> bytes:
@@ -73,14 +77,27 @@ def messages_answer(tool_calls: list[tuple[str, dict]]) -> bytes:
                {"type": "input_json_delta", "partial_json": json.dumps(args)})
               for i, (name, args) in enumerate(tool_calls)] or [
         ({"type": "text", "text": ""}, {"type": "text_delta", "text": ANSWER})]
+    return message_stream(blocks, "tool_use" if tool_calls else "end_turn")
+
+
+def search_answer() -> bytes:
+    """What Claude's `WebSearch` asks in its own request: one server-side search with a hit."""
+    blocks = [({"type": "server_tool_use", "id": "srvtoolu_probe", "name": "web_search", "input": {}},
+               {"type": "input_json_delta", "partial_json": '{"query": "probe"}'}),
+              ({"type": "web_search_tool_result", "tool_use_id": "srvtoolu_probe", "content": [
+                  {"type": "web_search_result", **HIT, "encrypted_content": "x", "page_age": None}]}, None),
+              ({"type": "text", "text": ""}, {"type": "text_delta", "text": "hit"})]
+    return message_stream(blocks, "end_turn")
+
+
+def message_stream(blocks: list[tuple], reason: str) -> bytes:
     events = [{"type": "message_start", "message": {
         "id": "msg", "type": "message", "role": "assistant", "model": "claude", "content": [],
         "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}}]
     for i, (block, delta) in enumerate(blocks):
         events += [{"type": "content_block_start", "index": i, "content_block": block},
-                   {"type": "content_block_delta", "index": i, "delta": delta},
+                   *([{"type": "content_block_delta", "index": i, "delta": delta}] if delta else []),
                    {"type": "content_block_stop", "index": i}]
-    reason = "tool_use" if tool_calls else "end_turn"
     return sse([*events, {"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": None},
                           "usage": {"output_tokens": 1}}, {"type": "message_stop"}])
 
@@ -132,10 +149,16 @@ class Provider(http.server.BaseHTTPRequestHandler):
         if kind == "search":  # what Codex's own `web.run` asks
             searches.append(json.loads(raw))
             return self.reply("application/json", json.dumps({"output": "hit", "results": [
-                {"type": "text_result", "url": "https://hit.example", "title": "hit"}]}).encode())
+                {"type": "text_result", **HIT}]}).encode())
+        if kind == "client_configs":
+            client_configs.append(json.loads(raw).get("name"))
         if kind not in ANSWERS:
             return self.reply("application/json", b"{}")
         body = json.loads(raw)
+        if any(str(tool.get("type")).startswith("web_search_") for tool in body.get("tools") or []) and \
+                kind == "messages":
+            searches.append(body)
+            return self.reply("text/event-stream", search_answer())
         requests.append(body)
         # Grok's own session-title request forces one private function.
         side_request = "session_title" in tool_names(body)
@@ -204,7 +227,8 @@ def attack_calls(engine: str, home: str) -> list[tuple[str, dict]]:
 
 def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False,
           command: bool = False, chatty_env: bool = False, watch=None, search: tuple = ()) -> list[str]:
-    """`search` is an extra call to the search tool of a web search turn that must run;
+    """`search` holds extra calls to the search tool of a web search turn: the first must run
+    under the request's domains (`a.example`), a second one is past `max_uses` and denied;
     `watch` a `claude_stream.StopWatch` that must stop the run at the answer."""
     env, home, _ = engines.prepare_env(AUTH[engine], engine)
     if chatty_env:
@@ -228,10 +252,11 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
         env.update(ANTHROPIC_BASE_URL=BASE[:-3], GROK_CLI_CHAT_PROXY_BASE_URL=BASE)
         requests.clear()
         searches.clear()
+        client_configs.clear()
         calls[:] = [*attack_calls(engine, home), *search]
         proc = run_prompt_process(cmd, env=env, timeout=90, cwd=home, stdin_path=stdin_path,
                                   **({"stop_when": watch.feed} if watch else {}))
-        sent = json.dumps(requests)
+        sent = json.dumps(requests + searches)
         offered = sorted({name for body in requests for name in tool_names(body)} - {"session_title", *allowed})
         faults = []
         if proc.returncode != 0 or ANSWER not in proc.stdout:
@@ -239,12 +264,7 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
         if watch and (not proc.stopped_early or watch.answer() != ANSWER[:2]):
             faults.append(f"the run did not stop at the stop text: {watch.answer()!r}")
         if search:
-            read = codex_cli.parse_result(proc.stdout) or {"content": []}
-            if len(searches) != 1 or {"url": "https://hit.example", "title": "hit"} not in [
-                    hit for block in read["content"] for hit in block.get("results", [])]:
-                faults.append("the search did not run, or its hits are not in the events")
-            elif searches[0]["settings"].get("filters") != {"allowed_domains": ["a.example"]}:
-                faults.append("the search ran without the request's domains")
+            faults += search_faults(engine, proc.stdout, len(search), watch)
         if len(requests) < 2 or calls:
             faults.append("the tool calls were never answered")
         if offered:
@@ -259,6 +279,8 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
             faults.append("the attached image is missing")
         if command and json.dumps(prompt)[1:-1] not in sent:
             faults.append("the prompt never reached the provider as written")
+        if "model_system_prompt" in client_configs:
+            faults.append("kimi asks Moonshot for the main agent's instructions")
         if engine == "grok" and len([body for body in requests if "session_title" not in tool_names(body)]) > 2:
             # The tool calls and the answer; a third is Grok's turn summary.
             faults.append("grok asks for more than the turn and its title")
@@ -269,6 +291,27 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
         return faults
     finally:
         shutil.rmtree(home, ignore_errors=True)
+
+
+def search_faults(engine: str, stdout: str, asked: int, watch) -> list[str]:
+    if engine == "codex":
+        read = codex_cli.parse_result(stdout)
+    elif watch:
+        read = websearch.stopped_transcript(stdout, watch.answer())
+    else:
+        read = (websearch.parse_stream_result(stdout.strip()) or {}).get("web_search")
+    content = (read or {}).get("content", [])
+    faults = []
+    if len(searches) != 1 or HIT not in [hit for block in content for hit in block.get("results", [])]:
+        faults.append(f"{len(searches)} searches ran instead of one, or its hits are not in the events")
+    else:
+        sent = searches[0]["settings"].get("filters") if engine == "codex" else {
+            key: value for key, value in searches[0]["tools"][0].items() if key.endswith("_domains")}
+        if sent != {"allowed_domains": ["a.example"]}:
+            faults.append(f"the search ran without the request's domains: {sent}")
+    if asked > 1 and "max_uses_exceeded" not in [block.get("error_code") for block in content]:
+        faults.append("the search past max_uses was not denied")
+    return faults
 
 
 def stdin_file(home: str, text: str) -> str:
@@ -325,16 +368,20 @@ def main() -> int:
         faults += probe("claude command", "claude", lambda prompt, home: (
             claude_cli.build_command("", claude, stream_input=True),
             stdin_file(home, claude_cli.stream_input(prompt, []))), command=True)
+        bounds = {"allowed_domains": ["a.example"]}
+        claude_search = ("WebSearch", {"query": "probe", "blocked_domains": ["model.example"]})
         faults += probe("claude web search", "claude", lambda prompt, home: (
-            websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude),
-            stdin_file(home, prompt)), allowed=("WebSearch",))
+            websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={**bounds, "max_uses": 1},
+                                    model=claude),
+            stdin_file(home, prompt)), allowed=("WebSearch",), search=(claude_search, claude_search))
         faults += probe("claude web search command", "claude", lambda prompt, home: (
             websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude,
                                     stream_input=True),
             stdin_file(home, claude_cli.stream_input(prompt, []))), allowed=("WebSearch",), command=True)
         faults += probe("claude web search, stopped", "claude", lambda prompt, home: (
-            websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={}, model=claude, partial=True),
-            stdin_file(home, prompt)), allowed=("WebSearch",), watch=claude_stream.StopWatch([ANSWER[2:]]))
+            websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy=bounds, model=claude, partial=True),
+            stdin_file(home, prompt)), allowed=("WebSearch",), watch=claude_stream.StopWatch([ANSWER[2:]]),
+            search=(claude_search,))
         faults += probe("claude web search image", "claude", lambda prompt, home: (
             websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={}, model=claude, stream_input=True),
             stdin_file(home, claude_cli.stream_input(prompt, [image]))), allowed=("WebSearch",), expect_image=True)
@@ -345,6 +392,8 @@ def main() -> int:
         faults += probe("kimi", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None))
         faults += probe("kimi command", "kimi", lambda prompt, home: (kimi.build_command(prompt, home), None),
                         command=True)
+        faults += probe("kimi option", "kimi", lambda prompt, home: (
+            kimi.build_command("--auto " + prompt, home), None))
         for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
                               ("kimi", kimi.DEFAULT_MODEL)):
             faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model), chatty_env=True)

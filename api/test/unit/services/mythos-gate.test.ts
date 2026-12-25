@@ -4,6 +4,7 @@ import { AdvisorService } from '../../../src/services/advisor.js';
 import { renderClaudeSettingsPartialForHost, renderTomlForHost } from '../../../src/services/client-config.js';
 import { createGatewayBackends } from '../../../src/services/gateway-backends.js';
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
+import { CLAUDE_MODEL_ENV_KEYS } from '../../../src/services/claude-models.js';
 import { MYTHOS_FALLBACK_MODEL, entitlementsFromAccounts, gatedModelFallback, readModelEntitlements } from '../../../src/services/model-entitlements.js';
 import { ModelDefaultsService, modelDefaultsCatalog, modelLaunchCatalog } from '../../../src/services/model-defaults.js';
 import { applyModelPolicy, buildModelPolicy, readModelPolicy } from '../../../src/services/model-policy.js';
@@ -211,6 +212,42 @@ describe('rendered Claude settings with the gate', () => {
     const open = render(settings, true).partial as unknown as Rendered;
     expect(open.env.ANTHROPIC_MODEL).toBe('claude-mythos-5-2');
     expect(open.hooks.Stop[0]!.hooks[0]!.model).toBe('claude-mythos-5');
+  });
+
+  it.each(['CLAUDE_CODE_WEB_SEARCH_MODEL', 'CLAUDE_CODE_AUTO_MODE_MODEL'])('falls back in %s while closed, and leaves other values', (key) => {
+    const envOf = (value: string, open: boolean) =>
+      (render({ model: 'claude-sonnet-5', native_settings: { env: { [key]: value } } }, open).partial as { env: Record<string, string> }).env[key];
+    expect(envOf('claude-mythos-5-2', false)).toBe(MYTHOS_FALLBACK_MODEL);
+    expect(envOf('claude-mythos-5-1[1m]', false)).toBe(`${MYTHOS_FALLBACK_MODEL}[1m]`);
+    expect(envOf('claude-mythos-5-2', true)).toBe('claude-mythos-5-2');
+    for (const value of ['inherit', 'sonnet', 'provider/custom-model']) expect(envOf(value, false)).toBe(value);
+    // The gate matches every Mythos spelling (isMythosModel), provider-prefixed ids included.
+    expect(envOf('us.anthropic.claude-mythos-5', false)).toBe(MYTHOS_FALLBACK_MODEL);
+  });
+
+  it.each(CLAUDE_MODEL_ENV_KEYS)('falls back in the structured env block for %s, which outranks the native one', (key) => {
+    const legacyEnv = (settings: Record<string, unknown>, open: boolean) =>
+      JSON.parse(renderTomlForHost({ settings, host: host(), baseUrl: null, apiKey: null, engine: 'claude', modelPolicy: buildModelPolicy('claude', false, open ? OPEN : undefined) }).content).env as Record<string, string>;
+    const settings = {
+      model: 'claude-sonnet-5',
+      env: { [key]: 'claude-mythos-5-1[1m]', OTHER: 'claude-mythos-5' },
+      native_settings: { env: { [key]: 'claude-mythos-5-2' } },
+    };
+    const closed = { [key]: `${MYTHOS_FALLBACK_MODEL}[1m]`, OTHER: 'claude-mythos-5' };
+    const open = { [key]: 'claude-mythos-5-1[1m]', OTHER: 'claude-mythos-5' };
+    // The fleet default, and a host with its own (ungated) model override.
+    for (const override of [null, 'claude-opus-5-5']) {
+      expect(render(settings, false, override).partial['env']).toEqual(closed);
+      expect(render(settings, true, override).partial['env']).toEqual(open);
+    }
+    expect(legacyEnv(settings, false)).toMatchObject(closed);
+    expect(legacyEnv(settings, true)).toMatchObject(open);
+    expect(settings.env[key]).toBe('claude-mythos-5-1[1m]');
+    for (const value of ['inherit', 'sonnet', 'provider/custom-model']) {
+      expect((render({ env: { [key]: value } }, false).partial['env'] as Record<string, string>)[key]).toBe(value);
+    }
+    // Retired ids heal in this block too, whatever the gate says.
+    expect((render({ env: { [key]: 'claude-opus-4-1' } }, false).partial['env'] as Record<string, string>)[key]).toBe('claude-opus-4-8');
   });
 
   it('applies the same fallback in the legacy settings.json render', () => {

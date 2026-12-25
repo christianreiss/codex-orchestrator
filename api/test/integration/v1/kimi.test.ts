@@ -122,23 +122,25 @@ describe('Kimi subscription gateway', () => {
     { route: 'completions', payload: { prompt: 'a'.repeat(100001) } },
     { route: 'chat/completions', payload: { messages: [{ role: 'user', content: '😀'.repeat(25000) }] } },
     { route: 'responses', payload: { input: 'short', instructions: 'ü'.repeat(50000) } },
-  ])('bounds the rendered UTF-8 prompt before auth on $route', async ({ route, payload }) => {
-    const { app, snapshot, dispatched } = await harness();
+  ])('sends a prompt above the former argument limit whole on $route', async ({ route, payload }) => {
+    const { app, dispatched } = await harness();
     try {
       const reply = await app.inject({ method: 'POST', url: `/kimi/v1/${route}`, headers: { authorization: 'Bearer kimi-key' }, payload });
-      expect(reply.statusCode).toBe(413);
-      expect(reply.json()).toMatchObject({ error: { code: 'prompt_too_large', type: 'invalid_request_error', message: expect.stringContaining('100000 UTF-8 bytes') } });
-      expect(snapshot).not.toHaveBeenCalled();
-      expect(dispatched).not.toHaveBeenCalled();
+      expect(reply.statusCode, reply.body).toBe(200);
+      const body = JSON.parse(dispatched.mock.calls[0]?.[1]?.body as string);
+      const [sent] = [payload.prompt, payload.messages?.[0]?.content, payload.instructions].filter((text) => text !== undefined);
+      expect(`${body.system ?? ''}${body.prompt}`.includes(sent!)).toBe(true);
     } finally { await app.close(); }
   });
 
-  it('accepts exactly 100000 UTF-8 bytes for legacy completions', async () => {
-    const { app, dispatched } = await harness();
+  it('refuses a NUL character before auth', async () => {
+    const { app, snapshot, dispatched } = await harness();
     try {
-      const reply = await app.inject({ method: 'POST', url: '/kimi/v1/completions', headers: { authorization: 'Bearer kimi-key' }, payload: { prompt: '😀'.repeat(25000) } });
-      expect(reply.statusCode).toBe(200);
-      expect(dispatched).toHaveBeenCalledTimes(1);
+      const reply = await app.inject({ method: 'POST', url: '/kimi/v1/completions', headers: { authorization: 'Bearer kimi-key' }, payload: { prompt: 'a\0b' } });
+      expect(reply.statusCode).toBe(400);
+      expect(reply.json()).toMatchObject({ error: { code: 'invalid_prompt' } });
+      expect(snapshot).not.toHaveBeenCalled();
+      expect(dispatched).not.toHaveBeenCalled();
     } finally { await app.close(); }
   });
 

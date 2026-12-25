@@ -184,14 +184,15 @@ describe('any-to-any gateway routing', () => {
   }
 
   for (const surface of ALL_SURFACES) {
-    it(`${surface.base}: bounds UTF-8 prompts when an assigned key selects Kimi`, async () => {
+    it(`${surface.base}: sends a long UTF-8 prompt whole when an assigned key selects Kimi`, async () => {
       const { app, runner } = await harness('codex', { assigned: 'kimi' });
       try {
         const reply = await app.inject({ method: 'POST', url: `${surface.base}${surface.generate}`, headers: surface.headers,
           payload: { messages: [{ role: 'user', content: '😀'.repeat(25000) }], ...(surface.surface === 'anthropic' ? { max_tokens: 64 } : {}) } });
-        expect(reply.statusCode, reply.body).toBe(413);
-        expect(reply.json().error.code).toBe('prompt_too_large');
-        expect(runner).not.toHaveBeenCalled();
+        expect(reply.statusCode, reply.body).toBe(200);
+        const body = JSON.parse(String(runner.mock.calls[0]?.[1]?.body));
+        expect(body.engine).toBe('kimi');
+        expect(body.prompt.includes('😀'.repeat(25000))).toBe(true);
       } finally { await close(app); }
     });
     it(`${surface.base}: endpoint switch still blocks assigned keys`, async () => {
