@@ -1551,6 +1551,23 @@ owned, so local `sandbox.credentials` siblings stay. `sandbox.allowNewRepositori
 neither by default. The 2.1.346 parser (`claude doctor`, offline) accepts all
 three keys and reports a wrong type or preset value as invalid.
 
+`sandbox.filesystem.ask` lists paths that stay closed to sandboxed commands until
+someone approves them on a native permission prompt; where nobody can be asked
+(`claude -p`) they stay closed. An entry is a path string, or
+`{path, access?, reason?, yesLasts?}`: `access` is only `"write"` (block writes,
+keep reads), `reason` is the text shown in the prompt, and `yesLasts` is only
+`"session"` (no saved approval). Other values and unknown fields are rejected with
+HTTP 422 at the entry's path, for example
+`native_settings.sandbox.filesystem.ask.0.access`; native would keep such a path
+closed without a prompt. Naming the key, even with an empty array, requires an
+observed CLI of 2.1.354, which introduced it: an older CLI does not know it, so the
+listed paths would stay open. `sandbox.network.allowLocalPorts` (macOS) lists the
+localhost ports, integers from 1 to 65535, that sandboxed commands may connect to,
+and requires an observed 2.1.352. It is in the native changelog and parser but not
+in the settings reference. Both are single leaves: the fleet owns only the
+configured one and sets neither by default. The shapes were checked against the
+2.1.358 parser (`claude doctor`, offline) on 2026-12-25.
+
 `sandbox.allowNestedUserNamespaces` is an optional boolean, default `false`.
 Configuring either boolean value requires a
 reported CLI version of at least 2.1.305; other native settings retain 2.1.296.
@@ -1617,7 +1634,9 @@ missing. Thinking tokens are reported only when the native result supplies them.
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference).
 `enforceAnthropicSignIn`, `disableDirectMcpSkills`, `attributionProjectPolicy`,
 `disableWindowsBashCommandSplit`, `allowedAdminConsoleOrgUUIDs`, `lockedEffortLevel`,
-`allowManagedModsOnly`, `permissions.webFetchAllowRulesSkipAsk` and
+`allowManagedModsOnly`, `pluginRedirects`, `inferenceIdpOidc`,
+`allowNestedModelAccessUnderForceLogin`, `allowMobileSimulatorToolsOutsideSandbox`
+(read by Claude Desktop only), `permissions.webFetchAllowRulesSkipAsk` and
 `sandbox.allowManagedExcludedCommandsOnly`
 require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
 The user-scope string `attributionProject` (the claude.ai Project
@@ -1689,6 +1708,9 @@ is rejected with that explanation. Idempotent migration 0133 and stored-read
 normalization remove only `native_settings.subagentStatusLine`, preserving other
 settings, literal map names and historical body/hash snapshots. No command is
 executed and no replacement UI setting is enabled.
+`skipAutoPermissionPrompt` does nothing since Claude Code 2.1.353. New authoring is
+rejected with that reason, and stored-read normalization drops it; a host still on
+an older CLI may show the one-time auto mode notice again.
 `disableRemotePreviewScripts` is a Desktop managed policy read on the Desktop
 machine. CLI user defaults reject it with an explicit scope diagnosis, including
 the fact that setting it on a connected SSH/WSL target has no effect.
@@ -1696,7 +1718,7 @@ the fact that setting it on a connected SSH/WSL target has no effect.
 rejected the same way.
 Managed-only policy keys return an actionable scope error; putting them in user
 settings would not apply them. Global preferences that belong in `~/.claude.json`
-are also rejected by this user-settings field.
+(such as `showNotificationPreviews`) are also rejected by this user-settings field.
 
 Explicit structured values and host posture override the same native fields;
 native siblings survive. In particular, a native `permissions.defaultMode`

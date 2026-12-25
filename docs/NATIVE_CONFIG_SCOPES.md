@@ -18,7 +18,7 @@ profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `conf
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
 can be authored centrally. Coverage was reviewed against Codex 0.177.4
-(2026-12-13), Claude Code 2.1.346 (2026-12-13), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.10.0 (2026-12-13).
+(2026-12-13), Claude Code 2.1.358 (2026-12-25), Grok Build 1.0.116 (2026-12-25) and Kimi Code 2.10.0 (2026-12-13).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -254,7 +254,9 @@ unless authored, and removal withdraws only that owned permission leaf.
 2.1.318 when its value starts with `chan_` (the newer Project IDs). The hook
 event `native_settings.hooks.PreSkillShellCommand` requires 2.1.332 and
 `native_settings.hooks.Interrupt` 2.1.335 whenever named, an empty array
-included.
+included. `native_settings.sandbox.network.allowLocalPorts` requires 2.1.352 and
+`native_settings.sandbox.filesystem.ask` 2.1.354 whenever present, an empty array
+included: an older CLI does not know `ask`, so the listed paths would stay open.
 Claude Desktop 3.6556.0+ owns `sshHostCommands`; CLI defaults reject it with a scope explanation.
 `disableRemotePreviewScripts` belongs exclusively to Desktop managed settings on
 the Desktop machine, not to CLI user settings or the connected SSH/WSL target.
@@ -264,6 +266,12 @@ Claude 2.1.323 removed `subagentStatusLine`: new input is rejected, and migratio
 0133 plus stored-read normalization remove only that native root key. Siblings,
 literal map names and historical body/hash snapshots remain unchanged; no
 replacement command is run or setting activated.
+Claude 2.1.353 made `skipAutoPermissionPrompt` inert: new input is rejected and
+stored-read normalization drops that native root key.
+`pluginRedirects`, `inferenceIdpOidc`, `allowNestedModelAccessUnderForceLogin` and
+`allowMobileSimulatorToolsOutsideSandbox` belong to native managed settings, and
+`showNotificationPreviews` to `~/.claude.json`; user defaults reject all five with
+that scope as the reason.
 Older or unreported versions receive an actionable config validation
 error with observed and required versions. Empty extensions and existing
 structured-only settings do not raise either fleet-wide minimum. Grok already

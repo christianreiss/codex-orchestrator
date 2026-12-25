@@ -34,6 +34,7 @@ const deprecated: Readonly<Record<string, string>> = {
   permissionExplainerEnabled: 'Removed with Ctrl+E permission explanations in Claude Code 2.1.257.',
   teammateDefaultModel: 'Removed in Claude Code 2.1.234; configure the agent model instead.',
   subagentStatusLine: 'Removed in Claude Code 2.1.323; subagent rows always use their native default appearance. Omit this setting.',
+  skipAutoPermissionPrompt: 'Has no effect since Claude Code 2.1.353. Omit this setting.',
   advisorModel: NATIVE_ADVISOR_REMOVED,
 };
 const reserved: Readonly<Record<string, string>> = {
@@ -190,6 +191,8 @@ const nestedSchemas: Record<string, z.ZodTypeAny> = {
   sshConfigs: z.array(z.object({ id: text, name: text, sshHost: text, sshPort: z.number().int().optional(), sshIdentityFile: text.optional(), startDirectory: text.optional() }).strict()),
   'sandbox.ignoreViolations': z.record(z.string(), textList),
   'sandbox.ripgrep': z.object({ command: text, args: textList.optional() }).strict(),
+  'sandbox.filesystem.ask': z.array(z.union([text, z.object({ path: text, access: z.literal('write').optional(), reason: text.optional(), yesLasts: z.literal('session').optional() }).strict()])),
+  'sandbox.network.allowLocalPorts': z.array(z.number().int().min(1).max(65_535)),
   'sandbox.credentials.files': z.array(credentialFile),
   'sandbox.credentials.envVars': z.array(credentialEnv),
   'sandbox.credentials.awsPairs': z.array(z.object({ accessKeyIdVar: text, secretAccessKeyVar: text, sessionTokenVar: text.optional() }).strict()),
@@ -312,8 +315,8 @@ function migrateModelReferences(out: Record<string, unknown>): void {
   }
 }
 
-/** Root keys verified removed upstream: historical reads drop them, authoring rejects them. */
-const HEALED_ROOT_KEYS = ['subagentStatusLine', 'advisorModel'] as const;
+/** Root keys verified removed or without effect upstream: historical reads drop them, authoring rejects them. */
+const HEALED_ROOT_KEYS = ['subagentStatusLine', 'skipAutoPermissionPrompt', 'advisorModel'] as const;
 
 /** Heal only the verified removed keys on historical reads; authoring stays strict. */
 export function normalizeStoredClaudeNativeSettings(value: unknown): Record<string, unknown> {

@@ -1,4 +1,4 @@
-/** Public user-scope settings, verified against Claude Code 2.1.346 on 2026-12-13.
+/** Public user-scope settings, verified against Claude Code 2.1.358 on 2026-12-25.
  * Sources: https://code.claude.com/docs/en/settings-reference
  * https://github.com/anthropics/claude-code/releases/tag/v2.1.314 (write boundary).
  * Only key names, JSON types and fixed enum values are recorded here. Native
@@ -34,7 +34,6 @@ export const CLAUDE_NATIVE_SETTING_RULES: Readonly<Record<string, ClaudeNativeSe
   "disableAutoMode": {"type": "string", "values": ["disable"]},
   "permissions": {"type": "object"},
   "useAutoModeDuringPlan": {"type": "boolean"},
-  "skipAutoPermissionPrompt": {"type": "boolean"},
   "skipDangerousModePermissionPrompt": {"type": "boolean"},
   "sandbox": {"type": "object"},
   "autoCompactEnabled": {"type": "boolean"},
@@ -195,7 +194,11 @@ export const CLAUDE_MANAGED_ONLY_SETTINGS: readonly string[] = [
   "disableWindowsBashCommandSplit",
   "allowedAdminConsoleOrgUUIDs",
   "lockedEffortLevel",
-  "allowManagedModsOnly"
+  "allowManagedModsOnly",
+  "pluginRedirects",
+  "inferenceIdpOidc",
+  "allowNestedModelAccessUnderForceLogin",
+  "allowMobileSimulatorToolsOutsideSandbox"
 ];
 
 export const CLAUDE_GLOBAL_ONLY_SETTINGS: readonly string[] = [
@@ -210,6 +213,7 @@ export const CLAUDE_GLOBAL_ONLY_SETTINGS: readonly string[] = [
   "leftArrowOpensAgents",
   "permissionExplainerEnabled",
   "prStatusFooterEnabled",
+  "showNotificationPreviews",
   "teammateDefaultModel"
 ];
 
@@ -241,6 +245,7 @@ export const CLAUDE_NATIVE_NESTED_SETTING_RULES: Readonly<Record<string, ClaudeN
   "sandbox.filesystem.denyWrite": {"type": "array", "items": "string"},
   "sandbox.filesystem.denyRead": {"type": "array", "items": "string"},
   "sandbox.filesystem.allowRead": {"type": "array", "items": "string"},
+  "sandbox.filesystem.ask": {"type": "array"},
   "sandbox.filesystem.disabled": {"type": "boolean"},
   "sandbox.ignoreViolations": {"type": "object"},
   "sandbox.enableWeakerNestedSandbox": {"type": "boolean"},
@@ -258,6 +263,7 @@ export const CLAUDE_NATIVE_NESTED_SETTING_RULES: Readonly<Record<string, ClaudeN
   "sandbox.network.allowUnixSockets": {"type": "array", "items": "string"},
   "sandbox.network.allowAllUnixSockets": {"type": "boolean"},
   "sandbox.network.allowLocalBinding": {"type": "boolean"},
+  "sandbox.network.allowLocalPorts": {"type": "array"},
   "sandbox.network.allowMachLookup": {"type": "array", "items": "string"},
   "sandbox.network.allowedDomains": {"type": "array", "items": "string"},
   "sandbox.network.deniedDomains": {"type": "array", "items": "string"},
