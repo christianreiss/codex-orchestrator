@@ -1,13 +1,14 @@
 /**
- * Codex 0.177.4 native configuration, audited 2026-12-13.
- * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.177.4/codex-rs/core/config.schema.json
- * (tag commit 14cc20e95e9a22439fdd9a5ae1a52a6b3269263e)
- * Original SHA-256: 0b12ffb2a8b29e3e9b9f92f222690fbe92c566d1c122854932ccfd8d62dc2e8f.
- * The bundled copy is that file plus three definitions upstream dropped while
+ * Codex 0.180.0 native configuration, audited 2026-12-25.
+ * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/core/config.schema.json
+ * (tag commit cc8ab2ea5654c15673ca3095fee461c88429a0c3)
+ * Original SHA-256: e5ff90a8c1114935bd1d81ef0a1276d96b50a2238da56b1e3435a6c5484fe9da.
+ * The bundled copy is that file plus four definitions upstream dropped while
  * older fleet hosts still honour them, so stored values for those hosts stay
  * valid: `realtime.voice` (RealtimeVoice, from 0.173.0),
- * `tools.client_search_provider` (WebSearchProvider, from 0.172.0) and
- * `features.hosted_search_policy` (root and profile features, from 0.172.0).
+ * `tools.client_search_provider` (WebSearchProvider, from 0.172.0),
+ * `features.hosted_search_policy` (root and profile features, from 0.172.0) and
+ * `features.incremental_tools_legacy_gcp` (root and profile features, from 0.179.0).
  * client-config.ts omits them for hosts that ignore them.
  * Feature retirement comes from `codex features list` and the feature registry,
  * not the schema: upstream usually, but not always, retains removed keys there.
@@ -16,6 +17,7 @@ import { Ajv } from 'ajv';
 import { posix, win32 } from 'node:path';
 import { validateCodexKeymapSettings } from './codex-native-keymap.js';
 import { validateCodexMitmSettings } from './codex-native-mitm.js';
+import { validateCodexCredentialMasking } from './codex-native-credentials.js';
 import { endpoint, validateCodexGatewayOAuth } from './codex-gateway-oauth.js';
 import schema from './codex-config-schema.json' with { type: 'json' };
 import { ValidationError } from '../http/errors.js';
@@ -98,6 +100,7 @@ export type CodexApprovalPolicy = string | { granular: Record<string, boolean> }
 const ajv = new Ajv({ strict: false, allErrors: true, validateFormats: false });
 const validate = ajv.compile(schema);
 const validateOAuth = ajv.compile({ definitions: schema.definitions, $ref: '#/definitions/McpServerOAuthConfig' });
+const validateCredentials = ajv.compile({ definitions: schema.definitions, $ref: '#/definitions/CredentialPermissionsToml' });
 const retiredRootKeys = new Set([
   'personality', 'profile', 'profiles', 'model_max_output_tokens',
   'model_supports_reasoning_summaries', 'experimental_instructions_file',
@@ -205,6 +208,9 @@ export function normalizeCodexNativeSettings(value: unknown, upgrades?: Readonly
   if (Object.hasOwn(nativeRecord(out.tui), 'default_cloud_environments')) {
     throw new ValidationError('native_settings.tui.default_cloud_environments is a host-local Codex Cloud environment choice, keyed by project and local user, that the native TUI writes itself; Codex Cloud chats (--cloud) are not supported under cdx, so it has no effect as shared fleet user defaults', { param: 'native_settings.tui.default_cloud_environments' });
   }
+  if (Object.hasOwn(nativeRecord(out.tui), 'recap_2026_seen')) {
+    throw new ValidationError('native_settings.tui.recap_2026_seen records whether this device already showed the 2026 recap; the native TUI writes it itself, so omit it from shared fleet user defaults', { param: 'native_settings.tui.recap_2026_seen' });
+  }
   const features = nativeRecord(out.features);
   for (const key of Object.keys(features)) {
     if (CODEX_RETIRED_FEATURE_KEYS.includes(key)) throw new ValidationError(codexRetiredFeatureMessage(`native_settings.features.${key}`, key), { param: `native_settings.features.${key}` });
@@ -232,6 +238,12 @@ export function normalizeCodexNativeSettings(value: unknown, upgrades?: Readonly
   return out;
 }
 
+/** Native feature switches the fleet cannot run safely; `false` stays authorable (and gated by version). */
+const refusedWhenOn: Readonly<Record<string, string>> = {
+  chatgpt_account_switching: 'makes Codex store the refresh tokens of further ChatGPT logins in CODEX_HOME/auth.json, the file the fleet syncs, leases and replaces per account',
+  rollout_image_blobs: 'moves session images out of the rollout files into a SQLite database that fleet session housekeeping does not scan',
+};
+
 /** Validate the final render-equivalent object after explicit fleet overrides. */
 export function validateCodexConfigDocument(out: NativeSettings, opts: { partialFeatures?: boolean; path?: string } = {}): void {
   const path = opts.path ?? 'native_settings';
@@ -255,6 +267,11 @@ export function validateCodexConfigDocument(out: NativeSettings, opts: { partial
     const field = `${path}.features.daemon_updates`;
     throw new ValidationError(`${field} has no effect in user config.toml: Codex 0.173+ discards it there and reads the app-server daemon's self-update policy only from admin-managed requirements.toml or MDM; configure it through your native device or enterprise policy deployment, or omit it`, { param: field });
   }
+  for (const [key, reason] of Object.entries(refusedWhenOn)) {
+    if (nativeRecord(out.features)[key] !== true) continue;
+    const field = `${path}.features.${key}`;
+    throw new ValidationError(`${field} = true ${reason}; omit it or set false`, { param: field });
+  }
   if (!validate(out)) {
     const error = validate.errors?.[0];
     const location = error?.instancePath.replaceAll('/', '.') ?? '';
@@ -263,6 +280,12 @@ export function validateCodexConfigDocument(out: NativeSettings, opts: { partial
     throw new ValidationError(`${path}${location}${property}: ${error?.message ?? 'invalid Codex configuration'}`, { param: `${path}${location}${property}` });
   }
   validateCodexNativeSemantics(out, path);
+  // deserialize_guardian_v3_feature, codex-rs/features/src/feature_configs.rs (rust-v0.180.0).
+  const split = nativeRecord(nativeRecord(nativeRecord(out.features).guardianv3).shadow_variant_split);
+  if (Object.hasOwn(split, 'dedicated_turn') && Number(split.dedicated_turn) + Number(split.persistent) !== 100) {
+    const field = `${path}.features.guardianv3.shadow_variant_split`;
+    throw new ValidationError(`${field}: dedicated_turn and persistent must sum to 100; Codex refuses to load any other split`, { param: field });
+  }
   // Every elastic rule hangs on the merged enable switch, so partial overlays wait for the final document.
   if (!opts.partialFeatures) validateCodexGuardianElasticBudgets(nativeRecord(nativeRecord(out.features).guardianv2), path);
   // The cap and its instructions may come from different layers; check them once merged.
@@ -390,12 +413,19 @@ function validateCodexNativeSemantics(out: NativeSettings, path: string): void {
   validateCodexModelProviders(nativeRecord(out.model_providers), path);
   validateCodexKeymapSettings(nativeRecord(out.tui).keymap, `${path}.tui.keymap`);
   for (const [name, value] of Object.entries(nativeRecord(out.permissions))) {
-    // CredentialPermissionsToml (rust-v0.172.0) has no config.toml fields yet; the
-    // schema leaves permission profiles open, so enforce the empty table here.
+    // The schema leaves permission profiles open, so check the credentials table here.
+    // CredentialPermissionsToml (rust-v0.180.0) ignores unknown keys; a typo must not
+    // silently leave a credential unmasked.
     if (Object.hasOwn(nativeRecord(value), 'credentials')) {
       const credentials = nativeRecord(value).credentials, field = `${path}.permissions.${name}.credentials`;
-      if (credentials === null || typeof credentials !== 'object' || Array.isArray(credentials) || Object.keys(credentials).length > 0) {
-        throw new ValidationError(`${field}: Codex 0.172 accepts only an empty table here; config.toml has no credential policy settings yet, and any key or non-table value fails config load`, { param: field });
+      const unknown = Object.keys(nativeRecord(credentials)).find(key => key !== 'mask_files' && key !== 'files');
+      if (unknown !== undefined) {
+        throw new ValidationError(`${field}.${unknown}: unknown credentials setting; expected mask_files or files`, { param: `${field}.${unknown}` });
+      }
+      if (!validateCredentials(credentials)) {
+        const error = validateCredentials.errors?.[0];
+        const at = `${field}${error?.instancePath.replaceAll('/', '.') ?? ''}${error?.keyword === 'additionalProperties' ? `.${String(error.params.additionalProperty)}` : ''}`;
+        throw new ValidationError(`${at}: ${error?.message ?? 'invalid credentials table'}`, { param: at });
       }
     }
     const network = nativeRecord(nativeRecord(value).network);
@@ -403,6 +433,7 @@ function validateCodexNativeSemantics(out: NativeSettings, path: string): void {
       validateCodexMitmSettings(network.mitm, `${path}.permissions.${name}.network.mitm`);
     }
   }
+  validateCodexCredentialMasking(out, path);
   const idp = nativeRecord(nativeRecord(out.mcp_enterprise_managed_auth).idp);
   if ((Object.hasOwn(idp, 'token_endpoint_auth_method') || Object.hasOwn(idp, 'client_secret'))
     && (typeof idp.client_secret !== 'string' || idp.client_secret.trim() === '')) {

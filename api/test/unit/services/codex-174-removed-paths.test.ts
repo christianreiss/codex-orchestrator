@@ -117,6 +117,7 @@ describe.skipIf(!process.env.CODEX_NATIVE_TEST_BIN)('Codex removed paths under t
           }
         }
       }
-    } finally { rmSync(home, { recursive: true, force: true }); }
+    // A child of the timed-out exec may still write its caches for a moment.
+    } finally { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
   }, 60000);
 });

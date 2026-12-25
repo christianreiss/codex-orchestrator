@@ -24,7 +24,7 @@
     : settings && Object.hasOwn(settings, "native_settings") ? settings.native_settings : nativeSettingsOf(settings);
   const parse = (text: string) => profiles ? parseNativeProfiles(text) : parseNativeSettings(text);
   const references = {
-    codex: { version: "0.177.4", url: "https://learn.chatgpt.com/docs/config-file/config-reference" },
+    codex: { version: "0.180.0", url: "https://learn.chatgpt.com/docs/config-file/config-reference" },
     claude: { version: "2.1.346", url: "https://code.claude.com/docs/en/settings-reference" },
     grok: { version: "1.0.112", url: "https://docs.grok.com/build/settings/reference" },
     kimi: { version: "2.10.0", url: "https://moonshotai.github.io/kimi-code/en/configuration/config-files.html" },

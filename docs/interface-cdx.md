@@ -3320,9 +3320,83 @@ level 4 (`danger-full-access` with `never`) runs them unprompted. Changing that 
 an authorization decision (tool annotations or `default_tools_approval_mode`),
 not part of this wrapper behaviour.
 
+## Native configuration maintenance (Codex 0.180.0)
+
+The Engines native-settings editor validates the published 0.180.0 schema
+(`rust-v0.180.0`, commit `cc8ab2ea5654c15673ca3095fee461c88429a0c3`, SHA-256
+`e5ff90a8c1114935bd1d81ef0a1276d96b50a2238da56b1e3435a6c5484fe9da`) plus four
+retained definitions: the three kept since 0.174 (`realtime.voice`,
+`tools.client_search_provider`, `features.hosted_search_policy`) and
+`features.incremental_tools_legacy_gcp`, which 0.180 dropped. Bundled SHA-256
+`d3430393dd78aac8bae25f0eeff31e3b8fb194a8abec824dcc8882aa956cb5c8`.
+Every new path requires an **observed** host of the release that introduced it,
+in root settings and every profile sidecar (structured `features` included), even
+when false. Map identifiers stay opaque.
+
+| Release | New paths |
+| --- | --- |
+| 0.178.0 (`needsCodex178`) | `features.chatgpt_account_switching` (only `false`, see below), `host_skills_read`, `pathless_host_skills`, `prefer_search_mcp`, `reuse_executor_config_for_mcp`; `skills.catalog_layout`; `model_providers.<id>.gateway_oauth.openai_delivery`; `includeWorkspaceRoots` on a hook handler (older hosts ignore it and start the hook without the roots) |
+| 0.179.0 (`needsCodex179`) | `tui.close_command_center_on_chat_switch`; `tui.keymap.global.hide_all_sidebars` |
+| 0.180.0 (`needsCodex180`) | `features.mcp_direct_call_mixed_output`, `rollout_image_blobs` (only `false`); `features.guardianv3.shadow_variant_split`; `otel.resource_attributes`; `tools.image_generation`; `permissions.<profile>.credentials.mask_files` and `files` (the empty table keeps its 0.172 floor) |
+
+Refused with a reason instead of a gate:
+
+- `features.chatgpt_account_switching = true`: Codex then stores the refresh
+  tokens of further ChatGPT logins in `CODEX_HOME/auth.json`, the file the fleet
+  syncs, leases and replaces per account.
+- `features.rollout_image_blobs = true`: images move from the rollout files into
+  a SQLite database that fleet session housekeeping does not scan.
+- `tui.recap_2026_seen`, any value: per-device state the TUI writes itself.
+
+Native rules outside the JSON schema, checked at save and render. Errors name
+the field, never the value:
+
+- **Guardian V3 shadow split.** `dedicated_turn` and `persistent` must sum to 100;
+  Codex refuses to load anything else.
+- **Gateway `openai_delivery`** (`gateway_oauth.rs`) sends the provider's OpenAI
+  credential in its own header, so `requires_openai_auth = true` may accompany a
+  gateway Bearer token in `Authorization`. It requires exactly that pair, an
+  unreserved header name, and no entry of the same name in `http_headers` or
+  `env_http_headers`.
+- **Credential file masking.** `mask_files = true` needs at least one rule in the
+  profile or a profile it extends, `features.credential_masking = true` and an
+  enabled `features.network_proxy` in the same document. Each rule needs an
+  absolute, canonical path outside `/proc` and `/dev`, at least one exact
+  `https://` destination (no wildcard, user information, query or fragment) and,
+  when `extract` is set, a capture group. Two different rules for one path
+  conflict. Codex checks this only when `codex sandbox` starts on Linux; without
+  the feature it runs the command with the unmasked file, so the fleet refuses
+  the combination. Unknown keys in the table, which 0.180 ignores, are refused
+  too. The file itself, network access of the selected profile and conflicts with
+  MITM hooks remain native launch checks.
+
+Removed upstream and omitted per host (same rule as
+[the 0.173/0.174 removals](#removed-paths-omitted-per-host-codex-01730-and-01740);
+the fleet document keeps the value for older hosts):
+
+| Path | Omitted from | Upstream state |
+| --- | --- | --- |
+| `features.guardianv2.async_elastic_sections` | 0.178.0 | ignored with a startup warning |
+| `features.defer_environment_context` | 0.179.0 | stage Removed; the model catalog decides |
+| `features.analytics_plan_history` | 0.180.0 | stage Removed; always on |
+| `features.incremental_tools_legacy_gcp` | 0.180.0 | deleted; `--strict-config` refuses it |
+
+Changed defaults, no validation change: `tui_multi_backend` and
+`tui_extensions_statusline` are stable and on from 0.178,
+`external_agent_memory_import` from 0.179, `incremental_exec_tools` from 0.180.
+
+The opt-in oracle in `codex-native-180.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads a
+rendered document with every new key through the real 0.180.0 loader, also under
+`--strict-config`, and compares the gateway, split and masking tables with it.
+
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/config.schema.json),
+[feature registry](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/features/src/lib.rs),
+[gateway rules](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/model-provider-info/src/gateway_oauth.rs),
+[masking rules](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/config/src/config_requirements.rs).
+
 ## Native configuration maintenance (Codex 0.177.4)
 
-The Engines native-settings editor validates the published 0.177.4 schema
+That release's editor validated the published 0.177.4 schema
 (`rust-v0.177.4`, commit `14cc20e95e9a22439fdd9a5ae1a52a6b3269263e`, SHA-256
 `0b12ffb2a8b29e3e9b9f92f222690fbe92c566d1c122854932ccfd8d62dc2e8f`; identical to
 0.177.0 and 0.177.3) plus the same three retained definitions as for 0.174.
@@ -3526,7 +3600,7 @@ their earlier floors.
   `message_board_in_memory`. Codex 0.171 fails to load any of them, even an empty
   `housekeeper` table. `enabled` and the boolean form keep the 0.165 floor.
 - `tui.keymap.agents.next_group` and `previous_group`.
-- `permissions.<profile>.credentials`. 0.171 ignores it, so even an empty table is
+- `permissions.<profile>.credentials` (only the empty table until 0.180). 0.171 ignores it, so even an empty table is
   gated: no older host can honour it, which is the same reasoning as the other
   paths that 0.171 ignores.
 
@@ -3691,7 +3765,8 @@ cannot be combined with gateway OAuth.
 
 Default Authorization/Bearer delivery conflicts with provider authentication
 (`requires_openai_auth`, `env_key`, `experimental_bearer_token`, command auth or
-Google Cloud). Choose a custom header or cookie accepted by the gateway instead.
+Google Cloud). Choose a custom header or cookie accepted by the gateway instead,
+or from 0.178 send an OpenAI credential in its own header with `openai_delivery`.
 Custom header names and schemes/cookie names must be HTTP tokens; reserved auth,
 routing and internal headers are excluded. Delivery cannot duplicate a provider
 `http_headers`/`env_http_headers` entry (case-insensitive). Default delivery and
@@ -3752,7 +3827,8 @@ of 0.172, so nothing is omitted, and the 0.163 gate refuses that render
 with update guidance. The table of removed paths is
 `CODEX_REMOVED_PATH_VERSIONS` (defined in `api/src/services/client-config/codex.ts`,
 re-exported by `api/src/services/client-config.ts`); the 0.173 and
-0.174 removals use it too (see the Codex 0.174.0 section). Fleet documents are
+0.174 removals use it too (see the Codex 0.174.0 section), as do the 0.178 to
+0.180 removals (see the Codex 0.180.0 section). Fleet documents are
 shared, so a version-blind retirement or data migration would also remove the
 opt-out from 0.163–0.171 hosts.
 
@@ -3820,7 +3896,10 @@ Source: the
 removed/deprecated feature switches are listed in `CODEX_RETIRED_FEATURE_KEYS`.
 The Engines JSON and profile editors accept the feature switches
 `guardianv3` (boolean or `{ enabled }`), `guardian_recorded_items`,
-`tui_multi_backend` (all under development, default off) and
+`tui_multi_backend` (all under development, default off in 0.165; from 0.178
+`tui_multi_backend`, "Local and Cloud tasks" in `/agents`, is stable and on by
+default. Cloud tasks started there run outside the managed auth/session
+lifecycle, like `--cloud` chats; set it to `false` to turn them off) and
 `prediction_preserve_parent_tools` (stable, default on), plus
 `auto_review.timeout_ms` (Guardian review budget; native default 90,000, `0`
 waits without a deadline). Configuring any of them, including false/0, or
@@ -3942,7 +4021,7 @@ injected into individual profiles. Existing sessions are not restarted by the sw
 
 `POST /admin/config/render` and `/admin/config/store` accept the optional
 `settings.native_settings` JSON object. It uses the official native config
-schema, vendored from the 0.177.4 release as documented above.
+schema, vendored from the 0.180.0 release as documented above.
 The JSON schema covers native root settings and nested settings including agents,
 apps, hooks, browser/desktop controls, history, service tiers, providers, MCP
 transport/tool configuration, and structured feature options. Schema-defined
