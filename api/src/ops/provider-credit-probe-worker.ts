@@ -5,12 +5,12 @@
  * order, so while other keys answer nothing would ever try it again before the
  * configured reset day, and the configured day may be wrong (plans renew on
  * their own date). This worker owns one obligation per active, not-invalid
- * Anthropic key with a refusal in its current cycle: the first probe
+ * key of a probed provider (OpenAI, Anthropic) with a refusal in its current cycle: the first probe
  * `CREDIT_PROBE_FIRST_DELAY_MS` after the refusal, then every
  * `CREDIT_PROBE_INTERVAL_MS`. A probe that succeeds records the renewal
  * (`ProviderApiKeyService.recordCreditRenewal`), which starts a new cycle and
  * learns the reset day; the obligation then disappears with the refusal. The
- * Claude engine's master switch suspends the probes.
+ * provider's engine master switch suspends the probes.
  */
 import type { FastifyInstance } from 'fastify';
 import type { Dispatcher } from 'undici';

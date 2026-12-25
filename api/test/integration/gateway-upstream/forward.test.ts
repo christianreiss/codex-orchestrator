@@ -29,7 +29,7 @@ import { SettingsService } from '../../../src/services/settings.js';
 import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { flushProviderKeyTelemetry } from '../../../src/services/gateway-upstream/telemetry.js';
-import { CREDIT_PROBE_MODEL } from '../../../src/services/gateway-upstream/credit-probe.js';
+import { CREDIT_PROBE_MODELS } from '../../../src/services/gateway-upstream/credit-probe.js';
 import { createCreditProbeRunner, creditProbeObligations } from '../../../src/ops/provider-credit-probe-worker.js';
 import { adminEvents } from '../../../src/db/schema.js';
 import { sha256Hex } from '../../../src/security/hash.js';
@@ -1098,7 +1098,7 @@ describe('monthly credit on provider keys', () => {
     expect(await runner.run(obligation!)).toEqual({ retryAfterMs: 30 * 60_000 });
     expect(provider.seen).toHaveLength(1);
     expect(provider.seen[0]!.url).toBe('/v1/messages');
-    expect(JSON.parse(provider.seen[0]!.body.toString())).toEqual({ model: CREDIT_PROBE_MODEL, max_tokens: 1, messages: [{ role: 'user', content: '.' }] });
+    expect(JSON.parse(provider.seen[0]!.body.toString())).toEqual({ model: CREDIT_PROBE_MODELS.anthropic, max_tokens: 1, messages: [{ role: 'user', content: '.' }] });
     expect((await creditOf(h, id)).exhausted).toBe(true);
 
     refusing = false;

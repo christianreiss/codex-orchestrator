@@ -1,10 +1,11 @@
 import { ApiError, ConflictError } from '../http/errors.js';
 import type { Database } from '../db/client.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import type { ProviderId } from './gateway-upstream/providers.js';
+import { PROVIDERS, type ProviderId } from './gateway-upstream/providers.js';
+import { isCreditProvider } from './provider-credit/pricing.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { assertFleetEngineEnabledForAdmin } from './engine-switch.js';
-import { isApiSource, type ApiFallback, type ApiSource } from './api-surfaces.js';
+import { isApiFallback, isApiSource, storedFallback, type ApiFallback, type ApiSource } from './api-surfaces.js';
 
 /** Omission preserves endpoint routing for existing API clients. */
 export async function parseKeyBackend(db: Database, value: unknown): Promise<Engine | null> {
@@ -29,11 +30,11 @@ export function parseKeySource(value: unknown): ApiSource | null {
   return value;
 }
 
-/** Omitted or null is no fallback; only `emulated` exists. */
+/** Omitted or null is no fallback. */
 export function parseKeyFallback(value: unknown): ApiFallback {
   if (value === undefined || value === null) return null;
-  if (value !== 'emulated') {
-    throw new ApiError('fallback must be emulated or null', {
+  if (!isApiFallback(value)) {
+    throw new ApiError('fallback must be emulated, credit_drain or null', {
       status: 400, code: 'invalid_request', type: 'invalid_request_error', param: 'fallback',
     });
   }
@@ -74,8 +75,30 @@ export async function assertPinnableProviderKey(db: Database, provider: Provider
 }
 
 /**
+ * `credit_drain` spends the monthly credit of the provider's keys, so it needs
+ * a provider with a price table (`400 credit_not_supported`) and at least one
+ * usable key that carries a credit (`409 provider_key_no_credit`). Checked when
+ * the mode is chosen; if the credit is removed later, the subscription answers.
+ */
+export function assertCreditDrainable(db: Database, provider: ProviderId): void {
+  const { label } = PROVIDERS[provider];
+  if (!isCreditProvider(provider)) {
+    throw new ApiError(`fallback "credit_drain" needs monthly API credit, which can be tracked for OpenAI and Anthropic keys only, not for ${label}`, {
+      status: 400, code: 'credit_not_supported', type: 'invalid_request_error', param: 'fallback',
+    });
+  }
+  const owner = ownerRuntimeFor(db);
+  owner.assertOwner();
+  const drainable = owner.state.snapshot().table('providerApiKeys').all().some((row) =>
+    row.provider === provider && row.state === 'active' && row.verificationState !== 'invalid' && (row.creditCents ?? 0) > 0);
+  if (!drainable) {
+    throw new ConflictError(`Enter the monthly API credit of at least one active ${label} key first`, 'provider_key_no_credit');
+  }
+}
+
+/**
  * The route a key ends up with. Valid pairs: (null, null), (emulated, null),
- * (upstream, null), (upstream, emulated). An explicit fallback beside any
+ * (upstream, null), (upstream, emulated), (upstream, credit_drain). An explicit fallback beside any
  * source but `upstream` is `400 invalid_request` (`param: fallback`); an
  * omitted one (`undefined`) keeps the current fallback while it stays valid
  * for the resulting source and is cleared otherwise. `providerKeyId` follows
@@ -106,7 +129,7 @@ export function mergeKeyRoute(
     }
     return { source, fallback: changes.fallback, providerKeyId };
   }
-  return { source, fallback: source === 'upstream' && current.fallback === 'emulated' ? 'emulated' : null, providerKeyId };
+  return { source, fallback: source === 'upstream' ? storedFallback(current.fallback) : null, providerKeyId };
 }
 
 /**

@@ -26,9 +26,11 @@
  * means `emulated`. A key's non-null `source` overrides it. Under `upstream`
  * the provider is the surface's own and `backend_engine` plays no part.
  *
- * A route may name a *fallback* source: only `upstream` → `emulated` exists.
- * The surface default lives in `versions` rows `api_surface_fallback_<surface>`
- * (exactly `emulated` means fallback, anything else none); a key with a
+ * A route may name a *fallback*, always from `upstream` to `emulated`, in one
+ * of two modes: `emulated` (every provider key first) or `credit_drain` (only
+ * keys with monthly credit left; a key without a credit or with a used-up one
+ * is never asked). The surface default lives in `versions` rows
+ * `api_surface_fallback_<surface>` (any other value means none); a key with a
  * non-null `source` brings its own `fallback` instead (see `gateway-route.ts`).
  * The fallback answers only when the upstream forward provably sent nothing
  * the provider acted on (no key, every key cooling or refusing, every key
@@ -50,8 +52,17 @@ export function isApiSource(value: unknown): value is ApiSource {
   return value === 'emulated' || value === 'upstream';
 }
 
-/** The only fallback source in this version; null means none. */
-export type ApiFallback = 'emulated' | null;
+/**
+ * How an `upstream` route falls back to the subscription; null means it does not.
+ *  - `emulated`: once no provider key could take the request.
+ *  - `credit_drain`: once the monthly credit of the provider's keys is used up.
+ *    Only keys with credit left are asked, so nothing is billed beyond it.
+ */
+export type ApiFallback = 'emulated' | 'credit_drain' | null;
+
+export function isApiFallback(value: unknown): value is Exclude<ApiFallback, null> {
+  return value === 'emulated' || value === 'credit_drain';
+}
 
 export interface ApiSurface {
   id: ApiSurfaceId;
@@ -70,7 +81,7 @@ export interface ApiSurface {
   provider: ProviderId;
   /** `versions` row holding the default source (`emulated` | `upstream`). */
   sourceFlag: string;
-  /** `versions` row holding the default fallback source (`emulated` | none). */
+  /** `versions` row holding the default fallback (`emulated` | `credit_drain` | none). */
   fallbackFlag: string;
   /**
    * `versions` row holding the default provider key pin: a `provider_api_keys`
@@ -150,11 +161,12 @@ export function storedSource(raw: string | null | undefined): ApiSource {
 }
 
 /**
- * Read a stored fallback value; only an exact `emulated` is a fallback. An
- * unknown value is none, never an error: a fallback only ever adds an answer.
+ * Read a stored fallback value. An unknown value is none, never an error: a
+ * fallback only ever adds an answer.
  */
 export function storedFallback(raw: string | null | undefined): ApiFallback {
-  return typeof raw === 'string' && raw.trim().toLowerCase() === 'emulated' ? 'emulated' : null;
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : null;
+  return isApiFallback(value) ? value : null;
 }
 
 /**

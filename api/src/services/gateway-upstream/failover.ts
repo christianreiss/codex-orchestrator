@@ -10,8 +10,8 @@
  * Failover happens only before the first response byte reaches the client, and
  * only for answers that say "this key, not this request": a connection failure,
  * 401, 403, 429, or the provider's refusal of a used-up credit (Anthropic's
- * "credit balance is too low", recognised from a small error body; see
- * `mayBeCreditRefusal`). The last key's refusal is passed through unchanged
+ * "credit balance is too low", OpenAI's `insufficient_quota`, recognised from a
+ * small error body; see `mayBeCreditRefusal`). The last key's refusal is passed through unchanged
  * and leaves the current key alone, unless the route has the emulated fallback
  * (`exhaustible` in `index.ts`): then it is recorded the same way and the
  * fallback answers instead. Every other status (including 5xx and Anthropic's
@@ -37,9 +37,11 @@ export function classifyStatus(status: number): StatusClass {
 /**
  * Whether an answer may be the provider's refusal of a used-up credit, so its
  * small error body is worth reading. Anthropic documents the message but not
- * the status; 401 and 429 already fail over on their own.
+ * the status; its 401 and 429 already fail over on their own. OpenAI answers a
+ * used-up quota with 429, like a rate limit, so only the body tells them apart.
  */
 export function mayBeCreditRefusal(provider: string, status: number): boolean {
+  if (provider === 'openai') return status === 429;
   return provider === 'anthropic' && status >= 400 && status < 500 && status !== 401 && status !== 404 && status !== 429;
 }
 

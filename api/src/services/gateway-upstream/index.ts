@@ -38,6 +38,11 @@
  *     response proof is registered only when an answer is committed, so a
  *     request that falls back never carries it.
  *
+ *  6. A `credit_drain` route forwards `creditOnly`: the candidates are only the
+ *     keys with monthly credit left, whatever the pin or the preferred key
+ *     says. Without one, or once the provider refused all of them for a
+ *     used-up credit, no other key is tried: `credit_used_up` (402).
+ *
  * Nothing records request or answer bodies; key telemetry is `last_used_at`,
  * the `last_error_*` columns and, for keys with a credit, the cycle's spend.
  */
@@ -88,6 +93,26 @@ export interface ForwardOptions {
    * instead of passing it through.
    */
   exhaustible?: boolean;
+  /**
+   * Spend monthly credit only: keys without a credit, or with a used-up one,
+   * are no candidates, with or without a fallback that can answer instead.
+   */
+  creditOnly?: boolean;
+}
+
+/** 402, not 429: SDKs retry a 429 by themselves, and no retry helps before the credit renews. */
+function creditUsedUp(provider: { label: string }, surface: { label: string; wire: string }, keys: readonly ProviderKeyCandidate[]): UpstreamNotSentError {
+  const resets = keys.flatMap((key) => (key.credit ? [key.credit.resetAt] : []));
+  const resetsAt = resets.length > 0 ? new Date(Math.min(...resets)).toISOString() : null;
+  return new UpstreamNotSentError(
+    'credit_used_up',
+    `The monthly ${provider.label} API credit of the ${surface.label} API is used up${resetsAt ? `; it renews at ${resetsAt}` : ''}.`,
+    {
+      status: 402,
+      code: 'credit_used_up',
+      type: surface.wire === 'anthropic' ? 'billing_error' : 'insufficient_quota',
+    },
+  );
 }
 
 export interface GatewayUpstream {
@@ -274,7 +299,10 @@ export function createGatewayUpstream(
     const currentId = await keys.currentKeyId(provider.id);
     const preferredId = await keys.preferredKeyId(provider.id);
     const now = Date.now();
-    const candidates = orderCandidates(await keys.candidates(provider.id), cooldowns, now, currentId, pinnedKeyId, preferredId);
+    const usable = await keys.candidates(provider.id);
+    const spendable = options.creditOnly ? usable.filter((key) => key.credit && !key.credit.exhausted) : usable;
+    if (options.creditOnly && spendable.length === 0) throw creditUsedUp(provider, surface, usable);
+    const candidates = orderCandidates(spendable, cooldowns, now, currentId, pinnedKeyId, preferredId);
     if (candidates.length === 0) {
       throw new UpstreamNotSentError('upstream_unconfigured', `No usable ${provider.label} API key is configured for the ${surface.label} API`, {
         status: 503,
@@ -292,6 +320,7 @@ export function createGatewayUpstream(
     const body = await readUpstreamBody(req, config);
     const attempts = isReplayable(body) ? candidates : candidates.slice(0, 1);
     let timedOut = false;
+    let creditRefusals = 0;
     for (const [index, candidate] of attempts.entries()) {
       const last = index === attempts.length - 1;
       signal.throwIfAborted();
@@ -329,19 +358,23 @@ export function createGatewayUpstream(
       let cls = classifyStatus(response.statusCode);
       // The answer's body for the client: the original, or a replay of a peeked error body.
       let answerBody: Readable = response.body;
-      if (cls === 'commit' && mayBeCreditRefusal(provider.id, response.statusCode)) {
+      if (mayBeCreditRefusal(provider.id, response.statusCode)) {
         const peeked = await peekErrorBody(response.body, response.headers);
         answerBody = peeked.stream;
-        if (peeked.text !== null && isCreditExhaustedBody(peeked.text)) cls = 'credit_exhausted';
+        if (peeked.text !== null && isCreditExhaustedBody(provider.id, peeked.text)) cls = 'credit_exhausted';
       }
       if (cls !== 'commit') {
         noteKeyFailure(candidate, cls, response);
-        if (!last || options.exhaustible) {
+        if (cls === 'credit_exhausted') creditRefusals += 1;
+        // A drained route reports the used-up credit itself, not the provider's wording of it.
+        const drained = options.creditOnly === true && last && creditRefusals === candidates.length;
+        if (!last || options.exhaustible || drained) {
           if (answerBody === response.body) await response.body.dump().catch(() => undefined);
           else answerBody.destroy();
           if (!last) continue;
           // Every key refused: the fallback answers, the refusal is not passed through.
           signal.throwIfAborted();
+          if (drained) throw creditUsedUp(provider, surface, usable);
           throw new UpstreamNotSentError('upstream_refused', `Every ${provider.label} API key refused the request`, {
             status: 503,
             code: 'upstream_refused',
@@ -375,6 +408,7 @@ export function createGatewayUpstream(
         candidate.credit && isCreditProvider(provider.id)
           ? meterTap(provider.id, response, isMeteredPath(provider.id, req.method, path), (observed) =>
               recordProviderKeySpend(ctx.db, candidate.id, observed),
+              body.kind === 'buffer' ? body.bytes.byteLength : body.kind === 'stream' ? (body.length ?? 0) : 0,
             )
           : null;
       await commit(req, reply, { statusCode: response.statusCode, headers: response.headers, body: answerBody }, tap);

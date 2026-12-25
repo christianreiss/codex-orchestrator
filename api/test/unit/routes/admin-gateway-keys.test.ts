@@ -179,6 +179,27 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
     expect(plain.json().data.record).toMatchObject({ source: 'upstream', fallback: null });
   });
 
+  it('drains credit only with a provider key that carries one, on OpenAI and Anthropic', async () => {
+    const provider = { codex: 'openai', claude: 'anthropic', grok: 'xai', kimi: 'moonshot' }[engine];
+    const supported = provider === 'openai' || provider === 'anthropic';
+    // One app per state: the owner snapshot is read once.
+    for (const creditCents of [null, 500]) {
+      const { app, db } = await buildApp([keyRow({ id: 1, engine, source: 'upstream', fallback: null })]);
+      db.tables.set(providerApiKeys, [{ id: 7, provider, state: 'active', verificationState: 'valid', sortOrder: 0, creditCents }]);
+      const payload = { name: 'n', source: 'upstream', fallback: 'credit_drain' };
+      const issued = await app.inject({ method: 'POST', url: base, payload });
+      const edited = await app.inject({ method: 'PATCH', url: `${base}/1`, payload });
+      if (supported && creditCents) {
+        expect(issued.json().data.record).toMatchObject({ source: 'upstream', fallback: 'credit_drain' });
+        expect(edited.json().data).toMatchObject({ source: 'upstream', fallback: 'credit_drain' });
+        continue;
+      }
+      for (const reply of [issued, edited]) {
+        expect([reply.statusCode, reply.json().code]).toEqual(supported ? [409, 'provider_key_no_credit'] : [400, 'credit_not_supported']);
+      }
+    }
+  });
+
   it('pins a provider key of its own API beside upstream and clears it with the source', async () => {
     const provider = { codex: 'openai', claude: 'anthropic', grok: 'xai', kimi: 'moonshot' }[engine];
     const { app, db } = await buildApp([keyRow({ id: 1, engine, source: null, fallback: null })]);

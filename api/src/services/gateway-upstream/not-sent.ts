@@ -14,6 +14,8 @@
  *  - `upstream_cooling` — every candidate is cooling down (fallback routes only: without a
  *    fallback the cooling keys are still tried).
  *  - `upstream_unreachable` — no candidate could open a connection.
+ *  - `credit_used_up` — a `credit_drain` route and no provider key has monthly credit left, by
+ *    this server's estimate or because the provider refused the last ones for it.
  *  - `upstream_refused` — the last candidate answered 401, 403 or 429 (fallback routes only:
  *    without a fallback that answer is passed through unchanged).
  *
@@ -27,6 +29,7 @@ export type UpstreamNotSentReason =
   | 'upstream_unavailable'
   | 'upstream_unconfigured'
   | 'upstream_cooling'
+  | 'credit_used_up'
   | 'upstream_unreachable'
   | 'upstream_refused';
 

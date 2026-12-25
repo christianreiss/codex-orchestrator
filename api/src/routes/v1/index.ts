@@ -8,6 +8,7 @@ import {
   installRawBodyPassthrough,
   makeCatchAllKeyHook,
   makeGatewayDispatch,
+  refusalOf,
 } from '../../http/gateway-dispatch.js';
 import { OpenAiKeyService } from '../../services/openai-keys.js';
 import { makeOpenAiKeyResolver } from '../../services/openai-key-resolver.js';
@@ -159,23 +160,19 @@ async function mountOpenAiCompatRoutes(
    * would fail deterministically, run before the provider is asked, so a
    * request the emulated backend would refuse keeps the provider's answer.
    */
-  const emulatedReady = (
+  const emulatedRefusal = (
     check: (req: FastifyRequest, backend: GatewayBackend) => Promise<unknown> | unknown,
     options: { adapter: boolean },
-  ) => async (req: FastifyRequest): Promise<boolean> => {
-    try {
+  ) => (req: FastifyRequest): Promise<string | null> =>
+    refusalOf(async () => {
       await assertRequestBackendEnabled(ctx.db, req, gateway.routing, surface.id);
       const backend = await backendNow(req);
-      if (options.adapter && !adapterFor(backend)) return false;
+      if (options.adapter) ensureAdapter(adapterFor(backend));
       await check(req, backend);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+    });
   const generationDispatch = (kind: 'chat' | 'responses' | 'completions') =>
     makeGatewayDispatch(dispatch, {
-      fallbackReady: emulatedReady(async (req, backend) => {
+      fallbackRefusal: emulatedRefusal(async (req, backend) => {
         const payload = parseBody(req.body);
         validateBackendControls(backend, payload);
         if (kind === 'chat') chatTools(payload);
@@ -190,9 +187,9 @@ async function mountOpenAiCompatRoutes(
   const chatHook = generationDispatch('chat');
   const responsesHook = generationDispatch('responses');
   const completionsHook = generationDispatch('completions');
-  const modelsHook = makeGatewayDispatch(dispatch, { fallbackReady: emulatedReady(() => undefined, { adapter: false }) });
+  const modelsHook = makeGatewayDispatch(dispatch, { fallbackRefusal: emulatedRefusal(() => undefined, { adapter: false }) });
   const modelHook = makeGatewayDispatch(dispatch, {
-    fallbackReady: emulatedReady((req, backend) => {
+    fallbackRefusal: emulatedRefusal((req, backend) => {
       const { model } = req.params as { model?: string };
       const id = typeof model === 'string' ? model.trim() : '';
       if (id === '') throw new Error('no model id');

@@ -40,6 +40,7 @@ import {
   installRawBodyPassthrough,
   makeCatchAllKeyHook,
   makeGatewayDispatch,
+  refusalOf,
 } from '../../http/gateway-dispatch.js';
 import {
   createClaudeKeyResolver,
@@ -221,21 +222,18 @@ async function mountAnthropicCompatRoutes(
     options: { adapter: boolean; messagesRules?: boolean },
   ) =>
     makeGatewayDispatch(dispatch, {
-      async fallbackReady(req) {
-        try {
-          const version = headerVersion(req);
-          if (!isAnthropicApiVersion(version)) return false;
-          const payload = (req.body ?? {}) as Record<string, unknown>;
-          if (options.messagesRules) assertMessagesRequestForApiVersion(version, payload);
-          await deps.backendEnabled(req);
-          const route = await deps.backend(req);
-          if (options.adapter && !route.adapter) return false;
-          await check(req, route);
-          return true;
-        } catch {
-          return false;
+      fallbackRefusal: (req) => refusalOf(async () => {
+        const version = headerVersion(req);
+        if (!isAnthropicApiVersion(version)) {
+          throw new ApiError('The anthropic-version header is missing or not supported.', { status: 400, code: 'invalid_request', type: 'invalid_request_error' });
         }
-      },
+        const payload = (req.body ?? {}) as Record<string, unknown>;
+        if (options.messagesRules) assertMessagesRequestForApiVersion(version, payload);
+        await deps.backendEnabled(req);
+        const route = await deps.backend(req);
+        if (options.adapter) ensureAdapter(route.adapter);
+        await check(req, route);
+      }),
     });
   const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
   const messagesHook = fallbackDispatch(async (req, { backend, models }) => {

@@ -142,9 +142,18 @@ export function creditRank(view: CreditView | null): CreditRank | null {
 /**
  * The provider's refusal of a used-up credit. Anthropic answers "Your credit
  * balance is too low to access the Anthropic API…" (documented on its API
- * credits page; the HTTP status is not, so the body decides). Matched on a
- * small error body only; the text is never stored or echoed.
+ * credits page; the HTTP status is not, so the body decides). OpenAI answers
+ * 429 with the error code `insufficient_quota` (a rate limit carries
+ * `rate_limit_exceeded`). Matched on a small error body only; the text is never
+ * stored or echoed.
  */
-export function isCreditExhaustedBody(text: string): boolean {
-  return /credit balance is too low/i.test(text);
+export function isCreditExhaustedBody(provider: string, text: string): boolean {
+  if (provider === 'anthropic') return /credit balance is too low/i.test(text);
+  if (provider !== 'openai') return false;
+  try {
+    const error = (JSON.parse(text) as { error?: { code?: unknown; type?: unknown } | null } | null)?.error;
+    return error?.code === 'insufficient_quota' || error?.type === 'insufficient_quota';
+  } catch {
+    return false;
+  }
 }

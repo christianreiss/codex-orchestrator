@@ -24,7 +24,7 @@ import type { RouteContext } from '../../index.js';
 import type { OpenaiApiKey } from '../../../db/schema.js';
 import { ApiError, NotFoundError } from '../../../http/errors.js';
 import {
-  assertPinnableProviderKey, mergeKeyRoute, parseKeyBackend, parseKeyFallback, parseKeySource, parseProviderKeyPin,
+  assertCreditDrainable, assertPinnableProviderKey, mergeKeyRoute, parseKeyBackend, parseKeyFallback, parseKeySource, parseProviderKeyPin,
 } from '../../../services/api-key-routing.js';
 import { API_SURFACES, API_SURFACE_IDS } from '../../../services/api-surfaces.js';
 import { assertFleetEngineEnabledForAdmin } from '../../../services/engine-switch.js';
@@ -155,6 +155,7 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
         { source, fallback: parseKeyFallback(body.fallback), providerKeyId: parseProviderKeyPin(body.provider_key_id) },
       );
       if (providerKeyId !== null) await assertPinnableProviderKey(ctx.db, provider, providerKeyId);
+      if (fallback === 'credit_drain') assertCreditDrainable(ctx.db, provider);
       const adminUserId = req.admin?.user.id ?? null;
       const issued = await keys.issue({ name, engine, adminUserId, expiresAt, backendEngine, source, fallback, providerKeyId });
       await audit('create', { key_id: issued.record.id, name, admin_user_id: adminUserId });
@@ -198,6 +199,7 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
       if (changes.providerKeyId != null && changes.providerKeyId !== (before.providerKeyId ?? null)) {
         await assertPinnableProviderKey(ctx.db, provider, changes.providerKeyId);
       }
+      if (changes.fallback === 'credit_drain' && before.fallback !== 'credit_drain') assertCreditDrainable(ctx.db, provider);
       const updated = await keys.update(id, engine, changes);
       if (!updated) throw new NotFoundError('Key not found');
       if (Object.keys(updated.changes).length > 0) {

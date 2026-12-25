@@ -12,8 +12,8 @@
  *    travels with the source: a key that pins its source uses its own pin, a
  *    key that does not takes the surface's. It applies only to an `upstream`
  *    primary and only reorders the provider's keys (that key first).
- *  - A fallback equal to the primary is none. Only `upstream` → `emulated`
- *    exists, so in practice a fallback needs an `upstream` primary.
+ *  - Both fallback modes (`emulated`, `credit_drain`) lead from `upstream` to
+ *    the subscription, so beside any other primary a fallback is none.
  *
  * An unknown stored fallback is none (a fallback only ever adds an answer); an
  * unknown stored key `source` stays `503 backend_unavailable` as before.
@@ -93,13 +93,13 @@ export async function routeFrom(
   if (pinned != null) {
     const fallback = storedFallback(key?.fallback);
     const providerKeyId = pinned === 'upstream' ? validPin(key?.providerKeyId) : null;
-    return { primary: pinned, fallback: fallback === pinned ? null : fallback, pinned: true, providerKeyId };
+    return { primary: pinned, fallback: pinned === 'upstream' ? fallback : null, pinned: true, providerKeyId };
   }
   const primary = await surface.source();
   // Only an upstream primary can fall back or use a pin; the emulated default never reads the flags.
   const fallback = primary === 'upstream' ? await surface.fallback() : null;
   const providerKeyId = primary === 'upstream' && surface.providerKey ? validPin(await surface.providerKey()) : null;
-  return { primary, fallback: fallback === primary ? null : fallback, pinned: false, providerKeyId };
+  return { primary, fallback, pinned: false, providerKeyId };
 }
 
 /**

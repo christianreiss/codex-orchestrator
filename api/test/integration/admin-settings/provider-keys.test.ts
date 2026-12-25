@@ -315,6 +315,28 @@ describe('/admin/provider-keys', () => {
     ]);
   });
 
+  it('drains monthly credit only where a usable key carries one', async () => {
+    const h = await harness();
+    const post = (surface: string, payload: Record<string, unknown>) =>
+      h.app.inject({ method: 'POST', url: `/admin/api/surfaces/${surface}/source`, payload });
+    const create = async (provider: string, key: string) =>
+      (await h.app.inject({ method: 'POST', url: '/admin/provider-keys', payload: { provider, label: 'k', key } })).json().data.id as number;
+    const id = await create('openai', KEY);
+    await create('xai', 'xai-DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD');
+
+    const xai = await post('grok', { source: 'upstream', fallback: 'credit_drain' });
+    expect([xai.statusCode, xai.json().code]).toEqual([400, 'credit_not_supported']);
+    const none = await post('openai', { source: 'upstream', fallback: 'credit_drain' });
+    expect([none.statusCode, none.json().code]).toEqual([409, 'provider_key_no_credit']);
+    expect(h.state.snapshot().setting('api_surface_source_openai')).toBeNull();
+
+    await h.app.inject({ method: 'PATCH', url: `/admin/provider-keys/${id}`, payload: { credit_cents: 500, credit_reset_day: 3 } });
+    expect((await post('openai', { source: 'upstream', fallback: 'credit_drain' })).json().data).toMatchObject({ source: 'upstream', fallback: 'credit_drain' });
+    // Chosen once, it stays while the credit goes: the subscription then answers.
+    await h.app.inject({ method: 'PATCH', url: `/admin/provider-keys/${id}`, payload: { credit_cents: null } });
+    expect((await post('openai', { source: 'upstream' })).json().data).toMatchObject({ fallback: 'credit_drain' });
+  });
+
   it('pins the API to one usable provider key, keeps it while omitted, and a delete clears every pin on it', async () => {
     const h = await harness();
     const create = async (provider: string, key: string) =>

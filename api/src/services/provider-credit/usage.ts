@@ -48,7 +48,29 @@ export function usageKind(contentType: string | undefined): UsageKind | null {
   return null;
 }
 
+/**
+ * Characters per token when an answer names no usage. On the high side of what
+ * text and code really need (about four), so the estimate does not run low.
+ */
+const CHARS_PER_TOKEN = 3;
+/** Generated text in a Chat Completions chunk: the message, a refusal, tool call arguments. */
+const DELTA_TEXT = /"(?:content|refusal|arguments)":"((?:[^"\\]|\\.)*)"/g;
+
+/**
+ * A stand-in usage for a Chat Completions stream whose client did not ask for
+ * `stream_options.include_usage`: OpenAI bills it but never says how much. The
+ * hidden reasoning of a model is not in the stream, so this stays a lower bound.
+ */
+export function usageFromLength(requestBytes: number, answerChars: number): Obj {
+  return {
+    prompt_tokens: Math.ceil(requestBytes / CHARS_PER_TOKEN),
+    completion_tokens: Math.ceil(answerChars / CHARS_PER_TOKEN),
+  };
+}
+
 export class UsageReader {
+  /** Characters of generated text seen in a Chat Completions stream. */
+  answerChars = 0;
   private usage: Obj | null = null;
   private model: string | null = null;
   private tier: string | null = null;
@@ -99,6 +121,9 @@ export class UsageReader {
   private event(raw: string): void {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
     if (!line.startsWith('data:')) return;
+    if (line.includes('"chat.completion.chunk"')) {
+      for (const match of line.matchAll(DELTA_TEXT)) this.answerChars += match[1]!.length;
+    }
     const wantModel = this.model === null && line.includes('"model"');
     if (!line.includes('"usage"') && !wantModel && !(this.tier === null && line.includes('"service_tier"'))) return;
     const data = line.slice(5).trim();
@@ -119,6 +144,11 @@ export class UsageReader {
       if (typeof source.service_tier === 'string') this.tier = source.service_tier;
       if (isObj(source.usage)) this.usage = mergeUsage(this.usage ?? {}, source.usage);
     }
+  }
+
+  /** The model and tier of a Chat Completions stream that named no usage; null for any other answer. */
+  streamedWithoutUsage(): { model: string | null; serviceTier: string | null } | null {
+    return this.usage === null && this.answerChars > 0 ? { model: this.model, serviceTier: this.tier } : null;
   }
 
   /** The answer's usage, or null when none could be read. */

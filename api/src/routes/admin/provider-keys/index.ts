@@ -33,12 +33,13 @@ import {
   isApiSource,
   isApiSurfaceId,
   listApiSurfaces,
+  isApiFallback,
   storedFallback,
   storedProviderKey,
   storedSource,
   type ApiFallback,
 } from '../../../services/api-surfaces.js';
-import { assertPinnableProviderKey, gatewayKeyPinCounts, parseProviderKeyPin } from '../../../services/api-key-routing.js';
+import { assertCreditDrainable, assertPinnableProviderKey, gatewayKeyPinCounts, parseProviderKeyPin } from '../../../services/api-key-routing.js';
 import { appendAuditLog } from '../../../services/audit-log.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import { assertFleetEngineEnabledForAdmin, readFleetEngineState } from '../../../services/engine-switch.js';
@@ -304,17 +305,17 @@ export async function registerAdminProviderKeyRoutes(
   // The surface default source and its fallback. Lives here, not with the
   // backend switch in admin settings, because choosing `upstream` spends
   // provider keys (`keys.manage`), and it checks the provider keys and engine
-  // first. Valid defaults: emulated, upstream, upstream then emulated.
+  // first. Valid defaults: emulated, upstream, and upstream with either fallback.
   app.post('/admin/api/surfaces/:surface/source', { preHandler: app.requireAdmin }, async (req: FastifyRequest) => {
     const { surface } = req.params as { surface?: string };
     if (!isApiSurfaceId(surface)) throw invalid(`surface must be one of ${API_SURFACE_IDS.join(', ')}`, 'surface');
     const body = objectBody(req.body);
     const source = body.source;
     if (!isApiSource(source)) throw invalid('source must be "emulated" or "upstream"', 'source');
-    if (body.fallback !== undefined && body.fallback !== null && body.fallback !== 'emulated') {
-      throw invalid('fallback must be "emulated" or null', 'fallback');
+    if (body.fallback !== undefined && body.fallback !== null && !isApiFallback(body.fallback)) {
+      throw invalid('fallback must be "emulated", "credit_drain" or null', 'fallback');
     }
-    if (body.fallback === 'emulated' && source !== 'upstream') throw invalid('fallback requires source "upstream"', 'fallback');
+    if (isApiFallback(body.fallback) && source !== 'upstream') throw invalid('fallback requires source "upstream"', 'fallback');
     const requestedPin = parseProviderKeyPin(body.provider_key_id);
     if (requestedPin != null && source !== 'upstream') throw invalid('provider_key_id requires source "upstream"', 'provider_key_id');
     const def = API_SURFACES[surface];
@@ -339,12 +340,13 @@ export async function registerAdminProviderKeyRoutes(
         );
       }
     }
+    if (fallback === 'credit_drain' && fallback !== previousFallback) assertCreditDrainable(ctx.db, def.provider);
     if (source !== previous || fallback !== storedFallbackValue || pin !== storedPin) {
       // The pin first: while the source is still `emulated` it is inert, and a
       // move onto `upstream` then starts with the chosen key.
       if (pin !== storedPin) await settings.set(def.providerKeyFlag, pin === null ? 'none' : String(pin));
       if (source !== previous) await settings.set(def.sourceFlag, source);
-      // `none` rather than a deleted row: any value but `emulated` is no fallback.
+      // `none` rather than a deleted row: an unknown value is no fallback.
       if (fallback !== storedFallbackValue) await settings.set(def.fallbackFlag, fallback ?? 'none');
       await recordLog(ctx, 'admin.api.surface_source', {
         surface, source, previous, fallback, previous_fallback: previousFallback,

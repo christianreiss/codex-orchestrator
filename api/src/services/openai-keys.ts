@@ -9,6 +9,7 @@ import { openaiApiKeys, type OpenaiApiKey } from '../db/schema.js';
 import { nowIso } from '../util/timestamp.js';
 import { ENGINE_CODEX, type Engine } from '../util/engine.js';
 import { mergeKeyRoute } from './api-key-routing.js';
+import type { ApiFallback } from './api-surfaces.js';
 import { sha256Hex } from '../security/hash.js';
 
 /**
@@ -34,7 +35,7 @@ export interface CreateKeyInput {
   /** Per-key gateway source override; null/undefined follows the surface default. */
   source?: 'emulated' | 'upstream' | null;
   /** Fallback beside a pinned `upstream` source; null/undefined means none. */
-  fallback?: 'emulated' | null;
+  fallback?: ApiFallback;
   /** Provider key tried first beside a pinned `upstream` source; null/undefined means none. */
   providerKeyId?: number | null;
   prefix?: string;
@@ -45,7 +46,7 @@ export interface UpdateKeyChanges {
   name?: string;
   backendEngine?: Engine | null;
   source?: 'emulated' | 'upstream' | null;
-  fallback?: 'emulated' | null;
+  fallback?: ApiFallback;
   providerKeyId?: number | null;
 }
 

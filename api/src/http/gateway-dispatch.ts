@@ -76,14 +76,25 @@ export interface GatewayDispatchOptions {
   /** A catch-all route: no emulated handler, so no backend check and no fallback. */
   catchAll?: boolean;
   /**
-   * The route's emulated readiness. Present only on routes the emulated
-   * fallback may answer; resolves true when the route's emulated handler would
-   * take this very request (backend engine on, adapter wired, controls and
-   * model accepted). It must never throw. While it is false the upstream
-   * forward runs exactly as without a fallback, so the provider's last
-   * 401/403/429 still passes through unchanged.
+   * Why the route's emulated handler would refuse this very request (backend
+   * engine off, adapter not wired, controls, tools or model not accepted), or
+   * null when it would take it. Present only on routes the emulated fallback
+   * may answer; it must never throw. While it names a refusal the upstream
+   * forward runs without a fallback: the provider's last 401/403/429 passes
+   * through unchanged, and a drained credit is 402 with this reason.
    */
-  fallbackReady?: (req: FastifyRequest) => Promise<boolean>;
+  fallbackRefusal?: (req: FastifyRequest) => Promise<string | null>;
+}
+
+/** The refusal of a readiness check that throws what the emulated handler would answer. */
+export async function refusalOf(check: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await check();
+    return null;
+  } catch (err) {
+    // Only a deliberate refusal is worded for the client.
+    return err instanceof ApiError ? err.message : 'It is not available.';
+  }
 }
 
 /**
@@ -96,14 +107,19 @@ export interface GatewayDispatchOptions {
  * 404; an unauthenticated catch-all request (see `makeCatchAllKeyHook`) is
  * never forwarded.
  *
- * Fallback: when the request's route is `upstream` with fallback `emulated`
- * (see `gateway-route.ts`) and the route's `fallbackReady` says the emulated
+ * Fallback: when the request's route is `upstream` with a fallback
+ * (see `gateway-route.ts`) and the route's `fallbackRefusal` says the emulated
  * handler would take it, the forward runs `exhaustible`. If it then ends
  * before any provider acted on the request (`UpstreamNotSentError`), the
  * request continues as `emulated`: `x-gateway-source: emulated` and
  * `x-gateway-fallback: <reason>` are set, the fallback is logged, and the
  * route handler answers. Every other error — a header timeout, a connection
  * lost after sending, the client leaving — is rethrown as before.
+ *
+ * With fallback `credit_drain` the forward also runs `creditOnly`, on every
+ * route: one the subscription cannot answer (embeddings, a catch-all path, an
+ * unsupported tool) spends monthly credit too, and once that is used up it is
+ * 402 `credit_used_up` instead of a billed request.
  */
 export function makeGatewayDispatch(deps: GatewayDispatchDeps, options: GatewayDispatchOptions = {}) {
   return async function gatewayDispatch(req: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -113,20 +129,23 @@ export function makeGatewayDispatch(deps: GatewayDispatchDeps, options: GatewayD
     if (source === 'upstream') {
       const upstream = deps.gateway.upstream;
       const route = await resolveRequestRoute(req, deps.gateway.routing, deps.surface);
-      const fallback =
-        route.fallback === 'emulated' && !options.catchAll && options.fallbackReady !== undefined && (await options.fallbackReady(req));
-      if (!fallback) {
-        if (!upstream) throw upstreamUnavailable(deps.surface);
-        await deps.run(reply, (signal) => upstream.forward(req, reply, deps.surface, signal));
-        return;
-      }
+      const creditOnly = route.fallback === 'credit_drain';
+      const refusal =
+        options.catchAll || !options.fallbackRefusal
+          ? 'It has no such endpoint.'
+          : route.fallback === null ? null : await options.fallbackRefusal(req);
+      const fallback = route.fallback !== null && refusal === null;
       try {
         if (!upstream) throw upstreamUnavailable(deps.surface);
-        await deps.run(reply, (signal) => upstream.forward(req, reply, deps.surface, signal, { exhaustible: true }));
+        await deps.run(reply, (signal) => upstream.forward(req, reply, deps.surface, signal, { exhaustible: fallback, creditOnly }));
         return;
       } catch (err) {
         const reason = fallbackReason(err);
-        if (reason === null || reply.sent || reply.raw.headersSent) throw err;
+        if (reason === 'credit_used_up' && !fallback && err instanceof UpstreamNotSentError) {
+          const { status, code, type } = err;
+          throw new UpstreamNotSentError(reason, `${err.message} A subscription cannot answer this request: ${refusal}`, { status, code, type });
+        }
+        if (!fallback || reason === null || reply.sent || reply.raw.headersSent) throw err;
         req.gatewaySource = 'emulated';
         req.gatewayFallback = { from: 'upstream', reason };
         // On the raw response too: the OpenAI SSE writer streams on `reply.raw`.

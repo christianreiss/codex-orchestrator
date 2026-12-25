@@ -18,7 +18,7 @@ import { Readable, Transform } from 'node:stream';
 import zlib from 'node:zlib';
 import type { IncomingHttpHeaders } from 'node:http';
 import { priceUsage, type CreditProvider } from '../provider-credit/pricing.js';
-import { UsageReader, meteredUsage, usageKind } from '../provider-credit/usage.js';
+import { UsageReader, meteredUsage, usageFromLength, usageKind } from '../provider-credit/usage.js';
 import type { SpendObservation } from './telemetry.js';
 
 type Headers = IncomingHttpHeaders | Record<string, string | string[] | undefined>;
@@ -53,6 +53,7 @@ export function meterTap(
   response: { statusCode: number; headers: Headers },
   meteredPath: boolean,
   done: (observed: SpendObservation) => void,
+  requestBytes = 0,
 ): Transform | null {
   if (response.statusCode < 200 || response.statusCode >= 300) return null;
   const unmetered = () => {
@@ -71,9 +72,15 @@ export function meterTap(
     settled = true;
     try {
       const read = reader.finish();
-      if (!read) return unmetered();
-      const priced = priceUsage(provider, meteredUsage(provider, read));
-      done({ micros: priced.micros, unpricedModel: priced.known ? null : (priced.model ?? 'unknown model') });
+      const silent = read || !meteredPath ? null : reader.streamedWithoutUsage();
+      if (!read && !silent) return unmetered();
+      const priced = priceUsage(provider, meteredUsage(provider, read ?? { ...silent!, usage: usageFromLength(requestBytes, reader.answerChars) }));
+      done({
+        micros: priced.micros,
+        unpricedModel: priced.known ? null : (priced.model ?? 'unknown model'),
+        // Counted from its length only: the spend stays marked as a lower bound.
+        ...(silent ? { unmetered: true } : {}),
+      });
     } catch {
       unmetered();
     }

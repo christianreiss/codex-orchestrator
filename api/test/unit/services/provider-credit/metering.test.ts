@@ -127,8 +127,12 @@ describe('usage reader', () => {
   });
 
   it("recognises Anthropic's used-up credit refusal", () => {
-    expect(isCreditExhaustedBody('{"error":{"message":"Your credit balance is too low to access the Anthropic API."}}')).toBe(true);
-    expect(isCreditExhaustedBody('{"error":{"message":"rate limited"}}')).toBe(false);
+    expect(isCreditExhaustedBody('anthropic', '{"error":{"message":"Your credit balance is too low to access the Anthropic API."}}')).toBe(true);
+    expect(isCreditExhaustedBody('anthropic', '{"error":{"message":"rate limited"}}')).toBe(false);
+    expect(isCreditExhaustedBody('openai', '{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}')).toBe(true);
+    expect(isCreditExhaustedBody('openai', '{"error":{"message":"Rate limit reached","type":"requests","code":"rate_limit_exceeded"}}')).toBe(false);
+    expect(isCreditExhaustedBody('openai', 'insufficient_quota, but not JSON')).toBe(false);
+    expect(isCreditExhaustedBody('xai', '{"error":{"code":"insufficient_quota"}}')).toBe(false);
   });
 });
 
@@ -211,15 +215,15 @@ describe('credit cycle', () => {
   });
 
   it('classifies a renewal probe answer', () => {
-    expect(classifyCreditProbe(200, '').outcome).toBe('renewed');
-    expect(classifyCreditProbe(400, '{"error":{"message":"Your credit balance is too low to access the Anthropic API."}}')).toEqual({
+    expect(classifyCreditProbe('anthropic', 200, '').outcome).toBe('renewed');
+    expect(classifyCreditProbe('anthropic', 400, '{"error":{"message":"Your credit balance is too low to access the Anthropic API."}}')).toEqual({
       outcome: 'refused',
       reason: 'credit_exhausted (HTTP 400)',
       status: 400,
     });
-    expect(classifyCreditProbe(404, '{"error":{"type":"not_found_error"}}').outcome).toBe('inconclusive');
-    expect(classifyCreditProbe(429, '').outcome).toBe('inconclusive');
-    expect(classifyCreditProbe(529, 'credit balance is too low').outcome).toBe('inconclusive');
+    expect(classifyCreditProbe('anthropic', 404, '{"error":{"type":"not_found_error"}}').outcome).toBe('inconclusive');
+    expect(classifyCreditProbe('anthropic', 429, '').outcome).toBe('inconclusive');
+    expect(classifyCreditProbe('anthropic', 529, 'credit balance is too low').outcome).toBe('inconclusive');
   });
 
   it('has no view without a credit', () => {
