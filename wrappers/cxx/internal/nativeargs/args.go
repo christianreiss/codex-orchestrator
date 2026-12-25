@@ -18,7 +18,7 @@ type spec struct {
 	arity arity
 }
 
-// Sources: Codex rust-v0.174.0 SharedCliOptions/TuiCli/exec cli.rs (help snapshot re-verified against 0.177.4: testdata/codex-0.177-value-options.json) and Grok Build 1.0.70
+// Sources: Codex rust-v0.174.0 SharedCliOptions/TuiCli/exec cli.rs (help snapshot re-verified against 0.180.0: testdata/codex-0.180-value-options.json) and Grok Build 1.0.70
 // help/PagerArgs (worker options re-checked against 1.0.77; the complete help tree against 1.0.112 (help tree identical to 1.0.100 except one `worktree rm` help sentence),
 // testdata/grok-1.0.100-help.json). Comma-delimited vectors take one argv value unless num_args
 // explicitly says otherwise. An attached/equal value ends a variadic occurrence.
@@ -67,6 +67,9 @@ func init() {
 		{"--attempts"}, {"--attempt"}, {"--branch"}, {"--limit"}, {"--cursor"},
 		// `plugin add -m` shares -m (and its required arity) with --model.
 		{"--marketplace"},
+		// Codex 0.180 exec/review conversation flags and app-server startup.
+		{"--effort"}, {"--verbosity"}, {"--reasoning-summary"}, {"--service-tier"}, {"--web-search"}, {"--approvals-reviewer"},
+		{"--forced-login-method"}, {"--log-dir"},
 	} {
 		add(codex, required, names...)
 	}

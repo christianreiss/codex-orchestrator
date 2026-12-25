@@ -59,6 +59,27 @@ func TestEffortContextHonoursExplicitConfigOnly(t *testing.T) {
 	}
 }
 
+func TestEffortContextReadsEffortFlag(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"exec", "--effort", "high", "p"}, "high"},
+		{[]string{"exec", "--effort=high", "p"}, "high"},
+		{[]string{"review", "--effort", "resume"}, "resume"},
+		// Native drops every -c effort once --effort is given, in either order;
+		// the first one may be the wrapper's own host override.
+		{[]string{"--config", "model_reasoning_effort=low", "exec", "--effort", "high", "p"}, "high"},
+		{[]string{"exec", "--effort", "high", "-c", "model_reasoning_effort=low", "p"}, "high"},
+		{[]string{"exec", "-m", "--effort", "p"}, ""},
+		{[]string{"exec", "--", "--effort", "high"}, ""},
+	} {
+		if got := EffortContext(tc.args, ""); got != tc.want {
+			t.Fatalf("EffortContext(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
 func TestEffectiveLaneMatchesHostContract(t *testing.T) {
 	for _, tc := range []struct {
 		preference string
