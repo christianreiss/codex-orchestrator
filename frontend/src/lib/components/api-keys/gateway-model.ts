@@ -1,6 +1,6 @@
 /**
  * The gateway API model shared by the API keys page: which key namespace and
- * admin URL belong to each surface, the three ways a backend can answer, how a key
+ * admin URL belong to each surface, the ways a backend can answer, how a key
  * resolves its route against its API's defaults, and whether an API (or one
  * key's route on it) is serving.
  *
@@ -16,6 +16,7 @@ import type {
   ApiSurfaceId,
   ApiSurfaceRow,
   CreateApiKeyPayload,
+  ProviderId,
   ProviderKey,
   UpdateApiKeyPayload,
 } from "../../api/types";
@@ -52,36 +53,41 @@ export const keyApiLabel = (keys: ApiKeyEngine): string => byKeys(keys).label;
 /** Short API name of a surface. */
 export const surfaceLabel = (surface: ApiSurfaceId): string => bySurface(surface).label;
 
-/** The three ways an API or a key can be answered. */
-export type Answer = "emulated" | "upstream" | "upstream-fallback";
+/** The ways an API or a key can be answered. */
+export type Answer = "emulated" | "upstream" | "upstream-fallback" | "credit-drain";
 
 export const ANSWER_LABEL: Record<Answer, string> = {
   emulated: "Subscription",
   upstream: "Provider API key",
   "upstream-fallback": "Provider API key, then subscription",
+  "credit-drain": "Monthly credit, then subscription",
 };
 
+/** Providers whose keys can carry a monthly credit (the server has a price table for them). */
+export const CREDIT_PROVIDERS: readonly ProviderId[] = ["openai", "anthropic"];
+
 /**
- * The answer a stored source and fallback mean, as the server reads them: only
- * `emulated` beside `upstream` is a fallback; a missing source is `emulated`.
+ * The answer a stored source and fallback mean, as the server reads them: a
+ * fallback counts only beside `upstream`, an unknown one is none, and a missing
+ * source is `emulated`.
  */
 export function answerOf(source: ApiSource | null | undefined, fallback: ApiFallback | string | null | undefined): Answer {
   if (source !== "upstream") return "emulated";
-  return fallback === "emulated" ? "upstream-fallback" : "upstream";
+  return fallback === "emulated" ? "upstream-fallback" : fallback === "credit_drain" ? "credit-drain" : "upstream";
 }
 
 /** The source and fallback that store an answer. */
 export function routeOf(answer: Answer): { source: ApiSource; fallback: ApiFallback } {
   if (answer === "emulated") return { source: "emulated", fallback: null };
-  return { source: "upstream", fallback: answer === "upstream-fallback" ? "emulated" : null };
+  return { source: "upstream", fallback: answer === "upstream-fallback" ? "emulated" : answer === "credit-drain" ? "credit_drain" : null };
 }
 
-/** "Subscription", "Provider API key" or "Provider API key, then subscription". */
+/** The answer in words, for a badge or a sentence ("Provider API key, then subscription"). */
 export function answeredByLabel(source: ApiSource | null | undefined, fallback: ApiFallback | string | null | undefined): string {
   return ANSWER_LABEL[answerOf(source, fallback)];
 }
 
-/** Whether the answer reaches a provider (and bills its account). */
+/** Whether the answer reaches a provider. */
 export const usesProvider = (answer: Answer) => answer !== "emulated";
 /** Whether a subscription engine can answer (the default engine applies). */
 export const usesSubscription = (answer: Answer) => answer !== "upstream";
@@ -166,7 +172,7 @@ export function keyDraft(key: KeyRoute, surface: SurfaceRoute | undefined): Back
 /** An API's stored backend; it follows nothing. */
 export function surfaceDraft(row: SurfaceRoute): BackendDraft {
   return row.source === "upstream"
-    ? { mode: "provider", engine: row.backend, keyId: row.provider_key_id ?? null, fallback: row.fallback === "emulated" ? "emulated" : null }
+    ? { mode: "provider", engine: row.backend, keyId: row.provider_key_id ?? null, fallback: routeOf(answerOf(row.source, row.fallback)).fallback }
     : { mode: "subscription", engine: row.backend, keyId: null, fallback: null };
 }
 
@@ -222,8 +228,10 @@ export function draftRoute(draft: BackendDraft, surface: SurfaceRoute | undefine
   return effectiveRoute(keyDraftPatch(draft), surface);
 }
 
+/** Whether the answer can cost money: draining the monthly credit stops where that credit ends. */
+const bills = (answer: Answer) => answer === "upstream" || answer === "upstream-fallback";
 /** Whether moving from `answer` onto `next` starts billing a provider account. */
-export const startsBilling = (answer: Answer, next: Answer) => answer === "emulated" && next !== "emulated";
+export const startsBilling = (answer: Answer, next: Answer) => !bills(answer) && bills(next);
 
 /** A backend in words, for the tables, the editor and the new-key preview. */
 export interface BackendSummary {
@@ -283,9 +291,9 @@ export function backendSummary(
     engine: null,
     title: `${provider} API key`,
     detail: [
-      "Billed",
+      route.answer === "credit-drain" ? "Monthly credit only" : "Billed",
       ...(pinned ? [`${pinned} first`] : []),
-      ...(route.answer === "upstream-fallback" ? [`then ${engine ?? "a"} subscription`] : []),
+      ...(usesSubscription(route.answer) ? [`then ${engine ?? "a"} subscription`] : []),
     ].join(" · "),
     warning,
     fix: warning ? ((row?.provider_keys?.usable ?? 0) === 0 ? "provider-keys" : "engines") : null,
@@ -336,6 +344,17 @@ export function bulkBackendPlan<K extends KeyRoute>(
 
 /** The backend in one phrase, for accessible names and toasts: "Claude (Subscription)". */
 export const summaryPhrase = (summary: BackendSummary) => (summary.detail ? `${summary.title} (${summary.detail})` : summary.title);
+
+/**
+ * Why an API cannot be limited to its provider's monthly credit: no usable key
+ * carries one. Null when it can, also while the keys are unknown (the server
+ * checks again).
+ */
+export function drainBlocked(keys: readonly ProviderKey[] | undefined, row: Pick<ApiSurfaceRow, "provider" | "provider_label"> | undefined): string | null {
+  if (!keys || !row) return null;
+  if (keys.some((key) => key.provider === row.provider && key.state === "active" && key.verification_state !== "invalid" && key.credit)) return null;
+  return `No usable ${row.provider_label ?? "provider"} key carries a monthly credit yet. Enter it on the key first.`;
+}
 
 /** A provider key as the editor offers it: usable ones can be chosen, the others say why not. */
 export interface MenuProviderKey {
@@ -437,12 +456,19 @@ export function surfaceStatus(
   // The provider leg: a usable key and the provider's engine switched on.
   const upstream: boolean | undefined = usable === 0 || gateOn === false ? false : gateOn;
   const why = usable === 0 ? `No usable ${provider} key is stored.` : `${engineName(gate)} is switched off fleet-wide, which also stops the ${provider} key path.`;
+  if (upstream === true && route.answer === "credit-drain") {
+    // The credit left is not on this row, so what happens after it is said either way.
+    const engine = backend ? engineName(backend) : "chosen engine's";
+    return subscription === false
+      ? { tone: "degraded", label: "Enabled, monthly credit only", detail: `Spends the monthly credit of the ${provider} keys. ${engine} is switched off, so requests fail once it is used up.`, serving: true, needsAction: true }
+      : { tone: "ok", label: "Enabled, monthly credit first", detail: `Spends the monthly credit of the ${provider} keys, then the ${engine} subscription answers.`, serving: true, needsAction: false };
+  }
   if (upstream === true) return { tone: "ok", label: "Enabled, provider API key", detail: `Forwarded to ${provider} with a stored provider key.`, serving: true, needsAction: false };
   if (route.answer === "upstream") {
     if (upstream === false) return { tone: "off", label: usable === 0 ? "No usable provider key" : "Engine off", detail: why, serving: false, needsAction: usable === 0 };
     return unknown();
   }
-  // Provider API key, then subscription.
+  // A provider key first, then the subscription.
   if (upstream === undefined) return subscription === true ? { tone: "ok", label: "Enabled", detail: "A provider key or the subscription answers.", serving: true, needsAction: false } : unknown();
   if (subscription === true) return { tone: "degraded", label: "Enabled, subscription answers", detail: `${why} The ${engineName(backend!)} subscription answers instead and spends its quota.`, serving: true, needsAction: true };
   if (subscription === false) return { tone: "off", label: usable === 0 ? "No usable provider key, engine off" : "Engine off", detail: `${why} ${engineName(backend!)} is switched off too, so the fallback cannot answer.`, serving: false, needsAction: usable === 0 };
@@ -460,6 +486,10 @@ export function routingErrorText(error: RoutingError, engineLabel = "That engine
       return `${engineLabel} is switched off fleet-wide. Choose another engine or turn it back on under Engines.`;
     case "not_found":
       return "This key no longer exists; it was probably revoked elsewhere. The list has been refreshed.";
+    case "credit_not_supported":
+      return "Monthly credit can be tracked for OpenAI and Anthropic keys only, so this API cannot be limited to it.";
+    case "provider_key_no_credit":
+      return "No usable key of this provider carries a monthly credit. Enter it on a key under its provider tab first.";
     case "provider_key_not_usable":
       return "That provider key is paused or rejected by the provider, so it cannot be pinned. Resume or verify it under its provider tab first.";
     default:

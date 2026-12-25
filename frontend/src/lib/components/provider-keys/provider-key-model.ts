@@ -97,6 +97,49 @@ export function tryOrder<K extends Pick<ProviderKey, "sort_order" | "id" | "stat
   });
 }
 
+/** Usable, with monthly credit left: the only keys an API that drains the credit asks. */
+export const hasCreditLeft = (key: Pick<ProviderKey, "state" | "verification_state" | "credit">): boolean =>
+  isUsable(key) && Boolean(key.credit) && !key.credit!.exhausted;
+
+/** Whether the provider's API spends monthly credit only, then hands over to a subscription. */
+export const drainsCredit = (provider: { source?: string; fallback?: string | null }): boolean =>
+  provider.source === "upstream" && provider.fallback === "credit_drain";
+
+/** The keys the provider's API asks, in order: `tryOrder`, or of it only the keys with credit left. */
+export function apiOrder<K extends Pick<ProviderKey, "sort_order" | "id" | "state" | "verification_state" | "credit">>(
+  keys: readonly K[],
+  provider: { source?: string; fallback?: string | null; key_order?: readonly number[]; current_key_id?: number | null },
+): K[] {
+  const order = tryOrder(keys, provider);
+  return drainsCredit(provider) ? order.filter(hasCreditLeft) : order;
+}
+
+/** The monthly credit of all usable keys together; null when none carries one. */
+export function creditPool(keys: readonly ProviderKey[]): { keys: number; leftCents: number; amountCents: number; nextResetAt: string } | null {
+  const credited = keys.filter((key) => isUsable(key) && key.credit);
+  if (credited.length === 0) return null;
+  const sum = (of: (credit: ProviderKeyCredit) => number) => credited.reduce((total, key) => total + of(key.credit!), 0);
+  return {
+    keys: credited.length,
+    leftCents: sum((credit) => (credit.exhausted ? 0 : Math.max(0, credit.remaining_cents))),
+    amountCents: sum((credit) => credit.amount_cents),
+    nextResetAt: credited.map((key) => key.credit!.next_reset_at).sort((a, b) => Date.parse(a) - Date.parse(b))[0]!,
+  };
+}
+
+/** Who answers an API that drains the monthly credit now, how much is left and when it renews. */
+export function drainSummary(keys: readonly ProviderKey[], provider: Parameters<typeof apiOrder>[1] & { base_path: string | null }): string {
+  const api = provider.base_path ?? "The API";
+  const pool = creditPool(keys);
+  if (!pool) return `No usable key carries a monthly credit, so a subscription answers ${api}.`;
+  const [first] = apiOrder(keys, provider);
+  const day = resetDay(pool.nextResetAt);
+  const renews = pool.keys === 1 ? `It renews on ${day}` : `The next renewal is on ${day}`;
+  if (!first) return `The monthly credit is used up: a subscription answers ${api} now. ${renews} (00:00 UTC); then the keys answer again.`;
+  const across = pool.keys === 1 ? "" : ` across ${pool.keys} keys`;
+  return `${formatCents(pool.leftCents)} of ${formatCents(pool.amountCents)} monthly credit left${across}. ${first.label} answers ${api} now; when the credit is used up, a subscription does. ${renews} (00:00 UTC).`;
+}
+
 /** Whole dollars from $10 up, cents below: "$143", "$9.50", "$0". */
 export function formatCents(cents: number): string {
   const value = Math.max(0, cents) / 100;
@@ -193,7 +236,14 @@ export function removalConsequence(
   if (!isUsable(key)) {
     return { text: "It is not in the failover order now, so no request is answered differently.", lastUsable: false };
   }
-  const rotation = tryOrder(siblings, provider);
+  const draining = drainsCredit(provider);
+  if (draining && !hasCreditLeft(key)) {
+    return {
+      text: `It has no monthly credit left, so ${api} does not use it now. Only gateway keys with their own choice of provider API key can still reach it.`,
+      lastUsable: false,
+    };
+  }
+  const rotation = apiOrder(siblings, provider);
   const others = rotation.filter((entry) => entry.id !== key.id);
   if (others.length > 0) {
     const inUse = rotation[0]?.id === key.id;
@@ -202,6 +252,12 @@ export function removalConsequence(
         ? `It is the key in use. The next key, ${others[0]!.label}, takes over.`
         : `It is not the key in use, so requests still go to ${others[0]!.label}; it only leaves the failover order.`,
       lastUsable: false,
+    };
+  }
+  if (draining) {
+    return {
+      text: `It is the last ${provider.label} key with monthly credit left, so a subscription answers ${api} from now on, spending subscription quota, until a credit renews or another key with credit is added.`,
+      lastUsable: true,
     };
   }
   const last = `It is the last usable ${provider.label} key.`;

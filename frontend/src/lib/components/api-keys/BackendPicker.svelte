@@ -6,16 +6,15 @@
    * draft; the surrounding form saves it.
    */
   import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
-  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { providerKeysQuery } from "#lib/api/provider-keys.ts";
-  import type { ApiBackendEngine, ApiSurfaceRow } from "#lib/api/types.ts";
+  import type { ApiBackendEngine, ApiFallback, ApiSurfaceRow } from "#lib/api/types.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
   import { BACKEND_LABEL, summaryContext } from "./connection";
-  import { FOLLOW_API, backendSummary, draftRoute, engineDraft, followBlocked, menuProviderKeys, providerEngine, summaryPhrase, type BackendDraft } from "./gateway-model";
+  import { CREDIT_PROVIDERS, FOLLOW_API, backendSummary, draftRoute, drainBlocked, engineDraft, followBlocked, menuProviderKeys, providerEngine, summaryPhrase, type BackendDraft } from "./gateway-model";
 
   type Props = {
     id: string;
@@ -72,6 +71,13 @@
 
   /** The engine a new fallback starts with: the current one while it is on, else the first that is. */
   const startEngine = () => (engine && (engineReason || $fleet.isEnabled(engine)) ? engine : $fleet.enabled[0] ?? engine);
+
+  const draining = $derived(draft.fallback === "credit_drain");
+  /** Only a provider whose keys can carry a monthly credit offers to spend nothing else. */
+  const canDrain = $derived(draining || (surface?.provider !== undefined && CREDIT_PROVIDERS.includes(surface.provider)));
+  const drainReason = $derived(draining || stored?.fallback === "credit_drain" ? null : drainBlocked(keysQuery.data?.keys, surface));
+  const setFallback = (fallback: ApiFallback) => onChange({ ...draft, fallback, engine: fallback && !draft.fallback ? startEngine() : draft.engine });
+  const pinnedWithoutCredit = $derived(draining && draft.keyId !== null && keysQuery.data?.keys.some((key) => key.id === draft.keyId && !key.credit));
 
   const keyOptions = $derived([
     { value: "any", label: `Any ${provider} key, in failover order` },
@@ -133,28 +139,52 @@
           onValueChange={(value) => onChange({ ...draft, keyId: value === "any" ? null : Number(value) })}
         />
         <p id={`${id}-key-hint`} class="text-caption text-muted-foreground">
-          {keysReason ?? sourceReason ?? (draft.keyId === null
+          {keysReason ?? sourceReason ?? (pinnedWithoutCredit
+            ? "This key has no monthly credit, so it is not used while only the credit is spent."
+            : draining && draft.keyId !== null
+            ? `Tried first while it has credit left; then the other ${provider} keys with credit.`
+            : draining
+            ? "The key whose credit renews soonest goes first."
+            : draft.keyId === null
             ? "Keys with monthly credit left go first; when a key fails, the next one takes over."
             : `Tried first, also ahead of keys with monthly credit left; the other ${provider} keys take over when it fails.`)}
         </p>
       </div>
-      <div class="flex items-start gap-2">
-        <Checkbox
-          id={`${id}-fallback`}
-          checked={draft.fallback === "emulated"}
-          disabled={disabled || Boolean(sourceReason)}
-          aria-describedby={`${id}-fallback-hint`}
-          onCheckedChange={(checked) => onChange({ ...draft, fallback: checked === true ? "emulated" : null, engine: checked === true ? startEngine() : draft.engine })}
-        />
-        <div class="grid gap-0.5">
-          <Label for={`${id}-fallback`}>If no key can answer, use a subscription</Label>
-          <p id={`${id}-fallback-hint`} class="text-caption text-muted-foreground">Otherwise such a request fails with 503.</p>
+      <div class="grid gap-1.5">
+        <p id={`${id}-fallback`} class="text-body-sm font-medium">When to use a subscription</p>
+        <div role="radiogroup" aria-labelledby={`${id}-fallback`} class="grid gap-2">
+          <ChoiceCard
+            size="sm"
+            title="Never"
+            description="A request no key can answer fails with 503."
+            checked={draft.fallback === null}
+            disabled={disabled || Boolean(sourceReason)}
+            onSelect={() => setFallback(null)}
+          />
+          <ChoiceCard
+            size="sm"
+            title="When no key can answer"
+            description="Every key is tried first, also keys without monthly credit, which bill the account."
+            checked={draft.fallback === "emulated"}
+            disabled={disabled || Boolean(sourceReason)}
+            onSelect={() => setFallback("emulated")}
+          />
+          {#if canDrain}
+            <ChoiceCard
+              size="sm"
+              title="When the monthly credit is used up"
+              description={drainReason ?? "Only keys with credit left are used. After that, requests a subscription cannot answer, such as embeddings, fail with 402."}
+              checked={draining}
+              disabled={disabled || Boolean(sourceReason ?? drainReason)}
+              onSelect={() => setFallback("credit_drain")}
+            />
+          {/if}
         </div>
       </div>
     </div>
   {/if}
 
-  {#if draft.mode === "provider" && draft.fallback === "emulated"}
+  {#if draft.mode === "provider" && draft.fallback}
     <div class="grid gap-1.5">
       <p id={`${id}-engine`} class="text-body-sm font-medium">Fallback engine</p>
       <div role="radiogroup" aria-labelledby={`${id}-engine`} class="grid grid-cols-2 gap-2">

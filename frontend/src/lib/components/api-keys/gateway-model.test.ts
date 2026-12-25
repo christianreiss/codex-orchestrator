@@ -4,7 +4,7 @@ import type { ApiBackendEngine, ApiSurfaceRow } from "../../api/types";
 
 const mod: string = "./gateway-model.ts";
 const {
-  FOLLOW_API, GATEWAY_SURFACES, answerOf, answeredByLabel, backendSummary, bulkBackendPlan, draftRoute, engineDraft, followBlocked, newKeyDraft, effectiveRoute, keyApiLabel, keyDraft, keyDraftPatch, keySurface,
+  FOLLOW_API, GATEWAY_SURFACES, answerOf, answeredByLabel, backendSummary, bulkBackendPlan, drainBlocked, draftRoute, engineDraft, followBlocked, newKeyDraft, effectiveRoute, keyApiLabel, keyDraft, keyDraftPatch, keySurface,
   menuProviderKeys, newKeyRoute, routeOf, routingErrorText, sameDraft, startsBilling, surfaceDraft, surfaceDraftSteps, surfaceKeys, surfaceStatus,
 } = (await import(mod)) as typeof import("./gateway-model");
 
@@ -29,16 +29,20 @@ describe("gateway model", () => {
     assert.equal(keyApiLabel("claude"), "Anthropic");
   });
 
-  it("names the three answers without tiers", () => {
+  it("names the answers without tiers", () => {
+    assert.equal(answeredByLabel("upstream", "credit_drain"), "Monthly credit, then subscription");
     assert.equal(answeredByLabel("upstream", "emulated"), "Provider API key, then subscription");
     assert.equal(answeredByLabel("upstream", null), "Provider API key");
     assert.equal(answeredByLabel(undefined, undefined), "Subscription");
   });
 
-  it("reads source and fallback like the server: only emulated beside upstream falls back", () => {
+  it("reads source and fallback like the server: a known fallback counts beside upstream only", () => {
     assert.equal(answerOf("emulated", "emulated"), "emulated");
     assert.equal(answerOf("upstream", "none"), "upstream");
     assert.equal(answerOf(null, "emulated"), "emulated");
+    assert.equal(answerOf("upstream", "credit_drain"), "credit-drain");
+    assert.equal(answerOf("emulated", "credit_drain"), "emulated");
+    assert.deepEqual(routeOf("credit-drain"), { source: "upstream", fallback: "credit_drain" });
     assert.deepEqual(routeOf("upstream-fallback"), { source: "upstream", fallback: "emulated" });
     assert.deepEqual(routeOf("upstream"), { source: "upstream", fallback: null });
     assert.deepEqual(routeOf("emulated"), { source: "emulated", fallback: null });
@@ -110,6 +114,17 @@ describe("gateway model", () => {
       assert.equal(surfaceStatus({ ...noKey, provider_keys: { active: 1, usable: 1 } }, ctx(on("claude"))).serving, true);
       // A usable key and the provider's engine on: the provider answers.
       assert.equal(surfaceStatus({ ...noKey, provider_keys: { active: 1, usable: 1 } }, ctx(on("codex"))).label, "Enabled, provider API key");
+    });
+
+    it("spends the monthly credit first and says when nobody answers after it", () => {
+      const api = row({ source: "upstream", fallback: "credit_drain", backend: "claude", provider_keys: { active: 1, usable: 1 } });
+      const both = surfaceStatus(api, ctx(on("codex", "claude")));
+      assert.deepEqual([both.tone, both.serving, both.needsAction], ["ok", true, false]);
+      assert.match(both.detail, /^Spends the monthly credit of the OpenAI keys, then the .+ subscription answers\.$/);
+      const alone = surfaceStatus(api, ctx(on("codex")));
+      assert.deepEqual([alone.tone, alone.serving, alone.needsAction], ["degraded", true, true]);
+      assert.match(alone.detail, /requests fail once it is used up/);
+      assert.equal(surfaceStatus({ ...api, provider_keys: { active: 0, usable: 0 } }, ctx(on("codex", "claude"))).label, "Enabled, subscription answers");
     });
 
     it("stops both legs when the identity backend's engine is off", () => {
@@ -188,6 +203,10 @@ describe("gateway model", () => {
       assert.equal(startsBilling("emulated", "upstream-fallback"), true);
       assert.equal(startsBilling("upstream", "upstream-fallback"), false);
       assert.equal(startsBilling("upstream", "emulated"), false);
+      // Draining the monthly credit bills nothing beyond it; leaving that limit does.
+      assert.equal(startsBilling("emulated", "credit-drain"), false);
+      assert.equal(startsBilling("upstream", "credit-drain"), false);
+      assert.equal(startsBilling("credit-drain", "upstream-fallback"), true);
     });
 
     it("puts a backend into words and says when requests get no answer", () => {
@@ -200,6 +219,7 @@ describe("gateway model", () => {
       assert.equal(read(key(), row({ disabled: true }), "codex").warning, null);
       const billed = read(key({ source: "upstream", fallback: "emulated", backend_engine: "claude", provider_key_id: 1 }), row(), "codex", "claude");
       assert.deepEqual([billed.engine, billed.title, billed.detail, billed.warning], [null, "OpenAI API key", "Billed · Key 1 first · then Claude subscription", null]);
+      assert.equal(read(key({ source: "upstream", fallback: "credit_drain", backend_engine: "claude" }), row(), "codex", "claude").detail, "Monthly credit only · then Claude subscription");
       const noKey = read(key({ source: "upstream" }), row({ provider_keys: { active: 0, usable: 0 } }), "codex");
       assert.equal(noKey.warning, "No usable OpenAI key is stored. Requests get no answer.");
       assert.equal(noKey.fix, "provider-keys");
@@ -256,12 +276,20 @@ describe("gateway model", () => {
       assert.deepEqual(menuProviderKeys(keys as never, "openai").map((k) => [k.id, k.usable, k.reason]), [
         [1, true, null], [2, false, "Rejected by the provider"], [4, false, "Paused"],
       ]);
+      // Draining needs a usable key with a credit; unknown keys are left to the server.
+      const credit = { exhausted: true } as never;
+      assert.match(drainBlocked(keys as never, row())!, /^No usable OpenAI key carries a monthly credit yet/);
+      assert.match(drainBlocked(keys.map((k) => (k.id === 1 ? k : { ...k, credit })) as never, row())!, /^No usable OpenAI key/);
+      assert.equal(drainBlocked(keys.map((k) => ({ ...k, credit })) as never, row()), null);
+      assert.equal(drainBlocked(undefined, row()), null);
     });
   });
 
   it("words the documented key edit refusals", () => {
     assert.match(routingErrorText({ code: "engine_disabled", message: "x" }, "Grok"), /^Grok is switched off fleet-wide/);
     assert.equal(routingErrorText({ code: "invalid_request", message: "fallback requires source \"upstream\"" }), "fallback requires source \"upstream\"");
+    assert.match(routingErrorText({ code: "provider_key_no_credit", message: "x" }), /carries a monthly credit/);
+    assert.match(routingErrorText({ code: "credit_not_supported", message: "x" }), /OpenAI and Anthropic keys only/);
     assert.equal(routingErrorText(null), "");
   });
 });

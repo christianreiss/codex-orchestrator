@@ -18,7 +18,7 @@ type Options = {
   keys?: Key[];
   sources?: Partial<Record<string, "emulated" | "upstream">>;
   /** Providers whose API falls back to the subscription. */
-  fallbacks?: Partial<Record<string, "emulated">>;
+  fallbacks?: Partial<Record<string, "emulated" | "credit_drain">>;
   /** The stored key in use per provider; the stub answers like the server's effective value. */
   current?: Partial<Record<string, number>>;
   /** How `GET /admin/provider-keys` answers; `fail-after-first` serves one list, then fails. */
@@ -575,6 +575,45 @@ test("a key's monthly credit: bar, reset order, no pointer, and a correction", a
   const axe = await new AxeBuilder({ page }).include("main").analyze();
   expect(axe.violations.filter((v) => ["critical", "serious"].includes(v.impact ?? ""))).toEqual([]);
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`an API that drains the monthly credit says what is left, who answers and which keys it does not use (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    const state = await providerKeys(page, {
+      sources: { anthropic: "upstream" }, fallbacks: { anthropic: "credit_drain" },
+      keys: [
+        makeKey(1, "anthropic", "Team org", 0, { credit: makeCredit(20_000, 20, { spent_cents: 5_700, remaining_cents: 14_300 }) }),
+        makeKey(2, "anthropic", "Max plan", 1, { credit: makeCredit(20_000, 12, { spent_cents: 20_000, remaining_cents: 0, exhausted: true }) }),
+        makeKey(3, "anthropic", "Pay as you go", 2),
+      ],
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(tabPage("anthropic"));
+    const section = page.locator("#provider-anthropic");
+    const summary = page.getByTestId("drain-summary");
+    await expect(section).toContainText("Monthly credit, then subscription");
+    await expect(summary).toHaveText("$143 of $400 monthly credit left across 2 keys. Team org answers /anthropic/v1 now; when the credit is used up, a subscription does. The next renewal is on 12 Dec (00:00 UTC).");
+    await expect(section).toContainText("Requests go to Team org, then to a subscription.");
+    await expect(rowOf(page, "Team org")).toContainText("In use");
+    await expect(rowOf(page, "Max plan")).toContainText("Not used until the credit renews");
+    await expect(rowOf(page, "Pay as you go")).toContainText("Not used by /anthropic/v1: no monthly credit");
+    await page.screenshot({ path: `test-results/credit-drain-table-${colorScheme}.png`, fullPage: true });
+    const axe = await new AxeBuilder({ page }).include("main").analyze();
+    expect(axe.violations.filter((v) => ["critical", "serious"].includes(v.impact ?? ""))).toEqual([]);
+
+    // A paid key may be preferred, but this API still does not use it.
+    await rowAction(page, "Pay as you go", "Use this key first");
+    await expect(rowOf(page, "Pay as you go")).toContainText("Preferred, on hold");
+    await expect(rowOf(page, "Team org")).toContainText("In use");
+    await expect(page.getByTestId("preferred-summary")).toContainText("it has no monthly credit");
+
+    // The last credit goes: the subscription answers now, no key is in use.
+    Object.assign(state.keys.find((k) => k.id === 1)!, { credit: makeCredit(20_000, 20, { spent_cents: 20_000, remaining_cents: 0, exhausted: true }) });
+    await page.reload();
+    await expect(summary).toContainText("The monthly credit is used up: a subscription answers /anthropic/v1 now.");
+    await expect(section.getByText("In use", { exact: true })).toHaveCount(0);
+  });
+}
 
 test("a preferred key whose credit is used up is on hold and the normal order applies", async ({ page }) => {
   const state = await providerKeys(page, {

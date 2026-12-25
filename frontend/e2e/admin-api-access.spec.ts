@@ -16,7 +16,9 @@ type SourceOptions = {
   /** Serve the source fields; without them the rows look like an older server's. */
   sources?: Partial<Record<keyof typeof PROVIDER, 'emulated' | 'upstream'>>;
   /** APIs whose provider answer falls back to the subscription. */
-  fallbacks?: Partial<Record<keyof typeof PROVIDER, 'emulated'>>;
+  fallbacks?: Partial<Record<keyof typeof PROVIDER, 'emulated' | 'credit_drain'>>;
+  /** The stored OpenAI key carries a monthly credit. */
+  credit?: boolean;
   /** Keys the list starts with, by key namespace. */
   keys?: Partial<Record<'openai' | 'claude' | 'grok' | 'kimi', Array<Record<string, unknown>>>>;
   patchError?: { status: number; code: string; message: string; id?: number };
@@ -76,7 +78,10 @@ async function fixture(page: Page, options: { disabledEngine?: string; failSetti
     }
     if (path === '/admin/engines/state') return json({ engines: ['codex', 'claude', 'grok', 'kimi'].map(engine => ({ engine, label: engine === 'codex' ? 'Codex' : engine === 'claude' ? 'Claude' : engine === 'grok' ? 'Grok' : 'Kimi Code', enabled: options.disabledEngine !== engine })) });
     if (path === '/admin/api/state') return json({ disabled: false });
-    if (path === '/admin/provider-keys') return json(PROVIDER_KEYS_FIXTURE);
+    if (path === '/admin/provider-keys') {
+      const credit = { amount_cents: 20_000, reset_day: 12, period_start: '2026-11-12T00:00:00.000Z', next_reset_at: '2026-12-12T00:00:00.000Z', spent_cents: 0, remaining_cents: 20_000, exhausted: false, provider_refused_at: null, unmetered_requests: 0, unpriced_model: null, adjusted_at: null };
+      return json({ ...PROVIDER_KEYS_FIXTURE, keys: PROVIDER_KEYS_FIXTURE.keys.map(k => ({ ...k, credit: options.credit && k.provider === 'openai' ? credit : null })) });
+    }
     const keyMatch = /^\/admin\/(openai|claude|grok|kimi)\/keys\/(\d+)$/.exec(path);
     if (keyMatch && req.method() === 'PATCH') {
       const body = req.postDataJSON(); writes.push({ method: 'PATCH', path, body });
@@ -273,7 +278,7 @@ test('New key: a provider API key sends its route, names the bill and can start 
   await expect(dialog.getByRole('radiogroup', { name: /engine/i })).toHaveCount(0);
   await dialog.getByRole('combobox', { name: 'Provider key', exact: true }).click();
   await page.getByRole('option', { name: KEY_ONE }).click();
-  await dialog.getByRole('checkbox', { name: 'If no key can answer, use a subscription' }).click();
+  await radio(page, /^When no key can answer/).click();
   await radio(page, 'Claude').click();
   await dialog.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Key created' })).toBeVisible();
@@ -355,7 +360,7 @@ test('an API moves between engines and provider keys in one editor, and the butt
   await expect(dialog.getByRole('status')).toContainText('go unchanged to OpenAI and are billed to that account.');
   await dialog.getByRole('combobox', { name: 'Provider key', exact: true }).click();
   await page.getByRole('option', { name: KEY_ONE }).click();
-  await dialog.getByRole('checkbox', { name: 'If no key can answer, use a subscription' }).click();
+  await radio(page, /^When no key can answer/).click();
   await radio(page, 'Claude').click();
   await expect(dialog.getByRole('status')).toContainText('a Claude subscription answers instead and spends its quota');
   await save(page, 'Save and bill OpenAI');
@@ -535,7 +540,7 @@ test('Edit key: renames and moves in one save, and a draft is not dropped by acc
   const name = dialog.getByRole('textbox', { name: /^Name/ });
   await name.fill('CI runner');
   await radio(page, /^OpenAI API key/).click();
-  await dialog.getByRole('checkbox', { name: 'If no key can answer, use a subscription' }).click();
+  await radio(page, /^When no key can answer/).click();
   await radio(page, 'Claude').click();
 
   page.once('dialog', prompt => prompt.dismiss());
@@ -548,6 +553,44 @@ test('Edit key: renames and moves in one save, and a draft is not dropped by acc
   expect(writes).toEqual([{ method: 'PATCH', path: '/admin/openai/keys/7', body: { name: 'CI runner', source: 'upstream', fallback: 'emulated', backend_engine: 'claude', provider_key_id: null } }]);
   await expect(backend(page, 'CI runner')).toHaveText('OpenAI API key Billed · then Claude subscription · Own choice');
 });
+
+test('Routing: an API can spend its monthly credit only, once a key carries one', async ({ page }) => {
+  await fixture(page, { sources: { openai: 'upstream', grok: 'upstream' }, usable: { openai: 1, grok: 1 } });
+  await page.goto('/admin/api-keys?tab=routing');
+  const row = (label: string) => page.getByRole('row').filter({ hasText: label });
+  await row('OpenAI-compatible').getByRole('button', { name: /OpenAI API key/ }).click();
+  await expect(radio(page, /^Never/)).toBeChecked();
+  await expect(radio(page, /^When the monthly credit is used up/)).toBeDisabled();
+  await expect(radio(page, /^When the monthly credit is used up/)).toContainText('No usable OpenAI key carries a monthly credit yet.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  // No price table for xAI: the choice is not offered at all.
+  await row('/grok/v1').getByRole('button', { name: /xAI API key/ }).click();
+  await expect(radio(page, /^When no key can answer/)).toBeVisible();
+  await expect(radio(page, /^When the monthly credit is used up/)).toHaveCount(0);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`Edit key: monthly credit, then a subscription (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    const { writes } = await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 }, keys: { openai: [KEY] }, credit: true });
+    await page.goto('/admin/api-keys');
+    await backend(page, 'CI').click();
+    const dialog = page.getByRole('dialog');
+    await radio(page, /^OpenAI API key/).click();
+    await radio(page, /^When the monthly credit is used up/).click();
+    await expect(dialog).toContainText('The key whose credit renews soonest goes first.');
+    await radio(page, 'Claude').click();
+    await expect(dialog.getByRole('status')).toContainText('while its keys have monthly credit left. Then a Claude subscription answers');
+    await page.screenshot({ path: `test-results/credit-drain-picker-${colorScheme}.png`, fullPage: true });
+    const axe = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+    expect(axe.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual([]);
+    // Nothing is billed beyond the credit, so the button does not announce a bill.
+    await save(page);
+    await closed(page);
+    expect(writes).toEqual([{ method: 'PATCH', path: '/admin/openai/keys/7', body: { source: 'upstream', fallback: 'credit_drain', backend_engine: 'claude', provider_key_id: null } }]);
+    await expect(backend(page, 'CI')).toHaveText('OpenAI API key Monthly credit only · then Claude subscription · Own choice');
+  });
+}
 
 test('Edit key: a refusal stays in the editor with the draft', async ({ page }) => {
   await fixture(page, { sources: { openai: 'emulated' }, usable: { openai: 1 }, keys: { openai: [KEY] }, patchError: { status: 409, code: 'engine_disabled', message: 'Engine is disabled fleet-wide' } });

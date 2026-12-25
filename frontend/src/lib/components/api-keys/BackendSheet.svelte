@@ -78,6 +78,7 @@
     const who = record ? `Requests to ${surface?.base_path ?? "the API"} with this key` : `Requests to ${surface?.base_path ?? "the API"} from keys that follow the API`;
     const engine = route.backend ? BACKEND_LABEL[route.backend] : "the API's engine";
     if (!usesProvider(route.answer)) return `${who} are answered by a ${engine} subscription.`;
+    if (route.answer === "credit-drain") return `${who} go unchanged to ${provider} while its keys have monthly credit left. Then a ${engine} subscription answers and spends its quota, until a credit renews.`;
     return `${who} go unchanged to ${provider} and are billed to that account.${route.answer === "upstream-fallback" ? ` If no key can answer, a ${engine} subscription answers instead and spends its quota.` : ""}`;
   });
 

@@ -5,7 +5,9 @@
    * last use; the endpoint, verification reason, last error, order and credit
    * details sit in the row's detail (the Accounts row pattern). Keys with
    * credit left are tried first, soonest reset first; then keys without a
-   * credit, sticky round robin from the key in use; used-up credits last. A
+   * credit, sticky round robin from the key in use; used-up credits last. An API
+   * that drains the monthly credit uses the first group only, and the summary
+   * says how much is left, who answers now and when it renews. A
    * preferred key, chosen with "Use this key first", leads that order while its
    * credit is not used up, and the normal order applies again once it is. The
    * summary above the table names that order from the server's `key_order`.
@@ -34,7 +36,7 @@
   import { cn } from "#lib/utils/cn.ts";
   import type { ProviderKey, ProviderKeyProvider } from "#lib/api/types.ts";
   import CreditCell from "./CreditCell.svelte";
-  import { displayOrder, formatCents, isUsable, ordinal, pinnedWhere, tryOrder, VERIFICATION } from "./provider-key-model";
+  import { apiOrder, displayOrder, drainsCredit, drainSummary, formatCents, hasCreditLeft, isUsable, ordinal, pinnedWhere, VERIFICATION } from "./provider-key-model";
   import { answerOf, answeredByLabel } from "#lib/components/api-keys/gateway-model.ts";
 
   type Props = {
@@ -68,10 +70,11 @@
   const upstream = $derived(provider.source === "upstream");
   const answer = $derived(answerOf(provider.source, provider.fallback));
   const api = $derived(provider.base_path ?? "its API");
-  const order = $derived(tryOrder(keys, provider));
-  const inUse = $derived(keys.find((k) => k.id === provider.current_key_id) ?? null);
+  const draining = $derived(drainsCredit(provider));
+  const order = $derived(apiOrder(keys, provider));
+  const inUse = $derived(draining ? (order[0] ?? null) : (keys.find((k) => k.id === provider.current_key_id) ?? null));
   const preferred = $derived(keys.find((k) => k.id === provider.preferred_key_id) ?? null);
-  const preferredLeads = $derived(preferred !== null && (provider.preferred_leads ?? false));
+  const preferredLeads = $derived(preferred !== null && (provider.preferred_leads ?? false) && (!draining || hasCreditLeft(preferred)));
   const creditColumn = $derived(provider.credit_supported ?? false);
   const anyCredit = $derived(keys.some((k) => k.credit));
   /** Keys without a credit, in manual order: the ones Move up/down reorders. */
@@ -88,9 +91,10 @@
 
   const orderSummary = $derived.by(() => {
     if (order.length === 0) return "";
+    const then = draining ? ", then to a subscription" : "";
     const names = order.slice(0, 4).map((k) => k.label);
     const more = order.length > 4 ? `, and ${order.length - 4} more` : "";
-    return names.length === 1 ? `Requests go to ${names[0]}.` : `Requests go to ${names[0]}, then ${names.slice(1).join(", then ")}${more}.`;
+    return names.length === 1 ? `Requests go to ${names[0]}${then}.` : `Requests go to ${names[0]}, then ${names.slice(1).join(", then ")}${more}${then}.`;
   });
 </script>
 
@@ -101,10 +105,13 @@
       <Badge variant={upstream ? "info" : "secondary"}>{answeredByLabel(provider.source, provider.fallback)}</Badge>
       <a class="text-primary underline-offset-2 hover:underline" href={resolve("api-keys?tab=routing#exposed-apis")}>Change under Routing</a>
     </p>
+    {#if draining && usable > 0}<p class="text-body-sm" data-testid="drain-summary">{drainSummary(keys, provider)}</p>{/if}
     {#if keys.length > 0}
       <p class="text-body-sm text-muted-foreground">
         {usable} of {keys.length} {keys.length === 1 ? "key" : "keys"} usable. {orderSummary}
-        {#if creditColumn}
+        {#if draining}
+          Only keys with monthly credit left are used, the one that resets soonest first. Keys without a credit are not used by {api}.
+        {:else if creditColumn}
           Keys with monthly credit left go first, the one that resets soonest first; then keys without a credit, staying on the key that last answered; a used-up credit is tried last.
         {:else if inUse}
           When the provider refuses a key (401, 403, 429) or cannot be reached, the next key takes over and stays in use.
@@ -118,7 +125,7 @@
         {:else if preferredLeads}
           {preferred.label} is used first, ahead of this order. When the provider refuses it, the next key takes over until it works again.
         {:else}
-          {preferred.label} is chosen to be used first, but {preferred.credit?.exhausted ? "its credit is used up" : "it cannot be used now"}: the order above applies until it can be used again.
+          {preferred.label} is chosen to be used first, but {preferred.credit?.exhausted ? "its credit is used up" : draining && isUsable(preferred) ? "it has no monthly credit" : "it cannot be used now"}: the order above applies until it can be used again.
         {/if}
       </p>
     {/if}
@@ -127,7 +134,9 @@
     {/if}
     {#if upstream && usable === 0}
       <p role="status" class="text-body-sm text-warning">
-        {#if answer === "upstream-fallback"}
+        {#if draining}
+          {api} spends the monthly credit of its keys first, but no {provider.label} key is usable: a subscription answers its requests, spending subscription quota, until a key with credit is added or resumed.
+        {:else if answer === "upstream-fallback"}
           {api} is answered by a provider API key, then the subscription, but no {provider.label} key is usable: a subscription answers its requests instead, spending subscription quota, until a key is added or resumed.
         {:else}
           {api} is answered by a provider API key, but no {provider.label} key is usable: its requests fail (503) until a key is added or resumed.
@@ -162,13 +171,13 @@
         {@const position = order.findIndex((k) => k.id === entry.id)}
         {@const plainIndex = plain.findIndex((k) => k.id === entry.id)}
         {@const detailId = `provider-key-detail-${entry.id}`}
-        <Table.Row data-key-id={entry.id} class={cn(entry.id === provider.current_key_id && "bg-primary/[0.05] hover:bg-primary/[0.09] dark:bg-primary/[0.09] dark:hover:bg-primary/[0.13]")}>
+        <Table.Row data-key-id={entry.id} class={cn(entry.id === inUse?.id && "bg-primary/[0.05] hover:bg-primary/[0.09] dark:bg-primary/[0.09] dark:hover:bg-primary/[0.13]")}>
           <Table.Cell class={cn("min-w-40", canManage && "max-sm:pr-12")}>
             <div class="flex items-start gap-1">
               <div class="min-w-0">
                 <div class="font-medium [overflow-wrap:anywhere]">
                   {entry.label}
-                  {#if entry.id === provider.current_key_id}<Badge class="ml-1 align-middle">In use</Badge>{/if}
+                  {#if entry.id === inUse?.id}<Badge class="ml-1 align-middle">In use</Badge>{/if}
                   {#if entry.id === provider.preferred_key_id}<Badge variant={preferredLeads ? "info" : "outline"} class="ml-1 align-middle" title={preferredLeads ? (entry.credit ? "Used first while its credit lasts." : "Used first.") : "Chosen to be used first; the normal order applies while it cannot be used."}>{preferredLeads ? "Preferred" : "Preferred, on hold"}</Badge>{/if}
                   {#if pinnedWhere(entry, provider.base_path)}<Badge variant="secondary" class="ml-1 align-middle" title={`Tried first for ${pinnedWhere(entry, provider.base_path)}, ahead of the failover order.`}>Pinned</Badge>{/if}
                 </div>
@@ -200,6 +209,8 @@
               <div class="mt-0.5 text-caption text-muted-foreground">Not tried while paused</div>
             {:else if !checking && entry.verification_state === "invalid"}
               <div class="mt-0.5 text-caption text-muted-foreground">Skipped in failover</div>
+            {:else if !checking && draining && !hasCreditLeft(entry)}
+              <div class="mt-0.5 text-caption text-muted-foreground">{entry.credit ? "Not used until the credit renews" : `Not used by ${api}: no monthly credit`}</div>
             {/if}
           </Table.Cell>
           {#if creditColumn}
@@ -243,7 +254,7 @@
                 <div>
                   <dt class="text-muted-foreground">Order</dt>
                   <dd>
-                    {#if position >= 0}Tried {ordinal(position + 1)} by the next request.{:else if entry.state === "paused"}Not tried while paused.{:else}Not tried: the provider rejected it.{/if}
+                    {#if position >= 0}Tried {ordinal(position + 1)} by the next request.{:else if entry.state === "paused"}Not tried while paused.{:else if isUsable(entry)}Not used by {api}, which spends monthly credit only. A gateway key with its own choice can still use it.{:else}Not tried: the provider rejected it.{/if}
                     {#if entry.credit}Keys with a credit go by reset date.{:else if plain.length > 1}Position {plainIndex + 1} of {plain.length} keys without a credit.{/if}
                   </dd>
                 </div>

@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { ProviderKey } from "../../api/types";
 
 const mod: string = "./provider-key-model.ts";
-const { creditBar, creditCalibrationNotes, displayOrder, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, ordinal, parseDollars, pinnedWhere, pinsClearedText, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
+const { apiOrder, creditBar, creditCalibrationNotes, creditPool, displayOrder, drainSummary, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, ordinal, parseDollars, pinnedWhere, pinsClearedText, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
   (await import(mod)) as typeof import("./provider-key-model");
 
 const key = (id: number, sort_order: number, patch: Partial<ProviderKey> = {}): ProviderKey => ({
@@ -57,6 +57,35 @@ describe("provider key model", () => {
     assert.match(removalConsequence(keys[0]!, keys, { ...openai, source: "emulated", fallback: "emulated" }).text, /answered by Subscription/);
     // Another usable key still takes over first.
     assert.match(removalConsequence(keys[0]!, [...keys, key(2, 1)], { ...openai, fallback: "emulated" }).text, /The next key, Key 2, takes over/);
+  });
+
+  it("drains only keys with credit left and says who answers, how much is left and when it renews", () => {
+    const credit = (amount: number, left: number, day: string) => ({
+      amount_cents: amount, remaining_cents: left, spent_cents: amount - left, exhausted: left <= 0, next_reset_at: `2026-12-${day}T00:00:00.000Z`,
+    }) as unknown as NonNullable<ProviderKey["credit"]>;
+    const paid = key(1, 0);
+    const a = key(2, 1, { credit: credit(20_000, 14_300, "20") });
+    const b = key(3, 2, { credit: credit(5_000, 5_000, "12") });
+    const paused = key(4, 3, { state: "paused", credit: credit(9_900, 9_900, "02") });
+    const keys = [paid, a, b, paused];
+    // The server's order holds every tier; the preferred paid key leads it.
+    const drain = { ...openai, fallback: "credit_drain", key_order: [1, 3, 2], current_key_id: 1 };
+    assert.deepEqual(apiOrder(keys, drain).map((k) => k.id), [3, 2]);
+    assert.deepEqual(apiOrder(keys, { ...drain, fallback: "emulated" }).map((k) => k.id), [1, 3, 2]);
+    assert.deepEqual(creditPool(keys), { keys: 2, leftCents: 19_300, amountCents: 25_000, nextResetAt: "2026-12-12T00:00:00.000Z" });
+    assert.equal(
+      drainSummary(keys, drain),
+      "$193 of $250 monthly credit left across 2 keys. Key 3 answers /v1 now; when the credit is used up, a subscription does. The next renewal is on 12 Dec (00:00 UTC).",
+    );
+    const used = [paid, { ...a, credit: credit(20_000, 0, "20") }];
+    assert.equal(drainSummary(used, drain), "The monthly credit is used up: a subscription answers /v1 now. It renews on 20 Dec (00:00 UTC); then the keys answer again.");
+    assert.equal(drainSummary([paid], drain), "No usable key carries a monthly credit, so a subscription answers /v1.");
+
+    assert.match(removalConsequence(b, keys, drain).text, /key in use\. The next key, Key 2, takes over/);
+    assert.match(removalConsequence(paid, keys, drain).text, /no monthly credit left, so \/v1 does not use it now/);
+    const last = removalConsequence(a, [paid, a], drain);
+    assert.equal(last.lastUsable, true);
+    assert.match(last.text, /last OpenAI key with monthly credit left, so a subscription answers \/v1/);
   });
 
   it("starts at the key in use and wraps around over usable keys only", () => {

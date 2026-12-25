@@ -951,10 +951,12 @@ export type ApiBackendEngine = Engine;
 export type ApiSource = "emulated" | "upstream";
 
 /**
- * The only fallback: `upstream` → `emulated`, taken when no provider key could
- * take the request. Null is none.
+ * When an `upstream` source hands over to the subscription: `emulated` once no
+ * provider key could take the request, `credit_drain` once the monthly credit
+ * of the provider's keys is used up (keys without credit left are never asked).
+ * Null is never.
  */
-export type ApiFallback = "emulated" | null;
+export type ApiFallback = "emulated" | "credit_drain" | null;
 
 /** The real provider behind a surface's `upstream` source; fixed per surface. */
 export type ProviderId = "openai" | "anthropic" | "xai" | "moonshot";
