@@ -561,7 +561,7 @@ subagents, plugins, goals, memory, native command/HTTP hooks, notification hooks
 and built-in or command status lines. Features are configured only when an
 operator supplies them; support does not turn experimental features on.
 
-The field/type registry matches Grok Build **1.0.112** (the runner pin);
+The field/type registry matches Grok Build **1.0.112**;
 version-specific fields are listed in the
 [1.0.88](#grok-1088-user-settings) to [1.0.112](#grok-10112-settings)
 sections below. The [public source reference](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md)
@@ -2269,17 +2269,15 @@ and bundled `26-config-reference.md` describe the following controls.
   reports the entire `dashboard` table as unknown, including the documented
   `enabled` field; the interactive effect of `grouping` is unverified.
 
-## Grok 1.0.112 stable
+## Grok 1.0.116 stable
 
-The runner pins 1.0.112, the stable release (npm `latest` and `x.ai/cli/stable`
-on 2026-12-13), with the Linux sha512 integrities of
+The runner pins 1.0.116, the stable release (npm `latest` and `x.ai/cli/stable`
+on 2026-12-25, published 2026-12-17), with the Linux sha512 integrities of
 `@xai-official/grok-linux-x64` and `-arm64` (`runner/install-grok.mjs`, both
-confirmed by hashing the downloaded packages). Its help tree is identical to
-1.0.100 (86 paths) except one sentence in `worktree rm --help`, so the grammar
-and `testdata/grok-1.0.100-help.json` apply. Grok has no login fixtures.
-`runner/probe_no_tools.py` passes with this pin: no tool is offered, a
-prompt starting with `/` reaches the provider, and Grok sends only the turn and
-its session title.
+confirmed by hashing the downloaded packages). Grok has no login fixtures.
+The three Grok cases of `runner/probe_no_tools.py` pass with this binary: no
+tool is offered, a prompt starting with `/` reaches the provider, and Grok sends
+only the turn and its session title.
 
 ## Grok 1.0.112 settings
 

@@ -29,7 +29,7 @@ VERSION: str | None = None
 REFRESH_BUFFER_SECONDS = 300
 #: Grok asks the model for a one-line summary of every answer, for its own
 #: dashboard. A runner turn has no dashboard. The session title request has no
-#: such switch in 1.0.112: `features.title_refresh` covers only the later
+#: such switch in 1.0.116: `features.title_refresh` covers only the later
 #: re-titling, `models.session_summary` only picks its model.
 RUN_ENV = {"GROK_TURN_SUMMARY": "0"}
 
@@ -150,7 +150,7 @@ def verify(auth: dict, timeout: float) -> dict:
 
 
 def user_query(prompt: str) -> str:
-    """How Grok 1.0.112 wraps a prompt before the model sees it."""
+    """How Grok 1.0.116 wraps a prompt before the model sees it."""
     return f"<user_query>\n{prompt}\n</user_query>"
 
 
