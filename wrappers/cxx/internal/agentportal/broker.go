@@ -570,12 +570,14 @@ func (b *Broker) CodexMCPOverrides(headless bool) []string {
 	args := []string{}
 	if headless {
 		// A peer delivery has no human at the terminal, and Codex routes MCP
-		// tool calls through an elicitation addressed to `approvals_reviewer`,
-		// which defaults to the user. With nobody to answer, every agent_*
-		// call comes back as "user cancelled MCP tool call". Automatic review
+		// tool calls through an elicitation addressed to `approvals_reviewer`.
+		// Unset, that is the user before 0.180; from 0.180 it is automatic
+		// review for an OpenAI workspace-write session and the user otherwise.
+		// With the user as reviewer nobody answers, and every agent_* call
+		// comes back as "user cancelled MCP tool call". Automatic review
 		// is the reviewer Codex provides for exactly this case; it changes who
 		// answers the prompt, not the sandbox boundary. Interactive lifecycles
-		// deliberately keep the user as reviewer.
+		// deliberately get no override and keep their own reviewer.
 		// Every field is required, and every one is false: an unattended run
 		// already cannot answer a prompt, which is what `approval_policy =
 		// "never"` means for it. Spelling it out granularly changes only the

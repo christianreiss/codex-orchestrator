@@ -1,6 +1,7 @@
 package nativeargs
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"regexp"
@@ -198,6 +199,11 @@ func TestCodexValueOptionHelpOracle(t *testing.T) {
 		run := exec.Command(binary, append(append([]string{}, path...), "--help")...)
 		run.Env = []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH")}
 		out, err := run.Output()
+		// 0.175 removed `cloud`; the offline corpus still pins its values.
+		var exit *exec.ExitError
+		if path := append(path, ""); path[0] == "cloud" && errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "unrecognized subcommand 'cloud'") {
+			continue
+		}
 		if err != nil {
 			t.Fatalf("%q --help: %v", path, err)
 		}

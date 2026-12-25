@@ -130,6 +130,9 @@ func ApplyWithPreferences(cfg *config.Config, args []string, home string, option
 		effort = *opts.GrokReasoningEffortOverride
 		explicitEffort = true
 	}
+	// Codex 0.180 --effort replaces every -c model_reasoning_effort, whatever
+	// the order.
+	effortFlag := false
 	out := make([]string, 0, len(args)+4)
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--" {
@@ -146,10 +149,13 @@ func ApplyWithPreferences(cfg *config.Config, args []string, home string, option
 		} else if name == "--effort" {
 			effort = value
 			explicitEffort = true
+			effortFlag = true
 		} else if key, setting, ok := strings.Cut(value, "="); name == "--config" && ok && strings.TrimSpace(key) == "model" {
 			model = unquote(setting)
 		} else if key, setting, ok := strings.Cut(value, "="); name == "--config" && ok && strings.TrimSpace(key) == "model_reasoning_effort" {
-			effort = unquote(setting)
+			if !effortFlag {
+				effort = unquote(setting)
+			}
 		} else {
 			out = append(out, args[i:end+1]...)
 		}
@@ -231,6 +237,8 @@ func ApplyWithPreferences(cfg *config.Config, args []string, home string, option
 				return nil, err
 			}
 		} else if engine == "codex" {
+			// Not --effort: native accepts it only from 0.180 and only after
+			// exec/review, never at the root.
 			prefix = append(prefix, "--config", "model_reasoning_effort="+effort)
 		} else if engine == "claude" {
 			prefix = append(prefix, "--effort", effort)

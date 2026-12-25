@@ -160,3 +160,39 @@ func TestNewNativeMaintenanceCommandsKeepOriginalArgv(t *testing.T) {
 		}
 	}
 }
+
+// Codex 0.180 `exec|review --effort <LEVEL>` replaces every
+// `-c model_reasoning_effort` natively, whatever the order. The policy keeps
+// emitting the config form, which every Codex version accepts at the root. The
+// flag is low because the fixture falls back to high.
+func TestCodexEffortFlagSetsPolicyEffort(t *testing.T) {
+	high := "high"
+	for _, tc := range []struct {
+		name     string
+		override *string
+		args     []string
+		want     []string
+	}{
+		{"separate", nil, []string{"--model", "old", "exec", "--effort", "low", "prompt"}, []string{"exec", "prompt"}},
+		{"equal", nil, []string{"--model", "old", "exec", "--effort=low", "prompt"}, []string{"exec", "prompt"}},
+		{"nested resume", nil, []string{"exec", "resume", "--effort", "low", "--last"}, []string{"exec", "resume", "--last"}},
+		{"review", nil, []string{"review", "--effort", "low", "--uncommitted"}, []string{"review", "--uncommitted"}},
+		{"before a config effort", nil, []string{"exec", "--effort", "low", "-c", "model_reasoning_effort=high", "prompt"}, []string{"exec", "prompt"}},
+		{"after a config effort", nil, []string{"-c", "model_reasoning_effort=high", "exec", "--effort", "low", "prompt"}, []string{"exec", "prompt"}},
+		{"over the host override", &high, []string{"exec", "--effort", "low", "prompt"}, []string{"exec", "prompt"}},
+		{"config effort alone still beats the host override", &high, []string{"exec", "-c", "model_reasoning_effort=low", "prompt"}, []string{"exec", "prompt"}},
+		{"other conversation flags pass through", nil, []string{"exec", "--effort", "low", "--verbosity", "low", "--service-tier", "fast", "prompt"}, []string{"exec", "--verbosity", "low", "--service-tier", "fast", "prompt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			os.WriteFile(filepath.Join(home, "config.toml"), []byte("model='old'\nmodel_reasoning_effort='high'\n"), 0600)
+			cfg := fixture("codex", "old", "new")
+			cfg.EngineOptions.ReasoningEffortOverride = tc.override
+			got, err := modelpolicy.Apply(cfg, tc.args, home, nil, nil)
+			want := append([]string{"--model", "new", "--config", "model_reasoning_effort=low"}, tc.want...)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%q -> %q %v, want %q", tc.args, got, err, want)
+			}
+		})
+	}
+}

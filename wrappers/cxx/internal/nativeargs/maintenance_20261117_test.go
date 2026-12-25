@@ -13,9 +13,11 @@ import (
 // utility/refused services; no account or running native session was used.
 // Restamped to 0.177.4 on 2026-12-13 (67 scopes): since 0.174 `--env <ENV_ID>`
 // also sits on exec, exec fork, exec resume and exec review; `apply` and
-// `cloud` (7 scopes) no longer exist natively.
+// `cloud` (7 scopes) no longer exist natively. Restamped to 0.180.0 on
+// 2026-12-25 (the same 67 scopes; new value options on exec, review and
+// app-server, see maintenance_20261225_codex_test.go).
 func TestCodexAllHelpValueOptions(t *testing.T) {
-	raw, err := os.ReadFile("testdata/codex-0.177-value-options.json")
+	raw, err := os.ReadFile("testdata/codex-0.180-value-options.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +25,7 @@ func TestCodexAllHelpValueOptions(t *testing.T) {
 		Version  string              `json:"version"`
 		Commands map[string][]string `json:"commands"`
 	}
-	if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot.Version != "0.177.4" {
+	if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot.Version != "0.180.0" {
 		t.Fatalf("invalid native snapshot: %v", err)
 	}
 	for scope, options := range snapshot.Commands {

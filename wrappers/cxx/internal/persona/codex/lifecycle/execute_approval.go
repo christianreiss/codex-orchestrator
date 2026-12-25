@@ -29,9 +29,13 @@ const executeNeverApproval = `approval_policy="never"`
 //   - the caller chose a policy or reviewer itself (`-c approval_policy=…`,
 //     `-a`, `--dangerously-bypass-approvals-and-sandbox`/`--yolo`,
 //     `--approve-for-me`/`--not-so-yolo`);
-//   - the effective reviewer is `auto_review` (explicit `-c`, else the selected
-//     profile sidecar, else root config.toml). 0.172 kept the configured policy
-//     there so Guardian reviews the request; forcing `never` would switch it off.
+//   - the effective reviewer is `auto_review` (the 0.180 `--approvals-reviewer`
+//     flag, else an explicit `-c`, else the selected profile sidecar, else root
+//     config.toml). 0.172 kept the configured policy there so Guardian reviews
+//     the request; forcing `never` would switch it off.
+//
+// With no reviewer chosen anywhere the run gets `never`, although Codex 0.180
+// itself would then pick automatic review for an OpenAI workspace-write session.
 //
 // A user-typed `cdx exec …` never reaches this: only `--execute` opts in.
 func executeApprovalOverride(args []string, codexHome string) []string {
@@ -54,6 +58,11 @@ func executeApprovalOverride(args []string, codexHome string) []string {
 		}
 		i = end
 	}
+	// Native applies the flag after every -c, whatever the order, and accepts
+	// both spellings; a -c or config value knows only the underscore.
+	if flag := nativeargs.Value("codex", args, "--approvals-reviewer"); flag != "" {
+		reviewer = strings.ReplaceAll(flag, "-", "_")
+	}
 	if reviewer == "" {
 		reviewer = configuredReviewer(codexHome, nativeargs.Value("codex", args, "--profile"))
 	}
@@ -65,7 +74,7 @@ func executeApprovalOverride(args []string, codexHome string) []string {
 
 // configuredReviewer reads `approvals_reviewer` from the profile sidecar the
 // run selects, falling back to root config.toml. An unreadable file reads as
-// unset: Codex's default reviewer is `user`.
+// unset, that is as no choice.
 func configuredReviewer(codexHome, profile string) string {
 	if codexHome == "" {
 		return ""

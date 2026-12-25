@@ -358,13 +358,17 @@ so `resume -i a.png UUID` and `exec -i a.png resume UUID` still read `UUID` (and
 also covers `queue --thread/--message`, `migrate-rollouts --thread`, and the
 value options of the utility and refused commands (`sandbox`, `mcp add|login`,
 `app-server`, `exec-server`, `cloud`, `plugin add`; `cloud` only exists
-natively before 0.175); a unit test pins it to the complete 67-scope 0.177.4
-public help snapshot (`testdata/codex-0.177-value-options.json`), which includes
+natively before 0.175); a unit test pins it to the complete 67-scope 0.180.0
+public help snapshot (`testdata/codex-0.180-value-options.json`), which includes
 `exec-server --chatgpt-account-id`, `exec-server forward --connect`,
 `exec-server [forward] --tcp-upstream-proxy <HOST:PORT>`, `app-server proxy --sock`,
 generator `--out`/`--prettier`, marketplace `--ref`/`--sparse`, the exec-scope
 `--remote`/`--remote-auth-token-env` pair and `--env <ENV_ID>` on the root,
-`resume`, `fork`, `agents` and (as of 0.177.4) `exec`, `exec resume|fork|review` scopes. Native
+`resume`, `fork`, `agents` and (as of 0.177.4) `exec`, `exec resume|fork|review` scopes.
+From 0.180 it also covers `--effort`, `--verbosity`, `--reasoning-summary` and
+`--service-tier` (`exec`, `exec fork|review`, `review`; `exec resume` has no
+`--service-tier`), `--web-search` and `--approvals-reviewer` (`exec`,
+`exec resume|fork`) and `app-server --forced-login-method`/`--log-dir`. Native
 `--trust` stays a boolean; the wrapper never inserts it automatically. An opt-in
 `NATIVE_CODEX_ORACLE` test compares it with a live binary. Readers do not interpret those utility commands' semantics; the
 table only keeps their values (including command- or flag-shaped ones) opaque.
@@ -1187,8 +1191,9 @@ Suppressed boot screens skip the native CLI version subprocess used solely for
 presentation. Auth, quota, config, skills, and update policy still run; visible
 status/boot reports continue to inspect the installed version.
 
-The context model/effort first reflects an explicit launch model/profile and
-the signed/host overrides. Any field still absent falls back to the parsed
+The context model/effort first reflects an explicit launch model/profile, an
+`exec`/`review` `--effort` (which natively replaces every
+`-c model_reasoning_effort`) and the signed/host overrides. Any field still absent falls back to the parsed
 top-level `model` / `model_reasoning_effort` in effective `CODEX_HOME/config.toml`, so the
 card does not hide the effective local default. `cdx doctor` parses real TOML
 and inspects the parsed managed MCP table (`mcp_servers.cdx` or the legacy
@@ -3303,9 +3308,11 @@ not touch `sandbox_mode`, and no MCP tool that needs approval runs under either
 policy. It is skipped when the caller chose a policy (`-c approval_policy=…`,
 `-a`, `--dangerously-bypass-approvals-and-sandbox`/`--yolo`,
 `--approve-for-me`/`--not-so-yolo`) or when the effective reviewer is
-`auto_review` (explicit `-c approvals_reviewer`, else the selected profile
+`auto_review` (`--approvals-reviewer auto-review` or `auto_review` from 0.180, which
+beats every `-c`, else an explicit `-c approvals_reviewer`, else the selected profile
 sidecar, else root `config.toml`): Guardian then reviews requests under the
-configured policy. When the override is added, the broker's unattended granular
+configured policy. With no reviewer chosen anywhere, `never` stays, although Codex
+0.180 itself defaults an OpenAI `workspace-write` session to automatic review. When the override is added, the broker's unattended granular
 policy is left out, so a launch carries one `approval_policy`. A user-typed
 `cdx exec …` keeps native behaviour, and unattended peer deliveries keep the
 broker's granular policy (under which native exec also refuses escalations and
@@ -4097,6 +4104,10 @@ their family successor, including defaults, host overrides, profiles and explici
 model arguments. Saved preferences are not migrated; disabling the switch exposes
 them again. Unsupported effort falls back to the successor's default; valid
 session-only effort remains available. Unknown model IDs are refused when enabled.
+A Codex 0.180 `exec`/`review` `--effort <LEVEL>` sets this launch's effort and beats
+every `-c model_reasoning_effort`, in either order. cxx takes the flag out and hands
+the result to Codex as a root `--config model_reasoning_effort=…`, which hosts before
+0.180 understand too.
 Manual model disables apply to successors; no older-generation fallback is used.
 
 The signed `engine_options.model_policy` contains `engine`, `latest_only`,

@@ -97,10 +97,14 @@ func ModelContext(args []string, lane string) string {
 	return LaneModel(lane)
 }
 
-// EffortContext mirrors the effective per-launch effort override. Explicit
-// --config values win; otherwise the launch keeps its configured effort, so an
-// empty result tells the summary to keep its existing fallback.
+// EffortContext mirrors the effective per-launch effort override. The 0.180
+// exec/review --effort flag wins over every --config value, as natively;
+// without either the launch keeps its configured effort, so an empty result
+// tells the summary to keep its existing fallback.
 func EffortContext(args []string, lane string) string {
+	if effort := strings.TrimSpace(nativeargs.Value("codex", args, "--effort")); effort != "" {
+		return effort
+	}
 	for i := 0; i < len(args) && args[i] != "--"; i++ {
 		name, value, end := nativeargs.Option("codex", args, i)
 		const key = "model_reasoning_effort="
