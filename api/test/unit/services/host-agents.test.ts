@@ -455,7 +455,7 @@ describe('HostAgentsService Model Class Check', () => {
     expect(logDetails(db, 'agents.retrieve')).toEqual([]);
   });
 
-  it('reports a stored retired Kimi K3 256K as the K3.1 Pro it launches and lists neither K3 (2026-12-18)', async () => {
+  it('reports a stored retired Kimi K3 256K as the K3.1 Pro it launches and lists neither K3', async () => {
     const db = makeDb([
       [agentsDocuments, [agentsRow(4, 'Retain operator rules\n', ENGINE_KIMI)]],
       [clientConfigDocuments, [configRow(1, ENGINE_KIMI, { model: 'k3', orchestrator_mcp_enabled: false })]],
@@ -463,6 +463,7 @@ describe('HostAgentsService Model Class Check', () => {
     const host = makeHost({ engines: 'kimi', status: 'active', kimiModelOverride: 'k3-256k' });
     const body = String((await makeService(db).renderCurrent(host, ENGINE_KIMI))['content']);
     expect(body).toContain('configured kimi model is `k3.1-pro` (Tier 3)');
+    expect(body.split('\n').find(line => line.startsWith('| 2 |'))).toContain('`k3.2-flash`');
     expect(body).not.toMatch(/`k3(?:-256k)?`/);
   });
 

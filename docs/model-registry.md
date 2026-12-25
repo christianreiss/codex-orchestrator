@@ -51,12 +51,20 @@ unreported version, the per-host render keeps the stored retired id
 the host model override). Host-blind normalization (admin reads, fleet saves) still
 heals. See [the Codex contract](interface-cdx.md#gpt-62-sol-and-astra-client-floor-and-per-host-heal).
 
+## Kimi K3.2 Flash (2026-12-25)
+
+`k3.2-flash` (live 2026-12-21, [Kimi Code model page](https://www.kimi.com/code/docs/en/kimi-code/models.html))
+is active at Tier 2 in its own family `k3-2-flash`, so the latest-only policy neither moves a Pro
+selection to it nor replaces it. Efforts, window and the subscription/API-platform difference are in
+[the Kimi contract](interface-ckx.md#k32-flash). `minCliVersion` is the fleet's Kimi floor like the other
+entries; Moonshot names no client minimum. The fleet default stays `k3.1-pro`.
+
 ## Kimi K3 and K3 256K retired (2026-12-09)
 
 The [Kimi Code model page](https://www.kimi.com/code/docs/en/kimi-code/models.html), read
-2026-12-09, retires `k3` and `k3-256k` from the Kimi Code Plan on 2026-12-18T12:00Z and names
-K3.1 Pro as the move. Both entries left the registry and are `upgradesFrom` of `k3.1-pro`, the
-shape below. Kimi had no consumer of `upgradeMap` before: `normalizeKimiModel` now heals through
+2026-12-09, announced the end of `k3` and `k3-256k` in the Kimi Code Plan and named K3.1 Pro as the
+move. The date it gave is withdrawn: the page, read 2026-12-25, says only "retiring soon".
+Both entries left the registry and are `upgradesFrom` of `k3.1-pro`, the shape below. Kimi had no consumer of `upgradeMap` before: `normalizeKimiModel` now heals through
 `KIMI_LEGACY_MODEL_UPGRADES`, and the latest-only policy includes it. A healed `k3-256k` keeps its
 262,144 window unless one was stored. Tier overrides stored for the removed ids are ignored; the
 K3 family left the tier table. See [the Kimi contract](interface-ckx.md#k3-and-k3-256k-retired).

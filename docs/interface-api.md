@@ -7580,8 +7580,8 @@ See [Communicator ownership and rollout](communicator.md#central-sync-ownership)
 
 The managed Agents preview and native launch catalog share the capability classes
 in `model-tiers.ts`. The registry defaults ([model tiers](model-tiers.md)) set five tiers:
-Haiku/Luna/Grok 4.5 at 1; Terra, Grok 4.6, 4.7 and its subscription Fast variant, and
-Kimi for Coding at 2; Sonnet, Sol and K3.1 Pro at 3; Opus at 4; Fable and Astra at 5.
+Haiku/Luna/Grok 4.5 at 1; Terra, Grok 4.6, 4.7 and its subscription Fast variant,
+K3.2 Flash and Kimi for Coding at 2; Sonnet, Sol and K3.1 Pro at 3; Opus at 4; Fable and Astra at 5.
 The operator can move models between tiers in the console (`model_tier_overrides`).
 These are fleet task-routing judgments supported by provider evidence; model
 availability, selected effort and account entitlement retain their own controls.

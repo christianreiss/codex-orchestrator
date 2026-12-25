@@ -130,6 +130,7 @@ export function createKimiModelsService(db: Database) {
 export const KIMI_MODEL_CONTEXT_WINDOWS: Record<KimiModel, number> = {
   'k3.1-pro': 1_048_576,
   'k3.1-pro-highspeed': 1_048_576,
+  'k3.2-flash': 1_048_576,
   'kimi-for-coding': 262_144,
   'kimi-for-coding-highspeed': 262_144,
 };

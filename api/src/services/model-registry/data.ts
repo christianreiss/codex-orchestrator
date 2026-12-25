@@ -206,26 +206,30 @@ export const GROK_MODELS = [
 export const GROK_DEFAULT_MODEL = 'grok-4.7';
 
 /**
- * Kimi Code model contract, verified 2026-11-17, re-verified 2026-11-28 (efforts and
- * capabilities unchanged; the catalog now holds four ids, see below) against the official model table:
+ * Kimi Code model contract, read 2026-12-25 from the official model table:
  * https://www.kimi.com/code/docs/en/kimi-code/models.html
- * Only Pro requires thinking; Coding Highspeed has thinking but no adjustable
- * effort. Fleet defaults/tier assignments are policy, independent of provider
- * defaults and current account entitlement.
+ * K3.1 Pro and K3.2 Flash require thinking; Coding Highspeed has thinking but no
+ * adjustable effort. Fleet defaults/tier assignments are policy, independent of
+ * provider defaults and current account entitlement.
  *
- * K3 and K3 256K are retired: the same page, read 2026-12-09, says "K3 and K3
- * 256K (`k3`, `k3-256k`) will be retired from the Kimi Code Plan on 2026-12-18
- * at 20:00 (UTC+8)" (12:00Z) and to switch "to K3.1 Pro (`k3.1-pro`) or another
- * available model before then". Announced deprecation, so both left the
- * catalog and heal to K3.1 Pro (precedent: GPT-5.6 Sol/Terra). K3.1 Pro is the
- * successor for `k3-256k` too: the other 256K-window models are the older K2.x
- * line, and K3.1 Pro accepts the 262144 window a healed K3 256K keeps
- * (`KIMI_RETIRED_CONTEXT_WINDOWS`). K3.1 Pro always thinks; a stored
- * thinking-off control is resolved to its default effort by the native CLI.
+ * K3.2 Flash (live 2026-12-21) is a subscription id. The Moonshot API platform calls
+ * the model `kimi-k3.2-flash`, with other efforts, and does not serve it yet
+ * (https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart.md). Its own family
+ * keeps latest-only from replacing it with a Pro model or the other way round.
+ *
+ * K3 and K3 256K are retired here: Moonshot announced their end on the same page
+ * (read 2026-12-09) and named K3.1 Pro as the move. The page now lists them as
+ * "retiring soon" without a date. They left the catalog and heal to K3.1 Pro
+ * (precedent: GPT-5.6 Sol/Terra). K3.1 Pro is the successor for `k3-256k` too: the
+ * other 256K-window models are the older K2.x line, and K3.1 Pro accepts the 262144
+ * window a healed K3 256K keeps (`KIMI_RETIRED_CONTEXT_WINDOWS`). K3.1 Pro always
+ * thinks; a stored thinking-off control is resolved to its default effort by the
+ * native CLI.
  */
 export const KIMI_MODELS = [
   { id: 'k3.1-pro', label: 'K3.1 Pro', family: 'k3-1', tier: 3, status: 'active', efforts: ['low', 'high', 'max'], defaultEffort: 'max', kimiCapabilities: ['thinking', 'always_thinking', 'image_in', 'video_in', 'tool_use'], minCliVersion: '2.5.3', upgradesFrom: ['k3', 'k3-256k'] },
   { id: 'k3.1-pro-highspeed', label: 'K3.1 Pro HighSpeed', family: 'k3-1', tier: 3, status: 'active', efforts: ['low', 'high', 'max'], defaultEffort: 'max', kimiCapabilities: ['thinking', 'always_thinking', 'image_in', 'video_in', 'tool_use'], minCliVersion: '2.5.3' },
+  { id: 'k3.2-flash', label: 'K3.2 Flash', family: 'k3-2-flash', tier: 2, status: 'active', efforts: ['low', 'high', 'max'], defaultEffort: 'high', kimiCapabilities: ['thinking', 'always_thinking', 'image_in', 'video_in', 'tool_use'], minCliVersion: '2.5.3' },
   { id: 'kimi-for-coding', label: 'Kimi for Coding', family: 'kimi', tier: 2, status: 'active', efforts: ['low', 'high', 'max'], defaultEffort: 'high', kimiCapabilities: ['thinking', 'image_in', 'video_in', 'tool_use'], minCliVersion: '2.5.3' },
   { id: 'kimi-for-coding-highspeed', label: 'Kimi for Coding HighSpeed', family: 'kimi', tier: 2, status: 'active', efforts: [], defaultEffort: null, kimiCapabilities: ['thinking', 'image_in', 'video_in', 'tool_use'], minCliVersion: '2.5.3' },
 ] as const satisfies readonly ModelEntry[];

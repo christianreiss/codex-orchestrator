@@ -75,8 +75,8 @@ describe('Kimi native model metadata consumer', () => {
     expect(model.spec.capability.video_in).toBe(true);
     expect(model.spec.capability.audio_in).toBe(false);
     expect(model.spec.capability.tool_use).toBe(true);
-    expect(model.spec.thinking?.alwaysThinking).toBe(id.startsWith('k3.1-pro'));
-    const expected = id === 'kimi-for-coding-highspeed' ? 'on' : id === 'kimi-for-coding' ? 'high' : 'max';
+    expect(model.spec.thinking?.alwaysThinking).toBe(id.startsWith('k3.'));
+    const expected = id === 'kimi-for-coding-highspeed' ? 'on' : id === 'kimi-for-coding' || id === 'k3.2-flash' ? 'high' : 'max';
     expect(effectiveEffort(model)).toBe(expected);
   });
 
@@ -88,6 +88,7 @@ describe('Kimi native model metadata consumer', () => {
     expect(effectiveEffort(model, 'off')).toBe('max');
     expect(effectiveEffort(model, undefined, { enabled: false })).toBe('max');
     expect(effectiveEffort(nativeModel(models['kimi-code/kimi-for-coding']!), 'off')).toBe('off');
+    expect(effectiveEffort(nativeModel(models['kimi-code/k3.2-flash']!), 'off')).toBe('high');
   });
 
   it('clears obsolete Highspeed effort settings and exposes no adjustable effort', () => {
@@ -223,7 +224,7 @@ describe('Kimi effort authoring versus stored projection', () => {
   });
 });
 
-describe('K3 and K3 256K retirement (2026-12-18)', () => {
+describe('K3 and K3 256K retirement', () => {
   const row = (settings: ReturnType<typeof normalizeKimiSettings>, id: string) =>
     (kimiSettingsDocument(settings).models as Record<string, Row>)[`kimi-code/${id}`]!;
 

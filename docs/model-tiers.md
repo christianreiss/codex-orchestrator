@@ -8,7 +8,7 @@
 | 5 | Astra, Fable, Mythos | Frontier reasoning, exceptional complexity |
 | 4 | Opus | Advanced reasoning, architecture, complex engineering |
 | 3 | Sol, Sonnet, K3-1 | Strong autonomous engineering, complex implementation |
-| 2 | Terra, Grok 4.7, Grok 4.7 Fast, Grok 4.6, Kimi | Routine to moderately complex tasks |
+| 2 | Terra, Grok 4.7, Grok 4.7 Fast, Grok 4.6, K3-2-flash, Kimi | Routine to moderately complex tasks |
 | 1 | Luna, Haiku, Grok 4.5 | Simple, bounded tasks |
 <!-- END GENERATED: model tier table -->
 
@@ -80,6 +80,14 @@ The same section carries a one-line session greeting rule: a new session's first
 language. The vendor is fixed per engine (`ENGINE_VENDOR` in `api/src/services/model-tiers.ts`), name,
 model and tier come from the session's own launch identity and model. It is guidance, not enforcement,
 and it follows the Model Class Check switch.
+
+## K3.2 Flash addition (2026-12-25)
+
+`k3.2-flash`: unlisted → Tier 2, beside Kimi for Coding. Moonshot
+[positions it](https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart.md) for
+everyday, high-frequency work at $0.30/$1.20 per million tokens and names K3.1 Pro
+(Tier 3) as the stronger choice for complex planning and review. All other tiers and
+every operator placement remain unchanged.
 
 ## Astra 6.3 addition (2026-12-12)
 

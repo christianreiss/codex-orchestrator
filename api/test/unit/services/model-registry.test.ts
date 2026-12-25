@@ -39,6 +39,7 @@ import { modelTier, tierResolver } from '../../../src/services/model-tiers.js';
 import { normalizeSettings } from '../../../src/services/config-normalizer.js';
 import { normalizeClaudeNativeSettings } from '../../../src/services/claude-native-settings.js';
 import { modelDefaultsCatalog } from '../../../src/services/model-defaults.js';
+import { buildModelPolicy } from '../../../src/services/model-policy.js';
 
 /**
  * The registry is the only place a model is defined (docs/model-registry.md).
@@ -183,7 +184,26 @@ describe('deprecated models (2026-11-28)', () => {
   });
 });
 
-describe('retired Kimi K3 and K3 256K (2026-12-18)', () => {
+describe('Kimi K3.2 Flash (2026-12-21)', () => {
+  it('is offered at Tier 2 with its published efforts, capabilities and window', () => {
+    expect(registryModels('kimi').find((entry) => entry.id === 'k3.2-flash')).toMatchObject({
+      label: 'K3.2 Flash', tier: 2, status: 'active', efforts: ['low', 'high', 'max'], defaultEffort: 'high',
+      kimiCapabilities: ['thinking', 'always_thinking', 'image_in', 'video_in', 'tool_use'],
+    });
+    expect(modelDefaultsCatalog('kimi').find((entry) => entry.model === 'k3.2-flash')).toMatchObject({
+      persistent_efforts: ['low', 'high', 'max'], default_effort: 'high', default_context_window: 1_048_576,
+    });
+    expect(modelTier('kimi', 'k3.2-flash')).toBe(2);
+  });
+
+  it('is its own family: latest-only neither replaces it nor moves another model to it', () => {
+    const { latest_models, replacements } = buildModelPolicy('kimi', true);
+    expect(latest_models).toContain('k3.2-flash');
+    for (const id of KIMI_SUPPORTED_MODELS) expect(replacements[id]).toBe(id);
+  });
+});
+
+describe('retired Kimi K3 and K3 256K', () => {
   it('leaves every offered list, tier row and family, and heals both to K3.1 Pro', () => {
     for (const gone of ['k3', 'k3-256k']) {
       expect(KIMI_SUPPORTED_MODELS).not.toContain(gone);
