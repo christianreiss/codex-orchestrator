@@ -2,7 +2,7 @@
 
 The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) that sanity-checks auth payloads, generates short skill/memory summaries, drafts new skill manifests, revises skill and project drafts from a conversation, and executes one-shot prompts by running `/usr/local/bin/codex` (or the selected Claude, Grok or Kimi CLI) in an isolated temp `$HOME`.
 
-The runner image pins Codex CLI 0.177.3, Claude Code 2.1.355, Grok Build 1.0.116
+The runner image pins Codex CLI 0.180.0, Claude Code 2.1.355, Grok Build 1.0.116
 and Kimi Code 2.10.0 (`runner/Dockerfile`), matching the fleet catalog. These image
 pins do not change host minimum-version policy. The runner pins
 `-c approval_policy="never"` for Codex (see the probe step). A model the pinned CLI
@@ -92,7 +92,7 @@ new route has to be documented here before it can ship.
   | `user_location` (`country`, `region`, `city`, `timezone`) | no such input | yes |
 
   Both answer a success with `web_search: {protocol: 1, requests, content}`, also when nothing was searched. `content` lists `{type: "text", text}` and `{type: "web_search", id, query, results: [{url, title}]}` or `{…, error_code}` in transcript order; `requests` counts the entries with `results`. `images` may accompany the search. A failure returns only the terminal result text or stderr, never the transcript.
-- Codex search turns replace `web_search="disabled"` with `web_search="live"` and pass the options as `tools.web_search={allowed_domains=[…],location={…}}`. Codex 0.177.3 offers most models its own `web.run` tool, which asks the provider's search endpoint with these options; its events carry the hits, and `queries` when the model batched several in one call. Older models (`gpt-5.5`) and ones the pinned CLI does not know get the provider's hosted `web_search`, whose events name the query only, so `results` is empty. Codex marks no search as failed: a failed one also has empty `results`. Pages the model opens or reads are left out.
+- Codex search turns replace `web_search="disabled"` with `web_search="live"` and pass the options as `tools.web_search={allowed_domains=[…],location={…}}`. Codex 0.180.0 offers most models its own `web.run` tool, which asks the provider's search endpoint with these options; its events carry the hits, and `queries` when the model batched several in one call. Older models (`gpt-5.5`) and ones the pinned CLI does not know get the provider's hosted `web_search`, whose events name the query only, so `results` is empty. Codex marks no search as failed: a failed one also has empty `results`. Pages the model opens or reads are left out.
 - Claude search turns go through `runner/websearch.py`: `claude --print --tools WebSearch --allowedTools WebSearch --strict-mcp-config --setting-sources "" --no-session-persistence --max-turns <max_uses + 2, or 24> --output-format stream-json --verbose`, plus `--input-format stream-json` for images or a prompt that starts with `/` (the `client_composed` message above), with the private HOME as working directory and a `PreToolUse` hook (`python -I websearch.py hook <policy>`, counting calls under `flock`) that denies a `WebSearch` call past `max_uses` and replaces the model's domains with the request's. On a gateway tool turn (`stop_texts`, `call_tags`, `end_texts`, `quoted_tags`) it adds `--include-partial-messages` and stops at the markers like a plain turn: `output` is the answer before the stop, `content` the searches that ran before it plus that answer, and usage is unknown. Recorded CLI 2.1.332 runs live in `runner/fixtures/websearch/` (scrubbed `.stream.jsonl` plus the parsed `.exec.json` the API tests use; `runner/test_websearch.py` keeps both in step).
 - Every engine-aware route reports `claude_version` instead of `codex_version` when the request selects `engine:"claude"`.
 - CLI probe `status` is `ok` only when the command exits `0` and stdout contains
@@ -226,7 +226,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 2. Reuse the same auth bootstrap path as `/verify` and `/exec`: require a usable token from `auth_json`, create a temp `$HOME`, write `~/.codex/auth.json`, and clean it up after the run.
 3. Run `/usr/local/bin/codex exec` with a strict prompt that requests exactly one JSON object containing `slug`, `display_name`, `description`, `tags`, `what`, `when`, and `steps`.
 4. Parse the returned JSON strictly, sanitize the individual fields, and fail the request when Codex returns malformed or incomplete output.
-5. `status` is `ok` only when the command exits `0` and the structured draft parses cleanly; otherwise `status` is `fail` and `reason` includes parse error details plus trimmed stderr/stdout (up to 600 chars).
+5. `status` is `ok` only when the command exits `0` and the structured draft parses cleanly; otherwise `status` is `fail` and `reason` starts with the parse error, followed by the end of stderr/stdout (up to 600 chars in all), where the CLI's actual error stands.
 
 ## Skill assist lifecycle (runner/assist.py)
 
@@ -234,7 +234,7 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
 2. Reuse the same auth bootstrap path as `/verify` and `/exec`: require a usable token from `auth_json`, create a temp `$HOME`, write `~/.codex/auth.json`, and clean it up after the run.
 3. Run `/usr/local/bin/codex exec` with a strict prompt that includes the current structured draft, the conversation history, and whether the slug is locked.
 4. Parse the returned JSON strictly. Require `assistant_message`, `slug`, `display_name`, `description`, `tags`, `what`, `when`, and `steps`, then sanitize the individual fields.
-5. `status` is `ok` only when the command exits `0` and the structured assist payload parses cleanly; otherwise `status` is `fail` and `reason` includes parse error details plus trimmed stderr/stdout (up to 600 chars).
+5. `status` is `ok` only when the command exits `0` and the structured assist payload parses cleanly; otherwise `status` is `fail` and `reason` starts with the parse error, followed by the end of stderr/stdout (up to 600 chars in all), where the CLI's actual error stands.
 
 ## How the API uses it (`api/src/services/host-auth.ts` + `api/src/services/runner-client.ts`)
 
@@ -548,7 +548,7 @@ Commands (CLI pins from `runner/Dockerfile`):
   `save_failed` failure. The
   credential is `.credentials.json`'s `claudeAiOauth`; the email, when
   present, comes from its `tokenAccount.emailAddress`.
-- Codex 0.177.3: `codex login --device-auth -c
+- Codex 0.180.0: `codex login --device-auth -c
   cli_auth_credentials_store="file"`. It prints
   `https://auth.openai.com/codex/device` and a one-time code; stdin is
   closed. The credential is `auth.json` as written; the email comes from

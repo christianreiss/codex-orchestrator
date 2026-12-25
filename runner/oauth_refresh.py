@@ -16,10 +16,11 @@ project-scope expansion path refreshes again (read from 2.1.337 and earlier,
 not observed). A CLI run also only tells us *that* it failed through
 free-text stderr, while the spend fence has to know whether the token was
 consumed. So this module sends exactly one request, shaped like the pinned CLI's
-own: same endpoint, client id and JSON body, ``maxRedirects: 0``, and for Claude
+own: same endpoint, client id and JSON body (Codex: but for the two fields noted
+at its constants), ``maxRedirects: 0``, and for Claude
 the stored scopes (the CLI's own fallback request, which a grant always
 accepts). The constants below were taken from the pinned CLIs (Claude Code
-2.1.355, observed on the wire; Codex 0.177.3, read from its source); re-check them when a pin in the Dockerfile
+2.1.355 and Codex 0.180.0, both observed on the wire); re-check them when a pin in the Dockerfile
 moves (``test_oauth_refresh.py`` fails until the recorded pins are updated).
 
 Nothing here writes a HOME, logs a token, or echoes a provider body: ``reason``
@@ -38,7 +39,7 @@ from fastapi import HTTPException
 
 #: The CLI versions the request shapes below were taken from.
 CLAUDE_REFRESH_SHAPE_VERSION = "2.1.355"
-CODEX_REFRESH_SHAPE_VERSION = "0.177.3"
+CODEX_REFRESH_SHAPE_VERSION = "0.180.0"
 
 # Claude Code 2.1.355 (re-derived 2026-12-22). Since 2.1.339 the binary is
 # compiled ahead of time, so the shape can no longer be read from its source
@@ -67,11 +68,16 @@ CLAUDE_DEFAULT_SCOPES = (
     "user:plugins",
 )
 
-# Codex 0.177.3 (codex-rs login/src/auth/manager.rs): CLIENT_ID, the token
-# endpoint, and the refresh request body (REFRESH_TOKEN_URL, CLIENT_ID,
-# RefreshRequest and request_chatgpt_token_refresh are unchanged from 0.172.0
-# through 0.177.3; re-derived 2026-12-12 by diffing manager.rs of rust-v0.175.0
-# and rust-v0.177.3, which only changes how a cached login is reloaded).
+# Codex 0.180.0 (re-derived 2026-12-25): run offline with a fabricated expired
+# login and CODEX_REFRESH_TOKEN_URL_OVERRIDE on a loopback endpoint, it POSTs
+# the JSON body {client_id, grant_type, refresh_reason, refresh_token}.
+# The default endpoint, CLIENT_ID and the request code (codex-rs
+# login/src/auth/manager.rs and login/src/oauth/client.rs) are unchanged from
+# 0.177.3; client.rs is byte-identical since 0.172.0.
+# Two differences from the request below, both older than this pin: the CLI
+# sends no `scope`, and its `refresh_reason` (proactive_expiry, scheduled,
+# unauthorized_recovery or forced; diagnostics only per its source) is not sent
+# here.
 CODEX_TOKEN_URL = "https://auth.openai.com/oauth/token"
 CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 CODEX_REFRESH_SCOPE = "openid profile email"

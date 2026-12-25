@@ -962,7 +962,7 @@ default, 872,000 maximum); the fleet adds no fixed context override.
   rejects the model below 0.177.1 ("not supported when using Codex with a ChatGPT
   account"). The floor works as for
   [GPT-6.2](#gpt-62-sol-and-astra-client-floor-and-per-host-heal).
-- **Runner.** The emulated gateway runs the runner's own Codex, pinned to 0.177.3
+- **Runner.** The emulated gateway runs the runner's own Codex, pinned to 0.180.0
   (`runner/Dockerfile`).
 - **Default effort `low`.** The bundled catalog says `low`, the account catalog
   `medium`; the fleet follows the bundled one, as for GPT-6 Astra.
