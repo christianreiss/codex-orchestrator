@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSettings } from '../../../src/services/config-normalizer.js';
+import { normalizeClaudeEnv, normalizeSettings } from '../../../src/services/config-normalizer.js';
 import { ClientConfigService, renderClaudeSettingsPartialForHost } from '../../../src/services/client-config.js';
 import { normalizeClaudeNativeSettings, normalizeStoredClaudeNativeSettings } from '../../../src/services/claude-native-settings.js';
 
@@ -101,4 +101,20 @@ describe('Claude 2.1.358 settings catalog', () => {
     expect(() => normalizeClaudeNativeSettings({ showNotificationPreviews: false }))
       .toThrow('showNotificationPreviews: belongs in ~/.claude.json');
   });
+});
+
+describe('Claude model env keys added after 2.1.300', () => {
+  const keys = ['CLAUDE_CODE_WEB_SEARCH_MODEL', 'CLAUDE_CODE_AUTO_MODE_MODEL'];
+
+  it.each(keys)('heals a retired id in %s', key => {
+    expect(normalizeClaudeNativeSettings({ env: { [key]: 'claude-opus-4-1' } })).toEqual({ env: { [key]: 'claude-opus-4-8' } });
+    expect(normalizeClaudeEnv({ [key]: 'claude-opus-4-1[1m]' })).toEqual({ [key]: 'claude-opus-4-8[1m]' });
+  });
+
+  it.each(keys.flatMap(key => ['inherit', 'sonnet', 'provider/claude-opus-4-1', 'claude-opus-5-5'].map(value => [key, value])))(
+    'leaves %s=%s alone', (key, value) => {
+      const env = { [key!]: value };
+      expect(normalizeClaudeNativeSettings({ env })).toEqual({ env });
+      expect(normalizeClaudeEnv(env)).toEqual(env);
+    });
 });

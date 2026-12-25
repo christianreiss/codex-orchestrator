@@ -1784,7 +1784,8 @@ still checked upstream.
 Known retired or deprecated IDs migrate on store and render, including the now
 deprecated Sonnet 4.5 (replacement: Sonnet 5.6; Opus 4.5 heals to Opus 5.6). This also covers native
 `modelSettings`, fallback/allowlist models, picker entries, model
-remappings, model environment variables, and hook models. Explicit current
+remappings, model environment variables (also `CLAUDE_CODE_WEB_SEARCH_MODEL` and
+`CLAUDE_CODE_AUTO_MODE_MODEL`), and hook models. Explicit current
 per-model settings win when an old entry migrates onto the same model. Unknown
 custom deployment IDs remain intact.
 
@@ -2733,7 +2734,9 @@ price with its Fable counterpart; Claude Code 2.1.347 or later carries the ids.
   row after Fable, the Fleet Advisor and `/anthropic/v1`). The Fleet Advisor takes Mythos only
   when asked for it, never as its default. While no flagged account is enabled, a stored
   Mythos default or host override is rendered as `claude-fable-5-2` (a `[1m]` suffix kept)
-  and is not rewritten, so it returns when the gate opens; the console warns. On the
+  and is not rewritten, so it returns when the gate opens; the console warns. Hook models and
+  the model env keys in `native_settings` fall back the same way, including
+  `CLAUDE_CODE_WEB_SEARCH_MODEL` and `CLAUDE_CODE_AUTO_MODE_MODEL`. On the
   launchpad's one-engine model cross a launchable Mythos takes Fable's place (cxx
   1.1.12; `docs/terminal-design.md` §8).
 - **Reporting the model.** `clx` (cxx 1.1.10) sends the launch model (`--model`/`-m`, else
