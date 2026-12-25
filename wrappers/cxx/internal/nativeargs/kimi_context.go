@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Generated from the checked-in Kimi Code 2.9.0 help snapshot and versioned commands.ts. Scope matters:
+// Generated from the checked-in Kimi Code 2.11.0 help snapshot and versioned commands.ts. Scope matters:
 // -y is --yolo at the root and --yes under export/fork/update; --host is
 // optional for web/server/remote but required for vis. `server` and
 // `install-app` are hidden commands (absent from root help) in 2.7.x. 2.9.0
@@ -29,8 +29,10 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--auto":            {"--auto", 0},
 		"-m":                {"--model", required},
 		"--model":           {"--model", required},
-		"-p":                {"--prompt", required},
-		"--prompt":          {"--prompt", required},
+		"-p":                {"--prompt", optionalPrompt},
+		"--prompt":          {"--prompt", optionalPrompt},
+		"--stdin":           {"--stdin", 0},
+		"--file":            {"--file", required},
 		"--output-format":   {"--output-format", required},
 		"--skills-dir":      {"--skills-dir", required},
 		"--agent":           {"--agent", required},
@@ -83,7 +85,6 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--allow-remote-shutdown": {"--allow-remote-shutdown", 0},
 		"--dangerous-bypass-auth": {"--dangerous-bypass-auth", 0},
 		"--log-level":             {"--log-level", required},
-		"--debug-endpoints":       {"--debug-endpoints", 0},
 		"--web-title":             {"--web-title", required},
 		"--rc":                    {"--rc", 0},
 		"--remote-control":        {"--rc", 0},
@@ -100,7 +101,6 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--allow-remote-shutdown": {"--allow-remote-shutdown", 0},
 		"--dangerous-bypass-auth": {"--dangerous-bypass-auth", 0},
 		"--log-level":             {"--log-level", required},
-		"--debug-endpoints":       {"--debug-endpoints", 0},
 		"--web-title":             {"--web-title", required},
 		"--rc":                    {"--rc", 0},
 		"--remote-control":        {"--rc", 0},
@@ -117,7 +117,6 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--allow-remote-shutdown": {"--allow-remote-shutdown", 0},
 		"--dangerous-bypass-auth": {"--dangerous-bypass-auth", 0},
 		"--log-level":             {"--log-level", required},
-		"--debug-endpoints":       {"--debug-endpoints", 0},
 		"--web-title":             {"--web-title", required},
 		"--no-open":               {"--no-open", 0},
 		"-h":                      {"--help", 0},
@@ -216,6 +215,12 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--help": {"--help", 0},
 	},
 
+	"doctor path": {
+		"--fix":  {"--fix", 0},
+		"-h":     {"--help", 0},
+		"--help": {"--help", 0},
+	},
+
 	"doctor tui": {
 		"-h":     {"--help", 0},
 		"--help": {"--help", 0},
@@ -249,7 +254,22 @@ var kimiScopedOptions = map[string]map[string]spec{
 	},
 }
 var kimi = kimiScopedOptions[""]
-var kimiChildren = map[string]string{"provider": "add remove list catalog help", "provider catalog": "list add help", "session": "list help", "web": "rotate-token", "server": "rotate-token kill ensure-daemon", "doctor": "config tui"}
+var kimiChildren = map[string]string{"provider": "add remove list catalog help", "provider catalog": "list add help", "session": "list help", "web": "rotate-token", "server": "rotate-token kill ensure-daemon", "doctor": "config path tui"}
+
+// kimiPromptSource reports 2.11.0's --stdin or --file. Without one, 2.11.0
+// cannot run a bare -p followed by an option (help and version aside), so such
+// argv keeps the older reading in which that token is the prompt.
+func kimiPromptSource(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if flag, _, _ := strings.Cut(arg, "="); flag == "--stdin" || flag == "--file" {
+			return true
+		}
+	}
+	return false
+}
 
 func kimiTable(path string) map[string]spec {
 	table := maps.Clone(kimi)
@@ -266,7 +286,7 @@ func kimiOptionTable(args []string, at int) map[string]spec {
 	path := ""
 	for i := 0; i < at && args[i] != "--"; i++ {
 		if strings.HasPrefix(args[i], "-") {
-			_, _, i = optionFromTable("kimi", args[:at], i, kimiTable(path))
+			_, _, i = optionFromTable("kimi", args, i, kimiTable(path))
 			continue
 		}
 		if path == "" {

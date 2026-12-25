@@ -11,6 +11,9 @@ const (
 	required arity = iota + 1
 	optional
 	variadic
+	// optionalPrompt is Kimi's -p [prompt]: it takes the next token, except a
+	// dash token beside a 2.11.0 prompt source, which is then an option.
+	optionalPrompt
 )
 
 type spec struct {
@@ -204,6 +207,10 @@ func optionFromTable(engine string, args []string, at int, table map[string]spec
 		return name, args[at+1], at + 1
 	}
 	if s.arity == optional && at+1 < len(args) && (args[at+1] == "-" || !strings.HasPrefix(args[at+1], "-")) {
+		return name, args[at+1], at + 1
+	}
+	if s.arity == optionalPrompt && at+1 < len(args) && args[at+1] != "--" &&
+		(args[at+1] == "-" || !strings.HasPrefix(args[at+1], "-") || !kimiPromptSource(args)) {
 		return name, args[at+1], at + 1
 	}
 	if s.arity == variadic && engine != "grok" && s.name == "--image" && codexNestedSessionAt(args, at) {

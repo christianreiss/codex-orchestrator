@@ -339,11 +339,22 @@ the `server`/`rc` service. A following flag is not the optional `-w` value
 options with the initial prompt and session choice: `-S <id>` alone resumes
 the session and switches into its worktree.
 
+Kimi Code 2.11.0 takes an optional `-p`/`--prompt [prompt]` value and adds the
+prompt sources `--stdin` (flag) and `--file <path>`. The token after `-p` is the
+prompt, even one naming a command (`-p server`), with one exception: a dash
+token in argv that also carries `--stdin` or `--file` is an option, so
+`-p --file server` names a prompt file. Without a source, 2.11.0 cannot run a
+bare `-p` followed by an option (help and version aside), so the wrapper keeps
+the reading of 2.10.0 and older, where `-p --resume` or `-p "- fix it"` is
+prompt text. `doctor path [--fix]` is tabled under `doctor`. `--debug-endpoints`, gone
+from 2.11.0, is no longer tabled; on older hosts an untabled flag parses the
+same way, and `web`/`server`/`rc` are refused anyway.
+
 The checked-in help snapshot
-(`wrappers/cxx/internal/nativeargs/testdata/kimi-help.json`) records actual 2.10.0
+(`wrappers/cxx/internal/nativeargs/testdata/kimi-help.json`) records actual 2.11.0
 output (binary SHA-256
-`065a41113b5d7f917e3a9d67314d0ba3620f79fcfd9b2ed29071293918083b14`, source
-commit `1597e9c3553f7e1cebbf534717275237f39da741`) plus separately labeled
+`6c2beb8e2c9aa8f5e98e5d0aca1be6e760a489943ad859946ae5bb61939210f6`, source
+commit `5ee2c92e37516b7cb4dbc3315d1e6de9959caee2`) plus separately labeled
 hidden option and command evidence (`hidden_source_options`,
 `hidden_source_commands`). The hidden `--socket`/`--managed-by` options of
 `web`/`server`/`rc` are deliberately not tabled: those commands are refused by
