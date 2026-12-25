@@ -12,8 +12,13 @@
  *  - OpenAI: https://developers.openai.com/api/docs/pricing (Standard text
  *    tokens: input, output, cached input, 30-minute and 12-hour cache writes,
  *    short context ≤272K input tokens and long context above; the specialized
- *    models table for Cyber, Rosalind, Codex and ChatGPT; Fast (formerly
- *    Priority) about ×2, Flex about ×0.5).
+ *    models table for Cyber, Rosalind, Codex and ChatGPT; the Fast
+ *    (formerly Priority) and Ultrafast tables give the per-model factors, Flex
+ *    ×0.5. The Ultrafast ×3 of GPT-6.2 Astra and Sol is promotional until
+ *    2027-02-28 and ×6 from then).
+ *  - Tier values: https://developers.openai.com/api/docs/guides/fast-mode and
+ *    …/ultrafast-mode, and the OpenAPI spec (openai/openai-openapi,
+ *    `ServiceTierResponses`).
  *
  * A model that is not in the table is priced with the provider's most
  * expensive listed rate, taken per token kind and per context tier, and flagged
@@ -40,7 +45,12 @@ export interface ModelPrice {
   rates: Rates;
   /** Prompts above `above` input tokens pay `rates` from here instead. */
   long?: { above: number; rates: Rates };
+  /** What a faster tier multiplies every token rate by; only the tiers the pricing page lists. */
+  speed?: Partial<Record<SpeedTier, number>>;
 }
+
+/** Fast is what OpenAI calls `priority` in an answer, and Anthropic's fast mode. */
+export type SpeedTier = 'fast' | 'ultrafast';
 
 /** Credit metering is offered for the providers this table covers. */
 export const CREDIT_PROVIDERS = ['openai', 'anthropic'] as const satisfies readonly ProviderId[];
@@ -54,16 +64,21 @@ const anthropic = (input: number, write5m: number, write1h: number, read: number
   rates: { input, output, cacheRead: read, cacheWriteShort: write5m, cacheWriteLong: write1h },
 });
 
+const faster = (price: ModelPrice, fast: number, ultrafast?: number): ModelPrice => ({
+  ...price,
+  speed: { fast, ...(ultrafast !== undefined ? { ultrafast } : {}) },
+});
+
 const ANTHROPIC: Record<string, ModelPrice> = {
-  'claude-fable-5-2': anthropic(8, 10, 16, 0.2, 40),
-  'claude-mythos-5-2': anthropic(8, 10, 16, 0.2, 40),
+  'claude-fable-5-2': faster(anthropic(8, 10, 16, 0.2, 40), 2),
+  'claude-mythos-5-2': faster(anthropic(8, 10, 16, 0.2, 40), 2),
   'claude-fable-5-1': anthropic(10, 12.5, 20, 0.25, 50),
   'claude-mythos-5-1': anthropic(10, 12.5, 20, 0.25, 50),
   'claude-fable-5': anthropic(10, 12.5, 20, 1, 50),
   'claude-mythos-5': anthropic(10, 12.5, 20, 1, 50),
-  'claude-opus-5-6': anthropic(4, 5, 8, 0.2, 20),
-  'claude-opus-5-5': anthropic(4, 5, 8, 0.2, 20),
-  'claude-opus-5': anthropic(5, 6.25, 10, 0.5, 25),
+  'claude-opus-5-6': faster(anthropic(4, 5, 8, 0.2, 20), 2),
+  'claude-opus-5-5': faster(anthropic(4, 5, 8, 0.2, 20), 2),
+  'claude-opus-5': faster(anthropic(5, 6.25, 10, 0.5, 25), 2),
   'claude-opus-4-8': anthropic(5, 6.25, 10, 0.5, 25),
   'claude-opus-4-7': anthropic(5, 6.25, 10, 0.5, 25),
   'claude-opus-4-6': anthropic(5, 6.25, 10, 0.5, 25),
@@ -115,34 +130,34 @@ const openai = (input: number, output: number, cached?: number, write30?: number
 const NONE = -1;
 
 const OPENAI: Record<string, ModelPrice> = {
-  'gpt-6.3-astra': openaiLong([8, 40, 0.4, 10, 20], [16, 60, 0.8, 20, 40]),
-  'gpt-6.2-astra': openaiLong([8, 40, 0.4, 10, 20], [16, 60, 0.8, 20, 40]),
-  'gpt-6.2-sol': openaiLong([2, 10, 0.1, 2.5, 5], [4, 15, 0.2, 5, 10]),
-  'gpt-6-astra': openaiLong([10, 50, 1, 12.5, 25], [20, 75, 2, 25, 50]),
-  'gpt-6.1-sol': openaiLong([2, 10, 0.1, 2.5, 5], [4, 15, 0.2, 5, 10]),
-  'gpt-6.1-terra': openaiLong([1, 5, 0.05, 1.25, 2.5], [2, 7.5, 0.1, 2.5, 5]),
-  'gpt-6-luna': openaiLong([0.1, 0.5, 0.01, 0.125, 0.25], [0.2, 0.75, 0.02, 0.25, 0.5]),
-  'gpt-6-sol': openaiLong([2, 10, 0.2, 2.5, 5], [4, 15, 0.4, 5, 10]),
-  'gpt-5.6-sol': openaiLong([5, 30, 0.5, 6.25, 12.5], [10, 45, 1, 12.5, 25]),
-  'gpt-5.6-terra': openaiLong([2, 12, 0.2, 2.5, 5], [4, 18, 0.4, 5, 10]),
-  'gpt-5.6-luna': openaiLong([0.2, 1.2, 0.02, 0.25, 0.5], [0.4, 1.8, 0.04, 0.5, 1]),
-  'gpt-5.5': openaiLong([5, 30, 0.5], [10, 45, 1]),
+  'gpt-6.3-astra': faster(openaiLong([8, 40, 0.4, 10, 20], [16, 60, 0.8, 20, 40]), 2),
+  'gpt-6.2-astra': faster(openaiLong([8, 40, 0.4, 10, 20], [16, 60, 0.8, 20, 40]), 2, 3),
+  'gpt-6.2-sol': faster(openaiLong([2, 10, 0.1, 2.5, 5], [4, 15, 0.2, 5, 10]), 2, 3),
+  'gpt-6-astra': faster(openaiLong([10, 50, 1, 12.5, 25], [20, 75, 2, 25, 50]), 2, 6),
+  'gpt-6.1-sol': faster(openaiLong([2, 10, 0.1, 2.5, 5], [4, 15, 0.2, 5, 10]), 2, 6),
+  'gpt-6.1-terra': faster(openaiLong([1, 5, 0.05, 1.25, 2.5], [2, 7.5, 0.1, 2.5, 5]), 2),
+  'gpt-6-luna': faster(openaiLong([0.1, 0.5, 0.01, 0.125, 0.25], [0.2, 0.75, 0.02, 0.25, 0.5]), 2),
+  'gpt-6-sol': faster(openaiLong([2, 10, 0.2, 2.5, 5], [4, 15, 0.4, 5, 10]), 2),
+  'gpt-5.6-sol': faster(openaiLong([5, 30, 0.5, 6.25, 12.5], [10, 45, 1, 12.5, 25]), 2),
+  'gpt-5.6-terra': faster(openaiLong([2, 12, 0.2, 2.5, 5], [4, 18, 0.4, 5, 10]), 2),
+  'gpt-5.6-luna': faster(openaiLong([0.2, 1.2, 0.02, 0.25, 0.5], [0.4, 1.8, 0.04, 0.5, 1]), 2),
+  'gpt-5.5': faster(openaiLong([5, 30, 0.5], [10, 45, 1]), 2.5),
   'gpt-5.5-pro': openaiLong([30, 180, NONE], [60, 270, NONE]),
-  'gpt-5.4': openaiLong([2.5, 15, 0.25], [5, 22.5, 0.5]),
+  'gpt-5.4': faster(openaiLong([2.5, 15, 0.25], [5, 22.5, 0.5]), 2),
   'gpt-5.4-pro': openaiLong([30, 180, NONE], [60, 270, NONE]),
-  'gpt-5.4-mini': openai(0.75, 4.5, 0.075),
+  'gpt-5.4-mini': faster(openai(0.75, 4.5, 0.075), 2),
   'gpt-5.4-nano': openai(0.2, 1.25, 0.02),
-  'gpt-5.2': openai(1.75, 14, 0.175),
+  'gpt-5.2': faster(openai(1.75, 14, 0.175), 2),
   'gpt-5.2-pro': openai(21, 168),
-  'gpt-5.1': openai(1.25, 10, 0.125),
+  'gpt-5.1': faster(openai(1.25, 10, 0.125), 2),
   'gpt-5': openai(1.25, 10, 0.125),
   'gpt-5-mini': openai(0.25, 2, 0.025),
   'gpt-5-nano': openai(0.05, 0.4, 0.005),
   'gpt-5-pro': openai(15, 120),
-  'gpt-4.1': openai(2, 8, 0.5),
-  'gpt-4.1-mini': openai(0.4, 1.6, 0.1),
-  'gpt-4o': openai(2.5, 10, 1.25),
-  'gpt-4o-mini': openai(0.15, 0.6, 0.075),
+  'gpt-4.1': faster(openai(2, 8, 0.5), 1.75),
+  'gpt-4.1-mini': faster(openai(0.4, 1.6, 0.1), 1.75),
+  'gpt-4o': faster(openai(2.5, 10, 1.25), 1.7),
+  'gpt-4o-mini': faster(openai(0.15, 0.6, 0.075), 5 / 3),
   'o3-pro': openai(20, 80),
   o3: openai(2, 8, 0.5),
   'gpt-6.2-cyber': openaiLong([40, 200, 2, 50, 100], [80, 300, 4, 100, 200]),
@@ -151,7 +166,7 @@ const OPENAI: Record<string, ModelPrice> = {
   'gpt-5.5-cyber-preview': openai(12.5, 75, 1.25),
   'gpt-6-rosalind': openaiLong([10, 50, 1, 12.5, 25], [20, 75, 2, 25, 50]),
   'gpt-rosalind-research': openai(5, 25, 0.5),
-  'gpt-5.3-codex': openai(1.75, 14, 0.175),
+  'gpt-5.3-codex': faster(openai(1.75, 14, 0.175), 2),
   'chat-latest': openai(5, 30, 0.5),
   'text-embedding-3-small': openai(0.02, 0),
   'text-embedding-3-large': openai(0.13, 0),
@@ -186,6 +201,30 @@ function fallbackPrice(provider: CreditProvider): ModelPrice {
   };
 }
 
+/** Tier values an answer carries at the standard rate; anything else not named here costs extra. */
+const STANDARD_TIERS: Record<CreditProvider, readonly string[]> = {
+  openai: ['', 'default', 'standard', 'auto', 'scale'],
+  anthropic: ['', 'standard'],
+};
+
+/**
+ * What an answer's tier multiplies its token rates by: OpenAI's `service_tier`,
+ * Anthropic's `usage.speed`. A faster tier the model lists no factor for costs
+ * the provider's highest factor of that tier, an unknown value the highest of
+ * any tier, never x1.
+ */
+export function speedMultiplier(provider: CreditProvider, model: string | null, tier: string | null): number {
+  const value = (tier ?? '').toLowerCase();
+  if (STANDARD_TIERS[provider].includes(value)) return 1;
+  if (provider === 'openai' && value === 'flex') return 0.5;
+  const speed: SpeedTier | null = value === 'ultrafast' ? 'ultrafast' : value === 'fast' || value === 'priority' ? 'fast' : null;
+  const listed = speed && lookupPrice(provider, model).price.speed?.[speed];
+  if (listed) return listed;
+  const all = Object.values(PRICE_TABLES[provider]).flatMap((p) => Object.entries(p.speed ?? {}));
+  const same = all.filter(([name]) => name === speed);
+  return Math.max(...(same.length ? same : all).map(([, factor]) => factor));
+}
+
 /** `gpt-4o-2024-08-06` → `gpt-4o`, `claude-sonnet-4-5-20250929` → `claude-sonnet-4-5`, `…-latest` → `…` (`chat-latest` is a model's own name). */
 export function normalizeModel(model: string): string {
   return model
@@ -216,7 +255,7 @@ export interface MeteredUsage {
   outputTokens: number;
   /** Anthropic server-side web searches. */
   webSearches: number;
-  /** Whole-answer multiplier: fast mode, Flex, US-only inference. */
+  /** Whole-answer multiplier: a faster tier, Flex, US-only inference. */
   multiplier: number;
 }
 

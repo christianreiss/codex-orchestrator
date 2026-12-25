@@ -830,13 +830,20 @@ estimates the spend itself (`api/src/services/provider-credit/`,
 - **Price.** Tokens (input, cache reads, short and long cache writes, output)
   times the dated table in `api/src/services/provider-credit/pricing.ts`
   (sources and retrieval date in the file), with Anthropic's long-prompt tier
-  for Haiku 5.5, fast mode ×2, US-only inference ×1.1 and web search $10 per
-  1,000, and OpenAI's long-context tier above 272K input tokens, Priority/Fast
-  ×2 and Flex ×0.5. Dated model ids (`…-20250929`, `…-2024-08-06`) match their
-  base id. A model the table lacks is priced at the provider's most expensive
-  listed rate, per token kind and context tier, and shown in `unpriced_model`, never at 0. Batch discounts and requests
-  outside this gateway are not seen; correct them with
-  `POST /admin/provider-keys/{id}/credit`.
+  for Haiku 5.5, US-only inference ×1.1 and web search $10 per 1,000, and
+  OpenAI's long-context tier above 272K input tokens. The speed factor is read
+  from the answer (OpenAI `service_tier`, Anthropic `usage.speed`) and taken
+  from the table per model: `priority`/`fast` and `ultrafast` cost the model's
+  listed factor (Fast ×1.67 to ×2.5, Ultrafast ×3 or ×6, Anthropic fast mode
+  ×2), Flex ×0.5; no tier, `default`, `standard`, `auto` and `scale` cost ×1. A
+  faster tier without a listed factor for the model costs the provider's
+  highest factor of that tier, an unknown tier value the highest of any tier,
+  and an unknown `inference_geo` ×1.1. Dated model ids (`…-20250929`,
+  `…-2024-08-06`) match their base id. A model the table lacks is priced at the
+  provider's most expensive listed rate, per token kind and context tier, and
+  shown in `unpriced_model`, never at 0. Batch discounts and requests outside
+  this gateway are not seen; correct them with `POST
+  /admin/provider-keys/{id}/credit`.
 - **Storage.** Spend accumulates in memory and is flushed every 30 s with the
   key telemetry into `provider_api_keys.credit_*`.
 - **Order.** See *Keys and failover* above: credit left by soonest reset,

@@ -104,6 +104,55 @@ describe('price table', () => {
   });
 });
 
+describe('speed tiers', () => {
+  const openai = (model: string, serviceTier: string | null) =>
+    meteredUsage('openai', { model, serviceTier, usage: { input_tokens: 1, output_tokens: 1 } }).multiplier;
+  const anthropic = (model: string, extra: Record<string, unknown>) =>
+    meteredUsage('anthropic', { model, serviceTier: null, usage: { input_tokens: 1, output_tokens: 1, ...extra } }).multiplier;
+
+  it('keeps standard answers at x1 and flex at x0.5', () => {
+    for (const tier of [null, '', 'default', 'standard', 'auto', 'scale']) expect(openai('gpt-6-astra', tier), String(tier)).toBe(1);
+    expect(openai('gpt-6-astra', 'flex')).toBe(0.5);
+  });
+
+  it("charges each model's listed Fast factor for priority and fast", () => {
+    const factors: Record<string, number> = { 'gpt-6-astra': 2, 'gpt-5.5': 2.5, 'gpt-5.3-codex': 2, 'gpt-4.1': 1.75, 'gpt-4o': 1.7, 'gpt-4o-mini': 5 / 3 };
+    for (const [model, factor] of Object.entries(factors)) {
+      expect(openai(model, 'priority'), model).toBe(factor);
+      expect(openai(model, 'Fast'), model).toBe(factor);
+    }
+    expect(openai('gpt-5.5-2026-04-23', 'priority')).toBe(2.5);
+  });
+
+  it("charges each model's listed Ultrafast factor", () => {
+    expect(openai('gpt-6.2-astra', 'ultrafast')).toBe(3);
+    expect(openai('gpt-6.2-sol', 'ultrafast')).toBe(3);
+    expect(openai('gpt-6-astra', 'ultrafast')).toBe(6);
+    expect(openai('gpt-6.1-sol', 'ultrafast')).toBe(6);
+  });
+
+  it('charges the highest listed factor when the model or the tier has none', () => {
+    for (const model of ['gpt-5', 'gpt-5.5-pro', 'gpt-99']) {
+      expect(openai(model, 'priority'), model).toBe(2.5);
+      expect(openai(model, 'ultrafast'), model).toBe(6);
+    }
+    expect(openai('gpt-5.5', 'ultrafast')).toBe(6);
+    expect(openai('gpt-6-astra', 'warp')).toBe(6);
+  });
+
+  it("applies Anthropic's fast mode and US-only inference factors, never x1 for an unknown value", () => {
+    expect(anthropic('claude-opus-5-5', {})).toBe(1);
+    expect(anthropic('claude-opus-5-5', { speed: 'standard', inference_geo: 'global' })).toBe(1);
+    expect(anthropic('claude-haiku-4-5', { inference_geo: 'not_available' })).toBe(1);
+    expect(anthropic('claude-opus-5-5', { speed: 'fast' })).toBe(2);
+    expect(anthropic('claude-sonnet-5-6', { speed: 'fast' })).toBe(2);
+    expect(anthropic('claude-opus-5-5', { speed: 'warp' })).toBe(2);
+    expect(anthropic('claude-opus-5-5', { inference_geo: 'us' })).toBe(1.1);
+    expect(anthropic('claude-opus-5-5', { inference_geo: 'eu' })).toBe(1.1);
+    expect(anthropic('claude-opus-5-5', { speed: 'fast', inference_geo: 'us' })).toBeCloseTo(2.2);
+  });
+});
+
 describe('usage reader', () => {
   it('merges Anthropic message_start and cumulative message_delta usage', () => {
     const stream = [

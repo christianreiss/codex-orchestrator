@@ -17,7 +17,7 @@
  * Nothing here keeps a body: the JSON buffer and the partial SSE line are
  * dropped once read, and no text ever reaches a log, a row or an error.
  */
-import type { CreditProvider, MeteredUsage } from './pricing.js';
+import { speedMultiplier, type CreditProvider, type MeteredUsage } from './pricing.js';
 
 /** Largest JSON answer read for usage; a bigger one counts as unmetered. */
 export const JSON_CAP = 16 * 1024 * 1024;
@@ -184,9 +184,10 @@ export function meteredUsage(
     // Without the TTL breakdown every write is a 5-minute write (the default TTL).
     const split = creation && write5m + write1h > 0;
     const tools = isObj(u.server_tool_use) ? u.server_tool_use : null;
-    let multiplier = 1;
-    if (u.speed === 'fast') multiplier *= 2;
-    if (u.inference_geo === 'us') multiplier *= 1.1;
+    let multiplier = speedMultiplier(provider, read.model, typeof u.speed === 'string' ? u.speed : null);
+    // US-only inference; a geography nobody knows is not assumed to be cheaper.
+    const geo = typeof u.inference_geo === 'string' ? u.inference_geo : '';
+    if (!['', 'global', 'not_available'].includes(geo)) multiplier *= 1.1;
     return {
       model: read.model,
       inputTokens: num(u.input_tokens),
@@ -206,8 +207,6 @@ export function meteredUsage(
   const writeDetails = isObj(details?.cache_write_tokens_details) ? (details!.cache_write_tokens_details as Obj) : null;
   const write12h = num(writeDetails?.ttl_12h_tokens);
   const write30m = writeDetails ? num(writeDetails.ttl_30m_tokens) : writes;
-  const tier = (read.serviceTier ?? '').toLowerCase();
-  const multiplier = tier === 'priority' || tier === 'fast' ? 2 : tier === 'flex' ? 0.5 : 1;
   return {
     model: read.model,
     inputTokens: Math.max(0, total - cached - write30m - write12h),
@@ -216,7 +215,7 @@ export function meteredUsage(
     cacheWriteLongTokens: write12h,
     outputTokens: num(u.completion_tokens) || num(u.output_tokens),
     webSearches: 0,
-    multiplier,
+    multiplier: speedMultiplier(provider, read.model, read.serviceTier),
   };
 }
 
