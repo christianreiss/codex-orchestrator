@@ -238,6 +238,10 @@ func reportActivityHook(args []string, stdin io.Reader, stdout io.Writer) error 
 		hook = agentportal.ActivityHook{Event: args[0]}
 	}
 	if subagentHook(hook.AgentID) {
+		if hookEngine() == "kimi" {
+			// Kimi has no per-agent writer or approval state to keep.
+			return nil
+		}
 		switch hook.Event {
 		case "PreToolUse", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "StopFailure", "SubagentStop":
 		default:
@@ -269,9 +273,10 @@ func reportActivityHook(args []string, stdin io.Reader, stdout io.Writer) error 
 // those with the parent's session_id plus agent_id, and a background agent
 // keeps firing tool hooks after the root turn's Stop. They are not root turn
 // boundaries: counting them re-marked an idle prompt as an active turn and
-// held every after_turn delivery until the operator typed.
+// held every after_turn delivery until the operator typed. Kimi also names its
+// root agent (agentportal.SubagentHook).
 func subagentHook(agentID string) bool {
-	return strings.TrimSpace(agentID) != ""
+	return agentportal.SubagentHook(strings.TrimSpace(os.Getenv("CXX_AGENT_PORTAL_ENGINE")), agentID)
 }
 
 // Turn boundaries must outlive the broker's bounded serialized channel callback.

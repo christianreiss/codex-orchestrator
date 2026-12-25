@@ -84,9 +84,6 @@ esac
 	if err != nil {
 		t.Fatalf("native probe: %v: %s", err, stderr.String())
 	}
-	if !promptSeen.Load() || !stopSeen.Load() {
-		t.Fatalf("native hook context missing: prompt=%v stop=%v stdout=%s stderr=%s", promptSeen.Load(), stopSeen.Load(), raw, stderr.String())
-	}
 	reply, id := parseKimiOutput(raw)
 	if reply != "Probe complete." || !kimiSessionID(id) {
 		t.Fatalf("real stream schema: %s", raw)
@@ -109,6 +106,7 @@ esac
 			ID     string          `json:"session_id"`
 			Cwd    string          `json:"cwd"`
 			Client string          `json:"client_type"`
+			Agent  string          `json:"agent_id"`
 			Prompt json.RawMessage `json:"prompt"`
 		}
 		if err := json.Unmarshal(line, &h); err != nil {
@@ -117,10 +115,24 @@ esac
 		if h.ID != id || h.Cwd != root || h.Client != "kimi_code_cli" {
 			t.Fatalf("unexpected hook identity %s", line)
 		}
+		// 2.11.0 and later name the agent on every agent-level hook, the root
+		// included; SessionStart belongs to the session and names none.
+		wantAgent := "main"
+		if h.Event == "SessionStart" {
+			wantAgent = ""
+		}
+		if h.Agent != wantAgent {
+			t.Fatalf("%s agent_id %q, want %q", h.Event, h.Agent, wantAgent)
+		}
 		if h.Event == "UserPromptSubmit" && !bytes.Contains(h.Prompt, []byte(`"text":"probe"`)) {
 			t.Fatalf("unexpected prompt shape: %s", h.Prompt)
 		}
 		seen[h.Event] = true
+	}
+	// After the identity checks: a -p run that exits before its Stop hook fails
+	// here, and must not hide a changed hook payload.
+	if !promptSeen.Load() || !stopSeen.Load() {
+		t.Fatalf("native hook context missing: prompt=%v stop=%v stdout=%s stderr=%s", promptSeen.Load(), stopSeen.Load(), raw, stderr.String())
 	}
 	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop"} {
 		if !seen[event] {
