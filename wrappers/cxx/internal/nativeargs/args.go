@@ -19,8 +19,7 @@ type spec struct {
 }
 
 // Sources: Codex rust-v0.174.0 SharedCliOptions/TuiCli/exec cli.rs (help snapshot re-verified against 0.177.4: testdata/codex-0.177-value-options.json) and Grok Build 1.0.70
-// help/PagerArgs (worker options re-checked against 1.0.77; the complete help tree against 1.0.112 (help tree identical to 1.0.100 except one `worktree rm` help sentence),
-// testdata/grok-1.0.100-help.json). Comma-delimited vectors take one argv value unless num_args
+// help/PagerArgs (worker options re-checked against 1.0.77; the complete help tree against 1.0.116, testdata/grok-1.0.116-help.json). Comma-delimited vectors take one argv value unless num_args
 // explicitly says otherwise. An attached/equal value ends a variadic occurrence.
 var codex = map[string]spec{}
 var grok = map[string]spec{}
@@ -130,6 +129,9 @@ func init() {
 	// behaviour. A bare `-` and non-flag words are still consumed as the prompt.
 	add(grok, optional, "--single", "-p", "--print")
 	add(grok, optional, "--resume", "-r")
+	// 1.0.113+ `--fork [<SESSION_ID_OR_TITLE>]`. Older releases reject the flag
+	// before reading a command, so no launch they accept changes meaning.
+	add(grok, optional, "--fork")
 	add(grok, optional, "--worktree", "-w")
 	add(grok, optional, "--local-workspace")
 	add(grok, optional, "--pool")
