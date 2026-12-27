@@ -1477,12 +1477,13 @@ Informational mail without native continuity cannot spawn a replacement agent.
 
 ## German launch names and translation
 
-With Agent Messaging enabled, each new managed Codex, Claude, Grok or Kimi launch
-gets a random free German female given name from the server's pre-filled pool
-of 664 names (including Claudia, Tanja, Jessica and Paula).
-A new name is not one that could be mistaken, by eye or ear, for a name another agent holds (Rosalie and Rosalia), unless no other free name is left.
-Allocation is transactional and idempotent for a launch ID. The session title is
-`(Claudia) Task title`; the task title is preserved separately.
+With Agent Messaging enabled, each new managed Codex, Claude, Grok or Kimi
+launch gets a random free German female given name from the server's pre-filled
+pool of 664 names (including Claudia, Tanja, Jessica and Paula). A new launch
+avoids names that look or sound like one another agent holds (Rosalie and
+Rosalia) as long as a distinct name is free. Allocation is transactional and
+idempotent for a launch ID. The session title is `(Claudia) Task title`; the
+task title is preserved separately.
 
 New conversations receive a name; resuming the same native transcript restores
 its original recorded name and UUID, including picker/continue resumes discovered

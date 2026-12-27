@@ -224,6 +224,36 @@ describe('external client names', () => {
     expect(snapshot.table('agentNameLeases').get(1)?.endedAt).toBe(now);
   });
 
+  it('gives the renamed holder a name unlike the one the client took', async () => {
+    const replacements = new Set<string | null | undefined>();
+    // The choice is random: every run has to avoid the similar name.
+    for (let i = 0; i < 40; i++) {
+      const fleet = randomUUID(),
+        fleetAddress = randomUUID(),
+        external = randomUUID(),
+        externalAddress = randomUUID(),
+        now = new Date().toISOString();
+      const h = harness({
+        agentSessions: [
+          session(fleet, FLEET, fleetAddress, 'Rosalie', null),
+          { ...session(external, EXTERNAL, externalAddress, null, null), engine: 'external' },
+        ],
+        agentBusAddresses: [address(fleetAddress, FLEET, fleet, 'Rosalie'), { ...address(externalAddress, EXTERNAL, external, null), engine: 'external' }],
+        agentNamePool: pool(['Rosalie', fleet], ['Rosalia', null], ['Ulla', null]),
+        agentNameLeases: [
+          { id: 1, sessionId: fleet, nameKey: 'rosalie', name: 'Rosalie', addressId: fleetAddress, startedAt: now, endedAt: null, cooldownUntil: null },
+        ],
+      });
+      await mutateOwnerState(h.runtime, {
+        kind: 'test.take',
+        payload: {},
+        prepare: (context) => stageLaunchName(context, external, externalAddress, now, {}, 'Rosalie'),
+      });
+      replacements.add(h.state.snapshot().sessions.get(fleet)?.launchName);
+    }
+    expect([...replacements]).toEqual(['Ulla']);
+  });
+
   it('never hands a reserved external name to a fleet launch, and frees it on release', async () => {
     const external = randomUUID(),
       externalAddress = randomUUID(),
