@@ -625,7 +625,6 @@ notice and retry; unavailable data is never presented as zero usage or a healthy
   view of the existing operational logs/events/revision metadata. It adds no
   memory schema and does not turn that retention-bound activity into immutable
   body history.
-  body history.
 - **`api/src/services/client-config.ts`** (facade) and **`api/src/services/client-config/`** — render/store engine-scoped canonical client config from structured and validated native settings. The facade keeps `renderTomlForHost`, `ClientConfigService` and every export; `client-config/{codex,claude,grok,kimi}.ts` each render one engine behind the `EngineRenderer` interface (`renderer.ts`), beside `posture.ts` (security posture and root clamp), `host-overrides.ts`, `managed-mcp.ts` and `toml.ts`. Codex uses native `config.toml` `model` / `model_reasoning_effort`; Claude uses native `settings.json` `model` / `modelSettings[model].effortLevel` and deep-merges the fleet-owned paths. Older Claude models also receive the compatible top-level effort key. The `/sync/bootstrap` config block bakes a per-host Codex copy using either the host API key (secure hosts) or a short-lived MCP bearer (insecure hosts) for the managed HTTP MCP entry, plus a Codex-only BrowserOS MCP entry when the host toggle is enabled. A successfully injected Codex MCP entry also adds a `[[skills.config]]` entry selecting `skill-creator` with `enabled = false`, removing the built-in local workflow that would otherwise outrank fleet discovery.
 - **Native engine configuration** — the Engines page exposes validated native JSON and separate Codex profile editing with server previews and exact revision conflict checks. [Scope and version requirements](NATIVE_CONFIG_SCOPES.md) distinguish managed user defaults from native enterprise policy and local state. Use the [reusable maintenance prompt](prompts/engine-maintenance.md) for subsequent runs. Codex async compaction has a directly saved switch on Engines; it is experimental (under development in CLI 0.163.0) and off unless an operator enables it.
 - **`api/src/services/chatgpt-usage.ts` + `api/src/ops/chatgpt-usage-worker.ts`** — fetches account-level ChatGPT usage within the sole API owner. Eligible enabled accounts are due immediately when no snapshot exists; later refreshes honor `CHATGPT_USAGE_CRON_INTERVAL` (default 900 seconds) and the snapshot's next eligible time. Provider Spark fields remain readable compatibility/history data; Spark host lane selection is retired.
@@ -1418,6 +1417,46 @@ the bare task title remains separate. Naming errors retry without disabling mess
 reception. Headless or receiver-disabled launches retain server/Android labels
 and model context, without a guarantee of native title synchronization.
 
+
+## Memory scopes
+
+Agents keep what they learn in three places, so that scratch notes, the facts of
+one workstream and fleet knowledge do not mix:
+
+| Scope | Tools and address | For |
+| --- | --- | --- |
+| Host | `memory_*` · `memory://` | Notes of one host. No other host sees them. |
+| Project | `project_memory_*` · `project://{slug}/memory/{key}` | Short, durable facts of one workstream, for every host in the project. |
+| Shared | `shared_memory_*` · `shared://{slug}` | Reference documents of the whole fleet: split into sections, searched in full text, safe to append to at the same time. |
+
+**Library → Memories** shows all three as a list or as a map, with search and
+filters for scope, host, project, tag and engine. Owners and admins can correct
+or delete a memory there, add to a shared one and see its history. A change names
+the state it is based on (ETag): if somebody else was faster, it is refused and
+nothing is overwritten.
+
+## How the agent document is assembled
+
+The fleet's rules are kept on the server as versioned Markdown. The finished
+document is built for one host and one engine when it is fetched, and arrives as
+`AGENTS.md` for Codex, `~/.claude/CLAUDE.md` for Claude, `~/.grok/AGENTS.md` for
+Grok and `$KIMI_CODE_HOME/AGENTS.md` for Kimi. From top to bottom it holds:
+
+1. **The fleet's identity and safety floor**, which cannot be removed, with how much
+   agents may do on their own. A host can have a permission level of its own.
+2. **Your rules**: the stored base document, or the parts and custom instructions
+   chosen under **Library → Agent rules**.
+3. **Feature guidance** between `<!-- cxx:managed-features:start -->` and
+   `<!-- cxx:managed-features:end -->`: only the hints that apply to this host, such
+   as Skills, memory, projects, secrets, messaging, Git merges and shared files.
+   Lists of what exists are never part of it.
+4. **The extra instructions of the host**, last.
+
+Every save is a new version that never changes again. The fleet is served the
+newest one or is locked to one; a host can have its own. The wrapper sends the
+SHA-256 of the file it has and gets `unchanged` or the new document, which
+replaces the file in one step. The page shows the document exactly as a chosen
+host and engine receive it.
 
 ## Native memory reminders
 

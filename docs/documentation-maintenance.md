@@ -72,6 +72,39 @@ Manual Markdown lives in `public/admin/manual/articles/`; changing only those
 articles does not require rebuilding the Svelte SPA. Frontend source changes do
 require the frontend checks/build described in the repository instructions.
 
+## Pictures in the README
+
+The console pictures in `docs/img/` show a made-up four-engine fleet under
+`example.net`. With the frontend dependencies and Playwright's Chromium
+installed, take them again after a visible change:
+
+```sh
+cd frontend
+npm run shots:readme                            # every picture
+npm run shots:readme -- hosts active-clients    # only the named ones
+npm run shots:readme -- --origin URL --out DIR  # a trial run against a finished build
+```
+
+The [capture script](../frontend/scripts/readme-shots/capture.ts) starts a local
+Vite server, answers the console from its demo fleet and fails on a missing
+fixture or a page error; no orchestrator or database is needed. With Pillow
+installed, each picture is reduced to 256 colours. The Agents picture also
+refreshes the website's example view.
+
+- **Terminal cards:** after a change to the start screen run
+  `python3 frontend/scripts/readme-shots/terminals.py` from the repository root
+  (Go and Python), then take the four `*-launch` pictures again. The cards come
+  from the real terminal renderer with sample inputs.
+- **Android:** set `ANDROID_FRAMES` to one directory with the three frames the
+  script names, copied from the `phone-a` and `phone-b` output of
+  `mobile/android/tools/screens/capture-all.sh` (see
+  [Android design › Review](android-design.md#review)). Without it the picture is
+  skipped. The frames come from the app's UI tests on an emulator, with their
+  `example.org` test data.
+
+Check the alternative texts in the README against the new pictures: they name
+what the picture shows.
+
 Report the revision checked, the checks actually run and their limits. Source
 and documentation tests do not prove an installation, production migration,
 provider request, device install or interactive accessibility acceptance.

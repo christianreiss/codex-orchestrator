@@ -107,7 +107,7 @@ const SHOTS: Shot[] = [
   { name: "cgx-launch", title: "~ — cgx", terminal: "cgx" },
   { name: "ckx-launch", title: "~ — ckx", terminal: "ckx" },
   { name: "hosts", title: "Hosts", path: "/hosts", show: {}, accessRequest: true },
-  { name: "android-companion", title: "Android companion", android: ["inbox-approval-inline", "quotas-normal"] },
+  { name: "android-companion", title: "Android companion", android: ["overview", "decision-bar", "quotas-multi-account"] },
   { name: "host-detail", title: "Hosts · lab-01.example.net", path: "/hosts/8", show: {}, accessRequest: true },
   { name: "active-clients", title: "Agents", path: "/agents?session=33333333-3333-4333-8333-333333333333", viewport: { width: 1440, height: 1050 }, website: "website/assets/sessions.webp", prepare: async (page) => {
     await page.getByRole("region", { name: "Conversation view" }).getByRole("button", { name: "Wait for 18:00" }).waitFor();
@@ -133,7 +133,7 @@ const SHOTS: Shot[] = [
   { name: "memory-atlas", title: "Library · Memories", path: "/library?type=memories&view=map&layers=tags", viewport: { width: 1440, height: 900 }, prepare: async (page) => {
     await page.getByRole("region", { name: "Memory map" }).waitFor();
   } },
-  { name: "project-board", title: "Projects · Checkout v2", path: "/projects/checkout-v2/board", viewport: { width: 2040, height: 900 } },
+  { name: "project-board", title: "Projects · Checkout v2", path: "/projects/checkout-v2/board", viewport: { width: 2064, height: 900 } },
   { name: "git-director", title: "Git merges · Worktrees", path: "/git-director?view=worktrees", show: {} },
   { name: "git-director-merges", title: "Git merges · A merge that waits", path: "/git-director", prepare: async (page) => {
     await page.getByRole("button", { name: "test/refund-contracts → main" }).click();
@@ -344,7 +344,7 @@ async function compose(browser: Browser, shot: Shot, raw: Capture | null): Promi
   let height = 1040;
   let inner: string;
   if (shot.android) {
-    width = 1100;
+    width = 140 + shot.android.length * 480;
     inner = androidHtml(shot.android);
   } else if (shot.terminal) {
     // One canvas for all four cards, a little larger than the tallest: they stand in pairs at half the page's width.
