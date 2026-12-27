@@ -201,6 +201,33 @@ describe('reset-aware strategy with a 5-hour account (operator report 2026-12-09
     expect(selectForLaunch(p, [ics({ score: 100 }), privat], 95, t)?.id).toBe(1);
   });
 
+  it('uses the 5-hour account that really resets first, also for running scopes (incident 2026-12-27)', () => {
+    // As live: ICS 3 % weekly, reset 17 h before Buffies at 33 %; both hold the 5-hour preference,
+    // so both ranked "within 24 h" and every running scope stayed on Buffies.
+    const at = (iso: string) => Date.parse(iso);
+    const icsLive: PolicyCandidate = { id: 9, score: 3, weekly: 3, fiveHour: true, active: 0, lastSelectedAt: null, weeklyResetsAt: '2026-12-29T03:00:00Z' };
+    const buffies: PolicyCandidate = { id: 10, score: 44, weekly: 33, fiveHour: true, active: 14, lastSelectedAt: null, weeklyResetsAt: '2026-12-29T20:00:00Z' };
+    const dls: PolicyCandidate = { id: 8, score: 0, weekly: 0, fiveHour: false, active: 0, lastSelectedAt: null, weeklyResetsAt: '2027-01-01T11:00:00Z' };
+    const pool = [dls, icsLive, buffies];
+    for (const moment of ['2026-12-27T06:20:00Z', '2026-12-27T13:50:00Z', '2026-12-28T02:30:00Z', '2026-12-28T03:30:00Z']) {
+      expect(ids(resetAwareOrder(p, pool, at(moment)))).toEqual([9, 10, 8]);
+      expect(rebalanceTarget(p, 10, pool, '2026-12-27T05:58:53Z', at(moment), 100)?.id).toBe(9);
+      expect(rebalanceTarget(p, 9, pool, '2026-12-27T05:58:53Z', at(moment), 100)).toBeNull();
+    }
+    // The real reset decides, not the score: the earlier account goes first when it is the fuller one too.
+    const fuller = [dls, { ...icsLive, score: 60, weekly: 60 }, { ...buffies, score: 5, weekly: 5 }];
+    expect(ids(resetAwareOrder(p, fuller, at('2026-12-27T13:50:00Z')))).toEqual([9, 10, 8]);
+    // More than a window ahead of its pace (80 % with half of its week gone) it still keeps its place, from either side.
+    const ahead = [dls, { ...icsLive, score: 80, weekly: 80, weeklyResetsAt: '2026-12-31T03:00:00Z' }, { ...buffies, weeklyResetsAt: '2026-12-31T20:00:00Z' }];
+    expect(ids(resetAwareOrder(p, ahead, at('2026-12-27T13:50:00Z')))).toEqual([9, 10, 8]);
+    expect(rebalanceTarget(p, 9, ahead, '2026-12-27T05:58:53Z', at('2026-12-27T13:50:00Z'), 100)).toBeNull();
+    expect(rebalanceTarget(p, 10, ahead, '2026-12-27T05:58:53Z', at('2026-12-27T13:50:00Z'), 100)?.id).toBe(9);
+    // Resets less than an hour apart are not worth a rebuilt cache, and the dwell still holds.
+    const close = [dls, { ...icsLive, weeklyResetsAt: '2026-12-29T19:30:00Z' }, buffies];
+    expect(rebalanceTarget(p, 10, close, '2026-12-27T05:58:53Z', at('2026-12-27T13:50:00Z'), 100)).toBeNull();
+    expect(rebalanceTarget(p, 10, pool, '2026-12-27T13:45:00Z', at('2026-12-27T13:50:00Z'), 100)).toBeNull();
+  });
+
   it('settles a running scope where a launch would go (the pick is a fixed point of the move rule)', () => {
     const pool = [ics(), privat];
     const launch = selectForLaunch(p, pool, 95, t)!.id;

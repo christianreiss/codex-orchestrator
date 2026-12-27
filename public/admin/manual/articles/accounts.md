@@ -142,7 +142,7 @@ Weekly quota left at a reset is lost, while quota of a week that has just begun 
 
 - An account whose 5-hour window is full is skipped until that window resets.
 - An account without a known weekly reset comes after the others. Unlimited accounts come last.
-- An account with a 5-hour window counts as resetting within a day while it is not far ahead of its weekly pace. Otherwise its 5-hour windows would pass unused.
+- An account with a 5-hour window counts as resetting within a day while it is not far ahead of its weekly pace. Otherwise its 5-hour windows would pass unused. Between two such accounts the one whose week ends first goes first.
 - A running session moves to an account that resets sooner only if it does so at least an hour sooner, not within the next 30 minutes, and has 5 points of room. Work gathers on one account at a time, so expect more switches than with Balanced.
 
 ## Where sessions run

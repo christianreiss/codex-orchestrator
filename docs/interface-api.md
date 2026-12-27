@@ -4523,7 +4523,9 @@ reset (*Account quota reserve* → Release before the reset). A stored policy fr
     a full 5-hour window is about 25 weekly points. While such an account is less than one window ahead of
     its weekly pace (weekly used below the share of its week that has passed plus 25 points), it ranks as if
     its week ended within 24 h. An account without a 5-hour window that resets within those 24 h still goes
-    first. Further ahead the preference ends, so the 5-hour account is spread over its week. Launches and moves of running scopes use the same
+    first. Between two 5-hour accounts the real weekly reset decides, and the earlier one keeps its place until it is full,
+    also further ahead of its pace, as long as a later one holds the preference (`fiveHourPreferred`, since 2026-12-27;
+    before, they tied and a running scope stayed on the later one). Otherwise the preference ends further ahead, so the 5-hour account is spread over its week. Launches and moves of running scopes use the same
     deadline, and the reason in `recommendation.message` names the 5-hour window.
     Open drains still come first: the indicator orders only the strategy. Auto-drain selection is
     unchanged, because a drain pulls every scope and a 5-hour account cannot absorb that.

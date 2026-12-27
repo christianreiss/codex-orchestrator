@@ -622,12 +622,50 @@ const WEEK_MS = 7 * 86_400_000;
  * account is spread over its week instead of being run dry early. A full
  * 5-hour window puts it behind the ceilings by its score anyway, and only
  * until that window resets.
+ *
+ * `preferred` are the accounts of the pool that hold this preference
+ * (`fiveHourPreferred`); by default the account is judged on its own.
  */
-export function rankDeadline(account: Ranked, now: number): number | null {
+export function rankDeadline(account: Ranked, now: number, preferred: ReadonlySet<number> = fiveHourPreferred([account], now)): number | null {
   const deadline = weeklyDeadline(account.weeklyResetsAt, now);
-  if (deadline === null || !account.fiveHour || typeof account.weekly !== 'number') return deadline;
-  const elapsed = Math.min(1, Math.max(0, 1 - (deadline - now) / WEEK_MS));
-  return account.weekly < elapsed * 100 + FIVE_HOUR_WINDOW_WEEKLY_POINTS ? Math.min(deadline, now + FIVE_HOUR_RANK_MS) : deadline;
+  return deadline !== null && preferred.has(account.id) ? Math.min(deadline, now + FIVE_HOUR_RANK_MS) : deadline;
+}
+
+/**
+ * The accounts of a pool that hold the 5-hour preference of `rankDeadline`:
+ * every 5-hour account less than one window ahead of its weekly pace, and
+ * every 5-hour account whose week ends before such a one. Among 5-hour
+ * accounts the one that expires first is used first, until it is full
+ * (operator decision 2026-12-27): without the second half it would lose its
+ * place to the later one at the pace line and get it back an hour later, and
+ * the running scopes would move back and forth. They tie in `rankDeadline`,
+ * so their real weekly resets decide (`resetAwareOrder`, `resetLead`).
+ */
+export function fiveHourPreferred(pool: readonly Ranked[], now: number): ReadonlySet<number> {
+  const dated = pool.flatMap((a) => {
+    const reset = a.fiveHour && typeof a.weekly === 'number' ? weeklyDeadline(a.weeklyResetsAt, now) : null;
+    if (reset === null) return [];
+    const elapsed = Math.min(1, Math.max(0, 1 - (reset - now) / WEEK_MS));
+    return [{ id: a.id, reset, onPace: a.weekly! < elapsed * 100 + FIVE_HOUR_WINDOW_WEEKLY_POINTS }];
+  });
+  const last = Math.max(-Infinity, ...dated.filter((a) => a.onPace).map((a) => a.reset));
+  return new Set(dated.filter((a) => a.reset <= last).map((a) => a.id));
+}
+
+/**
+ * How much earlier `target` expires than `current` for a move of a running
+ * scope (ms; negative: later), or null when the target has no proven weekly
+ * reset. It compares the deadlines of the order (`rankDeadline`), but two
+ * accounts that both hold the 5-hour preference by their real weekly resets:
+ * the preference puts both at "within 24 h", and that tie kept every running
+ * scope on the later one while the earlier one expired unused (incident
+ * 2026-12-27: 4 % used and 17 h earlier, against 33 %).
+ */
+function resetLead(current: Ranked, target: Ranked, now: number, preferred: ReadonlySet<number>): number | null {
+  const real = preferred.has(current.id) && preferred.has(target.id);
+  const deadline = (a: Ranked) => (real ? weeklyDeadline(a.weeklyResetsAt, now) : rankDeadline(a, now, preferred));
+  const to = deadline(target);
+  return to === null ? null : (deadline(current) ?? Infinity) - to;
 }
 
 /** Whether `rankDeadline` moved the account forward: a 5-hour account within one window of its weekly pace. */
@@ -830,7 +868,8 @@ function ceilingTier(policy: AccountPolicy, account: Pick<Ranked, 'score' | 'wee
  * below the hard ceiling, each group by weekly reset, earliest first. An
  * account whose proven weekly reset is within `use_up_before_reset_hours`
  * counts with the first group up to the hard ceiling (`ceilingTier`), so its
- * last points go before they expire. This is
+ * last points go before they expire. Accounts that tie because both hold the
+ * 5-hour preference (`rankDeadline`) go by their real weekly reset. This is
  * earliest-deadline-first, which leaves the least quota to expire whatever the
  * demand turns out to be; the needed burn rate (unused share / time left) only
  * describes the urgency, sorting by it would strand a small early remainder
@@ -838,10 +877,11 @@ function ceilingTier(policy: AccountPolicy, account: Pick<Ranked, 'score' | 'wee
  * (`weeklyDeadline`) sorts after every dated one, so missing data never looks
  * urgent. Accounts at the hard ceiling come last, least used first.
  */
-export function resetAwareOrder<T extends Ranked>(policy: AccountPolicy, accounts: T[], now: number): T[] {
+export function resetAwareOrder<T extends Ranked>(policy: AccountPolicy, accounts: T[], now: number, preferred = fiveHourPreferred(accounts, now)): T[] {
   const key = (a: T) => {
     const tier = ceilingTier(policy, a, now);
-    return { tier, deadline: tier === 2 ? Infinity : (rankDeadline(a, now) ?? Infinity) };
+    const reset = tier === 2 ? null : weeklyDeadline(a.weeklyResetsAt, now);
+    return { tier, deadline: reset === null ? Infinity : (rankDeadline(a, now, preferred) ?? reset), reset: reset ?? Infinity };
   };
   return accounts
     .map((account) => ({ account, ...key(account) }))
@@ -849,6 +889,7 @@ export function resetAwareOrder<T extends Ranked>(policy: AccountPolicy, account
       (a, b) =>
         a.tier - b.tier ||
         (a.deadline === b.deadline ? 0 : a.deadline < b.deadline ? -1 : 1) ||
+        (a.reset === b.reset ? 0 : a.reset < b.reset ? -1 : 1) ||
         effective(a.account.score) - effective(b.account.score) ||
         (a.account.active ?? 0) - (b.account.active ?? 0) ||
         a.account.id - b.account.id,
@@ -954,9 +995,9 @@ function resetAwareMove(
   now: number,
 ): PolicyCandidate | null {
   const tier = ceilingTier(policy, current, now);
-  // The order's own deadline (`rankDeadline`), so a launch pick is also where a running scope settles.
-  const currentDeadline = rankDeadline(current, now) ?? Infinity;
-  for (const target of resetAwareOrder(policy, others, now)) {
+  // Judged with the bound account, as a launch sees the pool.
+  const preferred = fiveHourPreferred([current, ...others], now);
+  for (const target of resetAwareOrder(policy, others, now, preferred)) {
     const targetTier = ceilingTier(policy, target, now);
     if (targetTier === 2 || targetTier > tier) return null;
     // A running scope goes onto an account past its soft ceiling (near its reset) only with
@@ -964,12 +1005,13 @@ function resetAwareMove(
     // only when nothing else is below the hard ceiling (`resetAwareLaunch`).
     if (targetTier < tier && thinNearReset(policy, target, now)) continue;
     if (targetTier < tier) return target;
-    const deadline = rankDeadline(target, now);
+    // The order's own deadlines, so a launch pick is also where a running scope settles.
+    const lead = resetLead(current, target, now, preferred);
     // Sorted by deadline: no later entry of this tier has an earlier one.
-    if (deadline === null || currentDeadline - deadline < RESET_LEAD_MS) return null;
+    if (lead === null || lead < RESET_LEAD_MS) return null;
     const limit = tier === 0 && !usesUpBeforeReset(policy, target, now) ? policy.soft_ceiling : policy.hard_ceiling;
-    const reset = weeklyDeadline(target.weeklyResetsAt, now) ?? deadline;
-    if (reset - now >= RESET_HORIZON_MS && effective(target.score) <= limit - RESET_ROOM_POINTS) return target;
+    const reset = weeklyDeadline(target.weeklyResetsAt, now);
+    if (reset !== null && reset - now >= RESET_HORIZON_MS && effective(target.score) <= limit - RESET_ROOM_POINTS) return target;
   }
   return null;
 }
