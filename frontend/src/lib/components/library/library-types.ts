@@ -1,16 +1,9 @@
 /**
- * The Library's content types. Four of them (skills, subagents, commands,
- * reply styles) are plain named documents and share one list and one editor;
- * agent rules and memories have their own screens but live on the same type
- * switch.
+ * The Library's kinds. Skills, subagents, commands and reply styles are plain named documents that
+ * share one list and one editor; agent rules and memories have screens of their own under the same tabs.
  */
 import type { Component } from "svelte";
-import Layers from "@lucide/svelte/icons/layers";
-import Bot from "@lucide/svelte/icons/bot";
-import SquareTerminal from "@lucide/svelte/icons/square-terminal";
-import Palette from "@lucide/svelte/icons/palette";
-import Brain from "@lucide/svelte/icons/brain";
-import ScrollText from "@lucide/svelte/icons/scroll-text";
+import ClaudeMark from "./ClaudeMark.svelte";
 import { skillsApi } from "#lib/api/skills.ts";
 import { subagentsApi, subagentsKeys } from "#lib/api/subagents.ts";
 import { commandsApi, commandsKeys } from "#lib/api/commands.ts";
@@ -32,48 +25,21 @@ export function isArtifactType(value: string | null | undefined): value is Artif
   return !!value && (ARTIFACT_TYPE_IDS as readonly string[]).includes(value);
 }
 
-/** One entry on the type switch. `href` is where the chip goes. */
 export type LibraryTypeMeta = {
   id: LibraryTypeId;
-  /** Plain label shown on the chip and in the page description. */
   label: string;
-  /** The canonical term, kept as helper text. */
-  canonical?: string;
-  /** One line under the page title. */
-  description: string;
-  /** Claude-native content has no counterpart on any other engine; hidden while Claude is off fleet-wide. */
+  /** Claude Code reads it, no other engine does: its tab carries Claude's logo, and is gone while Claude is off fleet-wide. */
   claudeOnly: boolean;
-  icon: Component;
+  icon?: Component<{ class?: string }>;
 };
 
-/** Shown once, as the caption of the type switch, while a Claude-only type is open. */
-export const CLAUDE_ONLY_NOTE = "Claude-only: synced to Claude Code hosts, ignored by every other engine.";
-
 export const LIBRARY_TYPES: readonly LibraryTypeMeta[] = [
-  {
-    id: "skills", label: "Skills", icon: Layers, claudeOnly: false,
-    description: "Reusable step-by-step procedures agents can invoke by name.",
-  },
-  {
-    id: "agent-rules", label: "Agent rules", canonical: "fleet instructions · AGENTS.md", icon: ScrollText, claudeOnly: false,
-    description: "The instructions every agent in the fleet starts from.",
-  },
-  {
-    id: "memories", label: "Memories", icon: Brain, claudeOnly: false,
-    description: "Durable notes agents keep across sessions, by fleet, project and host.",
-  },
-  {
-    id: "subagents", label: "Subagents", icon: Bot, claudeOnly: true,
-    description: "Focused assistants Claude can delegate to.",
-  },
-  {
-    id: "commands", label: "Commands", canonical: "slash commands", icon: SquareTerminal, claudeOnly: true,
-    description: "Reusable slash-command prompts.",
-  },
-  {
-    id: "output-styles", label: "Reply styles", canonical: "output styles", icon: Palette, claudeOnly: true,
-    description: "How Claude formats and phrases its replies.",
-  },
+  { id: "skills", label: "Skills", claudeOnly: false },
+  { id: "agent-rules", label: "Agent rules", claudeOnly: false },
+  { id: "memories", label: "Memories", claudeOnly: false },
+  { id: "subagents", label: "Subagents", claudeOnly: true, icon: ClaudeMark },
+  { id: "commands", label: "Commands", claudeOnly: true, icon: ClaudeMark },
+  { id: "output-styles", label: "Reply styles", claudeOnly: true, icon: ClaudeMark },
 ];
 
 /** The types to offer: Claude-native ones disappear while Claude is switched off fleet-wide. */
@@ -100,26 +66,25 @@ export function libraryDocHref(type: DocTypeId, slug: string): string {
 
 // ---- list configuration -----------------------------------------------------
 
-export type StatusBadge = { label: string; variant: "secondary" };
-
 /** What the shared list shows for one document, whatever API it came from. */
 export type LibraryRow = {
   slug: string;
   name: string;
   description: string | null;
-  /** Only an exception earns a chip: a managed or imported source, or a deleted document. A healthy row has none. */
-  status: StatusBadge | null;
+  /** Where it comes from when it is not this fleet's own ("Built in", "Matt Pocock"). Such a document is read-only here. */
+  source: string | null;
   updatedAt: string | null;
-  /** Managed or synchronized rows cannot be deleted from the console. */
-  locked: boolean;
-  /** Soft-deleted: hosts no longer get it, and the only action left is Restore in the editor. */
-  deleted: boolean;
+  /** Hosts no longer get it; Restore brings it back. */
+  deletedAt: string | null;
 };
 
-/** The one sentence every delete surface (list, editor, dialog) uses for what deleting means. */
-export function deleteConsequence(singular: string): string {
-  return `Hosts stop receiving this ${singular}. You can bring it back with Restore, or by creating it again with the same slug.`;
-}
+export const capitalized = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+
+/** The slug a name leads to: "Deploy verify" becomes "deploy-verify". */
+export const slugOf = (name: string): string => name.trim().toLowerCase().replace(/[^a-z0-9._]+/g, "-").replace(/^[-._]+|-+$/g, "");
+
+/** The one sentence every delete surface (list, editor) uses for what deleting means. */
+export const deleteConsequence = (singular: string): string => `Hosts stop getting this ${singular}. Restore brings it back.`;
 
 export type CreateInput = { slug: string; name: string; description: string };
 
@@ -127,6 +92,7 @@ export type DocListConfig = {
   id: DocTypeId;
   /** "skill", "subagent", "reply style": used in buttons, toasts and dialogs. */
   singular: string;
+  plural: string;
   /** Skills carry a display name distinct from the slug at creation time. */
   hasDisplayName: boolean;
   slugPlaceholder: string;
@@ -143,13 +109,11 @@ export type DocListConfig = {
   deleteNote: string;
 };
 
-function skillStatus(row: SkillRow): StatusBadge | null {
-  if (row.deleted_at) return { label: "deleted", variant: "secondary" };
-  if (row.source_type?.trim()) {
-    return { label: row.source_type.toLowerCase().includes("mattpocock") ? "Matt Pocock" : row.source_type, variant: "secondary" };
-  }
-  if (row.managed) return { label: "managed", variant: "secondary" };
-  return null;
+/** Where a skill comes from; null for the fleet's own. */
+export function skillSource(row: Pick<SkillRow, "managed" | "source_type">): string | null {
+  const type = row.source_type?.trim();
+  if (type) return type.toLowerCase().includes("mattpocock") ? "Matt Pocock" : type;
+  return row.managed ? "Built in" : null;
 }
 
 function skillManifest({ slug, name, description }: CreateInput): string {
@@ -163,10 +127,9 @@ function artifactRow(row: ArtifactView): LibraryRow {
     slug: row.slug,
     name: row.display_name || row.slug,
     description: row.description,
-    status: row.deleted_at ? { label: "deleted", variant: "secondary" } : null,
+    source: null,
     updatedAt: row.updated_at ?? null,
-    locked: false,
-    deleted: !!row.deleted_at,
+    deletedAt: row.deleted_at ?? null,
   };
 }
 
@@ -174,7 +137,7 @@ function artifactConfig(
   id: ArtifactTypeId,
   api: ClaudeArtifactApi,
   keys: { all: readonly string[]; list: () => readonly string[] },
-  text: Pick<DocListConfig, "singular" | "slugPlaceholder" | "descriptionPlaceholder" | "emptyDescription">,
+  text: Pick<DocListConfig, "singular" | "plural" | "slugPlaceholder" | "descriptionPlaceholder" | "emptyDescription">,
 ): DocListConfig {
   return {
     id,
@@ -206,10 +169,11 @@ export const DOC_LISTS: Record<DocTypeId, DocListConfig> = {
   skills: {
     id: "skills",
     singular: "skill",
+    plural: "skills",
     hasDisplayName: true,
-    slugPlaceholder: "e.g. project-coordination",
-    descriptionPlaceholder: "When this skill should be invoked…",
-    emptyDescription: "Skills give agents reusable step-by-step procedures they can invoke by name.",
+    slugPlaceholder: "project-coordination",
+    descriptionPlaceholder: "Use it when …",
+    emptyDescription: "A skill is a procedure agents can call by name.",
     listKey: ["skills"],
     invalidateKey: ["skills"],
     load: async () =>
@@ -217,10 +181,9 @@ export const DOC_LISTS: Record<DocTypeId, DocListConfig> = {
         slug: row.slug,
         name: row.display_name || row.slug,
         description: row.description ?? null,
-        status: skillStatus(row),
+        source: skillSource(row),
         updatedAt: row.updated_at ?? null,
-        locked: !!row.managed || !!row.source_type?.trim(),
-        deleted: !!row.deleted_at,
+        deletedAt: row.deleted_at ?? null,
       })),
     create: (input) =>
       skillsApi.store({ slug: input.slug, display_name: input.name, description: input.description, manifest: skillManifest(input) }),
@@ -233,21 +196,24 @@ export const DOC_LISTS: Record<DocTypeId, DocListConfig> = {
   },
   subagents: artifactConfig("subagents", subagentsApi, subagentsKeys, {
     singular: "subagent",
-    slugPlaceholder: "e.g. code-reviewer",
-    descriptionPlaceholder: "When this subagent should be invoked…",
-    emptyDescription: "Subagents are focused, reusable assistants Claude can delegate to. Create one to get started.",
+    plural: "subagents",
+    slugPlaceholder: "code-reviewer",
+    descriptionPlaceholder: "Use it when …",
+    emptyDescription: "A subagent is an assistant Claude hands a task to.",
   }),
   commands: artifactConfig("commands", commandsApi, commandsKeys, {
     singular: "command",
-    slugPlaceholder: "e.g. review",
-    descriptionPlaceholder: "What this command does…",
-    emptyDescription: "Commands are reusable slash-command prompts Claude can run on demand.",
+    plural: "commands",
+    slugPlaceholder: "review",
+    descriptionPlaceholder: "Reviews the current diff",
+    emptyDescription: "A command is a prompt you start in Claude Code with a slash.",
   }),
   "output-styles": artifactConfig("output-styles", outputStylesApi, outputStylesKeys, {
     singular: "reply style",
-    slugPlaceholder: "e.g. concise",
-    descriptionPlaceholder: "What this reply style changes…",
-    emptyDescription: "Reply styles change how Claude formats and phrases its responses.",
+    plural: "reply styles",
+    slugPlaceholder: "concise",
+    descriptionPlaceholder: "Short answers, result first",
+    emptyDescription: "A reply style changes how Claude words its answers.",
   }),
 };
 

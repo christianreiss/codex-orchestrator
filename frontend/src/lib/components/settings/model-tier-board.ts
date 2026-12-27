@@ -25,7 +25,7 @@ export function deviations(models: readonly Placed[], draft: TierDraft): number 
   return models.filter((model) => (draft[tierKey(model)] ?? model.tier) !== model.default_tier).length;
 }
 
-/** The registry defaults as a draft ("Reset all to defaults"). */
+/** The registry defaults as a draft ("Back to defaults"). */
 export function defaultsDraft(models: readonly Placed[]): TierDraft {
   return Object.fromEntries(models.map((model) => [tierKey(model), model.default_tier]));
 }

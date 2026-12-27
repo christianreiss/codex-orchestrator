@@ -1,13 +1,15 @@
 <script lang="ts">
   /**
-   * The one control that chooses a backend, for a gateway key, a new key and an
-   * API: follow the API, one of the engines, or the provider's API keys, all on
-   * one level. A choice nobody would answer is disabled and says why. It edits a
-   * draft; the surrounding form saves it.
+   * The one control that chooses who answers, for an app key, a new key and an API: the API's own choice,
+   * a subscription or the provider's API keys, all on one level. A choice nobody would answer is disabled
+   * and says why. It edits a draft; the surrounding form saves it.
    */
-  import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
+  import Info from "@lucide/svelte/icons/info";
+  import KeyRound from "@lucide/svelte/icons/key-round";
+  import ChoiceList from "#lib/components/access/ChoiceList.svelte";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
   import { providerKeysQuery } from "#lib/api/provider-keys.ts";
   import type { ApiBackendEngine, ApiFallback, ApiSurfaceRow } from "#lib/api/types.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
@@ -19,7 +21,7 @@
   type Props = {
     id: string;
     draft: BackendDraft;
-    /** The saved backend: it stays offered, also when it no longer answers. */
+    /** The saved choice: it stays offered, also when it no longer answers. */
     stored?: BackendDraft;
     surface: ApiSurfaceRow | undefined;
     /** A key may follow its API; an API follows nothing. */
@@ -39,13 +41,17 @@
   $effect(() => {
     void keysQuery.data;
   });
-  const canReadKeys = $derived($authStore.can("auth.read_metadata"));
   const provider = $derived(surface?.provider_label ?? "Provider");
-
   const context = $derived(summaryContext($fleet.isEnabled, keysQuery.data?.keys));
-  const words = (route: BackendDraft) => summaryPhrase(backendSummary(draftRoute(route, surface), surface, context));
+
   const followReason = $derived(followBlocked(surface, context));
-  const followDisabled = $derived(Boolean(followReason) && draft.mode !== "follow" && stored?.mode !== "follow");
+  const follow = $derived.by(() => {
+    const now = surface ? `Now ${summaryPhrase(backendSummary(draftRoute(FOLLOW_API, surface), surface, context))}.` : "";
+    return {
+      value: "follow", label: "Follow the API", description: surface ? `${now} ${followReason ?? "Changes with the API."}` : "Uses whatever answers the API.",
+      disabled: Boolean(followReason) && draft.mode !== "follow" && stored?.mode !== "follow",
+    };
+  });
 
   const providerReason = $derived.by(() => {
     if (sourceReason) return sourceReason;
@@ -57,150 +63,96 @@
   });
 
   const ENGINES = Object.keys(BACKEND_LABEL) as ApiBackendEngine[];
-  const engineTitle = (value: ApiBackendEngine) => `${BACKEND_LABEL[value]}${$fleet.isEnabled(value) ? "" : " (off)"}`;
+  const engineChoice = (value: ApiBackendEngine) => ({ value, engine: value, label: `${BACKEND_LABEL[value]}${$fleet.isEnabled(value) ? "" : " (off)"}` });
   // Engines switched on fleet-wide, plus the chosen and the saved one so the way back stays visible when it is off.
-  const engineChoices = $derived(ENGINES.filter((value) => $fleet.isEnabled(value)
+  const offered = $derived(ENGINES.filter((value) => $fleet.isEnabled(value)
     || [draft, stored].some((route) => route?.mode === "subscription" && route.engine === value)
     || (Boolean(engineReason) && surface?.backend === value)));
   /** Why an engine cannot answer instead: leaving the provider changes the source, another engine changes the engine. */
   const engineBlocked = (value: ApiBackendEngine) => (draft.mode === "provider" && sourceReason) || (engineReason && value !== surface?.backend ? engineReason : null);
 
+  const choices = $derived([
+    ...(allowFollow ? [follow] : []),
+    ...offered.map((value) => ({ ...engineChoice(value), aside: "Subscription", description: engineBlocked(value) || undefined, disabled: Boolean(engineBlocked(value)) })),
+    {
+      value: "provider", label: `${provider} API key`, icon: KeyRound, aside: "Billed per request",
+      description: draft.mode !== "provider" && providerReason ? providerReason : `Sent unchanged to ${provider}, billed to your account there.`,
+      disabled: draft.mode !== "provider" && Boolean(providerReason),
+    },
+  ]);
+  function choose(value: string): void {
+    if (value === "follow") onChange(FOLLOW_API);
+    else if (value !== "provider") onChange(engineDraft(value as ApiBackendEngine));
+    else if (draft.mode !== "provider") onChange({ mode: "provider", engine: draft.engine, keyId: null, fallback: null });
+  }
+
   /** The engine behind a provider answer: the draft's, else the API's. */
   const engine = $derived<ApiBackendEngine | null>(draft.engine ?? surface?.backend ?? null);
-  const fallbackEngines = $derived(ENGINES.filter((value) => $fleet.isEnabled(value) || value === engine));
-
-  /** The engine a new fallback starts with: the current one while it is on, else the first that is. */
+  /** The engine a new takeover starts with: the current one while it is on, else the first that is. */
   const startEngine = () => (engine && (engineReason || $fleet.isEnabled(engine)) ? engine : $fleet.enabled[0] ?? engine);
 
   const draining = $derived(draft.fallback === "credit_drain");
   /** Only a provider whose keys can carry a monthly credit offers to spend nothing else. */
   const canDrain = $derived(draining || (surface?.provider !== undefined && CREDIT_PROVIDERS.includes(surface.provider)));
   const drainReason = $derived(draining || stored?.fallback === "credit_drain" ? null : drainBlocked(keysQuery.data?.keys, surface));
-  const setFallback = (fallback: ApiFallback) => onChange({ ...draft, fallback, engine: fallback && !draft.fallback ? startEngine() : draft.engine });
-  const pinnedWithoutCredit = $derived(draining && draft.keyId !== null && keysQuery.data?.keys.some((key) => key.id === draft.keyId && !key.credit));
+  const takeovers = $derived([
+    { value: "never", label: "Never", description: "A request no key can answer fails (503)." },
+    { value: "emulated", label: "When no key can answer", description: "Every key is tried first, also those without monthly credit, which are billed." },
+    ...(canDrain ? [{ value: "credit_drain", label: "When the monthly credit is used up", description: drainReason ?? "Nothing is billed. Embeddings and the like then fail (402) until it renews.", disabled: Boolean(drainReason) }] : []),
+  ]);
+  function setTakeover(value: string): void {
+    const fallback = (value === "never" ? null : value) as ApiFallback;
+    onChange({ ...draft, fallback, engine: fallback && !draft.fallback ? startEngine() : draft.engine });
+  }
 
   const keyOptions = $derived([
-    { value: "any", label: `Any ${provider} key, in failover order` },
+    { value: "any", label: `Any ${provider} key` },
     ...(keysQuery.data ? menuProviderKeys(keysQuery.data.keys, surface?.provider) : []).map((key) => ({
       value: String(key.id), label: `${key.label} (${key.hint})${key.reason ? ` · ${key.reason}` : ""}`, disabled: !key.usable && key.id !== draft.keyId,
     })),
   ]);
-  const keysReason = $derived(!canReadKeys ? missingCapabilityReason("auth.read_metadata") : keysQuery.isError ? "The provider keys could not be read." : null);
+  const keysReason = $derived(sourceReason ?? (!$authStore.can("auth.read_metadata") ? missingCapabilityReason("auth.read_metadata") : keysQuery.isError ? "The provider keys could not be read." : null));
+  const pinnedWithoutCredit = $derived(draining && draft.keyId !== null && keysQuery.data?.keys.some((key) => key.id === draft.keyId && !key.credit));
+  const keyHint = $derived(
+    keysReason ? keysReason
+      : pinnedWithoutCredit ? "This key has no monthly credit, so it is not used while only credit is spent."
+      : draining ? (draft.keyId === null ? "The key whose credit renews soonest goes first." : "Tried first while it has credit left, then the other keys with credit.")
+      : draft.keyId === null ? "Keys with credit left go first. When one fails, the next takes over."
+      : "Tried first, also before keys with credit left. The others take over if it fails.",
+  );
 </script>
 
-{#snippet dot(value: ApiBackendEngine)}<span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={`hsl(var(--persona-${value}))`} aria-hidden="true"></span>{/snippet}
-
-<div class="grid min-w-0 gap-3">
-  <div role="radiogroup" aria-label="Who answers" class="grid gap-2">
-    {#if allowFollow}
-      <ChoiceCard
-        size="sm"
-        title="Follow the API"
-        description={!surface ? "Uses whatever answers the API." : followReason ? `Now ${words(FOLLOW_API)}. ${followReason}` : `Now ${words(FOLLOW_API)}. Changes with the API.`}
-        checked={draft.mode === "follow"}
-        disabled={disabled || followDisabled}
-        onSelect={() => onChange(FOLLOW_API)}
-      />
-    {/if}
-    {#each engineChoices as value (value)}
-      <ChoiceCard
-        size="sm"
-        title={engineTitle(value)}
-        description={engineBlocked(value) || "Answers and spends its subscription quota."}
-        checked={draft.mode === "subscription" && draft.engine === value}
-        disabled={disabled || Boolean(engineBlocked(value))}
-        onSelect={() => onChange(engineDraft(value))}
-      >
-        {#snippet badge()}{@render dot(value)}{/snippet}
-      </ChoiceCard>
-    {/each}
-    <ChoiceCard
-      size="sm"
-      title={`${provider} API key`}
-      description={draft.mode !== "provider" && providerReason ? providerReason : `Forwarded unchanged to ${provider} and billed to that account.`}
-      checked={draft.mode === "provider"}
-      disabled={disabled || (draft.mode !== "provider" && Boolean(providerReason))}
-      onSelect={() => { if (draft.mode !== "provider") onChange({ mode: "provider", engine: draft.engine, keyId: null, fallback: null }); }}
-    />
-  </div>
+<div class="grid min-w-0 gap-5">
+  <ChoiceList label="Who answers" {choices} value={draft.mode === "subscription" ? draft.engine : draft.mode} onChange={choose} {disabled} />
 
   {#if draft.mode === "provider"}
-    <div class="grid gap-3 rounded-md border bg-muted/30 p-3">
-      <div class="grid gap-1.5">
-        <Label for={`${id}-key`}>Provider key</Label>
-        <SimpleSelect
-          id={`${id}-key`}
-          class="w-full"
-          value={draft.keyId === null ? "any" : String(draft.keyId)}
-          options={keyOptions}
-          placeholder="A stored key"
-          disabled={disabled || Boolean(keysReason ?? sourceReason)}
-          aria-describedby={`${id}-key-hint`}
-          onValueChange={(value) => onChange({ ...draft, keyId: value === "any" ? null : Number(value) })}
-        />
-        <p id={`${id}-key-hint`} class="text-caption text-muted-foreground">
-          {keysReason ?? sourceReason ?? (pinnedWithoutCredit
-            ? "This key has no monthly credit, so it is not used while only the credit is spent."
-            : draining && draft.keyId !== null
-            ? `Tried first while it has credit left; then the other ${provider} keys with credit.`
-            : draining
-            ? "The key whose credit renews soonest goes first."
-            : draft.keyId === null
-            ? "Keys with monthly credit left go first; when a key fails, the next one takes over."
-            : `Tried first, also ahead of keys with monthly credit left; the other ${provider} keys take over when it fails.`)}
-        </p>
-      </div>
-      <div class="grid gap-1.5">
-        <p id={`${id}-fallback`} class="text-body-sm font-medium">When to use a subscription</p>
-        <div role="radiogroup" aria-labelledby={`${id}-fallback`} class="grid gap-2">
-          <ChoiceCard
-            size="sm"
-            title="Never"
-            description="A request no key can answer fails with 503."
-            checked={draft.fallback === null}
-            disabled={disabled || Boolean(sourceReason)}
-            onSelect={() => setFallback(null)}
-          />
-          <ChoiceCard
-            size="sm"
-            title="When no key can answer"
-            description="Every key is tried first, also keys without monthly credit, which bill the account."
-            checked={draft.fallback === "emulated"}
-            disabled={disabled || Boolean(sourceReason)}
-            onSelect={() => setFallback("emulated")}
-          />
-          {#if canDrain}
-            <ChoiceCard
-              size="sm"
-              title="When the monthly credit is used up"
-              description={drainReason ?? "Only keys with credit left are used. After that, requests a subscription cannot answer, such as embeddings, fail with 402."}
-              checked={draining}
-              disabled={disabled || Boolean(sourceReason ?? drainReason)}
-              onSelect={() => setFallback("credit_drain")}
-            />
-          {/if}
-        </div>
-      </div>
-    </div>
-  {/if}
-
-  {#if draft.mode === "provider" && draft.fallback}
     <div class="grid gap-1.5">
-      <p id={`${id}-engine`} class="text-body-sm font-medium">Fallback engine</p>
-      <div role="radiogroup" aria-labelledby={`${id}-engine`} class="grid grid-cols-2 gap-2">
-        {#each fallbackEngines as value (value)}
-          <ChoiceCard
-            size="sm"
-            title={engineTitle(value)}
-            checked={engine === value}
-            disabled={disabled || Boolean(engineReason)}
-            onSelect={() => onChange({ ...draft, engine: value })}
-          >
-            {#snippet badge()}{@render dot(value)}{/snippet}
-          </ChoiceCard>
-        {/each}
-      </div>
-      {#if engineReason}<p class="text-caption text-muted-foreground">{engineReason}</p>{/if}
+      <Label for={`${id}-key`}>Provider key</Label>
+      <SimpleSelect
+        id={`${id}-key`}
+        class="w-full"
+        value={draft.keyId === null ? "any" : String(draft.keyId)}
+        options={keyOptions}
+        placeholder="A stored key"
+        disabled={disabled || Boolean(keysReason)}
+        aria-describedby={`${id}-key-hint`}
+        onValueChange={(value) => onChange({ ...draft, keyId: value === "any" ? null : Number(value) })}
+      />
+      <p id={`${id}-key-hint`} class="text-body-sm text-muted-foreground">{keyHint}</p>
     </div>
+    <div class="grid gap-1.5">
+      <div class="flex items-center gap-1">
+        <p class="text-body font-medium" aria-hidden="true">A subscription takes over</p>
+        <InfoTip label="About the takeover" side="top" class="-my-1 min-h-7 min-w-7 justify-center text-muted-foreground hover:text-foreground"><Info class="h-3.5 w-3.5" aria-hidden="true" />{#snippet content()}<div class="space-y-1.5 text-body-sm"><p>Only when a key could not take the request. Once the provider replied, even with an error, or did not reply in time, nobody else is asked.</p><p>A subscription cannot do embeddings, file uploads, batches, file search or code interpreters. Grok and Kimi Code take no images.</p></div>{/snippet}</InfoTip>
+      </div>
+      <ChoiceList label="A subscription takes over" choices={takeovers} value={draft.fallback ?? "never"} onChange={setTakeover} disabled={disabled || Boolean(sourceReason)} />
+    </div>
+    {#if draft.fallback}
+      <div class="grid gap-1.5">
+        <p class="text-body font-medium" aria-hidden="true">Which subscription</p>
+        <ChoiceList label="Which subscription" columns={2} choices={ENGINES.filter((value) => $fleet.isEnabled(value) || value === engine).map(engineChoice)} value={engine} onChange={(value) => onChange({ ...draft, engine: value as ApiBackendEngine })} disabled={disabled || Boolean(engineReason)} />
+        {#if engineReason}<p class="text-body-sm text-muted-foreground">{engineReason}</p>{/if}
+      </div>
+    {/if}
   {/if}
 </div>

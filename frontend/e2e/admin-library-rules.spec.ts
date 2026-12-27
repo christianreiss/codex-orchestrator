@@ -32,8 +32,8 @@ test("a locked fleet offers Serve latest, and a save while locked says hosts sti
     }
   });
   await page.goto("/admin/library/agent-rules");
-  const lock = page.getByRole("button", { name: "Locked at #54 · Serve latest" });
-  await expect(lock).toBeVisible({ timeout: 15_000 });
+  const lock = page.getByRole("status").filter({ hasText: "Hosts are locked to version #54" });
+  await expect(lock.getByRole("button", { name: "Serve latest", exact: true })).toBeVisible({ timeout: 15_000 });
 
   await page.locator("#agents-custom-instructions").fill("Prefer small diffs.");
   await page.getByRole("button", { name: "Save agent rules", exact: true }).click();
@@ -44,7 +44,8 @@ test("a locked fleet offers Serve latest, and a save while locked says hosts sti
   await note.getByRole("button", { name: "Serve latest", exact: true }).click();
   await expect.poll(() => serves).toEqual([{ mode: "latest", version_id: null }]);
   await expect(note).toHaveCount(0);
-  await expect(page.getByText("serving latest", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "History & publishing", exact: true }).click();
+  await expect(page.getByRole("dialog").getByText("Hosts get the latest version.")).toBeVisible();
 });
 
 test("the posture controls stay on the page in Manual mode, and the root-clamp hosts link to their pages", async ({ page }) => {
@@ -62,7 +63,7 @@ test("the posture controls stay on the page in Manual mode, and the root-clamp h
   });
   await page.goto("/admin/library/agent-rules");
   await expect(page.getByRole("heading", { name: "Hand-written Markdown" })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "How cautious agents are" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How agents behave" })).toBeVisible();
   await expect(page.getByRole("link", { name: "web01.example.org" })).toHaveAttribute("href", /\/hosts\/7$/);
 });
 
@@ -100,10 +101,11 @@ test("a deleted skill shows deleted and offers Restore instead of Delete", async
   });
   await page.goto("/admin/library/skills/old-skill");
   await expect(page.getByRole("heading", { name: "Old skill", level: 1 })).toBeVisible({ timeout: 15_000 });
-  await page.getByText("Document metadata and options").click();
-  await expect(page.getByText("deleted", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("active", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Delete skill", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^Deleted /)).toBeVisible();
+  // Nothing to save, to write or to delete: it is read until it is restored.
+  await expect(page.getByRole("button", { name: "Save skill", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "More for this skill", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Rendered Markdown preview" })).toContainText("Old");
   await page.getByRole("button", { name: "Restore skill", exact: true }).click();
   await expect.poll(() => stores).toHaveLength(1);
   expect(stores[0]).toMatchObject({ slug: "old-skill", manifest: "# Old\n" });
@@ -120,13 +122,15 @@ test("the list has a Source column and shows no chip on a healthy row", async ({
   await expect(page.getByRole("columnheader", { name: /Source/ })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("columnheader", { name: /Status/ })).toHaveCount(0);
   await expect(page.getByText("active", { exact: true })).toHaveCount(0);
-  // Deleted documents are hidden and not counted until the toggle is on.
-  await expect(page.getByText("1 skill", { exact: true })).toBeVisible();
-  await expect(page.getByText("deleted", { exact: true })).toHaveCount(0);
+  // Deleted documents are hidden and not counted until the filter brings them back.
+  await expect(page.getByRole("row")).toHaveCount(2); // the head and the live skill
+  await expect(page.getByText(/^Deleted/)).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Gone" })).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Search skills" }).fill("live");
+  await expect(page.getByText("1 of 1", { exact: true })).toBeVisible();
 });
 
-test("Show deleted brings deleted skills back with a Restore action, and the count stays the live set", async ({ page }) => {
+test("the Deleted skills filter brings them back with a Restore action, named apart from the live ones", async ({ page }) => {
   const stores: Array<Record<string, unknown>> = [];
   const gone = { slug: "gone", display_name: "Gone", description: "Deleted", manifest: "# Gone\n", deleted_at: "2026-08-01T08:00:00Z" };
   await installFixtures(page, (path, body) => {
@@ -135,13 +139,15 @@ test("Show deleted brings deleted skills back with a Restore action, and the cou
     if (path === "/admin/skills") return { skills: [{ slug: "live", display_name: "Live", description: "Fine", status: "ok" }, gone] };
   });
   await page.goto("/admin/library");
-  await expect(page.getByText("1 skill", { exact: true })).toBeVisible({ timeout: 15_000 });
-  await page.getByLabel("Show deleted (1)").click();
-  await expect(page.getByRole("link", { name: "Gone" })).toBeVisible();
-  await expect(page.getByText("deleted", { exact: true })).toHaveCount(1);
-  await expect(page.getByText("1 skill", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Actions for Gone" }).click();
-  await page.getByRole("menuitem", { name: "Restore skill" }).click();
+  await expect(page.getByRole("link", { name: "Live" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("checkbox", { name: /^Deleted skills/ }).click();
+  await page.keyboard.press("Escape");
+  const deleted = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Gone" }) });
+  await expect(deleted).toContainText(/Deleted \w/);
+  await expect(page.getByRole("row").filter({ has: page.getByRole("link", { name: "Live" }) })).not.toContainText("Deleted");
+  await deleted.hover();
+  await deleted.getByRole("button", { name: "Restore skill Gone", exact: true }).click();
   await expect.poll(() => stores).toHaveLength(1);
   expect(stores[0]).toMatchObject({ slug: "gone", manifest: "# Gone\n" });
 });
@@ -154,6 +160,28 @@ test("the breadcrumb calls the type Reply styles", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: /breadcrumb/i }).getByText("Reply styles")).toBeVisible({ timeout: 15_000 });
 });
 
+test("a link opens the sheet for a new document once, and never for a role that may not create one", async ({ page }) => {
+  let readOnly = false;
+  await installFixtures(page, (path) => {
+    if (path === "/admin/auth/status" && readOnly) {
+      return { authenticated: true, enforced: true, user: { ...user, roles: ["viewer"] }, roles: ["viewer"], capabilities: CAPABILITIES.filter((capability) => capability.endsWith(".read")) };
+    }
+  });
+  for (const [type, name] of [["skills", "New skill"], ["memories", "New memory"]]) {
+    await page.goto(`/admin/library?type=${type}&dialog=new`);
+    const sheet = page.getByRole("dialog", { name, exact: true });
+    await expect(sheet).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(new RegExp(`/admin/library\\?type=${type}$`));
+    await sheet.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+  }
+  readOnly = true;
+  await page.goto("/admin/library?type=skills&dialog=new");
+  await expect(page.getByText("Read only. Creating a skill needs content.manage.", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL(/\/admin\/library\?type=skills$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("a role without content.manage sees the write controls disabled", async ({ page }) => {
   await installFixtures(page, (path) => {
     if (path === "/admin/auth/status") {
@@ -163,7 +191,7 @@ test("a role without content.manage sees the write controls disabled", async ({ 
   await page.goto("/admin/library/agent-rules");
   const save = page.getByRole("button", { name: "Save agent rules", exact: true });
   await expect(save).toBeDisabled({ timeout: 15_000 });
-  await expect(page.getByText("Read-only: your role cannot change the Library.")).toBeVisible();
+  await expect(page.getByText("Read only. Changes need content.manage.")).toBeVisible();
   await page.goto("/admin/library");
   await expect(page.getByRole("button", { name: "New skill" })).toHaveCount(0);
 });

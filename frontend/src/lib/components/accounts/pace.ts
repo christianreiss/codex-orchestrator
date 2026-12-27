@@ -33,7 +33,7 @@ export const REASON_WORDS: Record<PaceReason, string> = {
   window_average: "There is no usage history to measure a rate, so the pace is the average since the window started.",
   mixed_plans: "The accounts are on different plans, so their points are not the same size; the agents figure is left out.",
   aged_with_sessions: "An account with running sessions last reported its usage more than an hour ago.",
-  assumed_reset: "An account's weekly reset passed and nothing has read it since: the forecast assumes it reset (0 %) until a reading arrives. Moving work onto it still needs a reading.",
+  assumed_reset: "An account's weekly reset passed and nothing has read it since: the forecast assumes it reset (0%) until a reading arrives. Moving work onto it still needs a reading.",
 };
 
 export function basisText(basis: PaceDemandBasis): string {
@@ -69,6 +69,21 @@ export function agentsText(n: number | null): string {
     : `about ${count} fewer ${count === 1 ? "agent" : "agents"}`;
 }
 
+/** "40 min", "9 h" or "2 d 3 h": the server's `spanText` (`quota-pace.ts`), so a span reads the same here and in its sentences. */
+export function spanText(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 90) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h`;
+  return hours % 24 ? `${Math.floor(hours / 24)} d ${hours % 24} h` : `${hours / 24} d`;
+}
+
+/** "in 5 d 21 h", counted like the server from the moment it computed the pace; "now" within a minute. */
+export function inText(at: string, computedAt: string): string {
+  const ms = Date.parse(at) - Date.parse(computedAt);
+  return ms <= 60_000 ? "now" : `in ${spanText(ms)}`;
+}
+
 const withDelta = (delta: number | null, agents: number | null) =>
   [delta === null ? "" : signedRate(delta), agentsText(agents)].filter(Boolean).join(", ");
 
@@ -92,12 +107,12 @@ export function ceilingText(band: NonNullable<EnginePace["band"]>): string {
 }
 
 /**
- * "86 %", or "≥86 %" for an aged reading: usage only grows within a window, so it is a lower bound.
- * A window assumed reset after its reset passed is "0 % (assumed)".
+ * "86%", or "≥86%" for an aged reading: usage only grows within a window, so it is a lower bound.
+ * A window assumed reset after its reset passed is "0% (assumed)".
  */
 export function usedText(window: Pick<PaceWindow, "used_percent" | "freshness">): string {
-  if (window.freshness === "assumed_reset") return `${Math.round(window.used_percent)} % (assumed)`;
-  return `${window.freshness === "aged" ? "≥" : ""}${Math.round(window.used_percent)} %`;
+  if (window.freshness === "assumed_reset") return `${Math.round(window.used_percent)}% (assumed)`;
+  return `${window.freshness === "aged" ? "≥" : ""}${Math.round(window.used_percent)}%`;
 }
 
 function labelOf(pace: EnginePace, id: number): string {

@@ -4,7 +4,7 @@
  * URL; the page knows the object once it has loaded.
  *
  * Keyed by pathname, so a label never outlives its page or shows on another
- * one. `TopBar.svelte` is the only reader.
+ * one. Chatty is the only reader: the page header knows its own title.
  */
 import { writable } from "svelte/store";
 

@@ -1,19 +1,21 @@
 <script lang="ts">
   /**
-   * Edit who answers one gateway key (with its name) or one API. Explicit save:
-   * a draft asks before it is discarded (INT-3), a refusal stays here (INT-5),
-   * and a save that starts billing a provider account says so on its button.
+   * One app key (its name, who answers it, whether apps may use it) or who answers one API. A draft asks
+   * before it is discarded, a refusal stays here, and a save that starts a bill says so on its button.
    */
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import SideSheet from "#lib/components/access/SideSheet.svelte";
+  import { DraftGuard, Fact, Facts, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
-  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
   import { ApiError, api } from "#lib/api/client.ts";
-  import { keysApi, keyQueryKeys } from "#lib/api/keys.ts";
+  import { isActive, keysApi, keyQueryKeys } from "#lib/api/keys.ts";
   import { apiSurfacesQueryKey } from "#lib/api/settings.ts";
   import { providerKeysApi, providerKeysQuery, providerKeysQueryKey } from "#lib/api/provider-keys.ts";
   import type { AdminApiKey, ApiKeyEngine, ApiSurfaceRow } from "#lib/api/types.ts";
@@ -21,24 +23,26 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
   import { keyErrorText } from "#lib/components/provider-keys/provider-key-model.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import BackendPicker from "./BackendPicker.svelte";
-  import { BACKEND_LABEL, FORMAT_LABEL, summaryContext } from "./connection";
+  import { BACKEND_LABEL, summaryContext } from "./connection";
   import {
-    FOLLOW_API, answerOf, backendSummary, draftRoute, effectiveRoute, keyDraft, keyDraftPatch, providerEngine, routingErrorText, sameDraft, startsBilling,
+    FOLLOW_API, answerOf, backendSummary, draftRoute, effectiveRoute, keyApiLabel, keyDraft, keyDraftPatch, providerEngine, routingErrorText, sameDraft, startsBilling,
     summaryPhrase, surfaceDraft, surfaceDraftSteps, usesProvider, type BackendDraft,
   } from "./gateway-model";
 
   type KeyRow = AdminApiKey & { format: ApiKeyEngine };
   type Props = {
     open: boolean;
-    /** The gateway key to edit; null edits the API itself. */
+    /** The app key to edit; null edits the API itself. */
     record?: KeyRow | null;
     /** The API: the key's, or the one edited. */
     surface: ApiSurfaceRow | undefined;
     /** Opens with this backend chosen but not saved ("Answer with Claude…"). */
     initialDraft?: BackendDraft | null;
+    onRevoke?: (record: KeyRow) => void;
   };
-  let { open = $bindable(false), record = null, surface, initialDraft = null }: Props = $props();
+  let { open = $bindable(false), record = null, surface, initialDraft = null, onRevoke }: Props = $props();
 
   const qc = useQueryClient();
   const fleet = useFleetEngines();
@@ -46,7 +50,8 @@
 
   let name = $state("");
   let draft = $state.raw<BackendDraft>(FOLLOW_API);
-  let stored = $state.raw<{ name: string; draft: BackendDraft }>({ name: "", draft: FOLLOW_API });
+  let active = $state(true);
+  let stored = $state.raw<{ name: string; draft: BackendDraft; active: boolean }>({ name: "", draft: FOLLOW_API, active: true });
   let saving = $state(false);
   let nameError = $state<string | undefined>();
   let formError = $state<string | null>(null);
@@ -56,7 +61,8 @@
     if (!open) return;
     untrack(() => {
       name = record?.name ?? "";
-      stored = { name, draft: record ? keyDraft(record, surface) : surface ? surfaceDraft(surface) : FOLLOW_API };
+      active = record ? isActive(record) : true;
+      stored = { name, active, draft: record ? keyDraft(record, surface) : surface ? surfaceDraft(surface) : FOLLOW_API };
       draft = initialDraft ?? stored.draft;
       nameError = undefined;
       formError = null;
@@ -65,17 +71,19 @@
   });
 
   const target = $derived(record ? record.name : surface?.base_path ?? "the API");
+  const expired = $derived(Boolean(record?.expires_at) && Date.parse(record!.expires_at!) < Date.now());
   const provider = $derived(surface?.provider_label ?? "the provider");
   const backendChanged = $derived(!sameDraft(draft, stored.draft));
   const nameChanged = $derived(Boolean(record) && name.trim() !== stored.name);
-  const dirty = $derived(open && !saving && (backendChanged || nameChanged));
+  const activeChanged = $derived(Boolean(record) && !expired && active !== stored.active);
+  const dirty = $derived(open && !saving && (backendChanged || nameChanged || activeChanged));
 
   const currentAnswer = $derived(record ? effectiveRoute(record, surface).answer : answerOf(surface?.source, surface?.fallback));
   const route = $derived(draftRoute(draft, surface));
   const summary = $derived(backendSummary(route, surface, summaryContext($fleet.isEnabled, keysQuery.data?.keys)));
   const bills = $derived(backendChanged && startsBilling(currentAnswer, route.answer));
   const outcome = $derived.by(() => {
-    const who = record ? `Requests to ${surface?.base_path ?? "the API"} with this key` : `Requests to ${surface?.base_path ?? "the API"} from keys that follow the API`;
+    const who = `Requests to ${surface?.base_path ?? "the API"} ${record ? "with this key" : "from app keys without their own choice"}`;
     const engine = route.backend ? BACKEND_LABEL[route.backend] : "the API's engine";
     if (!usesProvider(route.answer)) return `${who} are answered by a ${engine} subscription.`;
     if (route.answer === "credit-drain") return `${who} go unchanged to ${provider} while its keys have monthly credit left. Then a ${engine} subscription answers and spends its quota, until a credit renews.`;
@@ -86,11 +94,8 @@
   const engineReason = $derived(record || $authStore.can("settings.manage") ? null : missingCapabilityReason("settings.manage"));
   const sourceReason = $derived(record || $authStore.can("keys.manage") ? null : missingCapabilityReason("keys.manage"));
 
-  function setOpen(next: boolean): void {
-    if (!next && (saving || (dirty && !window.confirm(`Discard the changes to ${target}?`)))) {
-      open = true;
-      return;
-    }
+  async function setOpen(next: boolean): Promise<void> {
+    if (!next && (saving || (dirty && !(await askDiscard(`Discard the changes to ${target}?`))))) return;
     open = next;
   }
 
@@ -101,25 +106,34 @@
     return routingErrorText(error, off ? BACKEND_LABEL[off] : "That engine");
   }
 
-  async function submit(event: SubmitEvent): Promise<void> {
-    event.preventDefault();
+  async function submit(): Promise<void> {
     if (saving || !surface) return;
     formError = null;
     nameError = !record ? undefined : !name.trim() ? "Name the key, for example the application that uses it." : name.trim().length > 255 ? "At most 255 characters." : undefined;
     if (nameError) return;
     if (!dirty) { open = false; return; }
     saving = true;
+    const saved = backendChanged ? `${record ? name.trim() : target} is now answered by ${summaryPhrase(summary)}` : `Saved ${name.trim()}`;
     try {
       if (record) {
-        const updated = await keysApi.update(record.format, record.id, { ...(nameChanged ? { name: name.trim() } : {}), ...(backendChanged ? keyDraftPatch(draft) : {}) });
-        qc.setQueryData<AdminApiKey[]>(keyQueryKeys.list(record.format), (current) => current?.map((k) => (k.id === updated.id ? { ...k, ...updated } : k)));
+        const { format, id } = record;
+        const store = (change: Partial<AdminApiKey>) => qc.setQueryData<AdminApiKey[]>(keyQueryKeys.list(format), (current) => current?.map((key) => (key.id === id ? { ...key, ...change } : key)));
+        if (nameChanged || backendChanged) {
+          store(await keysApi.update(format, id, { ...(nameChanged ? { name: name.trim() } : {}), ...(backendChanged ? keyDraftPatch(draft) : {}) }));
+          // Stored: not sent again when the switch below is refused.
+          stored = { ...stored, name: name.trim(), draft };
+        }
+        if (activeChanged) {
+          await keysApi.toggle(format, id, active);
+          store({ is_active: active ? 1 : 0 });
+        }
       } else {
         for (const step of surfaceDraftSteps(draft, surface)) {
           if (step.kind === "backend") await api.post<ApiSurfaceRow>(`/admin/api/surfaces/${surface.surface}`, { backend: step.backend });
           else await providerKeysApi.setSurfaceSource(surface.surface, step.source, step.fallback, step.providerKeyId);
         }
       }
-      toast.success(backendChanged ? `${record ? name.trim() : target} is now answered by ${summaryPhrase(summary)}` : `Saved ${name.trim()}`);
+      toast.success(saved);
       saving = false;
       open = false;
     } catch (err) {
@@ -135,46 +149,35 @@
 </script>
 
 <DraftGuard {dirty} />
-<Sheet.Root bind:open={() => open, setOpen}>
-  <Sheet.Content side="right" class="w-full scroll-pb-24 sm:max-w-md">
-    <form onsubmit={submit} class="flex min-h-full min-w-0 flex-col gap-5" novalidate>
-      <Sheet.Header>
-        <Sheet.Title class="pr-8 [overflow-wrap:anywhere]">{record ? `Edit ${record.name}` : `Who answers ${target}?`}</Sheet.Title>
-        <Sheet.Description>
-          {#if record}Gateway key <code class="font-mono">{record.key_prefix}</code>. The key itself does not change.
-          {:else}Applies to every gateway key that follows this API. Keys with their own choice keep it.{/if}
-        </Sheet.Description>
-      </Sheet.Header>
+<SideSheet {open} onOpenChange={setOpen} title={record ? record.name : `Who answers ${target}?`} about={record ? about : undefined} description="For every app key without its own choice." onsubmit={() => void submit()}>
+  {#if record}
+    <FormField id="backend-key-name" label="Name" error={nameError}>
+      {#snippet children(f)}<Input id="backend-key-name" bind:value={name} maxlength={255} autocomplete="off" disabled={saving} aria-describedby={f.describedBy} aria-invalid={f.invalid} />{/snippet}
+    </FormField>
+  {/if}
+  <div class="grid gap-1.5">
+    {#if record}<p class="text-body font-medium" aria-hidden="true">Who answers</p>{/if}
+    <BackendPicker id="backend-edit" {draft} stored={stored.draft} {surface} allowFollow={Boolean(record)} disabled={saving} {engineReason} {sourceReason} onChange={(next) => { draft = next; formError = null; }} />
+  </div>
+  <div role="status" class="space-y-1 rounded-lg bg-muted px-4 py-3 text-body-sm empty:hidden">{#if backendChanged}<p>{outcome}</p>{/if}{#if summary.warning}<p class="text-warning">{summary.warning}</p>{/if}</div>
+  {#if record}
+    <div class="flex min-h-9 items-center justify-between gap-4">
+      <Label for="backend-key-active">Apps can use this key</Label>
+      <Switch id="backend-key-active" bind:checked={() => active && !expired, (next) => { active = next; formError = null; }} disabled={expired || saving} />
+    </div>
+    <Facts class="border-t">
+      <Fact label="Last used">{#if record.last_used_at}<Timestamp value={record.last_used_at} />{:else}Never{/if}</Fact>
+      <Fact label="Requests" value={record.use_count.toLocaleString("en-US")} />
+      <Fact label={expired ? "Expired" : "Expires"}>{#if record.expires_at}<Timestamp value={record.expires_at} />{:else}Never{/if}</Fact>
+    </Facts>
+  {/if}
+  {#if formError}<p role="alert" class="rounded-lg bg-destructive-muted px-4 py-3 text-body-sm text-destructive-muted-foreground">{formError}</p>{/if}
 
-      <fieldset disabled={saving} class="grid min-w-0 gap-5">
-        {#if record}
-          <FormField id="backend-key-name" label="Name" required error={nameError}>
-            {#snippet children(f)}
-              <Input id="backend-key-name" bind:value={name} maxlength={255} autocomplete="off" aria-describedby={f.describedBy} aria-invalid={f.invalid} />
-            {/snippet}
-          </FormField>
-          <div class="grid gap-1">
-            <h3 class="text-body-sm font-medium">API</h3>
-            <p class="text-body-sm">{FORMAT_LABEL[record.format]} <code class="font-mono text-caption text-muted-foreground">{surface?.base_path}</code></p>
-            <p class="text-caption text-muted-foreground">Fixed for this key. For another API, create a new key.</p>
-          </div>
-        {/if}
-        <div class="grid gap-2">
-          <h3 class="text-body-sm font-medium">Who answers</h3>
-          <BackendPicker id="backend-edit" {draft} stored={stored.draft} {surface} allowFollow={Boolean(record)} disabled={saving} {engineReason} {sourceReason} onChange={(next) => { draft = next; formError = null; }} />
-        </div>
-      </fieldset>
+  {#snippet footer()}
+    {#if record && onRevoke}<Button variant="ghost" class="-ml-3 mr-auto hover:text-destructive" disabled={saving} onclick={() => onRevoke(record)}><Trash2 class="h-4 w-4" aria-hidden="true" />Revoke key</Button>{/if}
+    <Button variant="outline" disabled={saving} onclick={() => setOpen(false)}>Cancel</Button>
+    <Button type="submit" disabled={saving || !dirty || !surface}>{saving ? "Saving…" : bills ? `Save and bill ${provider}` : "Save changes"}</Button>
+  {/snippet}
+</SideSheet>
 
-      <div role="status" class="grid gap-1 text-body-sm">
-        <p>{outcome}</p>
-        {#if summary.warning}<p class="text-warning">{summary.warning}</p>{/if}
-      </div>
-      {#if formError}<p role="alert" class="text-body-sm text-destructive">{formError}</p>{/if}
-
-      <Sheet.Footer class="sticky -bottom-6 -mx-6 -mb-6 mt-auto gap-2 border-t bg-background px-6 py-4 sm:space-x-0">
-        <Button type="button" variant="outline" disabled={saving} onclick={() => setOpen(false)}>Cancel</Button>
-        <Button type="submit" disabled={saving || !dirty || !surface}>{saving ? "Saving…" : bills ? `Save and bill ${provider}` : "Save changes"}</Button>
-      </Sheet.Footer>
-    </form>
-  </Sheet.Content>
-</Sheet.Root>
+{#snippet about()}{#if record}{keyApiLabel(record.format)} API <span class="font-mono text-caption">{surface?.base_path}</span> · <span class="font-mono text-caption">{record.key_prefix}…</span>{/if}{/snippet}

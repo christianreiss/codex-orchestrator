@@ -10,23 +10,23 @@ Passkeys (WebAuthn) are the preferred way to sign in. Password auth exists but i
 
 ## The account section
 
-Signed-in admins manage their credentials on one **Account** page (`/account`, in the sidebar footer; the old `/account/password`, `/account/passkeys`, `/account/theme` and `/account/devices` pages are now sections of it). A header above the sections shows who is signed in (name, role, username and email, read only). It has three sections:
+You manage your own credentials on the **My account** page (`/account`, in the account menu at the foot of the sidebar and in Settings; the old `/account/password`, `/account/passkeys`, `/account/theme` and `/account/devices` addresses lead to its sections). It shows who is signed in and has three groups:
 
-- **Security** (`/account#security`) — **Passkeys** first (register and manage WebAuthn credentials), then **Change password** (and the reset-email link when the server can send mail). While you have a passkey, a sentence above the password form says: "Password sign-in is off while you have a passkey. Removing your last passkey turns it back on." The form stays, because you need the password again once the last passkey is gone.
-- **Appearance** (`/account#appearance`) — theme settings
+- **Sign-in** (`/account#security`): **Passkeys** first, one row per passkey, then **Password**, a row that opens its form. While you have a passkey the password row says *Off while you have a passkey. Without one it works again.* The form stays, because you need the password again once the last passkey is gone.
+- **Appearance** (`/account#appearance`): System, Light or Dark. This browser changes at once. The server also keeps the choice, as one value for the whole console.
 - **Companion devices** (`/account#devices`)
 
-The user menu links straight to `#security`, `#appearance`, and `#devices`. The page is served by the SvelteKit SPA; the back end is the `/admin/auth/*` and `/admin/passkeys/*` routes registered in `api/src/routes/admin/auth/index.ts`.
+The account menu links straight to **Password & passkeys** and **Companion devices**. The page is served by the SvelteKit SPA; the back end is the `/admin/auth/*` and `/admin/passkeys/*` routes registered in `api/src/routes/admin/auth/index.ts`.
 
 ## Registering a passkey
 
-1. The **Add passkey** button in the Passkeys block of the Account page's Security section calls `POST /admin/auth/passkey/register/options`.
+1. **Add passkey** in the Sign-in group of the Account page calls `POST /admin/auth/passkey/register/options`.
 2. The server delegates to `AdminPasskeyService.beginRegistration` (`api/src/services/admin-passkey.ts`), which stores a challenge in `admin_webauthn_challenges` and returns `PublicKeyCredentialCreationOptions`.
 3. The browser runs the WebAuthn ceremony and POSTs the attestation to `POST /admin/auth/passkey/register`.
 4. `AdminPasskeyService.completeRegistration` verifies the attestation, stores the credential in `admin_passkeys`, and returns the new row.
-5. The browser immediately prompts the user to name the new passkey via a PasskeyNameDialog; if the dialog is cancelled the passkey persists unnamed. For the first passkey the confirmation says that password sign-in is now off for the account.
+5. The new passkey's row opens at once with its name field. A name is optional: without one the row reads *Unnamed passkey*. For the first passkey the confirmation says that password sign-in is now off.
 
-If WebAuthn is not supported by the browser, the page shows a warning alert and the **Add passkey** button is unavailable.
+Closing the browser's prompt adds nothing, and the page says so. A browser without WebAuthn gets a line that names browsers which have it, and **Add passkey** is unavailable.
 
 The relying-party metadata comes from `ADMIN_WEBAUTHN_RP_ID`, `ADMIN_WEBAUTHN_ORIGIN`, and `ADMIN_WEBAUTHN_RP_NAME` (env-validated in `api/src/env.ts` — `RP_ID` set without `ORIGIN` fails fast). If you are seeing "invalid origin" errors, set these explicitly.
 
@@ -41,12 +41,10 @@ If the user has *any* registered passkey, the correct password is refused with H
 
 ## Managing passkeys
 
-The Passkeys block of the Account page's Security section (`/account#security`) renders a table of registered passkeys with the columns **Name**, **Created**, and **Last used**, plus a per-row actions menu. Created and Last used display relative time with an absolute timestamp tooltip (Last used reads *Never* for an unused passkey).
+Each passkey is a row in the Sign-in group (`/account#security`) with its name, when it was added and when it was last used (*Never used* for an unused one).
 
-- **Rename** in the row menu opens an inline input in the Name cell with save and cancel buttons.
-- **Remove** in the row menu opens a confirmation dialog before calling `DELETE /admin/passkeys/{id}`. For your last passkey the dialog adds that you will sign in with your password again.
-
-When no passkeys are registered, an empty state reading *No passkeys registered* is shown in place of the table; **Add passkey** stays available above it.
+- Open the row to change its name. A half-typed name stays when you close the row, and leaving the page asks first.
+- **Remove** (the bin icon in the row) asks before it calls `DELETE /admin/passkeys/{id}`. For your last passkey the question adds that you will sign in with your password again.
 
 Three endpoints are wired into this UI:
 
@@ -61,23 +59,17 @@ All three require an active session and operate on the session user implicitly; 
 Password requirements differ between the backend and the frontend forms that create/change one:
 
 - The backend (`AdminAuthService.validatePasswordOrThrow`) enforces only a minimum length, `PASSWORD_MIN_LENGTH = 12` — no digit, symbol, or character-class check. This is the only rule applied to `POST /admin/auth/password/change`, `POST /admin/auth/password/reset`, and `POST /admin/users` (create/update).
-- The frontend applies one shared client-side rule (`frontend/src/lib/constants/password.ts`) to both the Password form on the Account page and the **People** (admin users) create/edit form (`frontend/src/lib/components/users/userSchema.ts`): 12+ characters plus at least two of {lowercase, uppercase, digit, symbol} — see [Roles and capabilities](/admin/manual/roles). The earlier, stricter digit-and-symbol rule on the self-service page is gone.
+- The frontend applies one shared client-side rule (`frontend/src/lib/constants/password.ts`) to both the password form on the Account page and the form for a person on the **People** page (`frontend/src/lib/components/users/userSchema.ts`): 12+ characters plus at least two of {lowercase, uppercase, digit, symbol} (see [People and roles](/admin/manual/roles)).
 
-The Password form on the Account page displays a live rule checklist that updates as the user types. Hashes are argon2 (via `api/src/security/password.ts`); legacy bcrypt and phpass hashes verify transparently and are rehashed to argon2 on the next successful login.
+Both forms tick off the rules while you type. Hashes are argon2 (via `api/src/security/password.ts`); legacy bcrypt and phpass hashes verify transparently and are rehashed to argon2 on the next successful login.
 
 ### Changing your password
 
-The **Change password** form in the Password block of the Account page's Security section has three fields:
-
-- Current password
-- New password
-- Confirm new password
-
-Submit calls `POST /admin/auth/password/change` with body `{ current_password, new_password, confirm_password }`. Validation failures return HTTP 422 with a structured error that the SPA surfaces as inline form errors.
+The **Password** row of the Account page opens a form with the current password, the new one and its repetition. **Change password** calls `POST /admin/auth/password/change` with body `{ current_password, new_password, confirm_password }`; what is wrong is said in the form, and what you typed stays. Your other sessions, paired phones and connected apps are signed out.
 
 ### Resetting a password by email
 
-When email is set up, the form has **Lost access? Reset by email**, which opens a *Send password reset?* confirmation dialog with a **Send reset email** button; on confirm the page calls `POST /admin/auth/password/request` using the current signed-in username automatically — no email input is shown. The endpoint accepts `{ username }` or `{ email }`.
+When email is set up, the form has **Forgot it? Reset by email**, which asks *Reset your password by email?*; **Send reset email** calls `POST /admin/auth/password/request` using the current signed-in username automatically — no email input is shown. The endpoint accepts `{ username }` or `{ email }`.
 
 Delivering the email needs `SMTP_HOST` set (`api/src/services/mailer.ts`); the other `SMTP_*` vars are optional with fallbacks. Without `SMTP_HOST` the button is not shown, because no link could arrive.
 
@@ -102,6 +94,6 @@ WebAuthn credentials carry a monotonically increasing signature counter. `@simpl
 - api/src/security/password.ts (argon2 hashing + bcrypt/phpass legacy verify)
 - api/src/routes/admin/auth/index.ts (every /admin/auth/* and /admin/passkeys/* route)
 - api/src/db/schema.ts (admin_passkeys, admin_webauthn_challenges, admin_password_resets)
-- frontend/src/lib/components/account/PasswordForm.svelte, frontend/src/lib/components/account/PasskeyList.svelte (Account page Security section: password form, passkey table)
+- frontend/src/lib/components/account/PasswordForm.svelte, frontend/src/lib/components/account/PasskeyList.svelte (Account page, Sign-in group: password form, passkey rows)
 - frontend/src/lib/constants/password.ts (shared client password rule: length + 2-of-4 classes)
 - frontend/src/lib/components/users/userSchema.ts (People form password schema)

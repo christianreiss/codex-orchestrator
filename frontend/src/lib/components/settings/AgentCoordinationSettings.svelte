@@ -12,16 +12,17 @@
 
 <ConfirmedSwitchSetting
   id="agent-coordination"
-  title="Agent coordination"
-  description="Fleet-wide project and host rooms, with resource claims before agents change shared files, branches or services."
-  toggleLabel="Enable agent coordination"
-  help="Applies to every enabled engine across all managed hosts. Enables automatic room membership and coordination of resource claims."
-  subject="agent coordination"
+  label="Agent coordination"
+  description="Agents share a room and claim files before changing them."
   readPermission="agent_messaging.read"
   managePermission="agent_messaging.manage"
   queryKey={coordinationStateKey}
   useQuery={coordinationStateQuery}
   write={writeCoordinationState}
-  footnote="Turning this off stops automatic rooms and new resource claims; it does not stop running agents. Resource claims coordinate agents; shell commands are not sandboxed."
   onConfirmed={refreshDependents}
-/>
+>
+  {#snippet info()}
+    <p>Applies to every engine on every managed host. Claims are an agreement between agents; shell commands are not sandboxed.</p>
+    <p>Off stops new rooms and claims. Running agents go on.</p>
+  {/snippet}
+</ConfirmedSwitchSetting>

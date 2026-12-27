@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Section } from "#lib/components/page/index.ts";
+  import { ReadGate, SettingsGroup, SettingsRow } from "#lib/components/page/index.ts";
+  import type { Capability } from "#lib/auth/capabilities.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import SessionControls from "#lib/components/portal/SessionControls.svelte";
   import TogglePolicy from "#lib/components/policies/TogglePolicy.svelte";
@@ -8,22 +9,34 @@
   import AgentSupervisorSettings from "../AgentSupervisorSettings.svelte";
   import ChattySettings from "#lib/components/chatty/ChattySettings.svelte";
   import ModelTierBoard from "../ModelTierBoard.svelte";
+  import { apiKeysInChatQuery, modelTierCheckQuery } from "#lib/api/settings.ts";
+
+  const reads = [apiKeysInChatQuery(), modelTierCheckQuery()];
 </script>
 
-<Section id="agents" title="Agents" description="What agents are told and who may change access rules.">
-  <div class="divide-y border-y">
-    {#if $authStore.can("agent_portal.manage")}<SessionControls />{/if}
+<!-- A setting this role may not even read: its row says so instead of asking the server and failing. -->
+{#snippet noAccess(id: string, label: string, description: string, capability: Capability)}
+  <SettingsRow {id} {label} {description} value="No access">
+    {#snippet note()}<p class="text-body-sm text-muted-foreground">Seeing this needs <code class="font-mono text-caption">{capability}</code>.</p>{/snippet}
+  </SettingsRow>
+{/snippet}
+
+<ReadGate what="these settings" reads={reads}>
+  <SettingsGroup id="agents" title="Sessions and teamwork">
+    {#if $authStore.can("agent_portal.manage")}<SessionControls />
+    {:else}{@render noAccess("agent-sessions", "Agent sessions", "Records sessions, so you can follow and answer agents from here and from Android.", "agent_portal.manage")}{/if}
+    <AgentCoordinationSettings />
+    <AgentSupervisorSettings />
+  </SettingsGroup>
+  <SettingsGroup title="What agents are told">
     <TogglePolicy id="api-keys-in-chat" />
     <TogglePolicy id="model-tier-check" />
     <TogglePolicy id="subagent-model-selection" />
-    <AuthorizationPolicy />
-  </div>
-  {#if !$authStore.can("agent_portal.manage")}
-    <p class="mt-2 text-body-sm text-muted-foreground">Agent session controls are hidden: they require <code class="font-mono">agent_portal.manage</code>.</p>
-  {/if}
-</Section>
-
-<ModelTierBoard />
-<AgentCoordinationSettings />
-<AgentSupervisorSettings />
-<ChattySettings />
+    <ModelTierBoard />
+  </SettingsGroup>
+  <ChattySettings />
+  <SettingsGroup title="Console access">
+    {#if $authStore.can("security.manage_authorization")}<AuthorizationPolicy />
+    {:else}{@render noAccess("authorization", "Role checks", "How strictly each role's permissions are checked.", "security.manage_authorization")}{/if}
+  </SettingsGroup>
+</ReadGate>

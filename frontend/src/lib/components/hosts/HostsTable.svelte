@@ -2,23 +2,19 @@
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import Server from "@lucide/svelte/icons/server";
   import Plus from "@lucide/svelte/icons/plus";
   import HostUpdateSteps from "./HostUpdateSteps.svelte";
-  import { DataTable, StateBlock, HostName } from "#lib/components/page/index.ts";
+  import { DataTable, StatusDot, HostName } from "#lib/components/page/index.ts";
   import * as Table from "#lib/components/ui/table/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
-  import * as Popover from "#lib/components/ui/popover/index.ts";
   import SortableHead from "#lib/components/data-table/SortableHead.svelte";
   import { hostDaemonsQuery } from "#lib/api/hostDaemons.ts";
   import { HOST_STATUS_PILL, hostLastSeen, hostLastSeenFallback, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
-  import { accessDenied, errorText } from "#lib/api/access-denied.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
   import DaemonIndicator from "./DaemonIndicator.svelte";
   import EngineChips from "./EngineChips.svelte";
   import InsecureCountdown from "./InsecureCountdown.svelte";
-  import StatusPill from "./StatusPill.svelte";
   import InstallCommand from "./detail/InstallCommand.svelte";
   import type { HostListItem } from "#lib/api/types.ts";
   import type { HostRow, HostsListState } from "./hostsListState.svelte";
@@ -38,16 +34,13 @@
   let { state: list, loading, error, onRetry, onAdd, onReviewAccess }: Props = $props();
 
   const daemons = hostDaemonsQuery();
-  const STATUS = HOST_STATUS_PILL;
+  /** The mark before a name; the words in the Status column say the same. */
+  const dot = (host: HostListItem, items: AttentionItem[]) => {
+    const kind = hostStatusKind(host, list.now);
+    return items.some((item) => item.fix === "review-access") ? "attention" : kind === "not-installed" ? "waiting" : kind === "online" ? "on" : "off";
+  };
 
   const GROUP_LABEL = Object.fromEntries(HOST_GROUPS.map((group) => [group.id, group.label])) as Record<HostGroupId, string>;
-  /** Phone cards, in the same groups as the table (one unnamed group when a sort is chosen). */
-  const phoneGroups = $derived(
-    list.grouped
-      ? HOST_GROUPS.map((group) => ({ id: group.id, label: group.label as string | null, rows: list.rows.filter((row) => row.group === group.id) })).filter((group) => group.rows.length > 0)
-      : [{ id: "all", label: null, rows: list.rows }],
-  );
-
   // "Show install command" opens the host page's install dialog without leaving the list.
   let installTarget = $state<HostListItem | null>(null);
   let installer = $state<InstallCommand>();
@@ -71,47 +64,27 @@
   }
 </script>
 
-<!-- The call to action and its one button, in the Status cell (C1: a waiting access request or the install command). -->
-{#snippet attention(host: HostListItem, items: AttentionItem[])}
-  <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-    <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{items[0].text}</span>
-    <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" aria-label={`${items[0].action}: ${host.fqdn}`} title={allowed(items[0]) ? items[0].hint : readOnlyReason(needs(items[0]))} disabled={!allowed(items[0])} onclick={() => act(items[0], host)}>{items[0].action}</Button>
-    {#if items.length > 1}
-      <!-- The rest is a click/tap/keyboard away, not hover-only. -->
-      <Popover.Root>
-        <Popover.Trigger>
-          {#snippet child({ props })}
-            <button
-              {...props}
-              type="button"
-              class="inline-flex min-h-6 shrink-0 items-center rounded px-1 text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-              aria-label={`Show all ${items.length} items needing attention for ${host.fqdn}`}
-            >+{items.length - 1} more</button>
-          {/snippet}
-        </Popover.Trigger>
-        <Popover.Content class="w-72" align="start">
-          <p class="mb-1 text-body-sm font-medium">{items.length} items need attention</p>
-          <ul class="space-y-2 text-body-sm">
-            {#each items as item (item.id)}
-              <li class="flex flex-wrap items-center justify-between gap-2">
-                <span class="min-w-0 break-words">{item.text}</span>
-                <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" aria-label={`${item.action}: ${host.fqdn}`} title={allowed(item) ? undefined : readOnlyReason(needs(item))} disabled={!allowed(item)} onclick={() => act(item, host)}>{item.action}</Button>
-              </li>
-            {/each}
-          </ul>
-        </Popover.Content>
-      </Popover.Root>
-    {/if}
-  </span>
+<!-- How the host is. Under a group's own heading "Online" and "Offline" are said already, so there they are only read out. -->
+{#snippet facts(host: HostListItem, items: AttentionItem[])}
+  {@const kind = hostStatusKind(host, list.now)}
+  <span class={kind === "not-installed" ? "font-medium text-warning" : list.grouped ? "sr-only" : undefined} data-tone={HOST_STATUS_PILL[kind].tone}>{HOST_STATUS_PILL[kind].label}</span>
+  {#if isInsecureWindowActive(host)}<span data-testid="host-open-access"><InsecureCountdown plain until={host.insecure_enabled_until} /></span>{/if}
+  {#each items.filter((item) => item.fix === "review-access") as item (item.id)}<span class="font-medium text-warning">{item.text}</span>{/each}
+{/snippet}
+
+<!-- What the operator has to do about it, with its one button (C1). -->
+{#snippet actions(host: HostListItem, items: AttentionItem[])}
+  {#each items as item (item.id)}
+    <Button size="sm" variant="outline" class="-my-1 pointer-coarse:min-h-11" aria-label={`${item.action}: ${host.fqdn}`} title={allowed(item) ? item.hint : readOnlyReason(needs(item))} disabled={!allowed(item)} onclick={() => act(item, host)}>{item.action}</Button>
+  {/each}
 {/snippet}
 
 {#if installTarget}
   {#key installTarget.id}
-    <InstallCommand bind:this={installer} hideTrigger id={String(installTarget.id)} fqdn={installTarget.fqdn} curlInsecure={installTarget.curl_insecure} host={installTarget} />
+    <InstallCommand bind:this={installer} id={String(installTarget.id)} fqdn={installTarget.fqdn} curlInsecure={installTarget.curl_insecure} host={installTarget} />
   {/key}
 {/if}
 
-<div class={list.rows.length > 0 && !accessDenied(error) ? "max-sm:hidden" : undefined}>
 <DataTable
   items={list.rows}
   {loading}
@@ -122,92 +95,57 @@
   onClearFilters={() => list.clear()}
   emptyTitle="No hosts yet"
   emptyDescription="Add a host to start routing work through it."
-  emptyIcon={Server}
   caption="Hosts"
   group={list.grouped ? (row: HostRow) => ({ id: row.group, label: GROUP_LABEL[row.group] }) : undefined}
-  columns={4}
+  columns={5}
 >
   {#snippet emptyAction()}
-    {#if $authStore.can("hosts.security_transition")}<Button variant="outline" size="sm" onclick={onAdd}><Plus class="h-4 w-4" /> Add host</Button>{/if}
+    {#if $authStore.can("hosts.security_transition")}<Button onclick={onAdd}><Plus class="h-4 w-4" /> Add host</Button>{/if}
   {/snippet}
   {#snippet head()}
     <SortableHead label="Name" active={list.sortField === "fqdn"} dir={list.sortDir} onclick={() => list.setSort("fqdn")} />
-    <Table.Head>Status</Table.Head>
     <Table.Head>Engines</Table.Head>
     <SortableHead label="Last contact" active={list.sortField === "last_refresh"} dir={list.sortDir} onclick={() => list.setSort("last_refresh")} />
+    <Table.Head><span class={list.grouped ? "sr-only" : undefined}>Status</span></Table.Head>
+    <Table.Head class="w-12"><span class="sr-only">Actions</span></Table.Head>
   {/snippet}
   {#snippet row({ host, items }: HostRow)}
-    {@const kind = hostStatusKind(host, list.now)}
     <Table.Row class="cursor-pointer" onclick={(event: MouseEvent) => open(event, host.id)} data-host-id={host.id}>
-      <Table.Cell class="w-1/4 max-w-[18rem] lg:min-w-48">
-        <span class="flex items-start gap-1">
-          <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline"><HostName name={host.fqdn} /></a>
-          <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
+      <Table.Cell class="min-w-48 max-w-[22rem] lg:min-w-56">
+        <span class="flex items-baseline gap-2.5">
+          <StatusDot state={dot(host, items)} class="translate-y-[-1px]" />
+          <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal rounded-sm font-mono text-body-sm font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring"><HostName name={host.fqdn} /></a>
         </span>
         <HostUpdateSteps compact update={host.cxx_update} host={host.fqdn} />
       </Table.Cell>
-      <Table.Cell class="max-w-[28rem]">
-        <span class="inline-flex flex-wrap items-center gap-1.5">
-          <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-          {#if isInsecureWindowActive(host)}<InsecureCountdown plain until={host.insecure_enabled_until} />{/if}
-        </span>
-        {#if items.length > 0}<div class="mt-1">{@render attention(host, items)}</div>{/if}
-      </Table.Cell>
       <Table.Cell>
-        <span class="flex flex-wrap items-center gap-2">
-          <EngineChips {host} />
-        </span>
-        <!-- The daemon is not a third engine: its own line, in the muted ink (C-5). -->
-        <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
+        <!-- The daemon is not a third engine: words behind the logos, in the muted ink (C-5). -->
+        <span class="flex flex-wrap items-center gap-x-3 gap-y-1"><EngineChips {host} /><DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} /></span>
       </Table.Cell>
-      <Table.Cell class="whitespace-nowrap text-muted-foreground">
-        <Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host)} />
-      </Table.Cell>
+      <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground"><Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host)} /></Table.Cell>
+      <Table.Cell class="max-w-[30rem] text-body-sm text-muted-foreground"><span class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="fact-line">{@render facts(host, items)}</span>{@render actions(host, items)}</span></Table.Cell>
+      <Table.Cell class="py-0"><span class="row-actions justify-end"><CopyButton value={host.fqdn} variant="ghost" size="icon-sm" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" /></span></Table.Cell>
     </Table.Row>
   {/snippet}
+  <!-- On a phone: its name, then how it is; the whole row opens it. -->
+  {#snippet phone({ host, items }: HostRow)}
+    <div data-host-id={host.id}>
+      <span class="flex flex-wrap items-baseline gap-x-2.5">
+        <span class="flex min-w-0 flex-1 basis-32 items-baseline gap-2.5">
+          <StatusDot state={dot(host, items)} class="translate-y-[-1px]" />
+          <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 flex-1 rounded-sm font-mono text-body-sm font-medium outline-hidden [overflow-wrap:anywhere] min-h-6 after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"><HostName name={host.fqdn} /></a>
+        </span>
+        <span class="ml-auto shrink-0"><EngineChips {host} /></span>
+      </span>
+      <div class="relative z-10 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-[1.125rem] text-body-sm text-muted-foreground pointer-events-none [&_button]:pointer-events-auto">
+        <span class="fact-line">
+          {@render facts(host, items)}
+          {#if hostLastSeen(host)}<Timestamp value={hostLastSeen(host)} />{/if}
+          <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
+        </span>
+        {@render actions(host, items)}
+      </div>
+      <div class="pl-[1.125rem]"><HostUpdateSteps compact update={host.cxx_update} host={host.fqdn} /></div>
+    </div>
+  {/snippet}
 </DataTable>
-</div>
-{#if list.rows.length > 0 && !accessDenied(error)}
-  <!-- Under 640 px the table would scroll sideways and hide columns; show one card per host instead. -->
-  <div class="space-y-2 sm:hidden">
-    {#if error}<StateBlock state="error" message={`Refresh failed. Showing previously loaded data. ${errorText(error)}`} {onRetry} />{/if}
-    {#each phoneGroups as group (group.id)}
-      <section class="space-y-2" aria-labelledby={group.label ? `hosts-group-${group.id}` : undefined}>
-        {#if group.label}<h3 id={`hosts-group-${group.id}`} class="text-body-sm font-semibold" data-group={group.id}>{group.label} <span class="font-normal tabular-nums text-muted-foreground">{group.rows.length}</span></h3>{/if}
-        <ul class="space-y-2" aria-label={group.label ?? "Hosts"}>
-          {#each group.rows as { host, items } (host.id)}
-            {@const kind = hostStatusKind(host, list.now)}
-            <li class="rounded-md border bg-card p-3" data-host-id={host.id}>
-              <!-- Wraps: with large text the status moves under the name instead of squeezing it to one letter a line. -->
-              <div class="flex flex-wrap items-start justify-between gap-2">
-                <div class="min-w-0 flex-1 basis-40">
-                  <!-- Wraps: a name that needs the whole line gets it and Copy moves under it, so a DNS label is not split (C-10). -->
-                  <span class="flex flex-wrap items-start gap-1">
-                    <a href={resolve(`hosts/${host.id}`)} aria-label={host.fqdn} class="block min-w-0 whitespace-normal font-mono font-medium [overflow-wrap:anywhere] hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5"><HostName name={host.fqdn} /></a>
-                    <CopyButton value={host.fqdn} variant="ghost" size="icon" class="h-7 w-7 shrink-0 pointer-coarse:-my-2 pointer-coarse:size-11" aria-label={`Copy FQDN ${host.fqdn}`} toastMessage="FQDN copied" />
-                  </span>
-                  <HostUpdateSteps compact update={host.cxx_update} host={host.fqdn} />
-                </div>
-                <StatusPill tone={STATUS[kind].tone} label={STATUS[kind].label} />
-              </div>
-              <!-- Open access closes by itself: muted words on a line of their own, so the hostname keeps its width (C1, C-6). -->
-              {#if isInsecureWindowActive(host)}<p class="mt-1" data-testid="host-open-access"><InsecureCountdown plain until={host.insecure_enabled_until} /></p>{/if}
-              <!-- What needs the operator sits right under the status it explains. -->
-              {#if items.length > 0}<div class="mt-1 text-body-sm">{@render attention(host, items)}</div>{/if}
-              <!-- Engine chips keep a line of their own (FR-30). -->
-              <div class="mt-2 flex flex-wrap items-center gap-2">
-                <EngineChips {host} />
-              </div>
-              <DaemonIndicator host={daemons.data?.hosts.find((d) => d.host_id === host.id)} />
-              <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-body-sm">
-                <dt class="text-muted-foreground">Last contact</dt>
-                <dd class="text-muted-foreground"><Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host)} /></dd>
-              </dl>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/each}
-  </div>
-{/if}
-

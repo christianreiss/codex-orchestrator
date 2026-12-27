@@ -54,7 +54,7 @@ describe("legacy admin destinations", () => {
   it("moves Provider keys to the API keys tab and keeps a provider's section", () => {
     assert.equal(legacyTarget("/provider-keys", q()), "/api-keys?tab=provider-keys");
     assert.equal(legacyTarget("/provider-keys/", q()), "/api-keys?tab=provider-keys");
-    assert.equal(legacyTarget("/provider-keys", q(), "#provider-xai"), "/api-keys?tab=xai");
+    assert.equal(legacyTarget("/provider-keys", q(), "#provider-xai"), "/api-keys?tab=provider-keys#provider-xai");
     assert.equal(legacyTarget("/provider-keys", q(), "#somewhere"), "/api-keys?tab=provider-keys");
     assert.equal(legacyTarget("/provider-keys/7", q()), null);
   });
@@ -63,6 +63,8 @@ describe("legacy admin destinations", () => {
     assert.equal(legacyTarget("/skills", q()), "/library?type=skills");
     assert.equal(legacyTarget("/skills/deploy", q()), "/library/skills/deploy");
     assert.equal(legacyTarget("/subagents/reviewer", q()), "/library/subagents/reviewer");
+    assert.equal(legacyTarget("/skills/new", q()), "/library?type=skills&dialog=new");
+    assert.equal(legacyTarget("/memories/new", q()), "/library?type=memories&dialog=new");
     assert.equal(legacyTarget("/output-styles", q()), "/library?type=output-styles");
     assert.equal(legacyTarget("/instructions", q()), "/library/agent-rules");
     assert.equal(legacyTarget("/memories", q()), "/library?type=memories");

@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import { api } from "#lib/api/client.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
-  import PolicyRow from "#lib/components/policies/PolicyRow.svelte";
+  import { rowReport, SettingsRow } from "#lib/components/page/index.ts";
   import { agentSessionKeys } from "#lib/api/agentSessions.ts";
   import { resolve } from "$app/paths";
   import { authStore } from "#lib/stores/auth.ts";
@@ -18,7 +17,14 @@
     queryKey: ["agent-portal", "state"],
     queryFn: () => api.get<{ enabled: boolean; active_sessions: number; queued_messages: number; dead_messages: number }>("/admin/agent-portal/state"),
   }));
-  let saving = $state(false);
+  const save = createMutation(() => ({
+    mutationFn: (enabled: boolean) => api.post("/admin/agent-portal/state", { enabled }),
+    onSuccess: (_answer, enabled) => toast.success(enabled ? "Agent sessions enabled" : "Agent sessions disabled; pending input cancelled"),
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: ["agent-portal"] }),
+      client.invalidateQueries({ queryKey: agentSessionKeys.all }),
+    ]),
+  }));
   // Off cancels pending input and ends console relays at once, so it asks (D-2); on is one click.
   const offGate = new ConfirmGate<false>();
   const queued = $derived(stateQuery.data?.queued_messages ?? 0);
@@ -29,48 +35,29 @@
     return `${input}${relays} at once. New sessions are no longer recorded, so operators cannot talk to agents from the console or Android. Turning sessions back on is one click.`;
   }
   function toggle(enabled: boolean): void {
-    if (enabled) return void setEnabled(true);
+    if (enabled) return save.mutate(true);
     offGate.ask(false).catch((err) => { if (!isConfirmCancelled(err)) throw err; });
-  }
-  async function save(enabled: boolean): Promise<void> {
-    await api.post("/admin/agent-portal/state", { enabled });
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ["agent-portal"] }),
-      client.invalidateQueries({ queryKey: agentSessionKeys.all }),
-    ]);
-    toast.success("Agent sessions disabled; pending input cancelled");
-  }
-  async function setEnabled(enabled: boolean) {
-    saving = true;
-    try {
-      await api.post("/admin/agent-portal/state", { enabled });
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["agent-portal"] }),
-        client.invalidateQueries({ queryKey: agentSessionKeys.all }),
-      ]);
-      toast.success(enabled ? "Agent sessions enabled" : "Agent sessions disabled; pending input cancelled");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save session settings");
-    } finally { saving = false; }
   }
 </script>
 
-<PolicyRow
-  id="agent-sessions"
-  controlId="agent-sessions-toggle"
-  label="Agent sessions"
-  help="Record sessions and let operators talk to agents from the console and Android. Turning this off cancels pending input."
+{#snippet sessionsSwitch()}
+  <Switch id="agent-sessions-toggle" aria-describedby="agent-sessions-help" bind:checked={() => stateQuery.data?.enabled ?? false, () => {}} disabled={save.isPending || offGate.busy} onCheckedChange={toggle} />
+{/snippet}
+<!-- No switch before the server has said how it stands: a disabled one would read as "off". -->
+<SettingsRow
+  id="agent-sessions" label="Agent sessions" labelFor={stateQuery.data ? "agent-sessions-toggle" : undefined} descriptionId="agent-sessions-help"
+  description="Follow and answer agents here and on Android."
+  control={stateQuery.data ? sessionsSwitch : undefined} value={stateQuery.isPending ? "Loading…" : "Not available"}
+  {...rowReport(save, stateQuery, offGate.open)}
 >
-  {#snippet control()}
-    <Switch id="agent-sessions-toggle" bind:checked={() => stateQuery.data?.enabled ?? false, () => {}} disabled={saving || offGate.busy || !stateQuery.data} onCheckedChange={toggle} />
+  {#snippet info()}<p>Sessions are recorded for this. Off cancels input that still waits and ends console connections to running agents.</p>{/snippet}
+  {#snippet note()}
+    {@const failed = stateQuery.data?.dead_messages ?? 0}
+    {#if active + queued + failed > 0}
+      <p class="text-body-sm text-muted-foreground" data-testid="agent-sessions-counts">{active} active{#if queued > 0}{" · "}{queued} queued{/if}{#if failed > 0}{" · "}{#if canReadMessaging}<a class="link" href={resolve("agent-messaging?view=deliveries&message_status=dead")}>{failed} failed {failed === 1 ? "delivery" : "deliveries"}</a>{:else}{failed} failed deliveries{/if}{/if}</p>
+    {/if}
   {/snippet}
-  {#if stateQuery.isError}
-    <StateBlock state="error" cause={stateQuery.error} message={`Could not load the agent sessions setting: ${stateQuery.error.message}`} onRetry={() => stateQuery.refetch()} retryLabel="Retry agent sessions setting" />
-  {:else if stateQuery.data}
-    {@const failed = stateQuery.data.dead_messages ?? 0}
-    <p class="text-body-sm text-muted-foreground" data-testid="agent-sessions-counts">{stateQuery.data.active_sessions ?? 0} active · {stateQuery.data.queued_messages ?? 0} queued · {#if failed > 0 && canReadMessaging}<a class="text-primary underline-offset-2 hover:underline" href={resolve("agent-messaging?view=deliveries&message_status=dead")}>{failed} failed {failed === 1 ? "delivery" : "deliveries"}</a>{:else}{failed} failed deliveries{/if}</p>
-  {/if}
-</PolicyRow>
+</SettingsRow>
 
 <ConfirmDialog
   bind:open={offGate.open}
@@ -81,6 +68,6 @@
   destructive
   busy={offGate.busy}
   error={offGate.error}
-  onConfirm={() => offGate.confirm(() => save(false), "Could not turn off agent sessions")}
+  onConfirm={() => offGate.confirm(() => save.mutateAsync(false), "Could not turn off agent sessions")}
   onClose={() => offGate.cancel()}
 />

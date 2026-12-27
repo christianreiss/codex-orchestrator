@@ -59,20 +59,20 @@
   onclick={() => !disabled && onSelect()}
   onkeydown={keydown}
   class={cn(
-    "flex w-full flex-col items-start gap-0.5 rounded-lg border text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+    "flex w-full flex-col items-start gap-0.5 rounded-lg border text-left transition-[border-color,background-color,box-shadow] duration-operator focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
     size === "sm" ? "p-2.5" : "p-4",
-    checked ? "border-primary bg-primary/5" : "border-input hover:bg-muted/50",
+    checked ? "border-primary bg-accent/60 ring-1 ring-inset ring-primary" : "border-border hover:border-input/70 hover:bg-muted",
     className,
   )}
 >
   <span class="flex w-full items-center justify-between gap-2">
-    <span class="flex items-center gap-2 text-sm font-medium">
+    <span class="flex items-center gap-2 text-body font-medium">
       <span
         aria-hidden="true"
         class={cn(
           "flex h-4 w-4 shrink-0 items-center justify-center border",
           mode === "radio" ? "rounded-full" : "rounded-sm",
-          checked ? "border-primary bg-primary" : "border-muted-foreground/40",
+          checked ? "border-primary bg-primary" : "border-input",
         )}
       >
         {#if checked}
@@ -89,6 +89,6 @@
     {#if badge}{@render badge()}{/if}
   </span>
   {#if description}
-    <span class="pl-6 text-xs text-muted-foreground">{description}</span>
+    <span class="pl-6 text-body-sm text-muted-foreground">{description}</span>
   {/if}
 </button>

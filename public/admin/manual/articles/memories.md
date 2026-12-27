@@ -1,25 +1,53 @@
 ---
-title: Memories and the Memory Atlas
+title: Memories
 section: Admin workspace
 order: 150
-summary: Host, project, and shared memory in one graph or list, the inspector, and the ETag-guarded create, edit, append, and delete flows.
+summary: What agents write down to find again: the list and the map, reading and correcting a memory, undoing a change, and the reminder agents get on their hosts.
 tags: [memory, atlas, mcp]
-sources: api/src/services/managed-memory-routing.ts, wrappers/cxx/internal/memoryrouting/routing.go, api/src/routes/admin/memories/index.ts, api/src/services/admin-memory-catalog.ts, api/src/services/admin-memory-lifecycle.ts, api/src/services/shared-memories.ts, api/src/services/mcp-memories.ts, api/src/routes/admin/config/index.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/lib/components/library/memories/MemoriesPanel.svelte, frontend/src/lib/components/library/memories/memories-state.svelte.ts, frontend/src/lib/ws/events.ts
+sources: api/src/services/managed-memory-routing.ts, wrappers/cxx/internal/memoryrouting/routing.go, api/src/routes/admin/memories/index.ts, api/src/services/admin-memory-catalog.ts, api/src/services/admin-memory-lifecycle.ts, api/src/services/shared-memories.ts, api/src/services/mcp-memories.ts, api/src/routes/admin/config/index.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/lib/components/library/memories/MemoriesPanel.svelte, frontend/src/lib/components/library/memories/memories-state.svelte.ts, frontend/src/lib/components/memories/MemorySheet.svelte, frontend/src/lib/components/memories/MemoryForm.svelte, frontend/src/lib/components/memories/MemoryHistory.svelte, frontend/src/lib/ws/events.ts
 ---
 
-**Memories** (a type in the Library: `/library?type=memories`) opens the **Memory Atlas**: one filterable workspace over the three memory scopes agents write through MCP — **host** memory (`mcp_memories`, per host and engine, the `memory_*` tools), **project** memory (`coord_project_memories`, per Projects workspace, the `project_memory_*` tools), and **shared** memory (`shared_memories`, fleet-wide, the `shared_memory_*` tools).
+**Memories** (`/library?type=memories`, a tab of the **Library**) shows what agents have written down over MCP to find it again: a runbook, a decision, a fact about a machine. Who finds a memory again depends on where it was kept:
 
-Claude Code can search and read these central stores through MCP tools. Its
-built-in auto-memory continues using `MEMORY.md` and topic files: there is no
-native MCP storage backend configured by the fleet. The local routing reminder
-below points to central knowledge without copying its contents locally.
+| Who finds it | Kept in | Tools of the agents |
+|---|---|---|
+| **Whole fleet** | `shared_memories` | `shared_memory_*` |
+| **One project** | `coord_project_memories`, per [project](projects) | `project_memory_*` |
+| **One host** | `mcp_memories`, per host and engine | `memory_*` |
 
-## Local reminders for agents
+## Finding one
+
+The list (`GET /admin/memories/graph`, `memory.read`; it leaves the full texts out) shows each memory by name, what it says in one line, its tags where there is room, who finds it and who changed it last. A row opens it; the address then names it, so the link can be shared.
+
+- The search looks through names, keys and texts.
+- **Filter** narrows by who finds a memory, by host, project, engine and tags. The numbers say how many each choice would show. At most 200 hosts, projects and tags are offered; the menu says so when there are more.
+- The list pages by 25 through the 500 newest matches; **Next 500** follows at their end. The numbers always count every match.
+- Memories of an engine that is switched off are left out. A line above the list says how many and leads to **Engines**.
+
+**Map** (`?view=map`) draws the newest 150 memories around whoever finds them. **Who wrote it** and **Tags** add those lines. The list has them all.
+
+## Reading one
+
+A memory opens in a sheet on its **Text** (`GET /admin/memories/{scope}/{recordId}`). **Details** holds the key, the owner, tags, who wrote it, dates, length, revision and extra fields. **History** says who changed it and when (`GET /admin/memories/audit?node_id=…`, `audit.read`); it is cleaned up with the logs, so it is no complete record.
+
+## Writing and correcting
+
+All of this needs `memory.write` (owner, admin); a control is only there when the record allows it.
+
+- **New memory** (`POST /admin/memories/{scope}`) asks who finds it, for its key and the text. Key and owner cannot be changed later. Title, summary, tags and extra fields are under **More options**. A text holds up to 1,048,576 characters.
+- **Edit** (`PATCH /admin/memories/{scope}/{recordId}`) changes the text and everything but key and owner. If somebody changed the memory in the meantime, nothing is overwritten: your draft stays, and you can copy it or load the latest version. Behind this is the record's ETag, sent as `expected_etag` or `If-Match`; an old one is answered with `409 memory_conflict`.
+- **Add to the end** (More menu; `POST /admin/memories/shared/{recordId}/append`) is there for fleet-wide memories. It never rewrites what is already there.
+- **Undo this change** (in **History**; `POST /admin/memories/shared/{recordId}/restore`) brings back the text a change replaced. The replaced text is kept for the newest five changes of a fleet-wide memory. Undoing is a change of its own and can be undone too.
+- **Delete memory** (More menu; `DELETE /admin/memories/{scope}/{recordId}`) asks you to type the key. The memory is gone for every agent and cannot be brought back.
+
+Changes by agents and by other operators appear by themselves; an open form keeps what you wrote.
+
+## The reminder on the hosts
 
 From wrapper 0.9.35, managed Codex, Claude, Grok and Kimi Code launches keep a short reminder
 beside native local memories: look up and save durable knowledge in the central
 Orchestrator through MCP. Startup, `sync` and content cron refresh it. Existing
-local notes are preserved; they are not automatically migrated into the Atlas.
+local notes are preserved; they are not moved here by themselves.
 
 From cxx 0.9.90, Claude memory-directory selection respects native argument
 boundaries. A repository-selected directory is not scanned or given a reminder
@@ -38,43 +66,17 @@ reminder is loaded only when the provider's memory feature is active. Grok also
 keeps a managed topic so regenerated indices can rediscover it. The existing
 AGENTS.md / CLAUDE.md guidance remains available independently of native memory.
 
-## Graph and list
-
-The page reads `GET /admin/memories/graph` (`memory.read`) with the current scope, search, tag, host, project, and engine filters. The response omits full bodies and returns stable nodes, explicit relationship edges, facets, totals, and truncation metadata; the server pages with a filter-bound opaque cursor, 500 records by default and 2,000 at most. Two views share it, switched with the **List** / **Map** buttons (the list is the default; `?view=map`, with the older `graph` value still accepted):
-
-- **Map** (the relationship graph) draws the newest 150 memories from the loaded page and refuses optional relationship layers above its density guard, saying so rather than drawing an unreadable canvas.
-- **List** keeps the complete loaded page, 25 rows at a time.
-
-Host, project, and tag filter choices are capped to the top 200 values and disclose when that cap is active. The list pages through the loaded window 25 rows at a time and the pager counts against the true number of matching memories; **Load next 500** appears only when the window is used up. The scope chips count what each scope would show with the other filters applied, even while the scope is switched off. Memories that belong to an engine switched off fleet-wide are left out of the list and the map; a note above them says how many are hidden and links to **Engines**, where switching the engine back on returns them.
-
-## The inspector
-
-Selecting a memory opens its inspector: **Overview**, **Content** (`GET /admin/memories/{scope}/{recordId}`), **Metadata**, and **Activity** (`GET /admin/memories/audit?node_id=…`, `audit.read`). The activity tab normalizes body-free admin logs, project events, and shared-memory revision metadata into one timeline; it is retention-bound operational history, not immutable compliance history and not a restore source.
-
-Every detail response carries the record's full-state ETag, both in the JSON and as the HTTP `ETag` header. Mutations are conditional on it.
-
-## Creating, editing, appending, deleting
-
-All four need `memory.write` (owner/admin); each memory row also carries a per-record `capabilities` object (`read`, `create`, `update`, `delete`, `append`) derived from the same grant, which is what the page reads to show or hide controls.
-
-- **Create** (`POST /admin/memories/{scope}`) — pick the scope first, because the key or slug and the host or project ownership cannot be changed afterwards. Content is capped at 1,048,576 characters in every scope.
-- **Edit** (`PATCH /admin/memories/{scope}/{recordId}`) — sends `expected_etag` (or `If-Match`); a stale value answers `409 memory_conflict` with `current_etag`, and the inspector asks you to reload before retrying.
-- **Append** (`POST /admin/memories/shared/{recordId}/append`) — shared scope only, and the concurrency-safe way to add content: it does not need the ETag because it never rewrites what is already there.
-- **Delete** (`DELETE /admin/memories/{scope}/{recordId}`, `expected_etag` required) — a hard, permanent delete in every scope. There is no trash, restore, revision-body diff, or rollback; the confirmation dialog is the final safety boundary.
-
-## Live updates
-
-Host, project, and shared memory mutations (`memory.*`, `project.memory.*`, `shared_memory.*`) all invalidate the `memories` query root, so both Atlas views and an open inspector refresh together.
+Claude Code's own auto-memory keeps using its `MEMORY.md` and topic files; the reminder points from there to the central store without copying anything.
 
 ## Source references
 
-- api/src/routes/admin/memories/index.ts (graph, audit, and the unified create / detail / patch / delete / append routes)
+- api/src/routes/admin/memories/index.ts (graph, audit, and the unified create / detail / patch / delete / append / restore routes)
 - api/src/services/admin-memory-catalog.ts (graph query, 500-default / 2,000-maximum page, 200-value facet cap)
 - api/src/services/admin-memory-lifecycle.ts (ETag contract, `memory_conflict`, immutable keys and ownership, content cap)
 - api/src/services/shared-memories.ts, api/src/services/mcp-memories.ts (shared and host scopes)
 - api/src/security/capabilities.ts, api/src/security/route-capabilities.ts (`memory.read` / `memory.write`, `audit.read`)
-- frontend/src/routes/(library)/library/+page.svelte, frontend/src/lib/components/library/memories/MemoriesPanel.svelte, frontend/src/lib/components/library/memories/memories-state.svelte.ts (List / Map switch, 150-node canvas cap, 25-row pages)
-- frontend/src/lib/components/memories/MemoryInspector.svelte (inspector tabs)
+- frontend/src/routes/(library)/library/+page.svelte, frontend/src/lib/components/library/memories/MemoriesPanel.svelte, frontend/src/lib/components/library/memories/memories-state.svelte.ts (list and map, filters, the 150 memories of the map, pages of 25)
+- frontend/src/lib/components/memories/MemorySheet.svelte, frontend/src/lib/components/memories/MemoryForm.svelte, frontend/src/lib/components/memories/MemoryHistory.svelte (one memory: reading, editing, undoing)
 - frontend/src/lib/ws/events.ts (memory events → `memories` invalidation)
 
 ## Kimi Code

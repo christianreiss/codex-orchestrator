@@ -251,11 +251,9 @@ describe("agents inbox", () => {
   });
 
   it("says where the agents that need you are when the list hides them (AGENTS-05c)", () => {
-    assert.equal(needsPaneText(0, 0, "current"), "");
-    assert.equal(needsPaneText(2, 2, "current"), "2 agents need you. They lead the list.");
-    assert.equal(needsPaneText(1, 0, "current"), "1 agent needs you. Clear filters to see it.");
-    assert.equal(needsPaneText(3, 1, "current"), "3 agents need you. Filters hide 2; clear them to see all.");
-    assert.equal(needsPaneText(2, 2, "recent"), "2 agents need you. Show Current to see them.");
+    assert.equal(needsPaneText(0), "");
+    assert.equal(needsPaneText(1), "1 agent needs you and leads the list.");
+    assert.equal(needsPaneText(2), "2 agents need you and lead the list.");
   });
 
   it("counts Needs you by the server's liveness even where the daemon join words the row otherwise (AGENTS-05)", () => {

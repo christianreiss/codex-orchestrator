@@ -1,80 +1,46 @@
 <script lang="ts">
-  /**
-   * The two collaboration surfaces, both deliberately off on a fresh install.
-   *
-   * These are the only switches in the wizard where "off" is a security posture
-   * rather than an unset value, so both spell out what turning them on actually
-   * does rather than offering a bare toggle.
-   */
+  /** Who may write to agents: the operator, and agents each other. Off is the safe state, so each switch says what it opens. */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
   import { api } from "#lib/api/client.ts";
-  import ModuleSwitchRow from "#lib/components/layout/ModuleSwitchRow.svelte";
-  import StepQueryState from "./StepQueryState.svelte";
+  import { Panel, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
 
-  type PortalState = { enabled: boolean; configured?: boolean };
-  type MessagingState = { enabled: boolean };
-
+  type ModuleState = { enabled: boolean };
   const qc = useQueryClient();
+  const portal = createQuery(() => ({ queryKey: ["agent-portal", "state"], queryFn: () => api.get<ModuleState>("/admin/agent-portal/state") }));
+  const messaging = createQuery(() => ({ queryKey: ["agent-messaging", "state"], queryFn: () => api.get<ModuleState>("/admin/agent-messaging/state") }));
 
-  const portal = createQuery(() => ({
-    queryKey: ["agent-portal", "state"],
-    queryFn: () => api.get<PortalState>("/admin/agent-portal/state"),
-  }));
-  const messaging = createQuery(() => ({
-    queryKey: ["agent-messaging", "state"],
-    queryFn: () => api.get<MessagingState>("/admin/agent-messaging/state"),
-  }));
+  /** What the operator set; `null` follows the server. An unloaded state is never written. */
+  let portalChoice = $state<boolean | null>(null);
+  let messagingChoice = $state<boolean | null>(null);
+  const portalOn = $derived(portalChoice ?? portal.data?.enabled ?? false);
+  const messagingOn = $derived(messagingChoice ?? messaging.data?.enabled ?? false);
+  const loadError = $derived(portal.error ?? messaging.error);
 
-  let portalOn = $state(false);
-  let messagingOn = $state(false);
   let saving = $state(false);
-  let portalLoaded = $state(false);
-  let messagingLoaded = $state(false);
-
-  const loading = $derived(portal.isLoading || messaging.isLoading);
-  const loadError = $derived(portal.error?.message ?? messaging.error?.message ?? null);
-  $effect(() => {
-    const value = portal.data?.enabled;
-    if (!portalLoaded && typeof value === "boolean") {
-      portalOn = value;
-      portalLoaded = true;
-    }
-  });
-  $effect(() => {
-    const value = messaging.data?.enabled;
-    if (!messagingLoaded && typeof value === "boolean") {
-      messagingOn = value;
-      messagingLoaded = true;
-    }
-  });
-
-  /** Function, not `$derived`: derived state cannot be exported from a
-  * component. The caller's own `$derived` still tracks what this reads. */
+  let failure = $state<string | null>(null);
   export function isBusy(): boolean {
     return saving;
   }
-
-  /** Footer label. */
-  export function primaryLabel(): string {
-    return "Save and continue";
+  export function problem(): string | null {
+    return failure;
   }
 
   export async function persist(): Promise<boolean> {
+    failure = null;
     saving = true;
     try {
-      // Unloaded state is never written; see ModulesStep.
-      if (portalLoaded && portalOn !== (portal.data?.enabled ?? false)) {
+      if (portal.data && portalOn !== portal.data.enabled) {
         await api.post("/admin/agent-portal/state", { enabled: portalOn });
         void qc.invalidateQueries({ queryKey: ["agent-portal"] });
       }
-      if (messagingLoaded && messagingOn !== (messaging.data?.enabled ?? false)) {
+      if (messaging.data && messagingOn !== messaging.data.enabled) {
         await api.post("/admin/agent-messaging/state", { enabled: messagingOn });
         void qc.invalidateQueries({ queryKey: ["agent-messaging"] });
       }
       return true;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save collaboration settings");
+      failure = err instanceof Error ? err.message : "The switches could not be saved.";
       return false;
     } finally {
       saving = false;
@@ -82,33 +48,20 @@
   }
 </script>
 
-<div class="space-y-3">
-  {#if loading || loadError}
-    <StepQueryState
-      {loading}
-      error={loadError}
-      subject="collaboration settings"
-      onRetry={() => {
-        void portal.refetch();
-        void messaging.refetch();
-      }}
-    />
-  {:else}
-    <ModuleSwitchRow
-      id="setup-portal"
-      class="rounded-md border"
-      label="Agent sessions"
-      description="Record running agents and exchange messages through Agents and the Android app. Operator text remains ordinary user input with existing permission boundaries."
-      checked={portalOn}
-      onCheckedChange={(v) => (portalOn = v)}
-    />
-    <ModuleSwitchRow
-      id="setup-messaging"
-      class="rounded-md border"
-      label="Agent Messaging"
-      description="Lets agents on different hosts message each other. One fleet-wide switch: turning it on enables the bus for every active host, insecure ones included, and adds an Agent Messaging section to every host's AGENTS.md / CLAUDE.md. Peer text is treated as ordinary model input, never as authorization."
-      checked={messagingOn}
-      onCheckedChange={(v) => (messagingOn = v)}
-    />
-  {/if}
-</div>
+{#if loadError}
+  <StateBlock state="error" cause={loadError} message="Could not load the switches: {loadError.message}" onRetry={() => { void portal.refetch(); void messaging.refetch(); }} />
+{:else if portal.isLoading || messaging.isLoading}
+  <StateBlock state="loading" rows={2} message="Loading the switches" />
+{:else}
+  <Panel>
+    <SettingsRow label="Agent sessions" labelFor="setup-portal" description="You follow agents and answer them through Agents and the Android app." descriptionId="setup-portal-about">
+      {#snippet info()}<p>Running sessions are recorded on the server.</p><p>What you write is ordinary user input: it gives an agent no permission it did not have.</p>{/snippet}
+      {#snippet control()}<Switch id="setup-portal" checked={portalOn} disabled={saving} aria-label="Agent sessions" aria-describedby="setup-portal-about" onCheckedChange={(on) => (portalChoice = on)} />{/snippet}
+    </SettingsRow>
+    <SettingsRow label="Agent Messaging" labelFor="setup-messaging" description="Agents on different hosts write to each other." descriptionId="setup-messaging-about">
+      {#snippet info()}<p>Every host's AGENTS.md and CLAUDE.md get a section on it.</p><p>What another agent writes is ordinary input, never an authorization.</p>{/snippet}
+      {#snippet note()}{#if messagingOn}<p class="text-body-sm text-muted-foreground">Applies to every active host, untrusted ones included.</p>{/if}{/snippet}
+      {#snippet control()}<Switch id="setup-messaging" checked={messagingOn} disabled={saving} aria-label="Agent Messaging" aria-describedby="setup-messaging-about" onCheckedChange={(on) => (messagingChoice = on)} />{/snippet}
+    </SettingsRow>
+  </Panel>
+{/if}

@@ -1,100 +1,92 @@
 <script lang="ts">
   /**
-   * One engine on /engines: state and usage first, then the everyday settings
-   * (default model, current-models policy, version), then a collapsed Advanced
-   * block. Off engines stay editable; the notice says why they are not live.
+   * One engine as a settings page: whether it is on, what new sessions start with, its CLI version, its
+   * own options and, while it is off, its removal. A switched-off engine stays editable.
    */
+  import { untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { nativeSettingsApi, nativeSettingsKeys } from "#lib/api/nativeSettings.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
   import { resolve } from "$app/paths";
-  import { Section } from "#lib/components/page/index.ts";
   import { accountsQuery } from "#lib/api/accounts.ts";
+  import { modelDefaultsQuery } from "#lib/api/settings.ts";
+  import { nativeSettingsApi, nativeSettingsKeys } from "#lib/api/nativeSettings.ts";
+  import { needsAttention } from "#lib/components/accounts/account-state.ts";
+  import { MoreLink, Notice, ReadGate, SettingsGroup, SettingsRow } from "#lib/components/page/index.ts";
+  import TogglePolicy from "#lib/components/policies/TogglePolicy.svelte";
+  import CdxSilentSection from "#lib/components/settings/CdxSilentSection.svelte";
+  import ClaudeAutoCompactSection from "#lib/components/settings/ClaudeAutoCompactSection.svelte";
+  import ClaudeFleetSettings from "#lib/components/settings/ClaudeFleetSettings.svelte";
+  import CodexCompactionSection from "#lib/components/settings/CodexCompactionSection.svelte";
+  import EngineDestroyPanel from "#lib/components/settings/EngineDestroyPanel.svelte";
+  import EngineMasterSwitches from "#lib/components/settings/EngineMasterSwitches.svelte";
+  import EngineVersionSection from "#lib/components/settings/EngineVersionSection.svelte";
+  import ModelPolicySection from "#lib/components/settings/ModelPolicySection.svelte";
+  import NativeSettingsEditor from "#lib/components/settings/NativeSettingsEditor.svelte";
+  import QuickModelDefaults from "#lib/components/settings/QuickModelDefaults.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import { fleetEngineView } from "#lib/engines/fleet-state.ts";
-  import { engineStateQuery } from "#lib/api/settings.ts";
-  import type { EngineStateRow } from "#lib/api/types.ts";
-  import { needsAttention } from "#lib/components/accounts/account-state.ts";
-  import QuickModelDefaults from "#lib/components/settings/QuickModelDefaults.svelte";
-  import ModelPolicySection from "#lib/components/settings/ModelPolicySection.svelte";
-  import EngineVersionSection from "#lib/components/settings/EngineVersionSection.svelte";
-  import CdxSilentSection from "#lib/components/settings/CdxSilentSection.svelte";
-  import CodexCompactionSection from "#lib/components/settings/CodexCompactionSection.svelte";
-  import NativeSettingsEditor from "#lib/components/settings/NativeSettingsEditor.svelte";
-  import ClaudeFleetSettings from "#lib/components/settings/ClaudeFleetSettings.svelte";
-  import ClaudeAutoCompactSection from "#lib/components/settings/ClaudeAutoCompactSection.svelte";
-  import TogglePolicy from "#lib/components/policies/TogglePolicy.svelte";
-  import EngineAdvanced from "./EngineAdvanced.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { scrollToAnchor } from "#lib/utils/anchor.ts";
 
-  type Props = { engine: Engine; advancedOpen?: boolean };
-  let { engine, advancedOpen = $bindable(false) }: Props = $props();
+  let { engine }: { engine: Engine } = $props();
 
+  const label = $derived(ENGINE_META[engine].label);
+  const fleet = useFleetEngines();
   const config = createQuery(() => ({
     queryKey: nativeSettingsKeys.config(engine), queryFn: () => nativeSettingsApi.get(engine),
     enabled: $authStore.can("content.read"),
   }));
-  const meta = $derived(ENGINE_META[engine]);
-  const fleet = useFleetEngines();
   const accounts = accountsQuery();
-  const off = $derived(!$fleet.isEnabled(engine));
-  // Host counts are management data from /admin/engines/state (settings.read).
-  const stateQuery = engineStateQuery();
-  const row = $derived(fleetEngineView<EngineStateRow>(stateQuery.data).row(engine));
-  const mine = $derived((accounts.data?.accounts ?? []).filter((account) => account.engine === engine));
-  const broken = $derived(mine.filter(needsAttention).length);
+  const defaults = modelDefaultsQuery(untrack(() => engine));
+  const mine = $derived(accounts.data?.accounts?.filter((account) => account.engine === engine));
+  const broken = $derived(mine?.filter((account) => needsAttention(account)).length ?? 0);
+
+  let nativeOpen = $state(false);
+  function review() {
+    nativeOpen = true;
+    scrollToAnchor(`${engine}-native-settings`);
+  }
 </script>
 
-<Section id="{engine}-defaults" title={meta.label} description={`Fleet defaults for managed ${meta.command} clients. Per-host exceptions take precedence.`}>
-  <div class="divide-y">
-    <p class="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 text-body-sm text-muted-foreground">
-      {#if row}<span>{row.assigned_hosts} {row.assigned_hosts === 1 ? "host" : "hosts"}</span>{/if}
-      <span>{mine.length} {mine.length === 1 ? "account" : "accounts"}</span>
-      <!-- Near quota waits on a reset, not on a person, so it is not counted here; Accounts owns the usage picture. -->
-      {#if broken}<a class="text-destructive underline-offset-2 hover:underline" href={resolve(`accounts?engine=${engine}`)}>{broken} {broken === 1 ? "sign-in needs" : "sign-ins need"} you</a>{/if}
-      <a class="text-primary underline-offset-2 hover:underline" href={resolve(`accounts?engine=${engine}`)}>Accounts</a>
-      {#if off}
-        <span class="basis-full" role="status">Off fleet-wide; these settings apply when it is turned back on.</span>
-      {/if}
-    </p>
+<section id="{engine}-defaults" aria-label={label} class="scroll-mt-20 space-y-8">
+  {#if config.data?.validation_error}
+    <Notice tone="warning" title="Saved configuration needs correction" description="Hosts get no new {label} configuration until it is fixed.">
+      {#snippet action()}<Button variant="outline" size="sm" onclick={review}>Review native settings</Button>{/snippet}
+    </Notice>
+  {/if}
 
-    {#if config.data?.validation_error}
-      <div class="py-3 text-body-sm" role="alert">
-        <p class="text-destructive">Saved configuration needs correction. New host configuration is blocked until the invalid values are fixed.</p>
-        <Button variant="link" size="sm" onclick={() => advancedOpen = true}>Review native settings</Button>
-      </div>
-    {/if}
+  <ReadGate what={`the ${label} settings`} reads={[defaults, $authStore.can("content.read") ? config : accounts]}>
+    <SettingsGroup title="State" hideTitle>
+      <EngineMasterSwitches {engine} />
+      <SettingsRow label="Accounts" href={resolve(`accounts?engine=${engine}`)} value={mine ? `${mine.length} ${mine.length === 1 ? "account" : "accounts"}` : accounts.isError ? "Not available" : undefined}>
+        {#snippet note()}{#if broken}<p class="text-body-sm text-warning">{broken} {broken === 1 ? "sign-in needs" : "sign-ins need"} you</p>{/if}{/snippet}
+      </SettingsRow>
+    </SettingsGroup>
 
-    <div class="space-y-2 py-3" class:opacity-70={off}>
+    <SettingsGroup title="New sessions">
+      {#snippet actions()}<MoreLink href={resolve("hosts")} label="Per-host exceptions" />{/snippet}
       <QuickModelDefaults {engine} />
       <ModelPolicySection {engine} />
-    </div>
+    </SettingsGroup>
 
-    <div class="py-1" class:opacity-70={off}>
-      {#key engine}<EngineVersionSection {engine} headingLevel={3} />{/key}
-    </div>
+    <EngineVersionSection {engine} />
 
-    <div class="pt-1" class:opacity-70={off}>
-      <EngineAdvanced id="{engine}-advanced" bind:open={advancedOpen}>
-        <NativeSettingsEditor {engine} />
-        {#if engine === "codex"}
-          <NativeSettingsEditor engine="codex" profiles />
-          <div class="border-t pt-2"><CdxSilentSection bordered={false} /><CodexCompactionSection /></div>
-        {:else if engine === "claude"}
-          <div id="claude-client" class="scroll-mt-20 border-t pt-3">
-            <h3 class="text-body font-medium">Claude client settings</h3>
-            <p class="mb-2 mt-0.5 text-body-sm text-muted-foreground">Owned Claude Code settings are deep-merged; user-authored settings remain intact.</p>
-            <ClaudeFleetSettings />
-          </div>
-          <ClaudeAutoCompactSection />
-          <TogglePolicy id="claude-account-dialog" />
-        {/if}
-        <p class="border-t pt-2 text-body-sm text-muted-foreground">
-          Settings for a single machine live on the host.
-          <a class="text-primary underline-offset-2 hover:underline" href={resolve("hosts")}>Per-host exceptions</a>
-        </p>
-      </EngineAdvanced>
-    </div>
-  </div>
-</Section>
+    <SettingsGroup id="{engine}-advanced" title="{label} options">
+      {#if engine === "codex"}
+        <CdxSilentSection />
+        <CodexCompactionSection />
+        <NativeSettingsEditor {engine} profiles />
+      {:else if engine === "claude"}
+        <div id="claude-client" class="scroll-mt-20 divide-y">
+          <ClaudeFleetSettings>
+            <ClaudeAutoCompactSection />
+            <TogglePolicy id="claude-account-dialog" />
+          </ClaudeFleetSettings>
+        </div>
+      {/if}
+      <NativeSettingsEditor {engine} bind:open={nativeOpen} />
+    </SettingsGroup>
+
+    {#if $fleet.known && $fleet.disabled.includes(engine)}<EngineDestroyPanel {engine} />{/if}
+  </ReadGate>
+</section>

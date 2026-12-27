@@ -3,7 +3,7 @@ import { chooseOption } from "./select-option";
 import AxeBuilder from "@axe-core/playwright";
 import { writeFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
-import { installFixtures } from "./admin-fixtures";
+import { answerDraft, installFixtures, LEAVE } from "./admin-fixtures";
 const empty = {
   categories: {},
   hosts: [],
@@ -12,12 +12,14 @@ const empty = {
   sensitive: [],
   global: false,
 };
-async function fixture(page: Page, enabled = false) {
+/** What a connection may be given in the consent tests: one host, read only. */
+const oneHost = { ...empty, categories: { hosts: "ro" }, hosts: [1] };
+async function fixture(page: Page, enabled = false, ceiling: Record<string, unknown> = empty) {
   await installFixtures(page);
   let policy = {
     enabled,
     providers: { chatgpt: enabled, claude: enabled, grok: enabled, kimi: enabled },
-    ceiling: empty,
+    ceiling,
   };
   await page.route("**/admin/connectors/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -49,7 +51,10 @@ async function fixture(page: Page, enabled = false) {
     return json({});
   });
 }
-for (const colorScheme of ["light", "dark"] as const) test(`default-off guide explains actual installation, has editable policy and mobile reflow (${colorScheme})`, async ({
+const allow = (page: Page) => page.getByRole("button", { name: "Allow access", exact: true });
+const hostsAccess = (page: Page) => page.getByRole("combobox", { name: "Hosts access", exact: true });
+
+for (const colorScheme of ["light", "dark"] as const) test(`default-off page turns on, lets an app connect and shows how, down to a phone (${colorScheme})`, async ({
   page,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme });
@@ -59,26 +64,27 @@ for (const colorScheme of ["light", "dark"] as const) test(`default-off guide ex
   await expect(
     page.getByRole("heading", { name: "Connectors", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByText("Connector access is off.", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("https://fleet.example/connectors/mcp", { exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Edit policy" }).click();
-  await page.getByLabel("Enable connector access", { exact: false }).check();
-  await page.getByRole("button", { name: "Save policy" }).click();
-  await expect(
-    page.getByText("Connector access is on.", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Connectors are off", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Turn connectors on" }).click();
+  await expect(page.getByText("Connectors are off", { exact: true })).toHaveCount(0);
   const toast = page.locator('[data-sonner-toast][data-type="success"]');
-  await expect(toast).toContainText("Connector policy saved");
+  await expect(toast).toContainText("Chat apps can connect");
   await expect(page.locator("[data-sonner-toaster]")).toHaveAttribute("data-sonner-theme", colorScheme);
   await expect(toast).toHaveCSS("opacity", "1");
   console.log("Connector success toast", colorScheme, await toast.evaluate((element) => ({
     foreground: getComputedStyle(element).color,
     background: getComputedStyle(element).backgroundColor,
   })));
+  // A fresh server allows nothing, and the page says so before anybody connects an app for nothing.
+  await expect(page.getByRole("heading", { name: "Apps may do nothing yet" })).toBeVisible();
+  const connect = page.locator("#connect");
+  await connect.getByRole("link", { name: "ChatGPT" }).click();
+  await page.getByRole("checkbox", { name: "ChatGPT" }).check();
+  await page.locator("#connector-apps").getByRole("button", { name: "Save", exact: true }).click();
+  await connect.getByRole("button", { name: "ChatGPT" }).click();
+  await expect(
+    page.getByText("https://fleet.example/connectors/mcp", { exact: true }),
+  ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(
     await page.evaluate(
@@ -91,57 +97,53 @@ for (const colorScheme of ["light", "dark"] as const) test(`default-off guide ex
     path: testInfo.outputPath("connectors-desktop.png"),
     fullPage: true,
   });
-  await expect(toast).toBeVisible();
   const a11y = await new AxeBuilder({ page }).analyze();
   await writeFile(testInfo.outputPath("connectors-a11y.json"), JSON.stringify(a11y));
   expect(a11y.violations).toEqual([]);
 });
+
 test("consent requires an effective permission review", async ({ page }) => {
-  await fixture(page);
+  await fixture(page, true, oneHost);
+  let release!: () => void;
+  const hold = new Promise<void>((r) => (release = r));
+  await page.route("**/admin/connectors/preview", async (route) => {
+    await hold;
+    await route.fulfill({ json: { status: "ok", data: { scope: empty, operations: [] } } });
+  });
   await page.goto("/admin/connectors?request=example");
-  await expect(
-    page.getByRole("button", { name: "Authorize connection" }),
-  ).toBeDisabled();
-  await page
-    .getByRole("button", { name: "Review effective permissions" })
-    .click();
-  await expect(
-    page.getByText("No tools permitted by the current policy."),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Authorize connection" }),
-  ).toBeDisabled();
+  await expect(page.getByText("Working out what this gives it…")).toBeVisible();
+  await expect(allow(page)).toBeDisabled();
+  release();
+  // The server's answer is in, and it says that this choice gives the app nothing.
+  await expect(page.getByText("Pick something it may do first.")).toBeVisible();
+  await expect(allow(page)).toBeDisabled();
 });
 
 test("a late preview never authorizes permissions the user removed", async ({
   page,
 }) => {
-  await fixture(page, true);
+  await fixture(page, true, oneHost);
   let release!: () => void;
   const hold = new Promise<void>((r) => (release = r));
+  let held = 0;
   await page.route("**/admin/connectors/preview", async (route) => {
     const scope = route.request().postDataJSON();
+    if (!scope.categories.hosts) return route.fulfill({ json: { status: "ok", data: { scope, operations: [] } } });
+    held++;
     await hold;
     await route.fulfill({
       json: { status: "ok", data: { scope, operations: ["hosts_list"] } },
     });
   });
   await page.goto("/admin/connectors?request=example");
-  await chooseOption(page.getByRole("combobox", { name: "hosts access", exact: true }), "Read only");
-  await page
-    .getByRole("button", { name: "Review effective permissions" })
-    .click();
-  await chooseOption(page.getByRole("combobox", { name: "hosts access", exact: true }), "No access");
+  await expect.poll(() => held).toBe(1);
+  await chooseOption(hostsAccess(page), "No access");
+  await expect(page.getByText("Pick something it may do first.")).toBeVisible();
+  const answered = page.waitForResponse("**/admin/connectors/preview");
   release();
-  await expect(
-    page.getByRole("button", { name: "Review effective permissions" }),
-  ).toBeEnabled();
-  await expect(
-    page.getByText("Effective access:", { exact: false }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Authorize connection" }),
-  ).toBeDisabled();
+  await answered;
+  await expect(page.getByText("Claude gets", { exact: false })).toHaveCount(0);
+  await expect(allow(page)).toBeDisabled();
   await page.screenshot({
     path: test.info().outputPath("connectors-consent.png"),
     fullPage: true,
@@ -151,35 +153,16 @@ test("a late preview never authorizes permissions the user removed", async ({
 test("manual client IDs stay associated with their original provider and callback", async ({
   page,
 }) => {
-  await fixture(page);
-  await page.route("**/admin/connectors/config", (route) =>
-    route.fulfill({
-      json: {
-        status: "ok",
-        data: {
-          policy: {
-            enabled: true,
-            providers: { chatgpt: true, claude: true, grok: true, kimi: true },
-            ceiling: empty,
-          },
-          can_manage: true,
-          issuer: "https://fleet.example",
-          mcp_url: "https://fleet.example/connectors/mcp",
-          ready: true,
-          hosts: [],
-          projects: [],
-          catalog: [],
-        },
-      },
-    }),
-  );
+  await fixture(page, true);
   await page.route("**/admin/connectors/clients", (route) =>
     route.fulfill({
       json: { status: "ok", data: { client_id: "example-client" } },
     }),
   );
   await page.goto("/admin/connectors");
-  await page.getByText("Manual OAuth client setup", { exact: true }).click();
+  const connect = page.locator("#connect");
+  await connect.getByRole("button", { name: "ChatGPT", exact: true }).click();
+  await connect.getByRole("button", { name: "Set up OAuth by hand" }).click();
   await page
     .getByLabel("Callback URL", { exact: true })
     .fill("https://client.example/callback");
@@ -193,6 +176,13 @@ test("manual client IDs stay associated with their original provider and callbac
   await expect(page.getByText("example-client", { exact: true })).toHaveCount(
     0,
   );
+  // Another app starts without the ID that was made for ChatGPT.
+  await page.getByLabel("Callback URL", { exact: true }).fill("https://client.example/callback");
+  await expect(page.getByText("example-client", { exact: true })).toBeVisible();
+  await connect.getByRole("button", { name: "Claude", exact: true }).click();
+  await connect.getByRole("button", { name: "Set up OAuth by hand" }).click();
+  await expect(page.getByLabel("Callback URL", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("example-client", { exact: true })).toHaveCount(0);
 });
 
 test("policy saving protects the submitted draft and keeps failures beside controls", async ({
@@ -210,26 +200,28 @@ test("policy saving protects the submitted draft and keeps failures beside contr
     });
   });
   await page.goto("/admin/connectors");
-  await page.getByRole("button", { name: "Edit policy" }).click();
-  const toggle = page.getByLabel("Enable connector access", { exact: false });
-  await toggle.check();
-  await page.getByRole("button", { name: "Save policy" }).click();
-  await expect(toggle).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "Cancel", exact: true }),
-  ).toBeDisabled();
+  const row = page.locator("#connector-apps");
+  await row.getByRole("button", { name: "Apps that may connect" }).click();
+  const claude = row.getByRole("checkbox", { name: "Claude" });
+  await claude.check();
+  await row.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(claude).toBeDisabled();
+  await expect(row.getByRole("button", { name: "Undo changes" })).toBeDisabled();
   release();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Policy save failed:" }),
-  ).toBeVisible();
-  await expect(toggle).toBeChecked();
-  await expect(toggle).toBeEnabled();
+  await expect(row.getByRole("alert")).toContainText("Storage unavailable");
+  await expect(claude).toBeChecked();
+  await expect(claude).toBeEnabled();
+  // The switch that did not take effect says so as well, and stays off.
+  await page.getByRole("button", { name: "Turn connectors on" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not turn connectors on: Storage unavailable" })).toBeVisible();
+  await expect(page.getByText("Connectors are off", { exact: true })).toBeVisible();
 });
 
 test("authorization freezes the reviewed selection until failure or redirect", async ({
   page,
 }) => {
-  await fixture(page, true);
+  await fixture(page, true, oneHost);
+  await page.route("**/admin/connectors/preview", (route) => route.fulfill({ json: { status: "ok", data: { scope: route.request().postDataJSON(), operations: ["hosts_list"] } } }));
   let release!: () => void;
   const hold = new Promise<void>((r) => (release = r));
   await page.route("**/admin/connectors/consent/example", async (route) => {
@@ -241,32 +233,17 @@ test("authorization freezes the reviewed selection until failure or redirect", a
     });
   });
   await page.goto("/admin/connectors?request=example");
-  await chooseOption(page.getByRole("combobox", { name: "hosts access", exact: true }), "Read only");
-  await page
-    .getByRole("button", { name: "Review effective permissions" })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Authorize connection", exact: true }),
-  ).toBeEnabled();
-  await page
-    .getByRole("button", { name: "Authorize connection", exact: true })
-    .click();
-  await expect(
-    page.getByRole("combobox", { name: "hosts access", exact: true }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "Review effective permissions" }),
-  ).toBeDisabled();
-  await expect(
-    page.getByText("Authorizing reviewed permissions…", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Claude gets 1 tool.")).toBeVisible();
+  await allow(page).click();
+  await expect(hostsAccess(page)).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: "host01.example" })).toBeDisabled();
+  await expect(allow(page)).toBeDisabled();
+  await expect(page.getByText("Connecting Claude…", { exact: true })).toBeVisible();
   release();
   await expect(
-    page.getByRole("alert").filter({ hasText: "Authorization failed:" }),
+    page.getByRole("alert").filter({ hasText: "Could not connect it: Try again" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("combobox", { name: "hosts access", exact: true }),
-  ).toBeEnabled();
+  await expect(hostsAccess(page)).toBeEnabled();
 });
 
 test("navigation preserves an unsaved policy when discard is declined", async ({
@@ -274,22 +251,20 @@ test("navigation preserves an unsaved policy when discard is declined", async ({
 }) => {
   await fixture(page);
   await page.goto("/admin/connectors");
-  await page.getByRole("button", { name: "Edit policy" }).click();
-  await page.getByLabel("Enable connector access", { exact: false }).check();
-  let prompted = false;
-  page.on("dialog", async (dialog) => {
-    prompted = true;
-    await dialog.dismiss();
-  });
+  await page.getByRole("button", { name: "Apps that may connect" }).click();
+  await page.getByRole("checkbox", { name: "Claude" }).check();
   await page
     .getByRole("link", { name: "Overview", exact: true })
     .first()
     .click();
-  await expect.poll(() => prompted).toBe(true);
+  await answerDraft(page, LEAVE, "Keep editing");
   await expect(page).toHaveURL(/connectors$/);
-  await expect(
-    page.getByLabel("Enable connector access", { exact: false }),
-  ).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Claude" })).toBeChecked();
+  // Closing the row keeps the change as well, and says that nobody saved it.
+  await page.getByRole("button", { name: "Apps that may connect" }).click();
+  await expect(page.locator("#connector-apps").getByText("Unsaved changes")).toBeVisible();
+  await page.getByRole("button", { name: "Apps that may connect" }).click();
+  await expect(page.getByRole("checkbox", { name: "Claude" })).toBeChecked();
 });
 
 test("a failed revocation and a failed copy stay beside what failed", async ({ page }) => {
@@ -297,24 +272,27 @@ test("a failed revocation and a failed copy stay beside what failed", async ({ p
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } });
   });
   await fixture(page, true);
-  const connection = (id: string) => ({ id, provider: "claude", userId: 1, createdAt: "2026-12-01T00:00:00Z", last_call_at: null, scope: empty, operations: [] });
+  const connection = (id: string, provider: string) => ({ id, provider, userId: 1, createdAt: "2026-12-01T00:00:00Z", last_call_at: null, scope: empty, operations: [] });
   await page.route("**/admin/connectors/connections", (route) =>
-    route.fulfill({ json: { status: "ok", data: { connections: [connection("first-grant"), connection("second-grant")] } } }));
+    route.fulfill({ json: { status: "ok", data: { connections: [connection("first-grant", "chatgpt"), connection("second-grant", "claude")] } } }));
   await page.route("**/admin/connectors/connections/second-grant", (route) =>
     route.request().method() === "DELETE"
       ? route.fulfill({ status: 503, json: { status: "error", message: "Grant store unavailable" } })
       : route.fallback());
   await page.goto("/admin/connectors");
-  const rows = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Revoke" }) });
-  const second = rows.filter({ hasText: "second-grant" });
-  await second.getByRole("button", { name: "Revoke" }).click();
-  await page.getByRole("dialog", { name: "Revoke this connection?" }).getByRole("button", { name: "Revoke connection" }).click();
-  await expect(second.getByRole("alert")).toContainText("Revocation failed: Grant store unavailable");
-  await expect(rows.filter({ hasText: "first-grant" }).getByRole("alert")).toHaveCount(0);
+  const rows = page.locator("section").filter({ has: page.getByRole("heading", { name: "Connected apps" }) }).locator("[data-row]");
+  const claude = rows.filter({ has: page.getByRole("button", { name: "Claude", exact: true }) });
+  await claude.getByRole("button", { name: "Disconnect Claude" }).click();
+  await page.getByRole("dialog", { name: "Disconnect Claude?" }).getByRole("button", { name: "Disconnect" }).click();
+  await expect(claude.getByRole("alert")).toContainText("Could not disconnect Claude: Grant store unavailable");
+  await expect(rows.filter({ has: page.getByRole("button", { name: "ChatGPT", exact: true }) }).getByRole("alert")).toHaveCount(0);
 
-  const serverUrl = page.getByText(/Server URL$/).locator("..");
-  await serverUrl.getByRole("button", { name: /^Copy .*Server URL$/ }).click();
-  await expect(serverUrl.getByRole("alert")).toContainText("Copy failed");
+  const connect = page.locator("#connect");
+  await connect.getByRole("button", { name: "ChatGPT", exact: true }).click();
+  const serverUrl = connect.getByText("Server URL", { exact: true }).locator("..");
+  await connect.getByRole("button", { name: "Copy Server URL" }).click();
+  await expect(serverUrl.locator("..").getByRole("alert")).toContainText("Copy failed");
+  await expect(connect.getByRole("alert")).toHaveCount(1);
 });
 
 test("Retry stays in place and disabled while a failed connections refresh is retried", async ({ page }) => {
@@ -330,8 +308,8 @@ test("Retry stays in place and disabled while a failed connections refresh is re
     return route.fulfill({ json: { status: "ok", data: { connections: [] } } });
   });
   await page.goto("/admin/connectors");
-  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
-  await expect(page.getByRole("status", { name: "Loading connections" })).toHaveCount(0);
+  await expect(page.getByText("No chat app is connected yet", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading connected apps" })).toHaveCount(0);
   phase = "failing";
   await emit("connector.changed");
   const retry = page.getByRole("button", { name: "Retry connections" });

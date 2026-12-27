@@ -1,55 +1,37 @@
+/** What differs between the four engine version groups, and the stored version choice in words. */
 import type { CodexVersionsCheckResult, CodexVersionsSummary } from "#lib/api/types.ts";
 import type { VersionEngine } from "#lib/api/settings.ts";
 
-/**
- * What differs between the four engine version sections: copy, example, and
- * where `POST /admin/versions/check` reports each engine. Grok and Kimi carry a
- * native floor (`minVersion`): their fleet target resolves through the lock and
- * is labelled and described differently from Codex and Claude, which only follow
- * `latest` or an exact pin.
- */
 export interface EngineVersionConfig {
-  /** Name used in toasts and labels. */
-  label: string;
-  /** What "latest" means in the section description. */
-  release: string;
-  /** Placeholder for the exact-version input and the validation toast. */
+  /** Placeholder of the exact version. */
   example: string;
-  /** Native floor, when the engine has one. */
+  /** Oldest version the fleet accepts, when the engine has one; an older saved pin is raised to it. */
   minVersion?: string;
-  summary: (data: CodexVersionsCheckResult) => CodexVersionsSummary | null | undefined;
-  available: (data: CodexVersionsCheckResult) => { version?: string | null } | null | undefined;
+  /** Where `POST /admin/versions/check` reports the stored choice and the newest release. */
+  summary: Extract<keyof CodexVersionsCheckResult, `${string}versions`>;
+  available: Extract<keyof CodexVersionsCheckResult, `${string}available_client`>;
+  /** Prefix of the engine's fields in the overview's `versions`. */
+  overview: string;
 }
 
 export const ENGINE_VERSION_CONFIG: Record<VersionEngine, EngineVersionConfig> = {
-  codex: {
-    label: "Codex",
-    release: "Codex",
-    example: "0.125.0",
-    summary: (data) => data.versions,
-    available: (data) => data.available_client,
-  },
-  claude: {
-    label: "Claude",
-    release: "Claude Code",
-    example: "2.1.170",
-    summary: (data) => data.claude_versions,
-    available: (data) => data.claude_available_client,
-  },
-  grok: {
-    label: "Grok",
-    release: "Grok Build",
-    example: "1.0.50",
-    minVersion: "1.0.50",
-    summary: (data) => data.grok_versions,
-    available: (data) => data.grok_available_client,
-  },
-  kimi: {
-    label: "Kimi Code",
-    release: "Kimi Code",
-    example: "2.5.3",
-    minVersion: "2.5.3",
-    summary: (data) => data.kimi_versions,
-    available: (data) => data.kimi_available_client,
-  },
+  codex: { example: "0.180.0", summary: "versions", available: "available_client", overview: "cdx" },
+  claude: { example: "2.1.358", summary: "claude_versions", available: "claude_available_client", overview: "claude" },
+  grok: { example: "1.0.50", minVersion: "1.0.50", summary: "grok_versions", available: "grok_available_client", overview: "grok" },
+  kimi: { example: "2.5.3", minVersion: "2.5.3", summary: "kimi_versions", available: "kimi_available_client", overview: "kimi" },
 };
+
+export type VersionPolicy = {
+  mode: "latest" | "exact" | null;
+  /** The pinned version, or the minimum a host is raised to; empty while the fleet follows the newest release or sets nothing. */
+  version: string;
+  text: string;
+};
+
+/** The stored choice as its row says it. A number without a pin is only a minimum: hosts never go back to it. */
+export function versionPolicy(summary: CodexVersionsSummary): VersionPolicy {
+  const version = summary.client_version_lock ?? summary.client_version ?? "";
+  if (version === "latest" || version === "auto") return { mode: "latest", version: "", text: "Latest" };
+  if (version && summary.client_version_enforce_exact) return { mode: "exact", version, text: `Pinned to ${version}` };
+  return { mode: null, version, text: version ? `${version} or newer` : "Not set" };
+}

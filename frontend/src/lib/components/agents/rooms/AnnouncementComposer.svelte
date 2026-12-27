@@ -7,8 +7,7 @@
    * so a retry after a lost response is the same publication.
    */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { MediaQuery } from "svelte/reactivity";
-  import { Button } from "#lib/components/ui/button/index.ts";
+  import ComposerField from "#lib/components/portal/ComposerField.svelte";
   import { api, ApiError } from "#lib/api/client.ts";
   import { errorText } from "#lib/api/access-denied.ts";
   import { agentMessagingKeys } from "#lib/api/agentMessaging.ts";
@@ -17,7 +16,6 @@
 
   let { draft = $bindable() }: { draft: RoomDraft } = $props();
   const client = useQueryClient();
-  const coarse = new MediaQuery("(pointer: coarse)");
   let requestId = $state(crypto.randomUUID());
   let result = $state<{ kind: "sent"; text: string } | { kind: "unconfirmed" } | { kind: "refused"; text: string } | null>(null);
   const bytes = $derived(new TextEncoder().encode(draft.text).length);
@@ -47,27 +45,14 @@
   }
 </script>
 
-<form class="chat-composer shrink-0 px-3 py-2 sm:px-4" aria-label="Announce to all agents" onsubmit={(e) => { e.preventDefault(); send(); }}>
-  <div class="mx-auto max-w-[75ch] space-y-2">
-  <div class="chat-field grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
-    <label for="announce-message" class="sr-only">Announcement to every online agent</label><!-- slop-ok: chat composer; grows with its content and sends on a key, unlike the form Textarea --><textarea
-      id="announce-message"
-      bind:value={draft.text}
-      disabled={busy}
-      rows="1"
-      placeholder="Announce to every agent that is online…"
-      aria-describedby="announce-help"
-      aria-keyshortcuts="Control+Enter Meta+Enter"
-      class="chat-input block max-h-40 min-h-9 w-full resize-none [field-sizing:content] bg-transparent px-2 py-1.5 pointer-coarse:py-2.5 text-body-sm leading-6 placeholder:text-muted-foreground outline-hidden"
-      onkeydown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
-    <Button type="submit" size="sm" class="rounded-full" disabled={busy || !draft.text.trim() || tooLong}>{busy ? "Sending…" : result?.kind === "unconfirmed" ? "Retry send" : "Send"}</Button>
-  </div>
-    <p id="announce-help" class="text-caption text-muted-foreground">
-      Reaches the agents online now, as information: nobody is asked to reply, and agents that are offline or asleep are not woken or sent this later.{#if !coarse.current}{" "}Ctrl/⌘+Enter sends.{/if}
-    </p>
-    {#if tooLong}<p class="text-caption text-destructive" role="alert">The announcement is {Math.round(bytes / 1024)} KB; the limit is {MAX_PUBLICATION_CONTENT_BYTES / 1024} KB.</p>{/if}
-    <p class="text-caption {result?.kind === 'refused' ? 'text-destructive' : result?.kind === 'unconfirmed' ? 'text-warning-muted-foreground' : 'text-muted-foreground'}" role={result?.kind === "refused" ? "alert" : "status"}>
-      {#if result?.kind === "sent"}{result.text}{:else if result?.kind === "refused"}Not sent: {result.text}{:else if result?.kind === "unconfirmed"}Send was not confirmed. Retry keeps the same request.{/if}
-    </p>
-  </div>
-</form>
+<ComposerField id="announce-message" formLabel="Announce to all agents" label="Announcement to every online agent" placeholder="Announce to all online agents…" modifierOnly
+  value={draft.text} oninput={(text) => (draft.text = text)} onsend={send} canSend={!busy && Boolean(draft.text.trim()) && !tooLong} {busy} disabled={busy}
+  sendLabel={result?.kind === "unconfirmed" ? "Retry send" : "Send"} describedBy="announce-help" noteId="announce-help" {note} {below} />
+
+{#snippet note()}Reaches agents online now, without asking for replies; the others are not woken.{/snippet}
+{#snippet below()}
+  {#if tooLong}<p class="px-3 pt-1 text-body-sm text-destructive" role="alert">The announcement is {Math.round(bytes / 1024)} KB; the limit is {MAX_PUBLICATION_CONTENT_BYTES / 1024} KB.</p>{/if}
+  <p class="px-3 text-body-sm {result?.kind === 'refused' ? 'text-destructive' : result?.kind === 'unconfirmed' ? 'text-warning' : 'text-foreground'}" role={result?.kind === "refused" ? "alert" : "status"}>
+    {#if result?.kind === "sent"}{result.text}{:else if result?.kind === "refused"}Not sent: {result.text}{:else if result?.kind === "unconfirmed"}Send was not confirmed. Retry keeps the same request.{/if}
+  </p>
+{/snippet}

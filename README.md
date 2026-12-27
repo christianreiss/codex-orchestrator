@@ -18,7 +18,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/overview.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/img/overview-light.png">
-    <img src="docs/img/overview.png" alt="Overview page. Under Needs you, lab-01.example.net asks for access with Allow for 8 hours and Deny access buttons, and the agent Greta asks whether to apply a database migration now, with three answer buttons. Below: quota and pace for Codex, Claude, Grok and Kimi Code, the fleet summary, the credential check and engine installs">
+    <img src="docs/img/overview.png" alt="Overview page. Three things need you: lab-01.example.net asks for access, with Allow for 8 hours and Deny access buttons, the agent Greta asks whether to apply a database migration now, with three answer buttons, and one more question waits. Below: usage, next reset and pace of Codex, Claude, Grok and Kimi Code, the four agents working now, and a fleet summary with the credential check">
   </picture>
 </p>
 
@@ -87,7 +87,7 @@ each new launch. **Balanced** spreads usage, **Exhaust** uses one account up to
 the soft limit before moving on, and **Expiring first** prioritizes quota near
 its weekly reset.
 
-![Three Claude subscriptions with their five-hour and weekly usage, reset times, active sessions and a forecast of the pool’s remaining quota](docs/img/accounts.png)
+![Accounts page for Claude: the subscriptions Build, Reviews and Engineering with their sessions, 5-hour and weekly usage and reset times. Below, the quota pace as a chart of measured and forecast usage, in which the pool runs empty nine hours before Engineering resets](docs/img/accounts.png)
 
 In this example, **Build** has used 95% of its weekly quota and resets in
 18 hours. **Engineering** still has its full weekly allowance. The quota pace
@@ -141,9 +141,9 @@ The other three aliases keep their own choices. Switching engines opens a
 fresh conversation. [Quota choices and shortcuts](docs/interface-cdx.md#choosing-a-provider-when-quota-is-under-pressure).
 
 <details>
-<summary><b>See a pending account switch and its distribution policy</b></summary>
+<summary><b>See how work is shared, and an account switch on its way</b></summary>
 
-![Active Claude sessions with a pending move from Build to Reviews above the Expiring first policy and hand-over settings](docs/img/account-rollover.png)
+![Accounts page, lower part. How work is shared: the mode Automatic, the strategy Expiring first, and the limits and rules for a switch. Below, where Claude sessions run: three hosts, of which build-02.example.net is about to move from Build to Reviews](docs/img/account-rollover.png)
 
 </details>
 
@@ -179,26 +179,26 @@ The bootstrap sync supplies the content each engine needs.
 
 ### Your whole fleet, one table
 
-![Hosts page grouped by state: lab-01.example.net under Needs attention with a Review request button, two offline hosts, and five online hosts with their engines and last contact](docs/img/hosts.png)
+![Hosts page with two hosts offline and six online. lab-01.example.net waits for your approval to connect and has a Review request button. Each row shows the engines of the host and its last contact](docs/img/hosts.png)
 
 A host can run any combination of Codex, Claude, Grok, and Kimi, and one console manages all four.
-The list groups hosts by state (Needs attention, Offline, Online), and a host
-that needs you shows its remedy as one button. Filter by trusted or untrusted,
-priority (VIP), roaming or not yet provisioned. Open a host for its status page:
-a verdict, a status strip and what needs attention, with its model, version pin,
-IP policy and lifecycle folded under Settings.
+The list groups hosts by state, offline before online. A host that needs you
+comes first in its group and shows its remedy as one button. Filter by trusted
+or untrusted, priority (VIP), changing address or missing credentials. The page
+of a host has everything about it: its engines with their versions and models,
+its access, how agents work there, its network rules and the agents running on it.
 
-![Status page of lab-01.example.net: one thing needs attention, a status strip (online, last contact 3 minutes ago, Codex and Claude, access closed until opened), the waiting approval with a Review request button, and its settings folded into one summary line](docs/img/host-detail.png)
+![Page of lab-01.example.net: online, last contact 3 minutes ago, access closed. A banner says that it waits for your approval to connect, with a Review request button. Below: the four engines with their versions and switches, the access of the host, and how agents work on it](docs/img/host-detail.png)
 
 - **Pin versions** of Codex, Claude, Grok, or Kimi fleet-wide, or let individual hosts override.
-- **Readiness per engine** shows installed, missing and suspended engines, with installed and target versions in tooltips. A version that lags behind heals on the next run, so it is shown quietly and not raised as a problem.
+- **Readiness per engine** shows installed, missing and suspended engines, with installed and target versions. A version that lags behind heals on the next run, so it is shown quietly and not raised as a problem.
 - **Graduated policy profiles** set a security posture per host (what an agent may do without asking).
 - **Untrusted (insecure) hosts** — machines you don't trust with credentials on disk — get their auth purged after the last wrapper exits. To come back they send an access request, which you allow for a while (eight hours by default) or deny.
 - **Engine master switches** suspend an engine across the fleet while retaining its host assignments and accounts.
 
 ### See what every agent is doing
 
-![Agents chat with Greta’s staging report and three possible replies to her release question](docs/img/active-clients.png)
+![Agents page. On the left the agents by state: Greta needs you, four are working, the others are ready. On the right the chat with Greta: the report on the staging migration, and the question whether to apply it to production, with three answer buttons](docs/img/active-clients.png)
 
 **Agents → Chats** brings together managed sessions, their launch names, task
 titles, working directories, engine, latest summary and receiver status. Open
@@ -207,7 +207,7 @@ receiver or request closure. Force-close controls are available to operators
 with the required capability. Switch to **Graph** to see which communicator
 carries each agent’s connection. An unknown parent is shown explicitly.
 
-![Agents graph showing the server, host connections and their attached sessions](docs/img/agent-graph.png)
+![Agents page as a graph: the orchestrator in the middle, five hosts around it, and their eight agents on the outer ring with their engine and state](docs/img/agent-graph.png)
 
 - **Delivery receipts** distinguish queued, accepted, explicitly read and working messages; a stored message is not evidence that the AI saw it.
 - **Task results** are explicit. If a result acknowledgement is lost, the agent resends the same result under its existing identity.
@@ -224,7 +224,7 @@ and play media, approve host access and receive push notifications. A message
 to a busy agent waits in the queue ("Waiting for the agent") and can be
 withdrawn. A "+" button starts a conversation or task on a daemon-ready host
 and continues the same native session. Pair each phone from
-**Account → Companion devices** and revoke it independently when needed.
+**My account → Companion devices** and revoke it independently when needed.
 
 Chat and approvals work without push; notifications require configured
 Firebase Cloud Messaging and Google Play services.
@@ -236,10 +236,10 @@ Firebase Cloud Messaging and Google Play services.
 
 ### Start work on an available host
 
-![Agents chat with a remote refund review on harbor.example.net and a field for the next instruction](docs/img/remote-sessions.png)
+![Start agent, opened over the Agents page: the host harbor.example.net, the engine Claude, an instruction to go through the refunds pull request, and the option to plan first and wait for approval](docs/img/remote-sessions.png)
 
-Enable the optional **Linux host daemon** on selected hosts. Choose
-**Start agent** on the Agents page, then continue the remote session in its
+Switch on **Remote starts**, the optional Linux host daemon, for selected hosts.
+Choose **Start agent** on the Agents page, then continue the remote session in its
 chat. Android and MCP can also start, continue and stop sessions. Each
 host exposes its supported engines, readiness, free slots, service user and
 idle timeout. On Android, leave the task blank to establish contact first.
@@ -253,9 +253,9 @@ session have separate receipts.
 
 ### Schedule work and bound recovery
 
-![Wake-ups listing one-time, cron and interval tasks, named target agents and recovery settings](docs/img/wake-cron.png)
+![Wake-ups page with four wake-ups, one of them paused, each with the agent it wakes, its timing and the next wake](docs/img/wake-cron.png)
 
-- **Wake-ups** schedules one-time, cron or interval work for a specific agent, engine and directory. The console provides a searchable agent picker, execution history and explicit results.
+- **Wake-ups** wakes one specific agent on set days, at an interval, once or by a cron line. The console says the time in words, finds the agent by name and keeps the history with explicit results.
 - **Persistent recovery** is an independent opt-in with a progress timeout and optional recovery limit. It resumes the same native transcript after capacity problems, crashes or hangs; missing transcripts block continuation. It is available only for agents on persistent hosts (a host daemon with residence or remote starts enabled); on every other host nothing runs without a live agent, and mail, wakes and recoveries for an ended agent expire after 24 hours. See the [host runtime policy](docs/host-runtime-policy.md).
 - **Watchdog** protects a current task for a bounded lifetime. Active tools and open questions prevent silence from being mistaken for a hang; completion, STOP, disable or the deadline ends future recovery.
 - **Planned reboot/resume** checkpoints authorized Linux reboots and resumes the exact native session once after boot. It requires root or passwordless sudo and active cron, and cannot overlap an active Watchdog or persistent recovery.
@@ -267,7 +267,7 @@ outcomes, not independent proof that the work was correct.
 
 ### Agents that work as a team
 
-![Project board for checkout-v2: a banner says one card waits for the operator's answer, a Questions lane holds that card, and Backlog, Planning, Coding, Review, Verifying and Done lanes follow, with prio and label tags, a WIP count on Coding and two Coding cards held by the agents Vivien and Kasimir](docs/img/project-board.png)
+![Board of the project Checkout v2. A Questions lane holds one card that waits for your answer. Below are the columns Backlog, Planning, Coding, Review, Verifying and Done; Claudia and Beate each work on a card in Coding, which takes up to four](docs/img/project-board.png)
 
 Enabled hosts reach the orchestrator's MCP server through the same tool families:
 
@@ -279,7 +279,7 @@ Enabled hosts reach the orchestrator's MCP server through the same tool families
 
 ### Workflows, roles and supervision
 
-![Release verification report with a passed check for two artifact hashes, a link to the evidence and a pending evaluation](docs/img/workflow-run.png)
+![Report of the workflow run Release 2.4 verification, which succeeded: the result with three of three checks met, the handover with a link to the hash list, four finished tasks with the agent and host of each, and the evaluation](docs/img/workflow-run.png)
 
 - **Workflows** are versioned instructions with a goal, dependent tasks and acceptance criteria. A run pins one version; agents claim and execute tasks while the server checks ownership, dependencies and completion. It never executes instruction text. [Workflows](docs/workflows.md).
 - **Fleet Advisor** gives an agent a second opinion from a server-hosted model on an uncertain fix, task tier or failure. The answer is a verdict, never authority.
@@ -288,36 +288,36 @@ Enabled hosts reach the orchestrator's MCP server through the same tool families
 
 ### Merges without the mid-air collisions
 
-![Git merges showing registered worktrees, declared tasks, branches, repositories and last activity](docs/img/git-director.png)
+![Git merges page, Worktrees tab: six worktrees with their task, branch, agent, repository and last request](docs/img/git-director.png)
 
 **Git Director** is the fleet's merge air-traffic control. Agents register the
 clone they're working in and the paths they expect to touch, then ask before
 merging into a shared branch. Verdicts are `allow`, `wait`, or `deny` — decided
 by policy, by a model, or by you from the console — with the overlapping files
 named so the waiting agent knows exactly why. The verdict is advisory: agents
-run Git themselves and release their lease afterward. The console opens on
-Merge requests, with Worktrees, History and Settings beside it.
+run Git themselves and release their lease afterward. The console page **Git
+merges** shows the merges, the worktrees and the history.
 Fleet commit-message preferences can be served independently of merge arbitration.
 
 <details>
-<summary><b>Inspect a merge request and its overlapping paths</b></summary>
+<summary><b>See why a merge waits</b></summary>
 
-![Git Director merge requests with a waiting request selected and its decision details open](docs/img/git-director-merges.png)
+![Details of the merge from test/refund-contracts into main. It waits for feat/webhook-idempotency because both change the same file, and offers the buttons Deny and Allow anyway](docs/img/git-director-merges.png)
 
 </details>
 
 ### A memory that outlives the session
 
-![Memory map for the checkout-v2 project: three project memories linked to their tag, scope and project nodes in a relationship graph](docs/img/memory-atlas.png)
+![Library, Memories as a map: one box each for the whole fleet, two projects and three hosts, with the memories in it. Lines connect the memories to their tags](docs/img/memory-atlas.png)
 
 Memory comes in three deliberate scopes — host scratch, per-project facts, and
-fleet-wide shared documents — and the **Memory Atlas** draws all of them as one
-relationship graph you can search and filter by scope, host, project, tag, or
-engine. [More on memory below.](#memory-three-scopes-one-atlas)
+fleet-wide shared documents — and **Library → Memories** shows all of them as a
+list or as a map you can search and filter by scope, host, project, tag, or
+engine. [More on memory below.](#memory-three-scopes-one-map)
 
 ### Write the rules once
 
-![Library → Agent rules with the editable module selection and the effective AGENTS.md preview](docs/img/fleet-instructions.png)
+![Library, Agent rules. On the left the document as it reaches Codex on atlas.example.net. On the right how agents behave, the custom instructions, and a switch for each part of the document](docs/img/fleet-instructions.png)
 
 Author shared skills and fleet instructions centrally. Claude subagents,
 commands and output styles have their own Claude-native collections.
@@ -343,7 +343,7 @@ AI account; host work is dispatched through remote sessions and agent tools.
 
 ### Connect existing API clients
 
-![API keys table showing the surface, assigned backend, active state, last use and expiry](docs/img/api-access.png)
+![Settings, API keys: five app keys that work and one that is off, each with its API, the engine that answers it and when it was last used](docs/img/api-access.png)
 
 - `/v1`, `/grok/v1` and `/kimi/v1` accept OpenAI-shaped requests. `/anthropic/v1` accepts Anthropic-shaped requests. The Kimi endpoint starts disabled.
 - Each endpoint has a default backend. A key with an explicit backend keeps its selection when that default changes. The URL, key namespace and response format belong to the endpoint.
@@ -383,7 +383,7 @@ see the [rollover matrix](#rollover-by-engine).
 | Fleet Skills | MCP `skill://` | MCP, or native `~/.claude/skills/` in fallback mode | Native `~/.grok/skills/` | Native `$KIMI_CODE_HOME/skills/` |
 | Fleet instructions | `AGENTS.md` | `CLAUDE.md` | `~/.grok/AGENTS.md` | `$KIMI_CODE_HOME/AGENTS.md` |
 | Automatic interactive reception | App Server queues | MCP Channels¹ | Native ACP receiver | Native hooks at turn boundaries⁴ |
-| Dashboard / Accounts usage | ChatGPT quota snapshots | Host reports plus a server reading after a reset if needed | Server-polled subscription billing | Server-polled 5 h / weekly / monthly windows |
+| Overview / Accounts usage | ChatGPT quota snapshots | Host reports plus a server reading after a reset if needed | Server-polled subscription billing | Server-polled 5 h / weekly / monthly windows |
 | Wrapper quota display and enforcement | Both | Both | Subscription meter when available, no enforcement | Short and weekly enforcement, additional monthly display when available |
 | Remember a startup provider choice until local midnight | Per `cdx` | Per `clx` | Per `cgx` | Per `ckx` |
 | Named profiles | ✅ separate `<name>.config.toml` files | — | — | — |
@@ -501,7 +501,7 @@ options.
 
 Open the console and the setup wizard takes it from there — nine steps, the
 first two required and the rest skippable. Progress is saved, so leaving
-mid-way is fine. The dashboard offers to resume. The setup API reports
+mid-way is fine. The Overview offers to resume. The setup API reports
 `setup_complete` once infrastructure checks pass and an owner exists. The
 wizard records completion separately when you finish the remaining steps.
 
@@ -563,7 +563,7 @@ which becomes its only refresher. Copying a live native `~/.grok/auth.json`
 would give two processes the same rotating refresh-token chain and can break
 the fleet login. Metered xAI API keys and legacy web logins are not supported.
 
-Choose the model, effort, and context window under **Providers → Engines → Model defaults**, with
+Choose the model, effort, and context window under **Settings → Engines → Grok**, with
 per-host model overrides available. The bundled defaults are `grok-4.7`,
 `high`, and 256,000 tokens; 500,000 tokens is also supported. Existing saved
 defaults are preserved. Grok receives native Skills, fleet-owned config keys,
@@ -668,13 +668,14 @@ determines the wire protocol and key namespace. The effective backend supplies
 the account, models and capabilities. List models with your actual key using
 `GET <base>/models`.
 
-1. In **Access & Settings → API keys**, choose **New key**, its API and the
-   backend that will answer it. The backend stays bound to that key.
-2. To change the endpoint default, open the **Routing** tab. There you choose
-   each API's default engine and who answers it: a subscription, a provider API
-   key, or a provider API key with the subscription as fallback. This changes
-   routing for keys that follow the default, including keys created via the API
-   with `backend_engine` omitted; **Change routing…** on a key pins its own.
+1. In **Settings → API keys**, choose **New key** and the API your app speaks.
+   The key follows whoever answers that API, unless you pick its own engine or a
+   provider key under **More options**.
+2. To change who answers an API, open the **Who answers** tab: a subscription, a
+   provider API key, or a provider API key with a subscription that takes over.
+   This changes the answer for every key that follows its API, including keys
+   created via the API with `backend_engine` omitted. Open a key to give it its
+   own choice.
 3. Point your SDK at the chosen endpoint. These examples use the identity backend.
 
 <table>
@@ -761,7 +762,7 @@ telemetry each backend can supply.
 
 ## Deep dives
 
-### Memory: three scopes, one atlas
+### Memory: three scopes, one map
 
 Memory is split into three intentional scopes so scratch notes, workstream
 facts, and fleet knowledge don't blur together:
@@ -772,12 +773,11 @@ facts, and fleet knowledge don't blur together:
 | **Project** | `project_memory_*` · `project://{slug}/memory/{key}` | Short durable facts for one workstream, discoverable by every host in that project. |
 | **Shared** | `shared_memory_*` · `shared://{slug}` | Fleet-wide reference documents: chunked, full-text indexed, and safe for concurrent append. |
 
-Under **Library → Memories**, the **Map** view shows all three stores as an explicit
-relationship graph or an accessible list, with search and scope, host, project,
-tag, and engine filters. Its inspector supports create, read, edit, shared
-append, permanent delete, and retention-bound operational activity. Updates and
+**Library → Memories** shows all three stores as a list or as a map, with search
+and scope, host, project, tag, and engine filters. Open a memory to read, correct
+or delete it, to add to a shared one and to see its history. Updates and
 deletes use ETags, so a stale edit fails with a conflict instead of silently
-overwriting newer state. Only owner/admin accounts can mutate memories.
+overwriting newer state. Only owner/admin accounts can change memories.
 
 <a id="skills-delivered-natively"></a>
 
@@ -789,7 +789,7 @@ directories under `~/.claude/skills`. A transient outage does not change that
 configuration. Grok and Kimi receive native Skill files in their respective
 engine homes.
 
-- **Admin authoring** — create, edit, and delete skills from the Skills page. Descriptions and drafts can be AI-generated via the runner, and a curated upstream skill source can be imported with one switch.
+- **Admin authoring** — create, edit, and delete skills under **Library → Skills**. Descriptions and drafts can be AI-generated via the runner, and a curated upstream skill source can be imported with one switch.
 - **Managed skills** — project workflow (`#coco`), operator relay (`#afk`), rooms (`#conference`), schedules (`#wake-cron`), bounded recovery (`#watchdog`) and `skill-manager` appear as their modules are enabled. Operator relay uses Agents and the Android companion.
 - **Integrity tracking** — every skill carries a SHA-256 hash, so the sync pipeline knows when content has actually changed.
 - **MCP-first Codex routing** — when the managed MCP is usable, the baked Codex config disables the built-in local `skill-creator`; served AGENTS guidance uses `skill_list` first for fleet-Skill requests and routes management requests to `skill://skill-manager`.
@@ -809,7 +809,7 @@ for Grok and `$KIMI_CODE_HOME/AGENTS.md` for Kimi.
 - **Dynamic feature guidance** — one block delimited by `<!-- cxx:managed-features:start -->` and `<!-- cxx:managed-features:end -->` adds only the hints that apply: MCP-first fleet-Skill discovery, memory routing, Projects/CoCo, Codex-only BrowserOS, the secrets workflow, Agent Messaging, Git Director, and File Transfer. Canonical inventories are never embedded in the document.
 - **Change detection** — the wrapper sends its local SHA-256; the server answers `unchanged` (skip write) or `updated` (atomic file replace). Three hashes are tracked: base document, managed sections, and final combined.
 - **Seeded on boot** — if the database is empty, the server seeds from the repo's `AGENTS.md` on first start.
-- **Admin dashboard** — edit the canonical base, browse version history, and control serve mode from **Library → Agent rules**; host-specific hints are appended only when the document is served.
+- **Admin console** — edit the canonical base, browse version history, and control serve mode from **Library → Agent rules**; host-specific hints are appended only when the document is served.
 
 ### Under the hood
 
@@ -867,21 +867,23 @@ Start with the [documentation index](docs/README.md) for current guides, contrac
 
 The console also ships its own operator manual under **Manual**.
 
-**About the screenshots.** The December 15, 2026 captures (1.0.0) show the
-console in Chromium with a fictional four-engine fleet under `example.net`.
-The account forecast, pending switch, chat and workflow report use local
-example data. The terminal cards use the Go wrapper renderer and sample inputs.
-The Android screens come from the app's instrumented UI tests on an emulator,
-with their `example.org` test data.
+**About the screenshots.** The console pictures were captured on December 27,
+2026 in Chromium. They show a fictional four-engine fleet under `example.net`;
+its names, usage, chats and reports are example data. The terminal cards use
+the Go wrapper renderer and sample inputs. The Android screens come from the
+app's instrumented UI tests on an emulator, with their `example.org` test data.
+Cards and Android screens date from December 15, 2026 (1.0.0).
 
 With frontend dependencies and Playwright Chromium installed, regenerate the
 images with `cd frontend && npm run shots:readme`. The
 [capture script](frontend/scripts/readme-shots/capture.ts) starts a local Vite
-server for that run, supplies the demo API and event feeds, and reports missing fixtures
-or page errors. No running orchestrator or database is required. With Pillow
-installed, each PNG is reduced to a 256-colour palette. The Android image needs
-`ANDROID_FRAMES` pointing at frames from
-`mobile/android/tools/screens/capture-all.sh` (see
+server for that run, supplies the demo API and event feeds, and reports missing
+fixtures or page errors. No running orchestrator or database is required.
+Options follow after `--`: picture names take only those pictures, `--origin URL`
+uses a console build that is already served, and `--out DIR` writes a trial run
+there and leaves the published images alone. With Pillow installed, each PNG is
+reduced to a 256-colour palette. The Android image needs `ANDROID_FRAMES`
+pointing at frames from `mobile/android/tools/screens/capture-all.sh` (see
 [Android design › Review](docs/android-design.md#review)); without it, that
 image is skipped.
 

@@ -1,5 +1,4 @@
-import { chooseOption } from "./select-option";
-import { fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
+import { answerDraft, fixture as adminFixture, LEAVE, SECTION_FIXTURES } from "./admin-fixtures";
 import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
@@ -251,6 +250,8 @@ async function fixture(page: Page) {
     },
   };
 }
+/** Recent is the list's last section: its heading opens it in place. */
+const recentHeading = (page: Page) => page.getByRole("region", { name: "Conversation list" }).getByRole("button", { name: /^Recent( \d+)?$/ });
 test("Recent keeps closed conferences readable independently of the session toolbar", async ({
   page,
 }) => {
@@ -262,18 +263,20 @@ test("Recent keeps closed conferences readable independently of the session tool
   await page.goto("/admin/agents");
   await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
   await expect(page.locator(`#room-${CONF}`)).toHaveCount(0);
-  const recent = page.getByRole("region", { name: "Conversation list" }).getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true });
+  const recent = recentHeading(page);
+  const rows = page.getByRole("list", { name: /^Recent \d+$/ });
   await recent.click();
-  await expect(recent).toHaveAttribute("aria-pressed", "true");
+  await expect(recent).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL(/list=recent/);
-  await expect(page.getByRole("list", { name: /^Recent \d+$/ }).locator(`#room-${CONF}`)).toContainText("Ended");
-  await expect(page.locator(`#room-${GROUP}`)).toHaveCount(0);
-  // Recent lists what is not current: the live agent stays in Current.
-  await expect(page.locator(`#client-${AGENT}`)).toHaveCount(0);
+  await expect(rows.locator(`#room-${CONF}`)).toContainText("Ended");
+  // Recent lists what is not current: the live room and agent keep their one row above it.
+  await expect(rows.locator(`#room-${GROUP}`)).toHaveCount(0);
+  await expect(rows.locator(`#client-${AGENT}`)).toHaveCount(0);
+  await expect(page.locator(`#room-${GROUP}`)).toHaveCount(1);
   await page.locator(`#room-${CONF}`).click();
   await expect(page.getByText("This conference has ended.")).toBeVisible();
-  // Recent is a filter: Current returns to the live conversations, and Back restores Recent.
-  await page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Current", exact: true }).click();
+  // Recent is part of the address: closing it leaves the live conversations, and Back opens it again.
+  await recent.click();
   await expect(page).not.toHaveURL(/list=recent/);
   await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
   await expect(page.locator(`#room-${CONF}`)).toHaveCount(0);
@@ -330,6 +333,8 @@ test("shared rooms sit beside direct chats; switching preserves drafts and targe
   await page.getByRole("checkbox", { name: "Liliana · Listening", exact: true }).check();
   await page.keyboard.press("Escape");
   await page.locator(`#room-${CONF}`).click();
+  // Typed only once the other room is open: until then the field on the page is still the workshop's.
+  await expect(page.getByRole("heading", { name: "Architecture review" })).toBeVisible();
   await page.getByLabel("Message this conversation").fill("Conference draft");
   await page.locator(`#room-${GROUP}`).click();
   await expect(page.getByLabel("Message this conversation")).toHaveValue(
@@ -348,7 +353,8 @@ test("shared rooms sit beside direct chats; switching preserves drafts and targe
   await expect(page.getByLabel("Message this conversation")).toHaveValue("");
   await page.getByRole("button", { name: "New conversation" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await chooseOption(page.getByLabel("Conversation type"), "Conference · you chair");
+  await page.getByRole("group", { name: "Conversation type" }).getByRole("button", { name: "Conference", exact: true }).click();
+  await expect(page.getByText("You chair it; it ends by itself.", { exact: true })).toBeVisible();
   await page.getByLabel("Topic", { exact: true }).fill("Design review");
   await page.getByRole("button", { name: "Open conference" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -359,11 +365,6 @@ test("room drafts survive chat switches and protect leaving the workspace", asyn
   await fixture(page);
   await page.goto(`/admin/agents?room=${GROUP}`);
   await page.getByLabel("Message this conversation").fill("Keep this draft");
-  const dialogs: string[] = [];
-  page.on("dialog", async (dialog) => {
-    dialogs.push(dialog.message());
-    await dialog.dismiss();
-  });
   await page.locator(`#room-${CONF}`).click();
   await expect(
     page.getByRole("heading", { name: "Architecture review" }),
@@ -372,9 +373,9 @@ test("room drafts survive chat switches and protect leaving the workspace", asyn
   await expect(page.getByLabel("Message this conversation")).toHaveValue(
     "Keep this draft",
   );
-  expect(dialogs).toEqual([]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.locator('a[href="/admin/dashboard"]').first().click();
-  await expect.poll(() => dialogs.length).toBe(1);
+  await answerDraft(page, LEAVE, "Keep editing");
   await expect(page.getByLabel("Message this conversation")).toHaveValue(
     "Keep this draft",
   );
@@ -449,12 +450,12 @@ test("managed run groups link to their report, fence generic membership and reta
   await expect(page.getByRole("link",{name:"Run report and controls"})).toHaveAttribute("href","/admin/workflows/runs/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
   await page.getByRole("button",{name:"Participants",exact:true}).click();
   await expect(page.getByText("Invitations, membership and closure are managed by the run.",{exact:false})).toBeVisible();
-  await expect(page.getByText("Invite an agent",{exact:true})).toHaveCount(0);await expect(page.getByRole("button",{name:"Remove from room"})).toHaveCount(0);
+  await expect(page.getByText("Invite an agent",{exact:true})).toHaveCount(0);await expect(page.getByRole("button",{name:/^Remove .+ from the room$/})).toHaveCount(0);
   await page.keyboard.press("Escape");state.rooms[0].status="closed";await page.reload();
   await expect(page.getByText("This run is complete. Its group is closed; history remains readable.")).toBeVisible();
   await expect(page.getByLabel("Message this conversation")).toHaveCount(0);
   await expect(page.getByText("The release candidate is ready for review.",{exact:false})).toBeVisible();
-  await page.getByRole("group",{name:"Show conversations"}).getByRole("button",{name:"Recent",exact:true}).click();await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
+  await recentHeading(page).click();await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
 });
 
 test("one Send defaults to everyone, notes are explicit, and replies select the author", async ({ page }) => {
@@ -500,26 +501,34 @@ test("deliver during the current turn is sent per message, kept for the room, an
   const state = await fixture(page);
   await page.goto(`/admin/agents?room=${GROUP}`);
   const input = page.getByLabel("Message this conversation");
+  // It stands with the recipients: the button says who is asked, and that it reaches them during their turn.
+  const target = page.getByRole("button", { name: "Choose recipients" });
   const now = page.getByRole("checkbox", { name: "Deliver during the current turn" });
+  await target.click();
   await expect(now).not.toBeChecked();
   await now.check();
   await expect(page.getByText("Nothing is interrupted", { exact: false })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(target).toHaveText("To: Everyone · during the current turn");
   await input.fill("Hold the deploy");
   state.dropNext();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("button", { name: "Retry send" })).toBeVisible();
-  await expect(now).toBeDisabled();
+  // An unconfirmed request is retried as it was: neither the recipients nor the timing can change.
+  await expect(target).toBeDisabled();
   await page.getByRole("button", { name: "Retry send" }).click();
   await expect.poll(() => state.sends.length).toBe(2);
   expect(state.sends[0]).toMatchObject({ ask_all: true, delivery_timing: "immediate" });
   expect(state.sends[1]).toEqual(state.sends[0]);
   await expect(input).toHaveValue("");
+  await expect(target).toHaveText("To: Everyone · during the current turn");
+  await target.click();
   await expect(now).toBeChecked();
-  await page.getByRole("button", { name: "Choose recipients" }).click();
   await page.getByRole("radio", { name: "Post without requesting replies" }).check();
-  await page.keyboard.press("Escape");
   await expect(now).toBeDisabled();
   await expect(now).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(target).toHaveText("To: No reply requested");
   await input.fill("For the record");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => state.sends.length).toBe(3);
@@ -620,7 +629,7 @@ test("new messages retain the reading position, and unresolvable replies explain
   await state.update();
   await expect(history).toContainText("A new contribution");
   expect(await paragraph.evaluate(node => node.getBoundingClientRect().top)).toBeCloseTo(readingOffset, 0);
-  await page.getByRole("button", { name: "New messages ↓" }).click();
+  await page.getByRole("button", { name: "New messages", exact: true }).click();
   const next = { ...state.events.at(-1), id: "following-event", created_at: new Date(Date.now() + 100).toISOString(), content: "Arrived while reading the latest message" };
   state.events.push(next);
   await state.update();
@@ -636,8 +645,7 @@ test("More keeps reactions and pins reachable by keyboard and copy failures visi
   await more.focus(); await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Copy full message", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Could not copy." })).toBeVisible();
-  await page.getByRole("button", { name: "React", exact: true }).click();
-  await page.getByRole("button", { name: "React with 👍", exact: true }).click();
+  await page.getByRole("group", { name: "React" }).getByRole("button", { name: "React with 👍", exact: true }).click();
   await expect(message.getByRole("button", { name: /1 reaction, including yours/ })).toBeVisible();
   await page.getByRole("button", { name: "Pin", exact: true }).click();
   await expect(page.getByRole("button", { name: /1 pinned message/ })).toBeVisible();
@@ -662,8 +670,7 @@ test("a confirmed pin or reaction is not dropped by a history read that began be
   await page.keyboard.press("Escape");
   await room.staleNext();
   await message.getByRole("button", { name: "Message actions" }).click();
-  await page.getByRole("button", { name: "React", exact: true }).click();
-  await page.getByRole("button", { name: "React with 👍", exact: true }).click();
+  await page.getByRole("group", { name: "React" }).getByRole("button", { name: "React with 👍", exact: true }).click();
   await expect(message.getByRole("button", { name: /1 reaction, including yours/ })).toBeVisible();
   for (let i = 0; i < 8; i++) {
     await page.waitForTimeout(350);

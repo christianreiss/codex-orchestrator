@@ -16,11 +16,11 @@ for (const scheme of ["light", "dark"] as const) {
       await page.addInitScript((theme) => localStorage.setItem("codex.theme", theme), scheme);
       await installFixtures(page, (path, body) => (path.startsWith("/admin/board/op/") ? boardFixture(path, body, boardData(), { inbox: "full" }) : planFixture(path)));
       await page.goto("/admin/plans");
-      await page.getByTestId("verdict").waitFor();
+      await page.getByRole("link", { name: "Audit follow-up", exact: true }).waitFor();
       await page.screenshot({ path: `${dir}/plans-list-${scheme}-${width}.png`, fullPage: true });
       await page.goto(`/admin/plans/${PLAN_ID}`);
       await page.getByTestId("plan-needs-you").getByText("Rotate now").first().waitFor();
-      await page.locator('[data-step="P2"] button[aria-expanded]').click();
+      await page.locator('[data-step="P2"] button[aria-expanded]').first().click();
       await page.getByRole("list", { name: "Checks of P2" }).waitFor();
       await page.screenshot({ path: `${dir}/plan-detail-${scheme}-${width}.png`, fullPage: true });
     });

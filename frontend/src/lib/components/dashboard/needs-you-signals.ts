@@ -18,7 +18,7 @@ import { runnerHealth, type RunnerHealth } from "./runner-state";
 /**
  * Accounts of switched-on engines whose login needs attention, and the one to renew. Near quota is
  * not counted (owner decision 2026-12-04): a full account waits on its reset, not on a person, and
- * Quota by engine and Accounts show it.
+ * Usage and Accounts show it.
  */
 export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: (engine: Engine) => boolean, canLogin: boolean) {
   const listed = accounts.filter((account) => isEnabled(account.engine) && needsAttention(account));

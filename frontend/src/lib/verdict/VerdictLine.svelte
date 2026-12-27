@@ -23,6 +23,8 @@
     danger: "text-destructive",
     muted: "text-muted-foreground",
   };
+  /** The dot stays with the part before it, so no line starts with one. */
+  const DOT = "\u00a0· ";
   const showLead = $derived(!verdict.lead.calm);
   const shown = $derived(showLead || verdict.parts.length > 0);
   // Without a lead the first part opens the sentence.
@@ -34,6 +36,6 @@
   {#if showLead}<span class={cn("font-medium", TONE[verdict.lead.tone])} data-testid="verdict-lead">
     <!-- The glyph sits in the text run, at the text's cap height, so it scales with it. -->
     {#if verdict.lead.tone === "danger"}<DangerIcon class="mb-0.5 mr-1 inline-block h-[1em] w-[1em]" aria-hidden="true" data-glyph="cross" />
-    {:else if verdict.lead.tone === "warning"}<WarningIcon class="mb-0.5 mr-1 inline-block h-[1em] w-[1em]" aria-hidden="true" data-glyph="warning" />{/if}{verdict.lead.text}</span>{/if}{#each verdict.parts as part, i (i)}<span class={cn(compact && "max-sm:hidden")} data-testid="verdict-part" data-tone={part.tone}>{#if showLead || i > 0}<span class="text-muted-foreground" aria-hidden="true">{" · "}</span><span class="sr-only">; </span>{/if}{#if part.href}<a href={resolve(part.href.slice(1))} class={cn("rounded underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring", TONE[part.tone], part.tone !== "muted" && "font-medium")}>{opening(part.text, i)}</a>{:else}<span class={cn(TONE[part.tone], part.tone !== "muted" && "font-medium")}>{opening(part.text, i)}</span>{/if}</span>{/each}
+    {:else if verdict.lead.tone === "warning"}<WarningIcon class="mb-0.5 mr-1 inline-block h-[1em] w-[1em]" aria-hidden="true" data-glyph="warning" />{/if}{verdict.lead.text}</span>{/if}{#each verdict.parts as part, i (i)}<span class={cn(compact && "max-sm:hidden")} data-testid="verdict-part" data-tone={part.tone}>{#if showLead || i > 0}<span class="text-muted-foreground" aria-hidden="true">{DOT}</span><span class="sr-only">; </span>{/if}{#if part.href}<a href={resolve(part.href.slice(1))} class={cn("rounded underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring", TONE[part.tone], part.tone !== "muted" && "font-medium")}>{opening(part.text, i)}</a>{:else}<span class={cn(TONE[part.tone], part.tone !== "muted" && "font-medium")}>{opening(part.text, i)}</span>{/if}</span>{/each}
 </p>
 {/if}

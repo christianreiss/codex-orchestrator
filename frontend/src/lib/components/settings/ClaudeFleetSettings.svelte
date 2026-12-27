@@ -1,317 +1,204 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import StateBlock from "#lib/components/page/StateBlock.svelte";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { mergeFormSettings, sameSettings, hasAdvancedHooks } from "./config-edit";
+  /**
+   * What the fleet writes into Claude Code's settings.json: permission mode and rules, environment,
+   * hooks and status line, one row each with its own draft. A save changes only the values edited in
+   * that row and keeps everything else in the document, also what somebody else saved meanwhile.
+   */
+  import { untrack, type Snippet } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
   import { claudeSettingsApi, claudeSettingsKeys } from "#lib/api/claudeSettings.ts";
   import type { ClaudeConfigResponse, ClaudeConfigSettings } from "#lib/api/types.ts";
-  import { ApiError } from "#lib/api/client.ts";
-  import {
-    CLAUDE_PERMISSION_MODES,
-    DEFAULT_CLAUDE_PERMISSION_MODE,
-  } from "#lib/constants/models.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import { ModelSelect } from "#lib/components/ui/model-select/index.ts";
-  import RepeatableList from "#lib/components/authoring/RepeatableList.svelte";
-  import KeyValueList from "#lib/components/authoring/KeyValueList.svelte";
-  import type { KeyValueRow } from "#lib/components/authoring/KeyValueList.svelte";
-  import HooksEditor from "#lib/components/authoring/HooksEditor.svelte";
-  import type { HooksMap } from "#lib/components/authoring/HooksEditor.svelte";
+  import HooksEditor, { type HooksMap } from "#lib/components/authoring/HooksEditor.svelte";
+  import KeyValueList, { type KeyValueRow } from "#lib/components/authoring/KeyValueList.svelte";
   import MdPreview from "#lib/components/authoring/MdPreview.svelte";
-  import SaveIndicator from "./SaveIndicator.svelte";
-  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import Save from "@lucide/svelte/icons/save";
+  import RepeatableList from "#lib/components/authoring/RepeatableList.svelte";
+  import { DraftGuard, EditorForm, ReadOnly, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { CLAUDE_PERMISSION_MODES, DEFAULT_CLAUDE_PERMISSION_MODE } from "#lib/constants/models.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { mergeFormSettings, sameSettings, hasAdvancedHooks } from "./config-edit";
+
+  /** `children`: rows that belong between these and the preview of the whole document. */
+  let { children }: { children?: Snippet } = $props();
+
+  type Part = "permissionMode" | "permissions" | "env" | "hooks" | "statusLine";
+  const PARTS: Part[] = ["permissionMode", "permissions", "env", "hooks", "statusLine"];
+  const MODE_MEANING: Record<string, string> = {
+    auto: "Tool calls run without asking, after a safety check in the background.",
+    manual: "Claude asks before it uses a tool.",
+    default: "Claude asks before it uses a tool.",
+    acceptEdits: "Edits to files run without asking; everything else asks.",
+    plan: "Claude reads and plans, and changes nothing.",
+    dontAsk: "Claude never asks: what no rule allows is denied.",
+    bypassPermissions: "Everything runs without asking and without a check.",
+  };
 
   const qc = useQueryClient();
-
   const query = createQuery<ClaudeConfigResponse>(() => ({
     queryKey: claudeSettingsKeys.config(),
     queryFn: () => claudeSettingsApi.get(),
     enabled: $authStore.can("content.read"),
   }));
+  const canManage = $derived($authStore.can("content.manage"));
+  const stored = $derived(query.data?.settings ?? {});
 
-  // ---- Local editor state ----
-  let env = $state<KeyValueRow[]>([]);
+  let permissionMode = $state(DEFAULT_CLAUDE_PERMISSION_MODE);
   let allow = $state<string[]>([]);
   let ask = $state<string[]>([]);
   let deny = $state<string[]>([]);
-  let permissionMode = $state(DEFAULT_CLAUDE_PERMISSION_MODE);
-  let statusLineCommand = $state("");
-  /** The statusLine object as loaded, so unmanaged sibling keys survive a save. */
-  let loadedStatusLine = $state<Record<string, unknown> | null>(null);
+  let env = $state<KeyValueRow[]>([]);
   let hooks = $state<HooksMap>({});
-  let serverSha = $state<string | null>(null);
-  let savedAt = $state<Date | null>(null);
-  let hydrated = $state(false);
-  let baseline = $state<ClaudeConfigSettings>({});
-  let initialForm = $state<ClaudeConfigSettings>({});
-  let advancedHooks = $state(false);
-  const canManage = $derived($authStore.can("content.manage"));
-
-  function envFromRecord(record: Record<string, string> | undefined): KeyValueRow[] {
-    if (!record) return [];
-    return Object.entries(record).map(([key, value]) => ({ key, value: String(value ?? "") }));
-  }
+  let statusLineCommand = $state("");
+  /** The document each row's draft started from, and the values its fields held then. */
+  let base = $state.raw<Partial<Record<Part, ClaudeConfigSettings>>>({});
+  let initial = $state.raw<Partial<Record<Part, ClaudeConfigSettings>>>({});
 
   function hooksFromConfig(raw: ClaudeConfigSettings["hooks"]): HooksMap {
-    const out: HooksMap = {};
-    if (!raw) return out;
-    for (const [event, entries] of Object.entries(raw)) {
-      out[event] = (entries ?? []).map((e) => {
-        // `hooks` is the shape claude-cli accepts; `commands` is the old fleet
-        // shape, read so existing documents survive and are rewritten correctly.
-        const commands = Array.isArray(e.hooks)
-          ? e.hooks
-              .filter((h) => h?.type === "command" && typeof h.command === "string")
-              .map((h) => h.command)
-          : Array.isArray(e.commands)
-            ? e.commands.map((c) => String(c))
-            : [];
-        return {
-          ...(typeof e.matcher === "string" && e.matcher !== "" ? { matcher: e.matcher } : {}),
-          hooks: commands.map((command) => ({ type: "command" as const, command })),
-        };
-      });
-    }
-    return out;
+    return Object.fromEntries(Object.entries(raw ?? {}).map(([event, entries]) => [event, (entries ?? []).map((entry) => {
+      // `hooks` is the shape Claude Code accepts; `commands` is the old fleet shape, still read so that a save rewrites it correctly.
+      const commands = Array.isArray(entry.hooks)
+        ? entry.hooks.filter((hook) => hook?.type === "command" && typeof hook.command === "string").map((hook) => hook.command)
+        : Array.isArray(entry.commands) ? entry.commands.map(String) : [];
+      return { ...(entry.matcher ? { matcher: String(entry.matcher) } : {}), hooks: commands.map((command) => ({ type: "command" as const, command })) };
+    })]));
   }
 
-  function hydrate(data: ClaudeConfigResponse) {
-    serverSha = data.sha256 ?? null;
-    const s = data.settings ?? {};
-    baseline = structuredClone(s);
-    env = envFromRecord(s.env);
-    allow = [...(s.permissions?.allow ?? [])];
-    ask = [...(s.permissions?.ask ?? [])];
-    deny = [...(s.permissions?.deny ?? [])];
-    permissionMode = s.permissionMode || DEFAULT_CLAUDE_PERMISSION_MODE;
-    statusLineCommand = typeof s.statusLine?.command === "string" ? s.statusLine.command : "";
-    loadedStatusLine = s.statusLine ? { ...s.statusLine } : null;
-    hooks = hooksFromConfig(s.hooks);
-    advancedHooks = hasAdvancedHooks(s.hooks);
-    initialForm = buildSettings();
-    hydrated = true;
+  function load(part: Part, settings: ClaudeConfigSettings) {
+    if (part === "permissionMode") permissionMode = settings.permissionMode || DEFAULT_CLAUDE_PERMISSION_MODE;
+    if (part === "permissions") [allow, ask, deny] = [[...(settings.permissions?.allow ?? [])], [...(settings.permissions?.ask ?? [])], [...(settings.permissions?.deny ?? [])]];
+    if (part === "env") env = Object.entries(settings.env ?? {}).map(([key, value]) => ({ key, value: String(value ?? "") }));
+    if (part === "hooks") hooks = hooksFromConfig(settings.hooks);
+    if (part === "statusLine") statusLineCommand = typeof settings.statusLine?.command === "string" ? settings.statusLine.command : "";
+    base = { ...base, [part]: settings };
+    initial = { ...initial, [part]: build(part) };
   }
+
+  /** One row's fields as they are stored; an empty block is left out. */
+  function build(part: Part): ClaudeConfigSettings {
+    if (part === "permissionMode") return { permissionMode };
+    if (part === "permissions") {
+      const rules = Object.entries({ allow, ask, deny }).map(([kind, list]) => [kind, list.filter((rule) => rule.trim())] as const).filter(([, list]) => list.length);
+      return rules.length ? { permissions: Object.fromEntries(rules) } : {};
+    }
+    if (part === "env") {
+      const named = env.filter((row) => row.key.trim());
+      return named.length ? { env: Object.fromEntries(named.map((row) => [row.key.trim(), row.value])) } : {};
+    }
+    if (part === "hooks") {
+      const events = Object.entries(hooks).map(([event, rows]) => [event, rows.map((row) => ({
+        ...(row.matcher?.trim() ? { matcher: row.matcher.trim() } : {}), hooks: row.hooks.filter((hook) => hook.command.trim()),
+      })).filter((row) => row.hooks.length)] as const).filter(([, rows]) => rows.length);
+      return events.length ? { hooks: Object.fromEntries(events) } : {};
+    }
+    // Claude Code takes more keys beside the command (padding, refreshInterval …); they stay.
+    return statusLineCommand.trim() ? { statusLine: { ...base.statusLine?.statusLine, type: "command", command: statusLineCommand.trim() } } : {};
+  }
+
+  const isDirty = (part: Part): boolean => initial[part] !== undefined && !sameSettings(initial[part], build(part));
+  const merged = (part: Part, latest: ClaudeConfigSettings) => mergeFormSettings(base[part] ?? {}, latest, initial[part] ?? {}, $state.snapshot(build(part)));
+  const isConflict = (part: Part): boolean => {
+    if (!isDirty(part)) return false;
+    try { merged(part, stored); return false; } catch { return true; }
+  };
   $effect(() => {
     const data = query.data;
-    if (data && untrack(() => !hydrated || !dirty)) untrack(() => hydrate(data));
+    if (data) untrack(() => { for (const part of PARTS) if (!isDirty(part)) load(part, data.settings ?? {}); });
   });
-  async function refresh() {
-    const result = await query.refetch();
-    if (result.data && !result.error) hydrate(result.data);
-  }
 
-  // Build the canonical settings object from local state (omit empty blocks).
-  function buildSettings(): ClaudeConfigSettings {
-    const out: ClaudeConfigSettings = {};
-
-    const envObj: Record<string, string> = {};
-    for (const row of env) {
-      const key = row.key.trim();
-      if (key) envObj[key] = row.value;
-    }
-    if (Object.keys(envObj).length) out.env = envObj;
-
-    const allowList = allow.filter((v) => v.trim() !== "");
-    const askList = ask.filter((v) => v.trim() !== "");
-    const denyList = deny.filter((v) => v.trim() !== "");
-    if (allowList.length || askList.length || denyList.length) {
-      out.permissions = {};
-      if (allowList.length) out.permissions.allow = allowList;
-      if (askList.length) out.permissions.ask = askList;
-      if (denyList.length) out.permissions.deny = denyList;
-    }
-
-    if (permissionMode) out.permissionMode = permissionMode;
-
-    if (statusLineCommand.trim()) {
-      // Preserve the optional siblings claude-cli accepts (`padding`,
-      // `refreshInterval`, `hideVimModeIndicator`). Rebuilding the object from
-      // scratch used to destroy anything set through the API the next time an
-      // admin saved any Claude setting.
-      const { type: _type, command: _command, ...extras } = loadedStatusLine ?? {};
-      out.statusLine = { ...extras, type: "command", command: statusLineCommand.trim() };
-    }
-
-    const hooksObj: NonNullable<ClaudeConfigSettings["hooks"]> = {};
-    for (const [event, rows] of Object.entries(hooks)) {
-      const cleaned = rows
-        .map((r) => ({
-          ...(r.matcher && r.matcher.trim() !== "" ? { matcher: r.matcher.trim() } : {}),
-          hooks: (r.hooks ?? []).filter((h) => h.command.trim() !== ""),
-        }))
-        .filter((r) => r.hooks.length > 0);
-      if (cleaned.length) hooksObj[event] = cleaned;
-    }
-    if (Object.keys(hooksObj).length) out.hooks = hooksObj;
-
-    return out;
-  }
-  const builtSettings = $derived(buildSettings());
-  const dirty = $derived(hydrated && !sameSettings(initialForm, builtSettings));
-
-  // ---- Save ----
-  const saveMutation = createMutation(() => ({
-    mutationFn: async () => {
-      const submitted = structuredClone($state.snapshot(builtSettings));
+  const save = createMutation(() => ({
+    mutationFn: async (part: Part) => {
       const latest = await claudeSettingsApi.get();
-      // A stored document that fails some other check comes back raw and may still carry the
-      // retired native `advisorModel`, which the server now rejects; never send it back.
-      const { advisorModel: _retired, ...settings } = mergeFormSettings(baseline, latest.settings ?? {}, initialForm, submitted);
+      // A stored document that fails another check comes back raw and may still carry the retired
+      // `advisorModel`, which the server refuses; it is never sent back.
+      const { advisorModel: _retired, ...settings } = merged(part, latest.settings ?? {});
       return claudeSettingsApi.store({ settings, sha256: latest.sha256 ?? null, expected_revision: latest.revision });
     },
-    onSuccess: (result) => {
-      hydrate(result);
+    onSuccess: (result, part) => {
+      load(part, result.settings ?? {});
       qc.setQueryData(claudeSettingsKeys.config(), result);
       void qc.invalidateQueries({ queryKey: ["settings"] });
-      savedAt = new Date();
-      toast.success(result.change === "unchanged" ? "No changes to save" : "Settings saved");
       void qc.invalidateQueries({ queryKey: claudeSettingsKeys.config() });
     },
-    onError: (err: unknown) => {
-      toast.error(err instanceof ApiError ? err.message : "Failed to save settings");
-    },
+    onError: () => { void query.refetch(); },
   }));
 
-  const saveStatus = $derived.by(() => {
-    if (saveMutation.isPending) return "saving" as const;
-    if (saveMutation.isError) return "error" as const;
-    if (savedAt) return "saved" as const;
-    return "idle" as const;
-  });
+  const modeName = $derived(CLAUDE_PERMISSION_MODES.find((mode) => mode.value === (stored.permissionMode || DEFAULT_CLAUDE_PERMISSION_MODE))?.label ?? stored.permissionMode);
+  const ruleCount = $derived((["allow", "ask", "deny"] as const).map((kind) => [stored.permissions?.[kind]?.length ?? 0, kind] as const).filter(([n]) => n).map(([n, kind]) => `${n} ${kind}`).join(", ") || "None");
+  const variables = $derived(Object.keys(stored.env ?? {}).length);
+  const events = $derived(Object.keys(stored.hooks ?? {}).length);
+  const statusLine = $derived(typeof stored.statusLine?.command === "string" ? stored.statusLine.command : "");
+  /** The document as it will be stored, open drafts included. */
+  const preview = $derived(PARTS.reduce<ClaudeConfigSettings>((doc, part) => mergeFormSettings(doc, doc, initial[part] ?? {}, build(part)), stored));
 </script>
 
-<section
-  id="claude-fleet-settings"
-  class="scroll-mt-24 border-y border-border py-3 text-body-sm"
->
-  <div class="flex flex-wrap items-center gap-3">
-    <div class="min-w-0">
-      <p class="text-caption font-semibold text-muted-foreground">Fleet configuration</p>
-      <p class="text-body-sm">Claude Code <span class="font-mono text-caption">settings.json</span> sub-blocks</p>
-    </div>
-    {#if serverSha}
-      <div class="border-l pl-3">
-        <span class="block text-caption font-semibold text-muted-foreground">Revision</span>
-        <span class="font-mono text-caption" title={serverSha}>{serverSha.slice(0, 12)}…</span>
-      </div>
+{#snippet row(part: Part, id: string, label: string, value: string | undefined, fields: Snippet, info?: Snippet, readOnly = false)}
+  <SettingsRow {id} {label} {value} {info} dirty={isDirty(part)}>
+    {#if !canManage}<ReadOnly needs="content.manage" />{/if}
+    {#if readOnly}{@render fields()}{:else}
+      <EditorForm {label} onSave={() => save.mutate(part)} onReset={() => { load(part, stored); save.reset(); }} dirty={isDirty(part)} conflict={isConflict(part)} disabled={!canManage || query.isError}
+        pending={save.isPending && save.variables === part} saved={save.isSuccess && save.variables === part} error={save.isError && save.variables === part && !isConflict(part) ? save.error : null}>
+        <fieldset class="min-w-0" disabled={!canManage || save.isPending}><legend class="sr-only">{label}</legend><div class="space-y-4">{@render fields()}</div></fieldset>
+      </EditorForm>
     {/if}
-    <div class="ml-auto flex items-center gap-2">
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={() => void refresh()}
-        disabled={!$authStore.can("content.read") || query.isFetching || saveMutation.isPending}
-      >
-        <RefreshCw class={query.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-        {dirty ? "Discard draft and refresh" : "Refresh"}
-      </Button>
-      <Button size="sm" onclick={() => saveMutation.mutate()} disabled={!canManage || !dirty || !query.isSuccess || saveMutation.isPending}>
-        <Save class="h-4 w-4" />
-        {saveMutation.isPending ? "Saving…" : "Save changes"}
-      </Button>
-    </div>
-  </div>
-  <div class="mt-2 max-w-md" aria-live="polite">
-    <SaveIndicator
-      status={saveStatus}
-      {savedAt}
-      error={saveMutation.error instanceof Error ? saveMutation.error.message : null}
-    />
-  </div>
-</section>
+  </SettingsRow>
+{/snippet}
+
+{#snippet modeInfo()}
+  <p>A host's security level wins over this mode.</p>
+  <p>A host that runs as root never gets Bypass permissions; it starts in Auto.</p>
+{/snippet}
+{#snippet modeFields()}
+  <FormField id="claude-permission-mode-select" label="New sessions start in" hint={MODE_MEANING[permissionMode]}>
+    {#snippet children(field)}<SimpleSelect id="claude-permission-mode-select" class="w-64" value={permissionMode} options={CLAUDE_PERMISSION_MODES} disabled={!canManage || save.isPending} onValueChange={(value) => { permissionMode = value; }} aria-describedby={field.describedBy} />{/snippet}
+  </FormField>
+  {#if permissionMode === "bypassPermissions"}<p class="text-body-sm text-warning">Claude can then change or delete anything its user can.</p>{/if}
+{/snippet}
+
+{#snippet ruleInfo()}<p>Allowed calls run at once, asked calls wait for a confirmation and denied calls are never made.</p>{/snippet}
+{#snippet ruleFields()}
+  <RepeatableList bind:items={allow} heading="Allow" label="Allow rule" placeholder="Bash(npm run *)" addLabel="Add allow rule" />
+  <RepeatableList bind:items={ask} heading="Ask" label="Ask rule" placeholder="Bash(git push *)" addLabel="Add ask rule" />
+  <RepeatableList bind:items={deny} heading="Deny" label="Deny rule" placeholder="Read(./secrets/**)" addLabel="Add deny rule" />
+{/snippet}
+
+{#snippet envFields()}<KeyValueList bind:rows={env} mono keyLabel="Name" keyPlaceholder="NAME" valuePlaceholder="value" addLabel="Add variable" />{/snippet}
+
+{#snippet hookInfo()}<p>Commands Claude Code runs at certain moments, for example before it uses a tool.</p>{/snippet}
+{#snippet hookFields()}
+  {#if hasAdvancedHooks(stored.hooks)}
+    <p class="text-body-sm text-muted-foreground">These hooks contain additional types or options. Change them through the configuration API; every save here keeps them.</p>
+    <MdPreview json={stored.hooks} />
+  {:else}<HooksEditor bind:hooks disabled={!canManage || save.isPending} />{/if}
+{/snippet}
+
+{#snippet statusFields()}
+  <FormField id="claude-status-line-command" label="Command">
+    <Input id="claude-status-line-command" class="font-mono" bind:value={statusLineCommand} placeholder="~/.claude/statusline.sh" autocomplete="off" spellcheck={false} />
+  </FormField>
+{/snippet}
 
 {#if !$authStore.can("content.read")}
-  <p class="text-body-sm text-muted-foreground">Your role needs content.read to view Claude settings.</p>
-{:else if query.isLoading}
-  <StateBlock state="loading" rows={4} message="Loading Claude settings" />
-{:else if query.isError}
-  <StateBlock state="error" cause={query.error} message={`Could not load Claude settings: ${query.error instanceof Error ? query.error.message : "the server returned no reason"}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" />
+  <StateBlock state="denied" message="No access to the Claude client settings" capability="content.read" />
+  {@render children?.()}
+{:else if !query.data}
+  <div class="px-4 py-1">
+    {#if query.isError}<StateBlock state="error" cause={query.error} message={`Could not load Claude settings: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" />
+    {:else}<StateBlock state="loading" rows={5} message="Loading Claude settings" />{/if}
+  </div>
+  {@render children?.()}
 {:else}
-  <fieldset disabled={!canManage || saveMutation.isPending} class="min-w-0 divide-y border-b border-border">
-    <section class="py-5" aria-labelledby="environment-variables-heading">
-      <div class="mb-3 max-w-3xl">
-        <h3 id="environment-variables-heading" class="text-body-sm font-semibold">Environment variables</h3>
-        <p class="mt-1 text-body-sm text-muted-foreground">Values are rendered only into fleet-owned Claude settings.</p>
-      </div>
-      <KeyValueList bind:rows={env} keyLabel="Name" labelledby="environment-variables-heading" keyPlaceholder="NAME" valuePlaceholder="value" addLabel="Add variable" />
-    </section>
-
-    <section class="py-5" aria-labelledby="permission-mode-heading">
-      <div class="mb-3 max-w-3xl">
-        <h3 id="permission-mode-heading" class="text-body-sm font-semibold">Permission mode</h3>
-        <p class="mt-1 text-body-sm text-muted-foreground">
-          Sets <span class="font-mono">permissions.defaultMode</span> in settings.json — the mode every
-          managed Claude host starts in. <span class="font-mono">auto</span> auto-approves tool calls with
-          background safety checks; <span class="font-mono">default</span> prompts each time.
-        </p>
-      </div>
-      <ModelSelect
-        bind:value={permissionMode}
-        options={CLAUDE_PERMISSION_MODES}
-        label="Permission mode"
-        fallback={DEFAULT_CLAUDE_PERMISSION_MODE}
-      />
-    </section>
-
-    <section class="py-5" aria-labelledby="permissions-heading">
-      <div class="mb-3 max-w-3xl">
-        <h3 id="permissions-heading" class="text-body-sm font-semibold">Permissions</h3>
-        <p class="mt-1 text-body-sm text-muted-foreground">Allow rules run directly, ask rules require confirmation, and deny rules are never offered.</p>
-      </div>
-      <div class="divide-y border-y border-border">
-        <div class="py-4">
-          <p id="permission-allow-label" class="mb-2 text-caption font-semibold text-muted-foreground">Allow</p>
-          <RepeatableList bind:items={allow} label="Allow rule" labelledby="permission-allow-label" placeholder="e.g. Bash(npm run *)" addLabel="Add allow rule" />
-        </div>
-        <div class="py-4">
-          <p id="permission-ask-label" class="mb-2 text-caption font-semibold text-muted-foreground">Ask</p>
-          <RepeatableList bind:items={ask} label="Ask rule" labelledby="permission-ask-label" placeholder="e.g. Bash(git push *)" addLabel="Add ask rule" />
-        </div>
-        <div class="py-4">
-          <p id="permission-deny-label" class="mb-2 text-caption font-semibold text-muted-foreground">Deny</p>
-          <RepeatableList bind:items={deny} label="Deny rule" labelledby="permission-deny-label" placeholder="e.g. Read(./secrets/**)" addLabel="Add deny rule" />
-        </div>
-      </div>
-    </section>
-
-    <section class="py-5" aria-labelledby="status-line-heading">
-      <div class="mb-3 max-w-3xl">
-        <h3 id="status-line-heading" class="text-body-sm font-semibold">Status line</h3>
-        <p class="mt-1 text-body-sm text-muted-foreground">Type is fixed to <span class="font-mono text-caption">command</span>.</p>
-      </div>
-      <div class="max-w-2xl space-y-1.5">
-        <label for="status-line-command" class="text-caption font-medium">Command</label>
-        <Input id="status-line-command" bind:value={statusLineCommand} placeholder="e.g. ~/.claude/statusline.sh" />
-      </div>
-    </section>
-
-    <section class="py-5" aria-labelledby="hooks-heading">
-      <div class="mb-3 max-w-3xl">
-        <h3 id="hooks-heading" class="text-body-sm font-semibold">Hooks</h3>
-        <p class="mt-1 text-body-sm text-muted-foreground">Run selected commands when matching Claude lifecycle events occur.</p>
-      </div>
-      {#if advancedHooks}
-        <p class="text-body-sm text-muted-foreground">These hooks contain additional types or options. They are preserved when saving this form; edit them through the configuration API.</p>
-        <MdPreview json={baseline.hooks} />
-      {:else}
-        <HooksEditor bind:hooks disabled={!canManage || saveMutation.isPending} />
-      {/if}
-    </section>
-
-    <section class="py-5" aria-labelledby="settings-preview-heading">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 id="settings-preview-heading" class="text-body-sm font-semibold">settings.json preview</h3>
-          <p class="mt-1 text-body-sm text-muted-foreground">Read-only effective fleet-owned settings before save.</p>
-        </div>
-        <Badge variant="secondary">read-only</Badge>
-      </div>
-      <MdPreview json={mergeFormSettings(baseline, baseline, initialForm, builtSettings)} />
-    </section>
-  </fieldset>
+  <DraftGuard dirty={PARTS.some(isDirty)} preserveOnSamePath />
+  {#if query.isError}<div class="px-4 py-3"><StateBlock state="stale" cause={query.error} message={`Could not refresh Claude settings: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" /></div>{/if}
+  {@render row("permissionMode", "claude-permission-mode", "Permission mode", modeName, modeFields, modeInfo)}
+  {@render row("permissions", "claude-permissions", "Permission rules", ruleCount, ruleFields, ruleInfo)}
+  {@render row("env", "claude-env", "Environment variables", variables ? `${variables} set` : "None", envFields)}
+  {@render row("hooks", "claude-hooks", "Hooks", events ? `On ${events} ${events === 1 ? "event" : "events"}` : "None", hookFields, hookInfo, hasAdvancedHooks(stored.hooks))}
+  {@render row("statusLine", "claude-status-line", "Status line", statusLine.length > 40 ? `${statusLine.slice(0, 39)}…` : statusLine || "None", statusFields)}
+  {@render children?.()}
+  <SettingsRow id="claude-settings-json" label="settings.json preview" value={query.data.revision ? `Revision ${query.data.revision}` : "Not saved yet"}>
+    <MdPreview json={preview} />
+    {#if query.data.sha256}<p class="break-all font-mono text-caption text-muted-foreground">SHA-256 {query.data.sha256}</p>{/if}
+  </SettingsRow>
 {/if}

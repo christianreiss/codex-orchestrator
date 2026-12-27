@@ -5,54 +5,40 @@
 </script>
 
 <script lang="ts">
-  import { formatDateTime } from "#lib/utils/format.ts";
-  import { ENGINE_META, engineLabel } from "#lib/constants/engines.ts";
   /**
-   * Canonical provider-auth seeding, without any container chrome.
+   * How an engine gets its credential: the one auth UI of the product, shared by the setup wizard, the
+   * Accounts page and the hosts' sign-in dialog. Methods: **Sign in here** (`ProviderLoginFlow`, a login the
+   * server runs), **Upload**, **One-time command** and, when adding an account, the wrapper's own
+   * **`<persona> accounts add`** on a host. `hasPendingInput()` and `submit()` concern Upload alone.
    *
-   * Extracted from SeedAuthDialog so the wizard and the hosts-page dialog share
-   * one implementation — this is the only canonical-auth UI in the product, and
-   * two copies would drift immediately.
-   *
-   * Methods: **Sign in here** (`ProviderLoginFlow`, a server-run provider login, mounted
-   * only here), **Upload**, **One-time command** and, when adding an account on the Accounts
-   * page, the wrapper's own **`<persona> accounts add`** (an isolated login on a host that
-   * already runs the wrapper). `hasPendingInput()` and `submit()` concern Upload alone; a sign-in has its own explicit start and its own completion (`onStored` on Done).
-   *
-   * Two things it gets right that the original did not:
-   *
-   *  - **HTTP 200 is not success.** `storeCandidate` answers 200 with
-   *    `verification_state: 'pending' | 'failed'`, and the setup checklist
-   *    counts only `verified`. A blanket success toast left operators staring at
-   *    a red checklist with no explanation, so the outcome is reported as it
-   *    actually came back.
-   *  - **A dead auth runner is diagnosed, not retried.** Every store is gated
-   *    behind a live runner probe; without one, each attempt returns 503. Saying
-   *    so up front beats three identical failures.
+   * HTTP 200 is not success: a store answers with `verification_state`, and only `verified` counts, so the
+   * outcome is shown as it came back.
    */
   import { untrack } from "svelte";
-  import * as Tabs from "#lib/components/ui/tabs/index.ts";
-  import { RadioGroup, RadioGroupItem } from "#lib/components/ui/radio-group/index.ts";
-  import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
-  import { ReadonlyCodeBlock } from "#lib/components/ui/code-block/index.ts";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { RadioGroup as RadioGroupPrimitive } from "bits-ui";
+  import { toast } from "svelte-sonner";
+  import Check from "@lucide/svelte/icons/check";
+  import { createSeedCommandMutation, createUploadAuthMutation, type AuthEngine } from "#lib/api/auth.ts";
+  import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "#lib/api/logins.ts";
+  import { invalidateSetup } from "#lib/api/setup.ts";
+  import { loginCapability, signInSupported } from "#lib/components/accounts/login-flow.ts";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
+  import { MoreOptions } from "#lib/components/page/index.ts";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { ReadonlyCodeBlock } from "#lib/components/ui/code-block/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
+  import { RadioGroup, RadioGroupItem } from "#lib/components/ui/radio-group/index.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
-  import {
-    createSeedCommandMutation,
-    createUploadAuthMutation,
-    type AuthEngine,
-  } from "#lib/api/auth.ts";
-  import { invalidateSetup } from "#lib/api/setup.ts";
-  import { autoCopyText } from "#lib/utils/clipboard.ts";
+  import { ENGINE_META, engineLabel } from "#lib/constants/engines.ts";
   import { useFleetEngines, fleetDisabledTitle } from "#lib/engines/fleet-engines.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "#lib/api/logins.ts";
-  import { loginCapability, signInSupported } from "#lib/components/accounts/login-flow.ts";
+  import { autoCopyText } from "#lib/utils/clipboard.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
   import ProviderLoginFlow from "./ProviderLoginFlow.svelte";
 
   type Props = {
@@ -62,8 +48,6 @@
     /** Engines offered. One entry hides the engine picker entirely. */
     allowedEngines?: AuthEngine[];
     defaultEngine?: AuthEngine;
-    /** Set false when the auth runner's last health probe failed for this engine. */
-    runnerHealthy?: boolean;
     /** Rendered under the tabs; the dialog passes its footer buttons here. */
     footer?: import("svelte").Snippet<[{ busy: boolean; submit: () => Promise<void> }]>;
     /**
@@ -83,7 +67,6 @@
     accountId, accountLabel, accountManagement = false,
     allowedEngines = ["codex", "claude", "grok", "kimi"],
     defaultEngine = "codex",
-    runnerHealthy = true,
     footer,
     hideActions = false,
     onStored,
@@ -195,6 +178,13 @@
   }
 
   /** Uploads whatever is pasted. Reports the outcome rather than throwing. */
+  /** Pressed with nothing to upload: the field says so and takes the focus (INT-2). */
+  let asked = $state(false);
+  function missing(field: "apikey" | "payload"): void {
+    asked = true;
+    document.getElementById(`${idPrefix}-seed-upload-${field}`)?.focus();
+  }
+
   export async function submit(): Promise<SeedOutcome> {
     taskError = null;
     if (engineOff) {
@@ -205,7 +195,7 @@
     if (isApiKeyMode) {
       const key = apiKey.trim();
       if (!key) {
-        toast.error("Paste the OpenAI API key first.");
+        missing("apikey");
         return "empty";
       }
       // The server rejects a bare string for codex but wraps one for claude, so
@@ -214,7 +204,7 @@
     } else {
       trimmed = payload.trim();
       if (!trimmed) {
-        toast.error("Paste auth payload or pick a file first.");
+        missing("payload");
         return "empty";
       }
     }
@@ -283,8 +273,14 @@
     }
   }
 
+  const UPLOAD_HINTS: Record<AuthEngine, string> = {
+    codex: "The content of ~/.codex/auth.json on a machine that is signed in.",
+    claude: "From a signed-in Claude Code, or a genuine Anthropic API key.",
+    grok: "Only a sign-in that nothing else uses.",
+    kimi: "Only a sign-in that nothing else uses.",
+  };
   const authTitles: Record<AuthEngine, string> = {
-    codex: "ChatGPT session auth JSON", claude: "Canonical Claude auth JSON or API key",
+    codex: "ChatGPT session auth JSON", claude: "Claude credentials JSON or API key",
     grok: "Grok subscription sign-in JSON", kimi: "Kimi Code subscription sign-in JSON",
   };
   const authExamples: Record<AuthEngine, string> = {
@@ -295,276 +291,147 @@
   };
 </script>
 
-{#snippet enginePicker(idPrefix: string)}
+<div class="space-y-5">
+  {#if engineOff}
+    <Alert variant="warning">
+      <AlertTitle>{engineLabel(engine)} is disabled fleet-wide</AlertTitle>
+      <AlertDescription>Switch it on under Settings › Engines first. Stored credentials are kept.</AlertDescription>
+    </Alert>
+  {/if}
+
   {#if usableEngines.length > 1}
-    <div class="space-y-2">
-      <Label id="{idPrefix}-engine-label">Engine</Label>
-      <div role="radiogroup" aria-labelledby="{idPrefix}-engine-label" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {#each usableEngines as option (option)}
-          <ChoiceCard
-            id="{idPrefix}-{option}"
-            size="sm"
-            title={engineLabel(option)}
-            checked={engine === option}
-            disabled={busy || seedCmd.isPending}
-            class="rounded-md"
-            onSelect={() => (engine = option)}
-          />
-        {/each}
-      </div>
-    </div>
+    <RadioGroup value={engine} onValueChange={(value) => (engine = value as AuthEngine)} aria-label="Engine" disabled={busy || seedCmd.isPending} class="grid-cols-2">
+      {#each usableEngines as option (option)}
+        <RadioGroupPrimitive.Item value={option} class="flex min-h-11 items-center gap-2.5 rounded-lg border px-3 text-left text-body font-medium text-muted-foreground outline-hidden transition-[border-color,background-color,color,transform] duration-operator hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-accent/60 data-[state=checked]:text-foreground">
+          {#snippet children({ checked })}
+            <EngineMark engine={option} class="h-[1.125rem] w-[1.125rem]" />
+            <span class="min-w-0 flex-1 truncate">{engineLabel(option)}</span>
+            {#if checked}<Check class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />{/if}
+          {/snippet}
+        </RadioGroupPrimitive.Item>
+      {/each}
+    </RadioGroup>
   {/if}
-{/snippet}
 
-{#if engineOff}
-  <Alert variant="warning" class="mb-4">
-    <AlertTitle>{engineLabel(engine)} is disabled fleet-wide</AlertTitle>
-    <AlertDescription>
-      Seeding, verification and one-time commands are refused while it is off. Turn it back on
-      under Engines first; stored credentials are kept in the meantime.
-    </AlertDescription>
-  </Alert>
-{/if}
+  {#if result}
+    <Alert variant={result.state === "failed" ? "destructive" : result.state === "verified" ? "default" : "warning"} class="animate-arrive">
+      <AlertTitle>{engineLabel(result.engine)} credentials {result.state === "verified" ? "verified" : result.state === "failed" ? "failed verification" : "pending verification"}</AlertTitle>
+      <AlertDescription>
+        {#if result.state === "failed"}The provider refused them. They are stored but not used; check the value and upload again.
+        {:else if result.state !== "verified"}Stored, but not confirmed yet. They count once the check is through.
+        {:else if !result.signIn}Stored and confirmed by the provider.
+        {:else if result.signIn.mode === "renew"}Signed in again{result.signIn.label ? ` as ${result.signIn.label}` : ""}.
+        {:else if result.signIn.created}Signed in and added{result.signIn.label ? ` ${result.signIn.label}` : " the account"}.
+        {:else}This sign-in belongs to {result.signIn.label ?? "an account"} already in the pool, so that existing account was refreshed instead of adding a new one.{/if}
+      </AlertDescription>
+    </Alert>
+  {/if}
 
-<!-- The runner's own health for this engine, never a stored credential's verdict (SETUP-01). -->
-{#if !runnerHealthy}
-  <Alert variant="destructive" class="mb-4">
-    <AlertTitle>The auth runner cannot check {engineLabel(engine)} credentials</AlertTitle>
-    <AlertDescription>
-      Every credential is checked with the provider through the auth runner before it is stored,
-      so a new one cannot be stored until the runner is healthy. Check
-      <code class="text-body-sm">docker compose logs auth-runner</code>, then choose Check again on
-      the Infrastructure step.
-    </AlertDescription>
-  </Alert>
-{/if}
+  {#if taskError}
+    <Alert variant="destructive"><AlertTitle>Could not complete this step</AlertTitle><AlertDescription>{taskError}</AlertDescription></Alert>
+  {/if}
 
-{#if result}
-  <Alert
-    variant={result.state === "failed"
-      ? "destructive"
-      : result.state === "verified"
-        ? "default"
-        : "warning"}
-    class="mb-4"
-  >
-    <AlertTitle>
-      {engineLabel(result.engine)} credentials
-      {result.state === "verified"
-        ? "verified"
-        : result.state === "failed"
-          ? "failed verification"
-          : "pending verification"}
-    </AlertTitle>
-    <AlertDescription>
-      {#if result.state === "verified"}
-        {#if result.signIn}
-          {#if result.signIn.mode === "renew"}Signed in again{result.signIn.label ? ` as ${result.signIn.label}` : ""}.
-          {:else if result.signIn.created}Signed in and added{result.signIn.label ? ` ${result.signIn.label}` : " the account"}.
-          {:else}This sign-in belongs to {result.signIn.label ?? "an account"} already in the pool, so that existing account was refreshed instead of adding a new one.
-          {/if}
-        {/if}
-        Stored and confirmed against the live provider. This engine is ready.
-        Managed sessions running cxx 0.8.1 or newer check for updated credentials
-        during the session; the native client can reload them on token refresh or auth recovery.
-      {:else if result.state === "failed"}
-        The runner rejected these credentials. They are stored but will not be served —
-        check the value and upload again.
-      {:else}
-        Stored, but the runner has not confirmed them yet. The setup checklist counts only
-        verified credentials, so this step stays open until it does.
-      {/if}
-    </AlertDescription>
-  </Alert>
-{/if}
+  <Tabs.Root value={activeTab} onValueChange={(v) => { methodChosen = true; activeTab = v as Method; }}>
+    <Tabs.List class="-ml-1 flex flex-wrap justify-start" aria-label="How to connect {engineLabel(engine)}">
+      {#if signInFirst}<Tabs.Trigger value="signin">Sign in here</Tabs.Trigger>{/if}
+      <Tabs.Trigger value="upload">Upload</Tabs.Trigger>
+      <Tabs.Trigger value="command">One-time command</Tabs.Trigger>
+      {#if !signInFirst}<Tabs.Trigger value="signin">Sign in here</Tabs.Trigger>{/if}
+      {#if offerWrapperAdd}<Tabs.Trigger value="wrapper"><span class="font-mono">{ENGINE_META[engine].command}</span> command</Tabs.Trigger>{/if}
+    </Tabs.List>
 
-<div class="space-y-6">
-  {@render enginePicker(`${idPrefix}-seed-provider`)}
-  <div class="space-y-1">
-    <h3 class="text-base font-semibold">Connect {engineLabel(engine)}</h3>
-    <p class="text-body-sm text-muted-foreground">Choose how to provide credentials. Verification confirms when the account is ready.</p>
-  </div>
-
-{#if taskError}
-  <Alert variant="destructive"><AlertTitle>Could not complete this step</AlertTitle><AlertDescription>{taskError}</AlertDescription></Alert>
-{/if}
-
-<Tabs.Root value={activeTab} onValueChange={(v) => { methodChosen = true; activeTab = v as Method; }}>
-  <Tabs.List class={offerWrapperAdd ? "grid w-full grid-cols-2 sm:grid-cols-4" : "grid w-full grid-cols-3"}>
-    {#if signInFirst}<Tabs.Trigger value="signin" class="h-auto min-h-9 whitespace-normal text-center">Sign in here</Tabs.Trigger>{/if}
-    <Tabs.Trigger value="upload" class="h-auto min-h-9 whitespace-normal text-center">Upload</Tabs.Trigger>
-    <Tabs.Trigger value="command" class="h-auto min-h-9 whitespace-normal text-center">One-time command</Tabs.Trigger>
-    {#if !signInFirst}<Tabs.Trigger value="signin" class="h-auto min-h-9 whitespace-normal text-center">Sign in here</Tabs.Trigger>{/if}
-    {#if offerWrapperAdd}<Tabs.Trigger value="wrapper" class="h-auto min-h-9 whitespace-normal text-center"><span class="font-mono">{ENGINE_META[engine].command}</span>&nbsp;command</Tabs.Trigger>{/if}
-  </Tabs.List>
-
-  <Tabs.Content value="signin" class="space-y-4 pt-3">
-    {#key engine}
-      <ProviderLoginFlow
-        {engine}
-        {accountId}
-        {accountName}
-        {accountEmail}
-        label={accountId === undefined ? accountLabel : undefined}
-        overview={loginOverview.data}
-        overviewPending={canReadLogins && loginOverview.isPending}
-        overviewFailed={!canReadLogins || loginOverview.isError}
-        onSignedIn={signedIn}
-        onDone={onStored ? () => onStored?.("verified") : undefined}
-      />
-    {/key}
-  </Tabs.Content>
-
-  <Tabs.Content value="upload" class="space-y-4 pt-3">
-    {#if engine === "codex"}
-      <div class="space-y-2">
-        <Label>Credential type</Label>
-        <RadioGroup
-          value={uploadMode}
-          onValueChange={(v) => (uploadMode = v as UploadMode)}
-          class="flex flex-wrap gap-x-4 gap-y-2"
-        >
-          <label class="flex items-center gap-2 text-body">
-            <RadioGroupItem value="chatgpt" id="{idPrefix}-seed-upload-mode-chatgpt" />
-            ChatGPT session
-          </label>
-          <label class="flex items-center gap-2 text-body">
-            <RadioGroupItem value="apikey" id="{idPrefix}-seed-upload-mode-apikey" />
-            API key
-          </label>
-        </RadioGroup>
-      </div>
-    {/if}
-
-    {#if isApiKeyMode}
-      <div class="space-y-1.5">
-        <Label for="{idPrefix}-seed-upload-apikey">OpenAI API key</Label>
-        <Input
-          id="{idPrefix}-seed-upload-apikey"
-          type="password"
-          bind:value={apiKey}
-          autocomplete="new-password"
-          placeholder="sk-…"
+    <Tabs.Content value="signin" class="pt-4">
+      {#key engine}
+        <ProviderLoginFlow
+          {engine}
+          heading={hideActions ? "h4" : "h3"}
+          {accountId}
+          {accountName}
+          {accountEmail}
+          label={accountId === undefined ? accountLabel : undefined}
+          overview={loginOverview.data}
+          overviewPending={canReadLogins && loginOverview.isPending}
+          overviewFailed={!canReadLogins || loginOverview.isError}
+          onSignedIn={signedIn}
+          onDone={onStored ? () => onStored?.("verified") : undefined}
         />
-        <p class="text-body-sm text-muted-foreground">
-          Stored as the fleet's Codex credential, the same key you'd put in
-          <code class="font-mono">OPENAI_API_KEY</code>.
-        </p>
-      </div>
-    {:else}
-      <div class="space-y-1.5">
-        <Label for="{idPrefix}-seed-upload-payload">
-          {authTitles[engine]}
-        </Label>
-        <Textarea
-          id="{idPrefix}-seed-upload-payload"
-          class="h-40 font-mono text-body-sm"
-          placeholder={authExamples[engine]}
-          bind:value={payload}
-        />
-        {#if engine === "codex"}
-          <p class="text-body-sm text-muted-foreground">
-            Paste the contents of <code class="font-mono">~/.codex/auth.json</code> from a
-            ChatGPT-authenticated session. These tokens are machine-generated, never hand-typed.
-          </p>
-        {:else if engine === "grok"}
-          <p class="text-body-sm text-muted-foreground">
-            Prefer <code class="font-mono">cgx login</code> or the one-time command: both run a dedicated sign-in whose refresh the orchestrator owns. xAI rotates the refresh token on every refresh, so pasting a <code class="font-mono">~/.grok/auth.json</code> that a native <code class="font-mono">grok</code> or any other tool still uses breaks whichever copy refreshes second. Paste only a sign-in used nowhere else. Subscription sign-in credentials include refresh material; an xAI API key or access token alone is not accepted.
-          </p>
-        {:else if engine === "kimi"}
-          <p class="text-body-sm text-muted-foreground">Prefer <code>ckx login</code> or the one-time command. They run a dedicated device sign-in in a throwaway <code>KIMI_CODE_HOME</code>, upload <code>credentials/kimi-code.json</code> with its <code>device_id</code>, then delete that home. The server is the only refresher. Do not upload credentials still used by another CLI.</p>
-        {:else if engine === "claude"}
-          <p class="text-body-sm text-muted-foreground">
-            Paste the native Claude credentials JSON. A genuine Anthropic API key is also accepted.
-          </p>
-        {/if}
-      </div>
-
-      <div class="space-y-1.5">
-        <Label for="{idPrefix}-seed-upload-file">Or choose a credentials file</Label>
-        <input
-          id="{idPrefix}-seed-upload-file"
-          type="file"
-          accept=".json,.txt,text/plain,application/json"
-          class="block min-h-9 w-full min-w-0 rounded border border-input bg-card p-2 text-body-sm file:mr-3 file:rounded file:border-0 file:bg-muted file:px-3 file:py-1 file:text-foreground"
-          aria-describedby="{idPrefix}-seed-upload-file-hint"
-          disabled={fileBusy || busy}
-          onchange={handleFile}
-        />
-        <p id="{idPrefix}-seed-upload-file-hint" class="text-body-sm text-muted-foreground">
-          {fileBusy ? "Reading file…" : "Reads the file into the textarea — does not auto-submit."}
-        </p>
-      </div>
-    {/if}
-
-    {#if footer}
-      {@render footer({ busy, submit: submitUpload })}
-    {:else if !hideActions}
-      <Button
-        onclick={submitUpload}
-        disabled={busy || engineOff || (isApiKeyMode ? !apiKey.trim() : !payload.trim())}
-      >
-        {busy ? "Uploading…" : "Upload credentials"}
-      </Button>
-    {/if}
-  </Tabs.Content>
-
-  <Tabs.Content value="command" class="space-y-4 pt-3">
-    {#if command}
-      <ReadonlyCodeBlock
-        id="{idPrefix}-seed-cmd-output"
-        label="One-time command"
-        value={command}
-        wrap
-        rows={4}
-        expiresAt={commandExpiresAt ? formatDateTime(commandExpiresAt) : undefined}
-      />
-    {:else}
-      <p class="text-body-sm text-muted-foreground">
-        Generate a short-lived command, then run it once in your host's terminal
-        to connect {engineLabel(engine)}. Return here after completing the sign-in.
-      </p>
-    {/if}
-    {#if engine === "kimi"}
-      <p class="text-body-sm text-muted-foreground">For Kimi Code the command runs a dedicated device sign-in in a throwaway <code>KIMI_CODE_HOME</code>, uploads the credentials and device ID, then removes that home. The server owns renewal.</p>
-    {/if}
-    {#if engine === "grok"}
-      <p class="text-body-sm text-muted-foreground">
-        For Grok it runs a dedicated <code class="font-mono">grok login --device-auth</code> in a throwaway
-        home and uploads that sign-in, never the existing <code class="font-mono">~/.grok/auth.json</code>.
-        Set <code class="font-mono">GROK_SEED_AUTH_PATH=/path/auth.json</code> to upload an existing sign-in
-        instead, only if nothing else will use it afterwards.
-      </p>
-    {/if}
-
-    <div class="flex items-center gap-2">
-      <Button variant={command ? "outline" : "default"} onclick={generateCommand} disabled={seedCmd.isPending || engineOff}>
-        {seedCmd.isPending ? "Generating…" : command ? "Regenerate" : "Generate"}
-      </Button>
-    </div>
-  </Tabs.Content>
-
-  {#if offerWrapperAdd}
-    <Tabs.Content value="wrapper" class="space-y-4 pt-3">
-      <ReadonlyCodeBlock id="{idPrefix}-wrapper-add-cmd" label="Run on a host" value={wrapperCommand} rows={1} />
-      <p class="text-body-sm text-muted-foreground">
-        Run it on a <strong>secure</strong> host where <code class="font-mono">{ENGINE_META[engine].command}</code> is
-        already installed. It starts the provider sign-in in an isolated private directory, enrolls the new
-        subscription as its own account and removes that directory again. The host's own sign-in and its running
-        sessions stay untouched. If the sign-in belongs to an account already in the pool, that account is
-        refreshed instead. Insecure hosts are refused.
-      </p>
-      {#if engine === "codex"}
-        <p class="text-body-sm text-muted-foreground">Signs in a ChatGPT subscription; API keys are not pool accounts.</p>
-      {:else if engine === "grok" || engine === "kimi"}
-        <p class="text-body-sm text-muted-foreground">It runs a dedicated device sign-in whose refresh the orchestrator owns.</p>
-      {/if}
-      <p class="text-body-sm text-muted-foreground">
-        The account name above is not sent with it: the new account appears on this page once the command
-        finishes, and you can rename it there. Check it on the host with
-        <code class="font-mono">{ENGINE_META[engine].command} accounts list</code>.
-      </p>
+      {/key}
     </Tabs.Content>
-  {/if}
-</Tabs.Root>
+
+    <Tabs.Content value="upload" class="space-y-4 pt-4">
+      {#if engine === "codex"}
+        <RadioGroup value={uploadMode} onValueChange={(v) => (uploadMode = v as UploadMode)} aria-label="Credential type" class="flex flex-wrap gap-x-5 gap-y-2">
+          <label class="flex items-center gap-2 text-body pointer-coarse:-ml-3 pointer-coarse:gap-0"><RadioGroupItem value="chatgpt" />ChatGPT session</label>
+          <label class="flex items-center gap-2 text-body pointer-coarse:-ml-3 pointer-coarse:gap-0"><RadioGroupItem value="apikey" />API key</label>
+        </RadioGroup>
+      {/if}
+
+      {#if isApiKeyMode}
+        <FormField id="{idPrefix}-seed-upload-apikey" label="OpenAI API key" hint="Stored as the fleet's Codex credential." error={asked && !apiKey.trim() ? "Paste the key." : undefined}>
+          {#snippet children(field)}<Input id="{idPrefix}-seed-upload-apikey" type="password" bind:value={apiKey} autocomplete="new-password" placeholder="sk-…" aria-describedby={field.describedBy} aria-invalid={field.invalid} />{/snippet}
+        </FormField>
+      {:else}
+        <FormField id="{idPrefix}-seed-upload-payload" label={authTitles[engine]} hint={UPLOAD_HINTS[engine]} error={asked && !payload.trim() ? "Paste the content, or choose the file." : undefined}>
+          {#snippet children(field)}<Textarea id="{idPrefix}-seed-upload-payload" class="h-32 font-mono text-body-sm" placeholder={authExamples[engine]} spellcheck={false} autocapitalize="none" aria-describedby={field.describedBy} aria-invalid={field.invalid} bind:value={payload} />{/snippet}
+        </FormField>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <Label for="{idPrefix}-seed-upload-file">Or choose a credentials file</Label>
+          <input
+            id="{idPrefix}-seed-upload-file"
+            type="file"
+            accept=".json,.txt,text/plain,application/json"
+            class="min-h-8 min-w-0 max-w-full rounded-md text-body-sm text-muted-foreground file:mr-3 file:min-h-8 file:cursor-pointer file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1 file:font-medium file:text-foreground"
+            disabled={fileBusy || busy}
+            onchange={handleFile}
+          />
+          <span role="status" class="text-body-sm text-muted-foreground empty:hidden">{fileBusy ? "Reading file…" : ""}</span>
+        </div>
+        {#if engine === "grok"}
+          <MoreOptions keep label="Why a separate sign-in">
+            <p class="text-body-sm text-muted-foreground">
+              Subscription sign-in credentials include refresh material, and xAI replaces it on every refresh: a <code class="font-mono">~/.grok/auth.json</code> that a native <code class="font-mono">grok</code> still uses breaks whichever copy refreshes second. Signing in here, <code class="font-mono">cgx login</code> and the one-time command each make a sign-in of their own. An xAI API key or an access token alone is not accepted.
+            </p>
+          </MoreOptions>
+        {:else if engine === "kimi"}
+          <MoreOptions keep label="Why a separate sign-in">
+            <p class="text-body-sm text-muted-foreground">The server is the only refresher, so a sign-in another CLI still uses would break. <code class="font-mono">ckx login</code> and the one-time command sign in on their own in a throwaway <code class="font-mono">KIMI_CODE_HOME</code>, upload <code class="font-mono">credentials/kimi-code.json</code> with its <code class="font-mono">device_id</code> and delete that home.</p>
+          </MoreOptions>
+        {/if}
+      {/if}
+
+      {#if footer}
+        {@render footer({ busy, submit: submitUpload })}
+      {:else if !hideActions}
+        <Button onclick={submitUpload} disabled={busy || engineOff}>{busy ? "Uploading…" : "Upload credentials"}</Button>
+      {/if}
+    </Tabs.Content>
+
+    <Tabs.Content value="command" class="space-y-4 pt-4">
+      {#if command}
+        <ReadonlyCodeBlock id="{idPrefix}-seed-cmd-output" label="One-time command" value={command} wrap rows={3} expiresAt={commandExpiresAt ? formatDateTime(commandExpiresAt) : undefined} />
+      {:else}
+        <p class="text-body text-muted-foreground">{engine === "grok" || engine === "kimi" ? `Run it once in a terminal on any machine. It asks you to sign in to ${engineLabel(engine)} and sends that sign-in here.` : `Run it once on a machine that is signed in to ${engineLabel(engine)}. It sends that sign-in here.`}</p>
+      {/if}
+      {#if engine === "grok"}
+        <MoreOptions keep label="What the command does">
+          <p class="text-body-sm text-muted-foreground">It runs <code class="font-mono">grok login --device-auth</code> in a throwaway home and uploads that sign-in, never the existing <code class="font-mono">~/.grok/auth.json</code>. <code class="font-mono">GROK_SEED_AUTH_PATH=/path/auth.json</code> uploads an existing one instead; nothing else may use it afterwards.</p>
+        </MoreOptions>
+      {:else if engine === "kimi"}
+        <MoreOptions keep label="What the command does">
+          <p class="text-body-sm text-muted-foreground">It runs a device sign-in in a throwaway <code class="font-mono">KIMI_CODE_HOME</code>, uploads the credentials with the device ID and removes that home. The server renews them.</p>
+        </MoreOptions>
+      {/if}
+      <Button variant={command || hideActions ? "outline" : "default"} onclick={generateCommand} disabled={seedCmd.isPending || engineOff}>{seedCmd.isPending ? "Generating…" : command ? "Regenerate" : "Generate"}</Button>
+    </Tabs.Content>
+
+    {#if offerWrapperAdd}
+      <Tabs.Content value="wrapper" class="space-y-4 pt-4">
+        <ReadonlyCodeBlock id="{idPrefix}-wrapper-add-cmd" label="Run on a host" value={wrapperCommand} rows={1} />
+        <p class="text-body-sm text-muted-foreground">On a trusted host that already has <code class="font-mono">{ENGINE_META[engine].command}</code>. The account appears here when it is done.</p>
+        <MoreOptions keep label="What the command does">
+          <p class="text-body-sm text-muted-foreground">It signs in inside a private directory, enrolls the {engine === "codex" ? "ChatGPT subscription (not an API key)" : "subscription"} as its own account and removes the directory. The host's own sign-in and its running sessions stay as they are. A sign-in that is already in the pool is refreshed instead. The name above is not sent along; rename the account here afterwards. <code class="font-mono">{ENGINE_META[engine].command} accounts list</code> checks it on the host.</p>
+        </MoreOptions>
+      </Tabs.Content>
+    {/if}
+  </Tabs.Root>
 </div>

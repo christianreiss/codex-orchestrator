@@ -76,17 +76,19 @@ function query(filters: Record<string, unknown>) {
   for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
   return params.size ? `?${params}` : "";
 }
+/** A list's filters as the page's address holds them; the server calls the search `search`. */
+const listQuery = ({ q, ...filters }: Record<string, unknown>) => query({ ...filters, search: q });
 export const workflowsApi = {
   state: () => api.get<{ enabled: boolean; messaging_enabled?: boolean; unavailable_reason?: string | null }>(`${definitions}/state`),
   setState: (enabled: boolean, client_request_id: string) => api.post<{ enabled: boolean }>(`${definitions}/state`, { enabled, client_request_id }),
-  list: (filter: Record<string, unknown>, signal?: AbortSignal) => api.get<WorkflowPage<WorkflowSummary>>(`${definitions}${query(filter)}`, { signal }),
+  list: (filter: Record<string, unknown>, signal?: AbortSignal) => api.get<WorkflowPage<WorkflowSummary>>(`${definitions}${listQuery(filter)}`, { signal }),
   get: (id: string, version?: number) => api.get<WorkflowDefinition>(`${definitions}/${encodeURIComponent(id)}${version ? `/versions/${version}` : ""}`),
   versions: (id: string, cursor?: string) => api.get<WorkflowPage<WorkflowVersion>>(`${definitions}/${encodeURIComponent(id)}/versions${query({ cursor })}`),
   create: (input: { client_request_id: string; slug: string; document: WorkflowDocument; reason: string }) => api.post<WorkflowDefinition>(definitions, input),
   revise: (id: string, input: { client_request_id: string; expected_workflow_version: number; document: WorkflowDocument; reason: string }) => api.post<WorkflowDefinition>(`${definitions}/${encodeURIComponent(id)}/revise`, input),
   archive: (id: string, input: { client_request_id: string; expected_workflow_version: number; expected_control_version: number; reason: string }, restore = false) => api.post<WorkflowDefinition>(`${definitions}/${encodeURIComponent(id)}/${restore ? "restore" : "archive"}`, input),
   revert: (id: string, input: { client_request_id: string; expected_workflow_version: number; version: number; reason: string }) => api.post<WorkflowDefinition>(`${definitions}/${encodeURIComponent(id)}/revert`, input),
-  runList: (filter: Record<string, unknown>, signal?: AbortSignal) => api.get<WorkflowPage<WorkflowRun>>(`${runs}${query(filter)}`, { signal }),
+  runList: (filter: Record<string, unknown>, signal?: AbortSignal) => api.get<WorkflowPage<WorkflowRun>>(`${runs}${listQuery(filter)}`, { signal }),
   prepare: (input: { client_request_id: string; workflow_id: string; version: number | "latest"; title: string; inputs: Record<string, unknown> }) => api.post<WorkflowRun>(runs, input),
   runGet: (id: string, cursor?: string) => api.get<WorkflowRun>(`${runs}/${encodeURIComponent(id)}${query({ cursor })}`),
   report: (id: string) => api.get<WorkflowRun>(`${runs}/${encodeURIComponent(id)}/report`),

@@ -23,7 +23,7 @@ This doc is the “day 2” guide: how to provision hosts and how to actually ru
 Before onboarding hosts:
 
 1. The service is reachable from hosts at the public base URL (the same URL shown in installer commands).
-2. You can access the admin dashboard (`/admin/`) or have an equivalent admin API workflow.
+2. You can access the admin console (`/admin/`) or have an equivalent admin API workflow.
 3. You have a **canonical** Codex `~/.codex/auth.json` seeded on the server.
 
 ## Provision a host (operator workflow)
@@ -33,7 +33,7 @@ Before onboarding hosts:
 On a trusted machine, sign in to Codex once so `~/.codex/auth.json` exists. Then upload it to the server:
 
 - First-run wizard: the **Credentials** step at `/admin/setup?step=auth`.
-- Afterwards: **Hosts → More → Seed canonical auth**. Both open the same panel — paste the credential, pick the file, or mint a one-time `curl | bash` seed command for a machine you cannot paste from.
+- Afterwards: **Accounts → Add account**. Both open the same panel — paste the credential, pick the file, or mint a one-time `curl | bash` seed command for a machine you cannot paste from.
 
 Notes:
 
@@ -43,17 +43,17 @@ Notes:
 
 ### 1) Create a host + mint an installer token
 
-Use the admin dashboard:
+In the console:
 
-- **Hosts** → **New Host**
-- Set the host **FQDN** and toggles (secure/insecure, roaming IPs, VIP, IPv4-only).
-- The installer command is copied to the clipboard automatically when minted (it looks like `curl …/install/<token> | bash`). Depending on the selected host engines, that one command installs Codex, Claude, or both.
+- **Hosts → Add host**
+- Enter the hostname (FQDN) and choose the engines, whether the host is trusted, and whether agents may be started on it from the console. **More options** holds temporary hosts, priority (VIP) and a skipped TLS check.
+- The installer command is copied to the clipboard automatically when minted (it looks like `curl …/install/<token> | bash`). That one command installs all engines chosen for the host.
 
 Operational reality:
 
 - Installer tokens are **single-use**, expire after a TTL fixed at 1800 seconds in the API (there is no env knob for it), and capture the baked base URL (`Host`/`X-Forwarded-Proto` or `PUBLIC_BASE_URL`).
 - Re-registering the same host rotates its API key; older wrappers/tokens keep the old key and then fail authenticated API calls.
-- Existing hosts can mint a fresh installer from the host detail page with **Mint installer**. That keeps the current API key, replaces any pending installer token for that host, and copies the new command automatically.
+- Existing hosts get a fresh installer with **More → Reinstall…** on the host's page. That keeps the current API key, replaces any pending installer token for that host, and copies the new command automatically.
 
 #### Optional: mint an installer token via the admin API (automation)
 
@@ -96,7 +96,7 @@ curl --fail-with-body -sS \
 
 ### 2) Run the installer on the target host
 
-On the target machine (Linux), run the command from the dashboard, for example:
+On the target machine (Linux), run the command from the console, for example:
 
 ```bash
 curl -fsSL "https://codex-auth.example.com/install/00000000-0000-0000-0000-000000000000" | bash
@@ -333,7 +333,7 @@ Grok differs here: `cgx login` runs a dedicated `grok login --device-auth` in a 
     window, and still pass all authentication, token, and runner gates.
 - New insecure hosts open with a 30-minute provisioning window. After that, access follows the stored sliding window (`insecure_window_minutes`, default 10, clamped 0–480).
 
-If you see failures about an insecure window being closed, that’s not something you fix on the host — an operator needs to open the window in the dashboard.
+If you see failures about an insecure window being closed, that’s not something you fix on the host — an operator needs to open access for the host in the console.
 
 ## Updating and rotating
 
@@ -365,7 +365,7 @@ If SSH launches misbehave, run `cdx doctor`. The wrapper reports the SSH environ
 ### Rotate canonical auth (operator)
 
 1. Refresh/sign in on a trusted machine so `~/.codex/auth.json` is updated.
-2. Upload the new file from **Hosts → More → Seed canonical auth**.
+2. Upload the new file under **Accounts** (**Replace credentials** in the account's menu).
 3. Hosts pick up the new digest on their next `cdx` run.
 
 ## Uninstall / decommission a host
@@ -386,7 +386,7 @@ shared artifacts. `force=1` bypasses IP binding for the uninstall call.
 Uninstall first takes an exclusive maintenance lease for that effective auth
 home and refuses while another wrapper process is using it, so it cannot remove
 files or registration beneath an active run. Operators can also delete the
-whole host from the dashboard.
+whole host from the console.
 
 An uninstall removes what the fleet put on the host and keeps what the user
 added:

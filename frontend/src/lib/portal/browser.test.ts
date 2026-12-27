@@ -28,9 +28,14 @@ test("code copy preserves exact text and waits for clipboard acceptance", async 
     assert.equal(button.textContent, "Copy failed");
     assert.equal(button.disabled, false);
     t.mock.timers.tick(1600);
+    // Plain HTTP has no clipboard API: the text is selected in a hidden field and copied by the old command.
+    const field = { style: {}, value: "", select: () => {}, remove: () => {} };
+    const commands: string[] = [];
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
+    Object.defineProperty(globalThis, "document", { configurable: true, value: { activeElement: null, body: { append: () => {} }, createElement: () => field, execCommand: (name: string) => { commands.push(`${name} ${field.value}`); return true; } } });
     await click();
-    assert.equal(button.textContent, "Copy failed");
+    assert.equal(button.textContent, "Copied");
+    assert.deepEqual(commands, ["copy echo one\necho two\n"]);
   } finally {
     if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator); else Reflect.deleteProperty(globalThis, "navigator");
     if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument); else Reflect.deleteProperty(globalThis, "document");

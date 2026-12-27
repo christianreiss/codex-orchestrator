@@ -1,82 +1,72 @@
 <script lang="ts">
-  import type { Engine } from "../../constants/engines";
   /**
-   * Optional final step: register the first host and watch it install.
-   *
-   * Same form and progress view as the Hosts page sheet (`HostRegisterForm`,
-   * `HostInstallProgress`), so the two cannot drift. The wizard footer is the
-   * commit button: "Register host" while a hostname is typed, "Finish" once
-   * the command is shown or when the operator leaves the field empty.
+   * The last step: add the first host with the form of the Hosts page, then watch it come up. The wizard's
+   * button adds the host while a name is typed and finishes otherwise.
    */
-  import HostRegisterForm from "#lib/components/hosts/HostRegisterForm.svelte";
-  import HostInstallProgress from "#lib/components/hosts/HostInstallProgress.svelte";
-  import type { HostRegisterResponse } from "#lib/api/types.ts";
-  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { resolve } from "$app/paths";
+  import { onMount, tick } from "svelte";
   import { setupStatusQuery } from "#lib/api/setup.ts";
+  import type { HostRegisterResponse } from "#lib/api/types.ts";
+  import HostRegisterForm from "#lib/components/hosts/HostRegisterForm.svelte";
+  import { Notice } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import type { Engine } from "#lib/constants/engines.ts";
+  import { resolve } from "$app/paths";
+  import FirstAgent from "./FirstAgent.svelte";
 
   type Props = {
     defaultEngines: Engine[];
     /** Enter in the hostname field runs the same path as the footer. */
     onSubmitRequested?: () => void;
   };
-
   let { defaultEngines, onSubmitRequested }: Props = $props();
 
   let form = $state<HostRegisterForm | null>(null);
   let result = $state<HostRegisterResponse | null>(null);
+  let ready = $state<string | null>(null);
   const setup = setupStatusQuery();
   const unsynced = $derived(Math.max(0, (setup.data?.hosts?.total ?? 0) - (setup.data?.hosts?.synced ?? 0)));
 
-  /** Function, not `$derived`: derived state cannot be exported from a
-  * component. The caller's own `$derived` still tracks what this reads. */
   export function isBusy(): boolean {
     return form?.isBusy() ?? false;
   }
-
-  /** A hostname is typed and nothing is registered yet. */
+  /** The name of the host added here, once it has synced. */
+  export function readyHost(): string | null {
+    return ready;
+  }
+  /** Added here, and its install still has to run. */
+  export function installing(): boolean {
+    return result !== null && ready === null;
+  }
+  /** A hostname is typed and nothing is added yet. */
   export function hasPendingInput(): boolean {
     return result === null && (form?.hasPendingInput() ?? false);
   }
-
-  /** Registers the typed host. True once registered (or nothing to do). */
+  /** Adds the typed host. True once it is added (or nothing is to do). */
   export async function submit(): Promise<boolean> {
     if (result || !form) return true;
     const data = await form.submit();
-    if (data) result = data;
-    return data !== null;
+    if (!data) return false;
+    result = data;
+    // The form gives way to the install command above the pressed button.
+    await tick();
+    document.getElementById("setup-heading")?.focus();
+    return true;
   }
+
+  onMount(() => {
+    if (unsynced === 0 && matchMedia("(pointer: fine)").matches) form?.focus();
+  });
 </script>
 
 {#if result}
-  <HostInstallProgress
-    hostId={result.host.id}
-    fqdn={result.host.fqdn ?? "the host"}
-    installer={result.installer}
-  />
+  <FirstAgent added={result} onReady={(fqdn) => (ready = fqdn)} />
 {:else}
-  <div class="space-y-4">
+  <div class="space-y-5">
     {#if unsynced > 0}
-      <Alert>
-        <AlertTitle>{unsynced === 1 ? "A host is registered but has not synced yet" : `${unsynced} hosts are registered but have not synced yet`}</AlertTitle>
-        <AlertDescription>
-          <p class="mb-2">Run its install command to finish. Hosts lists it as "Not installed yet" with the command; you do not need to register it again.</p>
-          <Button variant="outline" size="sm" href={resolve("hosts")}>Open Hosts</Button>
-        </AlertDescription>
-      </Alert>
+      <Notice title={unsynced === 1 ? "A host is added but has not synced yet" : `${unsynced} hosts are added but have not synced yet`} description={unsynced === 1 ? "Its page has the install command; it does not need to be added again." : "Their pages have the install commands; they do not need to be added again."}>
+        {#snippet action()}<Button variant="outline" size="sm" href={resolve("hosts")}>Open Hosts</Button>{/snippet}
+      </Notice>
     {/if}
-    <p class="text-body text-muted-foreground">
-      Registering a host creates its API key and a one-time install command.
-      Everything configured so far applies to it automatically. Leave the hostname empty to
-      finish without one.
-    </p>
-    <HostRegisterForm
-      bind:this={form}
-      idPrefix="setup-host"
-      {defaultEngines}
-      hideSubmit
-      {onSubmitRequested}
-    />
+    <HostRegisterForm bind:this={form} idPrefix="setup-host" {defaultEngines} hideSubmit {onSubmitRequested} />
   </div>
 {/if}

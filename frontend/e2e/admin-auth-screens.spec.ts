@@ -40,7 +40,7 @@ test("the sign-in page downloads none of the signed-in console", async ({ page }
   const bodies = await Promise.all(scripts);
   expect(bodies.length).toBeGreaterThan(0);
   // One string each from the shell, Chatty and the command palette.
-  for (const marker of ["Skip to content", "Open Chatty", "Search fleet or run a command"]) {
+  for (const marker of ["Skip to content", "Ask Chatty", "Search fleet or run a command"]) {
     expect(bodies.some((body) => body.includes(marker)), marker).toBe(false);
   }
 });
@@ -115,11 +115,80 @@ test("a username leads to the passkey step, with the password one click away", a
   await page.goto("/admin/login");
   await page.getByLabel("Username").fill("operator");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("button", { name: "Authenticate with passkey" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in with passkey" })).toBeVisible();
   await expectNoSeriousAxeFindings(page);
   await page.getByRole("button", { name: "Use your password instead" }).click();
   await expect(page.getByLabel("Password")).toBeFocused();
   await expect(page.getByRole("button", { name: "Use a passkey instead" })).toBeVisible();
+});
+
+/** One account with a passkey: the server answers the options without a name. */
+async function namelessPasskey(page: Page) {
+  await signedOut(page, ["passkey", "password"]);
+  await page.route("**/admin/auth/passkey/login/options", (route) => route.fulfill({ json: { status: "ok", data: { challenge: "dGVzdC1jaGFsbGVuZ2U", rpId: "127.0.0.1", timeout: 60000, allowCredentials: [{ id: "AAAA", type: "public-key" }] } } }));
+  // The browser's own dialog: open until the test dismisses it.
+  await page.addInitScript(() => {
+    const requests: ((reason: Error) => void)[] = [];
+    Object.assign(window, { dismissPasskey: () => requests.splice(0).map((reject) => reject(new DOMException("Not allowed", "NotAllowedError"))).length });
+    navigator.credentials.get = () => new Promise((_, reject) => { requests.push(reject); });
+  });
+}
+/** The dialog opens only after the server has answered, so this waits for it. */
+const dismissPasskey = (page: Page) => expect.poll(() => page.evaluate(() => (window as unknown as { dismissPasskey: () => number }).dismissPasskey())).toBeGreaterThan(0);
+
+test("one account with a passkey is asked for it at once, and may still type its name", async ({ page }, testInfo) => {
+  await namelessPasskey(page);
+  await page.goto("/admin/login");
+  await expect(page.getByRole("status").filter({ hasText: "Waiting for your passkey…" })).toBeVisible();
+  await expect(page.getByLabel("Username")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("waiting.png") });
+  // Dismissed: no error for a request nobody asked for; the name has the focus and the passkey stays on offer.
+  await dismissPasskey(page);
+  await expect(page.getByLabel("Username")).toBeFocused();
+  await expect(page.getByRole("alert").filter({ hasText: /./ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign in with passkey" }).click();
+  await expect(page.getByText("Waiting for your passkey…")).toBeVisible();
+  await dismissPasskey(page);
+  await expect(page.getByText("No passkey was used. Try again.")).toBeVisible();
+});
+
+test("a passkey request that ends late does not take the password step away", async ({ page }) => {
+  await namelessPasskey(page);
+  await page.goto("/admin/login");
+  await page.getByRole("button", { name: "Use your username instead" }).click();
+  await page.getByLabel("Username").fill("operator");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Use your password instead" }).click();
+  await page.getByLabel("Password").fill("half-typed");
+  await dismissPasskey(page);
+  await expect(page.getByLabel("Password")).toHaveValue("half-typed");
+  await expect(page.getByRole("alert").filter({ hasText: /./ })).toHaveCount(0);
+});
+
+test("what is missing or wrong is said at its field", async ({ page }) => {
+  await signedOut(page);
+  await page.route("**/admin/auth/login", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 401, json: { status: "error", message: "Invalid username or password" } })
+      : route.fallback(),
+  );
+  await page.goto("/admin/login");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByLabel("Username")).toHaveAccessibleDescription("Enter your username.");
+  await expect(page.getByLabel("Username")).toHaveAttribute("aria-invalid", "true");
+  await page.getByLabel("Username").fill("operator");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Password")).toBeFocused();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByLabel("Password")).toHaveAccessibleDescription("Enter your password.");
+  await page.getByLabel("Password").fill("wrong-password");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Password")).toHaveAccessibleDescription("Invalid username or password");
+  await expect(page.getByLabel("Password")).toBeFocused();
+  await expectNoSeriousAxeFindings(page);
+  // The name can be corrected without a reload.
+  await page.getByRole("button", { name: "Not you? Use a different username" }).click();
+  await expect(page.getByLabel("Username")).toHaveValue("operator");
 });
 
 test("a refused address reads how long to wait", async ({ page }) => {
@@ -159,6 +228,7 @@ test("an expired reset link hides the form and offers a real link to a new one",
   await page.getByLabel("New password", { exact: true }).fill("a-long-enough-password");
   await page.getByLabel("Confirm new password").fill("a-long-enough-password");
   await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page.getByRole("heading", { name: "This link no longer works", level: 1 })).toBeVisible();
   await expect(page.getByText(/reset link has expired/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Reset password" })).toHaveCount(0);
   await page.getByRole("link", { name: "Request a new link" }).click();
@@ -183,7 +253,7 @@ for (const theme of ["light", "dark", "system"] as const) {
       for (const path of ["/admin/login", "/admin/password/reset?token=fixture"]) {
         await page.goto(path);
         await expect(page.locator("main h1")).toHaveCount(1);
-        await expect(page.getByLabel("Codex Orchestrator", { exact: true })).toHaveCount(1);
+        await expect(page.getByText("Codex Orchestrator", { exact: true })).toHaveCount(1);
         expect(await page.locator("main").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         if (width === 320) {
           const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();

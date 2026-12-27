@@ -1,40 +1,29 @@
 <script lang="ts">
+  /** Whether new sessions may still start a model that a newer one of its family replaces. */
   import { untrack } from 'svelte';
-  import { toast } from 'svelte-sonner';
   import type { Engine } from '#lib/constants/engines.ts';
   import { modelPolicyQuery, modelPolicyMutation } from '#lib/api/model-policy.ts';
-  import { authStore } from '#lib/stores/auth.ts';
+  import { rowReport, SettingsRow } from '#lib/components/page/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
-  import { Label } from '#lib/components/ui/label/index.ts';
+  import { CLAUDE_MODEL_OPTIONS, CODEX_MODELS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS } from '#lib/constants/models.ts';
+  import { authStore } from '#lib/stores/auth.ts';
+
   let { engine }: { engine: Engine } = $props();
   const stableEngine = untrack(() => engine);
   const query = modelPolicyQuery(stableEngine);
   const mutation = modelPolicyMutation(stableEngine);
-  let pending = $state<boolean | null>(null);
-  function change(value: boolean) {
-    pending = value;
-    mutation.mutate(value, {
-      onError: error => toast.error(error.message),
-      onSettled: () => { pending = null; },
-    });
-  }
+  const names = new Map([...CODEX_MODELS, ...CLAUDE_MODEL_OPTIONS, ...GROK_MODEL_OPTIONS, ...KIMI_MODEL_OPTIONS].map((option) => [option.value, option.label]));
+  const current = $derived((query.data?.latest_models ?? []).map((id) => names.get(id) ?? id));
 </script>
-<div id={`${stableEngine}-model-policy`} class="scroll-mt-20 py-2">
-  <div class="flex items-center justify-between gap-3">
-    <div class="min-w-0">
-      <Label for={`${stableEngine}-latest-models`} class="text-body font-medium">Only current models</Label>
-      <p class="mt-0.5 text-body-sm text-muted-foreground">
-        New managed starts and API requests upgrade older choices within the same family. Running sessions keep their model;
-        hosts apply this after the next configuration sync.
-      </p>
-    </div>
-    <Switch id={`${stableEngine}-latest-models`} aria-label="Only current models"
-      checked={pending ?? query.data?.latest_only ?? false}
-      disabled={query.isPending || query.isError || mutation.isPending || !$authStore.can('settings.manage')}
-      onCheckedChange={change} />
-  </div>
-  {#if query.data?.latest_only}
-    <p class="mt-1 text-caption text-muted-foreground">Current models: {query.data.latest_models.join(', ')}</p>
-  {/if}
-  {#if query.error ?? mutation.error}<p class="mt-1 text-caption text-destructive" role="alert">{(query.error ?? mutation.error)?.message}</p>{/if}
-</div>
+
+<SettingsRow id={`${stableEngine}-model-policy`} label="Only current models" labelFor={`${stableEngine}-latest-models`}
+  description="An older choice starts the newest model of its family." descriptionId={`${stableEngine}-latest-models-help`} {...rowReport(mutation, query)}>
+  {#snippet info()}
+    {#if current.length}<p>Current: {current.join(', ')}.</p>{/if}
+    <p>Applies to new sessions and API requests. Hosts follow with their next sync.</p>
+  {/snippet}
+  {#snippet control()}
+    <Switch id={`${stableEngine}-latest-models`} bind:checked={() => query.data?.latest_only ?? false, () => {}} aria-describedby={`${stableEngine}-latest-models-help`}
+      disabled={query.isPending || query.isError || mutation.isPending || !$authStore.can('settings.manage')} onCheckedChange={(value) => mutation.mutate(value)} />
+  {/snippet}
+</SettingsRow>

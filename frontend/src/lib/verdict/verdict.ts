@@ -46,8 +46,8 @@ export function verdictText(verdict: Verdict): string {
 
 /**
  * The lead for a count of things waiting, the reads that failed and whether all answered. `calm`
- * replaces "Nothing needs you" where a page names its group differently (Hosts: "Nothing needs
- * attention"); the refused-read and pending leads follow it.
+ * replaces "Nothing needs you" where a page asks for one thing only (Feedback: "Nothing needs a
+ * decision"); the refused-read and pending leads follow it.
  */
 export function attentionLead(input: { waiting: number; danger: boolean; failed: string[]; denied: string[]; pending: boolean; noun?: [string, string]; calm?: string }): VerdictPart {
   const [one, many] = input.noun ?? ["thing needs you", "things need you"];

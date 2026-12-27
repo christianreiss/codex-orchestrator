@@ -1,4 +1,3 @@
-import { chooseOption } from "./select-option";
 import { fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
@@ -35,7 +34,7 @@ async function fixtures(page: Page, manage = true) {
     state.calls.push(`${request.method()} ${path}`);
     if (request.method() === "POST") state.bodies.push({ path, body: request.postDataJSON() });
     const json = (data: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
-    if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: manage ? ["agent_portal.read", "agent_portal.manage", "agent_portal.reveal_transcript", "agent_messaging.manage"] : ["agent_portal.read"] });
+    if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: manage ? ["settings.read", "agent_portal.read", "agent_portal.manage", "agent_portal.reveal_transcript", "agent_messaging.manage"] : ["agent_portal.read"] });
     if (path === "/admin/setup/status") return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: "2026-09-28T00:00:00Z", dismissed_at: null } });
     if (path === "/admin/ws/info") return json({ enabled: true, url: new URL("/clients-ws", request.url()).href.replace(/^http/, "ws") });
     if (path === "/admin/agent-portal/state") {
@@ -66,12 +65,23 @@ async function stream(page: Page, type: string, data?: string) {
   }, { type, data });
 }
 
+const directory = (page: Page) => page.getByRole("region", { name: "Conversation list" });
+/** Recent is the list's last section; its heading opens it in place. */
+const recentHeading = (page: Page) => directory(page).getByRole("button", { name: /^Recent( \d+)?$/ });
+const recentRows = (page: Page) => page.getByRole("list", { name: /^Recent \d+$/ });
+/** The engine is a question of the list's filter menu. */
+async function chooseEngine(page: Page, name: string) {
+  await directory(page).getByRole("button", { name: /^Filter conversations/ }).click();
+  await page.getByRole("radiogroup", { name: "Engine" }).getByRole("radio", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(directory(page).getByRole("button", { name: `${name}, remove filter` })).toBeVisible();
+}
+
 test("offline and ended chats move to Recent, and every selection is in the URL", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await fixtures(page);
   state.events = [{ cursor: 1, session_id: CODEX, type: "assistant_message", source: "engine", payload: { text: "Retained conversation" }, created_at: new Date().toISOString() }];
   await open(page);
-  const filter = page.getByRole("group", { name: "Show conversations" });
   for (const presence of ["offline", "ended", "listening"]) {
     Object.assign(state.sessions[0], {
       presence, liveness: presence === "listening" ? "live" : presence, relay_ready: presence === "listening", read_only: presence === "ended",
@@ -82,10 +92,10 @@ test("offline and ended chats move to Recent, and every selection is in the URL"
     await expect(page.locator(`#client-${CLAUDE}`)).toBeVisible();
     if (presence !== "listening") {
       await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
-      await filter.getByRole("button", { name: "Recent", exact: true }).click();
+      await recentHeading(page).click();
       await expect(page).toHaveURL(/list=recent/);
-      await expect(page.locator(`#client-${CLAUDE}`)).toHaveCount(0);
-      await expect(page.locator(`#client-${CODEX}`)).toContainText(presence === "offline" ? "Offline" : "Ended");
+      await expect(recentRows(page).locator(`#client-${CLAUDE}`)).toHaveCount(0);
+      await expect(recentRows(page).locator(`#client-${CODEX}`)).toContainText(presence === "offline" ? "Offline" : "Ended");
     }
     await page.locator(`#client-${CODEX}`).click();
     await expect(page).toHaveURL(new RegExp(`session=${CODEX}`));
@@ -119,12 +129,12 @@ test("client directory exposes both engines, searchable work, and accessible ava
   await expect(page.locator(`#client-${CLAUDE}`)).toContainText("Working");
   const icon = page.locator(`#client-${CODEX} [data-agent-state="ready"]`);
   expect(await icon.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(0);
-  await chooseOption(page.getByLabel("Engine", { exact: true }), "Claude");
+  await chooseEngine(page, "Claude");
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
   await page.getByLabel("Find a conversation").fill("release fix/claude");
   await expect(page.locator(`#client-${CLAUDE}`)).toBeVisible();
   await page.getByLabel("Find a conversation").fill("no match");
-  await expect(page.getByRole("heading", { name: "No conversations match" })).toBeVisible();
+  await expect(page.getByText("Nothing matches “no match”", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).last().click();
   await page.locator(`#client-${CODEX}`).click();
   await expect(page.getByRole("heading", { name: "codex-review" })).toBeFocused();
@@ -136,7 +146,7 @@ test("client directory exposes both engines, searchable work, and accessible ava
 
 test.describe("Agents on a phone (coarse pointer)", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-  test("the list starts within 200 px: the sections say what the verdict would, and search waits behind one control", async ({ page }) => {
+  test("the list starts within 200 px: one row of controls, and the sections say what the verdict would", async ({ page }) => {
     const state = await fixtures(page);
     // One agent asks a question, as in the measured default state.
     const since = new Date().toISOString();
@@ -148,16 +158,17 @@ test.describe("Agents on a phone (coarse pointer)", () => {
     await expect(page.getByRole("list", { name: /^Needs you/ })).toBeVisible({ timeout: 15_000 });
     const first = page.getByRole("region", { name: "Conversation list" }).locator("li").first();
     await expect(first).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("verdict")).toBeHidden();
-    await expect(page.getByLabel("Find a conversation")).toBeHidden();
+    const verdict = page.locator('[data-testid="verdict"]:visible');
+    await expect(verdict).toHaveCount(0);
+    await expect(page.getByLabel("Find a conversation")).toBeInViewport();
     expect(await first.evaluate((li) => li.getBoundingClientRect().top + window.scrollY)).toBeLessThanOrEqual(200);
     // From 640 px the verdict sentence is back above the list.
     await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(page.getByTestId("verdict")).toBeVisible();
+    await expect(verdict).toHaveCount(1);
   });
 });
 
-test("Current sorts live agents into Working and Ready; offline and ended ones wait in Recent", async ({ page }) => {
+test("live agents sort into Working and Ready; offline and ended ones wait in Recent", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await fixtures(page);
   const at = new Date().toISOString();
@@ -191,11 +202,11 @@ test("Current sorts live agents into Working and Ready; offline and ended ones w
   await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("active-clients-compact-mobile.png"), fullPage: true });
-  await page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true }).click();
-  const recent = page.getByRole("list", { name: /^Recent \d+$/ });
+  await recentHeading(page).click();
+  const recent = recentRows(page);
   await expect(recent.locator("#client-offline")).toContainText("Offline");
   await expect(recent.locator("#client-ended-notice")).toContainText("Ended");
-  await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
+  await expect(recent.locator(`#client-${CODEX}`)).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: test.info().outputPath("active-clients-compact-desktop.png"), fullPage: true });
 });
@@ -243,8 +254,9 @@ test("viewer capability gates transcripts, streams, sends, and close controls", 
   const state = await fixtures(page, false); await open(page); await page.locator(`#client-${CODEX}`).click();
   await expect(page.getByRole("heading", { name: "Timeline hidden" })).toBeVisible();
   await expect(page.getByLabel("Message this agent")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agent info", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Agent info" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Open host" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /Stop agent/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   expect(state.calls.filter((call) => call.endsWith("/events"))).toEqual([]);
@@ -430,9 +442,8 @@ test("receiver health offers silent reconnection without model verification", as
   };
   await open(page);
   await page.locator(`#client-${CODEX}`).click();
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Agent info" }).click();
-  await expect(page.getByRole("dialog", { name: "Agent info" })).toBeVisible();
+  await page.getByRole("button", { name: "Agent info", exact: true }).click();
+  await page.getByRole("dialog", { name: "Agent info" }).getByRole("button", { name: "Technical details" }).click();
   await expect(page.getByText("peer: ready · transport health", { exact: true })).toBeVisible();
   await expect(page.getByText(/model acknowledgment|Verify reception/)).toHaveCount(0);
   await page.getByRole("button", { name: "Reconnect receiver", exact: true }).click();
@@ -447,7 +458,7 @@ test("Grok clients are visible and searchable by cgx", async ({ page }) => {
   state.sessions.push(session(id, "grok", "idle"));
   await open(page);
   await expect(page.locator(`#client-${id}`)).toBeVisible();
-  await chooseOption(page.getByLabel("Engine", { exact: true }), "Grok");
+  await chooseEngine(page, "Grok");
   await page.getByLabel("Find a conversation").fill("cgx");
   await expect(page.locator(`#client-${id}`)).toBeVisible();
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
@@ -483,8 +494,6 @@ for (const width of [1440, 390]) {
     await expect(page.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`active-clients-cards-${width}.png`), fullPage: true });
-    // Below lg search sits behind one control in the list header.
-    if (width < 1024) await page.getByRole("button", { name: "Find and filter conversations" }).click();
     await page.getByLabel("Find a conversation").fill("Vivienne Verified codex");
     await expect(page.locator(`#client-${CODEX}`)).toBeVisible();
     await expect(page.locator(`#client-${CLAUDE}`)).toHaveCount(0);
@@ -567,10 +576,10 @@ test("highlights messages inline, including historical notices, without a resolu
   await page.locator(`#client-${CODEX}`).click();
   const messages = page.getByRole("region", { name: "Session timeline" }).locator("article");
   await expect(messages).toHaveCount(3);
-  await expect(messages.nth(0)).not.toHaveClass(/border-destructive/);
+  await expect(messages.nth(0)).not.toHaveClass(/bg-warning-muted/);
   for (const [index, content] of ["Historical reply", "Flagged reply"].entries()) {
     await expect(messages.nth(index + 1)).toContainText(content);
-    await expect(messages.nth(index + 1)).toHaveClass(/border-destructive/);
+    await expect(messages.nth(index + 1)).toHaveClass(/bg-warning-muted/);
   }
   await expect(page.getByRole("region", { name: /Needs attention|Question/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mark resolved" })).toHaveCount(0);

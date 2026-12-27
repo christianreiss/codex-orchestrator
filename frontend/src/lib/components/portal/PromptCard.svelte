@@ -1,13 +1,15 @@
 <script lang="ts">
-  /** A question the agent asked, as it stands in the timeline. Answers go through the decision bar. */
-  import type { EventRow } from "#lib/portal/types.ts";
+  /** A question the agent asked, where it stands in the conversation. The open one is answered above the composer. */
+  import type { Engine, EventRow } from "#lib/portal/types.ts";
   import { eventText } from "#lib/portal/grouping.ts";
-  import { clockTime } from "#lib/portal/browser.ts";
+  import EngineAvatar from "./EngineAvatar.svelte";
+  import MessageFrame from "./MessageFrame.svelte";
 
-  let { event }: { event: EventRow } = $props();
+  let { event, engine, agentName }: { event: EventRow; engine: Engine; agentName: string } = $props();
 </script>
 
-<article id={`session-event-${event.cursor}`} tabindex="-1" class="my-3 flex flex-col items-start">
-  <p class="mb-0.5 pl-3 text-caption text-muted-foreground">Asked · {clockTime(event.created_at)}</p>
-  <p class="max-w-[min(88%,40rem)] whitespace-pre-wrap rounded-lg border border-border bg-muted/40 px-3.5 py-2 text-body">{eventText(event)}</p>
-</article>
+<MessageFrame chat id={`session-event-${event.cursor}`} name={agentName} label={`Question from ${agentName}`} createdAt={event.created_at}>
+  {#snippet lead()}<EngineAvatar {engine} size="xs" logo />{/snippet}
+  <p class="text-caption text-muted-foreground">Question</p>
+  <p class="whitespace-pre-wrap break-words">{eventText(event)}</p>
+</MessageFrame>

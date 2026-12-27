@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const mod: string = "./account-policy.ts";
-const { stuckScopeCount, boundReasonText, ceilingsFrom, policyFacts, policyFactPairs, policyIssues, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
+const { stuckScopeCount, boundReasonText, ceilingsFrom, nextSessionRule, policyAnswers, policyIssues, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
 
 const base = { mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15 } as const;
 
@@ -56,17 +56,17 @@ describe("policy form validation", () => {
     // Absent on a server before it: not judged.
     assert.deepEqual(policyIssues({ ...base }), {});
   });
-  it("names the reserve floor in the summary when there is one", () => {
-    assert.deepEqual(policyFacts({ ...base, reserve_release_hours: 24, reserve_floor_percent: 3 }), ["Automatic", "Exhaust", "Prefer below 90 % · use up to 99 %", "Release reserve 24 h before reset, keep 3 pt", "Dwell 15 min"]);
-    assert.deepEqual(policyFacts({ ...base, reserve_release_hours: 24, reserve_floor_percent: 0 }).includes("Release reserve 24 h before reset"), true);
-    assert.match(policyFactPairs({ ...base, reserve_release_hours: 12, reserve_floor_percent: 3 }).find((pair) => pair.label === "Reserve")?.hint ?? "", /3 points of it are never released/);
+  it("names the points of a reserve that always stay, when there are some", () => {
+    assert.equal(policyAnswers({ ...base, reserve_release_hours: 24, reserve_floor_percent: 3 }).reserve, "Over the last 24 h, all but 3 points");
+    assert.equal(policyAnswers({ ...base, reserve_release_hours: 24, reserve_floor_percent: 1 }).reserve, "Over the last 24 h, all but 1 point");
+    assert.equal(policyAnswers({ ...base, reserve_release_hours: 24, reserve_floor_percent: 0 }).reserve, "Over the last 24 h");
     // Kept to the reset: the floor changes nothing and is not named.
-    assert.deepEqual(policyFacts({ ...base, mode: "manual", reserve_release_hours: 0, reserve_floor_percent: 3 }), ["Manual", "Reserve kept to reset"]);
+    assert.equal(policyAnswers({ ...base, mode: "manual", reserve_release_hours: 0, reserve_floor_percent: 3 }).reserve, "Kept until the reset");
   });
-  it("summarises the reserve release when the server sends it", () => {
-    assert.deepEqual(policyFacts({ ...base, reserve_release_hours: 24 }), ["Automatic", "Exhaust", "Prefer below 90 % · use up to 99 %", "Release reserve 24 h before reset", "Dwell 15 min"]);
-    assert.deepEqual(policyFacts({ ...base, mode: "manual", reserve_release_hours: 0 }), ["Manual", "Reserve kept to reset"]);
-    assert.deepEqual(policyFactPairs({ ...base, reserve_release_hours: 12 }).find((pair) => pair.label === "Reserve")?.value, "Released 12 h before reset");
+  it("says when the reserve is released, in both modes", () => {
+    assert.equal(policyAnswers({ ...base, reserve_release_hours: 12 }).reserve, "Over the last 12 h");
+    assert.equal(policyAnswers({ ...base, mode: "manual", reserve_release_hours: 12 }).reserve, "Over the last 12 h");
+    assert.equal(policyAnswers({ ...base, mode: "manual", reserve_release_hours: 0 }).reserve, "Kept until the reset");
   });
   it("offers the three server strategies, each with a label, a hint and one explanation", () => {
     assert.deepEqual(STRATEGY_OPTIONS.map((option) => option.value), ["balanced", "exhaust", "reset_aware"]);
@@ -147,34 +147,42 @@ describe("pausing sessions for a switch", () => {
   });
 });
 
-describe("policyFacts", () => {
-  it("summarises the saved policy in short facts", () => {
-    assert.deepEqual(policyFacts({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, pause: "off" }), ["Automatic", "Expiring first", "Prefer below 95 % · use up to 100 %", "Dwell 15 min", "Pausing off"]);
-    assert.deepEqual(policyFacts({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, use_up_before_reset_hours: 24 }), ["Automatic", "Expiring first", "Prefer below 95 % · use up to 100 %", "Use up 24 h before reset", "Dwell 15 min"]);
-    assert.deepEqual(policyFacts({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, use_up_before_reset_hours: 0 })[3], "No use-up before reset");
-    // Only the reset-aware strategy uses it.
-    assert.deepEqual(policyFacts({ mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, use_up_before_reset_hours: 24 }), ["Automatic", "Exhaust", "Prefer below 90 % · use up to 99 %", "Dwell 15 min"]);
-    assert.deepEqual(policyFacts({ mode: "auto", strategy: "balanced", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 5, spread: "eng", spread_points: 10 }), ["Automatic", "Balanced", "Band tight (10 points)", "Dwell 5 min"]);
-    assert.deepEqual(policyFacts({ mode: "manual", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, pause: "on" }), ["Manual", "Pausing on"]);
+describe("policyAnswers", () => {
+  it("answers every question of the saved policy in words", () => {
+    const answers = policyAnswers({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, use_up_before_reset_hours: 24 });
+    assert.deepEqual([answers.mode, answers.strategy, answers.limits, answers.useUp, answers.dwell], ["Automatic", "Expiring first", "Prefer below 95%, use up to 100%", "In the last 24 h", "At least 15 min"]);
+    assert.equal(answers.strategyHint, "Use the account closest to its weekly reset first.");
+    assert.equal(policyAnswers({ mode: "manual", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15 }).mode, "Manual");
+  });
+  it("says so when a question is switched off", () => {
+    assert.equal(policyAnswers({ ...base, use_up_before_reset_hours: 0 }).useUp, "Off");
+    assert.equal(policyAnswers({ ...base }).useUp, "Off");
+    assert.equal(policyAnswers({ ...base, min_dwell_minutes: 0 }).dwell, "No minimum");
+  });
+  it("names the band and its width, also one an older server does not measure", () => {
+    assert.equal(policyAnswers({ ...base, strategy: "balanced", spread: "eng", spread_points: 10 }).band, "Tight, 10 points");
+    assert.equal(policyAnswers({ ...base, strategy: "balanced", spread: "locker" }).band, "Loose, 30 points");
   });
 });
 
-describe("policyFactPairs", () => {
-  it("gives the same facts as label and value for the policy row", () => {
-    const pairs = (input: Parameters<typeof policyFacts>[0]) => policyFactPairs(input).map(({ label, value }) => `${label}=${value}`);
-    assert.deepEqual(pairs({ mode: "auto", strategy: "reset_aware", soft_ceiling: 99, hard_ceiling: 100, min_dwell_minutes: 15, pause: "on", use_up_before_reset_hours: 24 }),
-      ["Mode=Automatic", "Strategy=Expiring first", "Limits=99 / 100 %", "Use up=24 h before reset", "Dwell=15 min", "Pausing=On"]);
-    assert.equal(policyFactPairs({ mode: "auto", strategy: "reset_aware", soft_ceiling: 99, hard_ceiling: 100, min_dwell_minutes: 15 })[2]!.hint, "Prefer below 99 %, use up to 100 %");
-    assert.deepEqual(pairs({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, use_up_before_reset_hours: 0 })[3], "Use up=Off");
-    assert.deepEqual(pairs({ mode: "auto", strategy: "balanced", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 5, spread: "eng", spread_points: 10 }), ["Mode=Automatic", "Strategy=Balanced", "Band=Tight", "Dwell=5 min"]);
-    assert.deepEqual(pairs({ mode: "manual", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, pause: "off" }), ["Mode=Manual", "Pausing=Off"]);
+describe("nextSessionRule", () => {
+  it("follows the strategy in automatic mode and the least used account in manual mode", () => {
+    assert.equal(nextSessionRule({ mode: "auto", strategy: "balanced" }, null), "go to the least used account");
+    assert.equal(nextSessionRule({ mode: "auto", strategy: "exhaust" }, null), "fill one account after the other");
+    assert.equal(nextSessionRule({ mode: "auto", strategy: "reset_aware" }, null), "go to the account whose week resets first");
+    assert.equal(nextSessionRule({ mode: "manual", strategy: "exhaust" }, null), "go to the least used account");
+  });
+  it("puts an open drain before any strategy and says nothing before the policy is known", () => {
+    assert.equal(nextSessionRule({ mode: "auto", strategy: "exhaust" }, "Bay"), "go to Bay while it drains");
+    assert.equal(nextSessionRule(undefined, null), null);
+    assert.equal(nextSessionRule({}, null), null);
   });
 });
 
 describe("scope switch reasons and withdrawals", () => {
   it("labels every reason, unusable included", () => {
-    assert.equal(switchReasonText("unusable"), "the policy, because its account cannot carry on");
-    assert.equal(switchReasonText("policy"), "the distribution policy");
+    assert.equal(switchReasonText("unusable"), "the server, because its account cannot carry on");
+    assert.equal(switchReasonText("policy"), "the strategy");
     assert.equal(switchReasonText("drain"), "a drain");
     assert.equal(switchReasonText("admin"), "an admin");
     assert.equal(switchReasonText("host"), "the host");

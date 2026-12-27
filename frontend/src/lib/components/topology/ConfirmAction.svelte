@@ -1,18 +1,23 @@
 <script lang="ts">
+  /**
+   * The confirmation of one action on a connection or an agent: who exactly, what happens and what does not,
+   * and afterwards what the server saw of it. The look of the stop dialog; focus starts on Cancel (INT-4).
+   */
   import type { Snippet } from "svelte";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
+  import { Fact, Facts } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import type { ActionPhase as Phase } from "#lib/topology/model.ts";
   import { DangerIcon, SuccessIcon as CheckIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
 
-  import type { ActionPhase as Phase } from "#lib/topology/model.ts";
   type Props = {
     open: boolean;
     title: string;
-    description: string;
     /** Who exactly is being acted on: label / value pairs. */
-    target: Array<{ label: string; value: string }>;
+    target: Array<{ label: string; value: string; mono?: boolean }>;
     /** Who else is affected, listed by name. */
     affected?: { heading: string; items: string[]; empty: string };
     /** What will and will not happen, in plain words. */
@@ -35,78 +40,44 @@
     result?: Snippet;
   };
   let {
-    open = $bindable(),
-    title,
-    description,
-    target,
-    affected,
-    effects,
-    confirmLabel,
-    pendingLabel,
-    tone = "destructive",
-    phase,
-    resultTitle = "Done",
-    resultTone = "success",
-    errorMessage = "",
-    withNote = false,
-    note = $bindable(""),
-    onconfirm,
-    onclose,
-    result,
+    open = $bindable(), title, target, affected, effects, confirmLabel, pendingLabel, tone = "destructive", phase,
+    resultTitle = "Done", resultTone = "success", errorMessage = "", withNote = false, note = $bindable(""), onconfirm, onclose, result,
   }: Props = $props();
 </script>
 
 <Dialog.Root bind:open={() => open, (value) => { if (phase === "pending") return; open = value; if (!value) onclose(); }}>
-  <Dialog.Content aria-busy={phase === "pending"}>
-    <Dialog.Header>
-      <Dialog.Title>{title}</Dialog.Title>
-      <Dialog.Description>{description}</Dialog.Description>
-    </Dialog.Header>
+  <Dialog.Content aria-busy={phase === "pending"} onOpenAutoFocus={(event: Event) => { event.preventDefault(); document.getElementById("confirm-action-cancel")?.focus(); }}>
+    <Dialog.Header><Dialog.Title>{title}</Dialog.Title></Dialog.Header>
 
-    <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-md border bg-muted/40 p-3 text-body-sm">
-      {#each target as row (row.label)}
-        <dt class="text-muted-foreground">{row.label}</dt>
-        <dd class="min-w-0 break-words font-medium">{row.value}</dd>
-      {/each}
-    </dl>
-
-    {#if affected}
+    {#if phase !== "done"}
+      <ul class="space-y-1.5 text-body text-muted-foreground">{#each effects as effect (effect)}<li>{effect}</li>{/each}</ul>
+    {/if}
+    <Facts label="Target">{#each target as row (row.label)}<Fact label={row.label} value={row.value} mono={row.mono} />{/each}</Facts>
+    {#if affected && phase !== "done"}
       <div>
-        <p class="section-label mb-1.5">{affected.heading}</p>
-        {#if affected.items.length === 0}
-          <p class="text-body-sm text-muted-foreground">{affected.empty}</p>
-        {:else}
-          <ul class="max-h-32 space-y-0.5 overflow-y-auto text-body-sm">
-            {#each affected.items as item (item)}<li class="truncate">• {item}</li>{/each}
-          </ul>
-        {/if}
+        <p class="section-label mb-1">{affected.heading}</p>
+        {#if affected.items.length === 0}<p class="text-body-sm text-muted-foreground">{affected.empty}</p>
+        {:else}<ul class="max-h-32 space-y-0.5 overflow-y-auto text-body-sm">{#each affected.items as item (item)}<li class="truncate">{item}</li>{/each}</ul>{/if}
       </div>
     {/if}
-
-    {#if phase === "confirm" || phase === "pending"}
-      <ul class="space-y-1 text-body-sm text-muted-foreground">
-        {#each effects as effect (effect)}<li>• {effect}</li>{/each}
-      </ul>
-      {#if withNote}
-        <label class="block text-body-sm">
-          <span class="mb-1 block text-muted-foreground">Note for the audit record (optional)</span>
-          <Textarea bind:value={note} rows={2} maxlength={500} disabled={phase === "pending"} />
-        </label>
-      {/if}
+    {#if withNote && phase !== "done"}
+      <FormField id="confirm-note" label="Note for the audit record (optional)">
+        <Textarea id="confirm-note" bind:value={note} rows={2} maxlength={500} disabled={phase === "pending"} />
+      </FormField>
     {/if}
 
     <div aria-live="polite" class="min-h-0">
       {#if phase === "pending"}
-        <p class="flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" /> {pendingLabel}</p>
+        <p class="flex items-center gap-2 text-body text-muted-foreground"><LoaderIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> {pendingLabel}</p>
       {:else if phase === "done"}
-        <div class="rounded-md border p-3 text-body-sm {resultTone === 'warning' ? 'border-warning/30 bg-warning-muted text-warning-muted-foreground' : 'border-success/30 bg-success-muted text-success-muted-foreground'}">
-          <p class="flex items-center gap-2 font-medium">{#if resultTone === "warning"}<WarningIcon class="h-4 w-4" />{:else}<CheckIcon class="h-4 w-4" />{/if} {resultTitle}</p>
-          {@render result?.()}
+        <div class="flex gap-3 rounded-lg p-3 text-body {resultTone === 'warning' ? 'bg-warning-muted text-warning-muted-foreground' : 'bg-muted'}">
+          {#if resultTone === "warning"}<WarningIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{:else}<CheckIcon class="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />{/if}
+          <div class="min-w-0 break-words text-body-sm"><p class="text-body font-medium">{resultTitle}</p>{@render result?.()}</div>
         </div>
       {:else if phase === "error"}
-        <div role="alert" class="rounded-md border border-destructive/30 bg-destructive-muted p-3 text-body-sm text-destructive-muted-foreground">
-          <p class="flex items-center gap-2 font-medium"><DangerIcon class="h-4 w-4" /> {errorMessage || "The action failed."}</p>
-          <p class="mt-1">Nothing is assumed: check the live view before trying again.</p>
+        <div role="alert" class="flex gap-3 rounded-lg bg-destructive-muted p-3 text-body text-destructive-muted-foreground">
+          <DangerIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 break-words"><p class="font-medium">{errorMessage || "The action failed."}</p><p class="mt-0.5 text-body-sm">Nothing is assumed: check the graph before trying again.</p></div>
         </div>
       {/if}
     </div>
@@ -115,7 +86,7 @@
       {#if phase === "done"}
         <Button onclick={onclose}>Close</Button>
       {:else}
-        <Button variant="ghost" onclick={onclose} disabled={phase === "pending"}>{phase === "error" ? "Close" : "Cancel"}</Button>
+        <Button id="confirm-action-cancel" variant="outline" onclick={onclose} disabled={phase === "pending"}>{phase === "error" ? "Close" : "Cancel"}</Button>
         <Button variant={tone === "destructive" ? "destructive" : "default"} onclick={onconfirm} disabled={phase === "pending"}>
           {phase === "pending" ? pendingLabel : phase === "error" ? "Try again" : confirmLabel}
         </Button>

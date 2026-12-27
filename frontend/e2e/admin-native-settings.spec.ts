@@ -1,7 +1,8 @@
-import { ownerStream } from "./owner-stream";
+import { installOwnerUpdates, ownerStream } from "./owner-stream";
 import { fixture as adminFixture, installFixtures } from "./admin-fixtures";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { chooseOption } from "./select-option";
 
 type Engine = "codex" | "claude" | "grok" | "kimi";
 type Config = { status: "ok" | "missing"; revision: string | null; sha256?: string; settings: Record<string, unknown>; content?: string; validation_error?: { code: "validation_failed"; message: string; param?: string } };
@@ -13,17 +14,27 @@ async function selectEngine(page: Page, engine: Engine) {
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
 }
+/** Opens a settings row by its name, in place; an open one stays open. */
+async function openRow(row: Locator, name: string) {
+  const button = row.getByRole("button", { name, exact: true });
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+}
 /**
- * Native config, profiles and client settings sit in a collapsed Advanced block per engine.
- * Opens each listed engine's block and leaves the first one's tab selected.
+ * The native settings are the last row of an engine's options.
+ * Opens each listed engine's editor and leaves the first one's tab selected.
  */
-async function openAdvanced(page: Page, engines: Engine[] = ["codex"]) {
+async function openNative(page: Page, engines: Engine[] = ["codex"]) {
   for (const engine of [...engines.slice(1), engines[0]!]) {
     await selectEngine(page, engine);
-    const trigger = page.locator(`#${engine}-advanced`);
-    await expect(trigger).toBeVisible();
-    if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+    await openRow(page.locator(`#${engine}-native-settings`), "Native settings");
   }
+}
+/** Reaches a button of the editor with the Tab key alone. */
+async function tabTo(page: Page, target: Locator) {
+  for (let step = 0; step < 6 && !(await target.evaluate((el) => el === document.activeElement)); step++) await page.keyboard.press("Tab");
+  await expect(target).toBeFocused();
 }
 function state() {
   const configs = Object.fromEntries((["codex", "claude", "grok", "kimi"] as Engine[]).map(engine => [engine, {
@@ -96,44 +107,41 @@ test(`native JSON announces pending ${operation} and recovers from ${outcome}`, 
   shared.beforeMutation = async (engine, next) => {
     if (engine === "codex" && next === operation) { requests++; await gate; }
   };
-  await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page);
+  await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page);
   const card = page.locator("#codex-native-settings"), editor = card.getByRole("textbox");
   const draft = '{"language":"de"}', pending = saving ? "Saving…" : "Validating…";
   await editor.fill(draft); await editor.focus();
   // Reach and activate the actual action by keyboard; a disabled action must not submit twice.
-  await page.keyboard.press("Tab");
-  if (saving) await page.keyboard.press("Tab");
-  await expect(card.getByRole("button", { name: saving ? "Save native settings" : "Validate and preview", exact: true })).toBeFocused();
+  const button = card.getByRole("button", { name: saving ? "Save native settings" : "Validate and preview", exact: true });
+  await tabTo(page, button);
   try {
     await page.keyboard.press("Enter");
     await expect.poll(() => requests).toBe(1);
-    await expect(card.getByRole("status")).toHaveText(pending);
-    await expect(card.getByRole("status")).toHaveAttribute("aria-live", "polite");
-    const action = card.getByRole("button", { name: pending, exact: true });
-    await expect(action).toBeDisabled(); await expect(action).toHaveAttribute("aria-busy", "true");
-    await expect(editor).toBeDisabled(); await expect(editor).toHaveValue(draft);
+    // A status region (polite by definition) says what is running; the draft stays readable meanwhile.
+    await expect(card.getByRole("status").filter({ hasText: pending })).toHaveCount(1);
+    await expect(card.getByRole("button", { name: saving ? "Save native settings" : pending, exact: true })).toBeDisabled();
+    await expect(editor).toBeDisabled(); await expect(editor).toHaveAttribute("aria-busy", "true"); await expect(editor).toHaveValue(draft);
     await expect(card.getByRole("button", { name: saving ? "Validate and preview" : "Save native settings", exact: true })).toBeDisabled();
-    await expect(card.getByRole("button", { name: "Discard draft and reload", exact: true })).toBeDisabled();
+    await expect(card.getByRole("button", { name: "Undo changes", exact: true })).toBeDisabled();
     await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
     expect(requests).toBe(1); expect(shared.writes).toEqual([]);
     await info.attach("pending-accessibility", { body: await card.ariaSnapshot(), contentType: "text/plain" });
     if (phone) await card.screenshot({ path: info.outputPath(`native-json-${operation}-pending-390-${scheme}.png`) });
   } finally { release(); }
   await expect(editor).toBeEnabled();
-  await expect(card.getByRole("status")).not.toHaveText(pending);
+  await expect(card.getByRole("status").filter({ hasText: pending })).toHaveCount(0);
   if (failure) {
     await expect(card.getByRole("alert")).toContainText(saving ? "Could not save native settings" : "removed_option is deprecated");
     await expect(editor).toHaveValue(draft); expect(shared.writes).toEqual([]);
     if (phone) await card.screenshot({ path: info.outputPath(`native-json-retained-draft-390-${scheme}.png`) });
     shared.fail = ""; shared.storeFail = "";
-    await editor.focus(); await page.keyboard.press("Tab");
-    if (saving) await page.keyboard.press("Tab");
+    await editor.focus(); await tabTo(page, button);
     await page.keyboard.press("Enter");
     await expect(card.getByRole("alert")).toHaveCount(0);
   }
   if (saving) {
     await expect.poll(() => shared.writes).toHaveLength(1);
-    await expect(card.getByRole("status")).toContainText("Saved");
+    await expect(card.getByRole("status").filter({ hasText: "Saved" })).toHaveCount(1);
     await expect(card.getByRole("button", { name: "Save native settings", exact: true })).toBeDisabled();
     if (phone) {
       await card.getByRole("button", { name: "Validate and preview", exact: true }).click();
@@ -154,13 +162,15 @@ test(`native JSON announces pending ${operation} and recovers from ${outcome}`, 
 
 test("native JSON preview survives unchanged refresh and invalidates on saved changes", async ({ page }) => {
   const shared = state(), refresh = await fixture(page, shared);
-  await page.goto("/admin/engines"); await openAdvanced(page);
+  await page.goto("/admin/engines"); await openNative(page);
   const card = page.locator("#codex-native-settings"), editor = card.getByRole("textbox");
   const validate = card.getByRole("button", { name: "Validate and preview", exact: true });
   async function refreshConfig() {
     const response = page.waitForResponse(r => new URL(r.url()).pathname === "/admin/config" && r.request().method() === "GET");
     await refresh(); await (await response).finished();
-    await expect(card.getByRole("button", { name: "Reload native settings", exact: true })).toBeEnabled();
+    // The answer is in; give the page the moment it needs to take it over.
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 150)));
+    await expect(validate).toBeEnabled();
   }
   await validate.click(); await expect(card).toContainText("codex validated configuration");
   await refreshConfig(); await expect(card).toContainText("codex validated configuration");
@@ -178,7 +188,7 @@ test("native JSON preview survives unchanged refresh and invalidates on saved ch
 });
 
 test("Codex compaction defaults off and saves the toggle without losing concurrent tuning or profiles", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page);
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page);
   const toggle = page.getByRole("switch", { name: "Async compaction", exact: true });
   await expect(toggle).not.toBeChecked(); await expect(toggle).toBeEnabled();
   shared.configs.codex.settings.model = "newer-model";
@@ -193,13 +203,13 @@ test("Codex compaction defaults off and saves the toggle without losing concurre
   } });
   await expect(toggle).toBeChecked();
   await expect(page.locator("#codex-native-settings textarea")).toHaveValue(/"enabled": true/);
-  await page.reload(); await openAdvanced(page); await expect(toggle).toBeChecked();
+  await page.reload(); await openNative(page); await expect(toggle).toBeChecked();
   await toggle.click(); await expect(toggle).not.toBeChecked();
   await expect.poll(() => shared.configs.codex.settings.native_settings).toMatchObject({ features: { async_compaction: { enabled: false, model_async_compact_threshold_percent: 73 } } });
 });
 
 test("Codex compaction retains its state after validation and revision failures", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page);
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page);
   const row = page.locator("#codex-async-compaction"), toggle = row.getByRole("switch");
   await expect(toggle).toBeEnabled();
   shared.fail = "codex"; await toggle.click();
@@ -211,12 +221,12 @@ test("Codex compaction retains its state after validation and revision failures"
 });
 
 test("Codex compaction is read-only without content.manage", async ({ page }) => {
-  const shared = state(); await fixture(page, shared, false); await page.goto("/admin/engines"); await openAdvanced(page);
+  const shared = state(); await fixture(page, shared, false); await page.goto("/admin/engines"); await openNative(page);
   const toggle = page.getByRole("switch", { name: "Async compaction", exact: true });
   await expect(toggle).not.toBeChecked(); await expect(toggle).toBeDisabled(); expect(shared.writes).toEqual([]);
 });
 
-test("the command palette finds Async compaction and opens its collapsed section, from another tab too", async ({ page }) => {
+test("the command palette finds Async compaction and lands on its row, from another tab too", async ({ page }) => {
   const shared = state(); await fixture(page, shared); await page.goto("/admin/engines?engine=claude");
   await selectEngine(page, "claude");
   for (const term of ["compaction", "kompakt"]) {
@@ -225,7 +235,6 @@ test("the command palette finds Async compaction and opens its collapsed section
     await page.getByLabel("Navigation", { exact: true }).getByRole("option", { name: /Codex async compaction/ }).click();
     await expect(page).toHaveURL(/\/engines\?engine=codex#codex-async-compaction$/);
     await expect(page.getByRole("tab", { name: "Codex" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator("#codex-advanced")).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("switch", { name: "Async compaction", exact: true })).toBeInViewport();
     // Leave the section so the second term starts from a different tab again.
     await selectEngine(page, "claude");
@@ -233,7 +242,7 @@ test("the command palette finds Async compaction and opens its collapsed section
 });
 
 test("native JSON validates, previews and saves each engine without losing separate settings", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["codex", "claude", "grok", "kimi"]);
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page, ["codex", "claude", "grok", "kimi"]);
   for (const engine of ["codex", "claude", "grok", "kimi"] as Engine[]) {
     await selectEngine(page, engine);
     const card = page.locator(`#${engine}-native-settings`), editor = card.getByRole("textbox");
@@ -251,11 +260,11 @@ test("native JSON validates, previews and saves each engine without losing separ
     await editor.fill("{}"); await card.getByRole("button", { name: "Save native settings" }).click();
     await expect.poll(() => shared.configs[engine].settings.native_settings).toEqual({});
   }
-  await page.reload(); await openAdvanced(page, ["codex"]); await expect(page.locator("#codex-native-settings textarea")).toHaveValue("{}");
+  await page.reload(); await openNative(page, ["codex"]); await expect(page.locator("#codex-native-settings textarea")).toHaveValue("{}");
 });
 
 test("Codex native options preview, save and remove through the existing editor", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["codex"]);
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page, ["codex"]);
   const card = page.locator("#codex-native-settings"), editor = card.getByRole("textbox");
   await expect(card).toContainText("0.180.0");
   const native = { features: { plugins: false, rollout_budget: { enforce_limit: false } },
@@ -273,8 +282,9 @@ test("Codex native options preview, save and remove through the existing editor"
 });
 
 test("Claude nested namespaces stay opt-in and can be previewed, changed and removed", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["claude"]);
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page, ["claude"]);
   const card = page.locator("#claude-native-settings"), editor = card.getByRole("textbox");
+  await openRow(card, "Values that need a newer Claude Code");
   await expect(card).toContainText("It defaults to false");
   await expect(card).toContainText("escape the sandbox");
   await expect(card).toContainText("Desktop-only sshHostCommands");
@@ -292,13 +302,14 @@ test("Claude nested namespaces stay opt-in and can be previewed, changed and rem
   await editor.fill(JSON.stringify({ sandbox: { enabled: true }, env: { LOCAL_SIBLING: "kept" } }));
   await card.getByRole("button", { name: "Save native settings" }).click();
   await expect.poll(() => shared.configs.claude.settings.native_settings).toEqual({ sandbox: { enabled: true }, env: { LOCAL_SIBLING: "kept" } });
-  await page.reload(); await openAdvanced(page, ["claude"]);
+  await page.reload(); await openNative(page, ["claude"]);
   await expect(editor).not.toHaveValue(/allowNestedUserNamespaces/);
 });
 
 test("Claude write boundaries preview, save and remove without dropping read restrictions", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["claude"]);
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page, ["claude"]);
   const card = page.locator("#claude-native-settings"), editor = card.getByRole("textbox");
+  await openRow(card, "Values that need a newer Claude Code");
   await expect(card).toContainText("permissions.blockWritesOutsideWorkingDirectories requires Claude Code 2.1.314");
   expect(shared.configs.claude.settings.native_settings).not.toHaveProperty("permissions");
   for (const blockWritesOutsideWorkingDirectories of [false, true]) {
@@ -314,14 +325,15 @@ test("Claude write boundaries preview, save and remove without dropping read res
   await editor.fill(JSON.stringify(remaining));
   await card.getByRole("button", { name: "Save native settings" }).click();
   await expect.poll(() => shared.configs.claude.settings.native_settings).toEqual(remaining);
-  await page.reload(); await openAdvanced(page, ["claude"]);
+  await page.reload(); await openNative(page, ["claude"]);
   await expect(editor).not.toHaveValue(/blockWritesOutsideWorkingDirectories/);
   await expect(editor).toHaveValue(/blockReadsOutsideWorkingDirectories/);
 });
 
 test("Claude unattended permissions preview, save and remove while preserving siblings", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["claude"]);
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page, ["claude"]);
   const card = page.locator("#claude-native-settings"), editor = card.getByRole("textbox");
+  await openRow(card, "Values that need a newer Claude Code");
   await expect(card).toContainText("permissions.denyInsteadOfPrompting requires Claude Code 2.1.319");
   await expect(card).toContainText("False does not override true from another settings scope");
   expect(shared.configs.claude.settings.native_settings).not.toHaveProperty("permissions");
@@ -338,13 +350,13 @@ test("Claude unattended permissions preview, save and remove while preserving si
   await editor.fill(JSON.stringify(remaining));
   await card.getByRole("button", { name: "Save native settings" }).click();
   await expect.poll(() => shared.configs.claude.settings.native_settings).toEqual(remaining);
-  await page.reload(); await openAdvanced(page, ["claude"]);
+  await page.reload(); await openNative(page, ["claude"]);
   await expect(editor).not.toHaveValue(/denyInsteadOfPrompting/);
   await expect(editor).toHaveValue(/blockReadsOutsideWorkingDirectories/);
 });
 
 test("dirty drafts survive remote changes, validation failure and a store revision race", async ({ page }) => {
-  const shared = state(); const refresh = await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page);
+  const shared = state(); const refresh = await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page);
   const card = page.locator("#codex-native-settings"), editor = card.getByRole("textbox");
   await expect(editor).toHaveValue(/"en"/); await editor.fill('{"language":"de"}');
   shared.fail = "codex"; await card.getByRole("button", { name: "Save native settings" }).click();
@@ -352,14 +364,14 @@ test("dirty drafts survive remote changes, validation failure and a store revisi
   shared.fail = ""; shared.race = true; await card.getByRole("button", { name: "Save native settings" }).click();
   await expect(card).toContainText("Configuration changed; reload before saving"); expect(shared.writes).toEqual([]);
   shared.configs.codex.settings.native_settings = { language: "fr" }; await refresh();
-  await expect(card).toContainText("Native settings changed elsewhere"); await expect(editor).toHaveValue('{"language":"de"}');
+  await expect(card.getByRole("alert")).toContainText("Saved values changed elsewhere. Your draft is kept"); await expect(editor).toHaveValue('{"language":"de"}');
   await expect(card.getByRole("button", { name: "Save native settings" })).toBeDisabled();
-  await card.getByRole("button", { name: "Discard draft and reload" }).click(); await expect(editor).toHaveValue(/"fr"/);
+  await card.getByRole("button", { name: "Undo changes" }).click(); await expect(editor).toHaveValue(/"fr"/);
 });
 
 test("missing config creation sends an explicit null revision", async ({ page }) => {
   const shared = state(); shared.configs.grok = { status: "missing", revision: null, settings: {} };
-  await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["grok"]);
+  await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page, ["grok"]);
   const card = page.locator("#grok-native-settings");
   await expect(card).toContainText("No fleet configuration saved yet"); await card.getByRole("textbox").fill('{"ui":{"timestamps":true}}');
   await card.getByRole("button", { name: "Save native settings" }).click();
@@ -367,21 +379,24 @@ test("missing config creation sends an explicit null revision", async ({ page })
 });
 
 test("Claude form preserves richer hooks and native settings while saving a changed field", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["claude"]);
-  const form = page.locator("#claude-client");
-  await expect(form).toContainText("These hooks contain additional types or options");
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page, ["claude"]);
+  await openRow(page.locator("#claude-hooks"), "Hooks");
+  await expect(page.locator("#claude-hooks")).toContainText("These hooks contain additional types or options");
+  await expect(page.locator("#claude-hooks").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  const form = page.locator("#claude-client #claude-status-line");
+  await openRow(form, "Status line");
   await form.getByLabel("Command", { exact: true }).fill("new-status");
   shared.configs.claude.settings.model = "newer-model";
   shared.configs.claude.settings.native_settings = { language: "fr" };
   shared.configs.claude.revision = "3";
-  await form.getByRole("button", { name: "Save changes", exact: true }).click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => shared.writes.length).toBe(1);
   expect(shared.configs.claude.settings).toMatchObject({ model: "newer-model", native_settings: { language: "fr" }, statusLine: { command: "new-status", padding: 2 }, hooks: { Stop: [{ hooks: [{ type: "http", url: "https://example.test/hook" }] }] } });
   expect(shared.writes[0].body.expected_revision).toBe("3");
 });
 
 test("read-only operators can view native settings but cannot edit or save", async ({ page }) => {
-  const shared = state(); await fixture(page, shared, false); await page.goto("/admin/engines"); await openAdvanced(page, ["codex", "claude", "grok", "kimi"]);
+  const shared = state(); await fixture(page, shared, false); await page.goto("/admin/engines"); await openNative(page, ["codex", "claude", "grok", "kimi"]);
   for (const engine of ["codex", "claude", "grok", "kimi"] as Engine[]) {
     await selectEngine(page, engine);
     const card = page.locator(`#${engine}-native-settings`);
@@ -389,14 +404,27 @@ test("read-only operators can view native settings but cannot edit or save", asy
     await expect(card.getByRole("button", { name: "Save native settings" })).toBeDisabled();
   }
   await selectEngine(page, "claude");
-  await expect(page.locator("#claude-client").getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
+  // Reading the version policy itself needs settings.manage: the row says so and offers nothing to open or check.
+  const fleet = versionRow(page, "claude", "Fleet version");
+  await expect(fleet).toContainText("No access");
+  await expect(fleet.getByRole("button", { name: "Fleet version", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
+  for (const [id, name] of [["claude-permission-mode", "Permission mode"], ["claude-permissions", "Permission rules"], ["claude-env", "Environment variables"], ["claude-status-line", "Status line"]] as const) {
+    const row = page.locator(`#claude-client #${id}`);
+    await openRow(row, name);
+    await expect(row).toContainText("content.manage");
+    await expect(row.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    // Nothing in the row can be edited: fields sit in one disabled block, the mode is a disabled choice.
+    for (const field of await row.locator("input, textarea, [role=combobox]").all()) await expect(field).toBeDisabled();
+  }
   expect(shared.writes).toEqual([]);
 });
 
 
 test("Codex profiles create, preview and remove sidecars separately from root settings", async ({ page }) => {
-  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page);
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page);
   const card = page.locator("#codex-profile-settings"), editor = card.getByRole("textbox");
+  await openRow(card, "Profiles");
   await expect(editor).toHaveValue("[]");
   await editor.fill('[{"name":"review","model":"gpt-6.1-sol","model_reasoning_effort":"high","native_settings":{"service_tier":"priority"}}]');
   await card.getByRole("button", { name: "Validate and preview" }).click();
@@ -411,7 +439,7 @@ test("Codex profiles create, preview and remove sidecars separately from root se
 
 test("Grok native defaults preserve false values, argument arrays and removal", async ({ page }) => {
   const shared = state(); shared.configs.grok.settings.native_settings = {};
-  await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["grok"]);
+  await fixture(page, shared); await page.goto("/admin/engines"); await openNative(page, ["grok"]);
   const card = page.locator("#grok-native-settings"), editor = card.getByRole("textbox");
   await expect(card.getByRole("link", { name: /^Grok \d+\.\d+\.\d+ settings$/ })).toHaveAttribute("href", "https://docs.grok.com/build/settings/reference");
   const value = { keys: { vim: "off" }, features: { worktree_inherits_main_approvals: false }, hooks: { Stop: [{ hooks: [{ type: "command", command: "echo", args: ["login", "--background"] }] }] }, ui: { notifications: { program_status: { children: false } } } };
@@ -420,7 +448,7 @@ test("Grok native defaults preserve false values, argument arrays and removal", 
   await expect(card).toContainText("grok validated configuration");
   await card.getByRole("button", { name: "Save native settings" }).click();
   await expect.poll(() => shared.configs.grok.settings.native_settings).toEqual(value);
-  await page.reload(); await openAdvanced(page, ["grok"]);
+  await page.reload(); await openNative(page, ["grok"]);
   await expect(editor).toHaveValue(/"children": false/);
   await editor.fill("{}"); await card.getByRole("button", { name: "Save native settings" }).click();
   await expect.poll(() => shared.configs.grok.settings.native_settings).toEqual({});
@@ -432,7 +460,7 @@ for (const engine of ["codex", "claude", "grok", "kimi"] as Engine[]) test(`${en
   shared.configs[engine].settings.native_settings = native;
   shared.configs[engine].validation_error = { code: "validation_failed", message: "native_settings.unknown_saved_option is unsupported", param: "native_settings.unknown_saved_option" };
   await fixture(page, shared); await page.goto(`/admin/engines?engine=${engine}`); await selectEngine(page, engine);
-  await expect(page.getByText("Saved configuration needs correction.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Saved configuration needs correction", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Review native settings" }).click();
   const card = page.locator(`#${engine}-native-settings`), editor = card.getByRole("textbox");
   await expect(editor).toHaveValue(JSON.stringify(native, null, 2));
@@ -446,7 +474,7 @@ for (const engine of ["codex", "claude", "grok", "kimi"] as Engine[]) test(`${en
   await expect.poll(() => shared.writes.at(-1)?.body).toMatchObject({ expected_revision: "1", sha256: "a".repeat(64), settings: { native_settings: {}, model: `${engine}-current` } });
   await expect(card).not.toContainText("Saved configuration is invalid");
   await expect(page.getByRole("button", { name: "Review native settings" })).toHaveCount(0);
-  await page.reload(); await openAdvanced(page, [engine]); await expect(editor).toHaveValue("{}");
+  await page.reload(); await openNative(page, [engine]); await expect(editor).toHaveValue("{}");
 });
 
 test("malformed saved native JSON remains visible without becoming an edited draft", async ({ page }) => {
@@ -456,7 +484,8 @@ test("malformed saved native JSON remains visible without becoming an edited dra
   await page.getByRole("button", { name: "Review native settings" }).click();
   const card = page.locator("#codex-native-settings"), editor = card.getByRole("textbox");
   await expect(editor).toHaveValue("[]");
-  await expect(card.getByRole("button", { name: "Reload native settings" })).toBeVisible();
+  // Nothing to undo: what is on screen is what is saved.
+  await expect(card.getByRole("button", { name: "Undo changes" })).toBeDisabled();
   await expect(card.getByRole("button", { name: "Validate and preview" })).toBeDisabled();
   await editor.fill("{}"); await card.getByRole("button", { name: "Save native settings" }).click();
   await expect.poll(() => shared.writes).toHaveLength(1);
@@ -465,10 +494,13 @@ test("malformed saved native JSON remains visible without becoming an edited dra
   await expect(editor).toHaveValue("{}");
 });
 
+/** One row of the engine's Version group, by its name. */
+const versionRow = (page: Page, engine: Engine, name: string) => page.locator(`#${engine}-version [data-row]`).filter({ has: page.getByText(name, { exact: true }) }).first();
+
 const codexVersionCases = [
-  { name: "no target", stored: null, lock: null, exact: false, resolved: "—", mode: "No native version selected" },
-  { name: "legacy exact lock", stored: null, lock: "0.151.0", exact: true, resolved: "0.151.0", mode: "Pinned (exact)" },
-  { name: "latest channel", stored: "latest", lock: null, exact: false, resolved: "latest", mode: "Latest (auto)" },
+  { name: "no target", stored: null, lock: null, exact: false, text: "Not set" },
+  { name: "legacy exact lock", stored: null, lock: "0.151.0", exact: true, text: "Pinned to 0.151.0" },
+  { name: "latest channel", stored: "latest", lock: null, exact: false, text: "Latest" },
 ] as const;
 
 for (const entry of codexVersionCases) {
@@ -483,18 +515,142 @@ for (const entry of codexVersionCases) {
       },
     } : undefined);
     await page.goto("/admin/engines?engine=codex");
-    const section = page.locator("#codex-version");
-    const fact = (label: string) => section.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
-    await expect(fact("Fleet target")).toHaveText(entry.resolved);
-    await expect(fact("Latest available")).toHaveText("0.155.0");
-    const reports = section.getByRole("link", { name: "Hosts with it installed" });
-    await expect(reports).toHaveAttribute("href", "/admin/dashboard#engines");
-    await expect(fact("Mode")).toHaveText(entry.mode);
-    if (entry.exact) await expect(section.getByLabel("Version", { exact: true })).toHaveValue(entry.resolved);
-    await section.screenshot({ path: info.outputPath("codex-version-state.png") });
-    await reports.click();
-    // The Overview has no tabs any more: the legacy link lands on its Engine installs section.
-    await expect(page).toHaveURL(/\/admin\/dashboard#engines$/);
-    await expect(page.getByTestId("engine-installs")).toBeInViewport();
+    const fleet = versionRow(page, "codex", "Fleet version"), installed = versionRow(page, "codex", "Installed");
+    await expect(fleet.getByText(entry.text, { exact: true })).toBeVisible();
+    await expect(versionRow(page, "codex", "Newest release").getByText("0.155.0", { exact: true })).toBeVisible();
+    await expect(installed.getByText("On 2 of 2 hosts", { exact: true })).toBeVisible();
+    await openRow(fleet, "Fleet version");
+    const field = fleet.getByLabel("Version", { exact: true });
+    if (entry.exact) await expect(field).toHaveValue(entry.lock); else await expect(field).toHaveCount(0);
+    await expect(fleet.getByRole("button", { name: "Latest", exact: true })).toHaveAttribute("aria-pressed", String(entry.stored === "latest"));
+    await page.locator("#codex-version").screenshot({ path: info.outputPath("codex-version-state.png") });
+    // What the hosts report is its own row and leads to the hosts that report it.
+    await openRow(installed, "Installed");
+    const reported = installed.getByRole("list", { name: "Installed Codex versions" }).getByRole("link", { name: "0.125.0" });
+    await expect(reported).toHaveAttribute("href", "/admin/hosts?q=0.125.0");
+    await reported.click();
+    await expect(page).toHaveURL(/\/admin\/hosts\?q=0\.125\.0$/);
   });
 }
+
+/** What the hosts report, as `/admin/overview` sends it; without counts the server sent no distribution at all. */
+const overview = (hosts: number, counts: Partial<Record<Engine, number>> | null, versions: Partial<Record<Engine, { version: string; count: number }[]>> = {}) => ({
+  ...adminFixture("/admin/overview"), totals: { hosts },
+  version_distribution: counts && {
+    codex: [], claude: [], grok: [], kimi: [], ...versions, engine_counts: counts, install_combinations: [],
+    install: { both: 0, codex_only: 0, claude_only: 0, neither: 0 },
+  },
+});
+
+test("Claude auto-compact: current models stand open, older ones wait behind one line until they have a window", async ({ page }) => {
+  let stored: { mode: string; models: Record<string, number> } = { mode: "per_model", models: { "claude-opus-5-6": 400_000 } };
+  const writes: unknown[] = [];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/auth/status") return { ...adminFixture(path), capabilities: ["admin.read", "settings.read", "settings.manage", "content.read"] };
+    if (path === "/admin/model-policy/claude") return { engine: "claude", latest_only: false, latest_models: ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"], replacements: {} };
+    if (path === "/admin/claude-auto-compact") {
+      if (body) { writes.push(body); stored = body as typeof stored; }
+      return stored;
+    }
+  });
+  await page.goto("/admin/engines?engine=claude#claude-auto-compact");
+  const row = page.locator("#claude-auto-compact"), windowOf = (model: string) => row.getByRole("combobox", { name: model, exact: true });
+  await expect(row.getByRole("combobox")).toHaveCount(4);
+  await expect(windowOf("Opus 5.6")).toContainText("400k tokens");
+  const older = row.getByRole("button", { name: /^Older models/ });
+  await expect(older).toContainText("All on Auto");
+  await older.click();
+  await chooseOption(windowOf("Opus 4.8"), "300k tokens");
+  // A choice does not move the model away under the pointer; the closed line says that one is set.
+  await expect(windowOf("Opus 4.8")).toContainText("300k tokens");
+  await older.click();
+  await expect(older).toContainText("1 set");
+  await expect(row.getByRole("combobox")).toHaveCount(4);
+  await row.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => writes).toEqual([{ mode: "per_model", models: { "claude-opus-5-6": 400_000, "claude-opus-4-8": 300_000 } }]);
+  // Saved, it stands with the others.
+  await expect(row.getByRole("combobox")).toHaveCount(5);
+  await expect(windowOf("Opus 4.8")).toContainText("300k tokens");
+  await expect(older).toContainText("All on Auto");
+});
+
+test("installed counts come from the server per engine: a zero reads as zero, a missing answer never does", async ({ page }) => {
+  let answer = overview(130, { codex: 121, claude: 30, grok: 0 }, { codex: [{ version: "0.180.0", count: 100 }, { version: "0.151.0", count: 21 }, { version: "unknown", count: 9 }] });
+  await installFixtures(page, path => path === "/admin/overview" ? answer : undefined);
+  const installed = (engine: Engine) => versionRow(page, engine, "Installed");
+  await page.goto("/admin/engines?engine=codex");
+  await expect(installed("codex")).toContainText("On 121 of 130 hosts");
+  await openRow(installed("codex"), "Installed");
+  const versions = installed("codex").getByRole("list", { name: "Installed Codex versions" }).getByRole("listitem");
+  // Hosts without a report are the rest up to 130, not a version of their own.
+  await expect(versions).toHaveCount(2);
+  await expect(versions.nth(0)).toContainText(/0\.180\.0.*100 hosts/s);
+  await expect(versions.nth(1)).toContainText(/0\.151\.0.*21 hosts/s);
+  await selectEngine(page, "claude");
+  await expect(installed("claude")).toContainText("On 30 of 130 hosts");
+  await selectEngine(page, "grok");
+  await expect(installed("grok")).toContainText("On 0 of 130 hosts");
+  // Nobody reports a version, so there is nothing to call current and nothing to open.
+  await expect(installed("grok")).not.toContainText(/up to date|behind|version/);
+  await expect(installed("grok").getByRole("button")).toHaveCount(0);
+  await selectEngine(page, "kimi");
+  await expect(installed("kimi")).toContainText("Not available");
+
+  answer = overview(130, { codex: 130, claude: 0, grok: 0, kimi: 0 });
+  await page.goto("/admin/engines?engine=codex");
+  await expect(installed("codex")).toContainText("On 130 of 130 hosts");
+  await selectEngine(page, "claude");
+  await expect(installed("claude")).toContainText("On 0 of 130 hosts");
+
+  answer = overview(0, { codex: 0, claude: 0, grok: 0, kimi: 0 });
+  await page.goto("/admin/engines?engine=codex");
+  await expect(installed("codex")).toContainText("No hosts yet");
+
+  answer = overview(130, null);
+  await page.goto("/admin/engines?engine=codex");
+  await expect(installed("codex")).toContainText("Not available");
+  await expect(installed("codex")).not.toContainText(/\d/);
+});
+
+/** Overview reads that fail while `down` is true. */
+async function overviewOutage(page: Page) {
+  const server = { down: false };
+  await page.route("**/admin/overview", route => route.fulfill(server.down
+    ? { status: 503, json: { status: "error", message: "Snapshot temporarily unavailable" } }
+    : { json: overview(12, { codex: 9, claude: 8, grok: 0, kimi: 0 }, { codex: [{ version: "0.180.0", count: 9 }] }) }));
+  const row = versionRow(page, "codex", "Installed");
+  return { server, row, alert: row.getByRole("alert"), retry: row.getByRole("button", { name: "Retry installed versions", exact: true }) };
+}
+
+// No live stream here: its start reads everything again and would answer before the button does.
+test("a failed read of the installed versions is named once and retried", async ({ page }) => {
+  await installFixtures(page);
+  const { server, row, alert, retry } = await overviewOutage(page);
+  server.down = true;
+  await page.goto("/admin/engines?engine=codex");
+  await expect(alert).toContainText("Could not load the installed versions: Snapshot temporarily unavailable", { timeout: 15_000 });
+  await expect(page.getByText("Snapshot temporarily unavailable")).toHaveCount(1);
+  await expect(row).toContainText("Not available");
+  server.down = false;
+  await retry.click();
+  await expect(row).toContainText("On 9 of 12 hosts");
+  await expect(alert).toHaveCount(0);
+  await selectEngine(page, "claude");
+  await expect(versionRow(page, "claude", "Installed")).toContainText("On 8 of 12 hosts");
+});
+
+test("a failed refresh of the installed versions keeps the counts", async ({ page }) => {
+  await installFixtures(page);
+  const { server, row, alert, retry } = await overviewOutage(page);
+  const emit = await installOwnerUpdates(page);
+  await page.goto("/admin/engines?engine=codex");
+  await expect(row).toContainText("On 9 of 12 hosts");
+  server.down = true;
+  await emit("host.updated", { id: 1 });
+  await expect(alert).toContainText("Could not refresh the installed versions: Snapshot temporarily unavailable", { timeout: 15_000 });
+  await expect(row).toContainText("On 9 of 12 hosts");
+  server.down = false;
+  await retry.click();
+  await expect(alert).toHaveCount(0);
+  await expect(row).toContainText("On 9 of 12 hosts");
+});

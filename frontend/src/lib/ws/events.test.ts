@@ -166,8 +166,13 @@ describe("toast events", () => {
 
 describe("mapped events", () => {
   it("invalidates exactly the keys the map names", () => {
+    emit("host.cxx_update");
+    assert.deepEqual(qc.keys, [["hosts"]]);
+  });
+
+  it("refreshes an open Activity page with the events that come with an audited change", () => {
     emit("host.deleted");
-    assert.deepEqual(qc.keys, [["hosts"], ["overview"], ["agent-messaging"]]);
+    assert.deepEqual(qc.keys, [["hosts"], ["overview"], ["agent-messaging"], ["logs", "events"]]);
   });
 
   it("invalidates the mapped keys for every entry in the map", () => {

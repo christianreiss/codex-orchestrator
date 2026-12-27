@@ -1,12 +1,20 @@
 <script lang="ts">
+  /**
+   * One room: who is there, its messages in groups per author, and the composer that fits it (questions to its
+   * agents, or an announcement to All). Reactions and pins are sets on the server; a confirmed change shows at
+   * once and gives way to the next read that began after it.
+   */
   import { formatDateTime } from "#lib/utils/format.ts";
   import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { fade, fly } from "svelte/transition";
   import { resolve } from "$app/paths";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { tick, onDestroy } from "svelte";
+  import ArrowDownIcon from "@lucide/svelte/icons/arrow-down";
+  import BotIcon from "@lucide/svelte/icons/bot";
   import PinIcon from "@lucide/svelte/icons/pin";
-  import SmilePlus from "@lucide/svelte/icons/smile-plus";
-  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import PinOffIcon from "@lucide/svelte/icons/pin-off";
+  import UserRoundIcon from "@lucide/svelte/icons/user-round";
   import {
     MAX_ROOM_PINS,
     QUICK_REACTIONS,
@@ -46,12 +54,18 @@
   import AnnouncementComposer from "#lib/components/agents/rooms/AnnouncementComposer.svelte";
   import MessageFrame from "./MessageFrame.svelte";
   import EngineAvatar from "./EngineAvatar.svelte";
-  import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import { isEngine } from "#lib/constants/engines.ts";
   import MessageContent from "./MessageContent.svelte";
   import MessageActions from "./MessageActions.svelte";
   import ReplyQuote from "./ReplyQuote.svelte";
   import AttachmentList from "./AttachmentList.svelte";
-  import ChatUploads from "./ChatUploads.svelte";
+  import DaySeparator from "./DaySeparator.svelte";
+  import { dayKey, dayLabel } from "#lib/portal/grouping.ts";
+  import { membershipLine, sameGroup } from "./room-groups";
+  import { firstWords } from "#lib/components/agent-messaging/messaging-words.ts";
+  import { IconAction } from "#lib/components/page/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { motionMs } from "#lib/utils/motion.ts";
   let {
     id,
     draft = $bindable(emptyRoomDraft()),
@@ -119,8 +133,7 @@
   let confirmedReactions = $state<Record<string, ReactionSummary[]>>({}),
     confirmedPins = $state<string[] | null>(null),
     annotating = $state<string | null>(null),
-    pinsOpen = $state(false),
-    pickerFor = $state<string | null>(null);
+    pinsOpen = $state(false);
   async function settle() {
     // A new confirmation: an earlier failed settle no longer decides when the overrides go.
     clearAfter = null;
@@ -336,7 +349,6 @@
         { emoji, on, client_request_id: crypto.randomUUID() },
       );
       confirmedReactions = { ...confirmedReactions, [event.id]: result.reactions };
-      pickerFor = null;
       await settle();
     } catch (e) {
       error = e instanceof Error ? e.message : "Reaction could not be confirmed";
@@ -380,282 +392,137 @@
   });
 </script>
 
-<div class="flex h-full min-h-0 flex-col" aria-label="Shared conversation">
-  <RoomHeader {room} {counts} membersOpen={details} onback={onclose} onmembers={() => (details = true)} />
-  {#if room?.builtin}<p class="border-b bg-muted px-4 py-2 text-body-sm" data-builtin-group>Built-in group: every agent belongs to it. Only the operator posts here, to the agents online now; agents read it and do not reply.</p>{/if}
-  {#if room?.workflow_run_id}<div class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-body-sm"><p>{room.status === "closed" ? "Completed run group · retained history" : "Workflow run group · membership follows the run"}</p><a class="underline" href={resolve(`workflows/runs/${encodeURIComponent(room.workflow_run_id)}`)}>Run report and controls</a></div>{/if}
-  {#if canRead && pinned.length}<div
-      class="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-body-sm"
-    >
+<div class="@container/room flex h-full min-h-0 flex-col" aria-label="Shared conversation">
+  <RoomHeader {room} {counts} onback={onclose} onmembers={() => (details = true)} />
+  {#if room?.workflow_run_id}<p class="flex shrink-0 flex-wrap items-center gap-x-2 border-b px-4 py-2 text-body-sm text-muted-foreground lg:px-5">{room.status === "closed" ? "Group of a finished run" : "Group of a workflow run · its members follow the run"}<a class="link" href={resolve(`workflows/runs/${encodeURIComponent(room.workflow_run_id)}`)}>Run report and controls</a></p>{/if}
+  {#if canRead && pinned.length}
+    <button type="button" class="flex min-h-10 shrink-0 items-center gap-2.5 border-b px-4 text-left text-body-sm outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11 lg:px-5" aria-haspopup="dialog" onclick={() => (pinsOpen = true)}>
       <PinIcon class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <button
-        type="button"
-        class="min-h-8 min-w-0 flex-1 truncate text-left underline-offset-4 hover:underline focus-visible:underline pointer-coarse:min-h-11"
-        aria-haspopup="dialog"
-        onclick={() => (pinsOpen = true)}
-        >{pinned.length} pinned {pinned.length === 1 ? "message" : "messages"}{#if pinnedPreview}<span
-            class="text-muted-foreground"> · {pinnedPreview.slice(0, 80)}</span
-          >{/if}</button
+      <span class="min-w-0 truncate"><span class="font-medium">{pinned.length} pinned {pinned.length === 1 ? "message" : "messages"}</span>{#if pinnedPreview}<span class="text-muted-foreground">{` · ${firstWords(pinnedPreview, 80)}`}</span>{/if}</span>
+    </button>
+  {/if}
+  {#if !canRead}
+    <div class="grid flex-1 place-content-center px-6 text-center"><h3>Messages hidden</h3><p class="mt-1 text-body text-muted-foreground">Reading this room needs message content access.</p></div>
+  {:else if history.isPending}
+    <div class="flex-1 p-8"><StateBlock state="loading" rows={3} message="Loading conversation" /></div>
+  {:else}
+    {#if history.isError}<div class="border-b px-4 py-3 lg:px-5"><StateBlock state="stale" cause={history.error} message="Could not refresh this conversation." description="Showing the last loaded messages; your draft is kept." onRetry={() => void history.refetch()} /></div>{/if}
+    <div class="relative min-h-0 flex-1">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling.) -->
+      <div
+        bind:this={scroller}
+        onscroll={scroll}
+        class="@container/chat relative h-full overflow-y-auto overscroll-contain px-[min(1rem,5vw)] pb-6 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6"
+        role="region"
+        aria-label="Conversation history"
+        tabindex="0"
       >
-    </div>{/if}
-  <div class="relative flex min-h-0 flex-1">
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-      {#if !canRead}<p class="p-6 text-body-sm">
-          Reading this room requires message content access.
-        </p>
-      {:else if history.isPending}<div class="p-6">
-          <StateBlock state="loading" rows={3} message="Loading conversation" />
-        </div>
-      {:else}
-        {#if history.isError}<div class="border-b p-3">
-            <StateBlock
-              state="stale"
-              cause={history.error}
-              message="Could not refresh this conversation."
-              description="Showing the last loaded messages; your draft is kept."
-              onRetry={() => void history.refetch()}
-            />
-          </div>{/if}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling.) -->
-        <div
-          bind:this={scroller}
-          onscroll={scroll}
-          class="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
-          role="region"
-          aria-label="Conversation history"
-          tabindex="0"
-        >
-          {#if before === undefined ? history.data?.next_before : before}<div
-              class="mb-5 text-center"
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={loadingOlder}
-                onclick={earlier}>Earlier messages</Button
-              >
-            </div>{/if}
-          {#if !events.length && !history.isError}<div
-              class="mx-auto max-w-sm py-12 text-center"
-            >
-              <h3 class="text-body font-medium">No messages yet</h3>
-              <p
-                class="mt-2 text-body-sm leading-relaxed text-muted-foreground"
-              >
-                Write a message or share a file. Everyone is asked to answer unless you choose different recipients.
-              </p>
-            </div>{/if}
-          <div class="mx-auto max-w-[75ch] space-y-4">
-            {#each events as event, i (event.id)}
-              {#if i === 0 || event.created_at.slice(0, 10) !== events[i - 1].created_at.slice(0, 10)}<p
-                  class="py-2 text-center text-caption text-muted-foreground"
-                >
-                  {new Date(event.created_at).toLocaleDateString(undefined, {
-                    dateStyle: "medium",
-                  })}
-                </p>{/if}
-              {#if event.kind === "membership"}
-                <details class="mx-auto max-w-[75ch] text-caption text-muted-foreground"><summary class="min-h-8 cursor-pointer py-2 pointer-coarse:min-h-11">Room update · {event.name}</summary><p class="whitespace-pre-wrap break-words">{event.content}</p></details>
-              {:else}
-              {@const speaker = room?.members.find((m) => m.id === roomActorMember(event.actor))?.engine}
-              {#snippet avatar()}<EngineAvatar engine={speaker as Engine} size="xs" logo />{/snippet}
-              <MessageFrame chat lead={speaker && speaker in ENGINE_META ? avatar : undefined} id={`room-event-${event.id}`} name={event.name} createdAt={event.created_at} operator={event.actor.startsWith("admin:")} mine={isOwnRoomActor(event.actor, selfActor)}>
-                {#if pinned.includes(event.id)}<p class="mb-2 text-caption text-muted-foreground">Pinned</p>{/if}
-                {#if event.reply_to}
-                  {@const original = events.find(e => e.id === event.reply_to)}
-                  <ReplyQuote name={original?.name} text={original?.content} onjump={original ? () => jump(original.id) : undefined} />
-                {/if}
-                <MessageContent text={event.content} />
-                {#if event.attachments.length}<AttachmentList
-                    session={`room:${id}`}
-                    ids={event.attachments}
-                  />{/if}
-                {#if reactionsOf(event).length}<div
-                    class="mt-2 flex flex-wrap gap-1.5"
-                    role="group"
-                    aria-label="Reactions"
-                  >
-                    {#each reactionsOf(event) as reaction (reaction.emoji)}<button
-                        type="button"
-                        class="inline-flex min-h-8 items-center gap-1 rounded border px-2 text-caption tabular-nums transition-colors pointer-coarse:min-h-11 {reaction.mine
-                          ? 'border-primary bg-primary/10 text-foreground'
-                          : 'bg-background text-muted-foreground hover:bg-muted'}"
-                        aria-pressed={reaction.mine}
-                        aria-label={reactionLabel(reaction)}
-                        disabled={!writable || !!annotating}
-                        onclick={() => react(event, reaction.emoji, !reaction.mine)}
-                        ><span aria-hidden="true">{reaction.emoji}</span><span
-                          aria-hidden="true">{reaction.count}</span
-                        ></button
-                      >{/each}
-                  </div>{/if}
-                {#snippet actions()}
-                  {#if writable && event.kind === "chat"}<button type="button" class="min-h-8 underline-offset-4 hover:underline pointer-coarse:min-h-11" onclick={() => reply(event)}>Reply</button>{/if}
-                  <MessageActions text={event.content}>
-                  {#if writable && annotationsSupported && event.reactions}<Popover.Root
-                      open={pickerFor === event.id}
-                      onOpenChange={(open) => (pickerFor = open ? event.id : null)}
-                      ><Popover.Trigger>
-                        {#snippet child({ props })}<button
-                            {...props}
-                            type="button"
-                            class="inline-flex min-h-8 items-center gap-1 underline-offset-4 hover:underline focus-visible:underline pointer-coarse:min-h-11"
-                            disabled={!!annotating}
-                            ><SmilePlus class="h-3.5 w-3.5" aria-hidden="true" />React</button
-                          >{/snippet}
-                      </Popover.Trigger>
-                      <Popover.Content class="w-auto p-2" align="start">
-                        <div
-                          class="flex flex-wrap gap-1"
-                          role="group"
-                          aria-label="Choose a reaction"
-                        >
-                          {#each QUICK_REACTIONS as emoji (emoji)}<button
-                              type="button"
-                              class="grid h-9 w-9 place-content-center rounded text-body hover:bg-muted focus-visible:bg-muted pointer-coarse:h-11 pointer-coarse:w-11"
-                              aria-label={`React with ${emoji}`}
-                              aria-pressed={reactionsOf(event).some(
-                                (r) => r.emoji === emoji && r.mine,
-                              )}
-                              disabled={!!annotating}
-                              onclick={() =>
-                                react(
-                                  event,
-                                  emoji,
-                                  !reactionsOf(event).some(
-                                    (r) => r.emoji === emoji && r.mine,
-                                  ),
-                                )}>{emoji}</button
-                            >{/each}
-                        </div>
-                      </Popover.Content></Popover.Root
-                    ><button
-                      type="button"
-                      class="min-h-8 underline-offset-4 hover:underline focus-visible:underline pointer-coarse:min-h-11"
-                      disabled={!!annotating ||
-                        (!pinned.includes(event.id) &&
-                          pinned.length >= MAX_ROOM_PINS)}
-                      title={!pinned.includes(event.id) &&
-                      pinned.length >= MAX_ROOM_PINS
-                        ? `A conversation keeps at most ${MAX_ROOM_PINS} pinned messages`
-                        : undefined}
-                      onclick={() => pin(event.id, !pinned.includes(event.id))}
-                      >{pinned.includes(event.id) ? "Unpin" : "Pin"}</button
-                    >{/if}
-                  </MessageActions>
-                  {#if isOwnRoomActor(event.actor, selfActor)}
-                    {@const ask = roomAsk(event, events, room?.members ?? [], working)}
-                    {#if ask}<RoomDeliverySummary {ask} />{/if}
-                  {/if}
-                {/snippet}
-              </MessageFrame>
-              {/if}
-            {/each}
-          </div>
-        </div>
-        <p class="sr-only" role="status">
-          {missed
-            ? `${missed} new messages. Use the New messages button to read them.`
-            : ""}
-        </p>
-        {#if missed}<Button
-            variant="outline"
-            size="sm"
-            class="mx-auto my-2"
-            onclick={latest}>New messages ↓</Button
-          >{/if}
-        {#if error}<p
-            role="alert"
-            class="border-t px-4 py-2 text-body-sm text-destructive"
-          >
-            {error}
-          </p>{/if}
-        {#if canWrite && room?.builtin === "all"}
-          <AnnouncementComposer bind:draft />
-        {:else if canWrite && room}
-          <RoomComposer
-            bind:this={composer}
-            bind:draft
-            {id}
-            {room}
-            {events}
-            states={memberStates}
-            {writable}
-            {busy}
-            onsend={() => void send()}
-          />
+        {#if before === undefined ? history.data?.next_before : before}<p class="pt-4 text-center"><Button variant="ghost" size="sm" disabled={loadingOlder} onclick={earlier}>Earlier messages</Button></p>{/if}
+        {#if !events.length && !history.isError}
+          <div class="grid h-full place-content-center text-center"><h3>No messages yet</h3>{#if writable && !room?.builtin}<p class="mt-1 text-body text-muted-foreground">Everyone here is asked to answer, unless you choose who.</p>{/if}</div>
         {/if}
+        {#each events as event, i (event.id)}
+          <div in:fly={{ y: 6, duration: motionMs(180) }}>
+            {#if i === 0 || dayKey(event.created_at) !== dayKey(events[i - 1].created_at)}<DaySeparator label={dayLabel(event.created_at)} />{/if}
+            {#if event.kind === "membership"}
+              <p class="mx-auto mt-6 max-w-[75ch] break-words text-center text-body-sm text-muted-foreground" title={formatDateTime(event.created_at)}>{membershipLine(event)}</p>
+            {:else}
+              {@render message(event, i)}
+            {/if}
+          </div>
+        {/each}
+      </div>
+      {#if !following}
+        <button type="button" transition:fade={{ duration: motionMs(150) }} class="absolute bottom-3 left-1/2 inline-flex min-h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-popover pl-3.5 pr-3 text-body-sm font-medium shadow-pop outline-hidden transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11" onclick={latest}>{missed ? "New messages" : "Latest"}<ArrowDownIcon class="h-3.5 w-3.5" aria-hidden="true" /></button>
       {/if}
     </div>
-    <RoomMembersSheet
-      bind:open={details}
-      {room}
-      states={memberStates}
-      {canWrite}
-      {busy}
-      retryAction={(draft.manageRequest?.action as "invite" | "remove" | "close" | undefined) ?? null}
-      candidates={candidates.data?.addresses ?? []}
-      onmanage={manage}
-    />
-  </div>
+    <p class="sr-only" role="status">{missed ? `${missed} new messages. Use the New messages button to read them.` : ""}</p>
+    <div class="shrink-0 px-[min(1rem,5vw)] pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-2 sm:px-6"><div class="mx-auto max-w-[75ch]">
+      {#if error}<p role="alert" class="pb-2 text-body-sm text-destructive">{error}</p>{/if}
+      {#if canWrite && room?.builtin === "all"}<AnnouncementComposer bind:draft />
+      {:else if canWrite && room}<RoomComposer bind:this={composer} bind:draft {id} {room} {events} states={memberStates} {writable} {busy} onsend={() => void send()} />{/if}
+    </div></div>
+  {/if}
+  <RoomMembersSheet
+    bind:open={details}
+    {room}
+    states={memberStates}
+    {canWrite}
+    {busy}
+    retryAction={(draft.manageRequest?.action as "invite" | "remove" | "close" | undefined) ?? null}
+    candidates={candidates.data?.addresses ?? []}
+    onmanage={manage}
+  />
 </div>
-<Sheet.Root bind:open={pinsOpen}
-  ><Sheet.Content class="w-full overflow-y-auto sm:max-w-sm"
-    ><Sheet.Header
-      ><Sheet.Title>Pinned messages</Sheet.Title><Sheet.Description
-        >{room?.title ?? "Conversation"} · {pinned.length} of {MAX_ROOM_PINS}</Sheet.Description
-      ></Sheet.Header
-    >
-    {#if pins.isPending}<StateBlock state="loading" rows={2} message="Loading pinned messages" />
-    {:else if pins.isError}<StateBlock
-        state="error"
-        cause={pins.error}
-        message="Pinned messages could not be loaded."
-        onRetry={() => pins.refetch()}
-        retryLabel="Retry pinned messages"
-      />
-    {:else if !pins.data?.pins.length}<StateBlock
-        state="empty"
-        message="No pinned messages"
-        description="Pin a message from its actions to keep it here."
-      />
-    {:else}<ul class="divide-y">
-        {#each pins.data.pins as entry (entry.event_id)}<li class="py-3">
-            <p class="text-body-sm font-medium">
-              {entry.event?.name ?? "Message no longer retained"}
-            </p>
-            {#if entry.event}<p
-                class="mt-1 break-words text-body-sm text-muted-foreground"
-              >
-                {entry.event.snippet || (entry.event.attachments ? "Attachment" : "")}
-              </p>
-              <p class="mt-1 text-caption text-muted-foreground">
-                <time
-                  datetime={entry.event.created_at}
-                  title={formatDateTime(entry.event.created_at)}
-                  >{new Date(entry.event.created_at).toLocaleString(undefined, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}</time
-                >
-              </p>{/if}
-            <div class="mt-1 flex gap-3 text-caption">
-              {#if entry.event}<button
-                  type="button"
-                  class="min-h-8 underline pointer-coarse:min-h-11"
-                  onclick={() => jumpTo(entry.event_id)}>Show in conversation</button
-                >{/if}
-              {#if writable}<button
-                  type="button"
-                  class="min-h-8 underline pointer-coarse:min-h-11"
-                  disabled={!!annotating}
-                  onclick={() => pin(entry.event_id, false)}>Unpin</button
-                >{/if}
-            </div>
-          </li>{/each}
-      </ul>{/if}
-    {#if error && pinsOpen}<p role="alert" class="mt-3 text-body-sm text-destructive">
-        {error}
-      </p>{/if}
-  </Sheet.Content></Sheet.Root
->
+
+{#snippet message(event: RoomEvent, i: number)}
+  {@const speaker = room?.members.find((m) => m.id === roomActorMember(event.actor))?.engine}
+  {@const mine = isOwnRoomActor(event.actor, selfActor)}
+  {@const original = event.reply_to ? events.find((e) => e.id === event.reply_to) : undefined}
+  {@const reactions = reactionsOf(event)}
+  {@const ask = mine ? roomAsk(event, events, room?.members ?? [], working) : null}
+  {@const pinnedHere = pinned.includes(event.id)}
+  {@const pinsFull = !pinnedHere && pinned.length >= MAX_ROOM_PINS}
+  {#snippet lead()}{#if speaker && isEngine(speaker)}<EngineAvatar engine={speaker} size="xs" logo />{:else}<span class="grid h-7 w-7 place-items-center rounded-full bg-secondary text-muted-foreground" aria-hidden="true">{#if speaker === "external"}<BotIcon class="h-4 w-4" />{:else}<UserRoundIcon class="h-4 w-4" />{/if}</span>{/if}{/snippet}
+  {#snippet footer()}
+    {#if reactions.length}
+      <div class="flex flex-wrap gap-1.5 pt-0.5" role="group" aria-label="Reactions">
+        {#each reactions as reaction (reaction.emoji)}
+          <button type="button" class={cn("inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 text-body-sm tabular-nums outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60", reaction.mine ? "bg-primary/15 text-foreground" : "bg-secondary text-muted-foreground hover:text-foreground")} aria-pressed={reaction.mine} aria-label={reactionLabel(reaction)} disabled={!writable || !!annotating} onclick={() => react(event, reaction.emoji, !reaction.mine)}><span aria-hidden="true">{reaction.emoji}</span><span aria-hidden="true">{reaction.count}</span></button>
+        {/each}
+      </div>
+    {/if}
+    {#if ask}<RoomDeliverySummary {ask} />{/if}
+  {/snippet}
+  {#snippet tools()}
+    <MessageActions text={event.content} createdAt={event.created_at} onreply={writable && event.kind === "chat" ? () => reply(event) : undefined}>
+      {#if writable && annotationsSupported && event.reactions}
+        <div class="flex justify-between gap-0.5 px-1 pb-1" role="group" aria-label="React">
+          {#each QUICK_REACTIONS as emoji (emoji)}
+            {@const given = reactions.some((r) => r.emoji === emoji && r.mine)}
+            <button type="button" class={cn("grid h-9 min-w-0 flex-1 place-content-center rounded-md text-body-lg outline-hidden transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60", given && "bg-accent")} aria-label={`React with ${emoji}`} aria-pressed={given} disabled={!!annotating} onclick={() => react(event, emoji, !given)}>{emoji}</button>
+          {/each}
+        </div>
+        <button type="button" class="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left outline-hidden transition-colors hover:bg-accent focus-visible:bg-accent disabled:opacity-60 pointer-coarse:min-h-11" disabled={!!annotating || pinsFull} title={pinsFull ? `A conversation keeps at most ${MAX_ROOM_PINS} pinned messages` : undefined} onclick={() => pin(event.id, !pinnedHere)}>{#if pinnedHere}<PinOffIcon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />Unpin{:else}<PinIcon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />Pin{/if}</button>
+      {/if}
+    </MessageActions>
+  {/snippet}
+  <MessageFrame chat named {mine} operator={event.actor.startsWith("admin:")} first={!sameGroup(events[i - 1], event)} last={!sameGroup(event, events[i + 1])} {lead} {tools}
+    actions={reactions.length || ask ? footer : undefined} id={`room-event-${event.id}`} name={event.name} createdAt={event.created_at}>
+    {#if pinnedHere}<p class="flex items-center gap-1 text-caption text-muted-foreground"><PinIcon class="h-3 w-3" aria-hidden="true" />Pinned</p>{/if}
+    {#if event.reply_to}<ReplyQuote name={original?.name} text={original?.content} onjump={original ? () => jump(original.id) : undefined} />{/if}
+    <MessageContent size="inherit" text={event.content} />
+    {#if event.attachments.length}<AttachmentList session={`room:${id}`} ids={event.attachments} />{/if}
+  </MessageFrame>
+{/snippet}
+
+<Sheet.Root bind:open={pinsOpen}>
+  <Sheet.Content class="w-full overflow-y-auto sm:max-w-md">
+    <Sheet.Header>
+      <Sheet.Title>Pinned messages</Sheet.Title>
+      <Sheet.Description>{room?.title ?? "Conversation"} · {pinned.length} of {MAX_ROOM_PINS}</Sheet.Description>
+    </Sheet.Header>
+    <div class="mt-4">
+      {#if pins.isPending}<StateBlock state="loading" rows={2} message="Loading pinned messages" />
+      {:else if pins.isError}<StateBlock state="error" cause={pins.error} message="Could not load the pinned messages" onRetry={() => pins.refetch()} retryLabel="Retry pinned messages" />
+      {:else if !pins.data?.pins.length}<StateBlock state="empty" message="No pinned messages" />
+      {:else}
+        <ul class="-mx-3">
+          {#each pins.data.pins as entry (entry.event_id)}
+            <li class="relative flex items-start gap-2 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted">
+              <div class="min-w-0 flex-1">
+                {#if entry.event}
+                  <button type="button" class="text-left text-body font-medium outline-hidden after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring" aria-label={`Show the message from ${entry.event.name} in the conversation`} onclick={() => jumpTo(entry.event_id)}>{entry.event.name}</button>
+                  <time class="ml-1.5 text-caption font-normal text-muted-foreground" datetime={entry.event.created_at} title={formatDateTime(entry.event.created_at)}>{new Date(entry.event.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
+                  <p class="line-clamp-4 break-words text-body-sm text-muted-foreground">{firstWords(entry.event.snippet, 400) || (entry.event.attachments ? "Attachment" : "")}</p>
+                {:else}<p class="text-body text-muted-foreground">Message no longer kept</p>{/if}
+              </div>
+              {#if writable}<div class="row-actions relative z-10"><IconAction label="Unpin" side="left" disabled={!!annotating} onclick={() => pin(entry.event_id, false)}><PinOffIcon /></IconAction></div>{/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if error && pinsOpen}<p role="alert" class="mt-3 text-body-sm text-destructive">{error}</p>{/if}
+    </div>
+  </Sheet.Content>
+</Sheet.Root>

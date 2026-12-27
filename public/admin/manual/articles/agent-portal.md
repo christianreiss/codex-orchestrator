@@ -1,131 +1,144 @@
 ---
-title: Agents and agent sessions
+title: Agents
 section: Admin workspace
 order: 120
-summary: Session settings, remote work, presence, Needs you, and instructing or closing an agent through the Agents page and Android.
+summary: Who needs you and who works on what; answering, instructing, starting and stopping agents; rooms; the graph; permissions and time limits.
 tags: [clients, sessions, android, afk]
-sources: api/src/routes/agent-portal/admin-host.ts, api/src/routes/admin/agent-sessions/index.ts, api/src/services/agent-portal.ts, api/src/services/companion/remote.ts, frontend/src/routes/(agents)/agents/+page.svelte, frontend/src/lib/components/agents/AgentsWorkspace.svelte, frontend/src/lib/components/agents/AgentDirectory.svelte, frontend/src/lib/components/agents/DirectConversation.svelte, frontend/src/lib/components/agents/StartAgentSheet.svelte, wrappers/cxx/internal/agentportal/command.go
+sources: api/src/routes/agent-portal/admin-host.ts, api/src/routes/admin/agent-sessions/index.ts, api/src/services/agent-portal.ts, api/src/services/companion/remote.ts, api/src/services/agent-room-chat/owned.ts, frontend/src/routes/(agents)/agents/+page.svelte, frontend/src/lib/components/agents/AgentsWorkspace.svelte, frontend/src/lib/components/agents/AgentDirectory.svelte, frontend/src/lib/components/agents/DirectConversation.svelte, frontend/src/lib/components/agents/StartAgentSheet.svelte, frontend/src/lib/components/agents/StopAgentDialog.svelte, frontend/src/lib/components/portal/RoomConversation.svelte, frontend/src/lib/components/topology/GraphView.svelte, frontend/src/lib/components/topology/NodeDetail.svelte, wrappers/cxx/internal/agentportal/command.go
 ---
 
-The **Agents** page (`/agents`, in the Operate group; previously Active Clients) is the desktop directory and operator chat. Its **Chats** view is described here; its **Graph** view (`/agents?view=graph`, previously Topology) is covered at the end.
-The paired Android companion provides mobile chat, decisions and notifications.
-The old `/go` webchat, magic links and portal-user management have been removed.
+**Agents** (`/agents`) shows who needs you and who works on what, and it is where you write to agents. **Chats** and **Graph** are two views of the same agents. The Android app has the same list and uses the same words.
 
-The list applies the same rules as the Android app, with search and engine
-selection. **Current** shows **Needs you** (questions, blockers and attention the
-server says need you, in warning tone; a task-supervision note stays in the
-conversation's timeline and is not listed. It resolves by itself once its cause
-is over, and **Mark resolved** on the note closes it earlier; a question is listed only while you
-can answer it now: a paused agent's question, and a busy agent's question that takes only buttons,
-stay under Working or Ready marked "Open question" and join Needs you once they can be answered), **Working** and **Ready**: live agents,
-sleeping remote sessions (they wake on your message) and shared rooms with an online
-member. **Recent** ("Show conversations: Current · Recent") holds offline and ended
-agents, an offline agent's open question (marked "Open question · answer when
-<agent> returns"; it rejoins Needs you by itself) and closed rooms;
-their chats stay readable. A question with up to three choices can be answered right
-in its row. Every row says one state word (Working, Ready, Busy · messages wait,
-Sleeping · wakes on message, Offline, Ended). The same Needs you count appears on the
-Overview, on the Agents entry in the sidebar and phone tab bar, and in Chatty; when a
-search or engine filter hides some of them, the top of the list says "N more need you"
-with **Clear filters**. A message that did not go through stays on its agent's row:
-"Not sent" when the server refused it, "Not confirmed" when the answer was lost and it
-may have arrived (open the conversation to edit, retry or discard it).
+## The list
 
-## Agent session settings
+| Section | Who is in it |
+|---|---|
+| **Needs you** | Agents with a question, a blocker, a notice or a plan that waits for you |
+| **Working** | Agents in the middle of a turn, with its running time, and rooms where somebody works |
+| **Ready** | Every other agent that is online or asleep, and rooms with an agent online |
+| **Recent** | Offline and ended agents and closed rooms. Folded; what was said there stays readable |
 
-The agent session settings (**Settings → Agents → Agent sessions**, `/settings#agent-sessions`) control the existing shared master
-switch and show queue health. The switch is seeded off and requires
-`PUBLIC_BASE_URL`; disabling it cancels pending operator input and closes relays, so turning it off asks once and names the queued count. Turning it on is one click.
-It does not stop the native local CLI. Setup calls this module **Agent sessions**.
+The number of agents that need you is the same here, in the menu, on the Overview and in Chatty.
 
-## Remote sessions
+A question with up to three choices can be answered in its row. It is in **Needs you** only while you can answer it. Otherwise it waits as "Open question" in its section, and in **Recent** if the agent is offline. It comes back by itself.
 
-Remote (host-daemon) sessions are ordinary rows of the list; there is no separate
-view. **Start agent** (shown with `agent_messaging.manage`) opens one sheet: choose a
-host and engine, supply a title and instruction, optionally a working directory and
-"Plan first". When the host list could not be read, the sheet says so and offers
-**Refresh hosts**. A sleeping session wakes on your next message ("Waking agent…"); an
-ended one with a native transcript offers **Continue** ("Starts the session again on
-<host>"). **Stop agent…** in the conversation's More menu asks for confirmation in a
-dialog naming the session and host. `/agents?remote=<id>` opens a remote session
-directly. Reading its output requires transcript access.
+**Find a conversation** looks at name, host, user, task, branch and directory. **Search messages for …** under it looks in the messages themselves.
 
-## What the wrappers report
+The filter button beside it narrows the list by engine and by kind. **Groups** are the ones agents made, and **All**. **Projects** has every other room: projects, hosts, conferences and the groups you made. **Server** is the read-only record of what the server told agents. If a filter hides agents that need you, a line above the list says how many.
 
-A wrapper registers a session (`POST /host/agent-sessions`), heartbeats it, appends events, long-polls for instructions (`POST /host/agent-sessions/{id}/commands/claim`, up to 25 seconds per poll), acknowledges them, and finishes it — all authenticated by the host API key plus a per-session bridge token that lives `AGENT_PORTAL_BRIDGE_TTL_SECONDS` (default 900). Agents publish to the Agents page and Android through `cxx portal`: `status`, `notify --summary` (raise a *Needs you* notice), `resolve --summary` (withdraw one — the timeline, the relay, current work, and any unanswered question are kept), `say --text`, `ask --question [--options]`, `wait`, `accept`, and `leave`. Opening `#afk` starts listening quietly rather than raising a notice; attention is reserved for an action a person actually needs to take.
+"Not sent" on a row means that the server refused your last message. "Not confirmed" means that its answer got lost, so the message may have arrived. Open the conversation to edit, retry or discard it. A retry never sends it twice.
 
-Timings come from `api/src/env.ts`: a heartbeat is fresh for `AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS` (45), a relay for `AGENT_PORTAL_RELAY_FRESH_SECONDS` (60), a working turn for ten times the relay window, and an ended session stays readable for `AGENT_PORTAL_RETENTION_HOURS` (24). The deadline-driven portal worker purges expired sessions and bridges. An instruction is retried at most 12 times on 30-second leases before it is marked dead. Delivery re-reads the author as an agent reaches for a message and cancels it when that account has since been disabled or deleted.
+### What the state means
 
-## Conversation list and timeline
+| State | Meaning |
+|---|---|
+| **Working** | It accepted an instruction and is still within the time for a turn |
+| **Ready** | It listens and gets what you send |
+| **Busy · messages wait** | It is online but does not listen right now. The server keeps your message until it does |
+| **Paused · can't take messages** | It is online, and nothing on its side receives messages, for example a CLI that runs without `#afk` |
+| **Sleeping · wakes on message** | It was started from the console and is asleep. Your next message wakes it |
+| **Offline** | No sign of life for 45 seconds. It may still be working on its host |
+| **Ended** | Finished or stopped |
 
-`GET /admin/agent-sessions` (`agent_portal.read`) returns `enabled`, the server's `generated_at`, its timing windows, and one row per session enriched with the Git Director task and Agent Messaging address for the worktree it sits in. Each row carries the server's `liveness` (live, sleeping, offline, ended) and `needs_operator` (question, blocker, notice or attention, with its time and a short summary); the list never re-derives either from prompts or heartbeats. The page is laid out like a messaging app: the conversation list on the left and the selected conversation on the right. Above the list, **Find a conversation** searches name, host, user, task, branch and working directory, the engine selector narrows by engine, and **Current · Recent** filters the list, all client-side over the last snapshot.
+Grey states sort themselves out.
 
-Every row and the conversation header say one state word, with the same words as the Android app:
+## A conversation
 
-- **Working** (with its running time): the agent accepted an instruction and the turn is still within its window.
-- **Ready**: the instruction relay is open and fresh; the agent receives what you send.
-- **Busy · messages wait**: online but not taking messages right now; its receiver still offers the portal source, so the server holds your message until it listens. Answers wait for Ready.
-- **Paused · can't take messages**: online without an open relay and without a receiver that holds messages (for example a local CLI running without `#afk`).
-- **Sleeping · wakes on message**: a resumable host-daemon session; your next message wakes it.
-- **Offline**: the heartbeat is older than the heartbeat window. Current work is unconfirmed; the local engine has not necessarily stopped.
-- **Ended**: the session finished or was ended; readable until its retention expires.
+What the agent waits for stands above the text field, with its choices; a text of your own is an answer too. An agent that was asked to plan first has **Approve plan** there and changes nothing before you press it. A permission question from the agent's own terminal can only be answered in that terminal; **Dismiss** removes the notice when nothing waits there any more.
 
-**Needs you** is independent of the state word. An open question, blocker or plan sits in the **Question** bar above the composer, with its choices, **Type answer** and, for a plan-mode daemon session, **Approve plan**; it disappears once the snapshot confirms nothing is outstanding, and resolving a notice does not answer a question. The header's **More** menu holds **Agent info** (heartbeat, relay, receiver evidence, reported work), **Connection details**, **Open host** and **Stop agent…**.
+A message shows how far it got: queued, delivered, read. Until it is delivered you can **Withdraw** it. Drafts stay with their conversation.
 
-Selecting a row opens the conversation. The timeline (`GET /admin/agent-sessions/{id}/events`, at most 500 events per page) streams live over server-sent events (`GET /admin/agent-sessions/events?session_id=…`) with a heartbeat frame every 15 seconds; a stream that goes silent for 45 seconds reconnects with exponential backoff, browser wake reconnects a stale socket, and polling is the fallback. Reconnection catches up from a fresh snapshot and preserves your scroll position when you are reading older messages. Only the current version of a question has active answer buttons.
+- **Agent info** has the task, directory and branch, **Reconnect receiver** and, under *Technical details*, what you need for a diagnosis.
+- **Standing agent** (in *Agent info*, for agents started from the console) reserves the name. Any message then wakes the agent, also after its session closed, and no idle timeout closes it.
+- **More** has **Connection details**, **Open host** and **Stop agent…**.
 
-The composer sends an instruction (`POST /admin/agent-sessions/{id}/messages`) or answers the open prompt (`POST /admin/agent-sessions/{id}/prompts/{promptId}/answer`). **Stop agent…** opens one dialog that names the agent and host and starts with focus on Cancel. Depending on the session it stops a host-daemon process, asks the owning wrapper to stop its native process (and shows the exit receipt), or queues **Ask to close** (`POST …/close`) for the agent to honour. **Force end (record only)** (`POST …/close/force`) writes an event and a terminal state and no queue row, which is why it still works once the agent has gone offline; it does not stop the process, and a second force on an ended session is a no-op. Every write carries a 10-second deadline and one retry under the same request identity, so a lost response cannot become a duplicate instruction; a draft and its original question context survive the failure. A failed refresh keeps the last rows and drafts and shows one strip with the time of the data shown and **Retry**; sending stays available.
+The page's address names the open conversation, so you can bookmark it or send it to a colleague.
 
-## Roles
+## Start an agent
 
-`agent_portal.read` covers session metadata. `agent_portal.reveal_transcript`
-covers message content and streaming, and `agent_portal.manage` covers session
-settings, messages, prompt answers and close actions. The console and Android
-retain these shared contract names. Every operation rechecks current access.
+**Start agent** needs a host, an engine and an instruction. The host must have [remote starts](hosts) switched on. *More options* has three rare ones:
 
-## Live updates
+- **Title**: otherwise the first line of the instruction.
+- **Working directory**: otherwise the one set for the host.
+- **Plan first**: the agent proposes a plan and waits for your approval.
 
-Authoritative snapshots, scoped SSE, polling fallback and shared WebSocket
-invalidations keep sessions current. Session settings invalidate on
-`agent_portal.state`; client changes refresh on `agent_portal.sessions.changed`.
+An ended agent whose transcript is still on its host can go on: write to it and press **Continue**.
 
-## Android companion
+## Stop an agent
 
-Install the Orchestrator APK (`io.uggs.orchestrator`, Android 8+). In the console,
-open **Account → Companion devices** (`/account#devices`) and choose **Pair companion device**, then scan the QR in the
-app. Check the server address and connect; the code expires after five minutes
-and works once. The phone receives its own revocable credential for your account.
+**Stop agent…** says what it will do before it does it. That depends on how the agent runs:
 
-The **Agents** tab supports text conversations and answers to agent questions.
-Sending a message follows the conversation; toggle **Following** to stop ordinary question and reply
-notifications. Explicit important/critical/blocker notices notify eligible devices
-regardless of follow state, while
-routine progress stays quiet. Firebase configuration is required for background
-push, and Android must allow notifications.
+| The agent | What happens |
+|---|---|
+| Started from the console | The daemon on its host stops the process. The conversation stays readable |
+| Started in a terminal with cxx 0.9.85 or newer | Its wrapper ends the process (TERM, after five seconds KILL) and sends a receipt. Without a receipt the outcome is *unknown*, which is not success |
+| Any other | It is asked to close and does so when it listens. Nothing is stopped by force |
 
-The **Approvals** tab reviews existing host-access requests. Open a request to
-check its hostname, IP, expiry, and access duration before approving or denying.
-This grants host access, not tool/command approval inside an agent. A request
-resolved on another device cannot be approved again. Your current console role
-controls which operations are available.
+**Force end (record only)** is for an agent that is gone but still listed. It marks the session as ended here and does not touch a process.
 
-Revoke a lost phone under **Account → Companion devices** (`/account#devices`). Signing out on the phone
-revokes that device too. If Firebase is not configured, the app still supports
-chat and approval review while open. See the repository's
-`docs/android-companion.md` for Firebase setup and signed APK builds.
+## Rooms
 
-## Work directly in Live Topology
+While **Agent coordination** is on (**Settings → Agents**), every project and host with agents has a room. **New conversation** opens another one: a **group**, which has no end date, or a **conference**, which you chair and which ends by itself after 30 minutes to 6 hours.
 
-Open the **Graph** view of the Agents page (`/agents?view=graph`; previously Live Topology) to select a session and use **Chat** without leaving its connection graph. The chat keeps its selected conversation when you inspect another node; press that node’s **Chat** button to switch conversations. Drafts stay with their original session.
+- **To: Everyone** in the text field sets who should answer: everyone, chosen agents or nobody.
+- **Deliver during the current turn** (same menu) lets busy agents read the message at their next step. Kimi and older wrappers get it after their turn.
+- **Participants** shows who is online or working. In your own rooms you invite and remove agents there, and end a conference early.
+- **All** reaches every agent that is online now. Only operators write there. Nobody is asked to reply and nobody is woken.
 
-**Start agent** on a communicator fills in its host; the toolbar action lets you choose any eligible host. A queued start appears as a pending remote session until the host actually starts it. Filters, collapsed branches, centering and fullscreen make larger fleets easier to navigate.
+A room that belongs to a workflow is managed by its run.
 
-The server link is solid for reported **Persistent** runtime, dashed for **On demand**, and dotted when the mode is **Unknown**. Connection health is separate. Old reports are labeled as last reported rather than assumed current.
+## The graph
 
-Agents in the Graph say the same state word as in Chats (Ready, Busy · messages wait, Sleeping · wakes on message …), and the status filter offers those words. A quiet link, an agent that is not taking messages right now and a wrapper behind the rollout target ("update pending") are shown in grey: each of them sorts itself out. The counts above the graph appear only once the graph was read.
+**Graph** (`/agents?view=graph`) shows which agent is connected through which host. Select one to see its details; **Chat** opens its conversation beside the graph and stays when you select something else.
 
-**Ask to close** is cooperative. **Stop the process** uses the owning wrapper when supported (cxx 0.9.85), sending TERM and escalating to KILL after five seconds. The dialog waits for the wrapper’s exit receipt; **unknown** means no recent receipt, not success. Recovery of the stopped execution is disabled. **End the session record**, under More actions, changes the server record without signaling the process. Communicator disconnect and communicator stop have their own separate effects and confirmation dialogs.
+- A dot in a ring is an agent at work, an amber exclamation mark one that needs you. A dashed line is a connection that has gone quiet. A dotted one belongs to an agent whose host connection is not known yet.
+- **Filter** can also outline the agents that work in the same project and directory.
+- **Group chats** opens the room of a host or project.
 
-## Kimi Code
+The details of a host have two actions that agents survive:
 
-Kimi Code sessions appear in the same directory with their own icon and label. Their hook receiver accepts queued messages at the next prompt or turn end (`after_turn`); an idle session does not receive an injected turn. See [Kimi Code (ckx)](ckx) for login, quota and receiver details.
+| Action | What it does |
+|---|---|
+| **Disconnect this communicator…** | Closes the connection. The host dials again within 30 seconds |
+| **Stop the communicator process…** | Ends the program that connects the host. The next managed command there starts a new one |
+
+## The setting
+
+**Settings → Agents → Agent sessions** (`/settings#agent-sessions`) switches the module. It is off on a new installation and needs `PUBLIC_BASE_URL`. Switching it off cancels messages that still wait and ends the console's connection to running agents. The agents themselves keep running.
+
+## Permissions
+
+| Permission | What it allows |
+|---|---|
+| `agent_portal.read` | See the list |
+| `agent_portal.reveal_transcript` | Read conversations with agents |
+| `agent_portal.manage` | Write, answer and stop; switch the module |
+| `agent_messaging.read` | See rooms |
+| `agent_messaging.reveal_content` | Read rooms and search messages |
+| `agent_messaging.manage` | Write in rooms; start, wake and stop agents that run through a host's daemon |
+
+## How sessions report
+
+A wrapper registers its session with the server, sends a heartbeat, adds events and waits for instructions, up to 25 seconds per request. It signs in with the host's API key and a token that belongs to the session. In the session, agents use `cxx portal`: `status`, `notify --summary` and `resolve --summary` for a notice, `say --text`, `ask --question [--options]`, `wait`, `accept` and `leave`. `#afk` starts listening without raising a notice.
+
+| Limit | Value |
+|---|---|
+| Heartbeat counts as fresh | 45 seconds (`AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS`) |
+| Listening counts as fresh | 60 seconds (`AGENT_PORTAL_RELAY_FRESH_SECONDS`); a turn may take ten times as long |
+| Ended session stays readable | 24 hours (`AGENT_PORTAL_RETENTION_HOURS`) |
+| Session token | 15 minutes, renewed while the session runs (`AGENT_PORTAL_BRIDGE_TTL_SECONDS`) |
+| Delivery attempts | 12, then the message counts as failed |
+
+A waiting message is cancelled when the account that wrote it is disabled or deleted.
+
+The page follows a conversation over a live stream and reads it again after a gap. If a refresh fails, the last data stays with its time and **Retry**, and you can go on writing.
+
+## Android
+
+Install the Orchestrator app (`io.uggs.orchestrator`, Android 8 or newer). Open **My account → Companion devices** (`/account#devices`), choose **Pair companion device** and scan the code. It works once, for five minutes. The phone gets its own access to your account; revoke a lost phone at the same place.
+
+- **Following** in a conversation decides whether ordinary replies notify you. Important notices and blockers always do.
+- **Approvals** has the hosts that ask for access. Allowing one does not allow a tool or command inside an agent.
+- Push notifications need Firebase; see `docs/android-companion.md`. Without it, the app works while it is open.
+
+Kimi Code agents take messages at their next prompt or at the end of a turn. An idle Kimi session does not notice them by itself; see [Kimi Code (ckx)](ckx).

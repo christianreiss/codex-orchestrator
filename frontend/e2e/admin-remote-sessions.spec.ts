@@ -67,6 +67,14 @@ async function fixture(page: Page, read = true, manage = true) {
 }
 const section = (page: Page, title: string) => page.locator("section").filter({ has: page.getByRole("heading", { name: new RegExp(`^${title}`) }) }).first();
 const composer = (page: Page) => page.getByLabel("Message this agent");
+const directory = (page: Page) => page.getByRole("region", { name: "Conversation list" });
+/** The engine is a question of the list's one filter menu; the choice stands under the controls as a chip that removes it. */
+async function chooseEngine(page: Page, name: string) {
+  await directory(page).getByRole("button", { name: /^Filter conversations/ }).click();
+  await expect(page.getByRole("radiogroup", { name: "Engine" })).toHaveCount(1);
+  await page.getByRole("radiogroup", { name: "Engine" }).getByRole("radio", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+}
 
 test("daemon sessions are ordinary rows: Sleeping in Ready, Working, Ended in Recent", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -80,7 +88,7 @@ test("daemon sessions are ordinary rows: Sleeping in Ready, Working, Ended in Re
   await expect(page.locator("#client-queued-run")).toContainText("Queued build");
   await expect(page.locator("#client-queued-run")).toContainText("Working");
   await expect(page.locator("#client-ended-run")).toHaveCount(0);
-  await page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true }).click();
+  await directory(page).getByRole("button", { name: /^Recent( \d+)?$/ }).click();
   await expect(page.locator("#client-ended-run")).toContainText("Ended · Continue on worker");
   await page.locator("#client-ended-run").click();
   await expect(page.getByText("Starts the session again on worker.test · text only", { exact: false })).toBeVisible();
@@ -97,18 +105,19 @@ test("one switch picks Chats or Graph, one engine filter, one Start agent", asyn
   await page.setViewportSize({ width: 1440, height: 1000 });
   await fixture(page);
   await page.goto("/admin/agents?view=graph");
-  // One view switch, a page action beside the title: it names the view it leads to.
-  const toggle = page.getByRole("button", { name: "Show chats", exact: true });
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // One view switch beside the title: it names both views and marks the one that shows.
+  const view = page.getByRole("group", { name: "View" });
+  await expect(view.getByRole("button")).toHaveText(["Chats", "Graph"]);
+  await expect(view.getByRole("button", { name: "Graph" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Start agent", exact: true })).toHaveCount(1);
-  await toggle.click();
+  await view.getByRole("button", { name: "Chats" }).click();
   await expect(page).not.toHaveURL(/view=graph/);
-  await expect(page.getByRole("button", { name: "Show graph", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(view.getByRole("button", { name: "Chats" })).toHaveAttribute("aria-pressed", "true");
+  await expect(view.getByRole("button", { name: "Graph" })).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator(`#client-${NATIVE}`)).toBeVisible();
-  await expect(page.getByLabel("Engine", { exact: true })).toHaveCount(1);
-  await chooseOption(page.getByLabel("Engine", { exact: true }), "Claude");
+  await chooseEngine(page, "Claude");
   await expect(page.locator(`#client-${NATIVE}`)).toHaveCount(0);
-  await chooseOption(page.getByLabel("Engine", { exact: true }), "All engines");
+  await directory(page).getByRole("button", { name: "Claude, remove filter" }).click();
   await expect(page.locator(`#client-${NATIVE}`)).toBeVisible();
   await expect(page.getByText("Remote sessions", { exact: true })).toHaveCount(0);
 });
@@ -144,6 +153,7 @@ test("Start agent supports all engines and keeps one request ID after a lost res
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await chooseOption(dialog.getByLabel("Engine", { exact: true }), "Grok");
+  await dialog.getByRole("button", { name: "More options" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill("Build helper");
   await dialog.getByLabel("Instruction", { exact: true }).fill("Run the build");
   await dialog.getByRole("button", { name: "Start agent", exact: true }).click();
@@ -155,6 +165,23 @@ test("Start agent supports all engines and keeps one request ID after a lost res
   expect(state.posts[0].body).toMatchObject({ host_id: 1, engine: "grok", cwd: "/srv/project", title: "Build helper", prompt: "Run the build" });
   // The started session opens as its row.
   await expect(page).toHaveURL(new RegExp(`remote=${REMOTE}`));
+});
+
+test("Start agent without an instruction says so at the field and starts nothing (INT-2)", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto("/admin/agents");
+  await page.getByRole("button", { name: "Start agent", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  const instruction = dialog.getByLabel("Instruction", { exact: true });
+  await dialog.getByRole("button", { name: "Start agent", exact: true }).click();
+  await expect(instruction).toBeFocused();
+  await expect(instruction).toHaveAttribute("aria-invalid", "true");
+  await expect(instruction).toHaveAccessibleDescription("Say what the agent should do.");
+  expect(state.posts).toEqual([]);
+  // Writing is the answer: the message goes at once.
+  await page.keyboard.type("Run the build");
+  await expect(instruction).not.toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.getByText("Say what the agent should do.")).toHaveCount(0);
 });
 
 test("Start agent waits for a host read it can refresh itself, not for the live link (AGENTS-09)", async ({ page }) => {
@@ -175,7 +202,7 @@ test("Start agent waits for a host read it can refresh itself, not for the live 
   await refresh.click({ timeout: 2_000 }).catch(() => undefined);
   // Fresh hosts start work even though the live link is down.
   await expect(dialog.getByText("Refresh host status before starting work.")).toHaveCount(0);
-  await dialog.getByLabel("Title", { exact: true }).fill("Build helper");
+  // The instruction is all it needs: a title and the directory have their defaults under More options.
   await dialog.getByLabel("Instruction", { exact: true }).fill("Run the build");
   await expect(dialog.getByRole("button", { name: "Start agent", exact: true })).toBeEnabled();
 });
@@ -292,7 +319,7 @@ test("search and engine filters handle a long retained list in Recent", async ({
   for (let i = 0; i < 50; i++) state.host.sessions.push({ ...state.remote, id: `history-${i}`, title: `Archived review ${i}`, engine: i % 2 ? "claude" : "grok", sessionId: null, addressId: null, status: "closed" });
   await page.goto("/admin/agents?list=recent");
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(50);
-  await chooseOption(page.getByLabel("Engine", { exact: true }), "Grok");
+  await chooseEngine(page, "Grok");
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(25);
   await page.getByLabel("Find a conversation").fill("Archived review 48");
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(1);

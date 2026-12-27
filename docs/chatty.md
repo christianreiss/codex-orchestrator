@@ -1,10 +1,10 @@
 # Chatty
 
-Chatty is the personal product assistant in the authenticated Admin WebUI.
-The speech-bubble character opens a responsive conversation at the bottom right.
-Owner and Admin may use it, including in compatible authorization mode. Other
-roles cannot call its endpoints. Login, setup, the agent portal and Android do
-not mount the widget.
+Chatty is the personal product assistant in the authenticated admin console.
+The row **Ask Chatty** in the sidebar and in the phone menu, or the key `C`, opens
+a conversation beside the page. Owner and Admin may use it, including in compatible
+authorization mode. Other roles cannot call its endpoints. Login, setup and the
+Android app do not have it.
 
 ## Availability and controls
 
@@ -12,7 +12,7 @@ The first appearance requires an enabled engine, an enabled provider account
 with positively verified canonical auth, an enabled model and a reachable runner
 advertising Chatty protocol 1. An issued gateway API key is not upstream access.
 The quota hard-fail policy is checked both for availability and the leased account.
-After first availability the character remains visible when unavailable.
+After first availability the row stays visible and says "Offline" while no AI is reachable.
 
 Automatic selection uses the configured engine order (Codex, Claude, Grok, Kimi by
 default) and keeps the last successful engine within a request. Transport/provider
@@ -66,8 +66,8 @@ Send is blocked with a stated reason (not loaded yet, no AI access, a change
 waits for a decision, still working, proposal expired); only panel commands and
 command typos act then. The unsent draft is kept per user and generation in
 `localStorage`. Enter sends;
-Shift+Enter inserts a newline. The settings card on `/admin/settings#chatty`
-controls availability, engine priority and concurrency. Deactivation stops active
+Shift+Enter inserts a newline. The settings on `/admin/settings#chatty`
+control availability, engine priority and concurrency. Deactivation stops active
 model calls. The API kill switch also suspends the worker.
 
 One current conversation belongs to each admin account across tabs, browsers,
@@ -106,9 +106,9 @@ gone, and a card that was still waiting shows as closed. It can be deleted on it
 own (named confirmation), and "Delete all conversations…" deletes the history.
 Both confirmations, and the panel's inline one, say that deleting cannot be undone,
 that changes Chatty made and their audit records remain, and that the unsent draft
-stays. While the page shows an archived conversation the panel stays closed and the
-floating launcher is hidden (the directory's "Current" row and `C` lead to the
-current conversation); leaving the page restores the panel's earlier state. A
+stays. While the page shows an archived conversation the panel stays closed (the
+directory's "Current" row and `C` lead to the current conversation), and the
+row **Ask Chatty** is not offered on this page; leaving the page restores the panel's earlier state. A
 conversation that no longer exists (404) offers "Open the current conversation" as
 its action instead of Retry; other load errors keep Retry. Older
 messages of an archived conversation load page by page ("Load older messages",
@@ -278,8 +278,8 @@ link_label}`: at most six bounded label/value fields with a tone from a fixed se
 at most three meters (percent 0–100) and the time the shown state was reported
 ("Last contact", "Usage read"). `ui_links_check` also checks `cards`. The console
 checks the shape again (closed kinds, console path, bounds) and renders nothing
-for a tampered or stale card; cards reuse the dashboard `UsageMeter` and the
-console's time formatting and link through the SvelteKit router. A card is a snapshot
+for a tampered or stale card; cards reuse the console's `UsageMeter` and
+time formatting and link through the SvelteKit router. A card is a snapshot
 from when the answer was written: it shows absolute times and "As of <answer
 time>", never a ticking relative time. A meter from 80 % says "Near quota" in words,
 the same line as the Overview's near-quota count.

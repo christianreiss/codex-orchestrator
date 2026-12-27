@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { hasFocus, restoreFocus } from "#lib/utils/restore-focus.ts";
   import { formatDateTime } from "#lib/utils/format.ts";
-  import { Section, StateBlock } from "#lib/components/page/index.ts";
+  import { LiveSteps, notSaved, rowReport, SettingsGroup, SettingsRow, type LiveStep } from "#lib/components/page/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
+  import HostAgentLevels from "#lib/components/hosts/HostAgentLevels.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import {
     wrapperRolloutActionMutation,
@@ -13,6 +12,7 @@
     wrapperRolloutQuery,
     type RolloutAction,
     type RolloutStatus,
+    type WrapperRollout,
   } from "#lib/api/wrapper-rollout.ts";
 
   const query = wrapperRolloutQuery();
@@ -26,195 +26,174 @@
   const eligible = $derived((query.data?.hosts ?? []).filter((h) => !h.excluded).length);
   const busy = $derived(action.isPending || toggle.isPending);
 
-  const STATUS_VARIANT: Record<RolloutStatus, "success" | "warning" | "info" | "secondary"> = {
-    active: "info",
-    halted: "warning",
-    complete: "success",
-    cancelled: "secondary",
-  };
+  const STATUS_WORD: Record<RolloutStatus, string> = { active: "is on its way", halted: "is halted", complete: "is released to every host", cancelled: "was cancelled" };
+  /** The server names a stage "canary" or by its share of the other hosts ("10%"). */
+  const stageWord = (stage: string) => stage === "canary" ? "the first hosts" : stage === "100%" ? "all hosts" : `${stage} of the rest`;
+  /** The stages as live steps: the current one names how many of its hosts run the new version and when it ends. */
+  const steps = $derived.by<LiveStep[]>(() => (query.data?.settings.stages ?? []).map((stage, index) => {
+    const label = stageWord(stage).replace(/^the /, "").replace(/^./, (first) => first.toUpperCase());
+    if (!rollout || index > rollout.stage_index) return { id: stage, label, state: "pending" };
+    if (index < rollout.stage_index) return { id: stage, label, state: "done" };
+    // Only the hosts this stage added count: the next one waits for one of them, not for an earlier host.
+    const own = rollout.stage_host_ids ?? rollout.admitted_host_ids;
+    const confirmed = `${rollout.confirmed_host_ids.filter((id) => own.includes(id)).length} of ${own.length} on the new version`;
+    return rollout.status === "active"
+      ? { id: stage, label, state: "active", detail: rollout.soak_ends_at ? `${confirmed} · ${rollout.next_stage ? "next stage" : "can finish"} from ${time(rollout.soak_ends_at)}` : confirmed }
+      : { id: stage, label, state: "skipped", detail: `Halted · ${confirmed}` };
+  }));
 
-  /** What each action does, said before it is done (INT-4: the button names the action). */
-  const COPY: Record<RolloutAction, { title: string; body: string; confirm: string; done: string }> = {
-    halt: {
-      title: "Halt this rollout?",
-      body: "No further hosts are admitted until you resume. Hosts that already updated keep the new build.",
-      confirm: "Halt rollout",
-      done: "Rollout halted.",
-    },
-    resume: {
-      title: "Resume this rollout?",
-      body: "The soak timer restarts and the next wave is admitted once the current stage is confirmed.",
-      confirm: "Resume rollout",
-      done: "Rollout resumed.",
-    },
-    promote: {
-      title: "Move to the next stage now?",
-      body: "The soak time and the per-stage confirmation are skipped for the current stage. The next stage's hosts are offered the new build immediately.",
-      confirm: "Promote now",
-      done: "Moved to the next stage.",
-    },
-    complete: {
-      title: "Release to every host now?",
-      body: "All remaining stages are skipped: every eligible host is offered the new host-agent build at once. This cannot be undone from here; a rollback is a manifest revert.",
-      confirm: "Release to all hosts",
-      done: "Released to every host.",
-    },
-  };
+  type Question = { title: string; body: string; confirm: string; done: string };
+  /** What each action does, said before it is done, in the words of the page (INT-4: the button names the action). */
+  function questionFor(kind: RolloutAction, { target_version: version, next_stage, status }: WrapperRollout): Question {
+    const next = next_stage ? stageWord(next_stage) : null;
+    switch (kind) {
+      case "halt": return {
+        title: "Halt this rollout?",
+        body: `No further stage starts until you resume. Hosts that were already offered ${version} keep it or can still install it.`,
+        confirm: "Halt rollout",
+        done: "Rollout halted.",
+      };
+      case "resume": return {
+        title: "Resume this rollout?",
+        body: `The waiting time of this stage starts again. ${next ? "The next stage follows" : "The rollout ends"} when it is over and one of this stage's hosts runs ${version}.`,
+        confirm: "Resume rollout",
+        done: "Rollout resumed.",
+      };
+      case "promote": return next ? {
+        title: `Go on to ${next} now?`,
+        body: `The waiting time of this stage is skipped, even if none of its hosts runs ${version} yet. The next hosts are offered it at once.${status === "halted" ? " This also ends the halt." : ""}`,
+        confirm: `Go on to ${next}`,
+        done: "The next stage has started.",
+      } : {
+        title: "Finish this rollout now?",
+        body: `The last stage already reaches every host that updates itself. Only its waiting time is skipped, even if none of its hosts runs ${version} yet.`,
+        confirm: "Finish rollout",
+        done: "Rollout finished.",
+      };
+      case "complete": return {
+        title: "Release to every host now?",
+        body: `The remaining stages are skipped: every host is offered ${version} at once. This cannot be undone here, and hosts refuse a lower version number. To go back, publish the earlier version again under a higher number.`,
+        confirm: "Release to all hosts",
+        done: "Released to every host.",
+      };
+    }
+  }
 
   let confirmingOff = $state(false);
   let pending = $state<RolloutAction | null>(null);
   let confirming = $state(false);
+  // The rollout can reach its next stage while the question is open, so the words follow it until they are confirmed.
+  let submitted = $state<Question | null>(null);
+  const question = $derived(submitted ?? (pending && rollout ? questionFor(pending, rollout) : null));
   let actionError = $state<string | null>(null);
   let actionDone = $state<string | null>(null);
-  let toggleError = $state<string | null>(null);
-  let toggleDone = $state(false);
 
   function ask(kind: RolloutAction) {
     actionError = null;
     actionDone = null;
+    submitted = null;
     pending = kind;
     confirming = true;
   }
 
   async function run() {
-    if (!pending) return;
-    const kind = pending;
+    // One answer per question: a second click while the dialog fades out would go on by another stage.
+    if (!pending || !question || submitted) return;
+    submitted = question;
     try {
-      await action.mutateAsync({ action: kind });
-      actionDone = COPY[kind].done;
+      await action.mutateAsync({ action: pending });
+      actionDone = submitted.done;
       confirming = false;
     } catch (error) {
+      submitted = null;
       actionError = (error as Error).message;
     }
   }
 
-  async function setEnabled(enabled: boolean) {
-    toggleError = null;
-    toggleDone = false;
-    const refocus = hasFocus("wrapper-rollout-toggle");
-    try {
-      await toggle.mutateAsync(enabled);
-      toggleDone = true;
-    } catch (error) {
-      toggleError = (error as Error).message;
-    } finally {
-      if (refocus) await restoreFocus("wrapper-rollout-toggle");
-    }
+  function setEnabled(enabled: boolean) {
+    if (enabled || !live) return toggle.mutate(enabled);
+    toggle.reset();
+    confirmingOff = true;
   }
 
-  function time(value: string | null): string {
-    return value ? formatDateTime(value) : "—";
+  function time(value: string): string {
+    return formatDateTime(value);
   }
 </script>
 
-<Section id="cxx-rollout" title="Host agent rollout" description="Try new host-agent versions early: a few hosts get each new cxx release first, the rest follow in stages.">
-  {#if query.isPending}
-    <StateBlock state="loading" rows={2} />
-  {:else if query.isError}
-    <StateBlock state="error" cause={query.error} message="Could not load the rollout." onRetry={() => void query.refetch()} />
-  {:else if query.data}
-    <div id="wrapper-rollout" class="scroll-mt-24 space-y-3">
-      <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-y py-3 sm:flex-nowrap">
-        <div class="min-w-0 flex-1 space-y-1">
-          <label for="wrapper-rollout-toggle" class="text-body font-medium">Stage new releases</label>
-          <p id="wrapper-rollout-help" class="text-body-sm text-muted-foreground">
-            {#if query.data.enabled}
-              A new release goes to hosts that try new versions early first, then {query.data.settings.stages.filter((s) => s !== "canary").join(" → ")}. Each stage soaks {query.data.settings.soak_minutes} min and needs one of its own hosts on the new build before the next begins. Busy hosts apply when their agents are idle; that delay never blocks a stage.
-            {:else}
-              Off: every host is offered the newest host-agent release at once.
-            {/if}
-          </p>
-          <p class="text-caption text-muted-foreground">
-            {query.data.enabled_source === "env" ? "Using the server default; the first change here is stored and then wins." : "Set here; takes effect on the next host check-in, no restart."}
-          </p>
-        </div>
-        {#key `${toggle.status}:${query.data.enabled}`}
-          <Switch
-            id="wrapper-rollout-toggle"
-            checked={query.data.enabled}
-            disabled={!canManage || busy}
-            aria-describedby="wrapper-rollout-help wrapper-rollout-toggle-status"
-            onCheckedChange={(enabled) => (!enabled && live ? (confirmingOff = true) : void setEnabled(enabled))}
-          />
-        {/key}
-      </div>
-      <div id="wrapper-rollout-toggle-status" role="status" aria-live="polite" class="text-body-sm empty:hidden">
-        {#if toggle.isPending}<span class="text-muted-foreground">Saving…</span>
-        {:else if toggleError}<span class="text-destructive">Save failed: {toggleError}. The switch shows the server's current value.</span>
-        {:else if toggleDone}<span class="text-muted-foreground">Saved</span>{/if}
-      </div>
-      {#if !canManage}<p class="text-body-sm text-muted-foreground">Read only: changes require <code class="font-mono">hosts.manage</code>.</p>{/if}
-
-      <p class="text-caption text-muted-foreground">
-        {canaries} {canaries === 1 ? "host tries" : "hosts try"} new host-agent versions early, of {eligible} eligible. Choose them on a host's page (canary hosts).
-      </p>
-
-      {#if rollout}
-        <div class="space-y-3 border-y py-3 text-body-sm">
-          <div class="flex flex-wrap items-center gap-2">
-            <Badge variant={STATUS_VARIANT[rollout.status]}>{rollout.status}</Badge>
-            <span class="font-mono">{rollout.from_version} → {rollout.target_version}</span>
-            {#if live}
-              <span class="text-muted-foreground">stage <strong>{rollout.stage}</strong>{rollout.next_stage ? `, next ${rollout.next_stage}` : ""}</span>
-            {/if}
-          </div>
-          {#if live}
-            <dl class="grid grid-cols-1 gap-x-6 gap-y-1 text-caption sm:grid-cols-3">
-              <div><dt class="text-muted-foreground">Admitted hosts</dt><dd>{rollout.admitted_host_ids.length} of {eligible}</dd></div>
-              <div><dt class="text-muted-foreground">Running the new build</dt><dd>{rollout.confirmed_host_ids.length}</dd></div>
-              <div><dt class="text-muted-foreground">Soak ends</dt><dd>{rollout.status === "active" ? time(rollout.soak_ends_at) : "paused"}</dd></div>
-            </dl>
-          {/if}
-          {#if rollout.halted_reason}
-            <p class="text-caption text-warning-muted-foreground">{rollout.halted_reason}</p>
-          {/if}
+<SettingsGroup id="cxx-rollout" title="New host-agent versions"
+  loading={query.isPending && "Loading the rollout"} rows={2}
+  failed={query.isError && !query.data && { message: "Could not load the rollout.", cause: query.error, onRetry: () => void query.refetch() }}
+>
+  {#if query.data}
+    <SettingsRow
+      id="wrapper-rollout" label="Staged releases" labelFor="wrapper-rollout-toggle" descriptionId="wrapper-rollout-help"
+      description={query.data.enabled ? `Hosts that try new versions first: ${canaries} of ${eligible}. Each stage waits ${query.data.settings.soak_minutes} minutes.` : "Off: every host is offered the newest release at once."}
+      {...rowReport(toggle, null, confirmingOff)}
+    >
+      {#snippet info()}
+        <p>A stage needs one of its own hosts on the new version, and its waiting time over, before the next one starts. A busy host updates once its agents are idle and never holds a stage up.</p>
+        <p>Choose the hosts that try new versions first on their own page: Try new host-agent versions early.</p>
+        {#if query.data?.enabled_source === "env"}<p class="text-muted-foreground">This is the server's default; the first change here is stored and then counts.</p>{/if}
+      {/snippet}
+      {#snippet note()}{#if !canManage}<p class="text-body-sm text-muted-foreground">Changes need <code class="font-mono text-caption">hosts.manage</code>.</p>{/if}{/snippet}
+      {#snippet control()}
+        <Switch
+          id="wrapper-rollout-toggle"
+          bind:checked={() => query.data?.enabled ?? false, () => {}}
+          disabled={!canManage || busy}
+          aria-describedby="wrapper-rollout-help"
+          onCheckedChange={setEnabled}
+        />
+      {/snippet}
+    </SettingsRow>
+    {#if rollout}
+      <div class="space-y-3 px-4 py-4" data-testid="rollout-progress">
+        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h3 class="text-body font-medium"><span class="font-mono text-body-sm">{rollout.from_version} → {rollout.target_version}</span> <span class="text-muted-foreground">{STATUS_WORD[rollout.status]}</span></h3>
           {#if live}
             <div class="flex flex-wrap gap-2">
-              {#if rollout.status === "active"}
-                <Button size="sm" variant="outline" disabled={!canManage || busy} onclick={() => ask("halt")}>Halt</Button>
-              {:else}
-                <Button size="sm" variant="outline" disabled={!canManage || busy} onclick={() => ask("resume")}>Resume</Button>
-              {/if}
-              <Button size="sm" variant="outline" disabled={!canManage || busy} onclick={() => ask("promote")}>
-                {rollout.next_stage ? `Promote to ${rollout.next_stage}` : "Finish"}
-              </Button>
-              <Button size="sm" variant="outline" disabled={!canManage || busy} onclick={() => ask("complete")}>Release to all</Button>
+              <!-- One button for both, so the keyboard stays on it when a halt turns it into Resume. -->
+              <Button size="sm" variant={rollout.status === "active" ? "outline" : "default"} disabled={!canManage || busy} onclick={() => ask(rollout.status === "active" ? "halt" : "resume")}>{rollout.status === "active" ? "Halt" : "Resume"}</Button>
+              <Button size="sm" variant="outline" disabled={!canManage || busy} onclick={() => ask("promote")}>{rollout.next_stage ? "Next stage now" : "Finish now"}</Button>
+              <!-- In the last stage "Finish now" already does this. -->
+              {#if rollout.next_stage}<Button size="sm" variant="ghost" disabled={!canManage || busy} onclick={() => ask("complete")}>Release to all now</Button>{/if}
             </div>
-            <p class="text-caption text-muted-foreground">Halting stops further waves. Hosts that already updated keep the new build; a rollback is a manifest revert.</p>
           {/if}
-          <div role="status" aria-live="polite" class="empty:hidden">
-            {#if actionDone}<p class="text-body-sm text-muted-foreground">{actionDone}</p>{/if}
-          </div>
         </div>
-      {:else}
-        <p class="text-body-sm text-muted-foreground">No rollout recorded yet. The next deploy that publishes a newer cxx starts one.</p>
-      {/if}
-    </div>
+        {#if live}
+          <LiveSteps {steps} label="Rollout stages" />
+          {#if rollout.halted_reason}<p class="text-body-sm">{rollout.halted_reason}</p>{/if}
+        {/if}
+        <div role="status" aria-live="polite" class="empty:hidden">{#if actionDone}<p class="text-body-sm text-muted-foreground">{actionDone}</p>{/if}</div>
+      </div>
+    {/if}
   {/if}
-</Section>
+  <HostAgentLevels />
+</SettingsGroup>
 
 <ConfirmDialog
   bind:open={confirmingOff}
   title="Stop staging new releases?"
-  description="A rollout is in progress. With staging off, every host is offered the newest host-agent release at once; the remaining stages and soak times no longer apply."
+  description="A rollout is in progress. With staging off, every host is offered the newest version at once; the remaining stages and their waiting times no longer apply."
   confirmLabel="Turn staging off"
   destructive
   busy={toggle.isPending}
-  error={toggleError}
-  onConfirm={async () => { await setEnabled(false); if (!toggleError) confirmingOff = false; }}
+  error={toggle.error ? notSaved(toggle.error) : null}
+  onConfirm={() => toggle.mutate(false, { onSuccess: () => { confirmingOff = false; } })}
 />
 
-{#if pending}
+{#if question}
   <ConfirmDialog
     bind:open={confirming}
-    title={COPY[pending].title}
-    description={COPY[pending].body}
-    confirmLabel={COPY[pending].confirm}
+    title={question.title}
+    description={question.body}
+    confirmLabel={question.confirm}
     busyLabel="Working…"
     destructive={pending === "complete"}
     busy={action.isPending}
     error={actionError}
     onConfirm={run}
-    onClose={() => { pending = null; }}
+    onClose={() => { pending = null; submitted = null; }}
   />
 {/if}

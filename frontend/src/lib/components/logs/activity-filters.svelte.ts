@@ -25,15 +25,29 @@ export class ActivityFilters {
     this.action = params.get("prefix") ?? "";
   }
 
+  /** Filters set behind the Filter button; the search field shows itself. */
+  get set(): number {
+    return Number(this.host !== "all") + Number(this.window !== "all") + Number(this.action !== "");
+  }
+
   get active(): boolean {
-    return this.q.trim() !== "" || this.host !== "all" || this.window !== "all" || this.action !== "";
+    return this.q.trim() !== "" || this.set > 0;
+  }
+
+  /** What identifies the list on screen besides the search, which waits for the typing to pause. */
+  get scope(): string {
+    return [this.host, this.window, this.action].join("\n");
+  }
+
+  clearSet(): void {
+    this.host = "all";
+    this.window = "all";
+    this.action = "";
   }
 
   reset(): void {
     this.q = "";
-    this.host = "all";
-    this.window = "all";
-    this.action = "";
+    this.clearSet();
   }
 
   /** Bring the address bar in line with the filters; call from an `$effect`. */

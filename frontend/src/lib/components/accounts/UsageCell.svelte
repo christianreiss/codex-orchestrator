@@ -1,133 +1,94 @@
 <script lang="ts">
   /**
-   * One fixed-width usage cell of an account row (5-hour or Weekly): a bar, the percent right-aligned
-   * and one caption line ("resets in 2 days · read 27 h ago"). No reading is "—", never 0%. The bar is
-   * coloured by consequence, not by percent alone: a full account whose engine still has another
-   * account with room is the pool working (`calm`, primary); warning and danger at the shared usage
-   * levels (`usageLevel`: 80 % and 95 %) only when nothing covers it. A stale reading keeps that colour (greying it read as "broken");
-   * its age is in the caption. The reading's time, the pace mark (weekly), an off-schedule reset
-   * and any emulation note sit in the cell's tooltip, and the detail row repeats them. An account
-   * with a quota reserve gets a tick at 100 - reserve: from there on the quota is the operator's.
-   *
-   * This is the shared quota row anatomy (docs/contracts/status-terms.json `quota_colour`): label,
-   * bar, percent, "resets in", and one optional status sentence. A full window says so in words,
-   * "At limit · back in 2 hours 53 minutes", in danger only when nothing covers it (FR-14).
+   * One quota window of an account: the percent in front, when it comes back at the other end, a thin
+   * bar under both. The tick is where the period stands today, the darker end the operator's reserve.
+   * The bar warns by consequence: `calm` while another account of the engine has room, whatever its
+   * level. No reading is a dash, never 0%.
    */
-  import { readingAge, untilPrecise, usageLevel, windowFull, type UsageCell } from "./account-state";
-  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import type { ProviderAccount } from "#lib/api/accounts.ts";
   import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { periodElapsedPercent } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
+  import type { AccountFacts } from "./account-facts";
+  import { readingAge, usageLevel, windowFull } from "./account-state";
 
   type Props = {
-    cell: UsageCell | null;
-    /** The column's name: "5-hour" or "Weekly", also the label above the bar on phones, where the header is hidden. */
-    column: string;
-    accountName: string;
-    /** When the reading was taken, if it is not current. */
-    staleSince?: string | null;
-    stale?: boolean;
-    /** Further lines for the tooltip (pace mark, emulation note). */
-    notes?: string[];
-    /** Another account of the engine has room: a high reading is not a warning. */
+    account: ProviderAccount;
+    facts: AccountFacts;
+    window: "short" | "long";
+    /** Another account of the engine has room. */
     calm?: boolean;
-    /** The window came back before its scheduled reset within the last day. */
-    early?: boolean;
-    /** Work continues past 100 % (a stale emulated window): no "At limit". */
-    allowed?: boolean;
-    /**
-     * The provider refused the account at this window's limit until then: the cell says "At limit · back in …".
-     * Its figure is then the refusal's 100 % (`usageCells`), so the older reading's age is left off (2026-12-16).
-     */
-    refusedUntil?: string | null;
+    /** The window's name stands above the bar: in the sheet always, in the list only where the column names are hidden. */
+    labelled?: "always" | "phone";
   };
-  let { cell, column, accountName, staleSince = null, stale = false, notes = [], calm = false, early = false, allowed = false, refusedUntil = null }: Props = $props();
+  let { account, facts, window, calm = false, labelled = "phone" }: Props = $props();
 
+  const column = $derived(window === "short" ? "5-hour" : "Weekly");
+  const cell = $derived(facts.cells[window]);
+  /** The window's own name where it is not the column's: "Monthly", "Period", "Emulated 8h". */
+  const own = $derived(cell?.label ?? null);
   const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
-  const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
-  const level = $derived(calm ? "ok" : usageLevel(used));
-  const tone = $derived(level === "critical" ? "bg-destructive" : level === "warn" ? "bg-warning" : "bg-primary");
-  // The figure never straddles the fill's edge (C-8): from half full it sits inside the fill in the
-  // fill's own foreground colour, below that just past the fill's end in the text ink. Half the
-  // track always holds "100%", also at 320 px with 200 % text once the meters stack.
-  const onFill = $derived(tone === "bg-destructive" ? "text-destructive-foreground" : tone === "bg-warning" ? "text-warning-foreground" : "text-primary-foreground");
-  const inside = $derived(clamped >= 50);
-  const figure = $derived(used === null ? "" : `${Math.round(used)}%`);
-  // Quota reserve: the share kept for the operator's own use, marked where it begins.
+  const fill = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
+  const quiet = $derived(calm && !facts.limitWarns);
+  const level = $derived(quiet ? "ok" : usageLevel(used));
+
+  const resetAt = $derived(cell?.reset ? Date.parse(cell.reset) : NaN);
+  const passed = $derived(Number.isFinite(resetAt) && resetAt <= Date.now());
+  const refused = $derived(facts.refused?.window === window ? facts.refused.until : null);
+  // An emulated window that is stale blocks nothing: work continues past 100%.
+  const allowed = $derived(window === "short" && account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale");
+  const atLimit = $derived(!!refused || (windowFull(used) && !facts.stale && !allowed));
+  // The provider's refusal is newer than the reading it replaces, so that one's age is not said.
+  const aged = $derived(facts.stale && !refused && used !== null);
+  const backAt = $derived(refused ?? (Number.isFinite(resetAt) && !passed ? cell!.reset : null));
+
+  const tail = $derived(atLimit || !!backAt || passed || used !== null);
+
   const reserve = $derived(cell?.reserve && cell.reserve > 0 ? Math.min(100, cell.reserve) : 0);
-  const reserveText = $derived(reserve ? `${reserve}% reserved for your own use from ${100 - reserve}%` : "");
-  const reset = $derived.by(() => {
-    if (cell && cell.used !== null && !cell.reset) return "reset time unavailable";
-    const at = cell?.reset ? Date.parse(cell.reset) : NaN;
-    if (!Number.isFinite(at)) return "";
-    // The same compact words as the summary ("2 d 5 h"), so one reset reads the same everywhere.
-    if (at <= Date.now()) return "reset passed";
-    return `resets in ${untilPrecise(at)}`;
-  });
-  // The one status sentence: a full window, coloured by consequence like the bar.
-  // A stale reading is the last known one, not a block: it keeps "resets in".
-  const refusedAt = $derived(refusedUntil ? Date.parse(refusedUntil) : NaN);
-  const refused = $derived(Number.isFinite(refusedAt) && refusedAt > Date.now());
-  const atLimit = $derived(refused || (windowFull(used) && !stale && !allowed));
-  const aged = $derived(stale && !refused);
-  const age = $derived(aged && used !== null ? readingAge(staleSince) : "");
-  // The window's own name ("Period" for Grok) wins over the column's word; on phones it is the label above the bar.
-  const windowWord = $derived(cell?.label || column);
-  const rest = $derived([early ? "reset early" : "", atLimit ? "" : reset].filter(Boolean).join(" · "));
-  const caption = $derived([cell?.label, rest].filter(Boolean).join(" · "));
-  const limitText = $derived(
-    !atLimit ? "" : refused ? `At limit · back in ${untilPrecise(refusedAt)}` : ["At limit", reset.replace(/^resets in /, "back in ")].filter(Boolean).join(" · "),
+  const elapsed = $derived(
+    used === null || !cell?.reset || cell.label?.startsWith("Emulated") ? null
+      : periodElapsedPercent(cell.reset, window === "short" ? { limitSeconds: account.usage.short_limit_seconds ?? 18_000 } : { startsAt: account.usage.current_window?.starts_at, limitSeconds: account.usage.weekly_limit_seconds ?? (cell.label ? null : 604_800) }),
   );
-  const staleCaption = $derived(aged && used !== null ? (age ? `read ${age}` : "last known") : "");
-  const tip = $derived(aged || notes.length > 0 || reserve > 0);
-  const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${refused ? ", at limit: the provider refused a turn" : ""}${aged ? ", last known reading" : ""}${reserveText ? `, ${reserveText}` : ""}`);
+  const early = $derived(facts.early.has(window));
+  // Under a column's name the own name comes first; where the label stands above the bar, that already says it.
+  const words = $derived([
+    ...(own && labelled === "phone" ? [{ text: own, desk: true }] : []),
+    ...(early ? [{ text: "reset early" }] : []),
+    ...(aged ? [{ text: `read ${readingAge(account.usage.fetched_at) || "earlier"}`, testId: "usage-stale" }] : []),
+  ] as Array<{ text: string; desk?: boolean; testId?: string }>);
+  const spoken = $derived([
+    used === null ? "" : `${Math.round(used)}% used`,
+    refused ? "at limit: the provider refused a turn" : "",
+    aged ? "last known reading" : "",
+    elapsed === null ? "" : `${Math.round(elapsed)}% of the period elapsed`,
+    reserve ? `${reserve}% reserved for your own use from ${100 - reserve}%` : "",
+  ].filter(Boolean).join(", "));
 </script>
 
-{#snippet body()}
-  <span class="grid w-full gap-0.5">
-    <!-- On phones the column header is hidden: the window keeps its long word ("5-hour", "Weekly"), the Overview's (C-10). -->
-    <span class="whitespace-nowrap text-caption text-muted-foreground sm:hidden" aria-hidden="true" data-testid="usage-window">{windowWord}</span>
-    <span class="flex items-center gap-2">
-      {#if used === null}
-        <span class="flex-1 text-body-sm text-muted-foreground"><span aria-hidden="true">—</span><span class="sr-only">No reading</span></span>
-      {:else}
-        <!-- The track is visible on its own (also 0 % on a tinted row); the figure sits wholly inside
-             the fill or wholly past its end, never across the edge (C-8). -->
-        <span class="relative h-5 min-w-0 flex-1 overflow-hidden rounded bg-muted-foreground/15" role={tip ? undefined : "meter"} aria-label={tip ? undefined : `${cell?.label ?? column} usage`} aria-valuemin={tip ? undefined : 0} aria-valuemax={tip ? undefined : 100} aria-valuenow={tip ? undefined : clamped} aria-valuetext={tip ? undefined : `${used}%${reserveText ? `, ${reserveText}` : ""}`}>
-          <span class={cn("absolute inset-y-0 left-0", tone)} style="width: {clamped}%"></span>
-          <span
-            class={cn("absolute inset-y-0 flex items-center whitespace-nowrap px-1.5 text-caption font-semibold tabular-nums", inside ? cn("left-0", onFill) : "text-foreground")}
-            style={inside ? `width: ${clamped}%` : `left: ${clamped}%`}
-            data-testid="usage-figure"
-            data-inside={inside}
-          >{figure}</span>
-          {#if reserve}
-            <!-- Where the operator's reserve begins; named in the meter's value text and the cell's label. -->
-            <span class="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-foreground/70" style="left: {100 - reserve}%" aria-hidden="true" data-testid="usage-reserve-tick"></span>
-          {/if}
-        </span>
-      {/if}
-    </span>
-    {#if caption || staleCaption || limitText}
-      <span class="text-caption text-muted-foreground">{#if cell?.label}<span class="max-sm:hidden">{cell.label}{#if rest || limitText || staleCaption}{" · "}{/if}</span>{/if}{rest}{#if limitText}{#if rest}{" · "}{/if}<span class={cn(!calm && "font-medium text-destructive")} data-testid="usage-limit">{limitText}</span>{/if}{#if (rest || limitText) && staleCaption}{" · "}{/if}{#if staleCaption}<span data-testid="usage-stale">{staleCaption}</span>{/if}</span>
-    {/if}
-  </span>
-{/snippet}
+<!-- The sheet has the room for the exact time beside the relative one. -->
+{#snippet exact()}{#if labelled === "always" && backAt}{" · "}<Timestamp value={backAt} absolute class="whitespace-nowrap" />{/if}{/snippet}
 
-<!-- A flex box, so the tooltip's inline-flex trigger is blockified: no line box under it, and a cell
-     with a tooltip starts on the same line as one without (C-8). -->
-<div class="flex w-full sm:w-44" data-testid="usage-cell">
-  {#if tip}
-    <InfoTip label={name} class="w-full">
-      {@render body()}
-      {#snippet content()}
-        <div class="grid gap-1">
-          {#if aged}<p>Last known reading{#if staleSince}, taken <Timestamp value={staleSince} />{/if}; it may be out of date.</p>{/if}
-          {#each notes as note (note)}<p>{note}</p>{/each}
-          {#if reserve}<p>Reserve: {reserve}% kept for your own use, from {100 - reserve}%; sessions move to other accounts before it.{#if cell?.reserveOf} It is released step by step before the weekly reset (configured: {cell.reserveOf}%).{/if}</p>{/if}
-        </div>
-      {/snippet}
-    </InfoTip>
-  {:else}
-    {@render body()}
+<!-- Large text: what does not fit beside the percent goes below it. -->
+<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3" data-testid="usage-cell" data-window={window}>
+  <span class="flex items-baseline gap-2">
+    <span class={cn("whitespace-nowrap text-caption text-muted-foreground", labelled === "phone" && "sm:hidden")} data-testid="usage-window">{own ?? column}</span>
+    {#if used === null}<span class="text-body text-muted-foreground"><span aria-hidden="true">—</span><span class="sr-only">No reading</span></span>
+    {:else}<span class="text-body font-semibold tabular-nums" data-testid="usage-figure">{Math.round(used)}%</span>{/if}
+  </span>
+  <span class="ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-1.5 text-right text-caption text-muted-foreground">
+    {#each words as word, i (word.text)}<span class={cn(word.desk && "max-sm:hidden")} data-testid={word.testId}>{word.text}</span>{#if i < words.length - 1 || tail}<span class={cn(word.desk && "max-sm:hidden")}>{" · "}</span>{/if}{/each}
+    {#if atLimit}<span class={cn("whitespace-nowrap", !quiet && "font-medium text-destructive")} data-testid="usage-limit">{#if backAt}back{" "}<Timestamp value={backAt} compact />{:else}At limit{/if}</span>{@render exact()}
+    {:else if backAt}<span class="whitespace-nowrap"><span class={cn(labelled === "phone" && "sm:sr-only")}>resets{" "}</span><Timestamp value={backAt} compact /></span>{@render exact()}
+    {:else if passed}<span>reset passed</span>
+    {:else if used !== null}<span>no reset time</span>{/if}
+  </span>
+  {#if used !== null}
+    <span class="relative mt-1.5 block w-full" role="meter" aria-label={`${own && window === "short" ? `${column} (${own})` : own ?? column} usage of ${facts.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fill)} aria-valuetext={spoken} title={spoken}>
+      <span class="relative block h-1.5 overflow-hidden rounded-full bg-muted-foreground/15">
+        {#if reserve}<span class="absolute inset-y-0 right-0 border-l-2 border-background bg-muted-foreground/35" style="width: {reserve}%" data-testid="usage-reserve"></span>{/if}
+        <span class={cn("absolute inset-y-0 left-0 rounded-full transition-[width] duration-300", level === "critical" ? "bg-destructive" : level === "warn" ? "bg-warning" : "bg-primary")} style="width: {fill}%" data-testid="usage-fill" data-level={level}></span>
+      </span>
+      {#if elapsed !== null}<span class="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground ring-1 ring-background" style="left: {elapsed}%" aria-hidden="true" data-testid="usage-elapsed"></span>{/if}
+    </span>
   {/if}
 </div>

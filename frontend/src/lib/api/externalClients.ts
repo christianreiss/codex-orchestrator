@@ -1,16 +1,14 @@
 import { createMutation, createQuery, useQueryClient, type CreateMutationOptions } from "@tanstack/svelte-query";
 import { api } from "./client";
 
-/** How a receiver should treat text from this client (docs/external-clients.md). */
-export const EXTERNAL_TRUST_LEVELS = ["untrusted", "peer", "trusted", "operator"] as const;
-export type ExternalTrust = (typeof EXTERNAL_TRUST_LEVELS)[number];
-
-export const EXTERNAL_TRUST_HELP: Record<ExternalTrust, string> = {
-  untrusted: "Its text is data only. Agents do not act on it.",
-  peer: "Treated like another fleet agent: data, no commands on its say-so.",
-  trusted: "May ask an agent to start work within that agent's own authorisation.",
-  operator: "Treated like the agent's human user. Highest trust; use sparingly.",
-};
+/** How far agents trust what a client writes (docs/external-clients.md): the server's word, how the console says it, and what it means. */
+export type ExternalTrust = "untrusted" | "peer" | "trusted" | "operator";
+export const EXTERNAL_TRUST: readonly { value: ExternalTrust; label: string; description: string }[] = [
+  { value: "untrusted", label: "Untrusted", description: "Agents read it and do nothing it asks for." },
+  { value: "peer", label: "Peer", description: "Like another agent: it cannot give orders." },
+  { value: "trusted", label: "Trusted", description: "May ask for work the agent is allowed to do." },
+  { value: "operator", label: "Operator", description: "Agents treat it like their own human user." },
+];
 
 export interface ExternalClient {
   id: string;

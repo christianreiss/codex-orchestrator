@@ -103,8 +103,19 @@ async function fixture(page: Page, options: Options = {}) {
 }
 
 const main = (page: Page) => page.getByRole("region", { name: "Conversation list" });
-const kindGroup = (page: Page) => page.getByRole("group", { name: "Show kind" });
-const kindButton = (page: Page, name: string) => kindGroup(page).getByRole("button", { name, exact: false });
+/** The kind is the first question of the one filter menu; a choice applies at once. */
+const filterButton = (page: Page) => main(page).getByRole("button", { name: /^Filter conversations/ });
+const kinds = (page: Page) => page.getByRole("radiogroup", { name: "Show" });
+const kindChoice = (page: Page, name: string) => kinds(page).getByRole("radio", { name, exact: true });
+async function chooseKind(page: Page, name: string) {
+  await filterButton(page).click();
+  await kindChoice(page, name).click();
+  await page.keyboard.press("Escape");
+  await expect(kinds(page)).toHaveCount(0);
+}
+/** A narrowed list names its kind in a chip that removes it. */
+const kindChip = (page: Page, name: string) => main(page).getByRole("button", { name: `${name}, remove filter`, exact: true });
+const recentHeading = (page: Page) => main(page).getByRole("button", { name: /^Recent( \d+)?$/ });
 const sectionList = (page: Page, name: string) => page.getByRole("list", { name: new RegExp(`^${name} \\d+$`) });
 async function openAgents(page: Page, query = "") {
   await page.goto(`/admin/agents${query}`);
@@ -122,20 +133,27 @@ test("the kind filter narrows one list, lives in the URL and survives Back", asy
   await openAgents(page, "?session=" + ID.ready);
   // One list: no tab roles anywhere, five labelled choices, All is the default.
   await expect(page.getByRole("tab")).toHaveCount(0);
-  await expect(kindGroup(page).getByRole("button")).toHaveText([/^All$/, /^Agents/, /^Groups$/, /^Projects$/, /^Server$/]);
-  await expect(kindButton(page, "All")).toHaveAttribute("aria-pressed", "true");
-  await kindButton(page, "Groups").click();
+  await expect(filterButton(page)).toHaveAccessibleName("Filter conversations");
+  await filterButton(page).click();
+  await expect(kinds(page).getByRole("radio")).toHaveCount(5);
+  for (const name of ["All", "Agents", "Groups", "Projects", "Server"]) await expect(kindChoice(page, name)).toBeVisible();
+  await expect(kindChoice(page, "All")).toBeChecked();
+  await kindChoice(page, "Groups").click();
   await expect(page).toHaveURL(/kind=groups/);
-  await expect(kindButton(page, "Groups")).toHaveAttribute("aria-pressed", "true");
-  await kindButton(page, "Projects").click();
+  await expect(kindChoice(page, "Groups")).toBeChecked();
+  await kindChoice(page, "Projects").click();
   await expect(page).toHaveURL(/kind=projects/);
+  await page.keyboard.press("Escape");
+  await expect(kindChip(page, "Projects")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/kind=groups/);
-  await expect(kindButton(page, "Groups")).toHaveAttribute("aria-pressed", "true");
+  await expect(kindChip(page, "Groups")).toBeVisible();
   await page.reload();
-  await expect(kindButton(page, "Groups")).toHaveAttribute("aria-pressed", "true");
+  await expect(kindChip(page, "Groups")).toBeVisible();
+  await expect(filterButton(page)).toHaveAccessibleName("Filter conversations, 1 set");
   // All removes the parameter and keeps the open conversation.
-  await kindButton(page, "All").click();
+  await chooseKind(page, "All");
+  await expect(kindChip(page, "Groups")).toHaveCount(0);
   await expect(page).not.toHaveURL(/kind=/);
   await expect(page).toHaveURL(new RegExp(`session=${ID.ready}`));
 });
@@ -148,30 +166,34 @@ test("each kind lists its own rows", async ({ page }) => {
   await expect(rows.locator(`#client-${ID.ready}`)).toBeVisible();
   await expect(rows.locator("[id^=room-]")).toHaveCount(0);
   // Rooms of other kinds are not even requested while Agents shows.
-  await kindButton(page, "Groups").click();
+  await chooseKind(page, "Groups");
   await expect(rows.locator(`#room-${ROOM.all}`)).toContainText("All");
   await expect(rows.locator(`#room-${ROOM.release}`)).toContainText("Release team");
   await expect(rows.locator(`#room-${ROOM.project}`)).toHaveCount(0);
   await expect(rows.locator(`#room-${ROOM.chat}`)).toHaveCount(0);
   await expect(rows.locator(`#client-${ID.ready}`)).toHaveCount(0);
   // Recent holds the groups that are not live, idle ones included.
-  await rows.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true }).click();
-  await expect(rows.locator(`#room-${ROOM.idle}`)).toContainText("Idle group");
-  await expect(rows.locator(`#room-${ROOM.all}`)).toHaveCount(0);
-  await kindButton(page, "Projects").click();
-  await expect(rows.locator(`#room-${ROOM.oldConference}`)).toBeVisible();
-  await rows.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Current", exact: true }).click();
+  await expect(rows.locator(`#room-${ROOM.idle}`)).toHaveCount(0);
+  await recentHeading(page).click();
+  const recent = sectionList(page, "Recent");
+  await expect(recent.locator(`#room-${ROOM.idle}`)).toContainText("Idle group");
+  await expect(recent.locator(`#room-${ROOM.all}`)).toHaveCount(0);
+  await chooseKind(page, "Projects");
+  await expect(recent.locator(`#room-${ROOM.oldConference}`)).toBeVisible();
+  await expect(rows.locator(`#room-${ROOM.idle}`)).toHaveCount(0);
+  await recentHeading(page).click();
+  await expect(rows.locator(`#room-${ROOM.oldConference}`)).toHaveCount(0);
   await expect(rows.locator(`#room-${ROOM.project}`)).toContainText("Fleet project");
   await expect(rows.locator(`#room-${ROOM.chat}`)).toContainText("Standup room");
   await expect(rows.locator(`#room-${ROOM.release}`)).toHaveCount(0);
   await expect(rows.locator(`#room-${ROOM.all}`)).toHaveCount(0);
   expect(state.chats).toEqual(expect.arrayContaining(["live:groups", "all:groups", "live:projects"]));
   // Server: one read-only stream row, no conversation rows.
-  await kindButton(page, "Server").click();
+  await chooseKind(page, "Server");
   await expect(rows.locator("#server-stream-row")).toContainText("Server messages");
   await expect(rows.locator(`#client-${ID.ready}, [id^=room-]`)).toHaveCount(0);
   // All is the unfiltered list: agents and rooms of every kind, as before.
-  await kindButton(page, "All").click();
+  await chooseKind(page, "All");
   await expect(rows.locator(`#client-${ID.ready}`)).toBeVisible();
   for (const id of [ROOM.all, ROOM.release, ROOM.project, ROOM.chat]) await expect(rows.locator(`#room-${id}`)).toBeVisible();
 });
@@ -185,9 +207,15 @@ test("Needs you stays visible under every kind", async ({ page }) => {
     await openAgents(page, query + (query ? "&" : "?") + "session=" + ID.ready);
     await expect(sectionList(page, "Needs you").locator("li")).toHaveCount(2);
   }
-  await expect(kindButton(page, "Agents").locator("[data-segment-count]")).toHaveText(/2/);
-  await expect(kindButton(page, "Groups").locator("[data-segment-count]")).toHaveCount(0);
-  await expect(kindButton(page, "Server").locator("[data-segment-count]")).toHaveCount(0);
+  await filterButton(page).click();
+  await expect(kinds(page).locator("label").filter({ hasText: /^\s*Agents/ })).toContainText("2 need you");
+  await expect(kinds(page).getByText(/needs? you/)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  // The empty pane does not claim that they lead a list they are not in, and leaves the count to the list (INT-7).
+  await openAgents(page, "?kind=groups");
+  const pane = page.getByRole("region", { name: "Conversation view" });
+  await expect(pane.getByRole("heading", { name: "Choose a conversation" })).toBeVisible();
+  await expect(pane).not.toContainText("need you");
   // Every other kind keeps the place and says where the waiting agents are.
   for (const kind of ["groups", "projects", "server"]) {
     await openAgents(page, `?kind=${kind}&session=${ID.ready}`);
@@ -284,25 +312,26 @@ test("a refused announcement says why and keeps the draft", async ({ page }) => 
   await expect(form.getByRole("textbox")).toHaveValue("Hello fleet");
 });
 
-test("on a phone the kind filter waits behind the filter control and the first row stays within 200 px", async ({ page }) => {
+test("on a phone the kind waits behind the filter button and the first row stays within 200 px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await fixture(page);
   await openAgents(page);
-  const group = kindGroup(page);
-  await expect(group).toBeHidden();
+  await expect(kinds(page)).toHaveCount(0);
   const first = await main(page).locator("li").first().boundingBox();
   expect(first!.y).toBeLessThanOrEqual(200);
-  await page.getByRole("button", { name: "Find and filter conversations" }).click();
-  await expect(group).toBeVisible();
-  // Five segments in one row, nothing scrolls sideways.
-  const boxes = await group.getByRole("button").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-  expect(new Set(boxes).size).toBe(1);
+  await filterButton(page).click();
+  // The menu fits the screen, nothing scrolls sideways.
+  const menu = (await page.locator("[data-popover-content]").boundingBox())!;
+  expect(menu.x).toBeGreaterThanOrEqual(0);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(390);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  // A chosen kind narrows the list, so the control stays open and marked.
-  await kindButton(page, "Groups").click();
+  await kindChoice(page, "Groups").click();
   await expect(page).toHaveURL(/kind=groups/);
-  await page.getByRole("button", { name: "Find and filter conversations" }).click();
-  await expect(group).toBeVisible();
+  await page.keyboard.press("Escape");
+  // A narrowed list says so and carries its way back; the button counts what is set.
+  await expect(filterButton(page)).toHaveAccessibleName("Filter conversations, 1 set");
+  await kindChip(page, "Groups").click();
+  await expect(page).not.toHaveURL(/kind=/);
 });
 
 // Captures and Axe for the kind filter: list under each kind and the group All, light and dark, 1440 and 390 px.
@@ -317,7 +346,7 @@ for (const width of [1440, 390]) {
       await fixture(page);
       const findings: string[] = [];
       const capture = async (name: string) => {
-        await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
+        await page.waitForFunction(() => document.getAnimations().every((a) => !(a.timeline instanceof DocumentTimeline) || a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
         const file = join(SHOTS, `kind-${name}-${width}-${scheme}.png`);
         await page.screenshot({ path: file, fullPage: true });
         findings.push(...(await serious(page, file)).map((f) => `${name}: ${f}`));
@@ -326,7 +355,7 @@ for (const width of [1440, 390]) {
       for (const kind of ["all", "agents", "groups", "projects", "server"]) {
         await page.goto(kind === "all" ? "/admin/agents" : `/admin/agents?kind=${kind}`);
         await expect(page.getByRole("heading", { name: "Agents", exact: true, level: 1 })).toBeVisible({ timeout: 15_000 });
-        await expect(kindButton(page, kind === "all" ? "All" : kind[0].toUpperCase() + kind.slice(1))).toHaveAttribute("aria-pressed", "true");
+        if (kind !== "all") await expect(kindChip(page, kind[0].toUpperCase() + kind.slice(1))).toBeVisible();
         await page.waitForTimeout(300);
         await capture(`list-${kind}`);
       }

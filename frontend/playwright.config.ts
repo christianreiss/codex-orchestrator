@@ -10,6 +10,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: {
     trace: "retain-on-failure",
+    // Rows, sheets and tab marks move for 120 to 220 ms; the tests look at where they end up.
+    contextOptions: { reducedMotion: "reduce" },
   },
   projects: [
     {

@@ -1,91 +1,143 @@
 <script lang="ts">
   /**
-   * API keys: one page for the gateway APIs. Gateway keys (who may call), Routing
-   * (who answers each API) and one tab per provider (the provider accounts a
-   * provider answer spends; OpenAI and Anthropic never share a table). The tab
-   * lives in `?tab=` so a link, reload or Back lands on it; a hash from an older
-   * link picks the tab that holds it, and the retired `?tab=provider-keys` opens
-   * its provider tab. A provider whose engine is switched off has no tab (INT-1).
+   * API keys, one tab per question: which apps may use the server's AI, who answers them, and which
+   * provider accounts that spends. The tab lives in `?tab=`, a hash opens the tab that holds its section,
+   * and links from older versions of the page still land (`tabs.ts`).
    */
-  import { tick, untrack } from "svelte";
+  import { untrack } from "svelte";
+  import { toast } from "svelte-sonner";
+  import BookOpen from "@lucide/svelte/icons/book-open";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
+  import Link from "@lucide/svelte/icons/link";
+  import Plus from "@lucide/svelte/icons/plus";
+  import Replace from "@lucide/svelte/icons/replace";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { PageShell } from "#lib/components/page/index.ts";
-  import * as Tabs from "#lib/components/ui/tabs/index.ts";
-  import type { ApiKeyEngine } from "#lib/api/types.ts";
-  import GatewayKeysPanel from "#lib/components/api-keys/GatewayKeysPanel.svelte";
+  import AddressesSheet from "#lib/components/api-keys/AddressesSheet.svelte";
+  import KeysList from "#lib/components/api-keys/KeysList.svelte";
+  import NewKeyDialog from "#lib/components/api-keys/NewKeyDialog.svelte";
   import RoutingPanel from "#lib/components/api-keys/RoutingPanel.svelte";
+  import { GATEWAY_SURFACES } from "#lib/components/api-keys/gateway-model.ts";
+  import { API_KEYS_TABS, API_KEYS_TAB_LABEL, apiKeysTabForHash, apiKeysTabSearch, isApiKeysTab, isProvider, providerForHash, resolveApiKeysTab, type ApiKeysTab } from "#lib/components/api-keys/tabs.ts";
+  import { IconAction, Notice, PageShell, ReadOnly } from "#lib/components/page/index.ts";
   import ProviderKeysPanel from "#lib/components/provider-keys/ProviderKeysPanel.svelte";
-  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import * as Tabs from "#lib/components/ui/tabs/index.ts";
+  import { apiStateQuery } from "#lib/api/settings.ts";
+  import type { ApiKeyEngine } from "#lib/api/types.ts";
+  import { readOnlyReason } from "#lib/auth/capabilities.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import { followHash } from "#lib/utils/follow-hash.svelte.ts";
-  import {
-    API_KEYS_TAB_LABEL,
-    LEGACY_PROVIDER_TAB,
-    PROVIDER_TABS,
-    PROVIDER_TAB_ENGINE,
-    apiKeysTabForHash,
-    apiKeysTabSearch,
-    isApiKeysTab,
-    resolveApiKeysTab,
-    type ApiKeysTab,
-  } from "#lib/components/api-keys/tabs.ts";
+  import type { Verdict } from "#lib/verdict/verdict.ts";
 
-  const fleet = useFleetEngines();
-  const shownProviders = $derived(PROVIDER_TABS.filter((tab) => $fleet.isEnabled(PROVIDER_TAB_ENGINE[tab])));
+  const apiState = apiStateQuery();
+  const canManage = $derived($authStore.can("keys.manage"));
+
   const requested = $derived(page.url.searchParams.get("tab") ?? "");
-  const current = $derived<ApiKeysTab>(resolveApiKeysTab(requested, page.url.hash, shownProviders));
-  // A provider tab opened by link while its engine is off stays visible, so the page says why.
-  const tabs = $derived<ApiKeysTab[]>(["keys", "routing", ...PROVIDER_TABS.filter((tab) => shownProviders.includes(tab) || tab === current)]);
+  const current = $derived(resolveApiKeysTab(requested));
+  const tabHref = (tab: ApiKeysTab, hash = "", search: string | URLSearchParams = page.url.search) => resolve(`api-keys${apiKeysTabSearch(new URLSearchParams(search), tab)}${hash}`);
 
-  // The retired single Provider keys tab: rewrite the URL to the provider tab it opened.
+  // The tab each provider once had: rewrite the URL to its group on the Provider keys tab.
   $effect(() => {
-    if (requested !== LEGACY_PROVIDER_TAB) return;
-    const target = current;
-    untrack(() => void goto(tabHref(target, page.url.hash), { replace: true, reset: false }));
+    if (!isProvider(requested)) return;
+    const hash = providerForHash(page.url.hash) ? page.url.hash : `#provider-${requested}`;
+    untrack(() => void goto(tabHref("provider-keys", hash), { replace: true, reset: false }));
   });
-
-  // A tab mounts on first visit and then stays, so a draft or filter in one tab survives a look at
-  // another, and a direct link to a provider tab never waits on the Routing queries (`settings.read`).
-  let visited = $state<Set<ApiKeysTab>>(new Set());
-  $effect(() => { if (!visited.has(current)) visited = new Set([...visited, current]); });
-
-  let vendor = $state<ApiKeyEngine | "all">("all");
-
-  const tabHref = (tab: ApiKeysTab, hash = "") => resolve(`api-keys${apiKeysTabSearch(new URLSearchParams(page.url.search), tab)}${hash}`);
-
-  function selectTab(tab: string) {
-    if (!isApiKeysTab(tab) || tab === current) return;
-    // A new history entry, so Back returns to the previous tab.
-    void goto(tabHref(tab), { reset: false });
-  }
-
-  function showKeys(next: ApiKeyEngine) {
-    vendor = next;
-    void goto(tabHref("keys"), { reset: false }).then(() => tick()).then(() => document.getElementById("api-keys")?.scrollIntoView({ block: "start" }));
-  }
-
   followHash(async (hash) => {
     const tab = apiKeysTabForHash(hash);
     if (tab && tab !== current) await goto(tabHref(tab, hash), { replace: true, reset: false });
   });
+
+  // A tab mounts on its first visit and then stays, so a draft or filter survives a look at another one.
+  let visited = $state<Set<ApiKeysTab>>(new Set());
+  $effect(() => { if (!visited.has(current)) visited = new Set([...visited, current]); });
+  const shown = (tab: ApiKeysTab) => visited.has(tab) || current === tab;
+
+  /** A new history entry, so Back returns to the previous tab. */
+  function selectTab(tab: string): void {
+    if (isApiKeysTab(tab) && tab !== current) void goto(tabHref(tab), { reset: false });
+  }
+  function showKeys(engine: ApiKeyEngine): void {
+    const search = new URLSearchParams(page.url.search);
+    search.delete("q");
+    search.set("api", engine);
+    void goto(tabHref("keys", "", search), { reset: false });
+  }
+
+  const verdicts = $state<Record<ApiKeysTab, Verdict | null>>({ keys: null, routing: null, "provider-keys": null });
+  let addressesOpen = $state(false);
+  let setAllOpen = $state(false);
+  let setAllReason = $state<string | null>(null);
+  let addingProviderKey = $state(false);
+
+  let newKeyOpen = $state(false);
+  let newKeyEngine = $state<ApiKeyEngine>("openai");
+  function newKey(engine?: ApiKeyEngine): void {
+    newKeyEngine = engine ?? GATEWAY_SURFACES.find((entry) => entry.keys === page.url.searchParams.get("api"))?.keys ?? "openai";
+    newKeyOpen = true;
+  }
+  function forgetLink(): void {
+    if (page.url.searchParams.get("dialog") !== "new") return;
+    const url = new URL(page.url.href);
+    url.searchParams.delete("dialog");
+    url.searchParams.delete("engine");
+    void goto(url, { replace: true, reset: false });
+  }
+  // `?dialog=new&engine=…` opens the sheet, but never what the button would not.
+  $effect(() => {
+    if (page.url.searchParams.get("dialog") !== "new") return;
+    const engine = GATEWAY_SURFACES.find((entry) => entry.keys === page.url.searchParams.get("engine"))?.keys;
+    untrack(() => {
+      if (canManage) newKey(engine ?? "openai");
+      else { toast.info(readOnlyReason("keys.manage").replace("Changing this", "Creating a key")); forgetLink(); }
+    });
+  });
 </script>
 
-<PageShell title="API keys" description="Let your apps use AI through this server: the keys they sign in with, who answers them, and the provider keys that pay for it." width="wide">
-  <Tabs.Root value={current} onValueChange={selectTab} class="flex flex-col gap-4">
-    <!-- At 320 px the tabs scroll inside this strip, never the page. -->
-    <div class="-m-1 max-w-full overflow-x-auto p-1">
-      <Tabs.List class="w-max justify-start" aria-label="API keys sections">
-        {#each tabs as tab (tab)}
-          <Tabs.Trigger value={tab} class="shrink-0">{API_KEYS_TAB_LABEL[tab]}</Tabs.Trigger>
-        {/each}
-      </Tabs.List>
-    </div>
+<PageShell title="API keys" description="Let your apps use AI through this server." verdict={verdicts[current]} phoneVerdict={verdicts[current]?.lead.tone === "warning" ? "lead" : "hidden"} width="wide" inlineActions>
+  {#snippet actions()}
+    {#if current === "keys"}
+      <IconAction label="Addresses" onclick={() => (addressesOpen = true)} class={canManage ? "max-sm:hidden" : undefined}><Link aria-hidden="true" /></IconAction>
+      {#if canManage}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>{#snippet child({ props })}<Button {...props} variant="ghost" size="icon" class="pointer-coarse:h-11 pointer-coarse:w-11" aria-label="More actions"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}</DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="w-56">
+            <DropdownMenu.Item class="sm:hidden" onclick={() => (addressesOpen = true)}><Link aria-hidden="true" />Addresses</DropdownMenu.Item>
+            <DropdownMenu.Item disabled={setAllReason !== null} title={setAllReason ?? undefined} onclick={() => (setAllOpen = true)}><Replace aria-hidden="true" />Set all to…</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+        <Button onclick={() => newKey()}><Plus class="h-4 w-4" aria-hidden="true" />New key</Button>
+      {/if}
+    {:else if current === "routing"}
+      <IconAction label="How answers work (manual)" href={resolve("manual/shortcuts-api")}><BookOpen aria-hidden="true" /></IconAction>
+    {:else if canManage}
+      <Button onclick={() => (addingProviderKey = true)}><Plus class="h-4 w-4" aria-hidden="true" />Add key</Button>
+    {/if}
+  {/snippet}
 
-    <Tabs.Content value="keys">{#if visited.has("keys") || current === "keys"}<GatewayKeysPanel bind:vendor />{/if}</Tabs.Content>
-    <Tabs.Content value="routing">{#if visited.has("routing") || current === "routing"}<RoutingPanel onShowKeys={showKeys} />{/if}</Tabs.Content>
-    {#each PROVIDER_TABS as tab (tab)}
-      <Tabs.Content value={tab}>{#if visited.has(tab) || current === tab}<ProviderKeysPanel provider={tab} />{/if}</Tabs.Content>
-    {/each}
+  <Tabs.Root value={current} onValueChange={selectTab}>
+    <Tabs.List aria-label="API keys sections">
+      {#each API_KEYS_TABS as tab (tab)}<Tabs.Trigger value={tab}>{API_KEYS_TAB_LABEL[tab]}</Tabs.Trigger>{/each}
+    </Tabs.List>
+    <Tabs.Content value="keys">
+      {#if shown("keys")}
+        <div id="api-keys" class="scroll-mt-20 space-y-4">
+          {#if !canManage}<ReadOnly needs="keys.manage" />{/if}
+          {#if apiState.data?.disabled}
+            <Notice tone="warning" title="All API traffic is off" description="No app gets an answer until it is back on.">
+              {#snippet action()}<Button variant="outline" size="sm" href={resolve("api-keys?tab=routing#service-availability")}>Open the switch</Button>{/snippet}
+            </Notice>
+          {/if}
+          <KeysList bind:setAllOpen bind:setAllReason bind:verdict={verdicts.keys} />
+        </div>
+      {/if}
+    </Tabs.Content>
+    <Tabs.Content value="routing">{#if shown("routing")}<RoutingPanel onShowKeys={showKeys} bind:verdict={verdicts.routing} />{/if}</Tabs.Content>
+    <Tabs.Content value="provider-keys">{#if shown("provider-keys")}<ProviderKeysPanel bind:adding={addingProviderKey} bind:verdict={verdicts["provider-keys"]} />{/if}</Tabs.Content>
   </Tabs.Root>
 </PageShell>
+
+<AddressesSheet open={addressesOpen} onOpenChange={(next) => (addressesOpen = next)} />
+{#if canManage}<NewKeyDialog open={newKeyOpen} defaultEngine={newKeyEngine} onOpenChange={(next) => { newKeyOpen = next; if (!next) forgetLink(); }} />{/if}

@@ -1,65 +1,59 @@
 <script lang="ts">
-  import { resolve } from "$app/paths";
+  /** The manual's front page: a search that answers while you type, and under it every article by topic. */
   import { createQuery } from "@tanstack/svelte-query";
-  import { PageShell, Section, StateBlock } from "#lib/components/page/index.ts";
-  import ManualSidebar from "#lib/components/manual/ManualSidebar.svelte";
-  import { fetchManifest } from "#lib/api/manual.ts";
-  import ArrowRight from "@lucide/svelte/icons/arrow-right";
+  import { resolve } from "$app/paths";
+  import { manualQueries } from "#lib/api/manual.ts";
+  import SearchBox from "#lib/components/manual/SearchBox.svelte";
+  import SearchResults from "#lib/components/manual/SearchResults.svelte";
+  import { groupArticles } from "#lib/components/manual/filter.ts";
+  import { createManualSearch } from "#lib/components/manual/manual-search.svelte.ts";
+  import { PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
 
-  const manifestQuery = createQuery(() => ({
-    queryKey: ["manual", "manifest"],
-    queryFn: fetchManifest,
-    staleTime: 5 * 60_000,
-  }));
+  const manifest = createQuery(() => manualQueries.manifest());
+  const articles = $derived(manifest.data?.articles ?? []);
+  const groups = $derived(groupArticles(articles));
+  const starters = $derived(groups[0]?.label === "Start here" ? groups[0] : null);
 
-  const articles = $derived(manifestQuery.data?.articles ?? []);
-
-  // Featured: articles tagged "getting-started" (in manifest order), else the first
-  // article in each of the first four sections.
-  const featured = $derived.by(() => {
-    if (!articles.length) return [];
-    const starters = articles.filter((a) => (a.tags ?? []).includes("getting-started"));
-    if (starters.length) return starters.slice(0, 4);
-    const seen = new Set<string>();
-    const picks: typeof articles = [];
-    for (const a of articles) {
-      if (seen.has(a.section)) continue;
-      seen.add(a.section);
-      picks.push(a);
-      if (picks.length >= 4) break;
-    }
-    return picks;
-  });
+  const filters = new UrlFilters({ q: "" });
+  const found = createManualSearch(() => filters.values.q, () => articles);
 </script>
 
-<PageShell
-  title="Manual"
-  description={`Operator reference.${articles.length ? ` ${articles.length} articles.` : ""}`}
->
-  <div class="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-    <ManualSidebar />
-
-    <div class="min-w-0">
-      {#if manifestQuery.isLoading}
-        <StateBlock state="loading" rows={4} />
-      {:else if featured.length}
-        <Section title="Start here" description="Pick an article on the left, or jump into one of these.">
-          <ul class="divide-y rounded-md border">
-            {#each featured as article (article.slug)}
-              <li>
-                <a href={resolve(`manual/${article.slug}`)} class="group flex items-start justify-between gap-3 px-3 py-2 hover:bg-accent">
-                  <span class="min-w-0">
-                    <span class="block truncate text-body font-medium">{article.title}</span>
-                    {#if article.section}<span class="block text-caption text-muted-foreground">{article.section}</span>{/if}
-                    <span class="line-clamp-2 text-body-sm text-muted-foreground">{article.summary}</span>
-                  </span>
-                  <ArrowRight class="mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-                </a>
-              </li>
+<PageShell title="Manual">
+  <SearchBox bind:value={filters.values.q} first={found.first?.slug} class="max-w-xl" />
+  {#if manifest.isLoading}
+    <StateBlock state="loading" message="Loading the manual" rows={10} />
+  {:else if manifest.isError}
+    <StateBlock state="error" cause={manifest.error} message="Could not load the manual: {manifest.error.message}" onRetry={() => void manifest.refetch()} />
+  {:else if found.active}
+    <div class="max-w-3xl"><SearchResults {found} query={filters.values.q} onClear={() => filters.clear()} /></div>
+  {:else if !articles.length}
+    <StateBlock state="empty" message="No articles here" description="This installation came without its manual." />
+  {:else}
+    {#if starters}
+      <section aria-labelledby="manual-start" class="mt-2">
+        <h2 id="manual-start" class="text-h3">Start here</h2>
+        <ul class="mt-1 grid gap-x-8 sm:grid-cols-3">
+          {#each starters.articles as article (article.slug)}
+            <li class="relative -mx-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted">
+              <a href={resolve(`manual/${article.slug}`)} class="text-body font-medium text-primary outline-hidden after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring">{article.title}</a>
+              <p class="mt-0.5 text-body-sm text-muted-foreground">{article.summary}</p>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+    <div class="mt-2 gap-x-8 sm:columns-2 xl:columns-3">
+      {#each starters ? groups.slice(1) : groups as group, index (group.label)}
+        <section aria-labelledby="manual-group-{index}" class="mb-7 break-inside-avoid">
+          <h2 id="manual-group-{index}" class="text-h3">{group.label}</h2>
+          <ul class="-mx-3 mt-1">
+            {#each group.articles as article (article.slug)}
+              <li><a href={resolve(`manual/${article.slug}`)} class="flex min-h-9 items-center rounded-md px-3 py-1.5 text-body text-foreground/85 outline-hidden transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">{article.title}</a></li>
             {/each}
           </ul>
-        </Section>
-      {/if}
+        </section>
+      {/each}
     </div>
-  </div>
+  {/if}
 </PageShell>

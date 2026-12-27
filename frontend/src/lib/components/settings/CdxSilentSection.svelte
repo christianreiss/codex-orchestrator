@@ -1,26 +1,17 @@
 <script lang="ts">
-  import SettingRow from "./SettingRow.svelte";
+  /** Whether cdx starts without its start screen. */
   import { cdxSilentMutation, cdxSilentQuery } from "#lib/api/settings.ts";
-
-  type Props = { bordered?: boolean };
-  let { bordered = true }: Props = $props();
+  import { rowReport, SettingsRow } from "#lib/components/page/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   const query = cdxSilentQuery();
   const mutation = cdxSilentMutation();
-
-  const description = $derived.by(() => {
-    const base = "Suppresses non-essential output from cdx CLI invocations across the fleet.";
-    if (query.isPending) return `${base} Loading…`;
-    return query.data?.silent ? `${base} Currently suppressed.` : `${base} Currently normal.`;
-  });
 </script>
 
-<SettingRow
-  id="cdx-silent"
-  {bordered}
-  label="Silence cdx CLI output"
-  {description}
-  checked={query.data?.silent ?? false}
-  disabled={query.isPending}
-  onCheckedChange={(v) => mutation.mutateAsync(v)}
-/>
+<SettingsRow id="cdx-silent" label="Silent start" description="cdx shows no start screen and prints only errors." descriptionId="cdx-silent-help" labelFor="cdx-silent-toggle" {...rowReport(mutation, query)}>
+  {#snippet control()}
+    <Switch id="cdx-silent-toggle" bind:checked={() => query.data?.silent ?? false, () => {}} aria-describedby="cdx-silent-help" onCheckedChange={(silent) => mutation.mutate(silent)}
+      disabled={!$authStore.can("settings.manage") || !query.isSuccess || mutation.isPending} />
+  {/snippet}
+</SettingsRow>

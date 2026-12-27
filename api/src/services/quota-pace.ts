@@ -1039,14 +1039,15 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
     const from = Date.parse(first.from);
     const until = Date.parse(first.until);
     const owner = ctx.resetOwner(until) ?? horizonOwner ?? 'the next account';
+    const dry = from <= now + 60_000 ? 'dry now' : `dry in ${spanText(from - now)}`;
     const when =
       from <= now + 60_000
         ? `the pool is dry now, until ${owner} resets in ${spanText(until - now)}`
         : `the pool runs dry in ${spanText(from - now)}, until ${owner} resets ${spanText(until - from)} later`;
     return {
-      headline: `${word}: dry in ${from <= now + 60_000 ? 'now' : spanText(from - now)}`,
+      headline: `${word}: ${dry}`,
       sentence: `${word}${partial ? ' on the counted accounts' : ''}: at ${rateText(D)} points/h ${when}.${advice}${notCounted}`,
-      line: `${word} at ${rateText(D)}/h: dry in ${from <= now + 60_000 ? 'now' : spanText(from - now)}; ${limitWord} ${rateText(band.ceiling_per_hour)}/h`,
+      line: `${word} at ${rateText(D)}/h: ${dry}; ${limitWord} ${rateText(band.ceiling_per_hour)}/h`,
       statusline,
       right_now,
       action,

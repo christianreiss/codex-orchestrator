@@ -1,10 +1,6 @@
 /**
- * The messaging service switch, driven from the page header.
- *
- * `pendingTarget` is the position the operator asked for but has not confirmed.
- * Routing the intent through it (rather than the server value) makes the
- * header switch genuinely transition false -> true -> false when the dialog is
- * cancelled, which is what pushes the visual revert into bits-ui's Switch.
+ * The switch of the messaging service. Both directions ask first: `pendingTarget` is the position the
+ * open question is about, the switch itself shows what the server has stored.
  *
  * Must be called during component initialisation (it owns queries/mutations).
  */
@@ -13,6 +9,7 @@ import { toast } from "svelte-sonner";
 import { authStore } from "#lib/stores/auth.ts";
 import { agentMessagingStateMutation, agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
 import { hostsListQuery } from "#lib/api/hosts.ts";
+import { rowReport } from "#lib/components/page/row-report.ts";
 import {
   agentMessagingConfirmCopy,
   type AgentMessagingBlastRadius,
@@ -36,9 +33,8 @@ export function createServiceToggle() {
             : "Messages disabled; open conversations and in-flight work canceled",
         );
       },
-      onError: (error) => {
+      onError: () => {
         pendingTarget = null;
-        toast.error(error.message);
       },
     });
 
@@ -56,14 +52,19 @@ export function createServiceToggle() {
     get state() {
       return data;
     },
-    get pending() {
-      return query.isPending;
+    /** Why the state is unknown or possibly outdated. */
+    get error() {
+      return query.error;
+    },
+    retry() {
+      void query.refetch();
     },
     get canManage() {
       return auth.current.can("agent_messaging.manage");
     },
-    get checked() {
-      return pendingTarget ?? currentEnabled;
+    /** How the last change went, for the row of the switch. */
+    get report() {
+      return rowReport(mutation, query);
     },
     get disabled() {
       return !auth.current.can("agent_messaging.manage") || query.isPending || mutation.isPending;

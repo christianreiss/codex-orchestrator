@@ -81,22 +81,22 @@ export function scheduleQuery(id: () => string) {
     };
   });
 }
-export function scheduleMutation(
-  onSuccess: () => void,
-  onError: (error: Error) => void,
-) {
+/** A change to a wake-up. Whoever asks for it shows a refusal where it was asked for (INT-3). */
+export function scheduleMutation(onSuccess: () => void = () => undefined) {
   const client = useQueryClient();
   return createMutation<
     unknown,
     Error,
     { method: "POST" | "PATCH" | "DELETE"; id?: string; body: unknown }
   >(() => ({
+    meta: { inlineError: true },
     mutationFn: ({ method, id, body }) =>
       apiFetch("/admin/schedules" + (id ? "/" + id : ""), { method, body }),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: scheduleKeys.all });
       onSuccess();
     },
-    onError,
+    // Another change may have come first: the next try sends the version the list has then.
+    onError: () => void client.invalidateQueries({ queryKey: scheduleKeys.all }),
   }));
 }

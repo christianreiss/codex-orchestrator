@@ -23,10 +23,12 @@ test("a shorter inactive-host window names the hosts it removes; a longer one sa
       ? route.fulfill({ status: 503, json: { status: "error", message: "Preview unavailable" } })
       : route.fulfill({ json: { status: "ok", data: { inactivity_window_days: 7, current_days: days, would_remove: 2, hosts: [{ id: 4, fqdn: "old-one.example.org", last_contact_at: null }, { id: 5, fqdn: "old-two.example.org", last_contact_at: null }] } } });
   });
-  await page.goto("/admin/settings");
+  await page.goto("/admin/settings?group=hosts");
   const prune = page.locator("#prune-policy");
-  const input = prune.getByLabel("Inactivity window (days)");
-  const save = prune.getByRole("button", { name: "Save changes" });
+  const input = prune.getByLabel("Days without contact");
+  const save = prune.getByRole("button", { name: "Save", exact: true });
+  await expect(prune).toContainText("After 30 days");
+  await prune.getByRole("button", { name: "Removal of inactive hosts", exact: true }).click();
   await expect(input).toHaveValue("30");
 
   await input.fill("7");
@@ -39,14 +41,14 @@ test("a shorter inactive-host window names the hosts it removes; a longer one sa
   await save.click();
   await ask.getByRole("button", { name: "Remove 2 hosts and save" }).click();
   await expect.poll(() => writes.at(-1)).toEqual({ path: "save", body: { inactivity_days: 7 } });
-  await expect(prune).toContainText("remove after 7 days");
+  await expect(prune).toContainText("After 7 days");
 
   // Longer: no question.
   await input.fill("45");
   await save.click();
   await expect(ask).toHaveCount(0);
   await expect.poll(() => writes.at(-1)).toEqual({ path: "save", body: { inactivity_days: 45 } });
-  await expect(prune).toContainText("remove after 45 days");
+  await expect(prune).toContainText("After 45 days");
 
   // A preview that fails saves nothing.
   failPreview = true;
@@ -69,23 +71,27 @@ test("housekeeping asks before deleting more, with the hosts that follow the rul
     if (path === "/admin/settings/host-overrides") return { auto_update: 0, launch_picker: 0, reverse_dns: 0, rtk: { codex: 0, claude: 0, grok: 0, kimi: 0 }, session_housekeeping: { codex: 1, claude: 0, grok: 0, kimi: 0 } };
   });
   await page.goto("/admin/settings?group=retention#session-housekeeping");
-  const card = page.locator("#session-housekeeping");
-  await expect(card.getByLabel("Retention (days)")).toHaveValue("30");
-  await card.getByLabel("Retention (days)").fill("14");
-  await card.getByRole("button", { name: "Save rule", exact: true }).click();
+  const row = page.locator("#session-housekeeping-codex");
+  const days = row.getByLabel("Keep for (days)");
+  const save = row.getByRole("button", { name: "Save", exact: true });
+  await expect(row).toContainText("1 host keeps its own value");
+  await row.getByRole("button", { name: "Codex", exact: true }).click();
+  await expect(days).toHaveValue("30");
+  await days.fill("14");
+  await save.click();
   const ask = page.getByRole("dialog", { name: "Delete more Codex sessions?" });
   await expect(ask).toContainText("2 hosts follow this rule; each deletes Codex transcripts older than 14 days");
   await expect(ask).toContainText("Hosts do not report how many sessions that is.");
   await ask.getByRole("button", { name: "Cancel" }).click();
   expect(writes).toEqual([]);
-  await card.getByRole("button", { name: "Save rule", exact: true }).click();
+  await save.click();
   await ask.getByRole("button", { name: "Save rule" }).click();
   await expect.poll(() => writes).toEqual([{ ...rule, retention_days: 14 }]);
 
   // Longer keeps more: saved directly.
-  await expect(card.getByLabel("Retention (days)")).toHaveValue("14");
-  await card.getByLabel("Retention (days)").fill("60");
-  await card.getByRole("button", { name: "Save rule", exact: true }).click();
+  await expect(days).toHaveValue("14");
+  await days.fill("60");
+  await save.click();
   await expect(ask).toHaveCount(0);
   await expect.poll(() => writes.length).toBe(2);
 });
@@ -107,33 +113,38 @@ test("automatic server cleanup turns on with a count and no run; deleting now ne
     if (path === "/admin/server-retention/run") { writes.push({ path, body }); return { id: "x", status: "running" }; }
   });
   await page.goto("/admin/settings#retention");
-  const panel = page.getByRole("region", { name: "Server history" });
-  await expect(panel).toContainText("Automatic audit, quota and receipt cleanup: Off");
-  await panel.getByRole("button", { name: "Preview eligible history" }).click();
-  await expect(panel.getByRole("table")).toContainText("37");
-  await expect(panel.getByRole("button", { name: /Delete eligible history/ })).toHaveCount(0);
+  const automatic = page.getByRole("switch", { name: "Automatic deletion" });
+  const periods = page.locator("#retention-periods");
+  const now = page.locator("#retention-now");
+  await expect(automatic).not.toBeChecked();
+  await now.getByRole("button", { name: "Delete old history now" }).click();
+  await expect(now.getByRole("table")).toContainText("37");
+  await expect(now).toContainText("Works once automatic deletion is on.");
+  await expect(now.getByRole("button", { name: /^Delete old history…/ })).toHaveCount(0);
 
   // While off, a shorter history period still deletes ended sessions and conversations: it asks, counting only those.
-  await panel.getByLabel("Inactive history (hours)").fill("12");
-  await panel.getByRole("button", { name: "Save changes", exact: true }).click();
+  await periods.getByRole("button", { name: "Retention periods" }).click();
+  await periods.getByLabel("Ended sessions (hours)").fill("12");
+  await periods.getByRole("button", { name: "Save", exact: true }).click();
   const shorten = page.getByRole("dialog", { name: "Shorten how long server history is kept?" });
-  await expect(shorten).toContainText("deletes 4 records: 4 ended portal sessions.");
+  await expect(shorten).toContainText("deletes 4 records: 4 ended sessions.");
   await shorten.getByRole("button", { name: "Cancel" }).click();
-  await panel.getByLabel("Inactive history (hours)").fill("24");
+  await periods.getByLabel("Ended sessions (hours)").fill("24");
 
-  await panel.getByRole("button", { name: "Turn on automatic cleanup…" }).click();
-  const arm = page.getByRole("dialog", { name: "Turn on automatic cleanup?" });
-  await expect(arm).toContainText("It starts right away and deletes 53 records: 37 audit records, 5 admin events, 9 quota readings, 2 command receipts.");
+  await automatic.click();
+  const arm = page.getByRole("dialog", { name: "Turn on automatic deletion?" });
+  await expect(arm).toContainText("It starts right away and deletes 53 records: 37 audit records, 5 admin events, 9 usage readings, 2 command receipts.");
+  // Nothing is claimed while the question is open.
+  await expect(page.locator("#retention-armed")).toHaveAttribute("aria-checked", "false");
   expect(previews.at(-1)).toMatchObject({ policy: { armed: true } });
-  await arm.getByRole("button", { name: "Turn on automatic cleanup" }).click();
-  await expect(panel).toContainText("Automatic audit, quota and receipt cleanup: On");
+  await arm.getByRole("button", { name: "Turn on automatic deletion" }).click();
+  await expect(automatic).toBeChecked();
   expect(writes).toEqual([{ path: "/admin/server-retention", body: { policy: { ...state.policy, armed: true }, expected_revision: "retention-fixture-v1" } }]);
 
-  await panel.getByRole("button", { name: "Preview eligible history" }).click();
-  await expect(panel.getByRole("button", { name: "Delete eligible history now", exact: true })).toBeEnabled();
+  await expect(now.getByRole("button", { name: "Delete old history…", exact: true })).toBeEnabled();
 
-  await panel.getByRole("button", { name: "Turn off automatic cleanup" }).click();
+  await automatic.click();
+  await expect(automatic).not.toBeChecked();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(panel).toContainText("Automatic audit, quota and receipt cleanup: Off");
   expect(writes.map((w) => (w.body as { policy: { armed: boolean } }).policy.armed)).toEqual([true, false]);
 });

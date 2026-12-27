@@ -1,37 +1,49 @@
 <script lang="ts">
-  import { engineLabel as labelForEngine, ENGINE_META } from "#lib/constants/engines.ts";
-  import StateBlock from "#lib/components/page/StateBlock.svelte";
-  import { tick, untrack } from "svelte";
+  /**
+   * What new sessions of an engine start with: model, effort and, for Grok, the context window. A choice
+   * saves at once and its row says how that went; the other engines stay usable meanwhile.
+   */
+  import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import Check from "@lucide/svelte/icons/check";
-  import { CODEX_MODELS, CLAUDE_MODEL_OPTIONS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
   import { modelDefaultsMutation, modelDefaultsQuery, modelDefaultsQueryKey } from "#lib/api/settings.ts";
-  import GatedFallbackNote from "./GatedFallbackNote.svelte";
   import type { ModelDefaultsEngine, ModelDefaultsUpdate, ModelDefaultsValue } from "#lib/api/types.ts";
+  import { notSaved, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { CLAUDE_MODEL_OPTIONS, CODEX_MODELS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import GatedFallbackNote from "./GatedFallbackNote.svelte";
 
   let { engine }: { engine: ModelDefaultsEngine } = $props();
   const stableEngine = untrack(() => engine);
-  const label = labelForEngine(stableEngine);
-  const labels = { codex: CODEX_MODELS, claude: CLAUDE_MODEL_OPTIONS, grok: GROK_MODEL_OPTIONS, kimi: KIMI_MODEL_OPTIONS }[stableEngine];
+  const label = engineLabel(stableEngine);
+  const models = { codex: CODEX_MODELS, claude: CLAUDE_MODEL_OPTIONS, grok: GROK_MODEL_OPTIONS, kimi: KIMI_MODEL_OPTIONS }[stableEngine];
   const query = modelDefaultsQuery(stableEngine);
   const mutation = modelDefaultsMutation(stableEngine);
   const client = useQueryClient();
   const queryKey = modelDefaultsQueryKey(stableEngine);
 
+  type Field = "model" | "effort" | "context";
   let confirmed = $state<ModelDefaultsValue | null>(null);
   let model = $state("");
   let effort = $state<string | null>(null);
   let contextWindow = $state<number | null>(null);
+  /** The row whose choice is being saved, or was saved last. */
+  let field = $state<Field>("model");
   let saving = $state(false);
   let needsRefresh = $state(false);
-  let saveError = $state("");
+  let saveError = $state<unknown>(null);
+  /** The choice sent last, for "Try again". */
+  let asked: ModelDefaultsUpdate | null = null;
   let saved = $state(false);
-  let card: HTMLElement;
 
   // A gated model is offered only while the server reports its gate open; the stored choice stays listed.
   const catalog = $derived((confirmed?.catalog ?? []).filter((entry) => !entry.entitlement || (confirmed?.entitlements ?? []).includes(entry.entitlement) || entry.model === model));
   const selected = $derived(catalog.find((entry) => entry.model === model));
-  const disabled = $derived(saving || needsRefresh || query.isPending || query.isError || !confirmed);
+  const disabled = $derived(!$authStore.can("settings.manage") || saving || needsRefresh || query.isPending || query.isError || !confirmed);
+  const modelName = (id: string) => models.find((item) => item.value === id)?.label ?? id;
+  const effortName = (id: string) => REASONING_EFFORT_OPTIONS.find((item) => item.value === id)?.label ?? id;
+  const marked = (name: string, isDefault: boolean) => (isDefault ? `${name} (default)` : name);
 
   function apply(value: ModelDefaultsValue) {
     confirmed = value;
@@ -44,8 +56,8 @@
     const data = query.data;
     if (!saving && !needsRefresh && !query.isError && data) {
       untrack(() => {
-        // Query observers batch notifications. Ignore a previous snapshot still
-        // in the store after a write has already replaced the cached value.
+        // Query observers batch notifications. Ignore a previous snapshot still in the store after a
+        // write has already replaced the cached value.
         if (data !== client.getQueryData(queryKey)) return;
         if (confirmed && (confirmed.model !== data.model || confirmed.reasoning_effort !== data.reasoning_effort || confirmed.context_window !== data.context_window)) saved = false;
         apply(data);
@@ -62,135 +74,93 @@
     }
   }
 
-  async function save(update: ModelDefaultsUpdate, focused: HTMLInputElement) {
+  async function save(update: ModelDefaultsUpdate, changed: Field) {
     if (disabled || !confirmed) return;
     if (stableEngine === "grok" && update.context_window === undefined) {
       const entry = catalog.find((item) => item.model === update.model);
-      const nextWindow = contextWindow !== null && entry?.context_windows?.includes(contextWindow)
-        ? contextWindow : entry?.default_context_window;
+      const nextWindow = contextWindow !== null && entry?.context_windows?.includes(contextWindow) ? contextWindow : entry?.default_context_window;
       if (nextWindow !== undefined) update = { ...update, context_window: nextWindow };
     }
     if (update.model === model && update.reasoning_effort === effort && (update.context_window ?? null) === contextWindow) return;
     const previous = confirmed;
+    field = changed;
     saving = true;
     saved = false;
-    saveError = "";
+    saveError = null;
+    asked = update;
     model = update.model;
     effort = update.reasoning_effort ?? null;
     contextWindow = update.context_window ?? null;
     try {
       // A read begun before this write must never put the old selection back.
       await client.cancelQueries({ queryKey });
-      // A stored Mythos default shown as its fallback (gate closed) is sent as
-      // stored: an effort change must not replace it with the fallback.
+      // A stored Mythos default shown as its fallback (gate closed) is sent as stored: an effort change
+      // must not replace it with the fallback.
       const fallback = previous.gated_fallback;
       const value = await mutation.mutateAsync(fallback && update.model === fallback.rendered ? { ...update, model: fallback.stored } : update);
-      // The shared mutation invalidates on settlement. Replace that overlapping
-      // read with the authoritative write response.
+      // The shared mutation invalidates on settlement. Replace that overlapping read with the
+      // authoritative write response.
       await client.cancelQueries({ queryKey });
       client.setQueryData(queryKey, value);
       apply(value);
       saved = true;
     } catch (error) {
       apply(previous);
-      saveError = error instanceof Error ? error.message : "The settings could not be saved.";
+      saveError = error;
       await client.cancelQueries({ queryKey });
-      // A lost response may still have committed the write. Reconcile before
-      // another selection; failed reads keep the controls locked.
+      // A lost response may still have committed the write. Reconcile before another choice; a failed
+      // read keeps the controls locked.
       await refresh();
+      const lost = confirmed?.model === update.model && confirmed.reasoning_effort === (update.reasoning_effort ?? null) && (confirmed.context_window ?? null) === (update.context_window ?? null);
+      if (lost) { saveError = null; saved = true; }
     } finally {
       saving = false;
-      await tick();
-      // Disabled native inputs lose focus. Restore only if the operator has
-      // not moved on to another control or engine.
-      if (document.activeElement === document.body || document.activeElement === focused) {
-        card.querySelector<HTMLInputElement>(`input[name="${focused.name}"]:checked:not(:disabled)`)?.focus({ preventScroll: true });
-      }
     }
   }
 
-  function chooseModel(value: string, input: HTMLInputElement) {
+  function chooseModel(value: string) {
     const entry = catalog.find((item) => item.model === value);
-    if (entry) void save({ model: value, reasoning_effort: entry.default_effort }, input);
+    if (entry) void save({ model: value, reasoning_effort: entry.default_effort }, "model");
   }
+  const report = (row: Field) => ({ pending: saving && field === row, saved: saved && field === row, error: saveError && field === row ? notSaved(saveError) : null, onRetry: () => { if (asked) void save(asked, row); } });
 </script>
 
-<!-- Named region (the engine's Section heading is the visible title); radios auto-save. -->
-<section bind:this={card} aria-label={label} class="min-w-0">
-  {#if query.isPending}
-    <StateBlock state="loading" rows={2} message={`Loading ${label} defaults`} />
-  {:else}
-   <div class="flex flex-wrap items-start gap-x-8 gap-y-4">
-    <fieldset {disabled} class="min-w-0 flex-1 basis-72">
-      <legend class="mb-1.5 text-body-sm font-medium">Default model</legend>
-      <div class="grid grid-cols-2 gap-1.5 rounded-md bg-muted p-1">
-        {#each catalog as entry (entry.model)}
-          <label class="relative min-w-0 cursor-pointer">
-            <input type="radio" name={`${stableEngine}-quick-model`} value={entry.model} checked={model === entry.model}
-              onchange={(event) => chooseModel(entry.model, event.currentTarget)} class="peer sr-only" />
-            <span class="flex min-h-9 items-center justify-between gap-2 rounded-md px-3 py-1.5 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
-              <span class="min-w-0 break-words">{labels.find((item) => item.value === entry.model)?.label ?? entry.model}</span>
-              <Check class={`h-4 w-4 shrink-0 ${model === entry.model ? "opacity-100" : "opacity-0"}`} aria-hidden="true" />
-            </span>
-          </label>
-        {/each}
-      </div>
-    </fieldset>
-
-    <fieldset {disabled} class="min-w-0 flex-1 basis-72">
-      <legend class="mb-1.5 text-body-sm font-medium">{stableEngine === "claude" ? "Effort level" : "Reasoning effort"}</legend>
-      {#if selected && selected.persistent_efforts.length > 0}
-        <div class="grid grid-cols-3 gap-1 rounded-md bg-muted p-1">
-          {#each selected.persistent_efforts as value (value)}
-            <label class="relative min-w-0 cursor-pointer">
-              <input type="radio" name={`${stableEngine}-quick-effort`} {value} checked={effort === value}
-                onchange={(event) => void save({ model, reasoning_effort: value }, event.currentTarget)} class="peer sr-only" />
-              <span class="flex min-h-9 flex-col items-center justify-center rounded-md px-1 py-1 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
-                {REASONING_EFFORT_OPTIONS.find((item) => item.value === value)?.label ?? value}
-                {#if value === selected.default_effort}<span class="text-caption font-normal">Default</span>{/if}
-              </span>
-            </label>
-          {/each}
-        </div>
-      {:else if selected}
-        <p class="rounded-md bg-muted px-3 py-2 text-body-sm text-muted-foreground">No effort setting</p>
-      {/if}
-    </fieldset>
-
-    {#if stableEngine === "grok" && selected?.context_windows?.length}
-      <fieldset {disabled} class="min-w-0 flex-1 basis-72">
-        <legend class="mb-1.5 text-body-sm font-medium">Context window</legend>
-        <div class="grid grid-cols-2 gap-1.5 rounded-md bg-muted p-1">
-          {#each selected.context_windows as value (value)}
-            <label class="relative min-w-0 cursor-pointer">
-              <input type="radio" name={`${stableEngine}-quick-context`} {value} checked={contextWindow === value}
-                onchange={(event) => void save({ model, reasoning_effort: effort, context_window: value }, event.currentTarget)} class="peer sr-only" />
-              <span class="flex min-h-9 flex-col items-center justify-center rounded-md px-3 py-1 text-body-sm font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-wait peer-disabled:opacity-60">
-                {value / 1_000}k tokens
-                {#if value === selected.default_context_window}<span class="text-caption font-normal">Default</span>{/if}
-              </span>
-            </label>
-          {/each}
-        </div>
-        <p class="mt-1 text-caption text-muted-foreground">Default for new Grok sessions.</p>
-      </fieldset>
-    {/if}
-   </div>
-  {/if}
-
-  <div class="mt-3 min-h-5 text-caption text-muted-foreground" role="status" aria-live="polite">
-    {#if saving}Saving…{:else if needsRefresh && query.isFetching}Refreshing saved settings…{:else if saved}Saved{:else}Selections save automatically.{/if}
-  </div>
-  <GatedFallbackNote fallback={stableEngine === "claude" ? confirmed?.gated_fallback : null} />
-  {#if confirmed?.stored_model}
-    <p class="text-caption text-muted-foreground">Saved model {confirmed.stored_model} → {confirmed.model} under the current models policy.</p>
-  {/if}
-  {#if saveError}
-    <p class="mt-2 text-body-sm text-destructive" role="alert">Could not save: {saveError}</p>
-  {/if}
+{#if query.isPending}
+  <div class="px-4 py-1"><StateBlock state="loading" rows={2} message={`Loading ${label} defaults`} /></div>
+{:else}
   {#if query.isError}
-    <div class="mt-2">
-      <StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load the latest ${label} defaults: ${query.error.message}.`} description={query.data ? "Showing the last loaded defaults." : undefined} onRetry={refresh} busy={query.isFetching || saving} retryLabel={`Retry ${label} defaults`} />
+    <div class="px-4 py-3">
+      <StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={`Could not load the latest ${label} defaults: ${query.error.message}`} description={query.data ? "Showing the last loaded defaults." : undefined} onRetry={refresh} busy={query.isFetching || saving} retryLabel={`Retry ${label} defaults`} />
     </div>
   {/if}
-</section>
+  {#if confirmed}
+    <SettingsRow label="Default model" labelFor="{stableEngine}-default-model" {...report("model")}>
+      {#snippet info()}<p>Each model brings its own default effort; choosing one sets both.</p><p>Sessions that are running keep theirs.</p>{/snippet}
+      {#snippet note()}
+        {#if stableEngine === "claude"}<GatedFallbackNote fallback={confirmed?.gated_fallback} />{/if}
+        {#if confirmed?.stored_model}<p class="text-body-sm text-muted-foreground">{modelName(confirmed.stored_model)} is stored, but only current models may start.</p>{/if}
+      {/snippet}
+      {#snippet control()}
+        <SimpleSelect id="{stableEngine}-default-model" value={model} options={catalog.map((entry) => ({ value: entry.model, label: modelName(entry.model) }))} {disabled} onValueChange={chooseModel} />
+      {/snippet}
+    </SettingsRow>
+    {#if selected?.persistent_efforts.length}
+      <SettingsRow label="Effort" labelFor="{stableEngine}-default-effort" {...report("effort")}>
+        {#snippet control()}
+          <SimpleSelect id="{stableEngine}-default-effort" value={effort ?? ""} options={selected.persistent_efforts.map((value) => ({ value, label: marked(effortName(value), value === selected.default_effort) }))} {disabled}
+            onValueChange={(value) => void save({ model, reasoning_effort: value }, "effort")} />
+        {/snippet}
+      </SettingsRow>
+    {:else if selected}
+      <SettingsRow label="Effort" value="No effort setting" />
+    {/if}
+    {#if stableEngine === "grok" && selected?.context_windows?.length}
+      <SettingsRow label="Context window" labelFor="grok-default-context" {...report("context")}>
+        {#snippet control()}
+          <SimpleSelect id="grok-default-context" value={contextWindow === null ? "" : String(contextWindow)} options={(selected.context_windows ?? []).map((value) => ({ value: String(value), label: marked(`${value / 1_000}k tokens`, value === selected.default_context_window) }))} {disabled}
+            onValueChange={(value) => void save({ model, reasoning_effort: effort, context_window: Number(value) }, "context")} />
+        {/snippet}
+      </SettingsRow>
+    {/if}
+  {/if}
+{/if}

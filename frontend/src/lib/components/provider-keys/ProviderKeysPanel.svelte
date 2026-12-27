@@ -1,20 +1,20 @@
 <script lang="ts">
   /**
-   * One provider's tab of API keys (OpenAI keys, Anthropic keys, …): the real
-   * provider API keys a gateway API spends while it is answered by a provider
-   * API key. Not the gateway client keys of the Gateway keys tab, and never two
-   * providers in one table. Built from `GET /admin/provider-keys` alone, which
-   * carries each provider's surface, source, fallback, key order and counts, so
-   * a viewer without `settings.read` sees it too.
+   * The Provider keys tab: your own keys at the providers, one group each, spent only where a provider
+   * answers instead of a subscription. Built from `GET /admin/provider-keys` alone, so a viewer without
+   * `settings.read` sees it too. A provider whose engine is off is left out unless a link names it.
    */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import Plus from "@lucide/svelte/icons/plus";
-  import { StateBlock } from "#lib/components/page/index.ts";
+  import { providerForHash } from "#lib/components/api-keys/tabs.ts";
+  import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
+  import { IconAction, ReadOnly, SettingsGroup, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import ProviderKeyTable from "./ProviderKeyTable.svelte";
+  import ProviderGroup from "./ProviderGroup.svelte";
   import ProviderKeyDialog from "./ProviderKeyDialog.svelte";
   import CreditCorrectionDialog from "./CreditCorrectionDialog.svelte";
   import { displayOrder, failoverOrder, isUsable, keyErrorText, moveAmong, pinsClearedText, removalConsequence, VERIFICATION } from "./provider-key-model";
@@ -26,9 +26,15 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
+  import { plural, type Verdict, type VerdictPart } from "#lib/verdict/verdict.ts";
 
-  type Props = { provider: ProviderId };
-  let { provider: providerId }: Props = $props();
+  type Props = {
+    /** Set by the page's "Add key" button. */
+    adding: boolean;
+    /** The page's one line about the keys; null while they load and when there are none. */
+    verdict?: Verdict | null;
+  };
+  let { adding = $bindable(false), verdict = $bindable(null) }: Props = $props();
 
   const qc = useQueryClient();
   const query = providerKeysQuery();
@@ -36,17 +42,34 @@
   const canManage = $derived($authStore.can("keys.manage"));
 
   const data = $derived(query.data);
-  const row = $derived(data?.providers.find((p) => p.provider === providerId) ?? null);
-  // A switched-off engine is not part of the fleet (INT-1): its provider's keys are kept
-  // server-side, and its tab says so instead of listing them.
-  const engineOn = $derived(!row || $fleet.isEnabled(row.engine));
-  const providers = $derived(row && engineOn ? [row] : []);
-  const keysOf = (provider: ProviderId) => failoverOrder((data?.keys ?? []).filter((k) => k.provider === provider));
-  const providerOf = (provider: string) => data?.providers.find((p) => p.provider === provider) ?? null;
-  const storedHere = $derived(keysOf(providerId).length);
+  const keysOf = (provider: ProviderId) => failoverOrder((data?.keys ?? []).filter((key) => key.provider === provider));
+  const providerOf = (provider: string) => data?.providers.find((entry) => entry.provider === provider) ?? null;
+
+  const linked = $derived(providerForHash(page.url.hash));
+  const all = $derived(data?.providers ?? []);
+  const offered = $derived(all.filter((entry) => $fleet.isEnabled(entry.engine)));
+  const hidden = $derived(all.filter((entry) => !$fleet.isEnabled(entry.engine) && entry.provider !== linked));
+  const stocked = $derived(offered.filter((entry) => keysOf(entry.provider).length > 0));
+  const without = $derived(offered.filter((entry) => keysOf(entry.provider).length === 0));
+  const off = $derived(all.find((entry) => entry.provider === linked && !$fleet.isEnabled(entry.engine)) ?? null);
+  const storedOff = $derived(off ? keysOf(off.provider).length : 0);
+
+  $effect(() => {
+    const keys = offered.flatMap((entry) => keysOf(entry.provider));
+    const waits = offered.filter((entry) => entry.source === "upstream" && !keysOf(entry.provider).some(isUsable));
+    const usable = keys.filter(isUsable).length;
+    const rejected = keys.filter((key) => key.verification_state === "invalid").length;
+    const parts: VerdictPart[] = [
+      ...(waits.length ? [{ text: waits.length === 1 ? `${waits[0]!.label} needs a key that works` : `${waits.length} providers need a key that works`, tone: "warning" as const }] : []),
+      ...(keys.length ? [{ text: plural(usable, "provider key ready", "provider keys ready"), tone: "muted" as const }] : []),
+      ...(rejected ? [{ text: `${rejected} rejected`, tone: "muted" as const }] : []),
+    ];
+    verdict = parts.length ? { lead: parts[0]!, parts: parts.slice(1) } : null;
+  });
 
   let dialogOpen = $state(false);
-  let editing = $state<ProviderKey | null>(null);
+  let editingId = $state<number | null>(null);
+  const editing = $derived(data?.keys.find((key) => key.id === editingId) ?? null);
   let dialogProvider = $state<ProviderId | null>(null);
   let verifying = $state<Set<number>>(new Set());
   let busyProvider = $state<string | null>(null);
@@ -62,6 +85,8 @@
   let pauseTarget = $state<ProviderKey | null>(null);
   let pauseOpen = $state(false);
   let pauseError = $state<string | null>(null);
+
+  function askDelete(key: ProviderKey): void { deleteError = null; deleteTarget = key; deleteOpen = true; }
 
   const deleteConsequence = $derived(deleteTarget ? consequence(deleteTarget) : null);
   const pauseConsequence = $derived(pauseTarget ? consequence(pauseTarget) : null);
@@ -96,17 +121,12 @@
     });
   }
 
-  function openCreate(provider: ProviderId | null = null): void {
-    editing = null;
+  function openKey(key: ProviderKey | null, provider: ProviderId | null = null): void {
+    editingId = key?.id ?? null;
     dialogProvider = provider;
     dialogOpen = true;
   }
-
-  function openEdit(key: ProviderKey): void {
-    editing = key;
-    dialogProvider = key.provider;
-    dialogOpen = true;
-  }
+  $effect(() => { if (adding) { adding = false; openKey(null); } });
 
   async function verify(key: ProviderKey): Promise<void> {
     if (verifying.has(key.id)) return;
@@ -117,12 +137,12 @@
       replace([record]);
       const verdict = VERIFICATION[record.verification_state].label;
       announcement = `${record.label}: ${verdict}${record.verification_reason ? `, ${record.verification_reason}` : ""}`;
-      if (record.verification_state === "valid") toast.success(`${record.label} verified`);
+      if (record.verification_state === "valid") toast.success(`${record.label} works`);
       else toast.error(`${record.label}: ${verdict}`, { description: record.verification_reason ?? undefined });
     } catch (err) {
       const text = describe(err, providerOf(key.provider));
-      actionErrors = { ...actionErrors, [key.provider]: `Could not verify ${key.label}. ${text}` };
-      toast.error(`Could not verify ${key.label}`, { description: text });
+      actionErrors = { ...actionErrors, [key.provider]: `Could not check ${key.label}. ${text}` };
+      toast.error(`Could not check ${key.label}`, { description: text });
     } finally {
       const next = new Set(verifying);
       next.delete(key.id);
@@ -203,8 +223,8 @@
     },
     onSuccess: (_result, { key, previous }) => {
       const text = key
-        ? `${key.label} is now used first${key.credit ? " while its credit lasts" : ""}`
-        : `${previous?.label ?? "The key"} is no longer used first; the normal order applies`;
+        ? `${key.label} now goes first${key.credit ? " while its credit lasts" : ""}`
+        : `${previous?.label ?? "The key"} no longer goes first; the usual order applies`;
       announcement = text;
       toast.success(text);
     },
@@ -228,6 +248,7 @@
       qc.setQueryData<ProviderKeysValue>(providerKeysQueryKey, (current) => current && { ...current, keys: current.keys.filter((k) => k.id !== key.id) });
       toast.success(`${key.label} deleted`);
       deleteOpen = false;
+      dialogOpen = false;
       deleteTarget = null;
     },
     onError: (err, key) => {
@@ -240,98 +261,85 @@
   }));
 </script>
 
-<div class="space-y-6">
-  <div class="flex flex-wrap items-start justify-between gap-3">
-    <p class="max-w-prose text-body-sm text-muted-foreground">
-      API keys of your {row?.label ?? "provider"} account. A gateway API spends them only while it is answered by a provider API key; they never leave this server.
-      {#if row?.credit_supported}A key can carry the monthly API credit your plan includes; the bar shows what is left by this server's estimate.{/if}
-    </p>
-    {#if canManage && providers.length > 0}<Button onclick={() => openCreate(providerId)}><Plus class="h-4 w-4" />Add key</Button>{/if}
-  </div>
-
-  {#if !canManage}
-    <p class="text-body-sm text-muted-foreground">Read-only: adding, changing, ordering and deleting provider keys requires the <code class="font-mono">keys.manage</code> capability.</p>
-  {/if}
+<div class="space-y-8">
+  {#if !canManage}<ReadOnly needs="keys.manage" />{/if}
   <p class="sr-only" role="status" aria-live="polite">{announcement}</p>
 
   {#if query.isPending}
-    <StateBlock state="loading" />
+    <StateBlock state="loading" message="Loading provider keys" />
   {:else if query.isError && !data}
-    <StateBlock state="error" cause={query.error} message={`Could not load provider keys: ${errorText(query.error)}`} onRetry={() => void query.refetch()} />
+    <StateBlock state="error" cause={query.error} message={`Could not load the provider keys: ${errorText(query.error)}`} onRetry={() => void query.refetch()} />
   {:else if data}
-    {#if query.isError}
-      <StateBlock state="error" cause={query.error} message={`Refresh failed. Showing previously loaded keys. ${errorText(query.error)}`} onRetry={() => void query.refetch()} />
+    {#if query.isError}<StateBlock state="stale" cause={query.error} message="Could not refresh the provider keys" onRetry={() => void query.refetch()} busy={query.isFetching} />{/if}
+    {#if off}
+      <section id={`provider-${off.provider}`} class="scroll-mt-20" aria-label={`${off.label} keys`}>
+        <StateBlock state="disabled" message={`${engineLabel(off.engine)} is switched off`} description={`So no ${off.label} key can be used.${storedOff ? ` ${storedOff} stored ${storedOff === 1 ? "key is" : "keys are"} kept.` : ""}`}>
+          {#snippet action()}<Button variant="outline" href={resolve("engines")}>Open Engines</Button>{/snippet}
+        </StateBlock>
+      </section>
     {/if}
-    {#if !row}
-      <StateBlock state="empty" message="Unknown provider" description="This server does not list this provider." />
-    {:else if !engineOn}
-      <StateBlock
-        state="empty"
-        message={`${engineLabel(row.engine)} is switched off`}
-        description={`${row.label} keys belong to the ${engineLabel(row.engine)} engine, which is switched off fleet-wide, so none of them can be used.${storedHere ? ` ${storedHere} stored ${storedHere === 1 ? "key is" : "keys are"} kept.` : ""}`}
-      >
-        {#snippet action()}<Button variant="outline" href={resolve("engines")}>Open Engines</Button>{/snippet}
-      </StateBlock>
-    {:else}
-      <ProviderKeyTable
-        provider={row}
-        keys={keysOf(row.provider)}
+    {#each stocked as provider (provider.provider)}
+      <ProviderGroup
+        {provider}
+        keys={keysOf(provider.provider)}
         {canManage}
-        {verifying}
-        busy={busyProvider === row.provider}
-        error={actionErrors[row.provider] ?? null}
-        onAdd={() => openCreate(row.provider)}
-        onEdit={openEdit}
-        onVerify={(key) => void verify(key)}
+        checking={verifying}
+        busy={busyProvider === provider.provider}
+        error={actionErrors[provider.provider] ?? null}
+        onAdd={() => openKey(null, provider.provider)}
+        onOpen={openKey}
+        onCheck={(key) => void verify(key)}
         onToggle={toggle}
-        onDelete={(key) => { deleteError = null; deleteTarget = key; deleteOpen = true; }}
+        onDelete={askDelete}
         onMove={move}
-        onUse={(key) => useMutation.mutate({ provider: key.provider, key, previous: keysOf(key.provider).find((k) => k.id === row.preferred_key_id) ?? null })}
-        onStopPreferring={(key) => useMutation.mutate({ provider: key.provider, key: null, previous: key })}
+        onPrefer={(key) => useMutation.mutate({ provider: provider.provider, key, previous: keysOf(provider.provider).find((entry) => entry.id === provider.preferred_key_id) ?? null })}
         onCorrectCredit={(key) => { creditTarget = key; creditOpen = true; }}
       />
+    {/each}
+    {#if without.length}
+      <SettingsGroup title={stocked.length ? "No key yet" : "No keys yet"} description={stocked.length ? undefined : "You need one only where a provider answers instead of a subscription."}>
+        {#each without as entry (entry.provider)}
+          {@const api = entry.base_path ?? "Its API"}
+          <SettingsRow id={`provider-${entry.provider}`} engine={entry.engine} label={entry.label} description={entry.source === "upstream" ? undefined : `A subscription answers ${api}.`} note={entry.source === "upstream" ? missing : undefined}>
+            {#snippet control()}{#if canManage}<IconAction label={`Add ${entry.label} key`} onclick={() => openKey(null, entry.provider)}><Plus aria-hidden="true" /></IconAction>{/if}{/snippet}
+          </SettingsRow>
+          {#snippet missing()}<p role="status" class="text-body-sm text-warning">{entry.fallback ? `${api} needs one: until then a subscription answers and uses up its limit.` : `${api} needs one: until then its requests fail (503).`}</p>{/snippet}
+        {/each}
+      </SettingsGroup>
     {/if}
+    <HiddenEngineNote count={hidden.reduce((sum, entry) => sum + keysOf(entry.provider).length, 0)} />
   {/if}
 </div>
 
-{#if canManage}
-  <CreditCorrectionDialog bind:open={creditOpen} target={creditTarget} providerLabel={row?.label ?? "provider"} />
-{/if}
-{#if canManage}
-  <ProviderKeyDialog bind:open={dialogOpen} {providers} {editing} defaultProvider={dialogProvider} />
-{/if}
+<ProviderKeyDialog bind:open={dialogOpen} providers={offered} {editing} keys={data?.keys ?? []} defaultProvider={dialogProvider} {canManage} checking={verifying} busy={busyProvider !== null} onCheck={(key) => void verify(key)} onToggle={toggle} onDelete={askDelete} />
+{#if canManage}<CreditCorrectionDialog bind:open={creditOpen} target={creditTarget} providerLabel={creditTarget ? (providerOf(creditTarget.provider)?.label ?? "the provider") : "the provider"} />{/if}
 
 <ConfirmDialog
   bind:open={deleteOpen}
-  size="md"
-  title={deleteTarget ? `Delete ${deleteTarget.label}?` : "Delete provider key?"}
-  description={deleteTarget ? `The ${providerOf(deleteTarget.provider)?.label ?? ""} key ${deleteTarget.key_hint} is removed from this server. It cannot be shown or restored; your provider account keeps it.` : undefined}
+  title={`Delete ${deleteTarget?.label ?? "this key"}?`}
+  description={deleteTarget ? `The ${providerOf(deleteTarget.provider)?.label ?? ""} key ${deleteTarget.key_hint} is removed from this server and cannot be restored. Your provider account keeps it.` : undefined}
   confirmLabel="Delete key"
   busyLabel="Deleting…"
   destructive
   busy={deleteMutation.isPending}
   error={deleteError}
   onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget); }}
-  onClose={() => { deleteTarget = null; deleteError = null; }}
+  onClose={() => { deleteError = null; }}
 >
-  {#if deleteConsequence}
-    <p class={deleteConsequence.lastUsable ? "text-body-sm text-warning" : "text-body-sm text-muted-foreground"}>{deleteConsequence.text}</p>
-    {#if deleteTarget && pinsClearedText(deleteTarget, providerOf(deleteTarget.provider)?.base_path ?? null)}
-      <p class="text-body-sm text-muted-foreground">{pinsClearedText(deleteTarget, providerOf(deleteTarget.provider)?.base_path ?? null)}</p>
-    {/if}
+  {#if deleteTarget && deleteConsequence}
+    <p class={["text-body-sm", deleteConsequence.lastUsable ? "text-warning" : "text-muted-foreground"]}>{deleteConsequence.text} {pinsClearedText(deleteTarget, providerOf(deleteTarget.provider)?.base_path ?? null)}</p>
   {/if}
 </ConfirmDialog>
 
 <ConfirmDialog
   bind:open={pauseOpen}
-  size="md"
-  title={pauseTarget ? `Pause ${pauseTarget.label}?` : "Pause provider key?"}
+  title={`Pause ${pauseTarget?.label ?? "this key"}?`}
   confirmLabel="Pause key"
   busyLabel="Pausing…"
   busy={stateMutation.isPending}
   error={pauseError}
   onConfirm={() => { if (pauseTarget) stateMutation.mutate(pauseTarget); }}
-  onClose={() => { pauseTarget = null; pauseError = null; }}
+  onClose={() => { pauseError = null; }}
 >
   {#if pauseConsequence}<p class="text-body-sm text-warning">{pauseConsequence.text}</p>{/if}
 </ConfirmDialog>

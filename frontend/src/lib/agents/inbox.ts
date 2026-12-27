@@ -8,7 +8,7 @@
  * Overview, Chatty and the rail badge count with (`needsOperatorListed`: the
  * row's server `liveness`). The client's daemon join only words the row and
  * places the others: listed agents (live, or a sleeping daemon conversation)
- * and live rooms are in Current. An agent with an open question that the
+ * and live rooms stand above Recent. An agent with an open question that the
  * server does not list is not in Needs you (the server refuses
  * `agent_offline`); it leads Recent with the muted "Open question" marker
  * (PLAN §6 decision 4, audit AGENTS-05 and AGENTS-11).
@@ -18,7 +18,7 @@
  * row is, and never a Needs-you item or count (audit AGENTS-07).
  *
  * Host access requests, account sign-ins and uncertain starts stay out (PLAN §6
- * decision 2): the Overview, the top bar and the Start sheet own them.
+ * decision 2): the Overview, the sidebar and the Start sheet own them.
  */
 import type { AgentSessionRow } from "../api/agentSessions";
 import type { DaemonHost } from "../api/hostDaemons";
@@ -189,15 +189,11 @@ export function needsOperatorListed(row: NeedsRow): boolean {
 export type NeedsRow = Pick<AgentSessionRow, "liveness" | "read_only" | "relay_ready" | "presence" | "receiver" | "activity" | "active_turn_started_at" | "needs_operator">;
 
 /**
- * What the empty conversation pane says about agents that need the operator: they lead the
- * Current list, or a filter or the Recent list hides them (audit AGENTS-05c). Empty at zero.
+ * What the empty conversation pane says about agents that need the operator. Those a filter hides
+ * are the list's to name, with the way to them (INT-7: one thing is said once). Empty at zero.
  */
-export function needsPaneText(total: number, shown: number, list: "current" | "recent"): string {
-  if (total <= 0) return "";
-  const lead = total === 1 ? "1 agent needs you." : `${total} agents need you.`;
-  if (list === "recent") return `${lead} Show Current to see ${total === 1 ? "it" : "them"}.`;
-  if (shown >= total) return `${lead} They lead the list.`;
-  return shown > 0 ? `${lead} Filters hide ${total - shown}; clear them to see all.` : `${lead} Clear filters to see ${total === 1 ? "it" : "them"}.`;
+export function needsPaneText(total: number): string {
+  return total <= 0 ? "" : total === 1 ? "1 agent needs you and leads the list." : `${total} agents need you and lead the list.`;
 }
 
 /** How many listed agents need the operator. */

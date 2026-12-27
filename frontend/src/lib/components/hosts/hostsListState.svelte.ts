@@ -1,8 +1,8 @@
 /**
  * URL-synced state for the hosts list: one status filter, optional attribute
- * filters ("More filters"), search and sort. Without a `sort` parameter the rows
+ * filters ("Filter"), search and sort. Without a `sort` parameter the rows
  * are grouped by status (Offline, Online; what needs the operator first inside each,
- * host-groups.ts); choosing a sort turns the grouping off, and "Group by state"
+ * host-groups.ts); choosing a sort turns the grouping off, and "By state"
  * (`setSort("group")`) turns it back on. Construct it during component init (it
  * registers an effect for the debounced search).
  */
@@ -27,19 +27,19 @@ export type SortField = "group" | "fqdn" | "last_refresh";
 export type SortDir = "asc" | "desc";
 
 export const STATUS_OPTIONS: Array<{ id: StatusFilter; label: string }> = [
-  { id: "all", label: "All hosts" },
+  { id: "all", label: "All" },
   { id: "online", label: "Online" },
   { id: "offline", label: "Offline" },
-  { id: "attention", label: "Needs attention" },
+  { id: "attention", label: "Needs you" },
 ];
 
-export const FLAG_OPTIONS: Array<{ id: FlagFilter; label: string; hint: string }> = [
-  { id: "vip", label: "Priority hosts", hint: "VIP" },
-  { id: "roaming", label: "Allows IP changes", hint: "roaming" },
-  { id: "secure", label: "Trusted hosts", hint: "secure" },
-  { id: "insecure", label: "Untrusted hosts", hint: "insecure" },
+export const FLAG_OPTIONS: Array<{ id: FlagFilter; label: string }> = [
+  { id: "vip", label: "VIP hosts" },
+  { id: "roaming", label: "Allows IP changes" },
+  { id: "secure", label: "Trusted hosts" },
+  { id: "insecure", label: "Untrusted hosts" },
   // A fleet-on engine without a canonical credential (HOSTS-18); the URL id stays `unprovisioned`.
-  { id: "unprovisioned", label: "No credentials yet", hint: "unprovisioned" },
+  { id: "unprovisioned", label: "No credentials yet" },
 ];
 
 const STATUS_IDS = STATUS_OPTIONS.map((o) => o.id);

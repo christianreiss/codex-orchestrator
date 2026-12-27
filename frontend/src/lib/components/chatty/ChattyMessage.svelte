@@ -1,38 +1,30 @@
 <script lang="ts">
   /**
-   * One message of the Chatty timeline: the operator's request, or the body of
-   * Chatty's answer/question (its turn frame shows who answered and when): verified links, action
-   * buttons (expanding into the inline change card), live entity cards,
-   * follow-up suggestions and sources. Model IDs live in Details, not in the header.
+   * What Chatty says: its text, live cards, ways on, one quiet line about the answer, and replies the operator
+   * can give with one click. Those stand at the right, where the operator's own messages are. An action button
+   * opens the change card under it. The turn's frame around it says who speaks and when.
    */
+  import { tick } from "svelte";
+  import { slide } from "svelte/transition";
   import { resolve } from "$app/paths";
   import type { ChattyElement, ChattyEvent } from "#lib/api/chatty.ts";
-  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
-  import MessageFrame from "#lib/components/portal/MessageFrame.svelte";
-  import MarkdownBody from "#lib/components/portal/MarkdownBody.svelte";
+  import { IconAction } from "#lib/components/page/index.ts";
+  import MessageContent from "#lib/components/portal/MessageContent.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
-  import { tick } from "svelte";
-  import { chattyPath, entityCard, type EntityCardData } from "./elements";
-  import type { ProposalCards } from "./proposals.svelte";
-  import EntityCard from "./EntityCard.svelte";
-  import { actionPath, chattyAction, isExpired, type ChattyActionElement } from "./actions";
+  import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { motionMs } from "#lib/utils/motion.ts";
   import ActionProposal from "./ActionProposal.svelte";
+  import { actionPath, chattyAction, isExpired, type ChattyActionElement } from "./actions";
+  import { chattyPath, entityCard, type EntityCardData } from "./elements";
+  import EntityCard from "./EntityCard.svelte";
+  import type { ProposalCards } from "./proposals.svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
-  import BookOpen from "@lucide/svelte/icons/book-open";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import FolderKanban from "@lucide/svelte/icons/folder-kanban";
-  import Library from "@lucide/svelte/icons/library";
-  import ListFilter from "@lucide/svelte/icons/list-filter";
-  import MessageSquarePlus from "@lucide/svelte/icons/message-square-plus";
-  import PencilLine from "@lucide/svelte/icons/pencil-line";
-  import Play from "@lucide/svelte/icons/play";
+  import Info from "@lucide/svelte/icons/info";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
-  import Server from "@lucide/svelte/icons/server";
-  import { TONE_ICON } from "./tones";
-  import UserRoundCog from "@lucide/svelte/icons/user-round-cog";
-  import Waypoints from "@lucide/svelte/icons/waypoints";
 
   type Props = {
     event: ChattyEvent;
@@ -43,7 +35,7 @@
     canSend: boolean;
     clock: number;
     retryable: boolean;
-    /** Open action-button cards and their state, owned by the panel so a minimize keeps them. */
+    /** Open change cards and their state, owned by the panel so that closing it keeps them. */
     proposals: ProposalCards;
     onSend: (text: string) => void;
     onRetry: () => void;
@@ -58,129 +50,108 @@
   const elements = $derived(event.body.elements ?? []);
   const links = $derived(elements.filter((e): e is LinkElement => e?.type === "link" && typeof e.label === "string" && !!chattyPath(e.path)));
   const suggestions = $derived(latest ? elements.flatMap((e) => (e?.type === "suggestion" && typeof e.text === "string" && e.text.trim() ? [e.text] : [])) : []);
-  const buttons = $derived(elements.flatMap((e) => { const action = chattyAction(e); return action && (readOnly ? action.risk === "safe" && actionPath(action) : action.risk !== "safe" || actionPath(action)) ? [action] : []; }));
+  const actions = $derived(elements.flatMap((e) => { const action = chattyAction(e); return action && (readOnly ? action.risk === "safe" && actionPath(action) : action.risk !== "safe" || actionPath(action)) ? [action] : []; }));
   const cards = $derived(elements.flatMap((e) => { const card = entityCard(e); return card ? [card] : []; }) as EntityCardData[]);
-  const riskIcons = { safe: ListFilter, confirm: Play, danger: TONE_ICON.danger } as const;
+  const options = $derived(event.kind === "question" && asking ? (event.body.options ?? []) : []);
+  const sources = $derived(event.body.sources ?? []);
+  const omitted = $derived(event.body.elements_omitted ?? 0);
+  const engine = $derived(typeof event.body.engine === "string" && isEngine(event.body.engine) ? engineLabel(event.body.engine) : null);
+  /** A reply the operator can give with one click: the shape of their own message, not yet said. */
+  const REPLY = "chatty-reply-pill inline-flex min-h-9 max-w-full items-center rounded-2xl rounded-br-md border bg-background px-3.5 py-1.5 text-left text-body text-foreground outline-hidden transition-colors duration-operator hover:border-primary/50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground";
+  /** The replies end where the operator's messages do: past the column that holds the time. */
+  const REPLIES = "flex flex-wrap justify-end gap-2 pt-1 @xl/chat:-mr-[5.25rem]";
   const riskHint = { safe: "", confirm: " (asks for confirmation)", danger: " (dangerous: type the name to confirm)" } as const;
-  const linkIcons: Record<string, typeof ArrowRight> = { host: Server, project: FolderKanban, skill: Library, subagent: Library, command: Library, "output-style": Library, workflow: Waypoints, workflow_run: Waypoints, account: UserRoundCog, manual: BookOpen };
+  let sourcesOpen = $state(false);
   let actionGroup = $state<HTMLElement>();
-  const engine = $derived(typeof event.body.engine === "string" && isEngine(event.body.engine) ? event.body.engine : null);
 
-  function runAction(e: MouseEvent, action: ChattyActionElement) {
-    const path = action.risk === "safe" ? actionPath(action) : null;
-    if (path) return void onNavigate(e, path);
-    if (action.risk === "safe" || isExpired(action, clock)) return;
-    proposals.open(action.proposal);
-  }
-  /** "Not now" / "Close" folds the card and returns focus to the button that opened it. */
+  /** "Not now" and "Close" fold the card and return the focus to the button that opened it. */
   async function closeProposal(action: ChattyActionElement) {
-    const index = buttons.indexOf(action);
+    const index = actions.indexOf(action);
     proposals.close(action.proposal);
     await tick();
-    (actionGroup?.querySelectorAll<HTMLElement>("[data-chatty-action]")[index])?.focus();
+    actionGroup?.querySelectorAll<HTMLElement>("[data-chatty-action]")[index]?.focus();
   }
 </script>
 
-{#if event.kind === "user"}
-  <MessageFrame id={`chatty-event-${event.id}`} name="You" createdAt={event.createdAt} muted class="my-3 ml-8 w-auto max-w-none">
-    <p class="whitespace-pre-wrap break-words text-body">{event.body.text}</p>
-  </MessageFrame>
-{:else}
-  <!-- Chatty's side sits inside its turn's MessageFrame (Chatty.svelte), which carries the name row. -->
-  <div id={`chatty-event-${event.id}`} tabindex="-1" class="chatty-reply my-2 min-w-0 text-body-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-    <div class="chatty-prose min-w-0 text-body"><MarkdownBody text={event.body.text ?? ""} /></div>
+<div id={`chatty-event-${event.id}`} tabindex="-1" data-row class="chatty-reply min-w-0 space-y-3 rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background">
+  <MessageContent text={event.body.text ?? ""} size="inherit" />
 
-    {#if event.kind === "question" && asking && (event.body.options ?? []).length}
-      <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Answers to Chatty's question">
-        {#each event.body.options ?? [] as option (option)}
-          <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} onclick={() => onSend(option)}><span class="min-w-0 break-words">{option}</span></button>
-        {/each}
-        <button type="button" class="chatty-element chatty-suggestion" onclick={onOther}><PencilLine size={16} class="shrink-0" aria-hidden="true" /><span>Other…</span></button>
-      </div>
-    {/if}
+  {#each cards as card (`${card.kind}:${card.path}`)}<EntityCard {card} asOf={event.createdAt} {onNavigate} />{/each}
 
-    {#each cards as card (`${card.kind}:${card.path}`)}<EntityCard {card} asOf={event.createdAt} {onNavigate} />{/each}
+  {#if links.length}
+    <div class="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Links from Chatty's answer">
+      {#each links as link (link.path)}{@render wayOn(link.path, link.label)}{/each}
+    </div>
+  {/if}
 
-    {#if links.length}
-      <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Links from Chatty's answer">
-        {#each links as link (link.path)}
-          {@const Icon = linkIcons[link.kind] ?? ArrowRight}
-          <Button href={resolve(link.path.slice(1))} variant="outline" size="sm" class="chatty-element max-w-full justify-start text-left" onclick={(e: MouseEvent) => onNavigate(e, link.path)}>
-            <Icon size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{link.label}</span>
+  {#if actions.length}
+    <div bind:this={actionGroup} class="flex flex-wrap items-center gap-x-3 gap-y-2" role="group" aria-label="Actions from Chatty's answer">
+      {#each actions as action (action.proposal)}
+        {@const path = action.risk === "safe" ? actionPath(action) : null}
+        {#if path}{@render wayOn(path, action.label, true)}
+        {:else if action.risk !== "safe"}
+          {@const expired = isExpired(action, clock)}
+          {@const open = proposals.isOpen(action.proposal)}
+          <Button variant="outline" size="sm" class={cn("h-auto min-h-8 max-w-full whitespace-normal py-1 text-left", action.risk === "danger" && "text-destructive hover:text-destructive")} disabled={expired} data-chatty-action aria-expanded={open} onclick={() => { if (open) void closeProposal(action); else proposals.open(action.proposal); }}>
+            <span class="min-w-0 break-words">{action.label}<span class="sr-only">{riskHint[action.risk]}{expired ? ", expired" : ""}</span></span>
+            {#if !expired}<ChevronDown class={cn("h-3.5 w-3.5 transition-transform duration-operator", open && "rotate-180")} aria-hidden="true" />{/if}
           </Button>
-        {/each}
-      </div>
-    {/if}
-
-    {#if buttons.length}
-      <div bind:this={actionGroup} class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Actions from Chatty's answer">
-        {#each buttons as action (action.proposal)}
-          {@const Icon = riskIcons[action.risk]}
-          {@const path = action.risk === "safe" ? actionPath(action) : null}
-          {#if path}
-            <Button href={resolve(path.slice(1))} variant="outline" size="sm" data-chatty-action class="chatty-element max-w-full justify-start text-left" onclick={(e: MouseEvent) => runAction(e, action)}>
-              <Icon size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{action.label}</span>
-            </Button>
-          {:else}
-            {@const expired = isExpired(action, clock)}
-            <Button variant="secondary" size="sm" class="chatty-element max-w-full justify-start text-left {action.risk === 'danger' ? 'chatty-action-danger' : ''}" disabled={expired} data-chatty-action aria-expanded={proposals.isOpen(action.proposal)} onclick={(e: MouseEvent) => runAction(e, action)}>
-              <Icon size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{action.label}<span class="sr-only">{riskHint[action.risk]}{expired ? ", expired" : ""}</span></span>
-              {#if !expired}<ChevronDown size={16} aria-hidden="true" class="shrink-0 transition-transform {proposals.isOpen(action.proposal) ? 'rotate-180' : ''}" />{/if}
-            </Button>
-          {/if}
-        {/each}
-      </div>
-      {#if buttons.some((a) => a.risk !== "safe" && isExpired(a, clock))}<p class="mt-2 text-body-sm text-muted-foreground">Suggested actions stay valid for 15 minutes in this sign-in. Ask Chatty again to have them checked anew.</p>{/if}
-      {#each buttons.filter((a) => proposals.isOpen(a.proposal)) as action (action.proposal)}
-        <ActionProposal element={action} card={proposals.get(action.proposal)} now={clock} {onNavigate} onClose={() => void closeProposal(action)} />
+        {/if}
       {/each}
-    {/if}
+    </div>
+    {#if actions.some((a) => a.risk !== "safe" && isExpired(a, clock))}<p class="text-body-sm text-muted-foreground">Suggested actions stay valid for 15 minutes. Ask again for a fresh one.</p>{/if}
+    {#each actions.filter((a) => proposals.isOpen(a.proposal)) as action (action.proposal)}
+      <ActionProposal element={action} card={proposals.get(action.proposal)} now={clock} {onNavigate} onClose={() => void closeProposal(action)} />
+    {/each}
+  {/if}
 
-    {#if suggestions.length}
-      <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Suggested follow-up questions">
-        {#each suggestions as suggestion (suggestion)}
-          <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} onclick={() => onSend(suggestion)}>
-            <MessageSquarePlus size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{suggestion}</span>
-          </button>
+  {#if omitted}<p class="text-body-sm text-muted-foreground">{omitted === 1 ? "One link" : `${omitted} links`} could not be verified and {omitted === 1 ? "was" : "were"} left out.</p>{/if}
+
+  {#if event.kind === "answer"}
+    <!-- Under an older answer the line comes out under the pointer and with the focus, in the gap before the next turn. -->
+    <footer class={cn("chatty-foot -ml-2 flex flex-wrap items-center gap-x-1 text-body-sm text-muted-foreground", !latest && "row-actions", !latest && !sourcesOpen && "pointer-fine:-mb-7")}>
+      <CopyButton value={event.body.text ?? ""} aria-label="Copy answer" title="Copy answer" size="icon-sm" variant="ghost" class="text-muted-foreground hover:text-foreground" toastMessage="Answer copied" />
+      {#if latest && retryable}<IconAction label="Retry" size="sm" disabled={!canSend} onclick={onRetry}><RotateCcw /></IconAction>{/if}
+      {#if engine}<span class="ml-1">{engine}{event.body.fallback ? " · fallback" : ""}</span>{/if}
+      {#if event.body.model}
+        <InfoTip label="About this answer" class="min-w-6 justify-center text-muted-foreground hover:text-foreground">
+          <Info class="h-3.5 w-3.5" aria-hidden="true" />
+          {#snippet content()}<p>Answered by <span class="font-mono">{event.body.model}</span>{event.body.fallback ? ", because the engine you chose was unavailable" : ""}.</p>{/snippet}
+        </InfoTip>
+      {/if}
+      {#if sources.length}
+        <button type="button" class="ml-1 inline-flex min-h-7 items-center gap-1 rounded-md px-2 outline-hidden transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-expanded={sourcesOpen} onclick={() => (sourcesOpen = !sourcesOpen)}>
+          {sources.length === 1 ? "1 source" : `${sources.length} sources`}<ChevronDown class={cn("h-3.5 w-3.5 transition-transform duration-200", sourcesOpen && "rotate-180")} aria-hidden="true" />
+        </button>
+      {/if}
+    </footer>
+    {#if sourcesOpen}
+      <ul class="space-y-3 rounded-xl bg-muted px-4 py-3 text-body-sm" aria-label="Sources" transition:slide={{ duration: motionMs(180) }}>
+        {#each sources as source (source.id)}
+          <li>
+            <p class="font-medium">{source.heading ? `${source.title} › ${source.heading}` : source.title}</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (a long excerpt scrolls, also by keyboard) -->
+            <div class="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-sm text-muted-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring" role="region" aria-label={`Excerpt: ${source.title}`} tabindex="0">{source.body}</div>
+          </li>
         {/each}
-      </div>
+      </ul>
     {/if}
-    {#if event.body.elements_omitted}<p class="mt-2 text-body-sm text-muted-foreground">{event.body.elements_omitted === 1 ? "One link" : `${event.body.elements_omitted} links`} could not be verified and {event.body.elements_omitted === 1 ? "was" : "were"} left out.</p>{/if}
+  {/if}
 
-    {#if (event.body.sources ?? []).length}
-      <div class="mt-3 flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1 text-caption text-muted-foreground">
-        <span class="py-1">Sources</span>
-        {#each event.body.sources ?? [] as source (source.id)}
-          <details class="chatty-source min-w-0 max-w-full">
-            <summary class="inline-flex cursor-pointer items-center gap-1 rounded border px-2 py-1 hover:bg-accent hover:text-foreground"><ChevronRight size={14} class="chatty-disclosure shrink-0 transition-transform" aria-hidden="true" />{source.heading ? `${source.title} › ${source.heading}` : source.title}</summary>
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <div class="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap rounded border bg-muted/40 p-2 text-body-sm text-foreground" role="region" aria-label={`Excerpt: ${source.title}`} tabindex="0">{source.body}</div>
-          </details>
-        {/each}
-      </div>
-    {/if}
-    {#if event.kind === "answer"}<footer class="mt-3 flex flex-wrap items-center gap-3 text-caption text-muted-foreground">{@render answerActions()}</footer>{/if}
-  </div>
-{/if}
+  {#if options.length}
+    <div class={REPLIES} role="group" aria-label="Answers to Chatty's question">
+      {#each options as option (option)}{@render reply(option)}{/each}
+      <button type="button" class={cn(REPLY, "border-dashed text-muted-foreground hover:text-foreground")} onclick={onOther}>Other…</button>
+    </div>
+  {:else if suggestions.length}
+    <div class={REPLIES} role="group" aria-label="Suggested follow-up questions">
+      {#each suggestions as suggestion (suggestion)}{@render reply(suggestion)}{/each}
+    </div>
+  {/if}
+</div>
 
-{#snippet answerActions()}
-        <CopyButton value={event.body.text ?? ""} label="Copy" aria-label="Copy answer" size="sm" variant="ghost" class="chatty-element h-8 px-2 text-caption" toastMessage="Answer copied" />
-        {#if latest && retryable}
-          <Button variant="ghost" size="sm" class="chatty-element h-8 px-2 text-caption" disabled={!canSend} onclick={onRetry}><RotateCcw size={14} aria-hidden="true" />Retry</Button>
-        {/if}
-        {#if event.body.model}
-          <details class="chatty-details">
-            <summary class="inline-flex cursor-pointer items-center gap-1 rounded px-1 hover:text-foreground"><ChevronRight size={14} class="chatty-disclosure shrink-0 transition-transform" aria-hidden="true" />Details</summary>
-            <p class="mt-1 break-all">Answered by {engine ? engineLabel(engine) : "an engine"} with model <span class="font-mono">{event.body.model}</span>{event.body.fallback ? ", after an automatic fallback" : ""}.</p>
-          </details>
-        {/if}
+{#snippet wayOn(path: string, label: string, action = false)}
+  <a href={resolve(path.slice(1))} class="group/way inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-sm text-body font-medium text-primary outline-hidden focus-visible:ring-2 focus-visible:ring-ring" data-chatty-action={action ? "" : undefined} onclick={(e) => onNavigate(e, path)}><span class="min-w-0 break-words underline-offset-4 group-hover/way:underline">{label}</span><ArrowRight class="h-3.5 w-3.5 shrink-0 transition-transform duration-operator group-hover/way:translate-x-0.5" aria-hidden="true" /></a>
 {/snippet}
 
-<style>
-  /* An answer is a message, not a document: body size, no outer margins (like MessageContent, at 14 px). */
-  .chatty-prose :global(.md-prose-tight) { font-size: inherit; line-height: 1.55; }
-  .chatty-prose :global(.md-prose-tight p), .chatty-prose :global(.md-prose-tight ul), .chatty-prose :global(.md-prose-tight ol) { margin-block: .5em; }
-  .chatty-prose :global(.md-prose-tight > :first-child) { margin-top: 0; }
-  .chatty-prose :global(.md-prose-tight > :last-child) { margin-bottom: 0; }
-  .chatty-prose :global(.md-prose-tight h1), .chatty-prose :global(.md-prose-tight h2), .chatty-prose :global(.md-prose-tight h3) { font-size: 1.05em; margin-block: 1em .4em; }
-</style>
+{#snippet reply(text: string)}<button type="button" class={REPLY} disabled={!canSend} onclick={() => onSend(text)}>{text}</button>{/snippet}

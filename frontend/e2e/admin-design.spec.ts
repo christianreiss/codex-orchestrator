@@ -3,12 +3,12 @@ import AxeBuilder from "@axe-core/playwright";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 const routes: { source: string; path: string }[] = JSON.parse(readFileSync("e2e/design-routes.json", "utf8"));
-import { fixture, installFixtures } from "./admin-fixtures";
+import { answerDraft, fixture, installFixtures, LEAVE } from "./admin-fixtures";
 import { manualManifest } from "./manual-manifest";
 import { measurePage } from "../scripts/shots/measure.ts";
 
 const sizes = [{ width: 320, height: 844 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
-const variants = ["/admin/api-keys?tab=routing", "/admin/library?type=commands", "/admin/library?type=output-styles", "/admin/library?type=memories", "/admin/library/subagents/design-fixture", "/admin/library/commands/design-fixture", "/admin/library/output-styles/design-fixture", "/admin/agents?view=graph", "/admin/agent-messaging?view=addresses", "/admin/agent-messaging?view=groups", "/admin/agent-messaging?view=deliveries", "/admin/projects/fleet-console/board?view=list", "/admin/projects/fleet-console/board?card=3"];
+const variants = ["/admin/api-keys?tab=routing", "/admin/api-keys?tab=provider-keys", "/admin/library?type=commands", "/admin/library?type=output-styles", "/admin/library?type=memories", "/admin/library/subagents/design-fixture", "/admin/library/commands/design-fixture", "/admin/library/output-styles/design-fixture", "/admin/agents?view=graph", "/admin/agent-messaging?view=addresses", "/admin/agent-messaging?view=groups", "/admin/agent-messaging?view=deliveries", "/admin/projects/fleet-console/board?view=list", "/admin/projects/fleet-console/board?card=3"];
 
 function pages(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? pages(join(dir, entry.name)) : entry.name === "+page.svelte" ? [join(dir, entry.name)] : []);
@@ -60,7 +60,8 @@ for (const colorScheme of ["light", "dark"] as const) {
           }
           const title = await page.locator("h1").innerText();
           await expect.soft(page).toHaveTitle(new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-          if (size.width === 320) {
+          // The phone and the desktop draw different things: a menu here, a table there.
+          if ([320, 1440].includes(size.width)) {
             const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
             expect.soft(results.violations, `${path}: ${JSON.stringify(results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })))}`).toEqual([]);
           }
@@ -105,28 +106,22 @@ test("draft survives rejection and navigation cancel, then clears only after sav
   await body.fill("# My retained draft");
   await page.route("**/admin/skills/store", route => route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Description is required" }) }));
   await page.getByRole("button", { name: "Save skill", exact: true }).click();
-  await expect(page.getByText("The server rejected the change.", { exact: false })).toBeVisible();
+  const refused = page.getByRole("alert").filter({ hasText: "Description is required" });
+  await expect(refused).toContainText("Your draft is still here. Correct it, then save again.");
+  await expect(refused).toHaveCount(1);
+  const saved = page.getByRole("status").filter({ hasText: /^Saved$/ });
+  await expect(saved).toHaveCount(0);
   await expect(body).toHaveValue("# My retained draft");
-  while (await page.getByRole("button", { name: "Close toast", exact: true }).count()) {
-    const closeButtons = page.getByRole("button", { name: "Close toast", exact: true });
-    const count = await closeButtons.count();
-    await closeButtons.first().click();
-    await expect(closeButtons).toHaveCount(count - 1);
-  }
-  page.once("dialog", dialog => dialog.dismiss());
-  await page.getByRole("link", { name: "Back", exact: true }).click();
+  const back = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Skills", exact: true });
+  await back.click();
+  await answerDraft(page, LEAVE, "Keep editing");
   await expect(body).toHaveValue("# My retained draft");
   await page.unroute("**/admin/skills/store");
   await page.getByRole("button", { name: "Save skill", exact: true }).click();
-  await expect(page.getByText("Saved. Confirmed by the server.", { exact: true })).toBeVisible();
-  while (await page.getByRole("button", { name: "Close toast", exact: true }).count()) {
-    const closeButtons = page.getByRole("button", { name: "Close toast", exact: true });
-    const count = await closeButtons.count();
-    await closeButtons.first().click();
-    await expect(closeButtons).toHaveCount(count - 1);
-  }
-  await page.getByRole("link", { name: "Back", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/library$/);
+  await expect(saved).toBeVisible();
+  await expect(refused).toHaveCount(0);
+  await back.click();
+  await expect(page).toHaveURL(/\/admin\/library\?type=skills$/);
 });
 
 test("coarse pointer controls stay usable on phones and hybrid desktops", async ({ browser }) => {
@@ -152,20 +147,23 @@ test("coarse pointer controls stay usable on phones and hybrid desktops", async 
     }
     expect(await navigation.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     if (width < 768) {
-      const pausedUpdates = page.getByRole("button", { name: "Updates paused: Live updates are disabled; reload to refresh displayed information", exact: true });
-      await expect(pausedUpdates.locator("svg")).toBeVisible();
-      const overviewLabel = navigation.getByRole("link", { name: "Overview", exact: true }).locator("span");
+      // What is not normal for the whole console stands in one line above the tabs, in words.
+      const pausedUpdates = page.getByTestId("shell-connection").filter({ visible: true });
+      await expect(pausedUpdates).toHaveText("Updates paused Reload");
+      await expect(pausedUpdates).toHaveAttribute("title", "Live updates are off: reload to see what changed");
+      const overviewLabel = navigation.getByRole("link", { name: "Overview", exact: true }).getByText("Overview", { exact: true });
       expect(await overviewLabel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     }
     if (width < 768) {
-      await page.getByRole("button", { name: /Open navigation menu/ }).click();
+      await page.getByRole("button", { name: /^More: open navigation menu/ }).click();
       const menu = page.getByRole("dialog");
-      for (const name of ["Password & passkeys", "Appearance", "Companion devices"]) {
-        const link = menu.getByRole("link", { name, exact: true });
+      const targets = [...await menu.getByRole("link").all(), menu.getByRole("button", { name: /^Appearance: / }), menu.getByRole("button", { name: "Sign out" }), menu.getByRole("button", { name: /^Search/ })];
+      expect(targets.length).toBeGreaterThan(10);
+      for (const link of targets) {
         await link.scrollIntoViewIfNeeded();
         const target = await link.boundingBox();
-        expect(target!.height, name).toBeGreaterThanOrEqual(44);
-        expect(target!.width, name).toBeGreaterThanOrEqual(44);
+        expect(Number(target!.height.toFixed(3)), await link.innerText()).toBeGreaterThanOrEqual(44);
+        expect(Number(target!.width.toFixed(3)), await link.innerText()).toBeGreaterThanOrEqual(44);
       }
     }
     await context.close();
@@ -187,17 +185,18 @@ test("touch hit areas preserve recognizable switch and checkbox shapes", async (
   expect(target!.height).toBeGreaterThanOrEqual(44);
   expect(target!.width).toBeGreaterThanOrEqual(44);
   const track = await control.locator(':scope > span[aria-hidden="true"]').boundingBox();
-  expect(track!.height).toBe(24);
-  expect(track!.width).toBe(44);
+  expect(track!.height).toBe(22);
+  expect(track!.width).toBe(38);
   await page.goto("/admin/projects");
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
   const checkbox = page.getByRole("checkbox", { name: "Show archived projects" });
   await expect(checkbox).not.toBeChecked();
   const box = await checkbox.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(44);
   expect(box!.width).toBeGreaterThanOrEqual(44);
   const mark = await checkbox.locator(':scope > span[aria-hidden="true"]').boundingBox();
-  expect(mark!.height).toBe(20);
-  expect(mark!.width).toBe(20);
+  expect(mark!.height).toBe(18);
+  expect(mark!.width).toBe(18);
   await checkbox.focus();
   await page.keyboard.press("Space");
   await expect(checkbox).toBeChecked();
@@ -205,8 +204,8 @@ test("touch hit areas preserve recognizable switch and checkbox shapes", async (
 });
 
 // ACC-4 at its hardest: a 320 px phone with text at 200 % (root font size doubled, as a text-size
-// setting does to rem) and a coarse pointer. No page may scroll sideways; the shell keeps one top-bar
-// row and an icon-only tab bar of 44 px targets.
+// setting does to rem) and a coarse pointer. No page may scroll sideways; a page header that grows tall
+// scrolls away with the page, and the tab bar shows icons only, with 44 px targets.
 test("every page reflows at 320 px with 200 % text", async ({ browser }) => {
   test.setTimeout(300_000);
   const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 844 } });
@@ -233,14 +232,17 @@ test("every page reflows at 320 px with 200 % text", async ({ browser }) => {
   }
   await page.goto("/admin/dashboard");
   await expect(page.locator("h1")).toHaveCount(1);
-  const header = page.locator("header").first();
-  const control = await header.getByRole("button", { name: "Open command palette" }).boundingBox();
-  const bar = await header.boundingBox();
-  // One row: the bar is no taller than its tallest control plus its padding.
-  expect(bar!.height).toBeLessThanOrEqual(control!.height + 2 * 16 + 2);
+  // The name stays whole on one line; the actions move under it.
+  const header = page.getByRole("main").locator("header.page-header");
+  const title = header.getByRole("heading", { level: 1 });
+  expect((await title.boundingBox())!.height).toBeLessThanOrEqual(await title.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight)) + 2);
+  // What stays in view while the page scrolls leaves at least three quarters of the screen to the page.
+  await page.locator("main").evaluate((el) => el.scrollTo(0, 1200));
+  await expect.poll(async () => { const box = (await header.boundingBox())!; return Math.max(0, box.y + box.height); }).toBeLessThanOrEqual(844 / 4);
+  await page.locator("main").evaluate((el) => el.scrollTo(0, 0));
   const navigation = page.getByRole("navigation", { name: "Mobile primary navigation" });
   await expect(navigation.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
-  for (const target of [...await navigation.getByRole("link").all(), navigation.getByRole("button", { name: /Open navigation menu/ })]) {
+  for (const target of [...await navigation.getByRole("link").all(), navigation.getByRole("button", { name: /^More: open navigation menu/ })]) {
     const box = await target.boundingBox();
     expect(box!.width, await target.innerText()).toBeGreaterThanOrEqual(44);
     expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -311,6 +313,37 @@ test("list context survives a detail roundtrip and Back", async ({ page }) => {
   await expect(search).toHaveValue("");
 });
 
+test("a list with nothing in it shows no search and no filter, and says so once", async ({ page }) => {
+  await page.route("**/admin/hosts", (route) => route.request().headers().accept?.includes("application/json") ? route.fulfill({ json: { status: "ok", hosts: [] } }) : route.continue());
+  await page.goto("/admin/hosts");
+  const main = page.locator("main");
+  await expect(main.getByText("No hosts yet", { exact: true })).toHaveCount(1);
+  await expect(main.getByRole("search")).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Add host", exact: true })).toHaveCount(1);
+  // Somebody who came with a search keeps it.
+  await page.goto("/admin/hosts?q=forge");
+  await expect(main.getByRole("textbox", { name: "Search hosts" })).toHaveValue("forge");
+});
+
+test("another view of the page, chosen while a search is still being written, opens and keeps the search for Back", async ({ page }) => {
+  // One merge that waits: an empty list shows no search.
+  const at = "2026-10-09T09:00:00Z";
+  const worktree = { worktree_id: "work1", worktree_path: "/work/repo/feature", username: "Beate", engine: "codex", branch: "feature", target_branch: "main", head_sha: "123abc", task: "Improve settings", declared_paths: ["frontend/page.svelte"], agent_address_bound: true, heartbeat_at: at, expires_at: null, status: "active", ownership_mode: "connection" };
+  const lease = { request_id: "merge1", worktree_id: "work1", target_branch: "main", verdict: "wait", decided_by: "policy", reason: "Another agent merges into main", overlap: [], lease_expires_at: at, requested_at: at };
+  const clone = { clone_id: "clone1", host_id: 1, fqdn: "forge.example.net", repo_root: "/work/repo", remote_url: "ssh://git.example.net/repo.git", remote_key: "remote", last_seen_at: at, worktrees: [worktree], leases: [lease], recent: [] };
+  await page.route("**/admin/git-director", (route) => route.request().headers().accept?.includes("application/json") ? route.fulfill({ json: { clones: [clone] } }) : route.continue());
+  await page.goto("/admin/git-director");
+  const search = page.locator("main").getByRole("textbox");
+  await search.fill("ada");
+  await page.getByRole("navigation", { name: "Git merges sections" }).getByRole("link", { name: /^Worktrees/ }).click();
+  await expect(page).toHaveURL(/view=worktrees/);
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/view=worktrees/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/git-director\?q=ada$/);
+  await expect(search).toHaveValue("ada");
+});
+
 test("long standalone setup remains scrollable with text enlargement", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 600 });
   await page.goto("/admin/setup");
@@ -346,6 +379,48 @@ test("loading, empty and failed requests remain distinct", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
 });
 
+test("a button that is switched off while it saves has the focus again afterwards, unless the operator went on", async ({ page }) => {
+  await page.goto("/admin/library/skills/design-fixture");
+  await page.getByRole("textbox", { name: "Skill manifest" }).fill("Refused save fixture");
+  let answer: () => void = () => {};
+  await page.route("**/admin/skills/store", async route => {
+    await new Promise<void>(resolve => { answer = resolve; });
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Not today" }) });
+  });
+  const save = page.getByRole("button", { name: "Save skill", exact: true });
+  await save.press("Enter");
+  await expect(save).toBeDisabled();
+  answer();
+  await expect(save).toBeFocused();
+  await save.press("Enter");
+  await expect(save).toBeDisabled();
+  const overview = page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Overview" });
+  await overview.focus();
+  answer();
+  await expect(save).toBeEnabled();
+  await expect(overview).toBeFocused();
+});
+
+test("a save with nothing left to save keeps the focus on its button, and Tab goes on from there", async ({ page }) => {
+  await page.goto("/admin/library/skills/design-fixture");
+  const text = page.getByRole("textbox", { name: "Skill manifest" });
+  await text.fill("Stored with the keyboard");
+  await page.route("**/admin/skills/store", route => route.fulfill({ json: { slug: "design-fixture", sha256: "stored", updated_at: new Date().toISOString() } }));
+  const save = page.getByRole("button", { name: "Save skill", exact: true });
+  await save.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: /^Saved/ })).toHaveCount(1);
+  await expect(save).toBeDisabled();
+  await expect(save).toBeFocused();
+  // Switched off means off, also for the key that still reaches it.
+  let again = 0;
+  await page.route("**/admin/skills/store", route => { again += 1; return route.fulfill({ json: {} }); });
+  await save.press("Enter");
+  await save.press("Tab");
+  await expect(save).not.toBeFocused();
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  expect(again).toBe(0);
+});
+
 test("transport failure does not claim a rejected or saved draft", async ({ page }) => {
   await page.goto("/admin/library/skills/design-fixture");
   await page.getByRole("textbox", { name: "Skill manifest" }).fill("Uncertain save fixture");
@@ -353,7 +428,7 @@ test("transport failure does not claim a rejected or saved draft", async ({ page
   await page.getByRole("button", { name: "Save skill", exact: true }).click();
   await expect(page.getByText("Save not confirmed.", { exact: false })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Skill manifest" })).toHaveValue("Uncertain save fixture");
-  await expect(page.getByText("Saved. Confirmed by the server.", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toHaveCount(0);
 });
 
 
@@ -380,10 +455,10 @@ test("project validation waits for blur and closing keeps an unconfirmed draft",
   await slug.press("Tab");
   await expect(dialog.getByRole("alert")).toContainText("kebab-case");
   await slug.fill("retained-project");
-  page.once("dialog", prompt => prompt.dismiss());
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await answerDraft(page, "Discard the new project?", "Keep editing");
   await expect(slug).toHaveValue("retained-project");
-  page.once("dialog", prompt => prompt.accept());
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await answerDraft(page, "Discard the new project?", "Discard");
   await expect(dialog).toHaveCount(0);
 });

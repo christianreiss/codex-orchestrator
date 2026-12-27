@@ -146,15 +146,16 @@ Workflow results do not acknowledge unrelated bus deliveries.
 
 ## Console and authorization
 
-Workflows live in the existing Coordination hub. The catalog leads to an editor,
-version history, run preparation and run lists. A report shows the result,
-unresolved work and unmet acceptance checks before the handover. Nested handover
-objects use labeled fields, arrays use lists, and safe web references are links.
-Passed checks, completed task evidence, participants, evaluation findings,
-workflow changes and history can be expanded; raw JSON remains available for
-exact values. Active task problems stay visible. Section links navigate long
-reports, and **Copy report** copies a readable handoff including outcome, open
-work, acceptance checks, handover, evaluation and the full report link.
+The console page **Workflows** (`/admin/workflows`) lists the workflows with their
+last run and leads to the editor and the version history; its **Runs** view
+(`/admin/workflows/runs`) lists the runs. **New run** asks the workflow's questions.
+
+The page of a run begins with what it waits for: a lost coordinator (**Assign
+coordinator**), a pause or block (**Resume run…**) or a missing agent (**Copy
+assignment**). Then follow the result with its acceptance checks, what is still
+open, the handover, the tasks, the evaluation and the history. Raw JSON stays
+available for exact values. **Copy report** copies a readable handoff with outcome,
+open work, acceptance checks, handover, evaluation and the report link.
 The live page becomes the final report at the same URL.
 
 `workflows.read` allows authenticated workflow/report reads.

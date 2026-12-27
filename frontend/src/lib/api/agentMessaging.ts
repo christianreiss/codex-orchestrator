@@ -228,7 +228,7 @@ export function agentAddressIneligibleReasonLabel(reason: string | null): string
   if (reason === "master_disabled") return "Fleet switch is off";
   if (reason === "host_inactive") return "Host is not active";
   if (reason === "insecure_window_closed") {
-    return "Insecure host — allowed window is closed";
+    return "Untrusted host without open access";
   }
   if (reason === "engine_disabled") return "Address engine is disabled on this host";
   return "Address is not eligible";
@@ -238,7 +238,7 @@ export function agentAddressIneligibleReasonLabel(reason: string | null): string
 export function agentAddressUnreachableNote(reason: string | null, moduleEnabled: boolean): string | null {
   if (reason === null || !moduleEnabled || reason === "master_disabled") return null;
   if (reason === "host_inactive") return "Not reachable: host is not active";
-  if (reason === "insecure_window_closed") return "Not reachable: insecure host, window closed";
+  if (reason === "insecure_window_closed") return "Not reachable: untrusted host without open access";
   if (reason === "engine_disabled") return "Not reachable: engine is off for this host";
   return "Not reachable";
 }

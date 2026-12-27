@@ -12,15 +12,9 @@ export interface HostHousekeeping {
 /** One line that answers "does this host follow the fleet?" without opening the block. */
 export function housekeepingSummary(data: HostHousekeeping, shown: readonly Engine[]): string {
   const own = shown.filter((engine) => data.policies[engine]?.source === "host");
-  if (own.length === 0) return "All engines inherit the fleet default";
-  if (own.length === 1) return `${engineLabel(own[0]!)} overrides the fleet default`;
-  return `${own.length} engines override the fleet default`;
-}
-
-export function describeRule(p: HousekeepingRule): string {
-  if (!p.enabled) return "Off";
-  const gib = p.max_bytes / 1024 ** 3;
-  return `Keeps ${p.retention_days} days · ${gib >= 1 ? `${+gib.toFixed(2)} GiB` : formatBytes(p.max_bytes)} budget`;
+  if (own.length === 0) return "Fleet default";
+  if (own.length === 1) return `${engineLabel(own[0]!)} has its own rule`;
+  return `${own.length} engines have their own rule`;
 }
 
 /** The host's last report, in plain words; a skip names why and since when. */

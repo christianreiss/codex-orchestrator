@@ -46,7 +46,7 @@ describe('model choice policy', () => {
   it('words the gated fallback', () => {
     assert.equal(
       gatedFallbackText({ stored: 'claude-mythos-5-2', rendered: 'claude-fable-5-2' }, id => (id.includes('mythos') ? 'Mythos 5.2' : 'Fable 5.2')),
-      'The stored default Mythos 5.2 is currently rendered as Fable 5.2: no CVP-verified Claude account is enabled. Mark an enabled Claude account as CVP-verified under Accounts to serve it again.',
+      'Hosts get Fable 5.2 instead of Mythos 5.2: no enabled Claude account is marked as CVP-verified.',
     );
   });
 });

@@ -36,7 +36,7 @@ Tools tagged `operator` are filtered out of `tools/list` for `host` callers (and
 
 **Orchestrator feedback** (only when feedback is enabled)
 
-- `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim`, `feedback_update`, `feedback_preflight`, `feedback_recheck` — report, search, inspect, claim and finish orchestrator improvements. Enable Feedback on its page; managed instructions appear on the next host sync for Codex, Claude, Grok and Kimi Code.
+- `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim`, `feedback_update`, `feedback_preflight`, `feedback_recheck` — report, search, inspect, claim and finish orchestrator improvements. Switch it on under **Feedback → Feedback options**; managed instructions appear on the next host sync for Codex, Claude, Grok and Kimi Code.
 
 Defined in `api/src/services/mcp-tools.ts`. What you get at runtime depends on capability and, for `fs_*`, on server config (`MCP_FS_ROOT`):
 
@@ -127,7 +127,11 @@ user's request.
 
 ## Wake / Cron schedules
 
-The admin **Wake-ups** page (wake/cron; `/schedules`, in the Coordination group) and the managed `wake-cron` Skill use the same fleet records. Choose a stored prompt and exact agent target, with one-time, cron, or interval timing. Persistent recovery is unchecked by default; enable it only on explicit request and supply a progress timeout. It resumes a known native session through the existing cxx-agent worker. Linux supervisors can stop only their owned stalled child after a fresh policy check; quiet active tools are protected. Missing transcripts block recovery. Pause/delete cancels pending attempts while accepted work continues. Ambiguous crash recovery may repeat side effects.
+The **Wake-ups** page (`/schedules`) and the managed `wake-cron` Skill use the same fleet records. A wake-up sends a stored prompt to one agent: on set days at a set time, every so many minutes, hours or days, once, or by a cron line. The list says the time in words, puts what needs you first and carries the button that gets it going again.
+
+**Carry on after a crash** (under **More options**, `persistent` over MCP) is off unless you ask for it. It needs a time without progress after which the agent counts as hanging, and it resumes the agent's own session through the cxx-agent worker. Only the supervisor that started a hanging process may stop it, and only after a fresh policy check; a quiet tool that is still running is left alone. Without a transcript nothing is resumed. What was done before a crash may happen twice.
+
+Pausing or deleting a wake-up cancels attempts that have not started; work an agent has accepted goes on.
 
 ## Resources
 
@@ -227,7 +231,7 @@ There is no per-host MCP kill-switch. The switches that exist:
 
 - Delete the host → per-host key is invalidated → MCP calls from it stop being authenticated.
 - Rotate `MCP_OPERATOR_TOKEN` and restart the API → operator-capability callers are immediately cut off.
-- Disable the Projects module (`projects_module_enabled`, toggled from `/admin/projects`) → does **not** remove `project_*` tools or `project://` resources; they are always registered. It only removes the managed `coco` skill (`skill://coco`) that documents the workflow.
+- Disable the Projects module (`projects_module_enabled`, under **Projects → Project settings**) → does **not** remove `project_*` tools or `project://` resources; they are always registered. It only removes the managed `coco` skill (`skill://coco`) that documents the workflow.
 - Unset `MCP_FS_ROOT` → `fs_*` tools are no longer registered.
 - The four `versions` module flags — `secrets_module_enabled`, `git_director_enabled`, `project_board_enabled`, `transfers_module_enabled` — switch what a family will *serve*, not whether it exists: the tools stay listed, the probe tool of each family (`secret_list`/`secret_search`, `git_list`, `project_board_list`, `transfer_list`) answers `status: "disabled"` with a `capabilities` map, and the rest throw a message naming where an operator turns the module on. The board's own `board_*`, `question_*` and `inbox_*` tools are the exception: they leave `tools/list` while `project_board_enabled` is off and answer `board_disabled` if called. Nothing is cached on a host, so flipping a flag takes effect on the next call.
 
@@ -256,7 +260,7 @@ Each entry supports the following fields:
 | `startup_timeout_sec` | int | Seconds to wait for the server process to become ready. |
 | `tool_timeout_sec` | int | Per-tool-call timeout in seconds. |
 
-There is no dedicated MCP server editor anywhere in the admin frontend today: `mcp_servers` appears nowhere in `frontend/src` (it is absent from the `ClaudeConfigSettings` TypeScript interface and from every `/settings` tab form). In practice, adding or editing an entry means `POST`ing the full `settings` object — including the existing `mcp_servers` array — to `/admin/config/store` (Codex engine), `/admin/claude/config/store` (Claude engine), `/admin/grok/config/store` (Grok engine) or `/admin/kimi/config/store` (Kimi engine) directly. The per-host detail page exposes only a single **BrowserOS MCP** toggle (`browseros_mcp_enabled`), not a server list.
+The console has no editor for MCP servers. To add or change an entry, `POST` the full `settings` object, including the existing `mcp_servers` array, to `/admin/config/store` (Codex engine), `/admin/claude/config/store` (Claude engine), `/admin/grok/config/store` (Grok engine) or `/admin/kimi/config/store` (Kimi engine). The page of a host only has the **BrowserOS MCP** setting (`browseros_mcp_enabled`), not a server list.
 
 ### Managed server injection
 
@@ -273,11 +277,11 @@ Injection is skipped entirely when:
 - `orchestrator_mcp_enabled` is `false` in that engine's config document (a `NormalizedSettings` field alongside `mcp_servers` itself — see `config-normalizer.ts` — not a per-host database column), or
 - `baseUrl` or `apiKey` are not available for that host.
 
-`orchestrator_mcp_enabled` defaults to `true` and, like `mcp_servers`, has no dedicated control in the admin frontend today.
+`orchestrator_mcp_enabled` defaults to `true` and, like `mcp_servers`, has no control in the console.
 
 **BrowserOS entry**
 
-When a Codex host has `browserosMcpEnabled=1`, a second entry named `browseros` pointing to `http://127.0.0.1:9000/mcp` is also injected. This corresponds to the **BrowserOS MCP** toggle on the host detail page.
+When a Codex host has `browserosMcpEnabled=1`, a second entry named `browseros` pointing to `http://127.0.0.1:9000/mcp` is also injected. This is the **BrowserOS MCP** setting on the page of a host.
 
 **Agent Messaging entry (`cxx-agent`)**
 
@@ -348,7 +352,7 @@ blocked or unknown, plus summary and optional evidence references. `agent_reply`
 `task_result` for a substantive peer answer. Delivery status and task outcome are separate;
 listening or successful process exit alone means unknown. Reports are claims by the agent.
 
-For ordinary work with a missing transcript, a signed-in admin can approve one replacement in the delivery log. An operator can also authorize it through `agent_fresh_start_approve` with the MCP operator bearer and an authenticated host. A regular host or native bridge cannot grant a replacement. Wakes never fall
+For ordinary work with a missing transcript, a signed-in admin can approve one replacement under **Messaging → Deliveries** (**Approve fresh start**). An operator can also authorize it through `agent_fresh_start_approve` with the MCP operator bearer and an authenticated host. A regular host or native bridge cannot grant a replacement. Wakes never fall
 back to fresh sessions. New work waits for wrapper 0.9.22 capabilities; existing sessions continue.
 
 Persistent schedules may set `max_recovery_attempts`; empty means unlimited. Exponential
@@ -358,7 +362,7 @@ execution budget and keeps history. A failed domain result alone does not trigge
 
 ## Orchestrator feedback workflow
 
-Turn on the **Enable agent reports** switch on the **Reports** page (`/reports`, in the Activity group; feedback) in the WebUI, or POST `{"enabled":true}` to `/admin/feedback/state` as an administrator with `feedback.manage`. Default is off. The switch is checked on each MCP discovery/call. Host documents dynamically add/remove the workflow during the next normal sync, including digest, section metadata and provenance for Codex, Claude, Grok and Kimi Code; the canonical authored document is untouched. Guidance also requires that the host has usable managed MCP configuration. Disabling preserves reports and history; administrative access remains available.
+Open **Feedback** (`/reports`) and switch it on under **Feedback options**, or POST `{"enabled":true}` to `/admin/feedback/state` as an administrator with `feedback.manage`. Default is off. The switch is checked on each MCP discovery/call. Host documents dynamically add/remove the workflow during the next normal sync, including digest, section metadata and provenance for Codex, Claude, Grok and Kimi Code; the canonical authored document is untouched. Guidance also requires that the host has usable managed MCP configuration. Disabling preserves reports and history; administrative access remains available.
 
 Search `feedback_list` first. `feedback_submit` requires a UUID `client_request_id`, `type` (`bug|feature|feedback`), `title` and `description`. Optional fields: `component`, `priority` (`low|normal|high|critical`, default normal), `reproduction`, `expected`, `actual`, `versions`, `agent_uuid`. Host and engine attribution comes from authentication; supplied agent UUIDs are descriptive. Identical retries return the existing item, while reuse with a different payload fails.
 
@@ -375,13 +379,13 @@ Admin endpoints: GET/POST `/admin/feedback/state`; GET/POST `/admin/feedback`; G
 
 ### User feedback and GitHub checks
 
-Reports offers Source Developer (existing local claims/fix workflow) and User mode. Every User report is stored locally. `feedback_preflight({title,component?})` reads the running build identity and searches upstream GitHub issues, including closed ones. `feedback_submit` optionally accepts `retest:{endpoint:"health"|"versions",pointer:"/ok",equals:true}`: a fixed read-only API assertion with a scalar JSON expectation. No arbitrary URLs, headers or shell commands are accepted. `feedback_list` adds `version_state`, `review_state` and `delivery_state` filters. Full/detail summaries include the independent `pipeline` state, version/evidence timestamps, reason and confirmed/related GitHub link.
+**Feedback options → Reports go to** chooses between *Only this inbox* (`source_developer`, the local claim and fix workflow) and *This inbox and GitHub* (`user`). Every report is stored locally first. `feedback_preflight({title,component?})` reads the running build identity and searches upstream GitHub issues, including closed ones. `feedback_submit` optionally accepts `retest:{endpoint:"health"|"versions",pointer:"/ok",equals:true}`: a fixed read-only API assertion with a scalar JSON expectation. No arbitrary URLs, headers or shell commands are accepted. `feedback_list` adds `version_state`, `review_state` and `delivery_state` filters. Full/detail summaries include the independent `pipeline` state, version/evidence timestamps, reason and confirmed/related GitHub link.
 
 `feedback_recheck({id,expected_version})` queues a server check; it never authorizes source repairs or updates. The server uses the existing bounded, inference-only runner with an explicitly selected Codex/Claude/Grok/Kimi engine/model and existing account/quota gates. Only the API executes the fixed read-only probes and GitHub operations. One job runs across API processes; unavailable checks retry at most three times with backoff. Version waits poll every 15 minutes without invoking AI. Updated clean builds requeue old-version reports automatically.
 
 `old_version` waits for update/retest; `recent` means current software, not successful review or delivery. A formerly failing assertion now passing yields `discarded` and locally dismisses the report with evidence. Unsupported UI/host/write-dependent retests stay open. New bug publication requires a current failing API assertion. Features undergo current-version and duplicate checks without a bug assertion. A matching issue is linked; only useful additional evidence becomes a comment. Closed issues or merged PRs alone do not establish an installed fix.
 
-Automatic public issues/comments require a configured GitHub classic PAT (`public_repo`, encrypted backend-only) and explicit operator opt-in under Reports. This scope also permits public repository code writes, although the feedback client only creates issues/comments. The target is fixed to christianreiss/codex-orchestrator. Missing provenance, dirty/diverged builds, incomplete searches, privacy findings and ambiguous AI output hold publication. Every send has a durable marker; a lost response stays `uncertain` and is reconciled against GitHub before any further action. An unfound marker never triggers an automatic resend. Existing reports are not bulk-exported on mode changes. Developer-side GitHub triage remains outside this software.
+Automatic public issues/comments require a configured GitHub classic PAT (`public_repo`, encrypted backend-only) and an explicit opt-in under **Feedback options → Publish automatically**. This scope also permits public repository code writes, although the feedback client only creates issues/comments. The target is fixed to christianreiss/codex-orchestrator. Missing provenance, dirty/diverged builds, incomplete searches, privacy findings and ambiguous AI output hold publication. Every send has a durable marker; a lost response stays `uncertain` and is reconciled against GitHub before any further action. An unfound marker never triggers an automatic resend. Existing reports are not bulk-exported on mode changes. Developer-side GitHub triage remains outside this software.
 
 ## Kimi Code
 

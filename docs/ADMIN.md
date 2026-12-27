@@ -1,4 +1,4 @@
-# Admin Dashboard
+# Admin Console
 
 Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/src/server.ts`, `api/src/routes/admin/*`, `api/src/services/*`).
 
@@ -47,53 +47,56 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
   | `host` | `POST /admin/hosts/register` | no |
 
 - Only the first two block: infrastructure is not fixable from a browser, and nothing else can be written without the session the owner claim issues. Everything after has **Skip**, because "no" is a complete answer to most of it.
-- The `auth` step drops out of the rail entirely when the engines answer is `[]`. An empty array is a real answer ("none"); `null` means "not asked yet".
+- The `auth` step drops out of the step list entirely when the engines answer is `[]`. An empty array is a real answer ("none"); `null` means "not asked yet".
 - `setup_wizard_state` is one JSON blob in the `versions` K/V table — no new table, no migration. Progress writes pass `publish: false`, so they never emit `settings.changed`; anything that changes real state must invalidate `["setup","status"]` itself (`invalidateSetup` in `frontend/src/lib/api/setup.ts`).
-- The dashboard resume notice is `frontend/src/lib/components/dashboard/OnboardingNotice.svelte`. It appears while the wizard is unfinished and next actions remain, or whenever `fleet_defaults` is incomplete. Resume selects the earliest pending wizard step, falling back to `last_step`. Dismiss marks the wizard dismissed; missing fleet defaults keep the notice visible even after dismissal or completion.
-- `next_actions` are `auth_<engine>` (one per engine in `default_engines`: the wizard's engine answer, else `DEFAULT_HOST_ENGINES` only when the wizard has not asked; an empty answer "no engines yet" yields none; labelled "Sign in to <Engine>"), `fleet_defaults` (open while no Codex `client_config_documents` row exists), `first_host`, and `server_cleanup`. A registered host that has not synced yet is not a setup action: Hosts lists it as "Not installed yet". Dashboard card items link to each `href`. The auth entries link to `/admin/setup?step=auth` — not `/admin/api-keys`, which manages proxy bearer keys and has never had canonical-auth UI. An auth entry counts as complete only for **verified** canonical auth.
-- The credentials form is `frontend/src/lib/components/setup/SeedAuthPanel.svelte`, shared by the wizard, the Hosts → More → **Seed canonical auth** dialog, and Accounts credential dialogs (`frontend/src/lib/components/accounts/AccountDialogs.svelte`). The host dialog keys it on `open` so each opening mounts a fresh panel. The panel reads `verification_state` from `POST /admin/auth/upload` and distinguishes verified / pending / failed rather than reporting unconditional success, and says up front when the auth runner is down instead of letting every attempt fail with an identical 503.
+- The setup notice on the Overview is `frontend/src/lib/components/dashboard/OnboardingNotice.svelte`. It appears while the wizard is unfinished and next actions remain, or whenever `fleet_defaults` is incomplete. Resume selects the earliest pending wizard step, falling back to `last_step`. Dismiss marks the wizard dismissed; missing fleet defaults keep the notice visible even after dismissal or completion.
+- `next_actions` are `auth_<engine>` (one per engine in `default_engines`: the wizard's engine answer, else `DEFAULT_HOST_ENGINES` only when the wizard has not asked; an empty answer "no engines yet" yields none; labelled "Sign in to <Engine>"), `fleet_defaults` (open while no Codex `client_config_documents` row exists), `first_host`, and `server_cleanup`. A registered host that has not synced yet is not a setup action: Hosts lists it as "Not installed yet". The notice links each item to its `href`. The auth entries link to `/admin/setup?step=auth`, not to `/admin/api-keys`, which manages keys for apps. An auth entry counts as complete only for **verified** canonical auth.
+- The credentials form is `frontend/src/lib/components/setup/SeedAuthPanel.svelte`. It is shared by the wizard, the credential sheets on Accounts (`frontend/src/lib/components/accounts/AccountDialogs.svelte`) and the dialog that adding a host offers when an engine has no account yet (`frontend/src/lib/components/hosts/SeedAuthDialog.svelte`). The last two mount a fresh panel on each opening. The panel reads `verification_state` from `POST /admin/auth/upload` and distinguishes verified / pending / failed rather than reporting unconditional success, and says up front when the auth runner is down instead of letting every attempt fail with an identical 503.
 
 ## Navigation & Presentation
-- One registry (`frontend/src/lib/nav.ts`) drives navigation, mobile Menu, the
-  command palette, title, breadcrumb, and active state. Nine hubs are grouped under
-  **Operate** (Overview, Hosts, Agents, Projects, Coordination, Activity) and
-  **Configure** (Providers, Library, Access & Settings). The active hub lists its
-  pages as indented children in the sidebar (and the mobile Menu lists every
-  hub's pages); there is no hub tab strip. Coordination contains Messaging,
-  Wake-ups, Git merges, Shared files and Workflows; Providers contains Accounts,
-  Engines and Usage limits; Activity contains Activity and Feedback. Access &
-  Settings contains separate People, API keys, Connectors, External clients,
-  Secrets and Settings pages. Manual and Account stay in the sidebar footer.
-  Overview opens with a "Needs you" list built from existing signals.
-- Settings is a live page at `/admin/settings`: four tabs (`?group=hosts|agents|rollout|retention`),
-  where a link to any row (`#agent-coordination`, `#rtk`, …) opens the tab holding it
-  (`frontend/src/lib/components/settings/settings-anchors.ts`). Rows that hosts can override
-  show a count from `GET /admin/settings/host-overrides`; the host-agent rollout switch is
-  `GET/POST /admin/wrapper/rollout/enabled`. Retired Clients, Topology,
-  Instructions, Memories and Authoring URLs map to their current owners through
+- One registry (`frontend/src/lib/nav.ts`) drives the sidebar, the settings menu, the
+  phone menu, search, page titles and the active entry. There is no top bar. A page
+  below another one shows its parent in the header.
+
+  | Group | Pages |
+  |---|---|
+  | (first, without a heading) | Overview, Agents, Projects (tabs Projects, Questions, Changelog), Hosts, Accounts |
+  | Automation | Workflows, Plans, Wake-ups |
+  | Between agents | Messaging, Git merges, Shared files, Advisor |
+  | Knowledge | Library, Secrets |
+  | System | Activity, Feedback, Settings |
+
+  Plans is listed for everybody who holds `plans.manage`, and for other roles while the
+  module is on or a plan is open. The foot of the sidebar has the account menu, Chatty,
+  the manual and the appearance.
+- **Settings** (`/admin/settings`) has its own menu: *Fleet* (Hosts, Agents, Rollout &
+  tools, Retention), *Engines* (Engines, Usage limits), *Access* (People, API keys,
+  Connectors, External clients) and *You* (Account). Its start page finds a setting on
+  any of them by name. The four Fleet pages are one route,
+  `?group=hosts|agents|rollout|retention`, and a link to a row (`#agent-coordination`,
+  `#rtk`, …) opens the group that holds it
+  (`frontend/src/lib/components/settings/settings-anchors.ts`). Rows that a host can
+  override count those hosts from `GET /admin/settings/host-overrides`; the host-agent
+  rollout switch is `GET/POST /admin/wrapper/rollout/enabled`.
+- Retired URLs map to their current owners through
   `frontend/src/lib/legacy-admin-routes.ts`; old Settings section links are mapped
   individually rather than redirecting every Settings URL.
-- Agent rules (`/admin/library/agent-rules`) opens with a **Generation** switch:
-  *Generated* composes the policy modules and custom instructions, *Manual*
-  swaps the builder for a raw Markdown editor, and *Disabled* stops serving the
-  generated modules. It is fleet-wide, applies the moment it is picked, and
-  saves no version — the stored module selection survives a trip through
-  Disabled and comes back untouched. None of the three positions removes the
-  mandatory fleet policy or the host capability guidance from what agents read.
-- The Library Memories type opens **Memory Atlas** at `/admin/library?type=memories`. The default graph and equivalent paginated list
-  cover host, project, and shared memory in one filterable workspace; selecting
-  a memory opens its Overview, Content, Metadata, and Activity inspector. The
-  canvas shows the newest 150 memories from the loaded page and refuses optional
-  relationship layers above its density guard; the list retains the complete
-  loaded page. Host, project, and tag filter choices are capped to the top 200
-  values and disclose when that cap is active.
-- Desktop uses grouped sidebar navigation. Mobile keeps Overview, Hosts,
-  Projects, and Agents in the persistent bottom bar; its Menu sheet contains
-  all remaining workspace, help, appearance, password, passkey, and sign-out
-  actions, so no capability depends on a desktop-only control.
-- Route-aware breadcrumbs and browser titles come from `frontend/src/lib/nav.ts`.
-  Shared components use the theme tokens in `frontend/src/app.css`, including
-  keyboard focus, reduced-motion, increased-contrast, and light/dark behavior.
+- **Agent rules** (`/admin/library/agent-rules`) shows the document agents get, with its
+  controls beside it. **Document generation mode** is one of them: *Generated* puts the
+  text together from the parts and the custom instructions, *Manual* makes the text
+  itself editable, *Disabled* stops serving the parts. The mode is fleet-wide, asks once,
+  applies at once and saves no version; the chosen parts survive a change of mode. None
+  of the three removes the mandatory fleet policy or the host capability guidance from
+  what agents read.
+- **Memories** (`/admin/library?type=memories`) lists host, project and shared memories
+  together, with one search and one filter. **Map** (`view=map`) draws the newest 150
+  memories of the same selection. A memory opens in a side sheet with its text, details
+  and history. Host, project and tag choices are capped to the 200 most used, and the
+  filter says so when that cap is active.
+- On a phone the bar at the bottom has Overview, Agents, Projects, Hosts and **More**;
+  More holds everything else, so no capability depends on a desktop-only control.
+- [`DESIGN.md`](../DESIGN.md) is the design contract: areas, page building blocks, tokens
+  and wording.
 
 ## Roles & Capabilities
 - Accepted `access_level` values are `VALID_ACCESS_LEVELS` in
@@ -213,8 +216,8 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
   decrypted message body). Every listing beside them is metadata-only.
 - No route returns a stored canonical credential body. A `fleet_operator` holds
   `auth.manage` and may replace the fleet's credential.
-- `auth.login` starts and drives a console provider sign-in (Accounts → "Sign
-  in here"): the server runs the vendor CLI login and hands the operator who
+- `auth.login` starts and drives a console provider sign-in (Accounts, **Sign in
+  here**): the server runs the vendor CLI login and hands the operator who
   started it the sign-in link and one-time code. It is held by `owner`, `admin`
   and `fleet_operator`, and is always enforced, also under `compatible`
   authorization, because it is new and a live sign-in link for a fleet account
@@ -286,34 +289,32 @@ that window rather than instantly; no restart is needed.
 
 ## Agent Messaging Operations
 
-- Agent Messaging is the default-off agent-to-agent bus for Codex and Claude,
-  including both same-engine paths and both cross-engine paths. Turning on the
-  fleet switch is necessary but not sufficient: each address also requires an
-  active secure host, that host's Agent Messaging switch, its own engine still
-  enabled on the host, and its own address switch. The address table reports
-  the authoritative eligibility result and reason rather than asking the UI to
-  infer it.
-- Agent Messaging controls the fleet switch. Host Detail exposes the
-  per-host switch alongside the host engine/security controls. The dedicated
-  `/admin/agent-messaging` operations page shows fleet/direction counts, stable
-  canonical `agent:<uuid>` addresses and aliases, host/engine/readiness state,
-  queue depth, conversations, and delivery metadata.
+- Agent Messaging is the default-off agent-to-agent bus for Codex, Claude, Grok and
+  Kimi Code, within one engine and across engines. Turning on the fleet switch is
+  necessary but not sufficient: each address also needs an active host, its own engine
+  still enabled there, its own address switch and, on an untrusted host, open access.
+  The address list reports the authoritative eligibility result and reason rather than
+  asking the UI to infer it.
+- The console page is **Messaging** (`/admin/agent-messaging`), with the views
+  Conversations, Deliveries, Addresses and Groups. The fleet switch is under
+  **Messaging options**. The page shows the stable canonical `agent:<uuid>` addresses and
+  aliases, host, engine and readiness, waiting work and delivery metadata.
 - Any authenticated active admin role may inspect that metadata. Address alias
-  and enable changes, global/host switches, conversation cancellation, redrive,
+  and enable changes, the fleet switch, conversation cancellation, redrive,
   and reveal require `owner` or `admin`. Message rows never include content.
-  With `agent_messaging.reveal_content` the conversation sidebar and the
-  Delivery log show the messages decoded, as chat bubbles with their time, with
-  no reveal click: each load is one audited `POST /admin/agent-messaging/messages/read`
-  (`no-store`, `no-cache`), and the decoded text is not cached once no view
-  shows it. Without that grant the views stay metadata-only.
+  With `agent_messaging.reveal_content` a conversation and the Deliveries view
+  show the messages decoded, with no reveal click: each load is one audited
+  `POST /admin/agent-messaging/messages/read` (`no-store`, `no-cache`), and the
+  decoded text is not cached once no view shows it. Without that grant the views
+  stay metadata-only.
 - Delivery is ordered at least once and per-target FIFO. One target has at most
   one leased/accepted delivery, a delayed retry blocks later rows, attempts stop
   at 12, UTF-8 content is capped at 32 KiB, and TTL defaults to 24 hours (range
   60 seconds to seven days). `accepted` is the uncertainty boundary: if
   completion cannot be proven, the row becomes `ambiguous` rather than replaying
-  automatically. **Redrive** is an explicit owner/admin action for dead or
-  ambiguous rows and creates a new linked sequence; it never mutates the
-  retained original.
+  automatically. A redrive (**Send again** in the console) is an explicit owner/admin
+  action for dead or ambiguous rows and creates a new linked sequence; it never
+  mutates the retained original.
 - Disabling the fleet, host, address, host engine, or host security/status
   cancels queued/leased work, marks accepted work ambiguous, cancels affected
   conversations, revokes relays where applicable, and generation-fences live
@@ -321,9 +322,9 @@ that window rather than instantly; no restart is needed.
   resumable/offline (resumed headless only on a persistent host, see
   [host runtime policy](host-runtime-policy.md)); a graceful relay shutdown
   stops the server generation.
-- Version 1 has no automatic history purge. Terminal messages, canceled
-  conversations, dormant addresses, aliases, and audit history remain visible
-  for diagnosis.
+- Finished conversations and their messages stay as long as ended sessions do
+  (**Settings → Retention**, *Ended sessions*, 24 hours by default). Addresses, aliases and
+  the audit trail remain.
 
 Admin routes:
 
@@ -338,45 +339,42 @@ Admin routes:
 - Deliveries: `GET /admin/agent-messaging/messages`,
   `POST /admin/agent-messaging/messages/{id}/reveal`,
   `POST /admin/agent-messaging/messages/{id}/redrive`.
-- No per-host gate. The fleet switch is the only switch; an insecure host is
-  authorized per operation while its allowed window is open, which is managed
-  from Host Detail like every other insecure-window decision.
+- No per-host gate. The fleet switch is the only switch; an untrusted host is
+  authorized per operation while its access is open, which is managed on the page
+  of the host like every other access decision.
 
 ## Agent session operations
 
-- Agents (`/admin/agents`) combines Live conversations and a Graph view. Agent-session controls live under Settings → Agents (`/admin/settings?group=agents#agents`); Remote sessions are available from Agents.
+- **Agents** (`/admin/agents`) has two views, Chats and Graph. The list shows Needs you,
+  Working and Ready, and the offline and ended agents under Recent; remote sessions are
+  ordinary rows of it. The controls for agent sessions are under **Settings → Agents**
+  (`/admin/settings?group=agents#agents`).
 - The legacy `/go` webchat, magic links and portal-user APIs are removed.
-- Account → Companion devices pairs Android phones and KDE Plasma widgets for chat and host approvals. Firebase push delivery is available on Android.
-- Disabling shared sessions cancels queued operator input without replay.
+- My account → Companion devices pairs Android phones and KDE Plasma widgets for chat and host approvals. Firebase push delivery is available on Android.
+- Disabling shared sessions cancels queued operator input without replay. While the switch
+  is off the list is empty, because registration is discarded server-side, and the page
+  says so.
 - Writability requires an available receiver with a ready portal source (or the legacy `relay_ready` signal). Native receiver state is distinct from activity; browser connectivity alone does not establish readiness. Connection-owned presence uses its live connection rather than expiring solely on heartbeat age.
-- **Agents → Live** (`/admin/agents`) uses the authenticated admin
-  session cookie, so an operator already signed
-  in to the console does not need a second identity to see what the fleet is
-  doing. It lists every wrapper with its derived presence, the age of the turn
-  it is running, its outstanding attention notice, and the Git Director task and
-  Agent Messaging address for the worktree it is sitting in. The page is empty
-  whenever the master switch is off — registration is discarded server-side —
-  and says so rather than showing a bare list.
-- The directory separates **Online** (fresh wrapper contact) from **Listening**
-  (an open instruction relay) and **Working** (a recently accepted instruction).
-  Search host, user, task, branch, or directory; filter Codex, Claude, Grok and Kimi engines and session
-  states; open the detail pane for heartbeat and relay timestamps. Presence
-  indicators use the same styling in Agents and Android.
+- The page uses the admin session cookie, so an operator who is signed in to the console
+  needs no second identity. A row carries the server's `liveness` and `needs_operator`, the
+  Git Director task and the Agent Messaging address of its worktree. The state words are the
+  same in the console, on Android and in the terminal
+  ([agent-states.json](contracts/agent-states.json)).
 - Owner events refresh presence and metadata; scoped SSE refreshes the selected timeline. Reconnection resnapshots active queries. Displayed ages use the server snapshot clock.
-  A failed refresh preserves the last rows and selected timeline, labels them
-  as last known, and disables instruction actions until status recovers. Drafts
+  A failed refresh preserves the last rows and the selected timeline and says how old
+  they are; sending stays possible, the server answers with a delivery or a refusal. Drafts
   stay with their session, including after a failed send. Timeline reconnection
   rereads current state; incoming events do not pull a reader away from older
   messages. Browser wake and missed WebSocket/stream heartbeats trigger
   reconnection. Only the current prompt version has active answer buttons.
   An uncertain send keeps its original request identity and question context
   so retrying after a lost response cannot become a duplicate plain message.
-- Agents can send instructions, answer prompts and close sessions through admin identities. The retired portal identity column remains empty for historical SQL replay.
+- Operators send instructions, answer prompts and close sessions with their admin identity. The retired portal identity column remains empty for historical SQL replay.
 - **Ask to close** is queued for the agent to honour and needs an open relay
   (the console offers it only while the agent is listening, and otherwise says why);
-  **Force close** writes an event and a terminal state and no queue row, which is
-  why it is the only one that still works once the agent has gone offline. A
-  second Force on an ended session is a no-op, not an error.
+  **Force end (record only)** writes an event and a terminal state and no queue row,
+  which is why it is the only one that still works once the agent has gone offline. A
+  second one on an ended session is a no-op, not an error.
 - Revoking an account stops its queued instructions. Delivery re-reads the
   author as an agent reaches for a message and cancels it when that account has
   since been disabled or deleted, so a deactivated admin's pending instruction
@@ -462,9 +460,9 @@ Admin routes:
   `transfers.limits_changed`, `transfers.deleted` → the `transfers` query root.
 
 ## API Kill Switch
-- `POST /admin/api/state` stores `api_disabled` in `versions`.
-- Guard runs before route dispatch: when enabled, every path returns `503` except exact path `/admin/api/state`.
-- Practical effect: UI/API routes, `/auth`, `/versions`, `/mcp`, installer/seed routes are all blocked until `/admin/api/state` is toggled back. That includes the console's own files and sign-in, so only a session that is already signed in can turn traffic back on (the console switch keeps working on a page that stayed open; moving to another page loads code that is blocked too). The console asks before turning traffic off and labels the switch **API traffic: On/Off**. There is no installer command to turn it back on.
+- `POST /admin/api/state` stores `api_disabled` in `versions`. In the console it is **API traffic** under **API keys → Who answers**.
+- The guard runs before route dispatch: while it is on, every path returns `503` except `/admin/api/state` and the health probes `/healthz` and `/readyz` (`api/src/http/plugins/api-kill-switch.ts`).
+- Practical effect: UI/API routes, `/auth`, `/versions`, `/mcp`, installer/seed routes are all blocked until traffic is back on. That includes the console's own files and sign-in, so in a browser only a page that stayed open can turn it back on; moving to another page loads code that is blocked too. Without such a page run `bin/install.sh api-traffic on` on the server.
 
 ## Live Updates (WebSocket)
 - `GET /admin/ws/info` (admin-auth protected) returns:
@@ -475,22 +473,16 @@ Admin routes:
   - Toggle: `ADMIN_WS_ENABLED`.
   - Requires an admin session: both the upgrade and `/admin/ws/info` call `resolveAdmin`, and neither looks at a certificate.
   - Presence is in-process only (`api/src/ws/server.ts` holds the sockets and nothing else); it is not written to the `versions` table, so no other process can see who is connected.
-- Besides push events, the socket now supports targeted request/response hydration for slow host-detail metadata. Current request: `host-detail-support`, returning compact `runner` plus full AGENTS admin metadata for the active host page.
-- Dashboard consumes `log.created` events for targeted data refresh and `toast` events for notifications.
-- Host, project, and shared memory mutations invalidate the shared `memories`
-  query root, so both Atlas views and an open inspector refresh together.
-- WebSocket events invalidate only the owning workspace query keys instead of
-  forcing a dashboard-wide reload. The retained advanced config API uses its
-  documented SHA guard for concurrent updates; it is not represented by a
-  generic Config or Profiles tab in the SPA.
+- The console holds one socket. An event refreshes only the data it names, through the one map in `frontend/src/lib/ws/events.ts`; `toast` events show a notification. Pages do not poll; only the install progress of a new host reads that host every 5 seconds while it is on screen. While the socket is down for longer than 1.5 seconds the foot of the sidebar says *Reconnecting*; with `ADMIN_WS_ENABLED` off it says *Updates paused*, and new data comes with a reload. A page that says so itself (Agents, or one that could not load) keeps the sidebar quiet. Overview offers *Refresh* only while updates are missing.
 
 ## Page-by-Page (Code-Backed)
-- **Theme**: neutral System/Light/Dark modes only. The client maps legacy
-  `auto-pink`, `bright-pink`, and `dark-pink` preferences to System, Light, and
-  Dark and clears `localStorage["codex.theme.palette"]`; the backend continues
-  accepting those historical values for compatibility.
-- **Overview** (`GET /admin/overview`): host totals, refresh metrics, canonical-auth status, token totals/day/week/month, ChatGPT usage snapshot/summary, quota flags, prune window, reverse-DNS flag, insecure-approval flag, codex lock metadata.
-- **Log retention** controls have been removed: no worker enforced their old windows. The compatibility endpoint reports unsupported and ignores old submitted values. Agent-session lifecycle cleanup remains separate.
+- **Appearance**: System, Light or Dark, from the foot of the sidebar or from Account.
+  The client maps the legacy preferences `auto`, `auto-pink`, `bright-pink` and
+  `dark-pink` to System, System, Light and Dark and clears
+  `localStorage["codex.theme.palette"]`; the backend continues accepting those
+  historical values for compatibility.
+- **Overview** (`GET /admin/overview`): host count, latest log time, last and average credential refresh, installed and available versions per engine, the ChatGPT usage snapshot, quota flags, the prune window, the flags for reverse DNS, access requests, automatic updates and silent start, the Codex version lock and the engines switched off.
+- **Settings → Retention**: `GET/POST /admin/server-retention` holds how long audit, usage and session history stays on the server, `POST /admin/server-retention/preview` counts what a policy would delete, `POST /admin/server-retention/run` deletes now and `GET /admin/server-retention/runs/{id}` reports that run. Reading and the preview need `settings.read`, saving and deleting `settings.manage`. How long session files stay on the hosts is a separate setting on the same page.
 - **Hosts**:
   - List: `GET /admin/hosts`.
   - Register/rotate host key + installer token: `POST /admin/hosts/register`.
@@ -498,8 +490,8 @@ Admin routes:
     - Optional: `secure` (default `true`), `vip` (default `false`), `temporary`, `curl_insecure`, `reverse_dns_mode` (`global|enabled|disabled`), `duration_minutes` (`0..480`).
   - Re-mint installer for existing host key: `POST /admin/hosts/{id}/installer`.
   - Quick throwaway host + installer token: `POST /admin/hosts/quick-register`.
-    - Required: `engines` (`codex`, `claude`, or both).
-    - Always creates an insecure temporary `tmp-*` host with a 2-hour host expiry.
+    - Optional: `engines` (any of the four; without it the configured default engines, minus those switched off for the fleet).
+    - Always creates an untrusted temporary `tmp-*` host that expires 2 hours after its last contact.
   - Host actions:
     - Mint existing-key installer: `POST /admin/hosts/{id}/installer` (replaces pending installer tokens for that host).
     - Delete host: `DELETE /admin/hosts/{id}`.
@@ -513,29 +505,28 @@ Admin routes:
     - Release IP binding: `POST /admin/hosts/{id}/release-ip-binding` (clears `ip4` and `ip6`; the next successful auth re-binds). There is no `/ipv4` route.
     - Toggle curl insecure wrapper behavior: `POST /admin/hosts/{id}/curl-insecure` (`allow` bool).
     - Per-host reverse DNS mode: `POST /admin/hosts/{id}/reverse-dns` (`mode`).
-    - Per-host model/reasoning override: `POST /admin/hosts/{id}/model` (Codex model/reasoning plus Claude model override when the host supports Claude).
-    - Per-host codex version override: `POST /admin/hosts/{id}/codex-version`.
-    - Per-host Claude Code version override: `POST /admin/hosts/{id}/claude-version`.
-    - Per-host AGENTS version override: `POST /admin/hosts/{id}/agents-version`. API only since D-6: the console shows a stored pin with Clear and has no editor.
+    - Per-host model and effort: `POST /admin/hosts/{id}/model` (a model per engine; effort for Codex, Grok and Kimi Code).
+    - Per-host client version: `POST /admin/hosts/{id}/codex-version`, `claude-version`, `grok-version` and `kimi-version`.
+    - Per-host pin of the agent rules version: `POST /admin/hosts/{id}/agents-version`. API only: the console shows a stored pin with **Clear** and cannot set one.
     - Per-host extra agent instructions: `GET`/`PUT /admin/hosts/{id}/agents-extra` (appended to the served AGENTS.md / CLAUDE.md / Grok AGENTS.md of that host only; ≤ 32 KiB).
-- **Insecure Windows & Approval**:
+- **Access to untrusted hosts** (the API calls it "insecure"):
   - Enable/disable per-host window: `POST /admin/hosts/{id}/insecure/enable|disable`.
   - List insecure hosts + domain auto-allows: `GET /admin/hosts/insecure`.
   - Bulk extend active insecure windows: `POST /admin/hosts/insecure/extend`.
   - Bulk disable active insecure windows: `POST /admin/hosts/insecure/disable-all`.
   - Open the fleet-wide window ("work hours"): `POST /admin/hosts/insecure/window` with optional `duration_minutes` (5–1440, default 480).
-  - Close it: `POST /admin/hosts/insecure/window/close`. Closing — by button or when the deadline passes — clears every insecure host's window and grace and expires active domain auto-allows.
+  - Close it: `POST /admin/hosts/insecure/window/close`. That ends the window and grace of every untrusted host and expires the active domain allows. When the deadline passes the same happens, except that a host whose own window runs longer keeps it.
   - Approval queue actions (`hosts.activate_insecure`):
     - Approve/deny: `POST /admin/insecure-approvals/{id}/approve|deny`. Approve grants **480 minutes** by default, not the host's 10-minute sliding window, and stores that length in `hosts.insecure_window_minutes` so later slides keep it; an explicit `duration_minutes` (0–480) wins.
-    - Approve + allow parent domain: `POST /admin/insecure-approvals/{id}/allow-domain`. Also resolves every other pending request whose FQDN falls under the domain (same suffix rule as the gate; returned as `cleared_request_ids`, capped at 200). `permanent: true` writes an allow with no `enabled_until`, which survives a restart; *Disable all* and the fleet-window close still pull it back to now, leaving the row un-revoked so it can be re-armed.
+    - Approve + allow parent domain: `POST /admin/insecure-approvals/{id}/allow-domain`. Also resolves every other pending request whose FQDN falls under the domain (same suffix rule as the gate; returned as `cleared_request_ids`, capped at 200). `permanent: true` writes an allow with no `enabled_until`, which survives a restart; **Close all access** and the end of the fleet window still pull it back to now, leaving the row un-revoked so it can be re-armed.
     - Revoke domain allow: `POST /admin/insecure-domain-allows/{id}/revoke`.
-    - A pending request nobody rules on within five minutes is expired on the next read of the queue; there is no separate timer.
-  - The console's insecure access dialog (`InsecureApprovalsDialog` / `InsecureApprovalsAutoPopup`) opens itself on a live `insecure.requested` event, plays a short synthesized beep (once per two seconds at most), and can fire a desktop notification once the operator grants permission from the banner inside it. Resolved rows — by click, another tab, a domain sweep, the fleet window, or the timeout — fade to a labelled shadow for 1.6 s and slide out; a dialog that opened itself closes only once the last shadow has cleared.
-- **Users**:
+    - A pending request that nobody answers is denied after five minutes. One whose host stopped asking lapses after 30 seconds.
+  - In the console a request opens a box on every page except the Overview, which lists it under *Needs you*. It also beeps, once per two seconds at most, and shows a desktop notification for a tab in the background once you allowed that in the box. The sheet **Host access** (`?insecure=1`) lists requests, open access and allowed domains.
+- **People**:
   - List/create/update/delete: `/admin/users`, `/admin/users/{id}`.
   - Delete every other account: `POST /admin/users/wipe` with `{"confirm":"WIPE"}`; returns `{removed}`. Owner only (2026-12-14): the user service refuses an admin with `403 owner_required`, because the wipe also removes every other owner. The caller's account stays.
   - Create/update/delete require `owner` or `admin` once any users exist; every other role may still read the roster.
-  - Owner rows belong to owners: changing or deleting an account whose role is `owner` (role, active, password, name, email or username) and granting `owner` (create or update) need an active owner as caller; anyone else gets `403 owner_required`. One exception: on an install with no active owner, an active admin may grant `owner`. The console's People page shows an owner row to an admin as "Owner only", without Edit or Delete and with the active switch disabled, and offers the role Owner to an admin only while no active owner exists.
+  - Owner rows belong to owners: changing or deleting an account whose role is `owner` (role, active, password, name, email or username) and granting `owner` (create or update) need an active owner as caller; anyone else gets `403 owner_required`. One exception: on an install with no active owner, an active admin may grant `owner`. The People page locks an owner row for an admin ("Only an owner can change an owner") and offers the role Owner to an admin only while no active owner exists.
 - **Passkeys**:
   - Passkey login endpoints: `POST /admin/auth/passkey/login/options` with `{username}` (or `{}` for the unambiguous single-user shortcut) and `POST /admin/auth/passkey/login`.
   - Registration endpoints (session required): `POST /admin/auth/passkey/register/options` and `POST /admin/auth/passkey/register`.
@@ -543,14 +534,15 @@ Admin routes:
   - Login requires WebAuthn user verification. Normal login uses the entered username to scope `allowCredentials`; when exactly one active user exists and has passkeys, the login page can open that user's passkey prompt directly.
 - **Auth Upload & Seed**:
   - Upload canonical auth (requires a configured, reachable runner and a positive live verdict): `POST /admin/auth/upload`.
-  - Generate one-time seed command: `POST /admin/auth/seed-command`; body `engine` selects Codex `~/.codex/auth.json` or Claude `~/.claude/.credentials.json`, and generated scripts normalize plain credential files and print server validation errors on upload failure.
+  - Generate one-time seed command: `POST /admin/auth/seed-command`; body `engine` selects what the script uploads: Codex `~/.codex/auth.json`, Claude `~/.claude/.credentials.json`, and for Grok and Kimi Code a dedicated device login made in a throwaway home. The scripts normalize plain credential files and print server validation errors on upload failure.
   - Seed token TTL: `AUTH_SEED_TOKEN_TTL_SECONDS` (default `900`, fallback if invalid/<=0).
-- **Fleet configuration endpoints** (the UI has no generic Settings hub):
-  - **Engines** owns cdx silent: `GET/POST /admin/cdx-silent`, quota mode,
-    and the Codex/Claude fleet version locks.
-  - **Policies** owns the reverse-DNS global flag: `GET/POST /admin/reverse-dns`,
-    the insecure-approval global flag: `GET/POST /admin/insecure-approval`,
-    pruning, and retention.
+- **Fleet configuration endpoints**, by the page that has them:
+  - **Settings → Hosts**: *DNS name check* (`GET/POST /admin/reverse-dns`) and removing
+    inactive hosts (prune policy, below). `GET/POST /admin/insecure-approval` has no switch
+    in the console: the server stores the flag, but nothing reads it.
+  - **Engines**: silent start of Codex `GET/POST /admin/cdx-silent` and the fleet
+    version of each engine.
+  - **Usage limits**: quota mode (below).
   - Projects module: `GET/POST /admin/projects/state`. Enabling it also publishes the managed `coco` skill with embedded toolkit/help through MCP `skill://coco`; disabling it withdraws that managed skill from the MCP resource list.
   - Quota mode: `GET/POST /admin/quota-mode`.
     - `hard_fail` boolean (default `true`).
@@ -562,16 +554,14 @@ Admin routes:
   - Version refresh: `POST /admin/versions/check`.
 - **Runner**:
   - Status: `GET /admin/runner` (enabled/url/base/timeout, last check/ok/fail, state, boot id, 24h counts, last validation/store log, canonical auth metadata).
-  - Manual Codex run: `POST /admin/runner/run` (no body fields; runs the canonical verification pipeline and reports `verdict` / `applied` / digests).
-  - Manual Claude run: `POST /admin/runner/run-claude` (same contract).
-- **Logs**:
-  - Audit logs: `GET /admin/logs` (`limit`, repository clamps to `1..500`).
+  - Manual run: `POST /admin/runner/run` for Codex, `run-claude`, `run-grok` and `run-kimi` for the others (no body fields; runs the canonical verification pipeline and reports `verdict` / `applied` / digests).
+- **Activity**: `GET /admin/logs` (`limit`, repository clamps to `1..500`).
 - **Content Sync Surfaces**:
-  - Skills: `GET /admin/skills`, `GET /admin/skills/{slug}`, `POST /admin/skills/generate`, `POST /admin/skills/store`, `DELETE /admin/skills/{slug}`. `POST /admin/skills/generate` uses the runner plus canonical auth to draft a skill into the admin modal, but it never persists anything until `store` runs. When Projects is enabled, the managed `coco` skill appears here as read-only and cannot be overwritten/deleted directly.
+  - Skills: `GET /admin/skills`, `GET /admin/skills/{slug}`, `POST /admin/skills/generate`, `POST /admin/skills/store`, `DELETE /admin/skills/{slug}`. `POST /admin/skills/generate` uses the runner plus canonical auth to draft a skill into the editor, but it never persists anything until `store` runs. When Projects is enabled, the managed `coco` skill appears here as read-only and cannot be overwritten/deleted directly.
   - Projects: `GET /admin/projects`, `POST /admin/projects`, `DELETE /admin/projects/{slug}`, `GET /admin/projects/{slug}`, `POST /admin/projects/{slug}/about`, `POST /admin/projects/{slug}/roster`, `GET /admin/projects/{slug}/changes`, note/todo/file/feedback subroutes, and `GET/POST /admin/projects/state`.
   - AGENTS docs: `GET /admin/agents`, `POST /admin/agents/store`, `POST /admin/agents/serve`, `DELETE /admin/agents/versions/{id}`.
   - Config builder: `GET /admin/config`, `POST /admin/config/render`, `POST /admin/config/store`.
-  - Memory Atlas graph: `GET /admin/memories/graph` with scope/search/tag/host/project/engine filters plus filter-bound opaque cursor pagination (500 records by default, 2,000 maximum). It omits full bodies and returns stable nodes, explicit relationship edges, facets, totals, and truncation metadata.
+  - Memory list and map: `GET /admin/memories/graph` with scope/search/tag/host/project/engine filters plus filter-bound opaque cursor pagination (500 records by default, 2,000 maximum). It omits full bodies and returns stable nodes, explicit relationship edges, facets, totals, and truncation metadata.
   - Unified memory lifecycle: `GET /admin/memories/{scope}/{recordId}`, `POST /admin/memories/{scope}`, `PATCH|DELETE /admin/memories/{scope}/{recordId}`, and `POST /admin/memories/shared/{recordId}/append`, where `scope` is `host`, `project`, or `shared`. Detail returns the full-state ETag in JSON and the HTTP `ETag` header; PATCH and DELETE accept `expected_etag` (or `If-Match`) and return `409 memory_conflict` with `current_etag` when stale. Keys/slugs and host/project ownership cannot be changed after creation.
   - Memory activity: `GET /admin/memories/audit?node_id=...` normalizes body-free admin logs, project events, and shared revision metadata. It is retention-bound operational history, not immutable compliance history and not a restore source.
 - **Toasts**:
@@ -581,61 +571,60 @@ Admin routes:
     - `auth.denied` / `auth.insecure.denied` => `CDX refused` (warn/error).
 
 ## Common Workflows
-- **Bring up a new installation**: `bin/install.sh` on the Docker host until it prints `READY`, then open `/admin/setup` (the installer's closing message links it; with the owner already created it starts at Engines) and walk the wizard. The two block-until-green steps are infrastructure and the owner claim; the rest can be skipped and resumed from the dashboard card.
-- **Onboard host**: `POST /admin/hosts/register` -> run returned installer command. For disposable VMs, use `POST /admin/hosts/quick-register` or the WebUI `Quick VM` button.
+- **Bring up a new installation**: `bin/install.sh` on the Docker host until it prints `READY`, then open `/admin/setup` (the installer's closing message links it; with the owner already created it starts at Engines) and walk the wizard. The two block-until-green steps are infrastructure and the owner claim; the rest can be skipped and resumed from the notice on the Overview.
+- **Onboard host**: `POST /admin/hosts/register` -> run returned installer command. For disposable VMs, use `POST /admin/hosts/quick-register` or **Quick VM** in the menu beside **Add host**.
 - **Rotate canonical auth**: `POST /admin/auth/upload` (requires positive live runner validation).
-- **Seed canonical auth from local machine**: `POST /admin/auth/seed-command` with `engine` (`codex` or `claude`) -> execute generated `curl | bash`.
+- **Seed canonical auth from local machine**: `POST /admin/auth/seed-command` with `engine` -> execute generated `curl | bash`. In the console: **Accounts → Add account → One-time command**.
 - **Recover a locked-out admin who lost all passkeys**: no equivalent currently shipped — passkey rows must be removed manually from the `admin_passkeys` table.
 - **Enable shared project coordination**: `POST /admin/projects/state` with `{"enabled":true}`.
 - **Create a shared project**: `POST /admin/projects` with `slug`, optional `about`, and optional `roster_markdown`.
-- **Open insecure window**: `POST /admin/hosts/{id}/insecure/enable` with `duration_minutes`.
-- **Force runner validation now**: `POST /admin/runner/run` for Codex, `POST /admin/runner/run-claude` for Claude.
+- **Open access for an untrusted host**: `POST /admin/hosts/{id}/insecure/enable` with `duration_minutes`.
+- **Force runner validation now**: `POST /admin/runner/run` for Codex, `run-claude`, `run-grok` or `run-kimi` for the others.
 - **Freeze/unfreeze fleet codex version**: `POST /admin/codex-version` with `selection` (`latest` or pinned semver).
-- **Manage memory lifecycle**: Memories → choose Atlas or Inventory,
-  create in the intended scope, then inspect/edit/append/delete from the detail
-  panel. Shared append is the concurrency-safe operation for adding content;
-  PATCH/DELETE conflicts require reloading the latest ETag before retrying.
+- **Manage memory lifecycle**: under **Library → Memories** create a memory in the
+  intended scope, then open it to edit, append or delete. Shared append is the
+  concurrency-safe operation for adding content; PATCH/DELETE conflicts require
+  reloading the latest ETag before retrying.
 
 ## Notes & Gotchas
-- **A fresh install has no `client_config_documents` row, and that silently disables every managed feature.** With no row for the engine, `host-agents.ts` reports `config_missing` and resolves skills, memory, projects and secrets to disabled *before their own switches are read* — so enabling Projects on a brand-new install provably does nothing. (Codex is the strict case: a missing Codex row is `config_missing` outright, while Claude falls back to an empty settings object.) `POST /admin/model-defaults/:engine` (and the `/admin/config/store` / `/admin/claude/config/store` writers) create that row, while the matching `GET` cheerfully returns a default that was never persisted, which is how a console can look configured while every managed feature is dark. The wizard's Fleet defaults step therefore saves codex defaults even on **Skip** (catalog defaults), including on the "neither engine" path: it is MCP activation, not credentials. Outside the wizard, saving the **Codex** section in `/admin/engines` creates that row — `ModelDefaultsService.set(engine, …)` is per-engine, so saving only Claude defaults leaves Codex hosts in `config_missing`.
+- **A fresh install has no `client_config_documents` row, and that silently disables every managed feature.** With no row for the engine, `host-agents.ts` reports `config_missing` and resolves skills, memory, projects and secrets to disabled *before their own switches are read* — so enabling Projects on a brand-new install provably does nothing. (Codex is the strict case: a missing Codex row is `config_missing` outright, while Claude falls back to an empty settings object.) `POST /admin/model-defaults/:engine` (and the `/admin/config/store` / `/admin/claude/config/store` writers) create that row, while the matching `GET` cheerfully returns a default that was never persisted, which is how a console can look configured while every managed feature is dark. The wizard's Fleet defaults step therefore saves codex defaults even on **Skip** (catalog defaults), also when no engine was chosen: it is MCP activation, not credentials. Outside the wizard, saving a default model under **Engines → Codex** creates that row — `ModelDefaultsService.set(engine, …)` is per-engine, so saving only Claude defaults leaves Codex hosts in `config_missing`.
 - `setup_complete` on `GET /admin/setup/status` means `criticalComplete && ownerCreated` only. It is true from step two of nine and says nothing about whether the operator finished the wizard; `wizard.completed_at` / `wizard.dismissed_at` are the flags for that.
 - Installer tokens are single-use and expire after a TTL fixed at `1800` seconds in `api/src/services/host-management.ts`; it is a constant, not an env knob.
 - Insecure host registration opens an initial window:
   - Initial open window defaults to `30` minutes.
   - Stored sliding window defaults to `10` minutes unless `duration_minutes` is provided.
 - Insecure window refresh is applied on non-store checks (`/auth` retrieve path, `/host/lane`), not on plain `/auth` store and not on `/mcp`.
-- Insecure approval queue is not gated on websocket presence; there is no such heartbeat window. The `insecure_approval_enabled` flag is a settings toggle reported by `GET /admin/overview`, and `GET /admin/insecure-approvals/pending` lists the queue to any admin regardless of it.
-- The dashboard now rehydrates the insecure approval queue from `GET /admin/insecure-approvals/pending` on load and websocket reconnect, so pending requests still show up even if the original live event was missed.
-- A live `insecure.requested` event rings a short synthesized beep in the console when a genuinely new insecure approval request arrives (there is no `auth.insecure.pending` event type). Browser autoplay/user-gesture policy still applies, so the sound is best-effort rather than guaranteed on a never-interacted tab.
-- The Projects module is deliberately native to codex-orchestrator: the direct
-  `/admin/projects` workspace owns its module toggle and compact index, while
-  each project opens on its own `/admin/projects/<slug>` workspace page. The
-  managed `coco` skill is derived from module state instead of being edited like
-  a normal Skill row, doubles as the operator-facing CoCo toolkit/help document,
-  and now tells operators to keep shared CoCo handoffs in Projects rather than
-  host-scoped MCP memories.
-- Project creation remains API-driven for now; the admin UI intentionally focuses on browsing, opening, and deleting existing projects.
-- Memory Atlas delete is a hard, permanent delete in every scope. There is no
-  trash, restore, revision-body diff, or rollback action; the confirmation
-  dialog is the final safety boundary.
+- The access request queue is not gated on websocket presence; there is no such heartbeat window. `GET /admin/insecure-approvals/pending` lists the queue to any admin; the stored `insecure_approval_enabled` flag that `GET /admin/overview` reports changes nothing about it.
+- The console reads the queue from `GET /admin/insecure-approvals/pending` on load and after a reconnect, so a pending request shows up even if its live event was missed. The event is `insecure.requested`; there is no `auth.insecure.pending`. The beep is best-effort: a browser may refuse sound in a tab nobody has clicked in yet.
+- The Projects module is native to codex-orchestrator: `/admin/projects` lists the
+  projects and holds the module switches under **Project settings**, and each project
+  opens on its own page `/admin/projects/<slug>`. The managed `coco` skill is derived from
+  the module state instead of being edited like a normal skill, doubles as the CoCo
+  toolkit and help document, and tells operators to keep shared CoCo handoffs in Projects
+  rather than in host-scoped MCP memories.
+- Deleting a memory is hard and permanent in every scope. There is no trash, restore,
+  revision-body diff, or rollback action; the confirmation dialog is the final safety
+  boundary.
 - Admin sign-in is limited per address and account ([Security](SECURITY.md)); other routes are not metered.
 
 ### Native engine configuration
 
-Each engine on **Engines** has a native-settings JSON editor. Use it for current
-client settings that have no dedicated fleet control. **Validate and preview**
-checks the complete candidate through the engine renderer; **Save native settings**
-also validates before storing. Dedicated model/effort and other fleet controls
-remain authoritative where they own the same setting. Deprecated or unsupported
-values produce an actionable validation error instead of being silently dropped.
+Each engine on **Engines** has the row **Native settings**, a JSON editor under
+"*Engine* options". Use it for current client settings that have no control of their
+own. **Validate and preview** checks the complete candidate through the engine
+renderer; **Save native settings** also validates before storing. Default model, effort
+and the other fleet controls remain authoritative where they own the same setting.
+Deprecated or unsupported values produce an actionable validation error instead of
+being silently dropped.
 
-The editor keeps dirty drafts when saved native settings change elsewhere. Copy a
-draft before **Discard draft and reload** if its changes are still needed. Changes
-to separate model/effort controls are preserved, and the store checks the fetched
-configuration revision to prevent races. Empty `{}` removes native overrides.
-Viewing/previewing requires `content.read`; saving requires `content.manage`.
+The editor keeps your draft when the saved settings change elsewhere, and saving stays
+off until you take over the current values with **Undo changes**. Copy the draft first
+if you still need it. Changes made with the model and effort controls are preserved, and
+the store checks the fetched configuration revision to prevent races. Empty `{}` removes
+native overrides. Viewing and previewing need `content.read`, saving needs
+`content.manage`.
 
-The Claude form updates only fields actually edited and preserves native settings,
-unknown siblings, and independent changes. Hooks containing extra types or options
-are shown read-only in the command form and retained on save; configure new rich
-hooks in native settings or edit existing structured hooks through the API.
+The rows for Claude (permission mode, rules, environment, hooks, status line) store only
+the values you edited and preserve native settings, unknown siblings and independent
+changes. Hooks with extra types or options stay as they are on every save; change them in
+the native settings or through the API.

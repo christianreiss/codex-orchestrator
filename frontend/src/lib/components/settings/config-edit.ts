@@ -10,6 +10,10 @@ function canonical(value: unknown): unknown {
 export function sameSettings(a: unknown, b: unknown): boolean {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
+/** How many values a document sets: nested objects are opened, a list or an empty object is one value. */
+export function settingsCount(settings: Settings): number {
+  return Object.values(settings).reduce((sum: number, item) => sum + (object(item) && Object.keys(item).length ? settingsCount(item) : 1), 0);
+}
 export function parseNativeSettings(text: string): Settings {
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch (error) {

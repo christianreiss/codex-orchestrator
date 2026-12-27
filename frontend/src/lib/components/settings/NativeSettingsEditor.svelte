@@ -1,33 +1,39 @@
 <script lang="ts">
-  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
-  import StateBlock from "#lib/components/page/StateBlock.svelte";
-  import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import { modelPolicyQuery } from '#lib/api/model-policy.ts';
-  import { filterModelOptions } from '#lib/components/ui/model-select/policy.ts';
+  /**
+   * An engine's own configuration as JSON: every value the fleet has no row for, or Codex's named
+   * profiles. The server validates it before it is stored; a draft survives a refresh and says when
+   * somebody else changed the same values.
+   */
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
+  import ExternalLink from "@lucide/svelte/icons/external-link";
+  import { claudeSettingsKeys } from "#lib/api/claudeSettings.ts";
+  import { modelPolicyQuery } from "#lib/api/model-policy.ts";
+  import { nativeSettingsApi, nativeSettingsKeys, type EngineConfig } from "#lib/api/nativeSettings.ts";
+  import MdPreview from "#lib/components/authoring/MdPreview.svelte";
+  import { DraftGuard, EditorForm, MoreOptions, ReadOnly, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { authStore } from "#lib/stores/auth.ts";
+  import { filterModelOptions } from "#lib/components/ui/model-select/policy.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
   import { CODEX_MODELS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
-  import { nativeSettingsApi, nativeSettingsKeys, type EngineConfig } from "#lib/api/nativeSettings.ts";
-  import { claudeSettingsKeys } from "#lib/api/claudeSettings.ts";
-  import { mergeNativeSettings, nativeSettingsOf, parseNativeSettings, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes } from "./config-edit";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { mergeNativeSettings, nativeSettingsOf, parseNativeSettings, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes, settingsCount } from "./config-edit";
 
-  let { engine, profiles = false }: { engine: Engine; profiles?: boolean } = $props();
+  let { engine, profiles = false, open = $bindable(false) }: { engine: Engine; profiles?: boolean; open?: boolean } = $props();
   const policy = modelPolicyQuery(untrack(() => engine));
   const currentModels = $derived(filterModelOptions(CODEX_MODELS, policy.data));
   const sectionId = $derived(`${engine}-${profiles ? "profile" : "native"}-settings`);
   const settingsLabel = $derived(profiles ? "profiles" : "native settings");
+  const label = $derived(ENGINE_META[engine].label);
   const readSettings = (settings: EngineConfig["settings"]) => profiles ? editableProfilesOf(settings)
     : settings && Object.hasOwn(settings, "native_settings") ? settings.native_settings : nativeSettingsOf(settings);
   const parse = (text: string) => profiles ? parseNativeProfiles(text) : parseNativeSettings(text);
   const references = {
-    codex: { version: "0.180.0", url: "https://learn.chatgpt.com/docs/config-file/config-reference" },
-    claude: { version: "2.1.358", url: "https://code.claude.com/docs/en/settings-reference" },
-    grok: { version: "1.0.116", url: "https://docs.grok.com/build/settings/reference" },
-    kimi: { version: "2.11.0", url: "https://moonshotai.github.io/kimi-code/en/configuration/config-files.html" },
+    codex: { file: "config.toml", version: "0.180.0", url: "https://learn.chatgpt.com/docs/config-file/config-reference" },
+    claude: { file: "settings.json", version: "2.1.358", url: "https://code.claude.com/docs/en/settings-reference" },
+    grok: { file: "config.toml", version: "1.0.116", url: "https://docs.grok.com/build/settings/reference" },
+    kimi: { file: "config.toml", version: "2.11.0", url: "https://moonshotai.github.io/kimi-code/en/configuration/config-files.html" },
   };
   const qc = useQueryClient();
   const query = createQuery<EngineConfig>(() => ({
@@ -39,7 +45,6 @@
   let draft = $state("{}");
   let preview = $state<string | null>(null);
   let previewDraft = $state("");
-  let error = $state<string | null>(null);
   let saved = $state(false);
   const canRead = $derived($authStore.can("content.read"));
   const canManage = $derived($authStore.can("content.manage"));
@@ -53,12 +58,19 @@
     : !sameSettings(parsed.value, readSettings(baseline.settings))));
   const conflict = $derived(baseline !== null && query.data !== undefined
     && !sameSettings(readSettings(baseline.settings), readSettings(query.data.settings)) && dirty);
+  const value = $derived.by(() => {
+    if (!canRead) return "No access";
+    if (!query.data) return query.isError ? "Not available" : "Loading…";
+    if (query.data.validation_error && !profiles) return "Needs correction";
+    const stored = readSettings(query.data.settings);
+    const count = profiles ? (stored as unknown[]).length : settingsCount(stored as Record<string, unknown>);
+    return count ? `${count} ${profiles ? "profile" : "setting"}${count === 1 ? "" : "s"}` : "None";
+  });
 
   function load(data: EngineConfig) {
     baseline = data;
     draft = JSON.stringify(readSettings(data.settings), null, 2);
     preview = null;
-    error = null;
     saved = false;
   }
   $effect(() => {
@@ -74,6 +86,7 @@
       ));
     })) untrack(() => load(data));
   });
+  /** `true` stores the draft, `false` only validates it. */
   const mutation = createMutation(() => ({
     mutationFn: async (save: boolean) => {
       const submitted = draft;
@@ -96,105 +109,88 @@
         qc.setQueryData(nativeSettingsKeys.config(engine), stored);
         void qc.invalidateQueries({ queryKey: ["settings"] });
         if (engine === "claude") void qc.invalidateQueries({ queryKey: claudeSettingsKeys.config() });
-        toast.success(stored.change === "unchanged" ? "No changes to save" : "Native settings saved");
       }
       preview = profiles
-        ? (rendered.profiles ?? []).map(p => `# ${p.name}.config.toml\n${p.content}`).join("\n") || "No profile sidecars"
+        ? (rendered.profiles ?? []).map(p => `# ${p.name}.config.toml\n${p.content}`).join("\n") || "No profile files"
         : (stored ?? rendered).content;
       previewDraft = stored ? draft : submitted;
-      error = null;
       saved = stored !== null;
     },
-    onError: (e) => { error = e instanceof Error ? e.message : "Could not validate or save settings"; },
   }));
-  async function reload() {
-    const result = await query.refetch();
-    if (result.data && !result.error) load(result.data);
-  }
+  const checking = $derived(mutation.isPending && mutation.variables === false);
+  // A conflict says its own sentence, with the way out.
+  const failure = $derived(mutation.isError && !conflict ? mutation.error : null);
+  const refused = $derived(mutation.variables === false ? failure : null);
 </script>
-<DraftGuard {dirty} />
 
-<section id={sectionId} class="border-t py-5" aria-labelledby={`${sectionId}-heading`}>
-  <h3 id={`${sectionId}-heading`} class="text-body-sm font-semibold">{ENGINE_META[engine].label} {settingsLabel}</h3>
-  <p class="mt-1 max-w-3xl text-body-sm text-muted-foreground">
+<DraftGuard {dirty} preserveOnSamePath />
+<SettingsRow id={sectionId} label={profiles ? "Profiles" : "Native settings"} description={profiles ? "Named sets of settings, started with cdx <name>." : `Any other ${references[engine].file} value, as JSON.`} {value} {dirty} bind:open>
+  {#snippet info()}
     {#if profiles}
-      Create or remove named profiles with a JSON array. Each entry accepts name, model, model_reasoning_effort and native_settings.
-      Omit model and effort (or use null) to inherit. Removing an entry removes its managed profile sidecar on the next sync.
+      <p>A JSON array. Each entry takes name, model, model_reasoning_effort and native_settings; without a model or an effort it follows the defaults.</p>
+      <p>A removed entry disappears from the hosts with their next sync.</p>
     {:else}
-      Add native user settings as a JSON object. System and enterprise policy files have separate scopes.
-    Validation rejects deprecated or unsupported values.
-    Model and effort use the controls above; existing fleet controls take precedence for settings they own.
+      <p>Model, effort and every value with its own row win over what is set here.</p>
+      <p>Deprecated and unsupported values are refused. System and enterprise policy files are separate.</p>
     {/if}
-  </p>
-  {#if engine === "claude" && !profiles}
-    <p class="mt-2 max-w-3xl text-body-sm text-muted-foreground">
-      sandbox.allowNestedUserNamespaces requires Claude Code 2.1.305 or newer. It defaults to false.
-      Setting it to true lets sandboxed commands escape the sandbox; protected paths and credentials are no longer a security boundary.
-      permissions.blockWritesOutsideWorkingDirectories requires Claude Code 2.1.314 or newer, including an explicit false.
-      Set true to block Write, Edit and NotebookEdit outside working directories in every permission mode.
-      permissions.denyInsteadOfPrompting requires Claude Code 2.1.319 or newer, including an explicit false.
-      Set true to deny calls that would wait for approval; it stays unset by default. False does not override true from another settings scope.
-      sandbox.credentials.preset requires Claude Code 2.1.341 or newer; sandbox.allowNewRepositories requires 2.1.346 or newer.
-      sandbox.filesystem.ask requires Claude Code 2.1.354 or newer. It closes the listed paths to sandboxed commands until someone approves them on the host.
-      sandbox.network.allowLocalPorts (macOS) requires 2.1.352 or newer.
-      Desktop-only sshHostCommands is configured in Claude Desktop.
-    </p>
-  {/if}
-  <p class="mt-1 text-caption text-muted-foreground">
-    Reference: <a class="underline underline-offset-2" href={references[engine].url} target="_blank" rel="noreferrer">{ENGINE_META[engine].label} {references[engine].version} settings</a>
-  </p>
-  {#if profiles}
-    <details class="mt-2 text-caption text-muted-foreground">
-      <summary class="cursor-pointer">Profile example and current choices</summary>
-      <pre class="mt-2 overflow-auto">{JSON.stringify([{ name: "review", model: "gpt-6.1-sol", model_reasoning_effort: "high", native_settings: { service_tier: "priority" } }], null, 2)}</pre>
-      <p class="mt-2">Models: {currentModels.map(m => m.value).join(", ")}</p>
-      <p>Effort: {REASONING_EFFORT_OPTIONS.map(e => e.value).join(", ")}. Availability depends on the model.</p>
-    </details>
-  {/if}
+  {/snippet}
   {#if !canRead}
-    <p class="mt-3 text-body-sm text-muted-foreground">Your role needs content.read to view native settings.</p>
+    <StateBlock state="denied" capability="content.read" />
   {:else if query.isPending}
-    <div class="mt-3"><StateBlock state="loading" rows={3} message="Loading native settings" /></div>
+    <StateBlock state="loading" rows={3} message="Loading {label} {settingsLabel}" />
   {:else}
     {#if query.isError}
-      <div class="mt-3"><StateBlock state={baseline ? "stale" : "error"} cause={query.error} message={`Could not load settings: ${query.error.message}.`} description={baseline ? "Showing the last loaded settings." : undefined} /></div>
+      <StateBlock state={baseline ? "stale" : "error"} cause={query.error} message={`Could not load settings: ${query.error.message}`} description={baseline ? "Showing the last loaded settings." : undefined} onRetry={() => void query.refetch()} retryLabel="Retry {settingsLabel}" />
     {/if}
     {#if baseline}
-      <div class="mt-3 space-y-2">
-        <label for={`${sectionId}-json`} class="block text-caption font-medium">{ENGINE_META[engine].label} {settingsLabel} JSON</label>
-        <Textarea id={`${sectionId}-json`} class="min-h-48 max-w-[56rem] p-3 font-mono text-caption disabled:opacity-70"
-          bind:value={draft} spellcheck={false} readonly={!canManage} disabled={mutation.isPending} aria-busy={mutation.isPending}
-          aria-invalid={Boolean(parsed.error || error || (!dirty && baseline.validation_error))} aria-describedby={`${sectionId}-feedback`}
-          oninput={() => { error = null; saved = false; }} />
-        <div id={`${sectionId}-feedback`} class="text-body-sm" role="status" aria-live="polite">
-          {#if mutation.isPending}
-            <p class="text-muted-foreground">{mutation.variables ? "Saving…" : "Validating…"}</p>
-          {:else}
-            {#if baseline.validation_error}
-              <p class="text-destructive">Saved configuration is invalid: {baseline.validation_error.message} Correct the saved values, then validate and save. Your draft is retained.</p>
+      {#if !canManage}<ReadOnly needs="content.manage" />{/if}
+      <EditorForm label="{label} {settingsLabel}" saveLabel="Save {settingsLabel}" onSave={() => mutation.mutate(true)} onReset={() => { mutation.reset(); if (query.data) load(query.data); }}
+        dirty={dirty && !checking} valid={!parsed.error} {conflict} disabled={!canManage || query.isError} pending={mutation.isPending && !checking} {saved} error={refused ? null : failure}>
+        <div class="space-y-2">
+          <Textarea id={`${sectionId}-json`} aria-label="{label} {settingsLabel} JSON" class="min-h-48 p-3 font-mono text-caption disabled:opacity-70"
+            bind:value={draft} spellcheck={false} readonly={!canManage} disabled={mutation.isPending} aria-busy={mutation.isPending}
+            aria-invalid={Boolean(parsed.error || mutation.isError || (!dirty && baseline.validation_error))} aria-describedby={`${sectionId}-feedback`}
+            oninput={() => { if (mutation.isError) mutation.reset(); saved = false; }} />
+          <div id={`${sectionId}-feedback`} class="space-y-1 text-body-sm empty:hidden" role="status">
+            {#if checking}<p class="text-muted-foreground">Validating…</p>{:else}
+              {#if baseline.validation_error}<p class="text-destructive">Saved configuration is invalid: {baseline.validation_error.message}</p>{/if}
+              {#if parsed.error}<p class="text-destructive">{parsed.error}</p>{/if}
+              {#if refused}<p role="alert" class="text-destructive">{refused.message}</p>{/if}
+              {#each poolNotes as note (note)}<p class="text-warning">{note}</p>{/each}
+              {#if baseline.status === "missing" && !dirty}<p class="text-muted-foreground">No fleet configuration saved yet.</p>{/if}
             {/if}
-            {#if parsed.error}<p class="text-destructive">{parsed.error}</p>{/if}
-            {#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-            {#each poolNotes as note (note)}<p class="text-warning-muted-foreground">{note}</p>{/each}
-            {#if conflict}<p class="text-warning-muted-foreground">Native settings changed elsewhere. Your draft is kept; copy it before loading the saved settings.</p>{/if}
-            {#if !error && !parsed.error && !conflict && !baseline.validation_error}
-              <p class="text-muted-foreground">{dirty ? "Unsaved changes" : saved ? "Saved" : baseline.status === "missing" ? "No fleet configuration saved yet" : "Saved settings loaded"}</p>
-            {/if}
-          {/if}
+          </div>
+          <a class="inline-flex items-center gap-1 rounded-sm text-body-sm font-medium outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={references[engine].url} target="_blank" rel="noreferrer">{label} {references[engine].version} settings<ExternalLink class="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /></a>
         </div>
-      </div>
-    {/if}
-    <div class="mt-3 flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" onclick={() => mutation.mutate(false)} aria-busy={mutation.isPending && mutation.variables === false} disabled={!baseline || Boolean(parsed.error) || conflict || mutation.isPending || query.isError}>{mutation.isPending && mutation.variables === false ? "Validating…" : "Validate and preview"}</Button>
-      <Button size="sm" onclick={() => mutation.mutate(true)} aria-busy={mutation.isPending && mutation.variables === true} disabled={!canManage || !dirty || Boolean(parsed.error) || conflict || mutation.isPending || query.isError}>{mutation.isPending && mutation.variables === true ? "Saving…" : `Save ${settingsLabel}`}</Button>
-      <Button variant="outline" size="sm" onclick={() => void reload()} disabled={query.isFetching || mutation.isPending}>{dirty ? "Discard draft and reload" : `Reload ${settingsLabel}`}</Button>
-    </div>
-    {#if !canManage}<p class="mt-2 text-caption text-muted-foreground">Read-only: saving requires content.manage.</p>{/if}
-    {#if preview !== null && previewDraft === draft}
-      <details open class="mt-4 min-w-0">
-        <summary class="cursor-pointer text-body-sm font-medium">Validated configuration preview</summary>
-        <pre class="mt-2 max-h-96 overflow-auto rounded-md border bg-muted p-3 text-caption">{preview}</pre>
-      </details>
+        {#snippet more()}
+          <Button type="button" variant="ghost" size="sm" onclick={() => mutation.mutate(false)} aria-busy={checking} disabled={Boolean(parsed.error) || conflict || mutation.isPending || query.isError}>{checking ? "Validating…" : "Validate and preview"}</Button>
+        {/snippet}
+      </EditorForm>
+      {#if preview !== null && previewDraft === draft}
+        <div class="space-y-2">
+          <h4 class="text-body-sm font-medium">Validated configuration</h4>
+          <MdPreview body={preview} class="max-h-96" />
+        </div>
+      {/if}
+      {#if profiles}
+        <MoreOptions label="Example and current models">
+          <MdPreview json={[{ name: "review", model: "gpt-6.1-sol", model_reasoning_effort: "high", native_settings: { service_tier: "priority" } }]} />
+          <p class="text-body-sm text-muted-foreground">Models: {currentModels.map((model) => model.value).join(", ")}</p>
+          <p class="text-body-sm text-muted-foreground">Effort: {REASONING_EFFORT_OPTIONS.map((effort) => effort.value).join(", ")}, as far as the model has it.</p>
+        </MoreOptions>
+      {:else if engine === "claude"}
+        <MoreOptions label="Values that need a newer Claude Code">
+          <ul class="space-y-2 text-body-sm text-muted-foreground">
+            <li>sandbox.allowNestedUserNamespaces requires Claude Code 2.1.305. It defaults to false. True lets sandboxed commands escape the sandbox, so protected paths and credentials are no longer a security boundary.</li>
+            <li>permissions.blockWritesOutsideWorkingDirectories requires Claude Code 2.1.314, also for an explicit false. True blocks Write, Edit and NotebookEdit outside the working directories in every permission mode.</li>
+            <li>permissions.denyInsteadOfPrompting requires Claude Code 2.1.319, also for an explicit false. True denies calls that would wait for approval. False does not override true from another settings scope.</li>
+            <li>sandbox.credentials.preset requires Claude Code 2.1.341, sandbox.allowNewRepositories 2.1.346.</li>
+            <li>sandbox.filesystem.ask requires Claude Code 2.1.354. It closes the listed paths to sandboxed commands until someone approves them on the host.</li>
+            <li>sandbox.network.allowLocalPorts (macOS) requires Claude Code 2.1.352.</li>
+            <li>Desktop-only sshHostCommands is configured in Claude Desktop.</li>
+          </ul>
+        </MoreOptions>
+      {/if}
     {/if}
   {/if}
-</section>
+</SettingsRow>

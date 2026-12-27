@@ -1,18 +1,12 @@
 <script lang="ts">
-  /**
-   * Correct a key's credit estimate by hand: enter what the provider console
-   * shows as left, or as spent this cycle. It replaces this server's estimate
-   * for the current cycle and is audited on the server. A refusal stays in the
-   * dialog (INT-5).
-   */
+  /** Replaces this server's estimate of a key's credit with what the provider's own console shows. A refusal stays in the dialog. */
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
-  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
   import { ApiError } from "#lib/api/client.ts";
   import { providerKeysApi, providerKeysQueryKey } from "#lib/api/provider-keys.ts";
   import type { ProviderKey, ProviderKeysValue } from "#lib/api/types.ts";
@@ -31,8 +25,8 @@
   const credit = $derived(target?.credit ?? null);
   const modes = [
     { value: "remaining", label: "Credit left" },
-    { value: "spent", label: "Spent this cycle" },
-  ];
+    { value: "spent", label: "Spent so far" },
+  ] as const;
 
   $effect(() => {
     if (!open) return;
@@ -75,9 +69,8 @@
 
 <ConfirmDialog
   bind:open
-  size="md"
-  title={target ? `Correct credit of ${target.label}` : "Correct credit"}
-  description={credit ? `This server estimates ${formatCents(credit.remaining_cents)} of ${formatCents(credit.amount_cents)} left until ${resetDay(credit.next_reset_at)}. Enter what your ${providerLabel} console shows; it replaces the estimate for this cycle.` : undefined}
+  title={target ? `Correct the credit of ${target.label}` : "Correct the credit"}
+  description={credit ? `This server estimates ${formatCents(credit.remaining_cents)} of ${formatCents(credit.amount_cents)} left until ${resetDay(credit.next_reset_at)}. Enter what ${providerLabel} shows.` : undefined}
   confirmLabel="Save correction"
   busyLabel="Saving…"
   {busy}
@@ -85,11 +78,8 @@
   onConfirm={save}
 >
   <div class="grid gap-4">
-    <div class="space-y-1.5">
-      <Label for="credit-correction-mode">What you enter</Label>
-      <SimpleSelect id="credit-correction-mode" class="w-full" options={modes} value={mode} onValueChange={(value) => (mode = value === "spent" ? "spent" : "remaining")} />
-    </div>
-    <FormField id="credit-correction-amount" label="Amount (USD)" required error={fieldError ?? undefined} hint="Usage outside this gateway, batches and price changes are only seen through a correction.">
+    <SegmentedControl label="What you enter" options={modes} value={mode} onChange={(next) => (mode = next)} />
+    <FormField id="credit-correction-amount" label="Amount in US dollars" error={fieldError ?? undefined}>
       {#snippet children(f)}
         <Input id="credit-correction-amount" inputmode="decimal" autocomplete="off" bind:value={amount} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
       {/snippet}

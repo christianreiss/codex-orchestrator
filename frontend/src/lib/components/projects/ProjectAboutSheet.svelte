@@ -1,164 +1,158 @@
 <script lang="ts">
-  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
-  import SaveState from "#lib/components/page/SaveState.svelte";
   /**
-   * "About" for a project: title, name, description and the roster, edited in
-   * place. AI-Assist drafts both from the project's content. The full project
-   * is only fetched while the sheet is open.
+   * What a project is for and who is on it, edited in a side sheet. The two parts save on their own;
+   * "AI assist" drafts either from the project's content and never replaces text typed meanwhile.
+   * The full project is fetched only while the sheet is open.
    */
   import { untrack } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
-  import Save from "@lucide/svelte/icons/save";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import Sparkles from "@lucide/svelte/icons/sparkles";
-  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import RenderedMarkdown from "#lib/components/authoring/RenderedMarkdown.svelte";
+  import { DraftGuard, EditorForm, Fact, Facts, IconAction, ReadOnly, Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import FormField from "#lib/components/ui/form-field/FormField.svelte";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import { Section, StateBlock } from "#lib/components/page/index.ts";
-  import { ApiError } from "#lib/api/client.ts";
   import { assistProject, fetchProject, projectKeys, updateAbout, updateRoster } from "#lib/api/projects.ts";
-  import type { ProjectDetailResponse } from "#lib/api/types.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
 
   type Props = { slug: string; open: boolean };
   let { slug, open = $bindable() }: Props = $props();
-
   const qc = useQueryClient();
-  const detailQuery = createQuery(
-    () => ({ queryKey: projectKeys.detail(slug), queryFn: () => fetchProject(slug), enabled: open && slug.length > 0 }),
-  );
-  const detail = $derived<ProjectDetailResponse | undefined>(detailQuery.data);
+  const canManage = $derived($authStore.can("projects.manage"));
+  const detail = createQuery(() => ({ queryKey: projectKeys.detail(slug), queryFn: () => fetchProject(slug), enabled: open && slug.length > 0 }));
 
-  let aboutTitle = $state("");
-  let aboutName = $state("");
-  let aboutDesc = $state("");
+  type About = { title: string; name: string; description: string };
+  const FIELDS = ["title", "name", "description"] as const;
+  let stored = $state<About>({ title: "", name: "", description: "" });
+  let about = $state<About>({ title: "", name: "", description: "" });
+  let storedRoster = $state("");
   let roster = $state("");
-  let initialTitle = $state("");
-  let initialName = $state("");
-  let initialDesc = $state("");
-  let initialRoster = $state("");
+  let editingRoster = $state(false);
+  const aboutChanged = $derived(FIELDS.some((key) => about[key].trim() !== stored[key].trim()));
+  const rosterChanged = $derived(roster !== storedRoster);
+  /** Read under the heading "Roster", so the text's own first heading of that name is not said again. */
+  const rosterText = $derived(roster.replace(/^\s*#{1,6}[ \t]*roster[ \t]*(?:\r?\n|$)/i, ""));
 
-  const aboutChanged = $derived(
-    aboutTitle.trim() !== initialTitle.trim() || aboutName.trim() !== initialName.trim() || aboutDesc.trim() !== initialDesc.trim(),
-  );
-  const rosterChanged = $derived(roster !== initialRoster);
+  const words = (source: unknown): About => {
+    const from = (source ?? {}) as Record<string, unknown>;
+    return Object.fromEntries(FIELDS.map((key) => [key, typeof from[key] === "string" ? from[key] : ""])) as About;
+  };
+  const resetAbout = () => { about = { ...stored }; };
+  const resetRoster = () => { roster = storedRoster; editingRoster = false; };
 
-  // A refetch (another admin, an agent) refreshes the baseline but never overwrites unsaved edits.
+  // A refetch (another admin, an agent) refreshes what is stored but never overwrites unsaved edits.
   $effect(() => {
-    const d = detail;
-    if (!d) return;
+    const project = detail.data?.project;
+    if (!project) return;
     untrack(() => {
-      const keepAbout = aboutChanged;
-      const keepRoster = rosterChanged;
-      const about = (d.project?.about ?? {}) as Record<string, unknown>;
-      initialTitle = typeof about.title === "string" ? about.title : "";
-      initialName = typeof about.name === "string" ? about.name : "";
-      initialDesc = typeof about.description === "string" ? about.description : "";
-      initialRoster = d.project?.roster_markdown ?? "";
-      if (!keepAbout) resetAbout();
-      if (!keepRoster) resetRoster();
+      const keep = { about: aboutChanged, roster: rosterChanged };
+      stored = words(project.about);
+      storedRoster = project.roster_markdown ?? "";
+      if (!keep.about) resetAbout();
+      if (!keep.roster) roster = storedRoster;
     });
   });
 
-  function resetAbout() { aboutTitle = initialTitle; aboutName = initialName; aboutDesc = initialDesc; }
-  function resetRoster() { roster = initialRoster; }
-
-  const saved = () => {
+  const refresh = () => {
     void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
     void qc.invalidateQueries({ queryKey: projectKeys.list });
   };
+  const saveAbout = createMutation(() => ({
+    mutationFn: async (draft: About) => {
+      await updateAbout(slug, { title: draft.title.trim() || null, name: draft.name.trim() || null, description: draft.description.trim() || null });
+      return draft;
+    },
+    onSuccess: (draft) => { stored = draft; refresh(); },
+  }));
+  const saveRoster = createMutation(() => ({
+    mutationFn: async (draft: string) => { await updateRoster(slug, draft); return draft; },
+    onSuccess: (draft) => { storedRoster = draft; if (roster === draft) editingRoster = false; refresh(); },
+  }));
 
-  let submittedAbout = { title: "", name: "", description: "" };
-  let submittedRoster = "";
-  const aboutMutation = createMutation(() => ({
-    mutationFn: () => {
-      submittedAbout = { title: aboutTitle, name: aboutName, description: aboutDesc };
-      return updateAbout(slug, { title: aboutTitle.trim() || null, name: aboutName.trim() || null, description: aboutDesc.trim() || null });
+  let assistNote = $state<{ text: string; failed: boolean } | null>(null);
+  let generation = 0;
+  const assist = createMutation(() => ({
+    mutationFn: async (part: "about" | "roster") => {
+      assistNote = null;
+      const before = { generation, slug, draft: JSON.stringify(part === "about" ? about : roster) };
+      return { data: await assistProject(slug), part, before };
     },
-    onSuccess: () => { toast.success("About saved"); initialTitle = submittedAbout.title; initialName = submittedAbout.name; initialDesc = submittedAbout.description; saved(); },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save about"),
-  }));
-  const rosterMutation = createMutation(() => ({
-    mutationFn: () => { submittedRoster = roster; return updateRoster(slug, roster); },
-    onSuccess: () => { toast.success("Roster saved"); initialRoster = submittedRoster; saved(); },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save roster"),
-  }));
-  let assistError = $state<string | null>(null);
-  let assistGeneration = 0;
-  const assistMutation = createMutation(() => ({
-    mutationFn: async ({ scope, generation }: { scope: "about" | "roster"; generation: number }) => {
-      assistError = null;
-      const before = { generation, slug, title: aboutTitle, name: aboutName, description: aboutDesc, roster };
-      return { data: await assistProject(slug), scope, before };
-    },
-    onSuccess: ({ data, scope, before }) => {
-      if (!open || slug !== before.slug || before.generation !== assistGeneration) return;
-      const unchanged = scope === "roster" ? roster === before.roster : aboutTitle === before.title && aboutName === before.name && aboutDesc === before.description;
-      if (!unchanged) { assistError = "Your draft changed while generating. It has been kept; generate again from the current draft."; return; }
-      if (scope === "roster") {
-        if (typeof data.roster_markdown === "string") roster = data.roster_markdown;
-      } else {
-        const about = (data.about ?? {}) as Record<string, unknown>;
-        if (typeof about.title === "string") aboutTitle = about.title;
-        if (typeof about.name === "string") aboutName = about.name;
-        if (typeof about.description === "string") aboutDesc = about.description;
+    onSuccess: ({ data, part, before }) => {
+      if (!open || slug !== before.slug || before.generation !== generation) return;
+      if (JSON.stringify(part === "about" ? about : roster) !== before.draft) {
+        assistNote = { text: "Your draft changed while generating. It has been kept; generate again from the current draft.", failed: true };
+        return;
       }
-      toast.success(data.assistant_message ? `Assist: ${data.assistant_message}` : "Assist generated");
+      if (part === "roster") {
+        if (typeof data.roster_markdown === "string") { roster = data.roster_markdown; editingRoster = true; }
+      } else {
+        about = { ...about, ...Object.fromEntries(Object.entries(words(data.about)).filter(([, value]) => value)) };
+      }
+      assistNote = { text: data.assistant_message || "Draft ready. Read it, then save.", failed: false };
     },
-    onError: (err, request) => { if (open && request.generation === assistGeneration) assistError = err instanceof ApiError ? err.message : "Assist failed"; },
+    onError: (error) => { assistNote = { text: error.message, failed: true }; },
+    meta: { inlineError: true },
   }));
-  function requestOpenChange(next: boolean) {
-    if (!next && (aboutMutation.isPending || rosterMutation.isPending || ((aboutChanged || rosterChanged) && !window.confirm("Discard the unsaved project details?")))) return;
-    if (!next) { resetAbout(); resetRoster(); assistError = null; assistGeneration++; }
+
+  async function setOpen(next: boolean): Promise<void> {
+    if (!next && (saveAbout.isPending || saveRoster.isPending || ((aboutChanged || rosterChanged) && !(await askDiscard("Discard the changes to the project details?"))))) return;
+    if (!next) { resetAbout(); resetRoster(); assistNote = null; generation++; saveAbout.reset(); saveRoster.reset(); }
     open = next;
   }
-
 </script>
 
+{#snippet assistButton(part: "about" | "roster", label: string)}
+  <Button type="button" variant="ghost" size="sm" disabled={assist.isPending} onclick={() => assist.mutate(part)}><Sparkles class="h-4 w-4" aria-hidden="true" />{assist.isPending && assist.variables === part ? "Drafting…" : label}</Button>
+{/snippet}
+
 <DraftGuard dirty={aboutChanged || rosterChanged} preserveOnSamePath />
-<Sheet.Root bind:open={() => open, requestOpenChange}>
-  <Sheet.Content side="right" class="w-full overflow-y-auto sm:max-w-xl">
-    <Sheet.Header>
-      <Sheet.Title>Project details</Sheet.Title>
-      <Sheet.Description>What this workspace is for and who is on it.</Sheet.Description>
-    </Sheet.Header>
-
-    <div class="mt-4 space-y-6">
-      {#if assistError}<p role="alert" class="text-body-sm text-destructive">{assistError}</p>{/if}
-      {#if detailQuery.isError}
-        <StateBlock state="error" cause={detailQuery.error} message={detailQuery.error instanceof ApiError ? detailQuery.error.message : "Could not load project"} onRetry={() => void detailQuery.refetch()} />
-      {:else if !detail}
-        <StateBlock state="loading" rows={5} />
-      {:else}
-        <Section title="About">
-          <SaveState dirty={aboutChanged} pending={aboutMutation.isPending} saved={aboutMutation.isSuccess} error={aboutMutation.error} />
-          {#snippet actions()}{#if aboutChanged}<Badge variant="warning">Unsaved changes</Badge>{/if}{/snippet}
-          <div class="grid gap-3">
-            <div class="grid gap-1.5"><Label for="about-title">Title</Label><Input id="about-title" disabled={aboutMutation.isPending} bind:value={aboutTitle} placeholder={slug} /></div>
-            <div class="grid gap-1.5"><Label for="about-name">Name</Label><Input id="about-name" disabled={aboutMutation.isPending} bind:value={aboutName} placeholder="Short name" /></div>
-            <div class="grid gap-1.5"><Label for="about-desc">Description</Label><Textarea id="about-desc" disabled={aboutMutation.isPending} bind:value={aboutDesc} rows={4} placeholder="What is this workspace for?" /></div>
-          </div>
-          <div class="mt-3 flex flex-wrap justify-end gap-2">
-            <Button variant="outline" onclick={() => assistMutation.mutate({ scope: "about", generation: assistGeneration })} disabled={assistMutation.isPending}><Sparkles class="h-4 w-4" />{assistMutation.isPending ? "Drafting…" : "AI-Assist"}</Button>
-            <Button variant="ghost" onclick={resetAbout} disabled={!aboutChanged}><RotateCcw class="h-4 w-4" /> Reset</Button>
-            <Button onclick={() => aboutMutation.mutate()} disabled={!aboutChanged || aboutMutation.isPending}><Save class="h-4 w-4" />{aboutMutation.isPending ? "Saving…" : "Save project details"}</Button>
-          </div>
-        </Section>
-
-        <Section title="Roster" description="Markdown describing who is on this project." class="border-t pt-4">
-          {#snippet actions()}{#if rosterChanged}<Badge variant="warning">Unsaved changes</Badge>{/if}{/snippet}
-          <SaveState dirty={rosterChanged} pending={rosterMutation.isPending} saved={rosterMutation.isSuccess} error={rosterMutation.error} />
-          <Textarea disabled={rosterMutation.isPending} bind:value={roster} rows={10} class="font-mono" aria-label="Roster" placeholder={"# Roster\n- @alice — owner\n- @bob — reviewer"} />
-          <div class="mt-3 flex flex-wrap justify-end gap-2">
-            <Button variant="outline" onclick={() => assistMutation.mutate({ scope: "roster", generation: assistGeneration })} disabled={assistMutation.isPending}><Sparkles class="h-4 w-4" /> Draft Roster</Button>
-            <Button variant="ghost" onclick={resetRoster} disabled={!rosterChanged}><RotateCcw class="h-4 w-4" /> Reset</Button>
-            <Button onclick={() => rosterMutation.mutate()} disabled={!rosterChanged || rosterMutation.isPending}><Save class="h-4 w-4" />{rosterMutation.isPending ? "Saving…" : "Save roster"}</Button>
-          </div>
-        </Section>
-      {/if}
-    </div>
+<Sheet.Root bind:open={() => open, setOpen}>
+  <Sheet.Content side="right" class="flex w-full flex-col gap-5 sm:max-w-xl">
+    <Sheet.Header><Sheet.Title>Project details</Sheet.Title></Sheet.Header>
+    {#if assistNote}<p role={assistNote.failed ? "alert" : "status"} class="text-body-sm {assistNote.failed ? 'text-destructive' : 'text-muted-foreground'}">{assistNote.text}</p>{/if}
+    {#if detail.data}
+      {#if detail.isError}<StateBlock state="stale" cause={detail.error} message="Could not refresh the project details" onRetry={() => void detail.refetch()} />{/if}
+      {#if !canManage}<ReadOnly needs="projects.manage" />{/if}
+      <Section title="About">
+        <EditorForm label="About" onSave={() => saveAbout.mutate({ ...about })} onReset={resetAbout} dirty={aboutChanged} disabled={!canManage} pending={saveAbout.isPending} saved={saveAbout.isSuccess} error={saveAbout.error} saveLabel="Save project details">
+          <FormField id="about-title" label="Title">
+            {#snippet children()}<Input id="about-title" disabled={!canManage || saveAbout.isPending} bind:value={about.title} placeholder={slug} />{/snippet}
+          </FormField>
+          <FormField id="about-desc" label="Description">
+            {#snippet children()}<Textarea id="about-desc" disabled={!canManage || saveAbout.isPending} bind:value={about.description} rows={2} placeholder="What this project is for, in one line" />{/snippet}
+          </FormField>
+          <FormField id="about-name" label="Short name">
+            {#snippet children()}<Input id="about-name" class="max-w-56" disabled={!canManage || saveAbout.isPending} bind:value={about.name} />{/snippet}
+          </FormField>
+          {#snippet more()}{#if canManage}{@render assistButton("about", "AI assist")}{/if}{/snippet}
+        </EditorForm>
+      </Section>
+      <Section title="Roster">
+        {#snippet actions()}{#if canManage && roster && !editingRoster}<IconAction label="Edit roster" size="sm" side="left" onclick={() => (editingRoster = true)}><Pencil aria-hidden="true" /></IconAction>{/if}{/snippet}
+        {#if roster && !editingRoster && !rosterChanged}
+          <RenderedMarkdown source={rosterText} ariaLabel="Roster" />
+        {:else if !canManage}
+          <p class="text-body-sm text-muted-foreground">Nobody is listed.</p>
+        {:else}
+          <EditorForm label="Roster" onSave={() => saveRoster.mutate(roster)} onReset={resetRoster} dirty={rosterChanged} pending={saveRoster.isPending} saved={saveRoster.isSuccess} error={saveRoster.error} saveLabel="Save roster">
+            <Textarea disabled={saveRoster.isPending} bind:value={roster} rows={8} class="font-mono text-body-sm" aria-label="Roster" placeholder={"- @alice: owner\n- @bob: reviewer"} />
+            {#snippet more()}{@render assistButton("roster", "Draft roster")}{/snippet}
+          </EditorForm>
+        {/if}
+      </Section>
+      <Facts label="Project facts" class="border-t pt-2">
+        <Fact label="Slug"><span class="flex items-center gap-1"><code class="min-w-0 break-all font-mono text-body-sm">{slug}</code><CopyButton value={slug} variant="ghost" size="icon-sm" class="-my-2" aria-label="Copy slug" toastMessage="Slug copied" /></span></Fact>
+        <Fact label="Created"><Timestamp value={detail.data.project.created_at} absolute fallback="—" /></Fact>
+      </Facts>
+    {:else if detail.isError}
+      <StateBlock state="error" cause={detail.error} message="Could not load the project details" onRetry={() => void detail.refetch()} />
+    {:else}
+      <StateBlock state="loading" message="Loading project details" rows={5} />
+    {/if}
   </Sheet.Content>
 </Sheet.Root>

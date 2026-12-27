@@ -1,19 +1,18 @@
 <script lang="ts">
   /**
-   * "Set all to…": one backend for every key the list shows. It previews each
-   * key's change, writes only the ticked ones (one PATCH per key, so each keeps
-   * its own check and audit row) and stays open with the reason when a key was
-   * refused; saving again then tries only what is left.
+   * "Set all to…": one answer for every app key the list shows. It previews each key's change, writes only
+   * the ticked ones, one after the other, and stays open with the reason when a key was refused; saving
+   * again then tries only what is left.
    */
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
-  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import ChoiceList from "#lib/components/access/ChoiceList.svelte";
+  import SideSheet from "#lib/components/access/SideSheet.svelte";
+  import { DraftGuard, MoreOptions } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
-  import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
-  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { ApiError } from "#lib/api/client.ts";
   import { keysApi, keyQueryKeys } from "#lib/api/keys.ts";
   import { providerKeysQuery } from "#lib/api/provider-keys.ts";
@@ -60,6 +59,10 @@
   const saving = $derived(progress !== null);
   const choice = $derived(target ?? $fleet.enabled[0] ?? "follow");
   const draft = $derived<BackendDraft>(choice === "follow" ? FOLLOW_API : engineDraft(choice));
+  const choices = $derived([
+    { value: "follow" as const, label: "Follow the API", description: "Whoever answers the API answers its keys, also when that changes." },
+    ...$fleet.enabled.map((engine) => ({ value: engine, engine, label: BACKEND_LABEL[engine], aside: "Subscription" })),
+  ]);
   const targetLabel = $derived(choice === "follow" ? "follow their API" : BACKEND_LABEL[choice]);
   const plan = $derived(bulkBackendPlan(keys, surfaceOf, draft, summaryContext($fleet.isEnabled, keysQuery.data?.keys)));
   const affected = $derived(plan.filter((item) => item.state !== "same"));
@@ -90,8 +93,7 @@
     return routingErrorText(error, choice === "follow" ? undefined : BACKEND_LABEL[choice]);
   }
 
-  async function submit(event: SubmitEvent): Promise<void> {
-    event.preventDefault();
+  async function submit(): Promise<void> {
     if (saving || chosen.length === 0) return;
     // Fixed for the whole run: the plan itself shrinks as the keys change.
     const todo = chosen.map((item) => item.key);
@@ -124,76 +126,47 @@
 </script>
 
 <DraftGuard dirty={open && saving} />
-<Sheet.Root bind:open={() => open, (next) => { if (next || !saving) open = next; }}>
-  <Sheet.Content side="right" class="w-full scroll-pb-24 sm:max-w-md">
-    <form onsubmit={submit} class="flex min-h-full min-w-0 flex-col gap-5" novalidate>
-      <Sheet.Header>
-        <Sheet.Title class="pr-8">Set all to…</Sheet.Title>
-        <Sheet.Description class="[overflow-wrap:anywhere]">{scope}, as listed. The keys themselves do not change, and no API changes who answers it.</Sheet.Description>
-      </Sheet.Header>
+<SideSheet {open} onOpenChange={(next) => { if (next || !saving) open = next; }} title="Set all to…" description={`${scope}, as listed.`} onsubmit={() => void submit()}>
+  <ChoiceList label="Who answers" {choices} value={choice} onChange={choose} disabled={saving} />
 
-      <div class="grid gap-2">
-        <h3 id="set-all-target" class="text-body-sm font-medium">Who answers</h3>
-        <div role="radiogroup" aria-labelledby="set-all-target" class="grid gap-2">
-          {#each $fleet.enabled as engine (engine)}
-            <ChoiceCard size="sm" title={BACKEND_LABEL[engine]} description="Answers and spends its subscription quota." checked={choice === engine} disabled={saving} onSelect={() => choose(engine)}>
-              {#snippet badge()}<span class="h-2.5 w-2.5 shrink-0 rounded-full" style:background-color={`hsl(var(--persona-${engine}))`} aria-hidden="true"></span>{/snippet}
-            </ChoiceCard>
-          {/each}
-          <ChoiceCard size="sm" title="Follow the API" description="Whoever answers the API answers its keys, also when that changes." checked={choice === "follow"} disabled={saving} onSelect={() => choose("follow")} />
-        </div>
-      </div>
+  <section aria-labelledby="set-all-keys" class="space-y-1.5">
+    <h3 id="set-all-keys" class="text-body font-medium">Keys that change</h3>
+    {#if affected.length === 0}
+      <p class="text-body-sm text-muted-foreground">None. Every listed key already {choice === "follow" ? "follows its API" : `answers with ${targetLabel}`}.</p>
+    {:else}
+      <ul class="divide-y">
+        {#each affected as item (idOf(item.key))}
+          {@const id = `set-all-${item.key.format}-${item.key.id}`}
+          {@const failure = failures.get(idOf(item.key))}
+          <li class="flex items-start gap-3 py-2.5">
+            <Checkbox {id} class="mt-0.5" checked={item.state === "change" && !skipped.has(idOf(item.key))} disabled={saving || item.state === "blocked"} aria-describedby={`${id}-hint`} onCheckedChange={(on) => tick(item.key, on === true)} />
+            <div class="min-w-0 flex-1">
+              <label for={id} class="block text-body font-medium [overflow-wrap:anywhere]">{item.key.name}</label>
+              <div id={`${id}-hint`} class="text-body-sm text-muted-foreground">
+                <p class="flex flex-wrap items-center gap-x-1.5">
+                  <span>{keyApiLabel(item.key.format)}:</span>
+                  <span>{item.now.title}{item.now.engine ? "" : ` (${item.now.detail})`}</span>
+                  <ArrowRight class="h-3 w-3 shrink-0" aria-hidden="true" /><span class="sr-only">to</span>
+                  <span class="font-medium text-foreground">{item.next.title}{item.next.engine ? "" : ` (${item.next.detail})`}</span>
+                </p>
+                {#if item.reason}<p class="text-warning">{item.reason}</p>{/if}
+                {#if failure}<p class="text-destructive">{failure}</p>{/if}
+              </div>
+            </div>
+          </li>
+        {/each}
+      </ul>
+      {#if unchanged.length > 0}
+        <MoreOptions label={`No change for ${count(unchanged.length)}`}><p class="text-body-sm text-muted-foreground [overflow-wrap:anywhere]">{unchanged.map((item) => item.key.name).join(", ")}</p></MoreOptions>
+      {/if}
+    {/if}
+  </section>
 
-      <section aria-labelledby="set-all-keys" class="grid gap-2">
-        <h3 id="set-all-keys" class="text-body-sm font-medium">Keys that change</h3>
-        {#if affected.length === 0}
-          <p class="text-body-sm text-muted-foreground">None. Every listed key already {choice === "follow" ? "follows its API" : `answers with ${targetLabel}`}.</p>
-        {:else}
-          <ul class="divide-y rounded-md border">
-            {#each affected as item (idOf(item.key))}
-              {@const id = idOf(item.key)}
-              {@const failure = failures.get(id)}
-              <li class="flex items-start gap-3 p-3">
-                <Checkbox
-                  id={`set-all-${item.key.format}-${item.key.id}`}
-                  class="mt-0.5"
-                  checked={item.state === "change" && !skipped.has(id)}
-                  disabled={saving || item.state === "blocked"}
-                  aria-describedby={`set-all-${item.key.format}-${item.key.id}-hint`}
-                  onCheckedChange={(on) => tick(item.key, on === true)}
-                />
-                <div class="min-w-0 flex-1">
-                  <label for={`set-all-${item.key.format}-${item.key.id}`} class="block text-body-sm font-medium [overflow-wrap:anywhere]">{item.key.name}</label>
-                  <div id={`set-all-${item.key.format}-${item.key.id}-hint`} class="text-caption text-muted-foreground">
-                    <p class="flex flex-wrap items-center gap-x-1.5">
-                      <span>{keyApiLabel(item.key.format)}:</span>
-                      <span>{item.now.title}{item.now.engine ? "" : ` (${item.now.detail})`}</span>
-                      <ArrowRight class="h-3 w-3 shrink-0" aria-hidden="true" /><span class="sr-only">to</span>
-                      <span class="font-medium text-foreground">{item.next.title}{item.next.engine ? "" : ` (${item.next.detail})`}</span>
-                    </p>
-                    {#if item.reason}<p class="text-warning">{item.reason}</p>{/if}
-                    {#if failure}<p class="text-destructive">{failure}</p>{/if}
-                  </div>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if unchanged.length > 0 && affected.length > 0}
-          <details class="text-caption text-muted-foreground">
-            <summary class="cursor-pointer">No change for {count(unchanged.length)}</summary>
-            <p class="mt-1 [overflow-wrap:anywhere]">{unchanged.map((item) => item.key.name).join(", ")}</p>
-          </details>
-        {/if}
-      </section>
+  {#if billed}<p role="status" class="rounded-lg bg-muted px-4 py-3 text-body-sm">{count(billed)} would be billed to a provider account, because an API key answers {billed === 1 ? "its API" : "their APIs"}.</p>{/if}
+  {#if result}<p role="alert" class="rounded-lg bg-destructive-muted px-4 py-3 text-body-sm text-destructive-muted-foreground">{result}</p>{/if}
 
-      {#if billed}<p role="status" class="text-body-sm">{count(billed)} would be billed to a provider account, because the API is answered with its provider key.</p>{/if}
-      {#if result}<p role="alert" class="text-body-sm text-destructive">{result}</p>{/if}
-
-      <Sheet.Footer class="sticky -bottom-6 -mx-6 -mb-6 mt-auto gap-2 border-t bg-background px-6 py-4 sm:space-x-0">
-        <Button type="button" variant="outline" disabled={saving} onclick={() => (open = false)}>Cancel</Button>
-        <Button type="submit" disabled={saving || chosen.length === 0}>{saveLabel}</Button>
-      </Sheet.Footer>
-    </form>
-  </Sheet.Content>
-</Sheet.Root>
+  {#snippet footer()}
+    <Button variant="outline" disabled={saving} onclick={() => (open = false)}>Cancel</Button>
+    <Button type="submit" disabled={saving || chosen.length === 0}>{saveLabel}</Button>
+  {/snippet}
+</SideSheet>

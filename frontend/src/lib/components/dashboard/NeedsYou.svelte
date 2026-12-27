@@ -4,11 +4,14 @@
    * (`createNeedsYou`), so its verdict sentence and this list say the same counts.
    */
   import { resolve } from "$app/paths";
+  import { flip } from "svelte/animate";
+  import { slide } from "svelte/transition";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { TONE_ICON } from "#lib/verdict/tone-icons.ts";
-  import { Section, Timestamp } from "#lib/components/page/index.ts";
+  import { Panel, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { cn } from "#lib/utils/cn.ts";
+  import { motionMs } from "#lib/utils/motion.ts";
   import type { NeedsYouReads } from "./needs-you-state.svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { authStore } from "#lib/stores/auth.ts";
@@ -80,43 +83,45 @@
     }, agentSessionKeys.list);
   };
 
-  const failedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.failed.map((entry) => entry.label)));
-  const deniedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(list.denied.map((entry) => entry.label)));
+  /** The row's name opens its owner; the whole row is its target, the buttons lie above it. */
+  const ROW_LINK = "rounded-sm font-medium outline-hidden [overflow-wrap:anywhere] after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring";
+
+  const listed = (labels: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(labels);
+  /** Up to three names in full; of a longer list the first two and how many more. */
+  const named = (entries: readonly { label: string }[]) => {
+    const labels = entries.map((entry) => entry.label);
+    return labels.length <= 3 ? listed(labels) : listed([...labels.slice(0, 2), `${labels.length - 2} more`]);
+  };
+  const all = (entries: readonly { label: string }[]) => (entries.length > 3 ? listed(entries.map((entry) => entry.label)) : undefined);
   const retry = () => needs.retry();
 </script>
 
-<Section title="Needs you">
+{#snippet access(asked: NonNullable<typeof asking>)}
+  <a href={resolve(list.rows.find((row) => row.id === "approvals")?.href.slice(1) ?? "hosts")} class={ROW_LINK}><span><span class="font-mono text-body-sm">{asked.request.fqdn || "A host"}</span> is asking for access</span></a>
+  <span class="block text-body-sm text-muted-foreground">{asked.request.live === false ? "Nobody is waiting on it" : "Waiting in a terminal"}{asked.request.request_ip ? `, from ${asked.request.request_ip}` : ""}{#if asked.request.requested_at}, asked <Timestamp value={asked.request.requested_at} live />{/if}</span>
+{/snippet}
+
+<section aria-labelledby="needs-you-title">
+  <!-- The sentence above already says it; the heading is for those who navigate by headings. -->
+  <h2 id="needs-you-title" class="sr-only">Needs you</h2>
   {#if list.rows.length}
-    <ul class="divide-y rounded-md border" aria-label="Needs you">
+    <Panel as="ul" label="Needs you">
       {#each list.rows as row (row.id)}
         {@const quick = row.id === "approvals" && asking ? "access" : row.id === "agents" && answer ? "answer" : null}
-        {#if quick}
-          <li class="flex items-start gap-3 px-3 py-2.5 text-body" data-tone={row.tone} data-quick={quick}>
-            <TONE_ICON.warning class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" data-glyph="warning" />
-            <div class="min-w-0 flex-1">
-              {#if quick === "access" && asking}
-                <a href={resolve(row.href.slice(1))} class="inline-flex items-center rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
-                  <span><span class="font-mono">{asking.request.fqdn || "A host"}</span> is asking for access</span>
-                </a>
-                <span class="block text-body-sm text-muted-foreground">
-                  {asking.request.live === false ? "Nobody is waiting on it" : "Waiting in a terminal"}{asking.request.request_ip ? `, from ${asking.request.request_ip}` : ""}{#if asking.request.requested_at}, asked <Timestamp value={asking.request.requested_at} live />{/if}
-                </span>
-                <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer the access request from ${asking.request.fqdn}`}>
-                  <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>{ACCESS_ALLOW_LABEL}</Button>
-                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>{ACCESS_DENY_LABEL}</Button>
-                  {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
-                </div>
+        <li class="relative flex items-start gap-3 px-4 py-3 text-body transition-colors hover:bg-muted/60" data-tone={row.tone} data-quick={quick ?? undefined} animate:flip={{ duration: motionMs(220) }} out:slide={{ duration: motionMs(180) }}>
+          <!-- One icon per tone (VRD-1, lib/verdict/tone-icons.ts): "!" for what waits on the operator, "×" for a failure such as a rejected sign-in; the words carry the state. -->
+          {#if row.tone === "danger"}<TONE_ICON.danger class="mt-px h-5 w-5 shrink-0 text-destructive" aria-hidden="true" data-glyph="cross" />
+          {:else if row.tone === "info"}<TONE_ICON.info class="mt-px h-5 w-5 shrink-0 text-info" aria-hidden="true" data-glyph="info" />
+          {:else}<TONE_ICON.warning class="mt-px h-5 w-5 shrink-0 text-warning" aria-hidden="true" data-glyph="warning" />{/if}
+          <div class="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+            <div class="min-w-0 flex-1 sm:basis-72">
+              {#if quick === "access" && asking}{@render access(asking)}
               {:else if quick === "answer" && answer}
-                <a href={resolve(`agents?session=${encodeURIComponent(answer.agent.id)}`)} class="inline-flex items-center rounded-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
-                  {agentName(answer.agent)} asks
-                </a>
+                <a href={resolve(`agents?session=${encodeURIComponent(answer.agent.id)}`)} class={ROW_LINK}>{agentName(answer.agent)} asks</a>
                 <span class="block whitespace-normal break-words text-body-sm text-muted-foreground">{answer.question}</span>
-                <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer ${agentName(answer.agent)}`}>
-                  {#each answer.choices as choice (choice.value)}
-                    <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => choose(choice.value, choice.label)}>{choice.label}</Button>
-                  {/each}
-                  {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
-                </div>
+              {:else}
+                <a href={resolve(row.href.slice(1))} class={ROW_LINK} data-tone={row.tone}>{row.text}</a>
+                {#if row.detail}<span class="block text-body-sm text-muted-foreground">{row.detail}</span>{/if}
               {/if}
               {#if outcome && outcome.row === row.id}
                 <!-- Its tone's glyph (tone-icons.ts): × for a refusal, ! for an outcome the server did not confirm. -->
@@ -126,48 +131,44 @@
                 </p>
               {/if}
             </div>
-          </li>
-        {:else}
-        <li>
-          <a
-            href={resolve(row.href.slice(1))}
-            class="flex items-center gap-3 px-3 py-2.5 text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            data-tone={row.tone}
-          >
-            <!-- One icon per tone (VRD-1, lib/verdict/tone-icons.ts): "!" for what waits on the operator, "×" for a failure such as a rejected sign-in; the words carry the state. -->
-            {#if row.tone === "danger"}<TONE_ICON.danger class="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" data-glyph="cross" />
-            {:else if row.tone === "info"}<TONE_ICON.info class="h-4 w-4 shrink-0 text-info" aria-hidden="true" data-glyph="info" />
-            {:else}<TONE_ICON.warning class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" data-glyph="warning" />{/if}
-            <span class="min-w-0 flex-1">
-              <span class="block">{row.text}</span>
-              {#if row.detail}<span class="block text-body-sm text-muted-foreground">{row.detail}</span>{/if}
-            </span>
-            <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          </a>
+            {#if quick === "access" && asking}
+              <div class="relative z-10 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer the access request from ${asking.request.fqdn}`}>
+                {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
+                <Button size="sm" class="pointer-coarse:min-h-11" disabled={acting !== null} onclick={allow}>{ACCESS_ALLOW_LABEL}</Button>
+                <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => (denyOpen = true)}>{ACCESS_DENY_LABEL}</Button>
+              </div>
+            {:else if quick === "answer" && answer}
+              <div class="relative z-10 flex flex-wrap items-center gap-2" role="group" aria-label={`Answer ${agentName(answer.agent)}`}>
+                {#if acting}<span class="text-body-sm text-muted-foreground" role="status">{acting}</span>{/if}
+                {#each answer.choices as choice (choice.value)}
+                  <Button size="sm" variant="outline" class="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={acting !== null} onclick={() => choose(choice.value, choice.label)}>{choice.label}</Button>
+                {/each}
+              </div>
+            {:else}<ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground max-sm:hidden" aria-hidden="true" />{/if}
+          </div>
         </li>
-        {/if}
       {/each}
-    </ul>
+    </Panel>
   {/if}
   {#if list.denied.length}
-    <p class={cn("text-body-sm text-muted-foreground", list.rows.length && "mt-2")} data-testid="needs-you-denied">
-      No access to {deniedText}, so anything waiting there is not listed here.
+    <p class={cn("text-body-sm text-muted-foreground", list.rows.length && "mt-2")} title={all(list.denied)} data-testid="needs-you-denied">
+      No access to {named(list.denied)}, so anything waiting there is not listed here.
     </p>
   {/if}
   {#if list.failed.length}
-    <p class={cn("flex flex-wrap items-center gap-2 text-body-sm text-warning", list.rows.length && "mt-2")} role="alert" data-testid="needs-you-failed">
+    <div class={cn("flex flex-wrap items-center gap-2 text-body-sm text-warning", list.rows.length && "mt-2")} role="alert" data-testid="needs-you-failed">
       <TONE_ICON.warning class="h-4 w-4 shrink-0" aria-hidden="true" data-glyph="warning" />
-      Could not check {failedText}, so something waiting there may not be listed.
-      <Button size="sm" variant="outline" onclick={retry}>Retry</Button>
-    </p>
+      <p class="min-w-0 flex-1 basis-32" title={all(list.failed)}>Could not check {named(list.failed)}, so something waiting there may not be listed.</p>
+      <Button size="sm" variant="outline" class="shrink-0" onclick={retry}>Retry</Button>
+    </div>
   {:else if list.calm && hotPaces.length}
     <p class="text-body text-muted-foreground" data-testid="needs-you-pace">
-      Nothing waits in this list. {hotPaces.length === 1 ? `${hotPaces[0]}'s pace runs` : `${hotPaces.slice(0, -1).join(", ")} and ${hotPaces.at(-1)} run`} too hot: see <a href="#usage" class="underline underline-offset-2 hover:text-foreground">Quota by engine</a>.
+      Nothing waits in this list. {hotPaces.length === 1 ? `${hotPaces[0]}'s pace runs` : `${hotPaces.slice(0, -1).join(", ")} and ${hotPaces.at(-1)} run`} too hot: see <a href="#usage" class="underline underline-offset-2 hover:text-foreground">Usage</a>.
     </p>
   {:else if list.calm}
     <p class="text-body text-muted-foreground">Nothing needs you right now.</p>
   {:else if list.pending && !list.rows.length}
-    <p class="text-body-sm text-muted-foreground">Checking what needs you…</p>
+    <p class="text-body text-muted-foreground">Checking what needs you…</p>
   {/if}
   {#if list.notices.length}
     <!-- What waits on an operator with a capability this one lacks (D-8): plain words, no tone, glyph or count. -->
@@ -177,7 +178,7 @@
       {/each}
     </ul>
   {/if}
-</Section>
+</section>
 
 <ConfirmDialog
   bind:open={denyOpen}

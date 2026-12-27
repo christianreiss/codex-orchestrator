@@ -29,20 +29,27 @@ test('residence is saved independently of remote starts and survives reload', as
     if (path === '/admin/communicators') return json({enabled:false,connections:[]});
     return json({});
   });
-  const openAdvanced = () => page.getByTestId('host-advanced').locator(':scope > summary').click();
-  await page.goto('/admin/hosts/1#settings');
-  await openAdvanced();
+  // The row opens its editor; what is rarely changed waits behind More options.
+  const remote = page.getByTestId('host-remote');
+  const openEditor = async () => {
+    await remote.getByRole('button',{name:'Remote starts',exact:true}).click();
+    await remote.getByRole('button',{name:/^More options/}).click();
+  };
+  await page.goto('/admin/hosts/1');
+  await expect(remote).toContainText('Off');
+  await openEditor();
   const residence = page.getByRole('switch',{name:'Keep communicator running'});
   const execution = page.getByRole('switch',{name:'Enable remote starts'});
   await expect(residence).not.toBeChecked();
   await expect(execution).not.toBeChecked();
   await residence.click();
   await expect(execution).not.toBeChecked();
-  await page.getByRole('button',{name:'Save settings',exact:true}).click();
+  await remote.getByRole('button',{name:'Save',exact:true}).click();
   await expect.poll(()=>saved?.resident_enabled).toBe(true);
   expect(saved?.enabled).toBe(false);
   await page.reload();
-  await openAdvanced();
+  await expect(remote).toContainText('Only connected');
+  await openEditor();
   await expect(residence).toBeChecked();
   await expect(execution).not.toBeChecked();
 });

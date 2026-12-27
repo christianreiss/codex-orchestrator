@@ -17,9 +17,9 @@
 - Enforcement check is the `isEnforced()` helper in `api/src/services/admin-auth.ts` (`countAdmins(true) > 0`).
 - When `admin_users` is empty: `POST /admin/users` accepts an unauthenticated request so the first admin can be created. No other admin API route has a bootstrap bypass; they still require a session.
 - Creating the first active admin user enables login enforcement for `/admin/*`. That session check is the only admin gate the API applies; any certificate check is the proxy's.
-- Wiping all users via the Users panel (`WIPE` confirmation) deletes every admin user and returns the system to userless mode (login no longer enforced until a new admin is created).
+- **People → More → Delete every other account…** (owner only, `WIPE` confirmation) deletes every account except the caller's, so login enforcement stays on.
 - Redirect flow when login is enforced:
-  - Visiting dashboard routes (`/admin/`, `/admin/hosts/{id}`) without a valid session redirects to `/admin/login`.
+  - Visiting console routes (`/admin/`, `/admin/hosts/{id}`) without a valid session redirects to `/admin/login`.
   - Visiting `/admin/login` with an active session redirects to `/admin/`.
   - Visiting `/admin/login` while login is not enforced also redirects to `/admin/`.
 
@@ -46,7 +46,7 @@ The public routes above answer 429 `too_many_attempts` with `Retry-After` when a
 Setup bootstrap uses `GET /admin/setup/status` (public only while there are no users, then session-gated) and `POST /admin/setup/owner` (atomic fixed-owner claim plus immediate login). Concurrent or later unauthenticated claims are rejected. `GET`/`POST /admin/setup/wizard` follow the same visibility rule and carry only first-run wizard position and completion — no credential material. `POST /admin/setup/runner-health` follows it too; it re-probes the auth runner's health and sends no credential. Because the owner claim issues the session inline, the wizard never bounces a brand-new operator through `/admin/login`.
 
 ## Passkeys
-- Registration is available to authenticated admins through the dashboard and stores multiple passkeys per user.
+- Registration is available to authenticated admins under **My account** and stores multiple passkeys per user.
 - Registration requires WebAuthn user verification (`UV`) and does not force platform-only authenticators.
 - Login also requires WebAuthn user verification. The entered username normally determines the `allowCredentials` list; the single-active-user shortcut may omit it. If that user has a registered passkey, passkey becomes the only allowed login method until password recovery revokes the lost passkeys.
 - Passkey management endpoints:
@@ -180,7 +180,7 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
   - Username is normalized to lowercase and must match `^[a-z0-9._-]{3,64}$`.
   - Email is normalized to lowercase and must be a valid email format.
   - Last active `owner`/`admin` cannot be demoted, deactivated, or deleted (the owner-only `/admin/users/wipe` keeps its caller, so one always remains).
-- The admin UI shows an empty-state notice when no users exist and prompts you to create the first admin.
+- While no user exists, the console leads to the setup wizard (`/admin/setup`), where the first owner is created.
 
 ## Password Policy
 - Password minimum length: 12 characters, the fixed `PASSWORD_MIN_LENGTH` constant in `api/src/services/admin-auth.ts` (read through `passwordMinLength()`). There is no environment override.

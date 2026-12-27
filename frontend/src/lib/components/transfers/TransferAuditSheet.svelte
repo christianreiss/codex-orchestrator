@@ -1,106 +1,81 @@
 <script lang="ts">
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
-  import StateBlock from "#lib/components/page/StateBlock.svelte";
   /**
-   * The audit trail for one transfer.
-   *
-   * This is the page's reason for existing as much as the table is. The pool has
-   * no addressing — any agent that knows an id can fetch a file, and nobody is
-   * notified of an upload — so the only account anyone can give of who has a
-   * copy is this list.
+   * One shared file in a side sheet: where it came from, how long it stays, and who took a copy. Anybody
+   * who knows a file's id can fetch it and nobody is told, so this history is the only account of that.
    */
-  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { formatDuration, transferActionLabel, transferEventsQuery, transferStatusLabel, type TransferRow } from "#lib/api/transfers.ts";
+  import { Fact, Facts, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
-  import { grantedTtlSeconds, ttlWords } from "./ttl";
-  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
-  import { formatMib } from "#lib/utils/format.ts";
-  import {
-    transferActionLabel,
-    transferEventsQuery,
-    type TransferRow,
-  } from "#lib/api/transfers.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { keptSeconds, sizeOf, sizeWords } from "./transfer-words";
 
-  type Props = { row: TransferRow | null; onOpenChange: (open: boolean) => void };
-  let { row, onOpenChange }: Props = $props();
+  type Props = {
+    open: boolean;
+    row: TransferRow | null;
+    onClose: () => void;
+    /** Undefined when the file cannot be used that way now; the list says why. */
+    onDownload?: () => void;
+    onDelete?: () => void;
+    busy?: boolean;
+    /** Why the last download did not work. */
+    failure?: string | null;
+  };
+  let { open, row, onClose, onDownload, onDelete, busy = false, failure = null }: Props = $props();
 
-  const query = transferEventsQuery(() => row?.id ?? null);
+  const query = transferEventsQuery(() => row?.id ?? null, () => open);
   const events = $derived(query.data?.events ?? []);
+  const kept = $derived(row && keptSeconds(row));
 </script>
 
-<Sheet.Root open={row !== null} {onOpenChange}>
-  <Sheet.Content side="right" class="w-full sm:max-w-lg">
+<Sheet.Root {open} onOpenChange={(next) => { if (!next) onClose(); }}>
+  <Sheet.Content side="right" class="flex w-full flex-col gap-5 sm:max-w-xl">
     {#if row}
       <Sheet.Header>
         <Sheet.Title class="break-all">{row.name}</Sheet.Title>
         <Sheet.Description>
-          {formatMib(row.size_bytes)}
-          {#if row.mime_type}· {row.mime_type}{/if}
-          · expires <Timestamp value={row.expires_at} />
+          {#if row.status === "uploading"}Uploading{row.expected_size_bytes ? `, ${sizeOf(row.size_bytes, row.expected_size_bytes)}` : ""}
+          {:else if row.status === "live"}{sizeWords(row.size_bytes)} · gone <Timestamp value={row.expires_at} live />
+          {:else}{transferStatusLabel(row.status)} <Timestamp value={row.status === "deleted" ? row.updated_at : row.expires_at} />{/if}
         </Sheet.Description>
       </Sheet.Header>
 
-      <div class="mt-4 space-y-4">
-        <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-caption">
-          <dt class="text-muted-foreground">Id</dt>
-          <dd class="flex items-center gap-1 font-mono"><span class="min-w-0 break-all">{row.id}</span><CopyButton value={row.id} variant="ghost" size="icon" class="h-7 w-7 shrink-0" aria-label="Copy file ID" toastMessage="File ID copied" /></dd>
+      <Facts>
+        {#if row.description}<Fact label="About" value={row.description} />{/if}
+        <!-- The name comes from the uploading agent; the fleet does not check it. -->
+        <Fact label="From, as stated">{row.uploaded_by ?? "Not stated"}{#if row.uploaded_from}{" "}<span class="text-muted-foreground">on {row.uploaded_from}</span>{/if}</Fact>
+        <Fact label="Kept for">{kept ? formatDuration(kept) : "Unknown"}{#if row.ttl_clamped && row.requested_ttl_seconds}<span class="text-muted-foreground">, asked for {formatDuration(row.requested_ttl_seconds)}</span>{/if}</Fact>
+        {#if row.mime_type}<Fact label="Type" mono value={row.mime_type} />{/if}
+        {#if row.content_sha256}<Fact label="SHA-256" mono><span class="break-all">{row.content_sha256}</span></Fact>{/if}
+        <Fact label="File id"><span class="flex items-start gap-1"><span class="min-w-0 break-all font-mono text-body-sm">{row.id}</span><CopyButton value={row.id} variant="ghost" size="icon-sm" class="-my-1.5 shrink-0" aria-label="Copy file id" toastMessage="File id copied" /></span></Fact>
+      </Facts>
 
-          <dt class="text-muted-foreground">Uploaded by</dt>
-          <dd>
-            {row.uploaded_by ?? "not stated"}
-            <span class="text-muted-foreground">(asserted by the caller)</span>
-          </dd>
+      <section class="space-y-2" aria-labelledby="transfer-history">
+        <h3 id="transfer-history" class="text-h3">History</h3>
+        {#if query.isPending}
+          <StateBlock state="loading" rows={2} message="Loading history" />
+        {:else if query.isError}
+          <StateBlock state="error" cause={query.error} message={`Could not load the history: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry audit trail" />
+        {:else}
+          <ol class="divide-y text-body">
+            {#each events as event (event.id)}
+              <li class="flex items-baseline justify-between gap-4 py-2">
+                <span class="min-w-0 [overflow-wrap:anywhere]">{transferActionLabel(event)}{#if event.detail}<span class="text-body-sm text-muted-foreground">{" · "}{event.detail}</span>{/if}</span>
+                <span class="shrink-0 text-body-sm text-muted-foreground"><Timestamp value={event.created_at} /></span>
+              </li>
+            {:else}<li class="py-2 text-muted-foreground">Nothing recorded yet.</li>{/each}
+          </ol>
+        {/if}
+      </section>
 
-          {#if row.uploaded_from}
-            <dt class="text-muted-foreground">From</dt>
-            <dd class="break-all font-mono">{row.uploaded_from}</dd>
-          {/if}
-
-          {#if row.content_sha256}
-            <dt class="text-muted-foreground">sha256</dt>
-            <dd class="break-all font-mono">{row.content_sha256}</dd>
-          {/if}
-
-          <dt class="text-muted-foreground">Deadline</dt>
-          <dd>
-            {#if row.ttl_clamped}Asked for {ttlWords(row.requested_ttl_seconds)} · granted {ttlWords(grantedTtlSeconds(row))}{:else}{ttlWords(row.requested_ttl_seconds ?? grantedTtlSeconds(row))}{/if}
-          </dd>
-
-          {#if row.description}
-            <dt class="text-muted-foreground">Description</dt>
-            <dd>{row.description}</dd>
-          {/if}
-        </dl>
-
-        <div>
-          <h3 class="section-label mb-2">
-            Trail
-          </h3>
-          {#if query.isPending}
-            <div class="space-y-2">
-              <Skeleton class="h-8 w-full" />
-              <Skeleton class="h-8 w-full" />
-            </div>
-          {:else if query.isError}
-            <StateBlock state="error" cause={query.error} message={`Could not load the audit trail: ${query.error.message}`} onRetry={() => query.refetch()} retryLabel="Retry audit trail" />
-          {:else if events.length === 0}
-            <p class="text-caption text-muted-foreground">Nothing recorded yet.</p>
-          {:else}
-            <ol class="space-y-2">
-              {#each events as event (event.id)}
-                <li class="flex items-baseline justify-between gap-3 border-b border-border pb-2 text-caption">
-                  <span>
-                    {transferActionLabel(event)}
-                    {#if event.detail}
-                      <span class="text-muted-foreground">— {event.detail}</span>
-                    {/if}
-                  </span>
-                  <span class="shrink-0 text-muted-foreground"><Timestamp value={event.created_at} /></span>
-                </li>
-              {/each}
-            </ol>
-          {/if}
-        </div>
-      </div>
+      {#if onDownload || onDelete}
+        <Sheet.Footer>
+          {#if failure}<p role="alert" class="basis-full text-body-sm text-destructive [overflow-wrap:anywhere]">{failure}</p>{/if}
+          {#if onDelete}<Button variant="ghost" class="-ml-3 mr-auto hover:text-destructive" onclick={onDelete}><Trash2 class="h-4 w-4" aria-hidden="true" />Delete</Button>{/if}
+          {#if onDownload}<Button disabled={busy} onclick={onDownload}>Download</Button>{/if}
+        </Sheet.Footer>
+      {/if}
     {/if}
   </Sheet.Content>
 </Sheet.Root>

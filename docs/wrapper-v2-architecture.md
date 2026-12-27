@@ -547,7 +547,7 @@ operator's halt is the real control. Each advance publishes
 `version.wrapper_rollout_advanced`, which re-arms the communicator update trigger
 and invalidates signed configs.
 
-Operators manage it from Engines → cxx rollout (`GET /admin/wrapper/rollout`,
+Operators manage it under **Settings → Updates** (`GET /admin/wrapper/rollout`,
 `POST /admin/wrapper/rollout/{halt|resume|promote|complete}`) and mark canaries
 on the host page (`POST /admin/hosts/{id}/wrapper-canary`). Halting freezes the
 waves but never moves a host back; `cxx update` refuses downgrades. A real

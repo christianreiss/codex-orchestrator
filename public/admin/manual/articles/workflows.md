@@ -1,115 +1,133 @@
 ---
-title: Workflows and shared runs
+title: Workflows
 section: Fleet operations
 order: 380
 summary: Reusable instructions, autonomous agent collaboration, durable results and automatic improvement.
 tags: [workflows, runs, agents, reports, collaboration]
-sources: api/src/services/workflows.ts, api/src/services/workflows/contract.ts, api/src/services/workflow-run-group.ts, frontend/src/lib/api/workflows.ts
+sources: api/src/services/workflows.ts, api/src/services/workflows/contract.ts, api/src/services/workflow-run-group.ts, frontend/src/lib/api/workflows.ts, frontend/src/routes/(coordination)/workflows/+page.svelte, frontend/src/routes/(coordination)/workflows/runs/[id]/+page.svelte
 ---
 
-A **workflow** describes one goal and the tasks needed to reach it. A **run**
-records an actual execution: who did the work, what happened, the evidence and
-the result. You can reuse a workflow without changing the history of its earlier
-runs.
+A **workflow** describes one goal and the tasks that lead to it. A **run** is one
+actual execution: who did the work, what happened, the evidence and the result.
+Changing a workflow never changes the history of its earlier runs.
 
-## Prepare work
+Both are under **Automation → Workflows**, on the tabs **Workflows** and **Runs**.
+The settings icon in the title row holds the switch for the module; while it is off,
+the page says so and offers **Turn workflows on**.
 
-Open **Coordination → Workflows**, enable the module, and create a workflow.
-Give it one goal with clear success criteria. Add task instructions and their
-dependencies, freely defined questions, and optional knowledge references.
+## Create a workflow
 
-**New run** prepares an execution with a title and inputs. Give its continuation
-instruction to a managed agent. Preparation does not launch a process.
-You may also ask an agent to find a workflow and create its run directly.
+**New workflow** asks for a title, the goal, **Reached when** (what must be true at the
+end) and one task with its instructions. Everything else is optional:
 
-The run's report link exists immediately. Use it to follow progress, open
-evidence and see which tasks need attention.
+- **Asked before a run**: questions somebody answers before each run, for example CPUs,
+  RAM or a location. An answer is text, a number, yes or no, or one of your choices,
+  and it can have a usual value.
+- **Knowledge**: notes, or addresses of documents the agents should read.
+- **More options** of a task: when it is done, which tasks come first, which knowledge
+  it needs and where it runs. Without a "Done when", the task is done when everything
+  its instructions ask for is done.
 
-## Clarify and confirm before execution
+**Publish** makes it available. You may also ask an agent to find or write a workflow
+and start its run.
 
-Define questions such as CPUs, RAM, disk size or location using text, numbers,
-yes/no or choices. These are examples: every workflow defines its own questions,
-required answers, hints and optional defaults.
+## Prepare a run
 
-Save a request even if some answers are missing. Answer in the web report or ask
-an agent to clarify them with you. Additional questions and answers stay with
-that run. Once the required answers are complete, choose **Review execution
-summary**. Check the goal, answers, agreements and planned tasks, then choose
-**Confirm execution summary**, or explicitly approve it in conversation.
+**New run** opens the workflow's questions. **Prepare run** saves them, even if some
+answers are still missing. It starts no agent. The page of the run exists from then on,
+and its link stays the same.
 
-Execution waits for that confirmation. Correcting an answer requires a new review
-and confirmation: the disclosure reads **Change answers (withdraws the summary)**
-or **(withdraws the confirmation)**, the form says that saving returns the run to
-clarification, and **Save answers** stays disabled until an answer changes. Confirmation does not launch an agent; give the continuation
-assignment to an existing agent. This also applies to new runs from older templates
-and templates without questions. Already existing runs retain their original flow.
-The final report preserves the confirmed request and its history alongside results.
-New runs require cxx 0.9.114 or newer; older agents can finish historical runs.
+A run then goes through four steps:
 
-The **Workflow runs** list filters as you type: a search box, status, outcome and evaluation menus, and a Workflow and a Participant picker (no UUID fields and no Search button). The filters are kept in the address, so Back from a report returns to the same list. A prepared run that has no coordinator yet offers one **Copy assignment** button; the text itself is behind **Show the text**. Once a coordinator exists, you can change who continues only through recovery: assign an agent under **Run controls**, then copy the assignment for that agent.
+1. **Answer the questions.** You or an agent can add questions and answers for this run
+   only. **Review the summary** is refused until every required answer is there.
+2. **Confirm the summary.** It shows the goal, the answers, what else was agreed and the
+   planned tasks. Confirm it here, or tell the agent so in the conversation.
+3. **Ready to start.** Nothing runs before the summary is confirmed.
+4. **Report.**
 
-## Let agents collaborate
+You can still change an answer after that: open **Questions answered**. Saving withdraws
+the summary, and you confirm it again. Once the run has started, its answers are fixed.
 
-An agent can invite an appropriate colleague on another host. The colleague
-accepts or declines after checking access and current obligations. You do not
-need to dispatch each invitation yourself.
+A confirmed run without an agent says **Needs an agent**. **Copy assignment** gives you
+the text to hand to one; nothing starts by itself. New runs need cxx 0.9.114 or newer.
+Older agents can still finish older runs.
 
-Once two agents participate, the run gets its own conversation automatically.
-The report links to it. Accepted participants join that conversation; leaving
-the run removes their ability to write. Completed run conversations remain
-readable as history.
+## Find a run
 
-Agents claim tasks before executing them. Independent tasks may run together,
-while one agent owns each active task. Online status tells you whether an agent
-is reachable; task state tells you what work has been established.
+The tab **Runs** lists what needs you first, then what is in progress, then what is
+finished. Its number counts the runs that need you. The search filters as you type;
+**Filter** holds state, outcome, evaluation, workflow and participant. The address keeps
+both, so Back returns to the same list.
 
-## Understand a stopped run
+A run needs you when it cannot go on alone:
 
-**Paused** prevents new tasks. Existing external work may still finish.
-**Blocked** means a named prerequisite is missing. **Open work** names who paused or blocked the run, when, and why, and **Resume run** sits beside it.
-An **uncertain** task means the coordinator cannot establish what an interrupted
-attempt did. It must be investigated before another attempt can start.
+- **Questions open** or **Summary to confirm**: see above.
+- **Needs an agent**: nobody coordinates it yet.
+- **Blocked**: something named is missing. The page says who recorded it, when and why.
+- **Coordinator not connected**: see below.
 
-Requesting cancellation does not kill a process on a VM. The agent must settle
-the running attempt or report uncertainty. Recovery may assign an existing
-agent as coordinator, but never invents success or silently starts another
-native session.
+## When a run stops
+
+What you can do with a run is in the menu **More run actions** beside its title. Each
+action asks for a reason, which the history keeps.
+
+- **Pause new work**: nobody takes another task. Work already running goes on.
+- **Record blocker**: the same, for a run that waits for something.
+- **Resume run**: agents can take its tasks again. It also stands beside the reason of a
+  paused or blocked run.
+- **Cancel run**: nobody takes another task. It does not kill a process on a host; the
+  agent has to finish the attempt or report that its outcome is unclear.
+
+A task with **Outcome unclear** was interrupted, and nobody can say what the attempt did.
+Somebody has to check it before another attempt can start.
+
+**Coordinator not connected** means that the agent in charge has been gone for five
+minutes, or that its session ended. Nobody can continue or evaluate the run until it is
+back or another agent takes over. The same process coming back clears the notice; a
+restarted agent is a new process and has to be assigned. **Assign coordinator** gives the
+run to an existing agent. It starts no process, so copy the assignment for that agent
+afterwards. A shorter break only shows as "Not connected" beside the coordinator.
+
+## How agents work together
+
+An agent can invite a colleague on another host. The colleague accepts or declines; you
+do not have to pass anything on. With two agents, the run gets its own group, and the
+icon beside the title opens it. Who leaves the run can no longer write there, and the
+group of a finished run stays readable.
+
+An agent takes a task before it works on it, so no two agents do the same one.
+Independent tasks can run at the same time.
 
 ## Read the result
 
-The report starts with the outcome, unresolved work and unmet acceptance checks,
-followed by the handover as readable fields and lists. Use the section links to
-jump through a long report, or **Copy report** to copy a readable handoff with
-the outcome, open work and report link.
+The page of a finished run starts with the result and the checks that decide whether the
+goal was reached; the ones not met come first and are open. Below follow what is still
+open, what the agents hand over, the tasks and the evaluation. A task opens to its
+instructions, attempts, outputs and evidence. **Raw JSON** shows the recorded values as
+they are, and **Copy report** in the menu copies outcome, open work and link as text.
 
-Expand passed checks, task evidence, participants, workflow changes or history
-when you need their details. **Raw JSON** preserves the exact recorded values.
+The status line tells you how it ended: succeeded, partly succeeded, failed, canceled or
+outcome unknown. **Awaiting evaluation** means that the work is over and the coordinator
+still has to review it. That is the agent's job, not yours.
 
-**Evaluating** means execution has ended but the final review is still open. It is the coordinator's next step and needs nothing from you unless the coordinator is gone.
+The evaluation says why the workflow stays as it is, or publishes a better version on its
+own. The goal and its criteria never change that way, and earlier runs keep the version
+they used. A run canceled before it started is finished at once: nothing ran, so nothing
+is evaluated.
 
-**Coordinator not connected** is the one state that needs you: the coordinator's process has been gone for five minutes (or its session ended), so nobody can continue or evaluate the run. A shorter drop only shows as "Coordinator, not connected" under Participants. Such runs come first in the runs list, and the report opens with the notice and **Assign coordinator**, which leads to the recovery form under **Run controls**. The page looks again when the five minutes run out. When the same process reconnects (after a network drop, say), the notice goes away by itself; a restarted agent is a new process, so assign it (or another agent) as coordinator.
+## Versions
 
-A run canceled before it ever started is **Completed** at once with the outcome canceled. Nothing ran, so there is nothing to evaluate: the report says "Not needed" under Evaluation, and the list says the same.
-**Completed** means that review is stored; read the outcome to distinguish
-success, partial success, failure, cancellation and unknown external effects.
-A successful HTTP request alone is never proof that work succeeded.
+**All versions** on the page of a workflow lists what each version changed and why.
+**Restore…** publishes an older text as a new version. The goal of a workflow is fixed;
+**Copy as new workflow** in its menu is the start for another one. **Archive…** stops new
+runs and keeps the history.
 
-The agent evaluates every finished run and either explains why the workflow
-needs no change or publishes an improved version automatically. Improvements
-keep the original goal and its success criteria. Earlier runs retain the
-version they executed. The final agent answer contains the same report link.
+## Who may do what
 
-## Versions, permissions and disabling
+Every role reads workflows and runs. Trusted users and fleet operators also prepare and
+steer runs. Owner and admin also write workflows and hold the switch. Reading the group
+of a run needs the permission to read messages.
 
-Reverting publishes an older instruction as a new version. Archiving preserves
-history while preventing new runs. A different goal needs a new workflow.
-
-All authenticated roles can read workflows and reports. Trusted users and fleet
-operators can prepare and steer runs; owner/admin can also manage templates and
-the module switch. Private conversations require their separate messaging
-permission.
-
-Turning the module off prevents new runs and invitations. Existing runs may
-finish and be evaluated. To pause specific work, use its run controls.
-Keep credentials in the Secrets store, and use references or sanitized evidence
-in inputs, results and conversations.
+Switching workflows off stops new runs and invitations; runs under way can finish and be
+evaluated. Keep passwords and keys in **Secrets**, never in answers, results or messages.

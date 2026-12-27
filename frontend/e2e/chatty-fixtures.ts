@@ -147,3 +147,11 @@ export function archivedConversation(pinned = false) {
     ],
   };
 }
+
+/** The row that opens Chatty; its name ends with what Chatty waits for ("working", "a change needs your OK"). */
+export const chattyRow = (page: Page) => page.getByRole("button", { name: /^Ask Chatty/ });
+/** Opens Chatty the way an operator does: its row in the sidebar, on a phone in the menu. */
+export async function openChatty(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) await page.getByRole("button", { name: /open navigation menu/ }).click();
+  await chattyRow(page).click();
+}

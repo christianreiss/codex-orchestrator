@@ -37,6 +37,8 @@ test("account changes give search a fresh snapshot while older requests finish",
   await firstRead!.fulfill({ json: { users: [{ id: 1, username: "first-search-user" }] } });
   await received;
   await page.keyboard.press("Control+k");
+  // People are listed once something is typed.
+  await page.getByRole("combobox", { name: "Search fleet and commands" }).fill("search-user");
   await expect(page.getByRole("option", { name: "second-search-user" })).toBeVisible();
   await expect(page.getByRole("option", { name: "first-search-user" })).toHaveCount(0);
 });
@@ -67,13 +69,12 @@ test("the People page asks for an owner when no active account is one, and an ad
     return route.fulfill({ json: { user: users[1] } });
   });
   await page.goto("/admin/people");
-  const notice = page.getByRole("status").filter({ hasText: "No active account is the owner" });
+  const notice = page.getByRole("region", { name: "No active account is the owner" });
   await expect(notice).toContainText("choose the role Owner");
-  await page.getByRole("row", { name: /Person 2/ }).getByRole("button").last().click();
-  await page.getByRole("menuitem", { name: "Edit" }).click();
-  await page.getByLabel("Role").click();
+  await page.getByRole("button", { name: "Person 2", exact: true }).click();
+  await page.getByRole("combobox", { name: "Role" }).click();
   await page.getByRole("option", { name: "Owner" }).click();
-  await page.getByRole("button", { name: /save/i }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(() => users[1].access_level).toBe("owner");
   await expect(notice).toHaveCount(0);
 });
@@ -88,37 +89,52 @@ test("an admin cannot change an owner's row or grant Owner while an owner is act
   await page.route("**/admin/users", route => route.fulfill({ json: { users } }));
   await page.goto("/admin/people");
   const ownerRow = page.getByRole("row", { name: /Person 2/ });
-  await expect(ownerRow).toContainText("Owner only");
-  await expect(ownerRow.getByText(": only an owner can change an owner")).toBeAttached();
-  await expect(ownerRow.getByRole("button", { name: /Actions for/ })).toHaveCount(0);
-  await expect(ownerRow.getByRole("switch")).toBeDisabled();
-  // Other rows keep their controls, and their role picker leaves Owner out.
+  const lock = ownerRow.getByRole("button", { name: "Only an owner can change an owner" });
+  await expect(lock).toBeVisible();
+  // The reason is the row's only control: no editor, no deactivating, no deleting.
+  await expect(ownerRow.getByRole("button")).toHaveCount(1);
+  await ownerRow.getByText("Person 2", { exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Other rows keep their controls, and their role choice leaves Owner out.
   const viewerRow = page.getByRole("row", { name: /Person 3/ });
-  await expect(viewerRow.getByRole("switch")).toBeEnabled();
-  await viewerRow.getByRole("button", { name: /Actions for/ }).click();
-  await page.getByRole("menuitem", { name: "Edit" }).click();
-  await page.getByLabel("Role").click();
+  await expect(viewerRow.getByRole("button", { name: "Deactivate person-3" })).toBeEnabled();
+  // A refusal stays in the row that asked, and is said once.
+  let refuse = true;
+  await page.route("**/admin/users/3", route => refuse
+    ? route.fulfill({ status: 409, json: { status: "error", message: "This person changed on the server." } })
+    : route.fulfill({ json: { user: Object.assign(users[2], route.request().postDataJSON()) } }));
+  await viewerRow.getByRole("button", { name: "Deactivate person-3" }).click();
+  await expect(viewerRow.getByRole("alert")).toContainText("Could not deactivate Person 3: This person changed on the server.");
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  refuse = false;
+  await viewerRow.getByRole("button", { name: "Try again" }).click();
+  await expect(viewerRow.getByRole("button", { name: "Activate person-3" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await viewerRow.getByRole("button", { name: "Person 3", exact: true }).click();
+  const viewer = page.getByRole("dialog", { name: "Person 3" });
+  await viewer.getByRole("combobox", { name: "Role" }).click();
   await expect(page.getByRole("option", { name: "Admin" })).toBeVisible();
   await expect(page.getByRole("option", { name: "Owner" })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("option")).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
   // A deep link to the owner does not open the editor.
   await page.goto("/admin/people?user=2");
   await expect(page.getByText("Only an owner can change an owner", { exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Edit user" })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // An owner gets the full row, the deep link and the Owner role.
   level = "owner";
   await page.goto("/admin/people?user=2");
-  await expect(page.getByRole("dialog", { name: "Edit user" })).toBeVisible();
+  const owner = page.getByRole("dialog", { name: "Person 2" });
+  await expect(owner).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Edit user" })).toHaveCount(0);
-  await expect(ownerRow).not.toContainText("Owner only");
-  await expect(ownerRow.getByRole("switch")).toBeEnabled();
-  await ownerRow.getByRole("button", { name: /Actions for/ }).click();
-  await page.getByRole("menuitem", { name: "Edit" }).click();
-  await page.getByLabel("Role").click();
-  await expect(page.getByRole("option", { name: "Owner" })).toBeVisible();
+  await expect(owner).toHaveCount(0);
+  await expect(lock).toHaveCount(0);
+  await expect(ownerRow.getByRole("button", { name: "Deactivate person-2" })).toBeEnabled();
+  await ownerRow.getByRole("button", { name: "Person 2", exact: true }).click();
+  await expect(owner.getByRole("combobox", { name: "Role" })).toContainText("Owner");
 });
 
 test("a failed sign-out keeps the operator in place with a retry, and a lost acknowledgement reconciles the session", async ({ page }) => {

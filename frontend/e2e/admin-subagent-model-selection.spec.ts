@@ -13,7 +13,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       return { enabled };
     });
     await page.goto('/admin/settings#agents');
-    const toggle = page.getByRole('switch', { name: 'Choose models for delegated work' });
+    const toggle = page.getByRole('switch', { name: 'Model choice for delegated work' });
     await expect(toggle).not.toBeChecked();
     await toggle.click();
     await expect.poll(() => enabled).toBe(true);

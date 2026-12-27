@@ -1,8 +1,11 @@
 <script lang="ts">
-  /** `label` and `missing` name a quoted question instead of a reply (an operator message that answered it). */
+  /** The message this one answers, in two lines; pressing it goes there. `label` and `missing` name a quoted question instead of a reply. */
+  import { firstWords } from "#lib/components/agent-messaging/messaging-words.ts";
+
   let { name, text, onjump, label, missing }: { name?: string; text?: string; onjump?: () => void; label?: string; missing?: string } = $props();
+  const box = "mb-2 block w-full min-w-0 rounded-lg bg-foreground/[0.045] px-3 py-1.5 text-left text-body-sm text-muted-foreground dark:bg-foreground/[0.07]";
 </script>
-{#if onjump}<button type="button" class="mb-3 block min-h-11 w-full min-w-0 rounded border bg-background p-2 text-left text-caption hover:bg-muted" onclick={onjump}>
-    <span class="block font-medium">{label ?? `Reply to ${name}`}</span><span class="line-clamp-2 break-words text-muted-foreground">{text}</span>
+{#if onjump}<button type="button" class="{box} min-h-11 outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onclick={onjump}>
+    <span class="block font-medium text-foreground">{label ?? `Reply to ${name}`}</span><span class="line-clamp-2 break-words">{firstWords(text ?? "", 400)}</span>
   </button>
-{:else}<p class="mb-3 rounded border bg-background p-2 text-caption text-muted-foreground">{missing ?? "Reply to an earlier message · Load earlier history to see the original."}</p>{/if}
+{:else}<p class={box}>{missing ?? "Reply to an earlier message · Load earlier history to see the original."}</p>{/if}

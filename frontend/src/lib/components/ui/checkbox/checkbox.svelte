@@ -29,11 +29,11 @@
     checked: boolean;
     indeterminate: boolean;
   })}
-    <span aria-hidden="true" class={cn("pointer-events-none flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-primary/70", (isChecked || isIndeterminate) && "bg-primary text-primary-foreground")}>
+    <span aria-hidden="true" class={cn("pointer-events-none flex h-[1.125rem] w-[1.125rem] shrink-0 items-center justify-center rounded-sm border border-input bg-background transition-colors duration-operator", (isChecked || isIndeterminate) && "border-primary bg-primary text-primary-foreground")}>
       {#if isIndeterminate}
-        <Minus class="h-3.5 w-3.5" />
+        <Minus class="h-3.5 w-3.5" strokeWidth={3} />
       {:else if isChecked}
-        <Check class="h-3.5 w-3.5" />
+        <Check class="h-3.5 w-3.5 animate-in zoom-in-50 duration-150" strokeWidth={3} />
       {/if}
     </span>
   {/snippet}

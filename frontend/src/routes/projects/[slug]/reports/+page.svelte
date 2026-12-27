@@ -1,149 +1,87 @@
 <script lang="ts">
-  import { authStore } from "#lib/stores/auth.ts";
-  import { readOnlyReason } from "#lib/auth/capabilities.ts";
-  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
-  import type { Snapshot } from "./$types";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  /** What agents and people report about this project. It opens with what still needs a decision; a report opens beside the list, its next step in reach. */
+  import { MediaQuery } from "svelte/reactivity";
+  import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
-  import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
-  import Plus from "@lucide/svelte/icons/plus";
-  import { ListDetail, Toolbar } from "#lib/components/page/index.ts";
-  import { Badge, type BadgeVariant } from "#lib/components/ui/badge/index.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import FilterSelect from "#lib/components/feedback/FilterSelect.svelte";
+  import type { Snapshot } from "./$types";
+  import BoardText from "#lib/components/board/BoardText.svelte";
   import NewProjectReportDialog from "#lib/components/feedback/NewProjectReportDialog.svelte";
   import ReportInbox from "#lib/components/feedback/ReportInbox.svelte";
-  import type { ReportRow } from "#lib/components/feedback/report-model.ts";
-  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
-  import { ApiError } from "#lib/api/client.ts";
-  import { fetchFeedback, projectKeys, updateFeedback } from "#lib/api/projects.ts";
-  import type { ProjectFeedback, ProjectFeedbackStatus, ProjectFeedbackType } from "#lib/api/types.ts";
+  import { FilterMenu, FilterOptions, ListDetail, SegmentedControl, Timestamp, Toolbar } from "#lib/components/page/index.ts";
+  import ProjectAction from "#lib/components/projects/ProjectAction.svelte";
+  import ProjectAddButton from "#lib/components/projects/ProjectAddButton.svelte";
+  import ReportSteps from "#lib/components/projects/ReportSteps.svelte";
+  import { REPORT_TYPES, REPORT_VIEWS, listReports, needsDecision, reportRow, statusOf, statusWord, typeWord } from "#lib/components/projects/project-reports.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
+  import { fetchFeedback, projectKeys } from "#lib/api/projects.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
 
-  const qc = useQueryClient();
+  const phone = new MediaQuery("max-width: 639px");
   const slug = $derived(page.params.slug ?? "");
+  const canWrite = $derived($authStore.can("projects.manage"));
 
-  const TYPES: ProjectFeedbackType[] = ["feature", "bug", "issue", "test", "note"];
-  // `status` once had no writer anywhere, so every item ever filed was still open. A review inbox that cannot be closed is a list nobody reads.
-  const STATUSES: ProjectFeedbackStatus[] = ["open", "acknowledged", "resolved", "dismissed"];
-  const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
-  const STATUS_BADGE: Record<ProjectFeedbackStatus, BadgeVariant> = { open: "info", acknowledged: "secondary", resolved: "success", dismissed: "outline" };
-  const TYPE_BADGE: Record<ProjectFeedbackType, BadgeVariant> = { feature: "outline", bug: "outline", note: "outline", issue: "outline", test: "outline" };
-  const statusOf = (entry: ProjectFeedback): ProjectFeedbackStatus => entry.status ?? "open";
+  // An explicit empty status (`status=`) means every report.
+  const filterState = new UrlFilters({ q: "", status: "open", type: "" });
+  const f = $derived(filterState.values);
+  const narrowed = $derived(Boolean(f.q.trim() || f.type));
 
-  const filterState = new UrlFilters({ q: "", status: "", type: "" });
-  const search = $derived(filterState.values.q);
-  const statusFilter = $derived(filterState.values.status);
-  const typeFilter = $derived(filterState.values.type);
+  const query = createQuery(() => ({ queryKey: projectKeys.feedback(slug), queryFn: () => fetchFeedback(slug), enabled: slug.length > 0 }));
+  const all = $derived(query.data?.feedback ?? []);
+  const inView = $derived(listReports(all, f.status, "", ""));
+  const shown = $derived(listReports(all, f.status, f.type, f.q));
+  const views = $derived(REPORT_VIEWS.map((view) => ({ ...view, amount: view.value === "open" ? (query.data ? all.filter(needsDecision).length : null) : undefined })));
+
   let newOpen = $state(false);
   let detailOpen = $state(false);
   let selected = $state("");
-
-  const feedbackQuery = createQuery(
-    () => ({ queryKey: projectKeys.feedback(slug), queryFn: () => fetchFeedback(slug), enabled: slug.length > 0 }),
-  );
-
-  const all = $derived(
-    [...(feedbackQuery.data?.feedback ?? [])].sort((a, b) => (b.created_at ? Date.parse(b.created_at) : 0) - (a.created_at ? Date.parse(a.created_at) : 0)),
-  );
-  // The tab badge's rule (server `isOpenProjectReport`, D-16): an open bug, issue or feature. Notes and tests are no report to decide.
-  const openCount = $derived(all.filter((entry) => statusOf(entry) === "open" && (entry.type === "bug" || entry.type === "issue" || entry.type === "feature")).length);
-  const shown = $derived.by(() => {
-    const needle = search.trim().toLowerCase();
-    return all.filter((entry) =>
-      (!statusFilter || statusOf(entry) === statusFilter) &&
-      (!typeFilter || entry.type === typeFilter) &&
-      (!needle || `${entry.title} ${entry.body}`.toLowerCase().includes(needle)));
-  });
-  const rows = $derived<ReportRow[]>(
-    shown.map((entry) => ({
-      id: String(entry.id),
-      title: entry.title,
-      badges: [{ label: entry.type, variant: TYPE_BADGE[entry.type] ?? "default" }, { label: statusOf(entry), variant: STATUS_BADGE[statusOf(entry)] }],
-      created: entry.created_at,
-    })),
-  );
   const entry = $derived(all.find((candidate) => String(candidate.id) === selected));
 
-  const statusMut = createMutation(() => ({
-    mutationFn: ({ id, status }: { id: number; status: ProjectFeedbackStatus }) => updateFeedback(slug, id, { status }),
-    onMutate: async ({ id, status }) => {
-      await qc.cancelQueries({ queryKey: projectKeys.feedback(slug) });
-      const previous = qc.getQueryData(projectKeys.feedback(slug));
-      qc.setQueryData<{ project: string | null; feedback: ProjectFeedback[] }>(projectKeys.feedback(slug), (prev) => ({
-        project: prev?.project ?? slug,
-        feedback: (prev?.feedback ?? []).map((f) => (f.id === id ? { ...f, status } : f)),
-      }));
-      return { previous };
-    },
-    onError: (err, _v, ctx) => {
-      if (ctx?.previous !== undefined) qc.setQueryData(projectKeys.feedback(slug), ctx.previous);
-      toast.error(err instanceof ApiError ? err.message : "Could not update report");
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: projectKeys.feedback(slug) });
-      void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
-    },
-  }));
-  export const snapshot: Snapshot<{ selected: typeof selected }> = {
+  export const snapshot: Snapshot<{ selected: string }> = {
     capture: () => ({ selected }),
     restore: (value) => { selected = value.selected; },
   };
 </script>
 
-<div class="space-y-3">
-  <Toolbar bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()} searchPlaceholder="Search reports" count={`${shown.length} of ${all.length} reports${openCount > 0 ? ` · ${openCount} open` : ""}`}>
+{#if canWrite}<ProjectAction><ProjectAddButton label="New report" onclick={() => (newOpen = true)} /></ProjectAction>{/if}
+
+{#if query.isPending || all.length > 0 || filterState.active}
+  <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search reports" count={narrowed && query.data ? `${shown.length} of ${inView.length}` : undefined}>
     {#snippet filters()}
-      <FilterSelect label="Filter status" bind:value={filterState.values.status} options={STATUSES} allLabel="All statuses" />
-      <FilterSelect label="Filter type" bind:value={filterState.values.type} options={TYPES} allLabel="All types" />
-    {/snippet}
-    {#snippet actions()}
-      <Button onclick={() => (newOpen = true)} disabled={!$authStore.can("projects.manage")} title={$authStore.can("projects.manage") ? undefined : readOnlyReason("projects.manage")}><Plus class="h-4 w-4" /> New report</Button>
+      {#if !phone.current}<SegmentedControl label="Show reports" options={views} value={f.status} onChange={(status) => (filterState.values.status = status)} />{/if}
+      <FilterMenu active={(f.type ? 1 : 0) + (phone.current && f.status !== "open" ? 1 : 0)} onClear={() => { filterState.values.type = ""; if (phone.current) filterState.values.status = "open"; }}>
+        {#if phone.current}<FilterOptions label="Status" options={views.map((view) => ({ ...view, amount: view.amount ?? undefined }))} value={f.status} onChange={(status) => (filterState.values.status = status)} />{/if}
+        <FilterOptions label="Type" options={[{ value: "", label: "Any type" }, ...REPORT_TYPES]} value={f.type} onChange={(type) => (filterState.values.type = type)} />
+      </FilterMenu>
     {/snippet}
   </Toolbar>
+{/if}
 
-  <ListDetail bind:open={detailOpen} title={entry?.title ?? "Report"} description="Change its status as the work progresses.">
-    {#snippet list()}
-      <ReportInbox
-        items={rows}
-        loading={feedbackQuery.isLoading}
-        error={feedbackQuery.isError ? (feedbackQuery.error instanceof ApiError ? feedbackQuery.error.message : "Could not load reports") : null}
-        onRetry={() => void feedbackQuery.refetch()}
-        selectedId={selected}
-        onSelect={(id) => { selected = id; detailOpen = true; }}
-        filtered={Boolean(search.trim() || statusFilter || typeFilter)}
-        onClearFilters={() => filterState.clear()}
-        emptyTitle="No reports yet"
-        emptyDescription="Feature requests, issues and test results for this project appear here."
-      />
-    {/snippet}
-    {#snippet detail()}
-      {#if entry}
-        <div class="space-y-4">
-          <div class="flex flex-wrap items-center gap-2">
-            <Badge variant={TYPE_BADGE[entry.type] ?? "default"}>{sentence(entry.type)}</Badge>
-            <Badge variant={STATUS_BADGE[statusOf(entry)]}>{sentence(statusOf(entry))}</Badge>
-            <span class="text-caption text-muted-foreground"><Timestamp value={entry.created_at} /></span>
-          </div>
-          <p class="whitespace-pre-wrap break-words text-body">{entry.body}</p>
-          {#if entry.id > 0}
-            <div class="grid gap-1.5">
-              <label for="project-report-status" class="text-body-sm font-medium">Status</label>
-              <SimpleSelect
-                id="project-report-status"
-                disabled={statusMut.isPending}
-                class="w-full sm:w-56"
-                value={statusOf(entry)}
-                onValueChange={(value) => statusMut.mutate({ id: entry.id, status: value as ProjectFeedbackStatus })}
-                options={STATUSES.map((value) => ({ value, label: value }))}
-              />
-              {#if statusMut.isError}<p role="alert" class="text-body-sm text-destructive">{statusMut.error.message}</p>{/if}
-            </div>
-          {/if}
-        </div>
-      {/if}
-    {/snippet}
-  </ListDetail>
-</div>
+<ListDetail bind:open={detailOpen} title={entry?.title ?? "Report"} footer={entry && canWrite ? steps : undefined}>
+  {#snippet list()}
+    <ReportInbox
+      items={query.data ? shown.map((row) => reportRow(row, f.status === "")) : undefined}
+      loading={query.isLoading}
+      error={query.isError ? loadFailure(query.error, "Could not load reports") : null}
+      onRetry={() => void query.refetch()}
+      selectedId={detailOpen ? selected : ""}
+      onSelect={(id) => { selected = id; detailOpen = true; }}
+      filtered={all.length > 0}
+      onClearFilters={() => filterState.clear()}
+      nothingOpen={all.length > 0 && f.status === "open" && !narrowed}
+      inProgress={all.filter((row) => statusOf(row) === "acknowledged").length}
+      onShowAll={() => (filterState.values.status = "")}
+      emptyDescription="Bugs, ideas and test results about this project appear here."
+    />
+  {/snippet}
+  {#snippet detail()}
+    {#if entry}
+      <p class="mb-4 text-body-sm text-muted-foreground"><span class="font-medium text-foreground">{statusWord(statusOf(entry))}</span> · {typeWord(entry.type)} · Reported <Timestamp value={entry.created_at} fallback="at an unknown time" /></p>
+      <BoardText text={entry.body} class="max-w-none" />
+    {/if}
+  {/snippet}
+</ListDetail>
+{#snippet steps()}{#if entry}<ReportSteps {slug} {entry} />{/if}{/snippet}
 
-<NewProjectReportDialog {slug} bind:open={newOpen} />
+<!-- A new report is the first of all, whatever the list showed before. -->
+<NewProjectReportDialog {slug} bind:open={newOpen} onCreated={() => { filterState.values.q = ""; filterState.values.type = ""; filterState.values.status = ""; }} />

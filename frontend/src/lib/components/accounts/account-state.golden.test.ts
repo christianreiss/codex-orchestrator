@@ -80,7 +80,7 @@ function snapshot() {
     reporting: p.reporting, shortReporting: p.shortReporting, weeklyReporting: p.weeklyReporting, best: p.best?.id ?? null,
     usable: p.usable.map((a) => a.id), headroom: p.headroom.map((a) => a.id), high: p.high.map((a) => a.id), unread: p.unread.map((a) => a.id),
     attention: p.attention.map((a) => a.id), unchecked: p.unchecked.map((a) => a.id), draining: p.draining.map((a) => a.id),
-    detail: s.poolDetailText(p), resets: s.poolResets(p, now).map((r) => [r.account.id, r.window, r.at, r.in]), order: s.poolResetOrderText(p, now),
+    detail: s.poolDetailText(p), resets: s.poolResets(p, now).map((r) => [r.account.id, r.window, r.at, r.in]),
   }));
   out.rows = Object.fromEntries(rows.map((a) => {
     const covered = s.poolCoveredIds(rows, now).has(a.id);

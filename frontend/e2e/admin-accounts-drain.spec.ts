@@ -51,29 +51,39 @@ async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | nul
   return writes;
 }
 
-const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
+const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name });
+const nowPart = (page: Page, name: RegExp) => rowOf(page, name).getByTestId("account-status").locator("[data-part=usage]");
+/** Opens an account's sheet from its row; returns its "Now" line. */
+async function nowOf(page: Page, name: string) {
+  await page.getByTestId("account-row").getByRole("button", { name, exact: true }).click();
+  return page.getByTestId("account-detail").getByTestId("account-usage-detail");
+}
+const TARGET = { name: "Stop at weekly usage (%)" };
 
 test("a draining account reads as draining, not near quota, and another can be drained", async ({ page }) => {
   const writes = await fixtures(page);
   await page.goto("/admin/accounts?open=claude");
-  await expect(page.getByTestId("summary-drain")).toContainText("Claude Alpha");
+  await expect(page.getByTestId("summary-next")).toHaveText("New sessions go to Claude Alpha while it drains");
   await expect(page.getByTestId("account-summary")).not.toContainText("Near quota");
-  const alpha = rowOf(page, /^Claude Alpha/);
-  await expect(alpha).toContainText("Draining");
-  await alpha.getByRole("button", { name: "Draining: Claude Alpha" }).focus();
-  await expect(page.getByRole("tooltip")).toContainText("Draining to 95% weekly · now 88%");
+  await expect(nowPart(page, /^Claude Alpha/)).toHaveText("Draining");
+  await expect(nowPart(page, /^Claude Alpha/)).toHaveAttribute("data-tone", "muted");
+  const now = await nowOf(page, "Claude Alpha");
+  await expect(now).toContainText("Draining");
+  await expect(now).toContainText("Weekly 88% → 95%");
+  await page.keyboard.press("Escape");
   await rowOf(page, /^Claude Beta/).getByRole("button", { name: "Actions for Claude Beta" }).click();
   await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" })).toHaveValue("95");
+  await expect(dialog.getByRole("spinbutton", TARGET)).toHaveValue("95");
   // One drain per engine: the dialog names the drain this one ends.
-  await expect(dialog.getByTestId("drain-replaces")).toContainText("Starting this one ends the running drain of Claude Alpha");
-  await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("40");
+  await expect(dialog.getByTestId("drain-replaces")).toContainText("this one ends the drain of Claude Alpha");
+  await dialog.getByRole("spinbutton", TARGET).fill("40");
   await expect(dialog.getByRole("button", { name: "Start drain" })).toBeDisabled();
-  await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("90");
+  await expect(dialog.getByText("A whole number from 50 to 95.")).toBeVisible();
+  await dialog.getByRole("spinbutton", TARGET).fill("90");
   // Every drain moves running sessions: there is no choice to make.
   await expect(dialog.getByRole("switch")).toHaveCount(0);
-  await expect(dialog.getByTestId("drain-moves-running")).toContainText("Running sessions of other accounts switch here while it has room");
+  await expect(dialog.getByTestId("drain-moves-running")).toContainText("Running sessions move here too while it has room, and back when the drain ends.");
   await dialog.getByRole("button", { name: "Start drain" }).click();
   await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90 } });
   expect(writes.find((w) => w.path === "/admin/accounts/2/drain")?.body).not.toHaveProperty("pull");
@@ -89,7 +99,7 @@ for (const pull of [true, false]) {
     await page.getByRole("menuitem", { name: "Stop drain", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Stop the drain of Claude Alpha?" })).toBeVisible();
-    await expect(dialog).toContainText("go back to the other accounts as soon as they can switch, without waiting for the minimum dwell");
+    await expect(dialog).toContainText("go back to the other accounts as soon as they can switch, and none move here again for at least 15 minutes");
     await dialog.getByRole("button", { name: "Stop drain" }).click();
     await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/1/drain")?.method).toBe("DELETE");
   });
@@ -100,9 +110,9 @@ test("an auto-drain reads as Draining (auto) with the time to its reset, and sto
   const writes = await fixtures(page, "claude", null, 100, 95, { ...activeDrain, started_by: "auto", target_percent: 100, until });
   await page.goto("/admin/accounts?open=claude");
   const alpha = rowOf(page, /^Claude Alpha/);
-  await expect(alpha).toContainText("Draining (auto)");
-  await alpha.getByRole("button", { name: "Draining (auto): Claude Alpha" }).focus();
-  await expect(page.getByRole("tooltip")).toContainText("Auto-drain: resets in 11 h");
+  await expect(nowPart(page, /^Claude Alpha/)).toHaveText("Draining (auto)");
+  await expect(await nowOf(page, "Claude Alpha")).toContainText("Resets in 11 h");
+  await page.keyboard.press("Escape");
   await alpha.getByRole("button", { name: "Actions for Claude Alpha" }).click();
   await page.getByRole("menuitem", { name: "Stop drain", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop drain" }).click();
@@ -122,11 +132,9 @@ test("a finished drain offers no Stop drain: only the running one of the engine 
 test("a waiting drain says why it waits", async ({ page }) => {
   await fixtures(page, "claude", null, 95, 95, { ...activeDrain, phase: "waiting", waiting_reason: "no_reading", weekly_percent: null });
   await page.goto("/admin/accounts?open=claude");
-  const alpha = rowOf(page, /^Claude Alpha/);
-  await alpha.getByRole("button", { name: "Draining: Claude Alpha" }).focus();
-  const tip = page.getByRole("tooltip");
-  await expect(tip).toContainText("waiting for a current weekly reading");
-  await expect(tip).not.toContainText("5-hour window");
+  const now = await nowOf(page, "Claude Alpha");
+  await expect(now).toContainText("Waiting for a current weekly reading");
+  await expect(now).not.toContainText("5-hour window");
 });
 
 test("a Claude drain past the ceiling says what happens at the provider's limit", async ({ page }) => {
@@ -135,15 +143,15 @@ test("a Claude drain past the ceiling says what happens at the provider's limit"
   await rowOf(page, /^Claude Beta/).getByRole("button", { name: "Actions for Claude Beta" }).click();
   await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  const target = dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" });
-  const hint = dialog.getByText("the pool's hand-over ceiling, this account keeps taking work", { exact: false });
+  const target = dialog.getByRole("spinbutton", TARGET);
+  const hint = dialog.getByTestId("drain-past-handover");
   // The default stays within the ceiling.
   await expect(target).toHaveValue("90");
   await expect(hint).toHaveCount(0);
   await target.fill("100");
   await expect(hint).toBeVisible();
-  await expect(dialog).toContainText("Above 90%");
-  await expect(dialog).toContainText("continues by itself, once");
+  await expect(hint).toContainText("Above 90%, the pool's hand-over limit, it can run into the provider's limit.");
+  await expect(hint).toContainText("continues on another account by itself, once");
   await target.fill("90");
   await expect(hint).toHaveCount(0);
   await target.fill("100");
@@ -158,13 +166,13 @@ for (const live of [true, false]) {
     await rowOf(page, /^Codex Beta/).getByRole("button", { name: "Actions for Codex Beta" }).click();
     await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("90");
+    await dialog.getByRole("spinbutton", TARGET).fill("90");
     await expect(dialog.getByRole("switch")).toHaveCount(0);
     if (live) {
-      await expect(dialog.getByTestId("drain-moves-running")).toContainText("can only restart (Codex, or Kimi between devices) restarts at an idle point for each move");
+      await expect(dialog.getByTestId("drain-moves-running")).toContainText("Where a session can only restart (Codex, or Kimi between devices), it does so at an idle point.");
     } else {
       await expect(dialog.getByTestId("drain-moves-running")).toHaveCount(0);
-      await expect(dialog).toContainText("Running Codex sessions keep their account while live switching is off; only new sessions come here.");
+      await expect(dialog).toContainText("Only new sessions come here: running Codex sessions keep their account while live switching is off.");
     }
     await dialog.getByRole("button", { name: "Start drain" }).click();
     await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90 } });
@@ -191,7 +199,7 @@ test("a Grok account with a weekly limit can be drained, one with a monthly limi
   await rowOf(page, /^Grok Weekly/).getByRole("button", { name: "Actions for Grok Weekly" }).click();
   await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Now 40% weekly; the weekly window resets");
+  await expect(dialog).toContainText("Now 40% weekly; the week resets");
   await expect(dialog).not.toContainText("5-hour");
   await dialog.getByRole("button", { name: "Start drain" }).click();
   await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 95 } });
@@ -202,13 +210,16 @@ test("stopped sessions offer a remote resume or the command to run by hand", asy
   await page.goto("/admin/accounts");
   const section = page.locator("#quota-stops");
   await expect(section.getByRole("heading", { name: "Sessions stopped at a usage limit" })).toBeVisible();
-  await expect(section).toContainText("Weekly limit, refused by the provider");
+  // The page's one sentence counts them: what is amber below adds up to it.
+  await expect(page.getByTestId("verdict-lead")).toHaveText("2 stopped sessions need you");
+  await expect(section.getByTestId("quota-stop").first()).toContainText("Manual agent stopped at the weekly limit of Claude Alpha");
   // The engine is named, since the list covers every engine whatever the tab.
-  await expect(section).toContainText("Claude ·");
+  await expect(section.getByTestId("quota-stop").first()).toContainText(/Claude · build01\.example · .+ ago/);
 
   await section.getByRole("button", { name: "Resume Manual agent" }).click();
   let dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("no resident daemon");
+  await expect(dialog).toContainText("weekly limit: the provider refused a turn");
   await expect(dialog).toContainText("clx resume native-s1");
   await expect(dialog.getByRole("button", { name: "Resume session" })).toBeDisabled();
   await page.keyboard.press("Escape");
@@ -233,7 +244,7 @@ test("only resumes already under way: no section, one muted line, nothing to act
   await page.goto("/admin/accounts");
   await expect(rowOf(page, /^Claude Alpha/)).toBeVisible();
   await expect(page.locator("#quota-stops")).toHaveCount(0);
-  await expect(page.getByTestId("quota-stops-recovering")).toHaveText("2 stopped sessions are resuming on its own.");
+  await expect(page.getByTestId("quota-stops-recovering")).toHaveText("2 stopped sessions are resuming on their own.");
 });
 
 test("live switching help names the wrappers that can switch instead of saying none can", async ({ page }) => {
@@ -244,9 +255,12 @@ test("live switching help names the wrappers that can switch instead of saying n
       : route.fallback(),
   );
   await page.goto("/admin/accounts?engine=codex");
-  await page.getByRole("button", { name: "Edit policy" }).click();
-  await expect(page.getByText(/sessions whose wrapper can switch \(cxx 0\.9\.222 or newer: Codex with its receiver attached, Grok, Kimi\) move to another account/)).toBeVisible();
-  await expect(page.getByText(/Off, or an older wrapper: the account changes at the next launch\./)).toBeVisible();
+  const live = page.getByTestId("policy-live");
+  await expect(live.getByRole("switch", { name: "Live switching" })).toHaveAttribute("aria-checked", "true");
+  await live.getByRole("button", { name: "About Live switching" }).focus();
+  const help = page.getByRole("tooltip");
+  await expect(help).toContainText("Needs cxx 0.9.222 or newer: Codex with its receiver attached, Grok, Kimi.");
+  await expect(help).toContainText("When off, or with an older wrapper, the account changes at the next launch.");
   await expect(page.getByText("no Codex wrapper can switch yet")).toHaveCount(0);
 });
 
@@ -313,11 +327,11 @@ test("an account at its weekly limit reads At limit and 100 %, and Drain says wh
   await page.goto("/admin/accounts?open=claude");
   const row = rowOf(page, /^Buffies/);
   // The refusal heads the row, neutral while Beta has room; the refused window is full, not the stale 95 %.
-  const now = row.getByTestId("account-usage-state");
-  await expect(now).toHaveText(/^At limit · back \d{1,2}:\d{2}/);
-  await expect(now).toHaveAttribute("data-tone", "neutral");
+  const now = nowPart(page, /^Buffies/);
+  await expect(now).toHaveText(/^\s*At limit · back \d{1,2}:\d{2}/);
+  await expect(now).toHaveAttribute("data-tone", "muted");
   const weekly = row.getByTestId("usage-cell").nth(1);
-  await expect(weekly.getByTestId("usage-limit")).toHaveText(/^At limit · back in /);
+  await expect(weekly.getByTestId("usage-limit")).toHaveText(/^back in /);
   await expect(weekly.getByTestId("usage-figure")).toHaveText("100%");
   await expect(weekly.getByTestId("usage-stale")).toHaveCount(0);
   // The other window keeps its reading and its age.
@@ -330,7 +344,7 @@ test("an account at its weekly limit reads At limit and 100 %, and Drain says wh
   // A 5-hour refusal does not block a start: the dialog says the drain waits.
   await rowOf(page, /^ICS/).getByRole("button", { name: "Actions for ICS" }).click();
   await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
-  await expect(page.getByRole("dialog").getByTestId("drain-waits")).toContainText("refused a turn at its 5-hour limit; the drain starts now and takes work once the account is back at");
+  await expect(page.getByRole("dialog").getByTestId("drain-waits")).toContainText("refused a turn at its 5-hour limit: the drain takes work once the account is back at");
 });
 
 test("an account whose sessions run on a host that sends no usage says so under its state (2026-12-15)", async ({ page }) => {
@@ -353,7 +367,7 @@ test("an account whose sessions run on a host that sends no usage says so under 
   );
   await page.goto("/admin/accounts?open=claude");
   const row = rowOf(page, /^Buffies/);
-  await expect(row.getByTestId("account-usage-state")).toHaveText("In use · 1 session");
+  await expect(nowPart(page, /^Buffies/)).toHaveText("In use · 1 session");
   const note = row.getByTestId("account-usage-silence");
   await expect(note).toHaveText("tower-werkstatt reports no usage; readings may be behind");
   // Beta has room: muted words, not a warning.

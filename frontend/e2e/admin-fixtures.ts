@@ -147,6 +147,15 @@ export const ADVISOR_SESSION_DETAIL = {
   ],
 };
 
+/** Asked when a page is left that holds unsaved work (`DraftGuard`). */
+export const LEAVE = "Leave without saving your changes?";
+/** Answers the console's own question before unsaved work goes; `title` is that question. */
+export async function answerDraft(page: Page, title: string, answer: "Keep editing" | "Discard"): Promise<void> {
+  const question = page.getByRole("dialog", { name: title, exact: true });
+  await question.getByRole("button", { name: answer, exact: true }).click();
+  await question.waitFor({ state: "hidden" });
+}
+
 export const CANONICAL_DESTINATIONS = [
   { path: "/dashboard", heading: "Overview", title: "Overview" },
   { path: "/accounts", heading: "Accounts", title: "Accounts" },
@@ -166,12 +175,12 @@ export const CANONICAL_DESTINATIONS = [
   { path: "/library", heading: "Library", title: "Library" },
   { path: "/library?type=memories", heading: "Library", title: "Library" },
   { path: "/library?type=subagents", heading: "Library", title: "Library" },
-  { path: "/library/agent-rules", heading: "Agent rules", title: "Agent rules" },
+  { path: "/library/agent-rules", heading: "Library", title: "Library" },
   { path: "/people", heading: "People", title: "People" },
   { path: "/api-keys", heading: "API keys", title: "API keys" },
   { path: "/secrets", heading: "Secrets", title: "Secrets" },
   { path: "/manual", heading: "Manual", title: "Manual" },
-  { path: "/account", heading: "Account", title: "Account" },
+  { path: "/account", heading: "My account", title: "My account" },
 ] as const;
 
 /**
@@ -195,7 +204,7 @@ export const CHATTY_RICH_EVENTS = [
       sources: [],
       elements: [
         { type: "link", kind: "host", label: "Open host console.example.test", path: "/hosts/1" },
-        { type: "link", kind: "manual", label: "Help: Hosts — secure, insecure, unprovisioned", path: "/manual/hosts" },
+        { type: "link", kind: "manual", label: "Help: Hosts", path: "/manual/hosts" },
         { type: "link", kind: "host", label: "Externer Link", path: "https://evil.example/" },
         { type: "link", kind: "host", label: "Doppelte Basis", path: "/admin/hosts/1" },
         { type: "link", kind: "page", label: "Skript", path: "javascript:alert(1)" },
@@ -389,6 +398,7 @@ export function fixture(pathname: string): Record<string, unknown> {
       };
     case "/admin/accounts": return { accounts: [] };
     case "/admin/accounts/pace": return { computed_at: "2026-11-28T12:00:00.000Z", engines: {} };
+    case "/admin/companion/devices": return { devices: [], push_configured: true };
     case "/admin/chatty/status": return { visible: false, ready: false, enabled: false, knowledge_version: "test", engines: [] };
     case "/admin/chatty/settings": return { enabled: false, engine_order: ["codex", "claude", "grok", "kimi"], concurrency: 1, queue_limit: 10, steps: 10, timeout_seconds: 120 };
     case "/admin/authorization": return { mode: "compatible", updated_at: null, would_deny: [] };

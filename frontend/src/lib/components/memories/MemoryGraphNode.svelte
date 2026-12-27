@@ -1,127 +1,41 @@
 <script lang="ts">
+  /** What stands on the memory map: an owner's region, a memory's card (it opens the memory), a tag or an author as a pill. */
   import { Handle, Position, type NodeProps } from "@xyflow/svelte";
-  import Brain from "@lucide/svelte/icons/brain";
-  import Cpu from "@lucide/svelte/icons/cpu";
-  import FolderKanban from "@lucide/svelte/icons/folder-kanban";
-  import Globe2 from "@lucide/svelte/icons/globe-2";
-  import Server from "@lucide/svelte/icons/server";
   import Tag from "@lucide/svelte/icons/tag";
-  import { relativeTime } from "#lib/utils/format.ts";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import { cn } from "#lib/utils/cn.ts";
-  import { NODE_KIND_COLORS, SCOPE_COLORS, withAlpha } from "#lib/constants/graph-palette.ts";
-  import { formatCharacters, type AtlasFlowNode } from "./atlas-types";
+  import { memoryKey, type AtlasFlowNode } from "./atlas-types";
+  import { SCOPE_ICON } from "./MemoryReach.svelte";
 
   let { data, selected }: NodeProps<AtlasFlowNode> = $props();
-
-  const node = $derived(data.memory);
-  const isMemory = $derived(node.kind === "memory");
-  const subtitle = $derived.by(() => {
-    if (node.kind === "memory") return node.summary || node.preview || "No summary yet";
-    if (node.kind === "scope") return "Lifecycle scope";
-    if (node.kind === "host") return "Host owner";
-    if (node.kind === "project") return "Project workspace";
-    if (node.kind === "tag") return "Explicit tag";
-    return "Source engine";
-  });
-
-  // Categorical accent color for this node's border/background, sourced from the
-  // shared graph palette. `null` means "no category color" — the plain neutral
-  // theme classes below apply instead (used by bare scope/host/project relation
-  // nodes, as opposed to memory/tag/engine nodes).
-  const accentColor = $derived.by<string | null>(() => {
-    if (node.kind === "memory") {
-      if (node.scope === "shared") return SCOPE_COLORS.shared;
-      if (node.scope === "project") return SCOPE_COLORS.project;
-      return SCOPE_COLORS.host;
-    }
-    if (node.kind === "tag") return NODE_KIND_COLORS.tag;
-    if (node.kind === "engine") return NODE_KIND_COLORS.engine;
-    return null;
-  });
-
-  // Colors are custom hex values (not Tailwind palette stops), and are picked
-  // dynamically per node, so they're applied via inline style rather than
-  // Tailwind utility classes — dynamic class names built from interpolated
-  // strings aren't visible to Tailwind's build-time scanner.
-  const containerStyle = $derived.by(() => {
-    if (!accentColor) return undefined;
-    const background = `background-color: ${withAlpha(accentColor, isMemory ? 0.09 : 0.08)};`;
-    // Let the `border-primary` selected-state class win outright instead of
-    // fighting an inline border-color (inline styles always beat classes).
-    if (selected) return background;
-    return `${background} border-color: ${withAlpha(accentColor, isMemory ? 0.55 : 0.45)};`;
-  });
-
-  const iconColor = $derived.by<string>(() => {
-    if (node.scope === "shared" || node.kind === "scope") return SCOPE_COLORS.shared;
-    if (node.scope === "project" || node.kind === "project") return SCOPE_COLORS.project;
-    if (node.scope === "host" || node.kind === "host") return SCOPE_COLORS.host;
-    if (node.kind === "tag") return NODE_KIND_COLORS.tag;
-    return NODE_KIND_COLORS.engine;
-  });
-  const iconStyle = $derived(`color: ${iconColor};`);
+  const { region, memory: node } = $derived(data);
+  const HANDLE = "!h-px !w-px !min-h-0 !min-w-0 !border-0 !bg-transparent";
 </script>
 
-<Handle type="target" position={Position.Left} class="!h-1.5 !w-1.5 !border-0 !bg-muted-foreground/40" />
-
-<div
-  class={cn(
-    "relative h-full w-full overflow-hidden rounded-md border transition-colors duration-150",
-    isMemory ? "px-3.5 py-3" : "flex items-center gap-3 px-3.5 py-2.5",
-    !accentColor && "border-border/80 bg-card/95",
-    selected && "border-primary ring-2 ring-primary/30",
-  )}
-  style={containerStyle}
->
-  {#if isMemory}
-    <button
-      type="button"
-      class="absolute inset-0 z-10 cursor-pointer rounded-md bg-transparent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      aria-label={`Open ${node.scope ?? ""} memory ${data.displayKey}`.trim()}
-      onclick={(event) => {
-        event.stopPropagation();
-        data.onSelect(node);
-      }}
-    ></button>
-  {/if}
-
-  <div
-    class={cn(
-      "grid shrink-0 place-items-center rounded-md border border-current/15 bg-background",
-      isMemory ? "h-8 w-8" : "h-9 w-9",
-    )}
-    style={iconStyle}
-  >
-    {#if node.kind === "memory"}<Brain class="h-4 w-4" />
-    {:else if node.kind === "scope"}<Globe2 class="h-4 w-4" />
-    {:else if node.kind === "host"}<Server class="h-4 w-4" />
-    {:else if node.kind === "project"}<FolderKanban class="h-4 w-4" />
-    {:else if node.kind === "tag"}<Tag class="h-4 w-4" />
-    {:else}<Cpu class="h-4 w-4" />{/if}
+{#if region}
+  {@const Icon = SCOPE_ICON[region.scope]}
+  <div class="h-full w-full rounded-2xl bg-muted px-4 py-3.5">
+    <p class="flex min-w-0 items-center gap-2 text-body font-semibold"><Icon class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="truncate" title={region.label}>{region.label}</span><span class="font-normal tabular-nums text-muted-foreground">{region.count}</span></p>
   </div>
-
-  {#if isMemory}
-    <div class="absolute left-12 right-3 top-3 flex min-w-0 items-center justify-between gap-2">
-      <p class="truncate font-mono text-caption font-semibold text-foreground" title={data.displayKey}>
-        {data.displayKey}
-      </p>
-      <span class="shrink-0 rounded-md border border-current/15 bg-background/70 px-1.5 py-0.5 section-label">
-        {node.scope}
-      </span>
-    </div>
-    <p class="mt-2 line-clamp-2 text-caption leading-4 text-muted-foreground" title={subtitle}>
-      {subtitle}
-    </p>
-    <div class="absolute inset-x-3 bottom-2.5 flex items-center justify-between gap-2 text-caption text-muted-foreground/85">
-      <span>{formatCharacters(node.content_length ?? 0)}</span>
-      <span>{node.updated_at ? relativeTime(node.updated_at) : "No timestamp"}</span>
-    </div>
-  {:else}
-    <div class="min-w-0">
-      <p class="truncate text-caption font-semibold text-foreground" title={node.label}>{node.label}</p>
-      <p class="truncate text-caption text-muted-foreground">{subtitle}</p>
-    </div>
-  {/if}
-</div>
-
-<Handle type="source" position={Position.Right} class="!h-1.5 !w-1.5 !border-0 !bg-muted-foreground/40" />
+{:else if node?.kind === "memory"}
+  <Handle type="source" position={Position.Right} class={HANDLE} />
+  <button
+    type="button"
+    class={cn("flex h-full w-full cursor-pointer flex-col justify-center rounded-lg bg-card px-3 text-left shadow-hairline outline-hidden transition-[box-shadow,opacity,background-color] duration-operator hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", selected && "ring-2 ring-primary", data.dimmed && "opacity-30")}
+    onclick={(event) => { event.stopPropagation(); data.onSelect(node); }}
+  >
+    <span class={cn("block w-full truncate font-medium", node.title ? "text-body-sm" : "font-mono text-caption")}>{node.title || memoryKey(node)}</span>
+    <span class="block w-full truncate text-caption font-normal text-muted-foreground">{node.summary || node.preview || ""}</span>
+  </button>
+{:else if node}
+  {@const Icon = node.kind === "host" ? SCOPE_ICON.host : Tag}
+  {@const label = node.kind === "engine" ? engineLabel(node.label) : node.label}
+  <Handle type="target" position={node.kind === "tag" ? Position.Left : Position.Right} class={HANDLE} />
+  <span class={cn("flex h-full", node.kind !== "tag" && "justify-end")}>
+    <span class={cn("inline-flex h-full max-w-full items-center gap-1.5 rounded-full bg-secondary px-3 text-body-sm font-medium transition-opacity duration-operator", data.dimmed && "opacity-30")}>
+      {#if node.kind === "engine"}<EngineMark engine={node.label} class="h-3.5 w-3.5" />{:else}<Icon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
+      <span class="truncate" title={label}>{label}</span>
+    </span>
+  </span>
+{/if}

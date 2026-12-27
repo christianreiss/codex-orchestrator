@@ -12,14 +12,19 @@ test("transfer limits wait for the server's values and never offer to save place
     fail
       ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: "error", error: { message: "database unavailable" } }) })
       : route.fallback());
-  await page.goto("/admin/transfers");
-  // Before the fix the section showed 0/0 ("unlimited") and a live "Save limits" that posted them.
-  await expect(page.getByText("Could not load the current limits", { exact: false })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("button", { name: "Save limits", exact: true })).toHaveCount(0);
+  await page.goto("/admin/transfers#transfer-limits");
+  const options = page.getByRole("dialog", { name: "Shared files options" });
+  // Before the fix the section showed 0/0 ("unlimited") and a live save that posted them.
+  await expect(options.getByText("Could not load the current limits", { exact: false })).toBeVisible({ timeout: 15_000 });
+  await expect(options.getByRole("button", { name: "Largest file", exact: true })).toHaveCount(0);
+  await expect(options.getByText("No limit", { exact: true })).toHaveCount(0);
+  await expect(options.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  await expect(options.getByRole("switch", { name: "Enable shared files" })).toBeDisabled();
   fail = false;
-  await page.getByRole("button", { name: /Retry/ }).last().click();
-  await expect(page.getByRole("button", { name: "Save limits", exact: true })).toBeEnabled();
-  await expect(page.getByText("0 means unlimited. Applies to every upload.", { exact: true })).toBeVisible();
+  await options.getByRole("button", { name: /Retry/ }).last().click();
+  await options.getByRole("button", { name: "Largest file", exact: true }).click();
+  await expect(options.getByRole("spinbutton", { name: "At most", exact: true })).toBeEnabled();
+  await expect(options.getByText("0 means no limit.", { exact: true })).toBeVisible();
 });
 
 const people = [
@@ -35,14 +40,15 @@ test("an owner deletes every other account with the count named, and the toast r
     if (path === "/admin/users/wipe") { wipes.push(body); return { removed: 2 }; }
   });
   await page.goto("/admin/people");
-  const zone = page.locator("#danger-zone");
-  await zone.getByRole("button", { name: "Show" }).click();
-  await expect(zone).toContainText("Permanently delete every other admin account (yours stays), other owners included");
-  await expect(zone).toContainText("2 accounts would go.");
-  await zone.getByRole("button", { name: "Delete every other admin account…", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Delete every other admin account?" });
-  await dialog.getByLabel(/Type WIPE to confirm/).fill("WIPE");
-  await dialog.getByRole("button", { name: "Delete 2 accounts", exact: true }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete every other account…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete every other account?" });
+  await expect(dialog).toContainText("Deletes 2 accounts, other owners included");
+  await expect(dialog).toContainText("Only yours stays. This cannot be undone.");
+  const confirm = dialog.getByRole("button", { name: "Delete 2 accounts", exact: true });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel(/WIPE/).fill("WIPE");
+  await confirm.click();
   await expect(page.getByText("2 accounts removed", { exact: true })).toBeVisible();
   expect(wipes).toEqual([{ confirm: "WIPE" }]);
 });
@@ -55,16 +61,15 @@ test("the wipe is offered to owners only, and not when the caller is the only ac
     if (path === "/admin/users") return { users };
   });
   await page.goto("/admin/people");
-  await expect(page.getByRole("heading", { name: "People", level: 1 })).toBeVisible();
-  await expect(page.locator("#danger-zone")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add person" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(0);
 
   level = "owner";
   users = [people[0]];
   await page.reload();
-  const zone = page.locator("#danger-zone");
-  await zone.getByRole("button", { name: "Show" }).click();
-  await expect(zone).toContainText("0 accounts would go.");
-  await expect(zone.getByRole("button", { name: "Delete every other admin account…", exact: true })).toBeDisabled();
+  await expect(page.getByText("1 person can sign in")).toBeVisible();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Delete every other account…", exact: true })).toBeDisabled();
 });
 
 test("Make current says it switches serving to Latest, and the History sheet follows the server", async ({ page }) => {
@@ -85,13 +90,15 @@ test("Make current says it switches serving to Latest, and the History sheet fol
   });
   await page.goto("/admin/library/agent-rules");
   await page.getByRole("button", { name: "History & publishing", exact: true }).click();
-  const serve = page.getByRole("combobox", { name: "Serve mode" });
-  await expect(serve).toHaveText("Locked at version");
-  await page.getByRole("dialog").getByRole("button", { name: /^#54/ }).click();
-  const dialog = page.getByRole("dialog").filter({ hasText: "Read-only preview." });
-  await expect(dialog).toContainText("serving switches from Locked to Latest.");
+  const history = page.getByRole("dialog", { name: "History & publishing" });
+  await expect(history.getByText("Hosts are locked to #54.")).toBeVisible();
+  await history.getByRole("button", { name: /^#54/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Version #54" });
+  await expect(dialog).toContainText("stores it as the newest version, and hosts get the latest again.");
   await dialog.getByRole("button", { name: "Make current", exact: true }).click();
   await expect.poll(() => reverts).toEqual([{ version_id: 54 }]);
-  // Before the fix the sheet kept "Locked", and Apply re-locked the fleet.
-  await expect(serve).toHaveText("Latest");
+  // Before the fix the sheet kept "Locked", and its Apply button re-locked the fleet.
+  if (!(await history.isVisible())) await page.getByRole("button", { name: "History & publishing", exact: true }).click();
+  await expect(history.getByText("Hosts get the latest version.")).toBeVisible();
+  await expect(history.getByText(/locked/i)).toHaveCount(0);
 });

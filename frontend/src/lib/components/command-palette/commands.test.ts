@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import type { CommandGroup, CommandSource } from "./commands";
+import type { CommandGroup, CommandSource, PaletteCommand } from "./commands";
+import type { Score } from "./rank";
 import type { QuickHost, QuickProject, QuickSkill, QuickUser } from "#lib/api/quicksearch.ts";
 
 // `commands.ts` reaches for icons, SvelteKit virtual modules and the stores its
@@ -23,58 +24,52 @@ const PALETTE_STUB = "stub:palette-store";
 /** Every icon `commands.ts` and `nav.ts` import; the values are never rendered. */
 const ICON_NAMES = [
   "Activity",
+  "Archive",
   "BookOpen",
   "Bot",
   "Brain",
+  "CalendarClock",
+  "CircleArrowUp",
+  "CircleUser",
   "FileText",
   "FileUp",
-  "Gauge",
-  "Fingerprint",
   "FolderKanban",
-  "GitBranch",
+  "Gauge",
   "GitMerge",
-  "HelpCircle",
-  "Keyboard",
+  "History",
+  "House",
   "KeyRound",
+  "Keyboard",
+  "Library",
   "Lightbulb",
-  "KeySquare",
-  "Layers",
-  "LayoutDashboard",
+  "ListChecks",
   "Lock",
   "LogOut",
-  "Link",
   "MessageSquareShare",
+  "MessageSquareText",
+  "MessagesSquare",
   "Monitor",
   "Moon",
   "Network",
+  "Palette",
   "Plug",
   "Plus",
-  "Palette",
   "RadioTower",
-  "Server",
   "ScrollText",
+  "Server",
   "Settings",
-  "ShieldCheck",
+  "SlidersHorizontal",
+  "Smartphone",
+  "SquareKanban",
+  "SquareTerminal",
   "Sun",
   "Terminal",
   "UserCircle",
-  "Users",
-  "CalendarClock",
-  "CircleUser",
-  "Cpu",
-  "Library",
-  "MessageSquareText",
-  "MessagesSquare",
-  "History",
-  "SquareKanban",
-  "SlidersHorizontal",
   "UserRoundCog",
-  "ListChecks",
-  "Waypoints",
+  "Users",
   "Workflow",
-  "Zap",
-  "Smartphone",
   "Wrench",
+  "Zap",
 ];
 
 const STUB_SOURCES: Record<string, string> = {
@@ -137,6 +132,11 @@ const { NAV } = (await import(navModule)) as typeof import("#lib/nav.ts");
 const commandsModule: string = "./commands.ts";
 const { COMMAND_GROUPS, DEEP_NAV, STATIC_COMMANDS, buildDynamicSources, buildRecentCommands, forFleet, forRole, groupOrder } =
   (await import(commandsModule)) as typeof import("./commands");
+const rankModule: string = "./rank.ts";
+const { listCommands } = (await import(rankModule)) as typeof import("./rank");
+// The real scorer, past an entry point full of `.svelte` files.
+const scoreModule: string = new URL("../../../../node_modules/bits-ui/dist/bits/command/compute-command-score.js", import.meta.url).href;
+const { computeCommandScore } = (await import(scoreModule)) as { computeCommandScore: Score };
 
 interface SeedRows {
   hosts?: QuickHost[];
@@ -298,9 +298,9 @@ describe("engine settings are searchable", () => {
   }
 
   it("finds each Settings row by its old or technical name", () => {
-    assert.ok(search("auto-update").includes("deep:/settings?group=hosts#auto-update"));
+    assert.ok(search("auto-update").includes("deep:/settings?group=rollout#auto-update"));
     assert.ok(search("reverse dns").includes("deep:/settings?group=hosts#reverse-dns"));
-    assert.ok(search("insecure-host approvals").includes("deep:/settings?group=hosts#insecure-approval"));
+    assert.ok(search("look up host names").includes("deep:/settings?group=hosts#reverse-dns"));
   });
 
   it("finds Codex async compaction by English and German terms", () => {
@@ -312,8 +312,8 @@ describe("engine settings are searchable", () => {
     }
   });
 
-  it("sends every /engines entry to the tab and disclosure that hold its anchor", async () => {
-    const { advancedEngineForHash, tabEngineForHash } = (await import(anchorsModule)) as typeof import("../engines/engine-anchors");
+  it("sends every /engines entry to the tab that holds its anchor", async () => {
+    const { tabEngineForHash } = (await import(anchorsModule)) as typeof import("../engines/engine-anchors");
     const entries = DEEP_NAV.filter((entry) => entry.href.startsWith("/engines"));
     assert.ok(entries.length >= 8, `only ${entries.length} /engines entries`);
     for (const entry of entries) {
@@ -324,8 +324,6 @@ describe("engine settings are searchable", () => {
         continue;
       }
       assert.equal(tabEngineForHash(hash), engine, `${entry.href}: query engine disagrees with the anchor's tab`);
-      // Inside the collapsed Advanced disclosure the hash must open it first, or it scrolls nowhere.
-      assert.equal(advancedEngineForHash(hash), engine, `${entry.href}: anchor is not routed to Advanced`);
     }
   });
 
@@ -401,6 +399,56 @@ describe("deep-link navigation commands", () => {
       seen.add(id);
     }
     assert.deepEqual(duplicates, []);
+  });
+});
+
+describe("listCommands", () => {
+  const command = (id: string, more: Partial<PaletteCommand> = {}): PaletteCommand => ({ id, label: id, group: "Projects", run() {}, ...more });
+  /** What the search lists, flat: "Group: row, row" in the order it is read. */
+  const listed = (query: string, found: PaletteCommand[] = [], commands = STATIC_COMMANDS) =>
+    listCommands(commands, found, query, computeCommandScore).map(([group, rows]) => [group, rows.map((row) => row.name ?? row.label)] as const);
+  const rows = (query: string, found?: PaletteCommand[]) => listed(query, found).flatMap(([, names]) => names);
+
+  it("opens with what was used last, what to do and the pages, not with every view inside them", () => {
+    const recents = buildRecentCommands(["deep:/engines?engine=grok#grok-native-settings"]);
+    const groups = listed("", [command("project"), command("renew", { group: "Actions" })], [...recents, ...STATIC_COMMANDS]);
+    assert.deepEqual(groups.map(([group]) => group), ["Recent", "Actions", "Navigation", "Theme"]);
+    assert.deepEqual(groups[0]![1], ["Grok native settings"]);
+    assert.equal(groups[1]![1][0], "renew", "what the fleet needs stands before the fixed actions");
+    assert.deepEqual(groups[2]![1], NAV.map((item) => item.label));
+  });
+
+  it("puts the page of that name first, then what only mentions it", () => {
+    assert.equal(rows("hosts")[0], "Hosts");
+    assert.equal(rows("Engines")[0], "Engines");
+    assert.equal(rows("go to agents")[0], "Agents");
+    assert.equal(rows("dark mode")[0], "Dark theme");
+  });
+
+  it("puts a setting before the page that lists it", () => {
+    assert.deepEqual(rows("canary"), ["Updates", "Settings"]);
+    assert.deepEqual(rows("auto-update"), ["Automatic updates", "Settings"]);
+  });
+
+  it("finds words that stand in different parts of a row, and a piece of a word", () => {
+    assert.deepEqual(rows("claude permissions"), ["Claude client settings"]);
+    assert.deepEqual(rows("oauth"), ["Connectors"]);
+    assert.equal(rows("ssagi")[0], "Messaging");
+  });
+
+  it("guesses from scattered letters only while nothing really matches", () => {
+    assert.equal(rows("hsts")[0], "Hosts");
+    assert.ok(rows("hsts").length <= 5);
+    assert.ok(!rows("dns").includes("Codex native settings"));
+    assert.deepEqual(rows("why is web01 offline"), []);
+  });
+
+  it("keeps what a fleet list found by a field the row does not show, and the question for Chatty last", () => {
+    const question = command("question", { group: "Chatty" });
+    const found = [question, command("Crane"), command("web01.example.com", { group: "Hosts" })];
+    assert.deepEqual(rows("lovelace", found), ["web01.example.com", "Crane", "question"]);
+    assert.equal(rows("web01", found)[0], "web01.example.com");
+    assert.equal(rows("host", found).at(-1), "question");
   });
 });
 

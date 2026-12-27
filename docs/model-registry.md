@@ -136,7 +136,7 @@ See [the source and behavior contract](interface-clx.md#fable-52-model-support).
 | `api/src/services/kimi-models.ts` | Kimi Code list, efforts, defaults |
 | `api/src/services/model-tiers.ts` | Codex/Claude family tiers, Grok per-id tiers |
 | `frontend/src/lib/constants/models.ts` | picker labels and ids for all four engines (comment "keep in lock-step") |
-| `frontend/.../HostExceptions.svelte` | Terra `0.159.0` floor and Grok 4.5 effort fallbacks |
+| `HostExceptions.svelte`, now `frontend/src/lib/components/hosts/detail/HostEngineRow.svelte` | Terra `0.159.0` floor and Grok 4.5 effort fallbacks |
 | `wrappers/cxx/internal/config/model_version.go` | Terra and Claude CLI floors |
 | `docs/model-tiers.md` | tier table |
 

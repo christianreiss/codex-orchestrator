@@ -1,127 +1,151 @@
-import type {
-  GitCloneRow,
-  GitLeaseRow,
-  GitRequestRow,
-  GitStaleWorktreeRow,
-  GitVerdict,
-  GitWorktreeRow,
-} from "#lib/api/gitDirector.ts";
+/** What the Git merges page lists and says, from the clone registry. Pure, so `node --test` can load it. */
+import type { GitCloneRow, GitLeaseRow, GitRequestRow, GitStaleWorktreeRow, GitWorktreeRow } from "#lib/api/gitDirector.ts";
+import { plural, type Verdict } from "../../verdict/verdict";
 
-export type GitView = "merges" | "worktrees" | "history" | "settings";
-export const GIT_VIEWS: readonly GitView[] = ["merges", "worktrees", "history", "settings"];
+export type GitView = "merges" | "worktrees" | "history";
+const GIT_VIEWS: readonly string[] = ["merges", "worktrees", "history"];
 
 /** Old `?tab=` links used these names. */
 const LEGACY_VIEW: Record<string, GitView> = { activity: "worktrees", merges: "merges", history: "history" };
 
 export function parseGitView(view: string | null, legacyTab: string | null): GitView {
-  if (view && (GIT_VIEWS as readonly string[]).includes(view)) return view as GitView;
-  if (legacyTab && LEGACY_VIEW[legacyTab]) return LEGACY_VIEW[legacyTab];
-  return "merges";
+  if (view && GIT_VIEWS.includes(view)) return view as GitView;
+  return (legacyTab && LEGACY_VIEW[legacyTab]) || "merges";
 }
-
-export type GitSelectionKind = "worktree" | "lease" | "recent" | "stale";
-export type GitSelection = { cloneId: string; kind: GitSelectionKind; id: string };
 
 export type GitRow =
   | { kind: "lease"; id: string; clone: GitCloneRow; lease: GitLeaseRow }
   | { kind: "worktree"; id: string; clone: GitCloneRow; worktree: GitWorktreeRow }
   | { kind: "recent"; id: string; clone: GitCloneRow; request: GitRequestRow }
   | { kind: "stale"; id: string; clone: GitCloneRow; stale: GitStaleWorktreeRow };
+export type GitSelection = Pick<GitRow, "kind" | "id">;
 
 export function repoName(path: string): string {
   return path.split("/").filter(Boolean).at(-1) ?? path;
 }
 
-/** A waiting request resolves itself on the agent's next poll, so it is information, not a warning. */
-export function verdictVariant(verdict: GitVerdict | string | null): "success" | "info" | "destructive" | "secondary" {
-  return verdict === "allow" ? "success" : verdict === "wait" ? "info" : verdict === "deny" ? "destructive" : "secondary";
+type Registration = GitWorktreeRow | GitStaleWorktreeRow;
+/** The worktree a request came from, also when it has been released since. */
+function requesterOf(clone: GitCloneRow, request: Pick<GitLeaseRow, "worktree_id">): Registration | null {
+  const own = (row: Registration) => row.worktree_id === request.worktree_id;
+  return clone.worktrees.find(own) ?? clone.stale.find(own) ?? null;
 }
 
-/** The decision as a word. A request from before the decision was kept says so instead of guessing. */
-export function verdictLabel(verdict: GitVerdict | null): string {
-  return verdict ?? "decision unknown";
+/** "feature → main"; a request whose worktree is gone keeps its target. */
+export function mergeName(clone: GitCloneRow, request: Pick<GitLeaseRow, "worktree_id" | "target_branch">): string {
+  return `${requesterOf(clone, request)?.branch ?? "Unknown branch"} → ${request.target_branch}`;
+}
+
+/** A recorded reason as a sentence of its own: the row already says that it waits. */
+export function plainReason(reason: string | null): string | null {
+  const text = reason?.replace(/^Wait: /, "").trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : null;
+}
+
+export interface GitState {
+  dot: "on" | "waiting" | "failed" | "off";
+  words: string;
+  /** The merge it waits for: the words end on its branch (or its agent, for a detached one). */
+  holder?: { id: string; name: string };
+  /** Why, or what came of it. */
+  note?: string | null;
+}
+
+/** Whether an open request may merge, whom it waits for, and who waits for it. One merge at a time holds a target branch. */
+export function mergeState(clone: GitCloneRow, lease: GitLeaseRow): GitState {
+  const rivals = clone.leases.filter((other) => other.request_id !== lease.request_id && other.target_branch === lease.target_branch);
+  if (lease.verdict === "allow") {
+    const behind = rivals.filter((other) => other.verdict === "wait").length;
+    return { dot: "on", words: "May merge", note: behind ? `${plural(behind, "merge waits", "merges wait")} for it` : null };
+  }
+  const note = plainReason(lease.reason);
+  if (lease.verdict === "deny") return { dot: "failed", words: "Denied", note };
+  if (lease.verdict !== "wait") return { dot: "off", words: "Decision unknown", note };
+  const holder = rivals.find((other) => other.verdict === "allow");
+  const by = holder && requesterOf(clone, holder);
+  return by ? { dot: "waiting", words: "Waits for", holder: { id: holder.request_id, name: by.branch ?? agentLabel(by) } } : { dot: "waiting", words: "Waits", note };
+}
+
+/** How a finished request ended. The decision behind it is a separate fact (`decisionWords`). */
+export function endState(request: Pick<GitRequestRow, "verdict" | "outcome" | "reason" | "reported_outcome" | "reported_target_head_sha">): { words: string; note: string | null } {
+  const reason = request.verdict === "allow" ? null : plainReason(request.reason);
+  const outcome = request.outcome ?? (request.reported_outcome === "merged" ? "merged" : request.reported_outcome === "aborted" ? "failed" : request.verdict === "deny" ? "denied" : null);
+  switch (outcome) {
+    case "merged": return { words: "Merged", note: request.reported_target_head_sha?.slice(0, 8) ?? null };
+    case "failed": return { words: request.reported_outcome === "aborted" ? "Aborted" : "Failed", note: null };
+    case "withdrawn": return { words: "Withdrawn", note: request.reported_outcome === "unknown" ? "The agent could not say whether it merged" : reason };
+    case "expired": return { words: "Ran out of time", note: null };
+    case "denied": return { words: "Denied", note: reason };
+    default: return { words: request.reported_outcome === "unknown" ? "The agent could not say whether it merged" : "Result not reported", note: null };
+  }
+}
+
+const DECIDED_BY = { policy: "by rule", llm: "by the arbiter", operator: "by an operator" } as const;
+/** "Allowed by rule". A request from before the decision was kept says so instead of guessing. */
+export function decisionWords(request: Pick<GitRequestRow, "verdict" | "decided_by"> & { model?: string | null }): string {
+  const what = request.verdict === "allow" ? "Allowed" : request.verdict === "deny" ? "Denied" : request.verdict === "wait" ? "Told to wait" : null;
+  if (!what) return "Not recorded";
+  return `${what} ${DECIDED_BY[request.decided_by] ?? `by ${request.decided_by}`}${request.model ? ` (${request.model})` : ""}`;
 }
 
 export function staleLabel(status: GitStaleWorktreeRow["status"]): string {
   return status === "superseded" ? "Reassigned" : status === "abandoned" ? "Session ended" : status === "released" ? "Released" : "Went quiet";
 }
 
-/** How a finished request ended, as a separate fact from its decision (muted words, never a warning). */
-export function requestOutcome(request: Pick<GitRequestRow, "verdict" | "outcome" | "reported_outcome" | "reported_target_head_sha">): string | null {
-  const outcome = request.outcome ?? null;
-  if (outcome === "merged" || (outcome === null && request.reported_outcome === "merged"))
-    return request.reported_target_head_sha ? `Merged at ${request.reported_target_head_sha.slice(0, 8)}` : "Merged";
-  if (outcome === "failed" || (outcome === null && request.reported_outcome === "aborted")) return request.reported_outcome === "aborted" ? "Aborted" : "Failed";
-  if (outcome === "withdrawn") return request.reported_outcome === "unknown" ? "Withdrawn, agent reported an unknown outcome" : "Withdrawn";
-  if (outcome === "expired") return "Lease expired";
-  if (outcome === "denied") return "Denied";
-  if (request.verdict === "deny") return null;
-  if (request.reported_outcome === "unknown") return "Agent reported an unknown outcome";
-  return request.verdict === "allow" || request.verdict === null ? "Outcome not reported" : null;
-}
-
-/** The instant a History entry belongs at: when it ended, else when it was asked or last seen. */
-export function historyTime(row: GitRow): string {
+/** When a row's thing happened: a finished one when it ended, an open one when it was last heard of. */
+export function rowTime(row: GitRow): string {
+  if (row.kind === "lease") return row.lease.requested_at;
+  if (row.kind === "worktree") return row.worktree.heartbeat_at;
   if (row.kind === "recent") return row.request.completed_at ?? row.request.requested_at;
-  if (row.kind === "stale") return row.stale.released_at ?? row.stale.last_seen_at;
-  return "";
+  return row.stale.released_at ?? row.stale.last_seen_at;
 }
 
-/** Branch cell: source branch → target branch, from the registration the request came from. */
-export function mergeBranches(clone: GitCloneRow, request: Pick<GitLeaseRow, "worktree_id" | "target_branch">): { source: string | null; requester: string | null } {
-  const worktree = clone.worktrees.find((w) => w.worktree_id === request.worktree_id);
-  const retired = clone.stale.find((w) => w.worktree_id === request.worktree_id);
-  const who = worktree ?? retired;
-  return {
-    source: who?.branch ?? null,
-    requester: who ? `${who.username}${who.engine ? ` · ${who.engine}` : ""}` : null,
-  };
-}
+/** The agent by its own name; the OS user when the server knows no session behind the registration. */
+export const agentLabel = (agent: Pick<Registration, "username" | "agent_name">): string => agent.agent_name ?? agent.username;
 
-const matcher = (query: string) => (...values: (string | null | undefined)[]) => values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
+/** Who is behind a row; null when its registration is gone. */
+export function rowAgent(row: GitRow): Pick<Registration, "username" | "agent_name" | "engine" | "task" | "branch" | "worktree_path"> | null {
+  if (row.kind === "worktree") return row.worktree;
+  if (row.kind === "stale") return row.stale;
+  return requesterOf(row.clone, row.kind === "lease" ? row.lease : row.request);
+}
 
 /** Flatten the clone registry into the rows of one view, applying the search box. */
-export function buildGitRows(clones: GitCloneRow[], view: GitView, query: string): GitRow[] {
-  const matches = matcher(query);
-  const rows: GitRow[] = [];
-  for (const clone of clones) {
-    const base = [clone.repo_root, clone.remote_url, clone.fqdn] as const;
-    const wt = (id: string) => clone.worktrees.find((w) => w.worktree_id === id);
-    if (view === "worktrees") {
-      for (const w of clone.worktrees) {
-        if (matches(...base, w.username, w.task, w.branch, w.target_branch, w.worktree_path)) rows.push({ kind: "worktree", id: w.worktree_id, clone, worktree: w });
-      }
-    } else if (view === "merges") {
-      for (const l of clone.leases) {
-        const w = wt(l.worktree_id);
-        if (matches(...base, l.target_branch, l.reason, w?.username, w?.task, w?.branch, w?.worktree_path)) rows.push({ kind: "lease", id: l.request_id, clone, lease: l });
-      }
-    } else if (view === "history") {
-      for (const r of clone.recent) {
-        const w = wt(r.worktree_id);
-        if (matches(...base, r.target_branch, r.reason, w?.username, w?.task, w?.branch, w?.worktree_path)) rows.push({ kind: "recent", id: r.request_id, clone, request: r });
-      }
-      for (const s of clone.stale) {
-        if (matches(...base, s.username, s.task, s.branch, s.worktree_path)) rows.push({ kind: "stale", id: s.worktree_id, clone, stale: s });
-      }
-    }
-  }
-  // History reads in time order across every clone and kind.
-  if (view === "history") rows.sort((a, b) => historyTime(b).localeCompare(historyTime(a)));
-  return rows;
+export function buildGitRows(clones: readonly GitCloneRow[], view: GitView, query = ""): GitRow[] {
+  const rows = clones.flatMap((clone): GitRow[] =>
+    view === "worktrees" ? clone.worktrees.map((worktree) => ({ kind: "worktree", id: worktree.worktree_id, clone, worktree }))
+      : view === "merges" ? clone.leases.map((lease) => ({ kind: "lease", id: lease.request_id, clone, lease }))
+        : [...clone.recent.map((request): GitRow => ({ kind: "recent", id: request.request_id, clone, request })),
+          ...clone.stale.map((stale): GitRow => ({ kind: "stale", id: stale.worktree_id, clone, stale }))]);
+  const needle = query.trim().toLowerCase();
+  const found = rows.filter((row) => {
+    if (!needle) return true;
+    const agent = rowAgent(row);
+    const request = row.kind === "lease" ? row.lease : row.kind === "recent" ? row.request : null;
+    const target = request?.target_branch ?? (row.kind === "worktree" ? row.worktree.target_branch : null);
+    return [row.clone.repo_root, row.clone.remote_url, row.clone.fqdn, agent?.agent_name, agent?.username, agent?.engine, agent?.task, agent?.branch, agent?.worktree_path, target, request?.reason].join(" ").toLowerCase().includes(needle);
+  });
+  // Whoever waits comes first, the longest wait on top; everything else reads newest first.
+  const waits = (row: GitRow) => row.kind === "lease" && row.lease.verdict === "wait";
+  return found.sort((a, b) => Number(waits(b)) - Number(waits(a)) || (waits(a) ? rowTime(a).localeCompare(rowTime(b)) : rowTime(b).localeCompare(rowTime(a))));
 }
 
-/** Sheet title and subtitle for a selection (the record may have vanished since it was clicked). */
-export function selectionTitle(clone: GitCloneRow | undefined, selection: GitSelection | null): { title: string; subtitle: string } {
-  const kind = selection?.kind;
-  const found = !clone || !selection
-    ? false
-    : kind === "worktree"
-      ? clone.worktrees.some((w) => w.worktree_id === selection.id)
-      : kind === "stale"
-        ? clone.stale.some((w) => w.worktree_id === selection.id)
-        : clone.leases.some((l) => l.request_id === selection.id) || clone.recent.some((l) => l.request_id === selection.id);
-  const title = !found ? "Details unavailable" : kind === "worktree" ? "Worktree details" : kind === "stale" ? "Released registration" : "Merge decision";
-  const subtitle = clone ? `${repoName(clone.repo_root)} · ${clone.fqdn ?? clone.host_id}` : "This record may have expired or been released.";
-  return { title, subtitle };
+/** The row behind an open sheet, also after it moved on: a merge that finished, a worktree that was released. */
+export function findRow(clones: readonly GitCloneRow[], selection: GitSelection | null): GitRow | null {
+  if (!selection) return null;
+  const all = GIT_VIEWS.flatMap((view) => buildGitRows(clones, view as GitView));
+  const as = (kind: GitRow["kind"]) => all.find((row) => row.kind === kind && row.id === selection.id);
+  return as(selection.kind) ?? as(selection.kind === "worktree" ? "stale" : "recent") ?? null;
+}
+
+/** "1 merge waits · 1 may merge now". A wait settles itself, so nothing here is amber (C1). */
+export function gitVerdict(clones: readonly GitCloneRow[]): Verdict | null {
+  const leases = clones.flatMap((clone) => clone.leases);
+  if (!leases.length && !clones.some((clone) => clone.worktrees.length)) return null;
+  const waiting = leases.filter((lease) => lease.verdict === "wait").length;
+  const allowed = leases.filter((lease) => lease.verdict === "allow").length;
+  return {
+    lead: waiting ? { text: plural(waiting, "merge waits", "merges wait"), tone: "muted" } : { text: "No merge waits", tone: "ok" },
+    parts: allowed ? [{ text: `${allowed} may merge now`, tone: "muted" }] : [],
+  };
 }

@@ -1,57 +1,75 @@
 ---
-title: Agent rules (fleet instructions)
+title: Agent rules
 section: Admin workspace
 order: 160
-summary: The generated AGENTS.md / CLAUDE.md: generation switch, policy modules, versions, security posture profiles, the response-verbosity dial and the form of address.
+summary: The AGENTS.md / CLAUDE.md every agent starts from: how far agents may go, what goes in, how they answer, and which version the hosts get.
 tags: [agents.md, claude.md, policy, instructions]
-sources: api/src/routes/admin/config/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/agents.ts, api/src/services/agents-generation-mode.ts, api/src/services/agent-policy-profiles.ts, api/src/services/agent-security-levels.ts, api/src/services/agent-response-style.ts, api/src/services/agent-address-form.ts, api/src/services/model-tiers.ts, api/src/services/host-agents.ts, api/src/services/managed-agents-features.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/agent-rules/+page.svelte, frontend/src/lib/components/library/agent-rules/rules-doc.svelte.ts, frontend/src/lib/api/agents.ts, frontend/src/lib/components/settings/SecurityLevelsPanel.svelte, frontend/src/lib/components/settings/ResponseVerbosityPanel.svelte, frontend/src/lib/components/settings/AddressFormPanel.svelte, frontend/src/lib/components/library/agent-rules/PostureSection.svelte
+sources: api/src/routes/admin/config/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/agents.ts, api/src/services/agents-generation-mode.ts, api/src/services/agent-policy-profiles.ts, api/src/services/agent-security-levels.ts, api/src/services/agent-response-style.ts, api/src/services/agent-address-form.ts, api/src/services/model-tiers.ts, api/src/services/host-agents.ts, api/src/services/managed-agents-features.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/agent-rules/+page.svelte, frontend/src/lib/components/library/agent-rules/rules-doc.svelte.ts, frontend/src/lib/api/agents.ts, frontend/src/lib/api/agentPolicyProfiles.ts, frontend/src/lib/components/library/agent-rules/RulesControls.svelte, frontend/src/lib/components/library/agent-rules/RulesBehaviour.svelte, frontend/src/lib/components/library/agent-rules/RulesText.svelte, frontend/src/lib/components/library/agent-rules/HistorySheet.svelte
 ---
 
-**Agent rules** (fleet instructions; `/library/agent-rules`, in the Library — the old `/instructions` and `/authoring/*` URLs redirect there) is where the shared agents document comes from — served to Codex hosts as `AGENTS.md`, to Claude hosts as `CLAUDE.md`, and to Grok hosts as `~/.grok/AGENTS.md` (see [Grok Build](cgx)) through the wrappers' bootstrap sync (`POST /sync/bootstrap`). The page holds the document builder, its version history, the fleet's security posture, and the response-verbosity dial. The header line under the title shows the version being served, whether hosts are on the latest version or locked to one, the document's size, when it was last updated and the start of its sha256; the buttons are **History & publishing** and **Save agent rules**.
+**Agent rules** (`/library/agent-rules`, a tab of the **Library**) is the document every agent starts from. Codex hosts get it as `AGENTS.md`, Claude hosts as `CLAUDE.md`, Grok hosts as `~/.grok/AGENTS.md` and Kimi Code hosts as `AGENTS.md` in their private `KIMI_CODE_HOME`. The wrappers fetch it with `POST /sync/bootstrap`.
 
-## Generation switch
+The page shows the document as one host gets it. Beside it stands everything that shapes it; on a narrow window one line above the text sums that up and opens it. Point at a control and its text lights up. Point at a passage and the control behind it lights up. **Save agent rules** stores whatever you changed; the arrow beside it undoes what is not saved yet.
 
-The **AGENTS.md generation** control sits in the collapsed **Document generation mode** block at the foot of the left column (it opens by itself when the fleet is already off the default; inside it is headed *How the document is produced*) (`GET`/`POST /admin/agents-generation-mode`, `settings.read` / `settings.manage`) has three positions, stored as `managed`, `manual`, and `off`:
+## The document
 
-| Position | Effect |
+**As it reaches** names the host and the engine you are looking at; choose others there. The server renders the text again with every change (`POST /admin/agents/render`), before anything is saved. It adds the guidance for Skills, Memory, Projects, BrowserOS, Secrets, Agent Messaging, Git Director and File Transfer, depending on what that host has enabled (`api/src/services/host-agents.ts`, `managed-agents-features.ts`). In the list of hosts, **Only what is stored here** shows the document without these additions.
+
+The info icon opens **About this document**: the stored version, which version hosts get, size and checksum, what was added for this host, and what was left out and why.
+
+## How agents behave
+
+- **Freedom to act** is how far agents may go without asking: **Contained**, **Standard**, **Trusted** or **Unrestricted**. **Set each area** opens nine areas with a slider each, from 0 (most limited) to 4 (free), and the chosen step in words: *Working without asking* (`autonomy`), *Git and other people's work* (`git_history`), *Remote hosts* (`remote_hosts`), *Deploy and release* (`deploy_release`), *Destructive and irreversible* (`destructive_data`), *Secret values in output* (`secrets_exposure`), *Weakening security controls* (`security_controls`), *Dependencies and network* (`dependencies`) and *Skipping verification* (`verification_waiver`). They are sorted by who sees to them: enforced by the engines, partly enforced, or only asked for in the text. Giving agents more freedom asks once more when you save. A running session keeps what it started with; a change applies from a host's next one.
+- **Length of answers**: **Full**, **Trimmed**, **Concise**, **Brief** or **Minimal** (`GET`/`POST /admin/response-verbosity`). It adds a paragraph to the document and, on Claude hosts, applies a delivered [reply style](claude-artifacts).
+- **Form of address**: how agents address people in languages that make a difference (German *du*/*Sie*, French *tu*/*vous*); **Informal (du)** is the default (`GET`/`POST /admin/address-form`). It is always spelled out in `## Address Form`, because models drift towards the formal form. What a person asks for in a conversation still wins.
+
+These three apply to every host, also when you write the document by hand. Claude Code does not start as root without its permission checks, so hosts where agents run as root get less freedom; the page names them.
+
+The levels are stored as a profile in `agent_policy_profiles` (`/admin/agent-policy-profiles*`); this page edits the fleet's default one. Over the API a host can be given a profile of its own (`POST /admin/agent-policy-profiles/assign`), and `GET /admin/agent-policy-profiles/enforcement` says what each level really changes.
+
+## What goes in
+
+**Custom instructions** holds your own rules for every agent, in Markdown; the icon beside it opens a larger field.
+
+Under **What goes in** one line names what is always part of the document. The switches below it add or remove the rest; a part that is out says what it would add. The name of a part leads to its text.
+
+Rules for one host only stand on that host's page as **Extra instructions**; see [Hosts](hosts). The text here includes them.
+
+## Written by hand, or switched off
+
+**Document generation mode**, the last row, says how the document is made (`GET`/`POST /admin/agents-generation-mode`). It applies to the whole fleet at once and saves no version. With unsaved changes on the page it asks first.
+
+| Mode | What hosts get |
 |---|---|
-| **Generated** (`managed`) | The policy modules and custom instructions are composed into the document. |
-| **Manual** (`manual`) | The module picker and custom instructions are replaced by a raw Markdown editor; what you write is what is served. The security posture, verbosity and form-of-address block stays on the page, because those still apply to every host. |
-| **Disabled** (`off`) | The optional modules are not served. Hosts still receive the mandatory fleet policy, your custom instructions, and the host capability guidance. |
+| **Generated** (`managed`) | The parts you chose and your own instructions. |
+| **Manual** (`manual`) | The text you write yourself, starting from the one hosts get today. **Preview** shows how it reads. |
+| **Disabled** (`off`) | Only what is always part of it, your own instructions and what the server adds per host. |
 
-The switch is fleet-wide, applies the moment it is picked, and saves no version: the stored module selection survives a trip through *Disabled* and comes back untouched.
+Your choice of parts is kept and comes back when you switch back.
 
-## The builder
+## Versions
 
-In the **What goes in** block, **Always included** shows the mandatory fleet policy and **Optional modules** are the switches for each policy module; **Custom instructions** holds free-form house rules. The page composes the live preview on the right through `POST /admin/agents/compose` (`content.read`) as you edit; **Save agent rules** in the page header writes a new version with `POST /admin/agents/store` (`content.manage`). Only the canonical base is stored — the Skills, Memory, Projects, BrowserOS, Secrets, Agent Messaging, Git Director, and File Transfer guidance is appended per host at render time, according to which modules that host has enabled (`api/src/services/host-agents.ts`, `managed-agents-features.ts`). The live preview's scope switch (**Effective document** or **Canonical base**) renders that per-host result (`GET`/`POST /admin/agents/render`) for the host and engine chosen in the preview header, whose heading names them ("Effective AGENTS.md for web01 · Claude"), so you can see what an agent actually reads; the header also shows the version, size and checksum and **Managed feature state**, which explains which sections were included and why.
+Every save is kept as a version (`POST /admin/agents/store`). **History & publishing**, the clock in the title row, lists them and says which one hosts get. A version opens to be read (`GET /admin/agents/versions/{id}`) and then offers:
 
-The **History & publishing** button in the page header opens a sheet with the **Version history** (click a version for a read-only preview, `GET /admin/agents/versions/{id}`, then **Make current** to restore it, `POST /admin/agents/revert`; restoring also sets serving back to **Latest**, so a locked fleet is unlocked by it, and the preview says so while serving is locked), **Which version hosts get** (**Serve mode**, `POST /admin/agents/serve`: **Latest** or **Locked at version** with a version id, then **Apply**; the selection follows the server's mode, for example after **Make current** or another operator's change, unless you changed it here and have not applied it), and **Retention** (`POST /admin/agents/retention`, **Versions to keep**; older versions beyond that count are pruned, and 0 keeps every version). While serving is locked, the page header says **Locked at #N · Serve latest**; that button switches hosts to the newest version in one click. A save made while locked is stored as a new version but hosts keep getting the locked one, and the page says so next to the save state until you serve the latest. The `DELETE /admin/agents/versions/{id}` route exists, but the page no longer offers a delete button. `AgentsService` (`api/src/services/agents.ts`) reconciles serve mode, latest version, and the canonical content hash that hosts compare against.
+- **Make current** (`POST /admin/agents/revert`) stores it again as the newest version. If hosts were locked to another one, they get the latest again; the dialog says so.
+- **Lock hosts to #N** (`POST /admin/agents/serve`) keeps them on this version, whatever you save later.
 
-A host can be given extra rules of its own in its **Agent instructions** section, which are appended to that host's document under `## Host-specific instructions (<fqdn>)` (the previews include them); see [Hosts](/admin/manual/hosts). The console no longer pins one host to its own document version: the fleet lock above and the host's own instructions cover that. A pin set earlier still applies and is listed under **Advanced → Per-host exceptions** with **Clear**; the API route `POST /admin/hosts/{id}/agents-version` stays for scripts.
+While hosts are locked, a line above the text says so and offers **Serve latest**. If you save in the meantime, it says which version was stored and which one hosts still get.
 
-## Security posture
+**Versions to keep** (`POST /admin/agents/retention`) deletes the oldest ones beyond that number for good; 0 keeps every version. `AgentsService` (`api/src/services/agents.ts`) holds serve mode, latest version and the checksum hosts compare against together. The API can also delete a single version (`DELETE /admin/agents/versions/{id}`) and pin one host to a version (`POST /admin/hosts/{id}/agents-version`). The console offers neither, but the page of a pinned host says so and lets you clear the pin.
 
-The **How cautious agents are** block holds the **Fleet security posture** panel (saved separately with **Save posture**) and edits an *agent policy profile*: nine axes, each a slider from 0 (most constrained) to 4 (unrestricted) with its own wording for every step. The console labels them **Working without asking** (`autonomy`; from "Confirm every step" to "No check-ins"), **Git and other people's work** (`git_history`), **Remote hosts** (`remote_hosts`), **Deploy and release** (`deploy_release`), **Destructive and irreversible** (`destructive_data`), **Secret values in output** (`secrets_exposure`), **Weakening security controls** (`security_controls`), **Dependencies and network** (`dependencies`) and **Skipping verification** (`verification_waiver`). Presets (**Contained**, **Standard**, **Trusted**, **Unrestricted**) fill all nine sliders; nudging any axis shows how many axes differ from the nearest preset. The block is shown in every generation mode, Manual included, because the posture applies to every host whatever document is served. Each axis carries a badge saying how it is enforced: **enforced** (mechanically, in the rendered document and the served engine settings), **partly enforced**, or **prose only** (the served text changes and nothing else does). Lowering a level applies on a host's next launch; a host holding a session lock keeps its current policy for that session. (The five band names Refuse, Ask, On request, Announce and Proceed in `SECURITY_BANDS` are internal; the console shows the per-axis wording instead.)
+## Related settings
 
-Profiles are rows in `agent_policy_profiles` (`GET`/`POST /admin/agent-policy-profiles`, `POST`/`DELETE /admin/agent-policy-profiles/{id}`, all `content.read` / `content.manage`). One profile is the fleet default (`POST /admin/agent-policy-profiles/{id}/default`); `POST /admin/agent-policy-profiles/assign` binds a host to a different profile, or with `profile_id: null` clears it back to the default. `GET /admin/agent-policy-profiles/enforcement` reports what each axis level actually changes.
+These stand under **Settings → Agents** and add their own sections to the same document:
 
-The **API keys in chat** switch (shown as *Tell agents how to treat keys pasted in chat*, under **Settings → Agents**, `/settings#agents`; `GET`/`POST /admin/api-keys-in-chat`) is a related fleet instruction injected into the same managed documents; see [Engines, Policies, and API Access](/admin/manual/settings).
+- **Guidance on keys pasted in chat** (`GET`/`POST /admin/api-keys-in-chat`); see [Settings](settings).
+- **Model choice for delegated work** is off by default. It asks agents to pick a stronger or lighter model for each subagent task they may delegate. Quality and the parent's own check come first.
+- **Model check against the task** (`GET`/`POST /admin/model-tier-check`) is on by default. It adds the tier table and asks each new session to open its first reply with one line naming its launch name, vendor, model family and tier; resumed sessions and delivered work skip that line. With both settings on, a fitting model may take over work the current one is too weak for, where the runtime and the person allow delegation.
+- **Model tiers** says which tier each model counts as: drag a model to another tier, or use its menu, and save. See `docs/model-tiers.md`.
 
-## Response verbosity
+## Who may do what
 
-The **response verbosity** slider, in the same *How cautious agents are* block and saved with **Save verbosity** (`GET`/`POST /admin/response-verbosity`, `settings.read` / `settings.manage`) is a fleet-wide level from 0 to 4 — **Full**, **Trimmed**, **Concise**, **Brief**, **Minimal** (`api/src/services/agent-response-style.ts`). It has two halves: a policy paragraph in the managed document, and, for Claude hosts, a named output style from the seeded rows — Claude Code resolves that style by its frontmatter `name`, which is why those rows are seeded rather than free-form (see [Subagents, Commands, and Output Styles](/admin/manual/claude-artifacts); the console calls output styles *reply styles*).
-
-## Form of address
-
-The **Form of address** choice sits in the same *How cautious agents are* block, below the verbosity dial, and is saved with **Save address form** (`GET`/`POST /admin/address-form`, `settings.read` / `settings.manage`). It sets how agents address the user in languages that distinguish it (German *du*/*Sie*, French *tu*/*vous*): **Informal (du)**, the default, or **Formal (Sie)**. Models drift towards the formal form on their own, so the choice is always spelled out: every engine's served `AGENTS.md` / `CLAUDE.md` / Grok `AGENTS.md` carries a short `## Address Form` section in its managed policy, and an explicit request from the user still wins. Hosts pick up a change on their next sync or launch.
-
-**Choose models for delegated work** in Settings → Agents enables independent, default-off guidance for choosing a suitable stronger or lighter model per permitted subagent task. Quality and parent verification come first. If the Model Class Check is also on, a fitting delegated model can handle an otherwise underclassed assignment when runtime and user instructions permit delegation. The setting is guidance and takes effect on the next sync.
-
-The Model Class Check (**Settings → Agents → Agents check their model against the task**, `GET`/`POST /admin/model-tier-check`, on by default) is a separate managed section. Besides the tier table it asks each new session to open its first reply with one line naming its launch name, vendor, model family and tier; resumed sessions and delivered work turns skip that greeting. Which tier each model counts as is set under **Settings → Agents → Model tiers**: drag a model to another tier (or use its menu) and save; the registry default applies until then. See `docs/model-tiers.md`.
-
-## Roles
-
-Reading the document, versions, previews, and profiles is `content.read` (every role). Saving, restoring, deleting, serve mode, retention, and profile changes are `content.manage` (owner/admin); for other roles the page shows the same controls disabled, with a read-only note. The generation switch and the verbosity dial are settings, so `settings.manage` — owner, admin, and fleet operator.
+Everybody may read the document, its versions and the levels (`content.read`). Changing anything on this page needs `content.manage` (owner, admin); others see the same page with its controls locked and a line that says why. On the server, the generation mode, the length of answers and the form of address are settings (`settings.manage`), so over the API a fleet operator may change them too.
 
 ## Source references
 
@@ -65,11 +83,12 @@ Reading the document, versions, previews, and profiles is `content.read` (every 
 - api/src/services/model-tiers.ts (Model Class Check section and session greeting)
 - api/src/services/host-agents.ts, api/src/services/managed-agents-features.ts (per-host render: which module sections are appended)
 - api/src/security/route-capabilities.ts (`content.*` vs `settings.*` on this page)
-- frontend/src/routes/(library)/library/agent-rules/+page.svelte, frontend/src/lib/components/library/agent-rules/rules-doc.svelte.ts (builder, generation switch, serve mode, retention, previews)
-- frontend/src/lib/api/agents.ts (queries and mutations)
-- frontend/src/lib/components/settings/SecurityLevelsPanel.svelte, frontend/src/lib/components/settings/ResponseVerbosityPanel.svelte (posture sliders, verbosity dial)
-- frontend/src/lib/components/settings/AddressFormPanel.svelte, frontend/src/lib/components/library/agent-rules/PostureSection.svelte (address form choice and its save bar)
+- frontend/src/routes/(library)/library/agent-rules/+page.svelte, frontend/src/lib/components/library/agent-rules/rules-doc.svelte.ts (the page, its draft and the one Save)
+- frontend/src/lib/components/library/agent-rules/RulesText.svelte (the document as a host gets it)
+- frontend/src/lib/components/library/agent-rules/RulesControls.svelte, frontend/src/lib/components/library/agent-rules/RulesBehaviour.svelte (the controls beside it)
+- frontend/src/lib/components/library/agent-rules/HistorySheet.svelte (versions, locking, how many are kept)
+- frontend/src/lib/api/agents.ts, frontend/src/lib/api/agentPolicyProfiles.ts (queries and mutations)
 
 ## Kimi Code
 
-Kimi Code receives the fleet `AGENTS.md` in its private `KIMI_CODE_HOME`. The existing per-engine preview includes Kimi; Claude-native artifacts remain Claude-only. See [Kimi Code (ckx)](ckx) for login, quota and receiver details.
+Kimi Code reads the fleet `AGENTS.md` from its private `KIMI_CODE_HOME`, and the document can be viewed for it like for any other engine. Reply styles stay Claude-only. See [Kimi Code (ckx)](ckx) for login, quota and receiver details.

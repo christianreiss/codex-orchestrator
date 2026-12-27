@@ -1,237 +1,234 @@
 <script lang="ts">
+  /** Wake-ups: which agent is woken when, what it is told, and which wake-up is stuck. */
+  import { MediaQuery } from "svelte/reactivity";
   import { toast } from "svelte-sonner";
-  import { useQueryClient } from "@tanstack/svelte-query";
-  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import Plus from "@lucide/svelte/icons/plus";
-  import AlarmClock from "@lucide/svelte/icons/alarm-clock";
   import Pause from "@lucide/svelte/icons/pause";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import Play from "@lucide/svelte/icons/play";
+  import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import Eye from "@lucide/svelte/icons/eye";
-  import { DataTable, ListDetail, PageShell } from "#lib/components/page/index.ts";
-  import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
-  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import * as Table from "#lib/components/ui/table/index.ts";
-  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
+  import { resolve } from "$app/paths";
+  import { agentMessagingAddressesQuery, agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
+  import { scheduleMutation, scheduleQuery, schedulesQuery, type Schedule } from "#lib/api/schedules.ts";
+  import SideSheet from "#lib/components/access/SideSheet.svelte";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
+  import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
+  import { FilterMenu, FilterOptions, IconAction, notSaved, Notice, PageShell, RowFailure, SaveState, SegmentedControl, StateBlock, StatusDot, Timestamp, Toolbar } from "#lib/components/page/index.ts";
+  import { isRunning, pauseNote, scheduleAttention, sortWakes, WAKE_GROUPS, wakeGroup, wakeVerdict } from "#lib/components/schedules/schedule-state.ts";
   import ScheduleDetailView from "#lib/components/schedules/ScheduleDetail.svelte";
   import ScheduleForm from "#lib/components/schedules/ScheduleForm.svelte";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { resolve } from "$app/paths";
-  import ModuleOffNotice from "#lib/components/feedback/ModuleOffNotice.svelte";
-  import { actionFirst, pauseNote, scheduleAttention } from "#lib/components/schedules/schedule-state.ts";
-  import { agentMessagingAddressesQuery, agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
+  import { elsewhere, timingWords } from "#lib/components/schedules/wake-timing.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import * as Table from "#lib/components/ui/table/index.ts";
+  import ObjectList from "#lib/components/workflows/ObjectList.svelte";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
-  import { scheduleKeys, scheduleMutation, scheduleQuery, schedulesQuery, type Schedule } from "#lib/api/schedules.ts";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
 
-  const client = useQueryClient();
+  const filterState = new UrlFilters({ q: "", show: "" });
+  const phone = new MediaQuery("max-width: 639px");
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const canManage = $derived($authStore.can("agent_messaging.manage"));
   let after = $state<string | undefined>();
   const listQuery = schedulesQuery(() => after);
   const addresses = agentMessagingAddressesQuery();
-  // Wake-ups are fired by Messaging: with it off, nothing fires and no next wake is real.
+  // Messaging delivers the wake-ups: while it is off nothing fires, whatever a row's next time says.
   const messaging = agentMessagingStateQuery();
   const messagingOff = $derived(messaging.data?.enabled === false);
-  let selected = $state("");
-  const detailQuery = scheduleQuery(() => selected);
-  const canManage = $derived($authStore.can("agent_messaging.manage"));
 
-  let formDirty = $state(false);
-  let panelOpen = $state(false);
-  let editing = $state(false);
-  let formKey = $state(0);
-  let editTarget = $state<Schedule | null>(null);
-  let deleteTarget = $state<Schedule | null>(null);
-
-  const mutation = scheduleMutation(
-    () => {
-      formDirty = false;
-      editing = false;
-      panelOpen = false;
-      toast.success("Saved");
-    },
-    (error) => toast.error(error.message),
-  );
+  // An agent of a switched-off engine cannot be woken: it is no choice in the form, and its wake-ups are only counted.
   const fleet = useFleetEngines();
-  const everyAgent = $derived(addresses.data?.addresses ?? []);
-  // Agents of a switched-off engine cannot be woken: not offered as a target, and wake-ups aimed at them are counted in a note.
-  const agents = $derived(everyAgent.filter((agent) => $fleet.isEnabled(agent.engine)));
-  const offAgents = $derived(new Set(everyAgent.filter((agent) => !$fleet.isEnabled(agent.engine)).map((agent) => agent.address)));
-  // Wake-ups retired because their agent is gone stay one click away, not in the way.
-  let show = $state<"active" | "all">("active");
-  const all = $derived(listQuery.data?.schedules);
-  const retired = $derived(all?.filter((row) => row.pause_reason === "agent_gone").length ?? 0);
-  const shown = $derived(show === "all" ? all : all?.filter((row) => row.pause_reason !== "agent_gone"));
-  const rows = $derived(shown ? actionFirst(shown.filter((row) => !offAgents.has(row.target))) : undefined);
-  const hiddenWakeups = $derived((shown?.length ?? 0) - (rows?.length ?? 0));
-  const addressOf = (target: string) => everyAgent.find((item) => item.address === target);
-  const agentBack = (row: Schedule) => addressOf(row.target)?.presence === "listening";
+  const known = $derived(new Map((addresses.data?.addresses ?? []).map((agent) => [agent.address, agent])));
+  const agents = $derived([...known.values()].filter((agent) => $fleet.isEnabled(agent.engine)));
+  const agentOf = (row: Schedule) => known.get(row.target);
+  const nameOf = (row: Schedule) => { const agent = agentOf(row); return agent ? agent.name || agent.alias || agent.username : "Unknown agent"; };
+  const agentBack = (row: Schedule) => agentOf(row)?.presence === "listening";
+  const groupOf = (row: Schedule) => wakeGroup(row, agentBack(row));
 
-  function agentLabel(address: string) {
-    const agent = everyAgent.find((item) => item.address === address);
-    return agent ? agent.name || agent.alias || agent.username : address;
+  const all = $derived(listQuery.data?.schedules);
+  const usable = $derived(all?.filter((row) => { const agent = agentOf(row); return !agent || $fleet.isEnabled(agent.engine); }));
+  // A wake-up whose agent is gone retires by itself; it stays one click away, not in the way.
+  const gone = $derived(usable?.filter((row) => groupOf(row) === "gone").length ?? 0);
+  const current = $derived(filterState.values.show === "all" ? usable : usable?.filter((row) => groupOf(row) !== "gone"));
+  const needle = $derived(filterState.values.q.trim().toLowerCase());
+  const matches = (row: Schedule) => [row.name, nameOf(row), agentOf(row)?.fqdn, timingWords(row), row.cron].join(" ").toLowerCase().includes(needle);
+  const rows = $derived(current && sortWakes(current.filter(matches), agentBack));
+  const verdict = $derived(usable && !messagingOff ? wakeVerdict(usable.map(groupOf), listQuery.data?.needs_operator ?? 0) : null);
+  const views = [{ value: "", label: "Current" }, { value: "all", label: "All", hint: "With wake-ups whose agent is gone" }];
+
+  let selected = $state("");
+  let open = $state(false);
+  /** The sheet holds the form: for `selected`, or for a new wake-up. */
+  let editing = $state(false);
+  let opened = $state(0);
+  let dirty = $state(false);
+  let form = $state<ScheduleForm>();
+  const detailQuery = scheduleQuery(() => selected);
+  const detail = $derived(detailQuery.data?.schedule.id === selected ? detailQuery.data : undefined);
+  const newest = $derived(detail?.runs[0]);
+  // The list says how the last run ended; a wake-up on another page of the list has that from its history.
+  const row = $derived<Schedule | undefined>(all?.find((item) => item.id === selected) ?? (detail && { ...detail.schedule, last_run: newest ? { status: newest.status, reason: newest.last_error, at: newest.due_at } : null }));
+  function show(item: Schedule | null, edit: boolean) {
+    save.reset();
+    if (edit) change.reset();
+    selected = item?.id ?? "";
+    editing = edit;
+    dirty = false;
+    opened += 1;
+    open = true;
   }
-  function view(row: Schedule) {
-    selected = row.id;
-    editing = false;
-    panelOpen = true;
+  async function requestOpen(next: boolean) {
+    if (!next && (save.isPending || (editing && dirty && !(await askDiscard(selected ? "Discard your changes to this wake-up?" : "Discard the new wake-up?"))))) return;
+    open = next;
+    if (!next) dirty = false;
   }
-  function openForm(row: Schedule | null) {
-    editTarget = row;
-    formKey += 1;
-    editing = true;
-    panelOpen = true;
+
+  const save = scheduleMutation(() => { dirty = false; open = false; toast.success("Wake-up saved"); });
+  const change = scheduleMutation();
+  let wanted = $state.raw<{ id: string; enabled: boolean } | null>(null);
+  function turn(item: Schedule, enabled = !item.enabled) {
+    wanted = { id: item.id, enabled };
+    change.mutate({ method: "PATCH", id: item.id, body: { version: item.version, enabled } });
   }
-  const togglePaused = (row: Schedule) => mutation.mutate({ method: "PATCH", id: row.id, body: { version: row.version, enabled: !row.enabled } });
-  async function confirmDelete() {
-    const row = deleteTarget;
-    if (!row || mutation.isPending) return;
-    try {
-      await mutation.mutateAsync({ method: "DELETE", id: row.id, body: { version: row.version } });
-      selected = "";
-      deleteTarget = null;
-    } catch { /* Mutation error remains in the confirmation for recovery. */ }
+  /** What the server refused about this wake-up: its row says so, and its sheet while that is open. */
+  const refused = (item: Schedule) => (change.error && wanted?.id === item.id && wanted.enabled !== item.enabled ? { text: notSaved(change.error), enabled: wanted.enabled } : null);
+  let deleting = $state<Schedule | null>(null);
+  let asking = $state(false);
+  const remove = scheduleMutation(() => { asking = false; open = false; });
+  function askDelete(item: Schedule) { remove.reset(); deleting = item; asking = true; }
+
+  /** "You", "An operator", "An agent on forge.example.net". */
+  function actor(id: string): string {
+    const [kind, key] = id.split(":");
+    if (kind === "admin") return Number(key) === $authStore.user?.id ? "You" : "An operator";
+    if (kind === "system") return "The server";
+    const agent = [...known.values()].find((item) => (kind === "host" ? item.host_id === Number(key) : item.address === id));
+    return kind === "host" ? `An agent on ${agent?.fqdn ?? `host ${key}`}` : (agent?.name ?? "An agent");
   }
-  function actionsFor(row: Schedule): RowAction[] {
-    const base: RowAction[] = [{ label: "View", icon: Eye, onClick: () => view(row) }];
-    if (!canManage) return base;
-    return [
-      ...base,
-      { label: row.enabled ? "Pause" : "Enable", icon: row.enabled ? Pause : Play, onClick: () => togglePaused(row), disabled: mutation.isPending },
-      { label: "Delete schedule", icon: Trash2, destructive: true, onClick: () => { mutation.reset(); deleteTarget = row; }, disabled: mutation.isPending },
-    ];
-  }
-  const timing = (row: Schedule) => (row.kind === "interval" ? `Every ${row.interval_minutes} min` : row.kind === "cron" ? row.cron : "Once");
-  const title = $derived(editing ? (editTarget ? "Edit wake-up" : "New wake-up") : (detailQuery.data?.schedule.name ?? "Wake-up details"));
 </script>
 
-<PageShell title="Wake-ups" description="Prompts sent to an agent on a schedule, with optional recovery of the same session (wake/cron).">
-  {#snippet actions()}
-    <Button variant="outline" size="sm" onclick={() => client.invalidateQueries({ queryKey: scheduleKeys.all })}><RefreshCw class="h-4 w-4" /> Refresh</Button>
-    {#if canManage}<Button onclick={() => openForm(null)}><Plus class="h-4 w-4" /> Create schedule</Button>{/if}
-  {/snippet}
+{#snippet when(item: Schedule)}{@const words = timingWords(item)}{#if words}{words}{:else}<span class="font-mono">{item.cron}</span>{/if}{#if elsewhere(item, here)}{" "}<span class="text-muted-foreground">({elsewhere(item, here)})</span>{/if}{/snippet}
+{#snippet next(item: Schedule)}
+  {@const attention = scheduleAttention(item)}
+  {#if attention}<span class="font-medium text-warning">{attention.text}</span>
+  {:else if item.pause_reason && !item.enabled}{pauseNote(item.pause_reason, agentBack(item))}
+  {:else if !item.enabled}Paused
+  {:else if messagingOff}On hold
+  {:else if isRunning(item)}Running now
+  {:else}<Timestamp value={item.next_due_at} fallback={groupOf(item) === "done" ? "Done" : "After this run"} live />{/if}
+{/snippet}
+{#snippet remedy(item: Schedule)}
+  {@const attention = scheduleAttention(item)}
+  {@const host = agentOf(item)?.host_id}
+  {#if attention?.kind === "enable_again" || (!attention && item.pause_reason === "agent_gone" && agentBack(item))}<Button size="sm" variant="outline" disabled={change.isPending} onclick={() => turn(item)}>Turn on again</Button>
+  {:else if attention?.kind === "host" && host}<Button size="sm" variant="outline" href={resolve(`hosts/${host}`)}>Open host</Button>
+  {:else if attention?.kind === "edit"}<Button size="sm" variant="outline" onclick={() => show(item, true)}>Choose another agent</Button>{/if}
+{/snippet}
+{#snippet rowActions(item: Schedule)}
+  <IconAction size="sm" label="{item.enabled ? 'Pause' : 'Turn on'} {item.name}" disabled={change.isPending} onclick={() => turn(item)}>{#if item.enabled}<Pause aria-hidden="true" />{:else}<Play aria-hidden="true" />{/if}</IconAction>
+  <IconAction size="sm" label="Edit {item.name}" onclick={() => show(item, true)}><Pencil aria-hidden="true" /></IconAction>
+  <IconAction size="sm" label="Delete {item.name}" class="hover:text-destructive" onclick={() => askDelete(item)}><Trash2 aria-hidden="true" /></IconAction>
+{/snippet}
+{#snippet failure(item: Schedule)}{@const no = refused(item)}{#if no}<RowFailure class="relative z-10 mt-1.5" text={no.text} onRetry={() => turn(item, no.enabled)} disabled={change.isPending} />{/if}{/snippet}
+{#snippet create()}<Button onclick={() => show(null, true)}><Plus class="h-4 w-4" aria-hidden="true" />New wake-up</Button>{/snippet}
 
+<PageShell title="Wake-ups" {verdict} phoneVerdict="hidden" description={messagingOff || verdict || listQuery.isPending ? undefined : "Agents that are woken at a set time."} width="wide" inlineActions actions={canManage ? create : undefined}>
   {#if messagingOff}
-    <ModuleOffNotice>
-      Wake-ups do not fire while Messaging is off. <a class="underline" href={resolve("agent-messaging#service-state")}>Open Messaging settings</a>. You can still edit them.
-    </ModuleOffNotice>
+    <Notice title="Messaging is off" description="Nobody is woken until it is on again. You can still change wake-ups.">
+      {#snippet action()}<Button variant="outline" size="sm" href={resolve("agent-messaging#service-state")}>Messaging options</Button>{/snippet}
+    </Notice>
   {/if}
 
-  <ListDetail dirty={editing && formDirty} bind:open={panelOpen} {title} description={editing ? "Choose an agent, prompt and wake time." : "Prompt and latest execution results."} onClose={() => (editing = false)}>
-    {#snippet list()}
-      {#if retired > 0}
-        <div class="mb-3 flex flex-wrap items-center gap-3">
-          <SegmentedControl
-            label="Show wake-ups"
-            value={show}
-            options={[{ value: "active", label: "Active" }, { value: "all", label: `All (${retired} retired)`, hint: "Includes wake-ups paused because their agent is gone" }]}
-            onChange={(value) => (show = value === "all" ? "all" : "active")}
-          />
-        </div>
-      {/if}
-      <HiddenEngineNote count={hiddenWakeups} />
-      <DataTable
-        items={rows}
-        loading={listQuery.isPending}
-        error={listQuery.error ?? null}
-        onRetry={() => listQuery.refetch()}
-        key={(row) => row.id}
-        emptyTitle="No timed wake-ups yet"
-        emptyDescription="Regular wake-ups wait for a receiver. Persistent recovery resumes the same session."
-        emptyIcon={AlarmClock}
-        caption="Wake-ups"
-      >
-        {#snippet head()}
-          <Table.Head>Wake-up</Table.Head>
-          <Table.Head>Target</Table.Head>
-          <Table.Head>Timing</Table.Head>
-          <Table.Head>Next wake</Table.Head>
-          <Table.Head>Recovery</Table.Head>
-          <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
-        {/snippet}
-        {#snippet row(item)}
-          <Table.Row class="cursor-pointer" onclick={() => view(item)}>
-            <Table.Cell class="font-medium">
-              <button type="button" class="text-left underline-offset-4 hover:underline" onclick={(event) => { event.stopPropagation(); view(item); }}>{item.name}</button>
-              <span class="block"><Badge variant={item.enabled ? "success" : "secondary"}>{item.enabled ? "Enabled" : "Paused"}</Badge></span>
-              {@const attention = scheduleAttention(item)}
-              {#if attention}
-                <span class="mt-1 block text-caption font-normal text-warning-muted-foreground">{attention.text}</span>
-                {#if canManage}
-                  <span class="mt-1 flex flex-wrap gap-2" onclick={(event) => event.stopPropagation()} role="presentation">
-                    {#if attention.kind === "enable_again"}
-                      <Button size="sm" variant="outline" disabled={mutation.isPending} onclick={() => togglePaused(item)}>Enable again</Button>
-                    {:else if attention.kind === "host" && addressOf(item.target)}
-                      <Button size="sm" variant="outline" href={resolve(`hosts/${addressOf(item.target)!.host_id}`)}>Open host</Button>
-                    {:else if attention.kind === "edit"}
-                      <Button size="sm" variant="outline" onclick={() => openForm(item)}>Edit wake-up</Button>
-                    {/if}
-                  </span>
-                {/if}
-              {/if}
-            </Table.Cell>
-            <Table.Cell class="max-w-48 break-words" title={item.target}>{agentLabel(item.target)}</Table.Cell>
-            <Table.Cell>{timing(item)}<span class="block text-caption text-muted-foreground">{item.timezone}</span></Table.Cell>
-            <Table.Cell>{#if messagingOff && item.enabled}<span class="text-muted-foreground">Not while Messaging is off</span>{:else}<Timestamp value={item.next_due_at} fallback="No further wake" />{/if}</Table.Cell>
-            <Table.Cell>
-              {item.persistent ? `On · ${item.progress_timeout_seconds}s timeout` : "Off"}
-              {#if item.pause_reason}
-                <p class="text-caption text-muted-foreground">
-                  {pauseNote(item.pause_reason, agentBack(item))}{#if item.pause_reason === "agent_gone" && !agentBack(item) && item.updated_at}{" · since "}<Timestamp value={item.updated_at} />{/if}
-                </p>
-                {#if item.pause_reason === "agent_gone" && agentBack(item) && canManage}
-                  <Button size="sm" variant="outline" disabled={mutation.isPending} onclick={() => togglePaused(item)}>Enable</Button>
-                {/if}
-              {/if}
-            </Table.Cell>
-            <Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
-              <RowActions actions={actionsFor(item)} label={`Actions for ${item.name}`} />
-            </Table.Cell>
-          </Table.Row>
-        {/snippet}
-      </DataTable>
-      {#if after || listQuery.data?.next_cursor}
-        <div class="mt-3 flex gap-2">
-          {#if after}<Button variant="outline" size="sm" onclick={() => (after = undefined)}>First page</Button>{/if}
-          {#if listQuery.data?.next_cursor}<Button variant="outline" size="sm" onclick={() => (after = listQuery.data!.next_cursor!)}>Next page</Button>{/if}
-        </div>
-      {/if}
+  {#if listQuery.isPending || usable?.length || after || filterState.active}
+    <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search wake-ups" count={needle && rows && current ? `${rows.length} of ${current.length}` : undefined}>
+      {#snippet filters()}
+        {#if gone === 0}<!-- Nothing is hidden. -->
+        {:else if phone.current}<FilterMenu active={filterState.values.show ? 1 : 0} onClear={() => (filterState.values.show = "")}><FilterOptions label="Show" options={views} value={filterState.values.show} onChange={(value) => (filterState.values.show = value)} /></FilterMenu>
+        {:else}<SegmentedControl label="Wake-ups shown" options={views} value={filterState.values.show} onChange={(value) => (filterState.values.show = value)} />{/if}
+      {/snippet}
+    </Toolbar>
+  {/if}
+  <HiddenEngineNote count={(all?.length ?? 0) - (usable?.length ?? 0)} />
+
+  <ObjectList
+    items={rows} key={(item) => item.id} name={(item) => item.name} onOpen={(item) => show(item, false)} columns={3} nameHead="Wake-up" nameWidth="w-[27%]"
+    group={(item) => ({ id: groupOf(item), label: WAKE_GROUPS[groupOf(item)] })}
+    dot={(item) => ({ needs: "attention", on: isRunning(item) ? "working" : "on", paused: "off", done: "off", gone: "off" } as const)[groupOf(item)]}
+    loading={listQuery.isPending} error={listQuery.error ?? null} onRetry={() => void listQuery.refetch()}
+    filtered={needle !== ""} onClearFilters={() => (filterState.values.q = "")} caption="Wake-ups"
+    emptyTitle="No wake-ups yet" emptyDescription={canManage ? "Have an agent start by itself: every morning, every few hours, or once." : "Agents that are woken at a set time appear here."}
+    actions={canManage && !phone.current ? rowActions : undefined} failure={open ? undefined : failure}
+  >
+    {#snippet head()}
+      <Table.Head>Agent</Table.Head>
+      <Table.Head>When</Table.Head>
+      <Table.Head>Next</Table.Head>
     {/snippet}
-    {#snippet detail()}
-      {#if editing && canManage}
-        {#key formKey}
-          <ScheduleForm bind:dirty={formDirty}
-            schedule={editTarget}
-            {agents}
-            agentsError={addresses.error?.message}
-            pending={mutation.isPending}
-            onSubmit={(method, id, body) => mutation.mutate({ method, id, body })}
-            onCancel={() => (panelOpen = false)}
-          />
-        {/key}
-      {:else if selected}
-        <ScheduleDetailView
-          detail={detailQuery.data}
-          error={detailQuery.error?.message}
-          {agentLabel}
-          {canManage}
-          onEdit={() => detailQuery.data && openForm(detailQuery.data.schedule)}
-        />
-      {/if}
+    {#snippet cells(item)}
+      {@const agent = agentOf(item)}
+      <Table.Cell class="text-body-sm" title={agent ? undefined : item.target}><span class="flex items-center gap-1.5">{#if agent}<EngineMark engine={agent.engine} labelled class="text-muted-foreground" />{/if}{nameOf(item)}</span></Table.Cell>
+      <Table.Cell class="text-body-sm">{@render when(item)}</Table.Cell>
+      <Table.Cell class="text-body-sm text-muted-foreground"><span class="flex flex-wrap items-center gap-x-3 gap-y-1.5"><span>{@render next(item)}</span>{#if canManage}{@render remedy(item)}{/if}</span></Table.Cell>
     {/snippet}
-  </ListDetail>
+    {#snippet line(item)}
+      <span>{@render next(item)}</span><span>{@render when(item)}</span><span>{nameOf(item)}</span>
+    {/snippet}
+  </ObjectList>
+  {#if after || listQuery.data?.next_cursor}
+    <div class="flex gap-2">
+      {#if after}<Button variant="outline" size="sm" onclick={() => (after = undefined)}>First page</Button>{/if}
+      {#if listQuery.data?.next_cursor}<Button variant="outline" size="sm" onclick={() => (after = listQuery.data!.next_cursor!)}>Next page</Button>{/if}
+    </div>
+  {/if}
 </PageShell>
 
+{#snippet about()}
+  {#if row}<span class="inline-flex flex-wrap items-center gap-x-2"><StatusDot state={({ needs: "attention", on: isRunning(row) ? "working" : "on", paused: "off", done: "off", gone: "off" } as const)[groupOf(row)]} />{WAKE_GROUPS[groupOf(row)]}{#if groupOf(row) === "on"}<span class="text-muted-foreground">{@render next(row)}</span>{/if}</span>{/if}
+{/snippet}
+{#snippet remedyHere()}{#if row}{@render remedy(row)}{/if}{/snippet}
+{#snippet footer()}
+  {#if editing}
+    {#if save.error}<div class="basis-full"><SaveState error={save.error} /></div>{/if}
+    <Button variant="outline" onclick={() => requestOpen(false)} disabled={save.isPending}>Cancel</Button>
+    <Button type="submit" disabled={save.isPending || (!!selected && (!detail || !dirty))}>{save.isPending ? "Saving…" : selected ? "Save changes" : "Create wake-up"}</Button>
+  {:else if row}
+    {#if refused(row)}<div class="basis-full">{@render failure(row)}</div>{/if}
+    <Button variant="ghost" class="-ml-3 mr-auto hover:text-destructive" onclick={() => askDelete(row)}><Trash2 class="h-4 w-4" aria-hidden="true" />Delete</Button>
+    <!-- One that crashed too often is turned on again beside the reason. -->
+    {#if scheduleAttention(row)?.kind !== "enable_again"}<Button variant="outline" disabled={change.isPending} onclick={() => turn(row)}>{row.enabled ? "Pause" : "Turn on"}</Button>{/if}
+    <!-- While it needs you, the way out beside the reason is the button that counts. -->
+    <Button variant={scheduleAttention(row) ? "outline" : "default"} onclick={() => show(row, true)}>Edit</Button>
+  {/if}
+{/snippet}
+<SideSheet
+  {open} onOpenChange={requestOpen} width="lg" footer={canManage ? footer : undefined}
+  title={editing && !selected ? "New wake-up" : (row?.name ?? "Wake-up")} about={editing ? undefined : about} onsubmit={editing ? () => form?.submit() : undefined}
+>
+  {#if !editing}
+    <ScheduleDetailView {detail} error={detailQuery.error ?? null} onRetry={() => void detailQuery.refetch()} agent={row && agentOf(row)} attention={row ? scheduleAttention(row) : null} {actor} remedy={canManage ? remedyHere : undefined} />
+  {:else if selected && !detail}
+    <!-- The list carries no prompt: the form waits for the whole wake-up. -->
+    {#if detailQuery.error}<StateBlock state="error" cause={detailQuery.error} message={`Could not load this wake-up: ${detailQuery.error.message}`} onRetry={() => void detailQuery.refetch()} />{:else}<StateBlock state="loading" rows={4} />{/if}
+  {:else}
+    {#key opened}
+      <ScheduleForm
+        bind:this={form} bind:dirty schedule={selected ? detail!.schedule : null} {agents} agentsError={addresses.error?.message} pending={save.isPending}
+        onSubmit={(body) => save.mutate(selected ? { method: "PATCH", id: selected, body: { version: detail!.schedule.version, ...body } } : { method: "POST", body })}
+      />
+    {/key}
+  {/if}
+</SideSheet>
+
 <ConfirmDialog
-  open={deleteTarget !== null}
-  onClose={() => (deleteTarget = null)}
+  open={asking}
+  onClose={() => (asking = false)}
   title="Delete this wake-up?"
-  description={deleteTarget ? `"${deleteTarget.name}" stops waking its agent. This cannot be undone.` : ""}
-  confirmLabel="Delete schedule"
+  description={deleting ? `${deleting.name} no longer wakes ${nameOf(deleting)}. Work that has already started goes on.` : ""}
+  confirmLabel="Delete wake-up"
   destructive
-  busy={mutation.isPending}
-  error={mutation.error?.message}
-  onConfirm={confirmDelete}
+  busy={remove.isPending}
+  error={remove.error?.message}
+  onConfirm={() => { if (deleting) remove.mutate({ method: "DELETE", id: deleting.id, body: { version: deleting.version } }); }}
 />

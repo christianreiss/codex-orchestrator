@@ -1,8 +1,10 @@
 <script lang="ts">
+  /** Codex's experimental background compaction, one switch over the stored config document. */
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { authStore } from "#lib/stores/auth.ts";
   import { nativeSettingsApi, nativeSettingsKeys, type EngineConfig } from "#lib/api/nativeSettings.ts";
-  import SettingRow from "./SettingRow.svelte";
+  import { rowReport, SettingsRow } from "#lib/components/page/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import { codexAsyncCompactionEnabled, setCodexAsyncCompaction } from "./codex-compaction";
 
   const qc = useQueryClient();
@@ -12,34 +14,27 @@
   }));
   const mutation = createMutation(() => ({
     mutationFn: async (enabled: boolean) => {
-      if (!query.data) throw new Error("Load Codex settings before changing compaction.");
       const latest = await nativeSettingsApi.get("codex");
       qc.setQueryData(nativeSettingsKeys.config("codex"), latest);
       const settings = setCodexAsyncCompaction(latest.settings ?? {}, enabled);
       const rendered = await nativeSettingsApi.render("codex", settings);
       return nativeSettingsApi.store("codex", rendered.settings, latest.sha256 ?? null, latest.revision);
     },
-    onSuccess: stored => {
+    onSuccess: (stored) => {
       qc.setQueryData(nativeSettingsKeys.config("codex"), stored);
       void qc.invalidateQueries({ queryKey: ["settings"] });
     },
   }));
-  let checked = $state(false);
-  $effect(() => {
-    const current = codexAsyncCompactionEnabled(query.data?.settings ?? {});
-    if (!mutation.isPending) checked = current;
-  });
-  async function save(enabled: boolean) {
-    checked = enabled;
-    try { await mutation.mutateAsync(enabled); }
-    finally { checked = codexAsyncCompactionEnabled(query.data?.settings ?? {}); }
-  }
+  const enabled = $derived(codexAsyncCompactionEnabled(query.data?.settings ?? {}));
 </script>
 
-<SettingRow id="codex-async-compaction" bordered={false}
-  label="Async compaction"
-  description={query.isError ? "Could not load Codex settings. Reload the page to retry." : "Experimental: prepares conversation compaction in the background. Codex 0.163.0 still marks it under development and off by default, so the fleet leaves it off unless enabled here (requires Codex 0.163.0+). Changes save immediately and apply on the next config sync."}
-  {checked}
-  disabled={!$authStore.can("content.manage") || !query.data || query.isError || mutation.isPending}
-  onCheckedChange={save}
-/>
+<SettingsRow id="codex-async-compaction" label="Async compaction" description="Codex shortens a long conversation in the background." descriptionId="codex-async-compaction-help" labelFor="codex-async-compaction-toggle" {...rowReport(mutation, query)}>
+  {#snippet info()}
+    <p>Experimental: Codex still marks it as under development and leaves it off.</p>
+    <p>Needs Codex 0.163.0 or newer. Hosts follow with their next sync.</p>
+  {/snippet}
+  {#snippet control()}
+    <Switch id="codex-async-compaction-toggle" bind:checked={() => enabled, () => {}} aria-describedby="codex-async-compaction-help" onCheckedChange={(next) => mutation.mutate(next)}
+      disabled={!$authStore.can("content.manage") || !query.data || query.isError || mutation.isPending} />
+  {/snippet}
+</SettingsRow>

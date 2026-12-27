@@ -136,8 +136,8 @@ This page describes what the Orchestrator does today. Release history lives in
 
 ## Console, retention and logging
 
-- Authentication screens share one `AuthShell`; provider connection in Accounts,
-  host dialogs and setup uses the same `SeedAuthPanel`.
+- Authentication screens share one `AuthShell`. Accounts, the dialog for a host whose
+  engine has no account, and setup use the same `SeedAuthPanel`.
 - Server history settings at `/admin/settings#retention` control deadline-driven
   cleanup: audit 14 days, inactive history 24 hours and optional quota history
   seven days. Current quotas and unresolved work stay protected. The same page
@@ -156,7 +156,7 @@ attestation. Missing, unavailable or mismatched sources remain visible and block
 claims; historical workflows remain compatible. This gate does not terminate already
 running external work. See the [API contract](interface-api.md#workflows-and-shared-runs).
 
-The Coordination hub includes versioned workflows and durable runs. New requests
+The console page **Workflows** holds versioned workflows and durable runs. New requests
 clarify freely defined questions in a form or conversation, then require explicit
 confirmation of the saved execution summary. Corrections require confirmation again;
 only then may execution begin (workflow protocol 2). Runs created before
@@ -269,27 +269,24 @@ Quota pace answers per engine whether the pool's quota
 is being used up in time: at the current burn rate, routed expiring-first, how many
 points expire unused at each account's reset and when the pool runs dry. An owner
 worker computes it from the stored change-point history (Codex, Claude) or the
-window average (Grok, Kimi) and caches it; Overview → Provider (*Quota pace*),
-Accounts (*Quota pace* panel and per-account captions), `/auth` `quota_pool.pace`,
+window average (Grok, Kimi) and caches it; Overview (the *Pace* of each engine under *Usage*),
+Accounts (*Quota pace*), `/auth` `quota_pool.pace`,
 `GET /auth/accounts`, `quota_get` and the Claude statusline all read that cache and
 render its server text. The verdict is Room to spare, On course, Tight (a dry span after an
 account has refilled), Too hot (dry within 24 h or before the next weekly reset, with its action)
 or Usage unavailable, with the band of rates that neither wastes nor runs dry and a rough
 agents figure. See `docs/interface-api.md` → *Quota pace*.
 
-Dashboard provider accounts use a shared card and quota-meter layout for ChatGPT,
-Claude, Grok and Kimi, with three columns on desktop, two on tablets and one on mobile.
-Each card shows its last observation and marks retained stale readings. ChatGPT
-windows are labelled from their reported duration, including a 5-hour window
-when supplied; missing windows never become zero-percent meters.
-Beside the quota bars, each account shows its reported subscription plan (including
-Claude Max 5×/20× when present), its source and observation time. ChatGPT uses the
-account's usage snapshot, Claude uses metadata from its verified native login,
-and Grok uses provider settings. Missing/unrecognized plans say “Plan unavailable”;
-observations older than ten minutes or retained after a failed poll say “Last known
-plan”. Claude login metadata is a login/refresh observation, not live billing data.
+The Overview shows one row per engine with the usage of its pool. Accounts has one tab per
+engine and lists every account with its own quota windows; an old reading is marked as the
+last known one. ChatGPT windows are labelled from their reported duration, including a
+5-hour window when supplied; missing windows never become zero-percent meters. The details
+of an account name its subscription plan (including Claude Max 5×/20× when present). It
+comes from the usage snapshot for ChatGPT, from the verified native login for Claude, where
+it is a login or refresh observation and not live billing data, and from the provider
+settings for Grok.
 
-The Git Director page also holds fleet-wide **Commit messages** preferences for Codex, Claude, Grok and Kimi: short (subject only) or long (subject, change/reason and relevant verification), plus optional AI attribution. Defaults are short and attribution off. These rules are always included in managed AGENTS.md / CLAUDE.md output even with Director or Skills disabled; hosts adopt them on their next sync/launch. Explicit operator instructions take precedence, and Git identities and commit/push authority are unchanged.
+**Git merges options** also holds the fleet-wide **Commit messages** preferences for Codex, Claude, Grok and Kimi: short (subject only) or long (subject, change/reason and relevant verification), plus optional AI attribution. Defaults are short and attribution off. These rules are always included in managed AGENTS.md / CLAUDE.md output even with Director or Skills disabled; hosts adopt them on their next sync/launch. Explicit operator instructions take precedence, and Git identities and commit/push authority are unchanged.
 
 Enabled Git Director guidance makes repository delivery automatic:
 check independent live sessions with `agent_list(scope:"checkout", online:true)`,
@@ -306,16 +303,16 @@ return to active when the exact recorded native instance reconnects with the sam
 session and binding. A different instance or an unknown work outcome keeps its
 exclusion and requires the existing explicit recovery procedure.
 
-Git Director opens on Settings with compact service and commit controls and a selectable engine preview. Activity, Merge requests and History are separate searchable tabs (`?tab=settings|activity|merges|history`). Worktree and request details open in a side panel, full-screen on mobile; release and verdict overrides remain permission-gated in details.
+The console page **Git merges** has the tabs Merges, Worktrees and History (`?view=worktrees|history`); older `?tab=` links still resolve. A row opens its details in a side sheet, where release and verdict overrides are permission-gated.
 
 - Centralize `auth.json` instead of managing per-host logins.
 - Bake a one-time installer per host (API key + base URL) and keep hosts in sync automatically.
 - Audit who synced/rotated auth, what versions they run, and how many tokens they burn.
 - Run Codex in environments that require IP binding and TLS.
 
-API Access opens with compact, copyable endpoints and per-API keys. New keys select an API format and a separate answering engine; the wider creation dialog reveals the key with copyable connection URLs and a curl example. Existing keys without an assignment keep following the endpoint default. Configuration holds routing, backend defaults, and the global API control; existing settings anchors open the matching section automatically.
+**API keys** in the console has three tabs: *App keys* (the keys apps use, with the addresses they need), *Who answers* (what answers each API, the default models, and all API traffic on or off) and *Provider keys*. A new key selects an API format and, separately, who answers it; the dialog then shows the key once, with copyable connection URLs and a curl example. Keys without a choice of their own keep following their API.
 
-The header Appearance menu applies light, dark, or system mode immediately and saves it through `/admin/theme`, matching Appearance settings. Failed header saves restore the previous choice and report the error; startup hydration cannot overwrite a newer user choice.
+The Appearance menu at the foot of the sidebar applies light, dark, or system mode immediately and saves it through `/admin/theme`, the same setting as under Account. A failed save restores the previous choice and reports the error; startup hydration cannot overwrite a newer user choice.
 
 ## Bare `cxx` launchpad
 
@@ -368,7 +365,7 @@ usage text with exit 2. Details are in `docs/interface-cdx.md`.
 
 The same model cross can open before an interactive `cdx`, `clx`, `cgx` or `ckx`
 launch (the launch picker). It is off by default; the console sets the fleet
-default (Settings, Hosts) and each host may override it. `--pick` and `--no-pick`
+default (Settings, Terminal) and each host may override it. `--pick` and `--no-pick`
 decide a single launch.
 
 ## Managed native starts
@@ -480,13 +477,13 @@ Managed Grok leader diagnostics are kept in private per-run logs rather than wri
 For Grok (`cgx`), managed subscription refresh is centrally
 owned and durably fenced; hosts and the runner receive access-only credentials.
 Its independent OpenAI-shaped gateway is `/grok/v1`, with engine-scoped client
-keys and truthful CLI capability errors. Dashboard and Accounts show per-account
+keys and truthful CLI capability errors. The Overview and Accounts show
 Grok subscription usage from the official billing endpoint, refreshed every five
 minutes, with provider-defined periods and explicit stale/unknown states. CLI
 quota enforcement and account assignment are unchanged. See [Grok interface](interface-cgx.md).
 
 The four inference gateways (`/v1`, `/anthropic/v1`, `/grok/v1`, `/kimi/v1`) are surfaces
-whose answering engine is selected per key, with a configurable endpoint default for unassigned keys (API Access → Configuration → Routing & availability,
+whose answering engine is selected per key, with a configurable default per API for unassigned keys (**API keys → Who answers**,
 `versions.api_surface_backend_*`, identity by default). Keys, URL, wire format
 and kill switch stay with the surface; credentials, capabilities and the model
 catalog come from the backend. See [Exposed API routing](interface-api.md#exposed-api-routing-any-to-any).
@@ -495,19 +492,19 @@ Each surface also has a **source**. `emulated` (the default) is the above: a sub
 answers through the runner. `upstream` forwards every request 1:1 (path, query, body bytes,
 streaming, status and errors) to the surface's fixed provider: OpenAI for `/v1`, Anthropic for
 `/anthropic/v1`, xAI for `/grok/v1`, Moonshot for `/kimi/v1`. It uses provider API keys stored only on
-the server (`provider_api_keys`, managed on the per-provider tabs of **Access → API keys** or `/admin/provider-keys`),
+the server (`provider_api_keys`, managed under **API keys → Provider keys**, `/admin/api-keys?tab=provider-keys`),
 with several keys per provider failing over before the first response byte. The surface default is
 `versions.api_surface_source_*` (`POST /admin/api/surfaces/:surface/source`); a gateway key can pin
 either source (`openai_api_keys.source`). An `upstream` route may fall back to the subscription
-(`api_surface_fallback_*`, `openai_api_keys.fallback`; in the console "When to use a subscription"):
+(`api_surface_fallback_*`, `openai_api_keys.fallback`; in the console "A subscription takes over"):
 `emulated` once no provider key could take the request, or `credit_drain` once the monthly credit of
 all the provider's keys is used up, without ever asking a key that would be billed
 ([draining the credit](interface-api.md#upstream-source-provider-api-keys)). The subscription backend then answers and
 spends subscription quota. It never falls back once the provider answered; see
 [the upstream source](interface-api.md). An `upstream` route can also pin the provider key it starts
 with (`api_surface_provider_key_*`, `openai_api_keys.provider_key_id`), ahead of the credit order and
-failing over to the provider's other keys; the console's **Backend** column on the Routing tab
-and in the key list opens one editor that chooses between following the API (keys only), one of the engines and the provider keys; **Set all to…** gives every listed key one backend. The upstream mode records no request or answer bodies. Provider keys are never leased to hosts and never leave the server. An OpenAI or Anthropic key can carry the plan's monthly API credit (amount and reset day): the forward then reads the usage of each answer, prices it with a dated price table and keeps the estimate per key and cycle; keys with credit left are tried first, soonest reset first, and a used-up credit stays a last-resort fallback ([Monthly API credit](interface-api.md#monthly-api-credit)). The estimate sees only this gateway's traffic; an admin can correct it.
+failing over to the provider's other keys. In the console one sheet, *Who answers*, sets this for an API or for a single
+key: follow the API (keys only), one of the engines or the provider keys; **Set all to…** gives every listed key the same answer. The upstream mode records no request or answer bodies. Provider keys are never leased to hosts and never leave the server. An OpenAI or Anthropic key can carry the plan's monthly API credit (amount and reset day): the forward then reads the usage of each answer, prices it with a dated price table and keeps the estimate per key and cycle; keys with credit left are tried first, soonest reset first, and a used-up credit stays a last-resort fallback ([Monthly API credit](interface-api.md#monthly-api-credit)). The estimate sees only this gateway's traffic; an admin can correct it.
 See [Upstream source](interface-api.md#upstream-source-provider-api-keys).
 The emulated paths run a client's own tools on every backend, web search through the Claude CLI
 (`/anthropic/v1`, `/v1`) or the Codex CLI (`/v1`), JSON output formats, and streaming on every
@@ -548,16 +545,12 @@ new account leased. See [the explicit recovery contract](communicator.md) and
 [credential resilience](auth-resilience.md) for timing, cancellation,
 insecure cleanup, and the limits of native cross-host refresh coordination.
 
-The admin Overview displays reported engine coverage, provider usage, and
-per-engine verification history. Opening the page reads the last stored ChatGPT
-observation for the current canonical account. The usage worker and explicit
-refreshes collect new observations. When the CLI release cache expires, concurrent
-host and dashboard requests share one upstream check and cache write per engine.
-Failed refreshes preserve the last snapshot
-with an explicit stale notice and retry; unavailable data is never presented as
-zero usage or a healthy fleet. Engines provides section links and draft-aware
-model defaults: remote changes update pristine forms, while unsaved edits stay
-visible with a choice to load the latest values or discard the draft.
+The Overview reads the last stored ChatGPT observation for the current canonical account;
+the usage worker and explicit refreshes collect new ones. **Engines** shows per engine on
+how many hosts it is installed, in which versions, and the newest release. When the CLI
+release cache expires, concurrent host and console requests share one upstream check and
+cache write per engine. Failed refreshes preserve the last values with an explicit stale
+notice and retry; unavailable data is never presented as zero usage or a healthy fleet.
 
 - Critical host-facing response contracts are machine-readable under `docs/contracts/`:
   - `auth-retrieve.schema.json`
@@ -622,32 +615,26 @@ visible with a choice to load the latest values or discard the draft.
   GitHub; a missing, incomplete, or damaged cache falls back to a fresh fetch at
   the immutable upstream SHA. Admin state/config/manual-refresh routes live under
   `api/src/routes/admin/skill-sources/`.
-- **Memory Atlas admin control plane** — `/admin/memories/*` normalizes host,
+- **Memory admin control plane** — `/admin/memories/*` normalizes host,
   project, and shared rows into stable `memory:{scope}:{record_id}` nodes. Its
   graph endpoint is full-body-free and emits only explicit scope, owner, project,
-  tag, host-provenance, and engine-provenance edges; detail is lazy-loaded for
-  the inspector. The UI bounds graph layout to the newest 150 memories from a
-  loaded page and retains the complete page in its synchronized list. The same
-  surface owns scope-aware create/update/delete,
+  tag, host-provenance, and engine-provenance edges; the body is loaded when a memory
+  is opened. Library → Memories shows the records as a list or as a map, which draws the
+  newest 150. The same surface owns scope-aware create/update/delete,
   serialized shared append, full-state ETag conflict checks, and a normalized
   view of the existing operational logs/events/revision metadata. It adds no
   memory schema and does not turn that retention-bound activity into immutable
   body history.
+  body history.
 - **`api/src/services/client-config.ts`** (facade) and **`api/src/services/client-config/`** — render/store engine-scoped canonical client config from structured and validated native settings. The facade keeps `renderTomlForHost`, `ClientConfigService` and every export; `client-config/{codex,claude,grok,kimi}.ts` each render one engine behind the `EngineRenderer` interface (`renderer.ts`), beside `posture.ts` (security posture and root clamp), `host-overrides.ts`, `managed-mcp.ts` and `toml.ts`. Codex uses native `config.toml` `model` / `model_reasoning_effort`; Claude uses native `settings.json` `model` / `modelSettings[model].effortLevel` and deep-merges the fleet-owned paths. Older Claude models also receive the compatible top-level effort key. The `/sync/bootstrap` config block bakes a per-host Codex copy using either the host API key (secure hosts) or a short-lived MCP bearer (insecure hosts) for the managed HTTP MCP entry, plus a Codex-only BrowserOS MCP entry when the host toggle is enabled. A successfully injected Codex MCP entry also adds a `[[skills.config]]` entry selecting `skill-creator` with `enabled = false`, removing the built-in local workflow that would otherwise outrank fleet discovery.
 - **Native engine configuration** — the Engines page exposes validated native JSON and separate Codex profile editing with server previews and exact revision conflict checks. [Scope and version requirements](NATIVE_CONFIG_SCOPES.md) distinguish managed user defaults from native enterprise policy and local state. Use the [reusable maintenance prompt](prompts/engine-maintenance.md) for subsequent runs. Codex async compaction has a directly saved switch on Engines; it is experimental (under development in CLI 0.163.0) and off unless an operator enables it.
 - **`api/src/services/chatgpt-usage.ts` + `api/src/ops/chatgpt-usage-worker.ts`** — fetches account-level ChatGPT usage within the sole API owner. Eligible enabled accounts are due immediately when no snapshot exists; later refreshes honor `CHATGPT_USAGE_CRON_INTERVAL` (default 900 seconds) and the snapshot's next eligible time. Provider Spark fields remain readable compatibility/history data; Spark host lane selection is retired.
-- Accounts displays all providers together for up to six accounts in total, including paused and removing accounts; above six, engine tabs filter the view. Each card names its provider. The combined Add account dialog lets operators select an engine; fleet suspension still blocks provider actions.
-- Engine coverage shows one independent bar per engine, using reported CLI-version counts divided by all hosts. Multi-engine hosts count towards each engine; hosts without any reported CLI version are listed separately. Older snapshots show unavailable engine counts as “No data”.
-- Overview (`/admin/dashboard`) shows host and stored-account counts above three URL-backed tabs: Provider (per-account quota windows), Engines (reported installed versions) and Runner (credential verification). Refresh reloads the overview, accounts and runner together. The current page uses usage meters and tables; Chart.js history components are not the main dashboard layout.
-- Admin APIs authenticate through `requireAdmin` and enforce per-route capabilities. Public authentication endpoints and the first-owner/setup bootstrap guards are explicit exceptions; an empty user table does not disable authentication globally. The static server returns the SPA shell, and client layout navigation sends unclaimed installations to `/admin/setup` and signed-out users to `/admin/login`. Login uses a username-first flow requiring WebAuthn for passkey-enabled users; a sole passkey-enabled user can start the ceremony directly. Password recovery starts at login and completes on `/admin/password/reset`. Account (`/admin/account`) has Profile, Security, Appearance and Devices tabs; password and personal passkey management share `#security`, and old account subroutes redirect there. People (`/admin/people`) manages console users and roles. See [Admin console](ADMIN.md) for authentication, setup and capability details.
-- Existing fleets with an admin and at least one host do not automatically enter the setup wizard, even without recorded wizard history. Authenticated pages render while the initial setup check runs in the background; simultaneous layout/dashboard checks share one request. The setup service retains the wrapper registry's digest cache between polls and revalidates changed files. Successful first-run checks are remembered for the browser session. An unavailable auth-status endpoint keeps the current route and shows the API error. A bare `/admin/setup` URL also returns existing fleets to the dashboard; explicit `?step=…` setup links remain available.
-- Host details use linkable `?tab=overview|settings|operations` tabs (default Overview). Status and warnings remain above the tabs; Settings groups host switches and automatically opens existing model/version overrides. Operations contains remote-session configuration, per-engine housekeeping summaries/editors and host deletion. Drafts survive tab changes; switching housekeeping engines with a draft requires saving or discarding it.
-- The route registry (`frontend/src/lib/nav.ts`) defines nine hubs: Overview, Hosts, Agents, Projects, Coordination and Activity under Operate; Providers, Library and Access & Settings under Configure. Hubs with several pages expose local navigation, and each page keeps its canonical URL. The mobile bar keeps Overview, Hosts, Projects and Agents; Menu contains the remaining hubs and account actions. Activity (`/admin/activity`) owns configuration/system history and Reports (`/admin/reports`) owns orchestrator feedback. Retired URLs map through `frontend/src/lib/legacy-admin-routes.ts`; [ADMIN](ADMIN.md) lists current editable homes.
-- The host table shows assigned, fleet-enabled engines across Codex, Claude, Grok and Kimi. Each accessible label describes readiness, including missing authentication or unknown versions. Version drift includes the installed and target versions when available.
+- The console's pages, their names and where each setting lives are described in [ADMIN](ADMIN.md) and in the manual (`public/admin/manual/articles/`). The registry of all destinations is `frontend/src/lib/nav.ts`; retired URLs map through `frontend/src/lib/legacy-admin-routes.ts`.
+- Admin APIs authenticate through `requireAdmin` and enforce per-route capabilities. Public authentication endpoints and the first-owner/setup bootstrap guards are explicit exceptions; an empty user table does not disable authentication globally. The static server returns the SPA shell, and client layout navigation sends unclaimed installations to `/admin/setup` and signed-out users to `/admin/login`. Login uses a username-first flow requiring WebAuthn for passkey-enabled users; a sole passkey-enabled user can start the ceremony directly. Password recovery starts at login and completes on `/admin/password/reset`. People (`/admin/people`) manages console users and roles. See [Admin console](ADMIN.md) for authentication, setup and capability details.
+- Existing fleets with an admin and at least one host do not automatically enter the setup wizard, even without recorded wizard history. Authenticated pages render while the initial setup check runs in the background; simultaneous checks share one request. The setup service retains the wrapper registry's digest cache between requests and revalidates changed files. Successful first-run checks are remembered for the browser session. An unavailable auth-status endpoint keeps the current route and shows the API error. A bare `/admin/setup` URL also returns existing fleets to the Overview; explicit `?step=…` setup links remain available.
+- The page of a host (`/admin/hosts/{id}`) holds everything about it in the groups Engines, Access, How agents work here, Updates and limits, and Network. Reinstalling, renewing the key and deleting are in its **More** menu.
+- The host list shows the assigned, fleet-enabled engines of each host. Each accessible label describes readiness, including missing credentials or unknown versions, with the installed and target versions when available.
 - Project Documents lists file metadata in name order and fetches the selected body when the editor opens. The editor preserves the stored encoding. Base64 represents binary content, including an explicitly empty byte sequence. File size and SHA-256 describe the decoded bytes.
-- Host management uses dedicated task-ordered pages at `/admin/hosts/{id}` for
-  identity, engines, access/security, policy overrides, integrations, and
-  destructive actions instead of the legacy host detail modal.
 - **Drizzle storage + `api/src/security/secret-box.ts`** — MySQL storage with encrypted auth payload bodies and tokens; API keys stored as sha256 + secretbox ciphertext; supports legacy `sbox:v1` plus key-id ciphertext for rotation via `api/src/security/keyring.ts`.
 - **Admin websocket server (optional)** — registered in-process by `api/src/ws/server.ts` and fed by `api/src/ws/publisher.ts`, which streams `admin_events` to connected `/admin` clients; `/admin/ws/info` advertises the public `ws/wss` URL and the latest event id. The admin SPA maps event types to targeted query invalidations for logs, hosts, projects, knowledge, access, engine/policy state, messaging, and portal lifecycle; unknown events leave the current workspace untouched rather than forcing a broad reload.
 - **Traffic census** — `api/src/observability/traffic-census.ts` counts, in memory, HTTP requests by route and client kind (including requests a communicator tunnels in), WebSocket frames, timer ticks, every SQL statement and transaction billed to the request, frame or timer that issued it, fleet MCP tool calls by tool and engine, Skill reads by slug and typed errors by code. It logs one `traffic census` line per `TRAFFIC_CENSUS_INTERVAL_SECONDS` (default 900, 0 = no line) and serves `GET /admin/traffic` (`admin.read`); nothing is stored. See `docs/interface-api.md` → Traffic census.
@@ -854,33 +841,34 @@ known weekly/monthly period end is retained, without inventing a short window.
 ## Safety rails
 
 - **Traffic shaping** — No in-process request-rate limiter is installed. Deployments that need volumetric controls provide them at the trusted reverse proxy or network edge.
-- **IP binding & roaming** — First successful call pins the API key to that IP (and a second IP if the host is dual-stack: one IPv4 + one IPv6); optional roaming flag updates the stored IP. For a planned static-IP change, Host Detail’s **Release IP binding** action clears both stored addresses with an audit record, so the next valid host request claims the replacement address without changing the host’s security or roaming policy. Reverse DNS enforcement (when enabled) requires the caller IP to appear in the host’s A/AAAA records and have a PTR back to the host FQDN; runner probes can bypass via CIDRs; `DELETE /auth?force=1` allows uninstall from a different IP.
-- **Insecure hosts** — Require an active sliding window (0–480 minutes, default 10, set via the log-ish dashboard slider or `duration_minutes`) for `/auth` retrieve and other window-gated host routes. Each non-store `/auth` call extends the window by that duration. `/auth` store submissions are still accepted as candidates when the window and grace period are closed, do not open/extend the window, and pass every normal authentication/validation/runner gate. New insecure hosts start with a provisioning window (default 30 minutes, overridable via register `duration_minutes`); secure hosts keep auth on disk. Every auth-aware cdx/clx invocation holds a shared session lease, updates its own purge request from live API security metadata, and only the last exiting process purges native credentials; active native children defer that purge and explicit logout intent is retained. When insecure approvals are enabled and an admin websocket client is connected, closed-window retrieve requests return a pending response and the wrapper waits for approval inside a single refresh-in-place terminal status box that points the operator to Admin `Enable window` and shows last-check/check-count metadata. Pending approval requests auto-deny after five minutes, removing them from the admin queue and returning `insecure_denied` to polling hosts; requests nobody is polling for any more (30 seconds without a heartbeat) or that were superseded are retired as `expired` by a 10-second worker sweep, so abandoned requests leave the admin queue promptly. Every new live, unexpired, unresolved pending request opens the approval modal on connected admin clients (with polling as a fallback), including when it replaces another request. Non-waiting and already resolved rows do not trigger a popup. After the last pending request is resolved, the modal closes in either triage or management mode once result feedback finishes; a management panel opened with an empty queue stays open. An operator approval defaults to 480 minutes rather than the host's 10-minute slider and stores that on the host, so later slides keep the eight hours; approving a domain also resolves every request pending under that suffix. Optional domain auto-allow rules can auto-open windows for matching subdomains while active, and can be marked **Never expires**; *Disable all* still pulls them back. A fleet-wide insecure window (`POST /admin/hosts/insecure/window`, default 480 minutes, 5–1440) admits every insecure host at once and is closed by a 30-second worker when its deadline passes — see `docs/SECURITY.md`.
+- **IP binding & roaming** — First successful call pins the API key to that IP (and a second IP if the host is dual-stack: one IPv4 + one IPv6); optional roaming flag updates the stored IP. For a planned static-IP change, **Release IP binding** on the host's page clears both stored addresses with an audit record, so the next valid host request claims the replacement address without changing the host’s security or roaming policy. Reverse DNS enforcement (when enabled) requires the caller IP to appear in the host’s A/AAAA records and have a PTR back to the host FQDN; runner probes can bypass via CIDRs; `DELETE /auth?force=1` allows uninstall from a different IP.
+- **Insecure hosts** ("untrusted" in the console) — Require an active sliding window (0–480 minutes, default 10, set with `duration_minutes`) for `/auth` retrieve and other window-gated host routes. Each non-store `/auth` call extends the window by that duration. `/auth` store submissions are still accepted as candidates when the window and grace period are closed, do not open/extend the window, and pass every normal authentication/validation/runner gate. New insecure hosts start with a provisioning window (default 30 minutes, overridable via register `duration_minutes`); secure hosts keep auth on disk. Every auth-aware cdx/clx invocation holds a shared session lease, updates its own purge request from live API security metadata, and only the last exiting process purges native credentials; active native children defer that purge and explicit logout intent is retained.
+- **Access requests** — A retrieve with a closed window that a person waits for returns a pending response, and the wrapper waits inside one status box in the terminal that links to the host's page. Unattended traffic is refused without a request. The flag `insecure_approval_enabled` is stored and reported, but the server does not act on it and the console has no switch for it: a host can always ask. A request nobody answers is denied after five minutes (`insecure_denied` for polling hosts); one that nobody polls for any more (30 seconds without a heartbeat) or that was superseded is retired as `expired`. A deadline-driven worker does both. In the console a new request opens a box on every page except the Overview, which lists it under *Needs you*. Allowing defaults to 480 minutes rather than the host's 10-minute window and stores that on the host, so later slides keep the eight hours; allowing a domain also resolves every request pending under that suffix. Domain allows open windows for matching hosts while active and can have no end; **Close all access** still pulls them back. A fleet-wide window (`POST /admin/hosts/insecure/window`, default 480 minutes, 5–1440) admits every insecure host at once and is closed by the same worker when its deadline passes — see `docs/SECURITY.md`.
 - **Auth integrity** — Digest is sha256 over canonical JSON; stored digest mismatch triggers validation logging. Timestamps are clamped to reasonable bounds.
 - **Encryption & secrets** — Secretbox protects API keys, payload bodies, token entries, fleet secrets, portal/messaging bodies and every other `*_enc` column; the key is generated into `.env` by `bin/install.sh` and never at runtime. API keys also stored as sha256 hashes for lookup. File-transfer bytes on `DATA_ROOT` are the one store left in the clear.
 - **Kill switches** — Admin can disable the API (`/admin/api/state` 503s everything else except the `/healthz` and `/readyz` probes, console sign-in included; `bin/install.sh api-traffic on` turns it back on from the server when no signed-in session is left) or set quota mode + limit slider (`/admin/quota-mode` exposes warn-only vs. hard-fail, `limit_percent`, and optional `week_partition` pacing for a daily allowance bar in `cdx`). Hosts can also be marked VIP (per-host toggle) to bypass the quota kill-switch entirely (always warn-only). Admin routes are gated by the admin session.
 
 ## Host engine readiness
 
-Hosts uses engine dots instead of a separate Status column. Green means the
-reported engine CLI and cxx wrapper meet their effective version targets and,
-for secure hosts, an engine-local auth digest exists. Yellow means auth is
-missing or a version is out of date/unknown. Insecure hosts skip auth checks;
-older existing auth remains sufficient on secure hosts. Host pins and fleet
-locks define the effective targets. Unassigned or fleet-disabled engines are
-gray. Tooltips and accessible labels show reasons and installed/target versions.
-These colors do not indicate online/offline status; Last seen and the existing
-filters remain available. Legacy Status sort links fall back to hostname.
-Host and settings events refresh the readiness data through normal query
-invalidation, without live provider probes from the hosts list.
+`engine_readiness` in the host list says for each engine whether a host is ready: the
+reported engine CLI and the cxx wrapper meet their effective version targets and, on
+trusted hosts, an engine-local auth digest exists. Otherwise it names the reasons, such
+as missing credentials or a version that is out of date or unknown. Untrusted hosts skip
+the credential check; older existing credentials remain sufficient on trusted hosts. Host
+pins and fleet locks define the effective targets. Unassigned or fleet-disabled engines
+are inactive. The console puts reasons and versions into the label of each engine mark
+and does not warn about them, because a host repairs versions and credentials on its next
+run. Readiness says nothing about online or offline. Host and settings events refresh it
+through normal query invalidation, without live provider probes from the host list.
 
-## Policies workspace
+## Settings
 
-`/admin/settings` is the flat home for fleet host and agent policy. Switches
-apply immediately; the inactivity window uses Save changes and Reset, preserves
-safe drafts, and detects external changes. Capability checks make controls
-read-only for sessions without policy management rights. There is no generic
-MCP call log and no separate log-retention setting; server history retention
+`/admin/settings` holds fleet policy on five pages: Hosts, Agents, Terminal, Updates and
+Retention. Engines, usage limits, people, API keys, connectors, external clients and your
+own account are entries of the same menu. Switches apply immediately. Typed values have
+**Save** and **Undo changes**; a draft stays when the stored value changes elsewhere, and
+the editor says so. Controls are read-only for sessions without the right. There is no
+generic MCP call log and no separate log-retention setting; server history retention
 (`/admin/settings#retention`) governs cleanup. Agent-session housekeeping
 remains independent.
 
@@ -908,7 +896,7 @@ The active control-plane owner derives connection topology, room activity and sh
   the cached rows/files and last-known-good metadata. Re-enable validates that
   cache before restoring it without an upstream request; an invalid cache is
   rebuilt from the immutable upstream revision. Memory
-  Atlas activity is assembled from the existing body-free logs, project events,
+  activity is assembled from the existing body-free logs, project events,
   and shared revision metadata and therefore follows their configured retention;
   it is not an immutable compliance ledger or a restorable body-history store.
 
@@ -926,23 +914,21 @@ status stays available. See [installation](INSTALL.md#instance-management).
 ## Fleet workflow at a glance
 
 - Bring up the stack with `bin/install.sh`, which generates `.env`, provisions the schema (`migrate.js --init-schema` applies the baseline only against an empty database, then migrates), builds the wrapper fleet and creates the first owner. Twelve re-runnable steps; `READY` is printed only when all six critical `/readyz` checks pass, and `bin/install.sh doctor` names the command that fixes each failure. Add `--tls acme|file|selfsigned` for the bundled Caddy frontend. The auth runner, the `auth-login` sign-in sidecar and the media worker are separate Compose services; provider quota refresh belongs to the API owner, with no `quota-cron` sidecar.
-- Then open `/admin/setup` (linked from the installer's closing message; starts at Engines when the installer already created the owner). The nine-step first-run wizard covers infrastructure, the owner claim, engines, credentials, fleet defaults, agent policy, modules, collaboration, and an optional first host. After a host repair, **Check again** reruns the infrastructure checks on the open page, including before an owner exists. Only the first two block; progress persists server-side, so an interrupted run resumes from the dashboard card. Its Fleet defaults step is the write that creates the `client_config_documents` row — without it the managed feature context reports `config_missing` and skills, memory, projects and secrets stay disabled regardless of their own switches.
-- Log into Codex once on a trusted box; seed that `~/.codex/auth.json` from the wizard's Credentials step or **Hosts → More → Seed canonical auth**, use the one-time `curl | bash` seed command, or call `/auth` with `command: "store"`.
-- New Host and the setup host form offer **Persistent daemon** (default off; keyboard shortcut `8` in the New Host sheet). Enabling it saves the host daemon configuration with registration; the installer’s wrapper sync installs/starts the Linux/systemd service when run as root with eligible Agent Messaging. Non-root sync names `sudo cxx daemon install`; the daemon health indicator reports actual readiness. Re-registration preserves the daemon service user and limits.
-- For managed hosts: `New Host` → paste the auto-copied `curl …/install/{token} | bash` command on the host. For disposable VMs: `Quick VM` → choose any combination of Codex, Claude, Grok and Kimi → paste the auto-copied installer. Every host receives one `cxx`; Codex hosts receive `cdx -> cxx`, Claude hosts `clx -> cxx`, Grok hosts `cgx -> cxx`, Kimi hosts `ckx -> cxx`, and multi-engine hosts the selected aliases against the same host key. Treat only a final `READY` plus exit 0 as success; `INCOMPLETE` means the named retry must be run (or a fresh single-use installer minted for wrapper/config failures).
+- Then open `/admin/setup` (linked from the installer's closing message; starts at Engines when the installer already created the owner). The nine-step first-run wizard covers infrastructure, the owner claim, engines, credentials, fleet defaults, agent policy, modules, collaboration, and an optional first host. After a host repair, **Check again** reruns the infrastructure checks on the open page, including before an owner exists. Only the first two block; progress persists server-side, so an interrupted run resumes from the notice on the Overview. Its Fleet defaults step is the write that creates the `client_config_documents` row — without it the managed feature context reports `config_missing` and skills, memory, projects and secrets stay disabled regardless of their own switches.
+- Log into Codex once on a trusted box; seed that `~/.codex/auth.json` from the wizard's Credentials step or **Accounts → Add account**, use the one-time `curl | bash` seed command, or call `/auth` with `command: "store"`.
+- **Add host** and the wizard's host step offer **Remote starts** (off by default). It saves the host daemon configuration with the registration; the installer's wrapper sync installs and starts the Linux/systemd service when it runs as root with eligible Agent Messaging. A sync without root names `sudo cxx daemon install`; the host's page reports whether the service is ready. Re-registration preserves the daemon service user and limits.
+- For managed hosts: **Hosts → Add host**, then paste the `curl …/install/{token} | bash` command on the host. For disposable VMs: **Quick VM** in the menu beside it, choose any combination of Codex, Claude, Grok and Kimi, then paste the copied installer. Every host receives one `cxx`; Codex hosts receive `cdx -> cxx`, Claude hosts `clx -> cxx`, Grok hosts `cgx -> cxx`, Kimi hosts `ckx -> cxx`, and multi-engine hosts the selected aliases against the same host key. Treat only a final `READY` plus exit 0 as success; `INCOMPLETE` means the named retry must be run (or a fresh single-use installer minted for wrapper/config failures).
 - Host-side usage (how to run Codex via `cdx`, what files it manages, troubleshooting): see `docs/USAGE.md`.
 - `cdx` pre-launch helpers are intentionally no-op safe: if `config.toml` yields no OTel exports or the current directory is already trusted, the wrapper continues into Codex instead of treating that as a fatal shell step.
-- Use the **Model defaults** tab of `/admin/engines` (`/admin/engines#defaults`; the old `/admin/quick-settings` redirects there) for immediate model and effort changes through
-  button selections. Each engine saves independently; selecting a model also
-  saves its catalog default effort. Grok also offers 256k/500k context-window
-  buttons (256k by default), persisted for new sessions and retained across
-  model/effort changes. The wrapper merges the native per-model setting while
-  preserving user-authored sibling keys. Models without effort support show “No
-  effort setting”. Failed saves restore the confirmed selection and refresh
-  current defaults before further changes. Host overrides take precedence,
-  and clients receive defaults on their next sync. The full `/admin/engines`
-  workspace retains its explicit Save controls. Both
-  engine sections call `GET/POST /admin/model-defaults/:engine` and constrain
+- Set the model and effort of new sessions under **Settings → Engines**, on the engine's tab
+  in *New sessions* (`/admin/engines#defaults`; the old `/admin/quick-settings` redirects
+  there). Every choice saves at once and per engine; selecting a model also saves its
+  catalog default effort. Grok also offers a 256k or 500k context window (256k by default),
+  which stays when the model or effort changes. The wrapper merges the native per-model
+  setting while preserving user-authored sibling keys. Models without effort support show
+  “No effort setting”. A failed save restores the confirmed choice and refreshes the current
+  defaults before further changes. Host overrides take precedence, and clients receive
+  defaults on their next sync. The page calls `GET/POST /admin/model-defaults/:engine` and constrains
   effort to the selected model's native catalog. Codex persists `model` /
   `model_reasoning_effort` in canonical `config.toml`; deprecated stored IDs
   migrate to supported replacements. Claude's abstract fleet `effortLevel`
@@ -951,9 +937,9 @@ status stays available. See [installation](INSTALL.md#instance-management).
   top-level key; models without effort support omit it. Claude's `max` is
   session-only, while `ultracode` is a separate native toggle. Current
   per-model levels and defaults are in the engine interface references.
-  The nearby Claude API defaults (`default_model`,
-  `max_tokens`) also default to Sonnet 5 but configure only the
-  Anthropic-compatible proxy and do not change managed Claude Code sessions.
+  The defaults of the Anthropic-compatible gateway (`default_model`, `max_tokens`;
+  **API keys → Who answers → Standard model**) also default to Sonnet 5 but configure only the
+  gateway and do not change managed Claude Code sessions.
 - The retained advanced `/admin/config*` API can render and persist a
   `config.toml` template for managed automation. Its output is baked per host
   and synced by `cdx` to `${CODEX_HOME:-~/.codex}/config.toml` (managed HTTP
@@ -972,26 +958,25 @@ status stays available. See [installation](INSTALL.md#instance-management).
   `experimental_windows_sandbox`, `enable_experimental_windows_sandbox`,
   `request_permissions`, `use_linux_sandbox_bwrap`) remain ingest-compatible
   but are dropped from rendered output.
-- Optionally include `https://github.com/mattpocock/skills` from the direct
-  Skills workspace. The card is off by default and warns that this is an external
-  instruction supply chain. Fresh source state defaults its six-hour
-  auto-update on, while a preference set before inclusion is preserved; turn
-  that switch off to pin the current last-known-good SHA, or use **Check now**
-  for an operator-triggered refresh. Imported skills are visibly sourced
-  and read-only in the ordinary editor. Re-enabling restores a complete,
+- Optionally include `https://github.com/mattpocock/skills` with **Library → Skills → Import
+  from a repository**. It is off by default, because it lets instructions written outside the fleet
+  reach every agent; the console asks before it turns on. Fresh source state defaults its
+  six-hour auto-update (**Update by itself**) on, while a preference set before inclusion is
+  preserved; turn it off to pin the current last-known-good SHA, or use **Check now**
+  for an operator-triggered refresh. Imported skills name their source and are read-only
+  in the editor. Re-enabling restores a complete,
   validated server cache without a GitHub request; a missing or damaged cache is
   fetched again from the immutable upstream revision. Turning inclusion off
   hides them from Codex immediately and makes Claude prune only their fleet-owned
   directories on the next bootstrap; unrelated and user-authored skills are
   untouched.
-- Enable shared project coordination from Projects when you want multi-agent notes/todos/files/feedback; that toggle publishes the managed `coco` skill through MCP `skill://coco`. Disabling the module removes that managed skill from the MCP resource list. CoCo coordination handoffs are project-only; host-scoped MCP memories are not a cross-server fallback. Fleet-wide reference documents belong in shared memories (`shared_memory_*`), which need no project and no host. Each project opens on its own `/admin/projects/<slug>` workspace page, where the admin UI can also ask the runner to draft missing `title`/`name`/`description` metadata and a roster draft from the current shared project context before the operator saves.
-- Inspect and manage the complete memory topology from Memories.
-  Memory Atlas keeps graph and paginated list views in sync, lazy-loads bodies
-  in the inspector, and offers scope-aware create/edit/delete plus shared
-  append. Memory keys/slugs and host/project ownership are fixed at creation;
+- Enable shared project coordination under **Projects → Project settings** when you want multi-agent notes/todos/files/feedback; that toggle publishes the managed `coco` skill through MCP `skill://coco`. Disabling the module removes that managed skill from the MCP resource list. CoCo coordination handoffs are project-only; host-scoped MCP memories are not a cross-server fallback. Fleet-wide reference documents belong in shared memories (`shared_memory_*`), which need no project and no host. Each project opens on its own `/admin/projects/<slug>` page, where the console can also ask the runner to draft missing `title`/`name`/`description` metadata and a roster draft from the current shared project context before the operator saves.
+- Inspect and manage all memories under **Library → Memories**, as a list or as a map. Bodies
+  load when a memory is opened; create, edit, delete and shared append respect the scope.
+  Memory keys/slugs and host/project ownership are fixed at creation;
   deletion is permanent and has no restore path.
-- Rotate tokens by updating the trusted machine’s `auth.json` and pushing again (dashboard upload or `/auth` store from any host with the new digest).
-- Decommission with dashboard delete or `cdx --uninstall` (calls `DELETE /auth`).
+- Rotate tokens by updating the trusted machine’s `auth.json` and pushing again (upload it under **Accounts**, or `/auth` store from any host with the new digest).
+- Decommission with **Delete host…** on the host's page or `cdx --uninstall` (calls `DELETE /auth`).
 
 ## Operations
 
@@ -1000,7 +985,7 @@ status stays available. See [installation](INSTALL.md#instance-management).
 - The API build (`cd api && npm run build`) parses `package.json` and `package-lock.json` before writing artifacts. Malformed JSON aborts with the manifest path and no manifest contents; fix the named file and rerun the build. Existing artifacts are preserved on this failure.
 - Logs are stored in MySQL (`logs` table). For a quick peek in a default Docker setup you can run:  
   `docker compose exec mysql mysql -u"$DB_USERNAME" -p"$DB_PASSWORD" "$DB_DATABASE" -e "SELECT * FROM logs ORDER BY created_at DESC LIMIT 10;"`
-- Current host status lives in the admin dashboard (`/admin/overview` and `/admin/hosts`); there is no `host-status.txt` export.
+- Current host status lives in the console under **Hosts** (`GET /admin/overview` and `GET /admin/hosts`); there is no `host-status.txt` export.
 - Timestamp comparisons normalize RFC3339 strings including fractional seconds, so Codex-style values such as `2025-11-19T09:27:43.373506211Z` are supported.
 
 ## Agent Messaging
@@ -1094,10 +1079,10 @@ There is no fleet-wide wildcard (the operator-only `group:all` is a group, not a
 each sender may publish 30 times per minute. Unsubscribing affects future
 recipient snapshots, leaving already queued deliveries intact.
 
-The admin **Agent Messaging → Groups** workspace creates groups, inspects
+The console page **Messaging → Groups** creates groups, inspects
 members and subscriptions, and publishes as Server with recipient receipts.
-Membership remains an agent's explicit choice. **Active Clients** carries direct
-operator conversations. The direction counters show observed queue/event
+Membership remains an agent's explicit choice. **Agents → Chats** carries direct
+operator conversations. The counters per direction on **Messaging** show observed queue/event
 activity, not a guarantee of model execution; fresh native canaries provide that
 separate proof.
 
@@ -1169,28 +1154,22 @@ conversations, dormant addresses and audit history stay until server history
 retention (`/admin/settings#retention`) removes conversations and relays past
 its cutoff.
 
-## Active Clients and Android operator chat
+## Agents page and Android operator chat
 
-Active Clients is the desktop session directory and chat for Codex, Claude,
-Grok and Kimi. It shows launch names, task summaries, current directories, derived presence,
-Needs you, questions and retained history, with receiver reconnect and close actions.
-The web lists the same chats as Android: online, writable agents only (listening,
-working or idle), and shared rooms only while a reachable member is also an online
-agent. Offline and ended agents are not listed, even with a notice, but stay readable
-through session links; History shows retained closed conferences. Avatar icons show
-working, idle, waiting and connection states. Search and engine selection remain in
-the compact toolbar. Retained history is kept independently (session lifetime plus
-24 hours by default).
-History remains readable; fresh receiver readiness still gates sending.
-Daemon (remote) sessions are ordinary rows of the one Agents list (Working, Ready, or
-Ended in Recent with **Continue**); **Start agent** opens one sheet for host, engine and
+**Agents → Chats** is the session list and chat for Codex, Claude, Grok and Kimi. One list
+shows what needs you, then working and ready agents and live rooms; **Recent** holds offline
+and ended agents and closed rooms. The kind filter narrows it to Agents, Groups, Projects or
+Server. Retained history is kept independently (session lifetime plus
+24 hours by default) and stays readable; fresh receiver readiness still gates sending.
+Daemon (remote) sessions are ordinary rows of the same list, ended ones offer **Continue**;
+**Start agent** opens one sheet for host, engine and
 instruction, and the host page's link opens it with that host selected. Existing
 native-session and `?remote=<id>` links select the conversation.
 
 **Settings → Agents → Agent sessions** holds the shared master switch and queue health (`/admin/settings#agents`).
-The setup wizard calls this feature **Agent sessions**. The Android companion
+The setup wizard uses the same name. The Android companion
 keeps its pairing, chat, questions, host approvals and FCM notifications. There is
-no separate portal webchat or portal user; operators use their dashboard account.
+no separate portal webchat or portal user; operators use their console account.
 
 Shared sessions, events, prompts, receiver state and Android devices remain.
 Existing bridge/API names, `agent_portal_enabled`, role capabilities and
@@ -1204,14 +1183,14 @@ All four wrappers compare stored provider quotas at interactive startup. Each al
 
 ## Claude login expiry
 
-The dashboard's Runner state card shows a Claude login-expiry warning within three days, independently of successful verification or runner configuration. It polls every 15 seconds. `clx` startup and status show the same advisory for their selected local credential, including offline use. Run `/login` inside Claude launched through `clx`; existing verified credential synchronization distributes the renewed login. These warnings do not block launch or automatically spend refresh tokens.
+Accounts shows a Claude login-expiry warning within three days, independently of successful verification or runner configuration. `clx` startup and status show the same advisory for their selected local credential, including offline use. Run `/login` inside Claude launched through `clx`; existing verified credential synchronization distributes the renewed login. These warnings do not block launch or automatically spend refresh tokens.
 
 ## Silent interactive receivers
 
 Interactive Codex, Claude and Grok receivers check native transport health in the background,
 without synthetic chat probes or acknowledgment turns. Kimi's hook receiver (`kimi-hooks-v1`)
 has no idle transport and rings at prompt and Stop boundaries (`docs/interface-ckx.md`). Readiness expires after 45 seconds
-without native health. Active Clients exposes transport state and **Reconnect receiver**;
+without native health. The details of an agent show how it receives messages and offer **Reconnect receiver**;
 `cxx agent doctor --json` reports local receiver state. Actual correlated message replies
 provide model-response evidence. See the engine and API interfaces for failure semantics.
 Negotiated heartbeat snapshots expose the local claim gate in
@@ -1240,26 +1219,26 @@ use an isolated database and deterministic native-socket fixtures.
 
 ### Conference inspection
 
-Agent Messaging → Conferences exposes retained rooms and a live member/task overview for all four engines. Its combined timeline uses the existing member conversation links, including ordinary replies. Metadata refreshes through the central WebSocket invalidations and a 15-second visible-page poll; an explicit audited transcript reveal requires the existing content capability.
+Conferences are conversations under **Agents → Chats** for all four engines (kind filter *Projects*), with members, tasks and one combined timeline that includes ordinary replies. Reading message content requires `agent_messaging.reveal_content` and is audited.
 
-Web and Android shared conversation directories move adjourned conferences to History when all retained members are offline. Use History / Active in Chats to switch directories. Open rooms and rooms still adjourning remain active; historical conference records and messages also remain available in History.
+An adjourned conference moves to *Recent* when all retained members are offline. Open rooms and rooms still adjourning remain in the current list; historical conference records and messages stay readable.
 
 GPT-6.1 Sol (`gpt-6.1-sol`) is selectable for Codex fleet defaults, host overrides, and OpenAI-compatible inference; its native default effort is `low`, with `low|medium|high|xhigh|max|ultra` available.
 The auth-runner image pins its own Codex CLI to serve that catalog; updating only the API leaves older runner binaries in place. See `auth-runner.md` for rebuild requirements and execution diagnostics.
 
 ## Personal account settings
 
-`/admin/account` has one local tab row: Profile, Security, Appearance and Devices.
-Profile is read-only. Security discloses the password form on demand and lists
-passkeys; Appearance saves the theme immediately with pending/failure feedback;
-Companion devices lists paired Android phones and KDE Plasma widgets. You can revoke each device by name. Revoked devices disappear from this list immediately after confirmed revocation and stay hidden on reload; their server records are retained. Phone pairing shows a host-style timeline for code creation and server-confirmed pairing, correlated to the reserved device UUID. Existing live events update it; offline users can check status manually. Expiry and creation/status errors keep a recovery action visible. The existing
-`#profile`, `#security`, `#appearance` and `#devices` links select the corresponding
-tab, including on reload and browser back/forward. In-page tab changes preserve
-password drafts. The pairing response adds the reserved `device_id`; native QR/exchange request payloads stay compatible.
+`/admin/account` shows who is signed in and holds sign-in (passkeys and password), the
+appearance, and the companion devices (Android phones and KDE Plasma widgets). `#security`,
+`#appearance` and `#devices` lead to these groups. A revoked device disappears from the list
+at once; its server record is retained. Pairing shows its steps from the code to the
+server-confirmed device, correlated to the reserved device UUID; without live updates the
+status can be checked by hand. The pairing response adds the reserved `device_id`; native
+QR/exchange request payloads stay compatible.
 
 ## Account management
 
-Fleet → Accounts manages any number of Codex (ChatGPT), Claude, Grok and Kimi subscriptions independently: add or replace credentials through the shared auth panel, rename, verify, pause/resume, or remove after sessions drain. Quota percentages and active host assignments are shown separately for every account in Accounts and the dashboard. New CLI sessions balance short and weekly utilization; overlapping sessions sharing native credentials stay on one account. Existing canonical credentials migrate to the first account for their engine. Client uploads with distinct provider identities can enroll additional verified accounts; fresh opaque login tokens reuse the sole or assigned account, while additional opaque accounts require explicit Add account/seed enrollment, and no ChatGPT account is required for a Claude-only fleet. See `interface-api.md` for lease and credential APIs.
+**Accounts** manages any number of Codex (ChatGPT), Claude, Grok and Kimi subscriptions independently: add or replace credentials through the shared auth panel, rename, verify, pause/resume, or remove after sessions drain. Quota percentages and active host assignments are shown separately for every account; the Overview shows each engine's accounts as one pool. New CLI sessions balance short and weekly utilization; overlapping sessions sharing native credentials stay on one account. Existing canonical credentials migrate to the first account for their engine. Client uploads with distinct provider identities can enroll additional verified accounts; fresh opaque login tokens reuse the sole or assigned account, while additional opaque accounts require explicit Add account/seed enrollment, and no ChatGPT account is required for a Claude-only fleet. See `interface-api.md` for lease and credential APIs.
 
 ## Android companion
 
@@ -1270,7 +1249,7 @@ ready agents and live rooms; only agents that can take a message now), **Quotas*
 console's codes; needs `admin.read` + `auth.read_metadata`) and **Hosts** (health,
 access windows, starting agents). Every own message shows the server-derived
 delivery state, and notifications use four channels. Pairing uses a QR code from
-Account → Companion devices and revocable device credentials bound to existing
+My account → Companion devices and revocable device credentials bound to existing
 administrator permissions; FCM delivers notifications. Starts and later native
 resumptions share one durable Portal conversation. Agent-authored summaries (one
 sentence, at most 160 characters) appear on cards and in push notifications, and
@@ -1280,9 +1259,9 @@ Current contract: [Android companion](android-companion.md); design:
 
 ## Wake / Cron
 
-The Wake / Cron page and fleet `wake-cron` Skill manage the same durable scheduled agent prompts. Supports one-shot times, five-field Cron and intervals. Persistent native-session recovery is explicit opt-in, requires a progress timeout and uses the cxx-agent worker; no new daemon is installed. It exists only for agents on persistent hosts: the API refuses persistent schedules for any other target (`schedule_host_not_persistent`, see [host runtime policy](host-runtime-policy.md)). See [API scheduling contract](interface-api.md#agent-wake--cron-schedules).
+The console page **Wake-ups** (`/admin/schedules`) and the fleet `wake-cron` Skill manage the same durable scheduled agent prompts. Supports one-shot times, five-field Cron and intervals. The page says every timing in words and offers weekdays with a clock instead of a cron line wherever the line says no more; the server keeps the line. Persistent native-session recovery is explicit opt-in, requires a progress timeout and uses the cxx-agent worker; no new daemon is installed. It exists only for agents on persistent hosts: the API refuses persistent schedules for any other target (`schedule_host_not_persistent`, see [host runtime policy](host-runtime-policy.md)). See [API scheduling contract](interface-api.md#agent-wake--cron-schedules).
 
-The admin page uses a searchable agent-name picker (engine and host disambiguate entries) and a compact schedule list. Creation, editing and execution details open in a right-hand panel, full-screen on mobile; recovery fields appear only when enabled. Agent targets remain canonical UUID addresses, with address fallback for unknown targets.
+The page finds the agent by name; engine and host tell equal names apart. Agent targets remain canonical UUID addresses, with address fallback for unknown targets.
 
 ### Work outcomes and recovery (execution contract v2)
 
@@ -1450,7 +1429,7 @@ reminder rather than a central-memory mirror. Claude custom paths are tracked fo
 Grok v2 also receives a durable topic exposed in its isolated runtime.
 The reminder follows effective MCP availability, survives outages, and is
 removed on explicit host trust loss. See [the bootstrap contract and ownership
-rules](interface-api.md#native-memory-reminders-cxx-0935).
+rules](interface-api.md#native-memory-reminders).
 
 ## Bounded task Watchdog
 
@@ -1587,7 +1566,7 @@ The tools are served by the `cxx-agent` stdio server, not by the
 orchestrator MCP. The managed `## Fleet Advisor` block is withheld while the installed cxx
 or an executing host daemon's private copy is older than 1.1.9.
 Operators see the advisor's health, every session and each turn on the console page
-**Coordination → Advisor** (`/admin/advisor`, `api/src/routes/admin/advisor/`).
+**Advisor** (`/admin/advisor`, `api/src/routes/admin/advisor/`).
 See [interface-api.md](interface-api.md#fleet-advisor).
 
 Hosts show the daemon indicator only when enabled. Green means connected and
@@ -1697,7 +1676,7 @@ kept alive merely because the daemon is online.
 
 ## Local session housekeeping
 
-Settings → Data retention configures fleet defaults for Codex, Claude, Grok and Kimi; the host detail page supports a complete override per engine. Enabled by default: 30 days retention, 5 GiB session files per engine/local user, and at least 7 days inactivity for budget-pressure deletion. cxx runs this through its existing daily-coalesced maintenance coordinator. Active, pinned and resumable fleet sessions remain protected; budget excess is reported honestly.
+**Settings → Retention** configures fleet defaults for Codex, Claude, Grok and Kimi; *Session cleanup* on a host's page supports a complete override per engine. Enabled by default: 30 days retention, 5 GiB session files per engine/local user, and at least 7 days inactivity for budget-pressure deletion. cxx runs this through its existing daily-coalesced maintenance coordinator. Active, pinned and resumable fleet sessions remain protected; budget excess is reported honestly.
 
 Use `cxx housekeeping status`, `cxx housekeeping run --dry-run`, or `cxx housekeeping run`, with `--engine codex|claude|grok|kimi` and optional `--json`. `cdx`, `clx`, `cgx`, `ckx` select their respective engine. `cxx housekeeping pin UUID --engine ENGINE` protects an important local session; `unpin` removes only the cxx pin, never a native pin. Deletion is permanent. A retained recovery journal fences native launches until `cxx housekeeping run --engine ENGINE` completes the interrupted operation. Claude is cleaned beside running sessions, fences nothing, and spares only the sessions they have open; the other engines wait until none of their processes runs.
 
@@ -1710,17 +1689,17 @@ cxx can checkpoint and reboot a Linux host, then resume the exact native Codex,
 Claude, Grok or Kimi session once. One root-owned cron entry and a durable consumed
 journal prevent reboot loops. Accepted Peer, Wake and Portal instructions retain
 their identities through the handoff. Agents receive the usage contract through
-managed guidance; Active Clients links both launches. When tmux
+managed guidance; the agent's conversation links both launches. When tmux
 is available to the original user, the same native session resumes in a detached
 interactive pane with one initial checkpoint. Local reboot status supplies the
 request-specific tmux attach command; without tmux the headless path remains.
 Explicit work receipts remain required, and tmux startup failure never retries the
 native launch. See [reboot/resume](reboot-resume.md).
-System Spawn is optional new-host provisioning through server MCP, restricted to active VIP source hosts. Agents receive setup material and install it over SSH; optional Linux/systemd daemons may be permanent or timed. Configure under Settings → Agents; see [the API contract](interface-api.md#system-spawn-new-system-provisioning).
+System Spawn is optional new-host provisioning through server MCP, restricted to active VIP source hosts. Agents receive setup material and install it over SSH; optional Linux/systemd daemons may be permanent or timed. Its switch is **Settings → Hosts → Host setup by agents**; see [the API contract](interface-api.md#system-spawn-new-system-provisioning).
 
 Agent chat supports explicit Needs you severity, reply buttons/text, and files/media in both directions; see [Agent chat](agent-chat.md). The isolated local media worker is part of the Compose stack.
 
-Native chat activity: the wrapper observes Codex/Grok native status and bounded Claude and Kimi hook evidence. The server persists the latest fenced observation; WebUI and Android display Working, Idle, Waiting for you or Unknown independently of connection readiness. Unknown includes expired/unsupported evidence; see `interface-api.md` and the engine interfaces. Claude terminal approval requests stay visible across root and background threads. After two minutes the receiver also posts one attention event for the portal and companion.
+Native chat activity: the wrapper observes Codex/Grok native status and bounded Claude and Kimi hook evidence. The server persists the latest fenced observation; the console and Android derive from it whether an agent is working, ready or needs you, independently of connection readiness. Expired or unsupported evidence counts as unknown; see `interface-api.md` and the engine interfaces. Claude terminal approval requests stay visible across root and background threads. After two minutes the receiver also posts one attention event for the portal and companion.
 
 ## Orchestrator Feedback
 
@@ -1741,9 +1720,9 @@ reflection does not authorize fixes or deployments. The manifest is published vi
 arrives with the host's next instructions sync. This is agent guidance,
 not a runtime completion hook or a background schedule.
 
-The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it under Feedback in the WebUI (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
+The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it on the console's **Feedback** page (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
 
-Claims are exclusive, token-fenced and renewable for 30 minutes. Updates check the item version and append history. Resolved requires a fix reference and verification evidence; deployment is recorded separately. Host/engine attribution is authenticated; optional agent UUIDs are descriptive. Admin routes use `feedback.read`/`feedback.manage`. Administrators can permanently delete closed reports (one at a time from the WebUI detail panel, or in bulk by status and age via `POST /admin/feedback/purge`); deletes take the report's history and duplicates with it and are audited in `admin_events` — there is no agent/MCP delete. No agent is started and no merge or deployment is implied. See [MCP workflow](MCP.md#orchestrator-feedback-workflow) for request/response contracts.
+Claims are exclusive, token-fenced and renewable for 30 minutes. Updates check the item version and append history. Resolved requires a fix reference and verification evidence; deployment is recorded separately. Host/engine attribution is authenticated; optional agent UUIDs are descriptive. Admin routes use `feedback.read`/`feedback.manage`. Administrators can permanently delete closed reports (one at a time from the report's page, or in bulk by status and age via `POST /admin/feedback/purge`); deletes take the report's history and duplicates with it and are audited in `admin_events` — there is no agent/MCP delete. No agent is started and no merge or deployment is implied. See [MCP workflow](MCP.md#orchestrator-feedback-workflow) for request/response contracts.
 
 
 ## Shared CoCo communicator
@@ -1796,15 +1775,15 @@ fallback, including large MCP uploads. Reconnect updates transfer
 credentials and TLS policy from the verified signed configuration without
 restarting native clients.
 
-## Live Topology workspace
+## Graph of connections
 
-Host chats appear separately for host rooms with more than one member. They address the complete host room across projects and working directories, even when graph filters hide some agents or clouds are set to None. Hosts with one member have no group-chat shortcut; host membership does not create a cloud.
+**Agents → Graph** draws the server, the host connections and the agents, as a map or as a list. Status, engine, host, outlines and layout are remembered in the browser; conversation content is not. A selected node opens its details, from where a branch can be collapsed, a chat opened or an agent started on that host. Selecting another node never retargets an open conversation; drafts stay with their session.
 
-Group clouds require at least two visible agents in the same project and exact working directory on the same machine. Sharing only a host or project is insufficient; distinct worktrees remain separate. The selector offers None or Same project + directory. Project chats retain their full membership. Contours avoid unrelated nodes, measured labels and independent groups. Obstructed or oversized groups retain chat/list access even when no safe complete outline fits. A server-root agent has unknown communicator parentage, including retained offline records; it is not counted as a proven direct connection.
+Host chats address the complete host room across projects and working directories, even when filters hide some agents. A host with one member has none. Project chats retain their full membership.
 
-Live Topology combines the live connection graph with a compact inspector, shared Clients chat panel and remote-session start form. Selection never retargets an open conversation; drafts stay with their session. Start on a communicator prefills its host, while the global button offers host selection. Runtime, host, engine and presence filters and the list/radial preference persist locally; conversation content does not. Branches can be collapsed, selections centered and the canvas expanded to fullscreen.
+Outlines require at least two visible agents in the same project and exact working directory on the same machine. Sharing only a host or project is insufficient; distinct worktrees remain separate. A group without room for a safe outline keeps its chat and its place in the list. A server-root agent has unknown communicator parentage, including retained offline records; it is not counted as a proven direct connection.
 
-Solid server links mean reported Persistent mode, dashed links On demand, and dotted links Unknown. Health uses color independently. Stale reports are labeled as last reported; daemon attachment does not prove persistence. Native stop uses the wrapper's bound process identity and a TERM/KILL sequence; disconnect, communicator stop and ending a server record remain distinct operations.
+Dashed links are quiet connections, dotted links agents whose host is unknown. Native stop uses the wrapper's bound process identity and a TERM/KILL sequence; disconnect, communicator stop and ending a server record remain distinct operations.
 
 
 ### Only current models
@@ -1862,8 +1841,8 @@ offers `agent_context_get/update`, `agent_room_list/read/send` (`agent_room_send
 compatibility alias of `agent_chat_send`, and `agent_room_read` returns membership and
 claim events only) and `resource_claim_acquire/status/release`.
 The feature starts disabled and never grants permission for the reserved action.
-Its fleet-wide switch lives in **Settings → Agent coordination**, covering both
-automatic rooms and new resource claims. The graph shows state and links there.
+Its fleet-wide switch lives in **Settings → Agents → Agent coordination**, covering both
+automatic rooms and new resource claims. The graph's filter shows its state and links there.
 An unavailable optional rooms snapshot never discards a confirmed named launch.
 
 Shared group, project/host and conference conversations are available in Agents → Chats. Operators can participate, share files and request bounded answers; see [the chat contract](agent-chat.md#shared-conversations-in-agents--chats).
@@ -1893,12 +1872,12 @@ delivered messages already wait in its conversation. See
 
 Native acceptance: `python3 wrappers/scripts/receiver-canary.py --engine codex --cxx /absolute/path/to/cxx --native-cli /absolute/path/to/native/codex --peer-batch` verifies 31 originals, one continuation, a paginated actionable question, one presentation completion, and a quiet interval. It uses an isolated native home with access-only credentials and a temporary broker.
 
-Account quota monitoring: Engines owns per-engine defaults; Accounts owns overrides and explicit PayG/unlimited. The cxx-agent `quota_get` tool reports bound short/long windows and observation age. Warnings request checkpoints, while confirmed quota interruptions can use bounded exact-session reset recovery. See [quota contract](interface-api.md#account-quota-warnings-and-reset-recovery).
+Account quota monitoring: **Settings → Usage limits** owns per-engine defaults (*Warnings and resuming*); Accounts owns overrides and explicit PayG/unlimited (**Quota policy**). The cxx-agent `quota_get` tool reports bound short/long windows and observation age. Warnings request checkpoints, while confirmed quota interruptions can use bounded exact-session reset recovery. See [quota contract](interface-api.md#account-quota-warnings-and-reset-recovery).
 
 
 ## User feedback routing
 
-Reports supports Source Developer and User feedback modes. User reports stay local while a durable server worker compares baked build/affected wrapper versions with GitHub main, searches existing/fixed reports and runs supported read-only API retests. Old reports are retried after actual updates; demonstrated fixes are discarded locally. Public issues and useful comments require explicit automatic-publication opt-in and a backend-only encrypted GitHub PAT. Incomplete checks and uncertain sends remain visible locally. Developer-side GitHub triage stays external. See [MCP workflow](MCP.md#user-feedback-and-github-checks).
+**Feedback options → Reports go to** chooses between two modes: *Only this inbox* (`source_developer`) and *This inbox and GitHub* (`user`). In the second, reports stay local while a durable server worker compares baked build/affected wrapper versions with GitHub main, searches existing/fixed reports and runs supported read-only API retests. Old reports are retried after actual updates; demonstrated fixes are discarded locally. Public issues and useful comments require explicit automatic-publication opt-in and a backend-only encrypted GitHub PAT. Incomplete checks and uncertain sends remain visible locally. Developer-side GitHub triage stays external. See [MCP workflow](MCP.md#user-feedback-and-github-checks).
 
 Git Director can send session-bound `GIT-DIRECTOR/1` poll hints to current
 merge waiters and affected owners when merge coordination or operator decisions
@@ -1978,19 +1957,19 @@ the managed settings guarantee. See [the Claude contract](interface-clx.md#addit
 
 ### Optional short quota emulation
 
-Under **Providers → Usage limits**, each engine can emulate a fixed 5h/8h budget
+Under **Settings → Usage limits**, each engine can emulate a fixed 5h/8h budget
 from its accounts' weekly provider usage when no native short window exists.
 Choose pause advice, continue advice or a hard stop for new work; server resume
 after reset has its own switch. Both switches start off. Accounts and Overview
-label synthetic readings explicitly. Held work appears in Messages → Delivery log
-with Retry held work for manual continuation. See the
+label synthetic readings explicitly. Held work appears under **Messaging → Deliveries**
+with **Retry held work** for manual continuation. See the
 [API contract](interface-api.md#emulated-short-quotas).
 
 ### Workflow preparation and execution handoff
 
-Pending runs prioritize a bounded preparation workspace with wrapping answers,
-shared selectors, explicit save state and a review/confirmation step. Web approval
-queues a start message to the assigned coordinator in the same transaction and
+A run that has not started shows four steps: answer the questions, confirm the
+summary, start, report. Confirming in the console queues a start message to the
+assigned coordinator in the same transaction and
 shows the queued receipt separately from actual execution. A request without a
 coordinator remains confirmed and waiting for assignment. Agents reuse the saved
 approval rather than repeating the approval question in chat; changed answers

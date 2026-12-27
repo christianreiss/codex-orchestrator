@@ -15,29 +15,19 @@ const LAST_ERROR: Record<string, string> = {
   auth_rejected: "the provider rejected the sign-in again",
 };
 
-/** The stop's state as the operator reads it. */
-export function quotaStopStateText(stop: Pick<QuotaStop, "state" | "resume_mode" | "last_error">): string {
-  switch (stop.state) {
-    case "open":
-      return stop.last_error ? `Stopped; the last resume ended (${LAST_ERROR[stop.last_error] ?? stop.last_error.replaceAll("_", " ")})` : "Stopped";
-    case "recovering":
-      return stop.resume_mode === "continue" ? "Continuing after the switch or reset" : stop.resume_mode === "resume" ? "Resuming after the reset" : "Recovery running";
-    case "resumed":
-      return "Resumed";
-    case "dismissed":
-      return "Marked handled";
-    case "superseded":
-      return "Went on without a resume";
-    case "expired":
-      return "Expired";
-  }
+/** Why the resume before this one did not carry the session on. */
+export function quotaStopLastError(stop: Pick<QuotaStop, "last_error">): string {
+  return stop.last_error ? `The last resume ended: ${LAST_ERROR[stop.last_error] ?? stop.last_error.replaceAll("_", " ")}.` : "";
 }
 
-/** Which usage window stopped it. */
-export function quotaStopWindowText(stop: Pick<QuotaStop, "window" | "proof">): string {
-  const window = stop.window === "short" ? "5-hour limit" : stop.window === "long" ? "Weekly limit" : "Usage limit";
-  return stop.proof === "quota_limit" ? `${window}, refused by the provider` : `${window}, reading at 100%`;
-}
+const windowName = (stop: Pick<QuotaStop, "window">): string => (stop.window === "short" ? "5-hour limit" : stop.window === "long" ? "weekly limit" : "usage limit");
+
+/** Where it stopped, for "… stopped at": "the 5-hour limit of Private". */
+export const quotaStopLimit = (stop: Pick<QuotaStop, "window" | "account">): string => `the ${windowName(stop)}${stop.account?.label ? ` of ${stop.account.label}` : ""}`;
+
+/** The proof behind a stop, for its dialog: "5-hour limit: the provider refused a turn". */
+export const quotaStopWindowText = (stop: Pick<QuotaStop, "window" | "proof">): string =>
+  `${windowName(stop)}: ${stop.proof === "quota_limit" ? "the provider refused a turn" : "the reading was at 100%"}`;
 
 const MANUAL_REASON: Record<string, string> = {
   target_unavailable: "The agent is archived or disabled.",
@@ -62,14 +52,6 @@ export function quotaStopResumePlan(stop: Pick<QuotaStop, "resume" | "engine">):
       text: "The host's resident daemon resumes the session from its own transcript once an account has room or the limit has reset, with up to 3 attempts. A missing transcript stops it; no fresh session is started.",
     };
   return { remote: false, text: `${(resume.reason && MANUAL_REASON[resume.reason]) || "This session cannot be resumed from here."} Run the command on the host as its user, in its directory.` };
-}
-
-/** Whether the stopped session still runs or ended, and who continues it: the row's second line. */
-export function quotaStopSessionText(stop: Pick<QuotaStop, "state" | "resume">): string {
-  if (stop.state !== "open" || !stop.resume) return "";
-  if (stop.resume.mode === "continue") return "Session still open. Resume continues it on an account with room.";
-  if (stop.resume.mode === "resume") return "Session ended. Resume restarts it on its host, on an account with room.";
-  return "";
 }
 
 export const isOpenStop = (stop: Pick<QuotaStop, "state">): boolean => stop.state === "open";

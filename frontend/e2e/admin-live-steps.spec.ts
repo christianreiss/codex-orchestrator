@@ -21,7 +21,7 @@ async function addHost(page: Page, stamps: Record<string, string | null>) {
   const emit = await installOwnerUpdates(page);
   await page.goto("/admin/hosts?dialog=new-host");
   await page.getByLabel("Hostname (FQDN)").fill("fresh.example.test");
-  await page.getByRole("button", { name: "Register host", exact: true }).click();
+  await page.getByRole("dialog", { name: "Add host" }).getByRole("button", { name: "Add host", exact: true }).click();
   return { host, emit, list: page.getByRole("list", { name: "Install progress" }) };
 }
 
@@ -31,7 +31,7 @@ test("the install timeline marks the step it waits on and announces each step th
   await expect(steps).toHaveCount(3);
   await expect(steps.nth(0)).toContainText(/Installer fetched\s*\(done\)/);
   await expect(steps.nth(1)).toHaveAttribute("aria-current", "step");
-  await expect(steps.nth(1)).toContainText(/Wrapper installed\s*\(in progress\)/);
+  await expect(steps.nth(1)).toContainText(/Host agent installed\s*\(in progress\)/);
   await expect(steps.nth(2)).toContainText(/First sync\s*\(pending\)/);
   await expect(steps.nth(2)).not.toHaveAttribute("aria-current", /.*/);
   // Silent on the first render: nothing moved yet.
@@ -41,11 +41,12 @@ test("the install timeline marks the step it waits on and announces each step th
   host.last_cron_check = ago(1);
   await emit("host.updated", { id: 7 });
   await expect(steps.nth(2)).toHaveAttribute("aria-current", "step");
-  await expect(live).toHaveText("Wrapper installed: done. First sync: in progress.");
+  await expect(live).toHaveText("Host agent installed: done. First sync: in progress.");
 });
 
 test("the active step spins, and stops spinning under reduced motion", async ({ page }) => {
   const spin = async () => page.getByRole("list", { name: "Install progress" }).locator('[aria-current="step"] svg').evaluate((el) => getComputedStyle(el).animationName);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await addHost(page, {});
   expect(await spin()).not.toBe("none");
   await page.emulateMedia({ reducedMotion: "reduce" });

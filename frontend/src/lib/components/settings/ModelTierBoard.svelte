@@ -10,10 +10,11 @@
   import { untrack } from "svelte";
   import GripVertical from "@lucide/svelte/icons/grip-vertical";
   import MoreHorizontal from "@lucide/svelte/icons/more-horizontal";
-  import { Section, StateBlock, DraftGuard, SaveState } from "#lib/components/page/index.ts";
+  import { StateBlock, DraftGuard, SaveState, SettingsRow } from "#lib/components/page/index.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
   import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
   import { modelTiersMutation, modelTiersQuery, type ModelTierModel } from "#lib/api/settings.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -87,23 +88,24 @@
 
 <DraftGuard {dirty} preserveOnSamePath />
 
-<Section
-  id="model-tiers"
-  title="Model tiers"
-  description="Which tier each model counts as. Agents compare their model's tier with the task's (Model Class Check), pick models for delegated work by tier, and the Fleet Advisor uses the strongest one. Drag a model to another tier, or use its menu. The five levels and their rules stay fixed."
->
+<SettingsRow id="model-tiers" label="Model tiers" description="Which model is strong enough for which kind of work." value={!query.data ? (query.isPending ? "Loading…" : "Not available") : placedAway ? `${placedAway} moved` : "Defaults"} {dirty}>
+  {#snippet info()}
+    <p>Agents compare their own model with a task's tier, pick models for work they hand on, and the Advisor uses the strongest one.</p>
+    <p>Saved tiers reach agents with their next sync.</p>
+  {/snippet}
   {#if query.isError && !query.data}
     <StateBlock state="error" cause={query.error} message={`Could not load the model tiers: ${query.error.message}`} onRetry={() => query.refetch()} />
   {:else if !query.data}
     <StateBlock state="loading" />
   {:else}
-    <div class="divide-y overflow-hidden rounded-md border" data-testid="tier-board">
+    {#if canManage}<p class="text-body-sm text-muted-foreground">Drag a model to another tier, or use its menu.</p>{/if}
+    <div class="divide-y border-y" data-testid="tier-board">
       {#each columns as column (column.tier)}
         <section
           aria-labelledby={`tier-${column.tier}-title`}
           class={cn(
-            "grid gap-2 p-3 transition-colors sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4",
-            over === column.tier && "bg-primary/5 ring-2 ring-inset ring-primary/40",
+            "-mx-2 grid gap-2 rounded-md px-2 py-3 transition-colors sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4",
+            over === column.tier && "bg-accent",
           )}
           data-testid={`tier-column-${column.tier}`}
           ondragover={(event) => dragOver(event, column.tier)}
@@ -111,8 +113,8 @@
           ondrop={(event) => drop(event, column.tier)}
         >
           <header>
-            <h3 id={`tier-${column.tier}-title`} class="font-medium">Tier {column.tier} <span class="font-normal text-muted-foreground">· {column.models.length} {column.models.length === 1 ? "model" : "models"}</span></h3>
-            <p class="text-caption text-muted-foreground">{column.work}</p>
+            <h4 id={`tier-${column.tier}-title`} class="text-body font-medium">Tier {column.tier}</h4>
+            <p class="text-body-sm text-muted-foreground">{column.work}</p>
           </header>
           {#if column.models.length}
             <ul class="flex min-h-9 flex-wrap content-start gap-2">
@@ -125,7 +127,7 @@
                   ondragstart={(event) => dragStart(event, key)}
                   ondragend={() => { dragging = null; over = null; }}
                   class={cn(
-                    "inline-flex max-w-full items-center gap-1.5 rounded-md border bg-card py-1 pl-2 text-body-sm",
+                    "inline-flex max-w-full items-center gap-1.5 rounded-md border bg-raised py-1 pl-2 text-body-sm shadow-hairline transition-[opacity,border-color] duration-150",
                     canManage ? "cursor-grab pr-0.5 active:cursor-grabbing" : "pr-2",
                     unsaved && "border-primary ring-1 ring-primary/40",
                     dragging === key && "opacity-50",
@@ -134,10 +136,10 @@
                   data-model={key}
                 >
                   {#if canManage}<GripVertical class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
-                  <span class={cn("h-2 w-2 shrink-0 rounded-full", ENGINE_META[model.engine].color)} aria-hidden="true"></span>
+                  <EngineMark engine={model.engine} class="h-3.5 w-3.5" />
                   <span class="min-w-0">
                     <span class="font-medium">{model.label}</span>
-                    <span class="text-caption text-muted-foreground">{engineName(model)}</span>
+                    <span class="sr-only">{engineName(model)}</span>
                     {#if unsaved}
                       <span class="text-caption text-primary">· unsaved, was Tier {model.tier}</span>
                     {:else if model.inherited_from}
@@ -184,19 +186,15 @@
         </section>
       {/each}
     </div>
-    <div class="mt-3 grid gap-2">
-      <HiddenEngineNote count={hidden} />
-      {#if canManage}
-        <div class="flex flex-wrap items-center gap-3">
-          <Button size="sm" disabled={!dirty || save.isPending} onclick={() => { saved = false; save.mutate(tierPayload(models, draft)); }}>Save tiers</Button>
-          <Button size="sm" variant="outline" disabled={!dirty || save.isPending} onclick={() => { draft = draftFrom(models); save.reset(); }}>Discard changes</Button>
-          <Button size="sm" variant="ghost" disabled={placedAway === 0 || save.isPending} onclick={() => { draft = defaultsDraft(models); saved = false; save.reset(); }}>Reset all to defaults</Button>
-          <SaveState pending={save.isPending} error={save.error} {dirty} {saved} />
-        </div>
-        <p class="text-body-sm text-muted-foreground">Saved tiers reach agents at their next sync. No new document version is needed.</p>
-      {:else}
-        <p class="text-body-sm text-muted-foreground">Read-only: moving models between tiers requires the <code class="font-mono">settings.manage</code> capability.</p>
-      {/if}
-    </div>
+    <HiddenEngineNote count={hidden} />
+    {#if canManage}
+      <div class="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={!dirty || save.isPending} onclick={() => { saved = false; save.mutate(tierPayload(models, draft)); }}>Save tiers</Button>
+        <Button size="sm" variant="ghost" disabled={!dirty || save.isPending} onclick={() => { draft = draftFrom(models); save.reset(); }}>Undo changes</Button>
+        <Button size="sm" variant="ghost" disabled={placedAway === 0 || save.isPending} onclick={() => { draft = defaultsDraft(models); saved = false; save.reset(); }}>Back to defaults</Button>
+        {#if !save.error}<SaveState pending={save.isPending} {dirty} {saved} />{/if}
+      </div>
+      {#if save.error}<SaveState error={save.error} />{/if}
+    {/if}
   {/if}
-</Section>
+</SettingsRow>

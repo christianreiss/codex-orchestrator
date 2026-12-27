@@ -1,102 +1,109 @@
 <script lang="ts">
+  /**
+   * One host: how it is, who works on it, how it is set up. The settings are rows that state their value
+   * and open their editor in place; what can be done with the host is in the header.
+   */
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { PageShell, StateBlock } from "#lib/components/page/index.ts";
-  import { hostDetailQuery } from "#lib/api/hosts.ts";
-  import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
-  import { hostAttention } from "#lib/components/hosts/hostAttention.ts";
-  import { hostDetailVerdict } from "#lib/components/hosts/hosts-verdict.ts";
   import { accessDenied } from "#lib/api/access-denied.ts";
+  import { HOST_STATUS_PILL, hostDetailQuery, hostInstalled, hostLastSeen, hostLastSeenFallback, hostStatusKind, isInsecureWindowActive } from "#lib/api/hosts.ts";
+  import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
   import { actionableRequests } from "#lib/components/hosts/access-requests.ts";
-  import HostUpdateSteps from "#lib/components/hosts/HostUpdateSteps.svelte";
-  import HostStatusStrip from "#lib/components/hosts/detail/HostStatusStrip.svelte";
-  import SettingsDisclosure from "#lib/components/hosts/detail/SettingsDisclosure.svelte";
-  import AccessSection from "#lib/components/hosts/detail/AccessSection.svelte";
-  import AdvancedSection from "#lib/components/hosts/detail/AdvancedSection.svelte";
-  import AgentInstructions from "#lib/components/hosts/detail/AgentInstructions.svelte";
   import DeleteHost from "#lib/components/hosts/detail/DeleteHost.svelte";
-  import RenewHostKey from "#lib/components/hosts/detail/RenewHostKey.svelte";
-  import EnginesSection from "#lib/components/hosts/detail/EnginesSection.svelte";
-  import HostAttention from "#lib/components/hosts/detail/HostAttention.svelte";
+  import HostAccess from "#lib/components/hosts/detail/HostAccess.svelte";
+  import HostActions from "#lib/components/hosts/detail/HostActions.svelte";
+  import HostAgentSettings from "#lib/components/hosts/detail/HostAgentSettings.svelte";
+  import HostAgentsHere from "#lib/components/hosts/detail/HostAgentsHere.svelte";
+  import HostEngines from "#lib/components/hosts/detail/HostEngines.svelte";
+  import HostFacts from "#lib/components/hosts/detail/HostFacts.svelte";
+  import HostNeedsYou from "#lib/components/hosts/detail/HostNeedsYou.svelte";
+  import HostNetwork from "#lib/components/hosts/detail/HostNetwork.svelte";
   import HostRemovalNotice from "#lib/components/hosts/detail/HostRemovalNotice.svelte";
-  import RtkSettings from "#lib/components/settings/RtkSettings.svelte";
-  import HostHousekeeping from "#lib/components/hosts/detail/HostHousekeeping.svelte";
+  import HostUpkeep from "#lib/components/hosts/detail/HostUpkeep.svelte";
   import InstallCommand from "#lib/components/hosts/detail/InstallCommand.svelte";
-  import NetworkSection from "#lib/components/hosts/detail/NetworkSection.svelte";
-  import SecretScope from "#lib/components/hosts/detail/SecretScope.svelte";
-  import { hostEngines } from "#lib/api/hosts.ts";
-  import { engineLabel } from "#lib/constants/engines.ts";
-  import type { HostDetail } from "#lib/api/types.ts";
+  import { hostAttention } from "#lib/components/hosts/hostAttention.ts";
+  import HostUpdateSteps from "#lib/components/hosts/HostUpdateSteps.svelte";
+  import InsecureCountdown from "#lib/components/hosts/InsecureCountdown.svelte";
+  import { MoreOptions, PageShell, StateBlock, StatusDot, Timestamp } from "#lib/components/page/index.ts";
   import { setPageLabel } from "#lib/stores/page-label.ts";
 
   const id = $derived(page.params.id ?? "");
   const detail = $derived(hostDetailQuery(id));
   const host = $derived(detail.data?.host);
-  // The breadcrumb names the host, not "Host #id".
-  $effect(() => {
-    if (host?.fqdn) return setPageLabel(page.url.pathname, host.fqdn);
-  });
+  const overview = $derived(detail.data?.overview);
+  // The navigation names the host, not "Host #id".
+  $effect(() => { if (host?.fqdn) return setPageLabel(page.url.pathname, host.fqdn); });
 
+  // Online is evidence with an age, so the page looks at the clock, not only at the last answer.
   let now = $state(Date.now());
   $effect(() => {
-    const timer = setInterval(() => { now = Date.now(); }, 1000);
+    const timer = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(timer);
   });
+
   let installer = $state<InstallCommand>();
+  let deletion = $state<DeleteHost>();
 
-  // One attention list feeds the verdict sentence and "Needs attention".
   const approvals = insecureApprovalsQuery();
-  const waiting = $derived(
-    actionableRequests(approvals.data?.requests, now).some((r) => r.host_id === host?.id),
-  );
+  const waiting = $derived(actionableRequests(approvals.data?.requests, now).some((request) => request.host_id === host?.id));
   const items = $derived(host ? hostAttention(host, { pendingApproval: waiting, now }) : []);
-  const verdict = $derived(
-    hostDetailVerdict(items, approvals.data !== undefined ? "ok" : approvals.isError ? (accessDenied(approvals.error) ? "denied" : "error") : "pending"),
-  );
-
-  /** What the folded settings hold, in values, so the summary answers "how is it set up?". */
-  function settingsSummary(h: HostDetail): string {
-    const parts = [
-      hostEngines(h).map(engineLabel).join(", ") || "No engine",
-      h.secure ? "Trusted" : "Untrusted",
-      h.allow_roaming_ips ? "Allows IP changes" : (h.ip4 ?? h.ip6 ?? null),
-      h.vip ? "Priority host" : null,
-    ];
-    return parts.filter(Boolean).join(" · ");
-  }
+  const kind = $derived(host ? hostStatusKind(host, now) : "offline");
+  // The folded settings say what they hold that is not the usual; a link into them opens them.
+  const exceptions = $derived(host ? [
+    host.allow_roaming_ips && "allows IP changes", host.curl_insecure && "skips the TLS check",
+    host.auto_update_override === false && "never updates", host.wrapper_canary && "gets new versions early", host.vip && "VIP host",
+  ].filter(Boolean).join(", ") : "");
+  let rare = $state(false);
+  $effect(() => { if (["#host-network", "#host-upkeep", "#host-connection", "#host-housekeeping"].includes(page.url.hash)) rare = true; });
+  // A waiting request could go unsaid when it cannot be read; a role that may not read it gets no note.
+  const requestsUnknown = $derived(approvals.isError && !approvals.data && !accessDenied(approvals.error));
 </script>
 
 {#if detail.isLoading}
-  <PageShell title="Host" width="narrow"><StateBlock state="loading" rows={5} /></PageShell>
+  <PageShell title="Host"><StateBlock state="loading" rows={6} /></PageShell>
 {:else if detail.isError || !host || !detail.data}
-  <PageShell title="Host" width="narrow">
+  <PageShell title="Host">
     <StateBlock state="error" cause={detail.error} message={`Could not load this host: ${detail.error?.message ?? "not found"}`} onRetry={() => void detail.refetch()} />
-    <a href={resolve("hosts")} class="inline-flex items-center text-body-sm underline">Back to all hosts</a>
+    <a href={resolve("hosts")} class="link self-start text-body pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Back to all hosts</a>
   </PageShell>
 {:else}
-  <PageShell title={host.fqdn} monoTitle width="narrow" {verdict}>
-    {#snippet actions()}
-      <InstallCommand bind:this={installer} {id} fqdn={host.fqdn} curlInsecure={host.curl_insecure} {host} />
-    {/snippet}
-    {#snippet subheader()}<HostStatusStrip {host} {now} /><HostUpdateSteps update={host.cxx_update} host={host.fqdn} /><HostRemovalNotice {host} {id} {now} />{/snippet}
+  <!-- Every part below belongs to this one host; another host gets fresh ones. -->
+  {#key id}
+    <PageShell title={host.fqdn} monoTitle inlineActions>
+      {#snippet actions()}<HostActions {host} {id} onInstall={() => void installer?.mint()} onRenew={() => installer?.renew()} onDelete={() => deletion?.ask()} />{/snippet}
+      {#snippet status()}
+        <StatusDot state={kind === "online" ? "on" : kind === "offline" ? "off" : "attention"} />
+        <span class="font-medium text-foreground" data-testid="host-state">{HOST_STATUS_PILL[kind].label}</span>
+        {#if hostInstalled(host)}<span>last contact <Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host).toLowerCase()} /></span>{/if}
+        <span aria-hidden="true" class="text-border">|</span>
+        <span data-testid="host-access-state">{#if host.secure}Trusted{:else if isInsecureWindowActive(host)}<InsecureCountdown plain until={host.insecure_enabled_until} class="text-body" />{:else}Access closed{/if}</span>
+      {/snippet}
 
-    <HostAttention {items} onInstall={() => void installer?.mint()} />
-    <!-- Every setting is folded under one summary that names the values; a deep link inside opens it. -->
-    {#key id}
-      <SettingsDisclosure id="settings" title="Settings" summary={settingsSummary(host)} testId="host-settings">
-        <div class="grid gap-x-10 gap-y-6 md:grid-cols-2">
-          <EnginesSection {host} {id} />
-          <AccessSection {host} {id} />
+      <HostNeedsYou {items} onInstall={() => void installer?.mint()} />
+      {#if requestsUnknown}<StateBlock state="error" cause={approvals.error} message="Could not check for access requests." onRetry={() => void approvals.refetch()} />{/if}
+      <HostUpdateSteps update={host.cxx_update} host={host.fqdn} />
+      <HostRemovalNotice {host} {id} {now} />
+
+      <div class="@container">
+        <div class="grid grid-cols-1 gap-x-12 gap-y-8 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
+          <div class="space-y-8 @4xl:col-start-1 @4xl:row-start-1 @4xl:row-span-2">
+            <HostAgentsHere hostId={host.id} {now} />
+            <HostEngines {host} {id} {overview} />
+            <HostAccess {host} {id} />
+            <HostAgentSettings {host} {id} {overview} />
+            <!-- Kept while closed, so a draft in there survives. -->
+            <MoreOptions label="Network, updates and limits" summary={exceptions} bind:open={rare} keep testId="host-more">
+              <div class="space-y-8">
+                <HostNetwork {host} {id} {overview} />
+                <HostUpkeep {host} {id} {overview} />
+              </div>
+            </MoreOptions>
+          </div>
+          <aside class="@4xl:col-start-2 @4xl:row-start-1" aria-label="About this host"><HostFacts {host} /></aside>
         </div>
-        <NetworkSection {host} {id} overview={detail.data.overview} />
-        <AgentInstructions {id} fqdn={host.fqdn} />
-        <SecretScope {id} />
-        <AdvancedSection data={detail.data} {id} />
-        <RtkSettings hostId={id} engines={hostEngines(host)} />
-        <HostHousekeeping hostId={id} engines={hostEngines(host)} />
-      </SettingsDisclosure>
-    {/key}
-    <RenewHostKey {id} fqdn={host.fqdn} trusted={host.secure} onRenewed={(info) => void installer?.show(info)} />
-    <DeleteHost {id} fqdn={host.fqdn} />
-  </PageShell>
+      </div>
+    </PageShell>
+    <InstallCommand bind:this={installer} {id} fqdn={host.fqdn} curlInsecure={host.curl_insecure} {host} />
+    <DeleteHost bind:this={deletion} {id} fqdn={host.fqdn} />
+  {/key}
 {/if}

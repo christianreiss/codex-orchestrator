@@ -20,3 +20,6 @@ export async function planWrite<T>(run: () => Promise<T>): Promise<PlanWriteResu
     return { ok: false, message: "No answer from the server; the change may or may not have been made.", uncertain: true };
   }
 }
+
+/** What to say beside the control after a refused or unconfirmed write. */
+export const refusal = (result: Extract<PlanWriteResult<unknown>, { ok: false }>): string => (result.uncertain ? `${result.message} Try again: the same request is sent, so it cannot apply twice.` : result.message);

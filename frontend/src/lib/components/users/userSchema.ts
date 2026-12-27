@@ -1,5 +1,5 @@
 /**
- * Zod schemas for the user create / edit dialog.
+ * Zod schemas for the person sheet: create and edit.
  *
  * Server-side validation lives in `AdminUserService`. These schemas are a
  * client-side mirror: they catch obvious mistakes before submit and give
@@ -46,7 +46,7 @@ export const createUserSchema = z
   });
 
 // The update route patches: every field of its schema is optional, and the
-// dialog omits the ones left blank, so edit keeps the empty-string escape hatch.
+// sheet omits the ones left blank, so edit keeps the empty-string escape hatch.
 export const editUserSchema = z
   .object({
     ...baseShape,
@@ -73,11 +73,12 @@ export const editUserSchema = z
     path: ["password_confirm"],
   });
 
+/** Most privileged first, as the picker and the list's sort show them. */
 export const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: "owner", label: "Owner" },
   { value: "admin", label: "Admin" },
+  { value: "fleet_operator", label: "Fleet operator" },
+  { value: "trusted_user", label: "Trusted user" },
   { value: "viewer", label: "Viewer" },
-  { value: "fleet_operator", label: "Fleet Operator" },
-  { value: "trusted_user", label: "Trusted User" },
   { value: "user", label: "User" },
 ];

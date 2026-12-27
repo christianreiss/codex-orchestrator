@@ -27,26 +27,26 @@ export interface ChartFrame {
   timeAt(px: number): number;
 }
 
-/** Height of one row of reset labels above the plot. */
-export const LABEL_ROW = 14;
-/** Below this container width the chart is compact: no end labels, fewer ticks, short reset labels. */
+/** Below this container width the chart is compact: weekdays only, a lower plot, the readout under it. */
 export const COMPACT_WIDTH = 640;
+
+/** The two text lines above the plot: "measured · Now · forecast", then the names of the resets. */
+export const HEADER = { now: 11, resets: 29, height: 38 } as const;
 
 /** Without stored history (Grok, Kimi) the past side is only this long: there is nothing to draw further back. */
 export const NO_HISTORY_PAST_MS = 24 * HOUR;
 
 /**
- * The plot box for a container `width`: a left gutter for the percent axis, a right gutter for
- * the line names (not when compact), a header for "Now" and `labelRows` rows of reset labels, and
- * a bottom band for the day ticks, all inside the returned `height`. An engine without history
- * starts the time axis a day before now instead of seven.
+ * The plot box for a container `width`: a left gutter for the percent axis, the header above it and
+ * a band for the day ticks below, all inside the returned `height`. An engine without history starts
+ * the time axis a day before now instead of seven.
  */
-export function chartFrame(chart: Pick<PaceChart, "from" | "until" | "computed_at"> & { history?: boolean }, width: number, labelRows: number): ChartFrame {
+export function chartFrame(chart: Pick<PaceChart, "from" | "until" | "computed_at"> & { history?: boolean }, width: number): ChartFrame {
   const compact = width < COMPACT_WIDTH;
-  const left = compact ? 36 : 44;
-  const right = compact ? 8 : 84;
-  const top = 18 + labelRows * LABEL_ROW;
-  const plotHeight = compact ? 170 : 210;
+  const left = 40;
+  const right = 6;
+  const top = HEADER.height;
+  const plotHeight = compact ? 160 : 200;
   const bottom = 24;
   const plotWidth = Math.max(40, width - left - right);
   const now = ms(chart.computed_at);
@@ -72,7 +72,7 @@ export function chartFrame(chart: Pick<PaceChart, "from" | "until" | "computed_a
 
 /**
  * A sparkline's frame (the Overview's small pace picture): the same time span as the chart (an
- * engine without history a day back), no gutters, `pad` pixels of air so a line at 0 or 100 % stays
+ * engine without history a day back), no gutters, `pad` pixels of air so a line at 0 or 100% stays
  * inside. It reuses `linePaths` and the chart's clamping, so both pictures agree.
  */
 export function sparkFrame(chart: Pick<PaceChart, "from" | "until" | "computed_at"> & { history?: boolean }, width: number, height: number, pad = 2): Pick<ChartFrame, "x" | "y" | "now" | "from" | "until"> {
@@ -131,13 +131,10 @@ export function valueAt(points: readonly PaceChartPoint[], t: number): number | 
   return hit;
 }
 
-/**
- * Days between labelled ticks so the day labels ("Wed 25", compact "Wed") never touch: the
- * smallest step whose spacing fits the widest label plus a gap.
- */
+/** Days between labelled ticks: few enough that the day labels ("Wed 25", compact "Wed") keep air between them. */
 export function dayStep(frame: Pick<ChartFrame, "plotWidth" | "from" | "until" | "compact">): number {
   const perDay = frame.plotWidth / Math.max(1, (frame.until - frame.from) / (24 * HOUR));
-  const label = textWidth(frame.compact ? "Wed" : "Wed 25") + 14;
+  const label = frame.compact ? textWidth("Wed") + 14 : textWidth("Wed 25") + 44;
   return Math.max(1, Math.ceil(label / Math.max(1, perDay)));
 }
 
@@ -154,16 +151,26 @@ export function dayTicks(from: number, until: number, step = 1): number[] {
 }
 
 export const usedText = (reset: Pick<PaceChartReset, "used_percent" | "lower_bound">): string =>
-  reset.used_percent === null ? "" : `${reset.lower_bound ? "≥" : ""}${Math.round(reset.used_percent)} %`;
+  reset.used_percent === null ? "" : `${reset.lower_bound ? "≥" : ""}${Math.round(reset.used_percent)}%`;
 
-/** "Cod 95 % · 5 expire", "Private 40 % · 60 expired", "Bay reset"; just the name when compact. */
-export function resetText(account: Pick<PaceChartAccount, "label">, reset: PaceChartReset, compact = false): string {
-  if (compact) return account.label;
-  if (reset.used_percent === null) return `${account.label} reset`;
-  const expiring = reset.expiring_points === null ? 0 : Math.round(reset.expiring_points);
-  const tail = expiring >= 1 ? ` · ${expiring} ${reset.when === "past" ? "expired" : "expire"}` : "";
-  return `${account.label} ${usedText(reset)}${tail}`;
+/** "60 points expired", "1 point expires", or "" when nothing is left to lose at the reset. */
+function lossText(reset: Pick<PaceChartReset, "expiring_points" | "when">): string {
+  const points = Math.round(reset.expiring_points ?? 0);
+  if (points < 1) return "";
+  return `${points} ${points === 1 ? "point" : "points"} ${reset.when === "past" ? "expired" : points === 1 ? "expires" : "expire"}`;
 }
+
+/** "Cod 95% · 5 points expire", "Private 40% · 60 points expired", "Bay reset": a reset in the readout. */
+export function resetText(account: Pick<PaceChartAccount, "label">, reset: PaceChartReset): string {
+  if (reset.used_percent === null) return `${account.label} reset`;
+  return [`${account.label} ${usedText(reset)}`, lossText(reset)].filter(Boolean).join(" · ");
+}
+
+/** Rough text width at the 12 px caption size; labels are placed conservatively from it. */
+export const textWidth = (text: string): number => text.length * 6.8;
+
+/** Half the width a reset's mark keeps free of text. */
+const MARK = 6;
 
 export interface ResetMark {
   account_id: number;
@@ -171,131 +178,96 @@ export interface ResetMark {
   at: number;
   x: number;
   when: "past" | "future";
-  text: string;
-  /** Label row above the plot, or null when there is no room (the table and hover still carry it). */
-  row: number | null;
-  /** Label runs left from the line instead of right (near the right edge). */
-  anchorEnd: boolean;
+  name: string;
+  /** Where the name stands beside the mark; null when there is no room (the readout and the table still have it). */
+  label: "after" | "before" | null;
   reset: PaceChartReset;
 }
 
-/** The "Empty" label of an empty span, placed in the label rows like a reset (null: no room). */
-export interface EmptyMark {
-  from: string;
-  x: number;
-  row: number | null;
-  anchorEnd: boolean;
+/** The horizontal span a mark's name covers. */
+export function labelSpan(mark: Pick<ResetMark, "x" | "name">, side: "after" | "before"): [number, number] {
+  const width = textWidth(mark.name);
+  return side === "after" ? [mark.x + MARK + 2, mark.x + MARK + 2 + width] : [mark.x - MARK - 2 - width, mark.x - MARK - 2];
 }
 
-/** Rough text width at the 12 px caption size; labels are placed conservatively from it. */
-export const textWidth = (text: string): number => text.length * 6.8;
-
 /**
- * Every reset inside the chart as a vertical mark, with its label in the first free row. A mark's
- * stem runs from its label row down to the plot, so no label is placed across another mark's stem
- * and no stem across another label. Each row is tried with the label right of its stem, then left
- * of it, then (if it still fits nowhere) with the account name only; a label that fits nowhere is
- * left out of the plot (the table and the hover still carry it). At most `maxRows` rows. Labels
- * are placed by importance, so a crowded chart drops the least useful first: the reset that ends
- * the first empty span (the one the summary names), "Empty", a coming reset where points expire,
- * other coming resets, then past ones.
+ * Every reset inside the chart as a small mark on one line above the plot, named where there is room:
+ * a name never touches another name, another mark or the "Now" line, so a past reset never takes the
+ * room of a coming one. First come the reset that ends the first empty span (the summary names it),
+ * then those where points expire, the largest loss first. The readout and the table carry every level.
  */
-export function resetMarks(chart: PaceChart, frame: Pick<ChartFrame, "x" | "left" | "plotWidth" | "compact" | "from" | "until">, maxRows = frame.compact ? 2 : 3): { marks: ResetMark[]; empties: EmptyMark[]; rows: number } {
-  const marks: ResetMark[] = [];
-  const names = new Map<ResetMark, string>();
-  for (const account of chart.accounts)
-    for (const reset of account.resets) {
-      const at = ms(reset.at);
-      if (at < frame.from || at > frame.until) continue;
-      const mark: ResetMark = { account_id: account.account_id, slot: account.slot, at, x: frame.x(at), when: reset.when, text: resetText(account, reset, frame.compact), row: null, anchorEnd: false, reset };
-      marks.push(mark);
-      names.set(mark, account.label);
-    }
-  marks.sort((a, b) => a.at - b.at || a.slot - b.slot);
+export function resetMarks(chart: PaceChart, frame: Pick<ChartFrame, "x" | "left" | "plotWidth" | "from" | "until" | "now">): ResetMark[] {
+  const marks: ResetMark[] = chart.accounts
+    .flatMap((account) => account.resets.map((reset) => ({ account_id: account.account_id, slot: account.slot, at: ms(reset.at), x: frame.x(ms(reset.at)), when: reset.when, name: account.label, label: null, reset })))
+    .filter((mark) => mark.at >= frame.from && mark.at <= frame.until)
+    .sort((a, b) => a.at - b.at || a.slot - b.slot);
   const firstDryEnd = chart.dry[0] ? ms(chart.dry[0].until) : null;
-  const named = (m: ResetMark) => m.when === "future" && firstDryEnd !== null && Math.abs(m.at - firstDryEnd) <= 60_000;
-  const rank = (m: ResetMark) => (m.when === "past" ? 4 : named(m) ? 0 : (m.reset.expiring_points ?? 0) >= 1 ? 2 : 3);
-  const left = frame.left - 4;
-  const right = frame.left + frame.plotWidth + 4;
-  const placed: Array<{ row: number; x: number; start: number; end: number }> = [];
-  const fits = (row: number, x: number, start: number, end: number) =>
-    start >= left && end <= right &&
-    placed.every((p) =>
-      p.row === row ? end < p.start - 6 || start > p.end + 6
-      : p.row < row ? p.x < start - 3 || p.x > end + 3
-      : x < p.start - 3 || x > p.end + 3,
-    );
-  /** The first row and side where one of `texts` fits beside other labels and clear of every stem. */
-  const place = (x: number, texts: readonly string[]): { row: number | null; anchorEnd: boolean; text: string } => {
-    for (const text of texts) {
-      const width = textWidth(text) + 12;
-      for (let row = 0; row < maxRows; row++)
-        for (const anchorEnd of [false, true]) {
-          const start = anchorEnd ? x - width : x;
-          const end = anchorEnd ? x : x + width;
-          if (fits(row, x, start, end)) {
-            placed.push({ row, x, start, end });
-            return { row, anchorEnd, text };
-          }
-        }
+  const loss = (mark: ResetMark) => mark.reset.expiring_points ?? 0;
+  const rank = (mark: ResetMark) => (firstDryEnd !== null && Math.abs(mark.at - firstDryEnd) <= 60_000 ? 0 : loss(mark) >= 1 ? 1 : 2);
+  const now = frame.x(frame.now);
+  const taken: Array<[number, number]> = [[now, now]];
+  const free = (mark: ResetMark, [start, end]: [number, number]) =>
+    start >= frame.left && end <= frame.left + frame.plotWidth &&
+    taken.every(([from, until]) => end < from - 4 || start > until + 4) &&
+    marks.every((other) => other === mark || end < other.x - MARK || start > other.x + MARK);
+  for (const mark of [...marks].sort((a, b) => rank(a) - rank(b) || loss(b) - loss(a) || a.at - b.at || a.slot - b.slot))
+    for (const side of ["after", "before"] as const) {
+      const span = labelSpan(mark, side);
+      if (!free(mark, span)) continue;
+      mark.label = side;
+      taken.push(span);
+      break;
     }
-    return { row: null, anchorEnd: false, text: texts[0]! };
-  };
-  const placeMark = (mark: ResetMark) => {
-    const name = names.get(mark)!;
-    Object.assign(mark, place(mark.x, mark.text === name ? [name] : [mark.text, name]));
-  };
-  // Within a rank the larger loss first, so the reset that wastes most keeps its level and "N expire".
-  const loss = (m: ResetMark) => m.reset.expiring_points ?? 0;
-  const ordered = [...marks].sort((a, b) => rank(a) - rank(b) || loss(b) - loss(a) || a.at - b.at || a.slot - b.slot);
-  // The named reset first, then "Empty" over each empty span (the state the panel warns about), then the rest.
-  for (const mark of ordered) if (rank(mark) === 0) placeMark(mark);
-  const empties: EmptyMark[] = [];
-  for (const d of chart.dry) {
-    const from = ms(d.from);
-    if (from > frame.until) continue;
-    const x = frame.x(from);
-    const { row, anchorEnd } = place(x, ["Empty"]);
-    empties.push({ from: d.from, x, row, anchorEnd });
-  }
-  for (const mark of ordered) if (rank(mark) !== 0) placeMark(mark);
-  return { marks, empties, rows: Math.max(0, ...[...marks, ...empties].map((m) => (m.row === null ? 0 : m.row + 1))) };
+  return marks;
 }
 
-export interface EndLabel {
-  key: string;
+export interface HeaderWord {
+  key: "now" | "empty" | "loss" | "side";
   text: string;
-  slot: number | null;
-  /** Where the line ends and where its name sits (moved apart when names would overlap). */
-  lineY: number;
-  y: number;
+  x: number;
+  anchor: "start" | "middle" | "end";
+}
+
+/** The horizontal span a word of the header covers. */
+export function wordSpan({ text, x, anchor }: Pick<HeaderWord, "text" | "x" | "anchor">): [number, number] {
+  const width = textWidth(text);
+  const start = anchor === "start" ? x : anchor === "end" ? x - width : x - width / 2;
+  return [start, start + width];
 }
 
 /**
- * Names at the right end of the forecast, kept at least 13 px apart; a moved name gets a short
- * leader to its line. None when compact or without a forecast: the legend names the lines.
+ * The words on the line over the resets, none touching another: "Now", "Empty" over every span
+ * without quota, the level and the points of the largest coming loss over its reset, and "measured"
+ * and "forecast" beside "Now" where they fit.
  */
-export function endLabels(chart: PaceChart, frame: Pick<ChartFrame, "y" | "compact">): EndLabel[] {
-  if (frame.compact) return [];
-  const labels: EndLabel[] = [];
-  for (const account of chart.accounts) {
-    const last = account.forecast[account.forecast.length - 1];
-    if (account.counted && last) labels.push({ key: String(account.account_id), text: account.label, slot: account.slot, lineY: frame.y(last.used), y: 0 });
-  }
-  const avg = chart.average.forecast[chart.average.forecast.length - 1];
-  if (avg && labels.length > 1) labels.push({ key: "average", text: "Average", slot: null, lineY: frame.y(avg.used), y: 0 });
-  labels.sort((a, b) => a.lineY - b.lineY);
-  const GAP = 13;
-  for (let i = 0; i < labels.length; i++) labels[i]!.y = i === 0 ? labels[i]!.lineY : Math.max(labels[i]!.lineY, labels[i - 1]!.y + GAP);
-  // Pull the stack back up if it ran past the line ends' span.
-  const overflow = labels.length ? labels[labels.length - 1]!.y - Math.max(labels[labels.length - 1]!.lineY, frame.y(0)) : 0;
-  if (overflow > 0) {
-    for (let i = labels.length - 1; i >= 0; i--) {
-      const limit = i === labels.length - 1 ? labels[i]!.y - overflow : Math.min(labels[i]!.y, labels[i + 1]!.y - GAP);
-      labels[i]!.y = limit;
+export function headerWords(chart: PaceChart, frame: ChartFrame, marks: readonly ResetMark[]): HeaderWord[] {
+  const [left, right] = [frame.left, frame.left + frame.plotWidth];
+  const words: HeaderWord[] = [];
+  const place = (key: HeaderWord["key"], x: number, anchor: HeaderWord["anchor"], texts: string[]): void => {
+    for (const text of texts) {
+      const [start, end] = wordSpan({ text, x, anchor });
+      // A word over its place slides back into the plot; one beside "Now" only stands where it belongs.
+      const shift = key === "side" ? 0 : Math.max(0, left - start) - Math.max(0, end - right);
+      const [from, until] = [start + shift, end + shift];
+      if (from < left || until > right + 0.01 || words.some((word) => { const [a, b] = wordSpan(word); return from < b + 8 && until > a - 8; })) continue;
+      words.push({ key, text, x: x + shift, anchor });
+      return;
     }
+  };
+  const now = frame.x(frame.now);
+  place("now", now, "middle", ["Now"]);
+  for (const span of drySpans(chart, frame)) place("empty", span.x + span.width / 2, "middle", ["Empty"]);
+  const loss = marks.filter((mark) => mark.when === "future" && lossText(mark.reset)).sort((a, b) => b.reset.expiring_points! - a.reset.expiring_points!)[0];
+  if (loss) {
+    const points = lossText(loss.reset);
+    const level = [usedText(loss.reset), points].filter(Boolean).join(" · ");
+    // Its name stands beside the mark below; where it found no room there, it leads here.
+    place("loss", loss.x, "middle", loss.label ? [level, points] : [`${loss.name} ${level}`, `${loss.name}: ${points}`, `${loss.name}: ${points.replace(/ points?/, "")}`, points]);
   }
-  return labels;
+  if (chart.history) place("side", now - 20, "end", ["measured"]);
+  // Without a usage rate the server draws no forecast.
+  if (chart.demand_per_hour !== null) place("side", now + 20, "start", ["forecast"]);
+  return words;
 }
 
 export interface ReadoutRow {
@@ -368,7 +340,7 @@ export const chartHasLines = (chart: PaceChart): boolean =>
   chart.accounts.some((a) => a.measured.length > 0 || a.forecast.length > 0);
 
 /** Grid lines of the percent axis; the routing target gets its own line when below 100. */
-export const PERCENT_TICKS = [0, 25, 50, 75, 100] as const;
+export const PERCENT_TICKS = [0, 50, 100] as const;
 
 /** Narrowest drawn empty span, so a short one still shows at phone width. */
 export const MIN_DRY_WIDTH = 8;

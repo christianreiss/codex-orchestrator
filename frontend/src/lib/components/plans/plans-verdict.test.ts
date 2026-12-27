@@ -6,10 +6,10 @@ registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^
 const verdictModule: string = "./plans-verdict.ts";
 const textModule: string = "../../verdict/verdict.ts";
 const modelModule: string = "./plan-model.ts";
-const { planRead, planVerdict, plansVerdict } = (await import(verdictModule)) as typeof import("./plans-verdict");
+const { plansVerdict } = (await import(verdictModule)) as typeof import("./plans-verdict");
 const { verdictText } = (await import(textModule)) as typeof import("../../verdict/verdict");
-const { checksWords, coordinatorWords, liveStep, logWords, takeoverDueAt, decisionSections, decisionBatches } = (await import(modelModule)) as typeof import("./plan-model");
-import type { PlanDetail, PlanRow, PlanStep } from "../../api/plans";
+const { checkCounts, checksWords, decisionBatches, decisionSections, groupPlans, ledgerWords, liveStep, logWords, outcomeSource, outcomeWords, planState, reviewWords, stepWord, takeoverDueAt } = (await import(modelModule)) as typeof import("./plan-model");
+import type { PlanRow, PlanStep } from "../../api/plans";
 
 const row = (changes: Partial<PlanRow> = {}): PlanRow => ({
   id: "p1", slug: "audit", title: "Audit", state: "active", outcome: null, revision: 3, project: null, current_step: "P7-SEC", steps: { accepted: 3, terminal: 3, total: 8 },
@@ -22,78 +22,60 @@ const step = (changes: Partial<PlanStep> = {}): PlanStep => ({
 });
 
 describe("plans list verdict", () => {
-  it("counts the plans that wait on you, then the active ones", () => {
-    assert.equal(verdictText(plansVerdict({ status: "ok", waiting: 2, active: 3 })!), "2 plans waiting on you · 3 active");
-    assert.equal(verdictText(plansVerdict({ status: "ok", waiting: 1, active: 1 })!), "1 plan waiting on you · 1 active");
-    assert.equal(plansVerdict({ status: "ok", waiting: 2, active: 3 })!.lead.tone, "warning");
+  it("counts the plans that need you, and nothing else", () => {
+    assert.equal(verdictText(plansVerdict({ status: "ok", waiting: 2 })!), "2 plans need you");
+    assert.equal(verdictText(plansVerdict({ status: "ok", waiting: 1 })!), "1 plan needs you");
+    assert.equal(plansVerdict({ status: "ok", waiting: 2 })!.lead.tone, "warning");
   });
   it("is calm only after a read with nothing waiting", () => {
-    const calm = plansVerdict({ status: "ok", waiting: 0, active: 3 })!;
-    assert.equal(verdictText(calm), "Nothing needs you · 3 active");
-    assert.equal(calm.lead.tone, "ok");
-    assert.equal(verdictText(plansVerdict({ status: "ok", waiting: 0, active: 0 })!), "Nothing needs you · no plan active");
+    const calm = plansVerdict({ status: "ok", waiting: 0 })!;
+    assert.equal(verdictText(calm), "Nothing needs you");
+    assert.deepEqual([calm.lead.tone, calm.lead.calm], ["ok", true]);
   });
   it("never reads an unread list as calm", () => {
     assert.equal(verdictText(plansVerdict({ status: "error" })!), "Could not check plans");
     assert.equal(verdictText(plansVerdict({ status: "pending" })!), "Checking what needs you…");
     assert.equal(plansVerdict({ status: "denied" }), null);
-    assert.equal(verdictText(plansVerdict({ status: "off" })!), "Plans are off");
   });
 });
 
-describe("plan verdict", () => {
-  it("is calm where the plan is", () => {
-    const calm = planVerdict({ status: "ok", plan: row() })!;
-    assert.equal(verdictText(calm), "Active · step P7-SEC · 3 of 8 steps accepted");
-    assert.equal(calm.lead.tone, "ok");
-    assert.equal(verdictText(planVerdict({ status: "ok", plan: row({ state: "completed", outcome: "succeeded", current_step: null }) })!), "Completed · succeeded · 3 of 8 steps accepted");
-    assert.equal(verdictText(planVerdict({ status: "ok", plan: row({ state: "paused", current_step: null, steps: { accepted: 0, terminal: 0, total: 0 } }) })!), "Paused");
+describe("one plan in a phrase", () => {
+  it("is calm where the plan is, and live only while its coordinator is there", () => {
+    assert.deepEqual(planState(row()), { dot: "working", text: "Active, step P7-SEC", tone: "plain", group: "active" });
+    assert.equal(planState(row({ coordinator_connected: false })).dot, null);
+    assert.deepEqual([planState(row({ state: "paused" })).text, planState(row({ state: "paused" })).dot], ["Paused", null]);
+    assert.equal(planState(row({ current_step: null })).text, "Active");
+    assert.deepEqual((["succeeded", "partial", "failed", "canceled"] as const).map((outcome) => planState(row({ state: "completed", outcome })).text), ["Succeeded", "Partly done", "Failed", "Canceled"]);
+    assert.equal(planState(row({ state: "completed", outcome: "succeeded" })).group, "finished");
   });
-  it("says what waits on you, as a warning", () => {
-    const needs = planVerdict({ status: "ok", plan: row({ operator_decisions: 2, needs_operator: true }) })!;
-    assert.equal(needs.lead.text, "Waiting on you: 2 decisions");
-    assert.equal(needs.lead.tone, "warning");
-    assert.equal(planVerdict({ status: "ok", plan: row({ operator_decisions: 1 }) })!.lead.text, "Waiting on you: 1 decision");
+  it("says what waits for you, as a warning", () => {
+    assert.deepEqual(planState(row({ operator_decisions: 2 })), { dot: "attention", text: "2 decisions", tone: "attention", group: "waiting" });
+    assert.equal(planState(row({ operator_decisions: 1 })).text, "1 decision");
   });
-  it("names a coordinator that is not connected", () => {
-    const lost = planVerdict({ status: "ok", plan: row({ coordinator_lost: true, needs_operator: true }) })!;
-    assert.equal(lost.lead.text, "Coordinator not connected");
-    assert.equal(lost.lead.tone, "warning");
-    // Both at once: decisions lead, the coordinator follows as the second warning.
-    const both = planVerdict({ status: "ok", plan: row({ operator_decisions: 2, coordinator_lost: true }) })!;
-    assert.equal(both.lead.text, "Waiting on you: 2 decisions");
-    assert.deepEqual(both.parts.filter((part) => part.tone === "warning").map((part) => part.text), ["Coordinator not connected"]);
+  it("names a coordinator that is not connected, after the decisions when both wait", () => {
+    assert.deepEqual(planState(row({ coordinator_lost: true })), { dot: "attention", text: "Coordinator not connected", tone: "attention", group: "waiting" });
+    assert.equal(planState(row({ operator_decisions: 2, coordinator_lost: true })).text, "2 decisions, coordinator not connected");
   });
-  it("names a failed read instead of reading calm", () => {
-    assert.equal(verdictText(planVerdict({ status: "error" })!), "Could not check this plan");
-    assert.equal(verdictText(planVerdict({ status: "pending" })!), "Checking what needs you…");
+  it("groups what waits for you first and history last, each in the server's order", () => {
+    const rows = [row({ id: "done", state: "completed", outcome: "failed" }), row({ id: "a" }), row({ id: "ask", operator_decisions: 1 }), row({ id: "b", state: "paused" })];
+    assert.deepEqual(groupPlans(rows).map(({ plan, state }) => [plan.id, state.group]), [["ask", "waiting"], ["a", "active"], ["b", "active"], ["done", "finished"]]);
   });
 });
 
 describe("C1: only the operator's two duties count", () => {
-  const noisy = {
-    list: row(),
-    complaints: [{ complaint_key: "AC-01", state: "open" }, { complaint_key: "AC-02", state: "open" }],
-    ledger: [{ state: "active", kind: "worktree" }, { state: "removed", kind: "dir" }],
-    steps: [step({ status: "review", checks_summary: { total: 6, fail: 3, error: 1 } }), step({ step_key: "P2", status: "blocked" })],
-    decisions: [{ state: "decided" }, { state: "open" }],
-    blockers: { steps: [{}], complaints: [{}], decisions: [{}], criteria: [{}], ledger: [{}] },
-  } as unknown as PlanDetail;
-  const quiet = { ...noisy, complaints: [], ledger: [], decisions: [], blockers: null, steps: [] } as unknown as PlanDetail;
-
-  it("open complaints, an uncleared ledger and failed checks change nothing in the sentence", () => {
-    const verdict = planVerdict(planRead(noisy))!;
-    assert.deepEqual(verdict, planVerdict(planRead(quiet)));
-    assert.equal(verdict.lead.tone, "ok");
-    assert.ok(verdict.parts.every((part) => part.tone === "muted"));
-    // No count anywhere but the step progress.
-    assert.ok(!/complaint|ledger|check|fail|decided/i.test(verdictText(verdict)));
+  it("takes nothing but the server's two flags as a warning", () => {
+    for (const changes of [{ coordinator_connected: false }, { needs_operator: true }, { state: "closing" }, { state: "completed", outcome: "failed" }, { state: "completed", operator_decisions: 1, coordinator_lost: true }] as Partial<PlanRow>[]) {
+      const state = planState(row(changes));
+      assert.deepEqual([state.tone, state.dot === "attention"], ["plain", false], JSON.stringify(changes));
+    }
   });
   it("words a failed check as a plain count without a warning word", () => {
     assert.equal(checksWords({ total: 6, fail: 3, error: 1 }), "6 checks · 4 fails");
     assert.equal(checksWords({ total: 1, fail: 1 }), "1 check · 1 fail");
     assert.equal(checksWords({ total: 4, pass: 4 }), "4 checks");
     assert.equal(checksWords(null), "No checks");
+    assert.equal(checkCounts({ passed: 412, failed: 1, total: 413, duration_s: 96 }), "412 of 413 passed, 96 s");
+    assert.equal(checkCounts({ passed: 3, failed: 2 }), "3 passed, 2 failed");
   });
   it("a step is never drawn as failed", () => {
     for (const status of ["pending", "in_progress", "blocked", "review", "accepted", "reopened", "dropped", "declined"] as const) {
@@ -107,10 +89,25 @@ describe("C1: only the operator's two duties count", () => {
     assert.deepEqual(logWords({ kind: "transfer", ref: "t1", expires_at: "2026-12-01T00:00:00.000Z" }, Date.parse("2026-12-15T00:00:00.000Z")), { text: "Log expired", expired: true });
     assert.equal(logWords({ kind: "transfer", ref: "t1", expires_at: "2027-01-01T00:00:00.000Z" }, Date.parse("2026-12-15T00:00:00.000Z"))?.expired, false);
   });
-  it("only the server's lost-coordinator flag words a row", () => {
-    assert.equal(coordinatorWords(row({ coordinator_lost: true })), "Coordinator not connected");
-    assert.equal(coordinatorWords(row({ coordinator_connected: false })), null);
-    assert.equal(coordinatorWords(row({ coordinator_lost: true, state: "completed" })), null);
+});
+
+describe("words of a step, a review and a resource", () => {
+  it("adds a word only where the mark says too little", () => {
+    assert.deepEqual((["accepted", "pending", "in_progress", "review", "reopened", "blocked", "declined"] as const).map((status) => stepWord(step({ status }))), [null, null, "In progress", "In review", "Reopened", "Blocked", "Declined"]);
+    assert.equal(stepWord(step({ ready: true })), "Ready");
+  });
+  it("lets nothing move or wait in a closed plan", () => {
+    const closed = (["accepted", "pending", "in_progress", "review", "blocked", "declined"] as const).map((status) => [stepWord(step({ status, ready: true }), true), liveStep(step({ status }), true).state]);
+    assert.deepEqual(closed, [[null, "done"], ["Not started", "skipped"], ["Not finished", "skipped"], ["Not finished", "skipped"], ["Not finished", "skipped"], ["Declined", "skipped"]]);
+  });
+  it("says how independent a reviewer was", () => {
+    assert.equal(reviewWords({ verdict: "accepted", independence: "human" }), "Accepted by a person");
+    assert.equal(reviewWords({ verdict: "rejected", independence: "declared" }), "Rejected by a subagent of the coordinator");
+  });
+  it("says who checked that something is gone", () => {
+    assert.equal(ledgerWords({ state: "verified", keep: null, verification: { method: "agent", evidence: "", by: null, at: "" } }), "Verified by an agent");
+    assert.equal(ledgerWords({ state: "kept", keep: { reason_class: "pending_merge", text: "" }, verification: null }), "Kept, pending merge");
+    assert.equal(ledgerWords({ state: "active", keep: null, verification: null }), "In use");
   });
 });
 
@@ -134,5 +131,19 @@ describe("decision sections", () => {
   it("groups a batch under its label and leaves the unbatched last", () => {
     const batches = decisionBatches([decision("D1", "asked"), decision("A1", "asked", "audit", "A. Security"), decision("A2", "asked", "audit")]);
     assert.deepEqual(batches.map((batch) => [batch.key, batch.label, batch.decisions.length]), [["audit", "A. Security", 2], ["", "", 1]]);
+  });
+});
+
+describe("what was decided", () => {
+  const options = [{ id: "keep", label: "Keep" }, { id: "drop", label: "Drop" }];
+  const outcome = { choice_id: "keep", text: "Kept, it is cheap.", by: null, at: "2026-12-15T09:00:00.000Z", source: "agent" as const };
+  it("reads the choice and the words that came with it, once", () => {
+    assert.equal(outcomeWords({ options, outcome }), "Keep: Kept, it is cheap.");
+    assert.equal(outcomeWords({ options, outcome: { ...outcome, text: "Keep" } }), "Keep");
+    assert.equal(outcomeWords({ options, outcome: null }), "No outcome recorded");
+  });
+  it("says where the answer came from", () => {
+    assert.equal(outcomeSource(outcome), "decided by an agent");
+    assert.equal(outcomeSource({ ...outcome, source: "question", path: "portal", accepted_recommendation: true }), "answered in the portal, as recommended");
   });
 });

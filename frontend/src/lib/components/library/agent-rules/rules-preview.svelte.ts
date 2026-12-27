@@ -19,6 +19,7 @@ import type { RulesPostureState } from "./rules-posture.svelte";
 
 export type PreviewMode = "effective" | "canonical";
 export type ActiveSetting =
+  | { kind: "policy"; id: string }
   | { kind: "module"; id: string }
   | { kind: "custom" }
   | { kind: "legacy" }
@@ -76,6 +77,8 @@ export class RulesPreviewState {
   activeSetting = $state<ActiveSetting | null>(null);
   /** The block under the pointer in the preview, for the reverse direction. */
   hoveredKey = $state<string | null>(null);
+  /** A part that was just switched on: its text is brought into view once it is rendered. */
+  revealNext = $state<string | null>(null);
 
   previewHosts = $derived(
     (this.hostsStore.data?.hosts ?? []).filter((host) => hostEngines(host).some(this.previewable)),
@@ -123,7 +126,7 @@ export class RulesPreviewState {
   activeKeys = $derived.by(() => {
     const setting = this.activeSetting;
     if (!setting) return [];
-    if (setting.kind === "module") return [`module:${setting.id}`];
+    if (setting.kind === "module" || setting.kind === "policy") return [`${setting.kind}:${setting.id}`];
     if (setting.kind === "custom") return ["custom_instructions"];
     if (setting.kind === "legacy") return ["legacy_document"];
     // An axis has no section of its own: it contributes sentences to whichever
@@ -161,8 +164,8 @@ export class RulesPreviewState {
       if (!this.doc.hydrated) return;
       const next: RenderRequest = {
         draft: this.doc.builderMode ? { composition: this.doc.draftComposition } : { content: this.doc.content },
-        levels: this.posture.draftLevels,
-        verbosity: this.posture.draftVerbosity,
+        levels: this.posture.levels,
+        verbosity: this.posture.verbosity,
       };
       const timer = setTimeout(() => (this.renderRequest = next), 300);
       return () => clearTimeout(timer);
@@ -170,12 +173,12 @@ export class RulesPreviewState {
   }
 
   axisBlockCount = (axisId: string): number => (this.axisSections[axisId] ?? []).length;
-  clearActiveSetting = (): void => {
-    this.activeSetting = null;
+  /** The text under the pointer comes from this control. */
+  linked = (key: string): boolean => this.hoveredKey === key;
+  /** Spread on a control's group: pointing at it, by mouse or focus, lights up the text it wrote. */
+  pointing = (setting: ActiveSetting) => {
+    const enter = (): void => { this.activeSetting = setting; };
+    const leave = (): void => { this.activeSetting = null; };
+    return { onmouseenter: enter, onmouseleave: leave, onfocusin: enter, onfocusout: leave };
   };
-  /** Marks the control that produced the block currently under the pointer. */
-  linkClass = (key: string): string => (this.hoveredKey === key ? "ring-2 ring-primary/50" : "");
-  setActive(setting: ActiveSetting | null): void {
-    this.activeSetting = setting;
-  }
 }

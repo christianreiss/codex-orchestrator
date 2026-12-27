@@ -1,73 +1,51 @@
 /**
- * The plan pages' words and rules, kept pure and import-light so `node --test`
- * loads them. The components render what these return; the server decides what
- * needs the operator (`needs_operator`, `operator_decisions`, `coordinator_lost`
- * on every row), the browser never re-derives it.
+ * The plan pages' words and rules, pure and import-light so `node --test` loads them. The server decides
+ * what needs the operator (`operator_decisions`, `coordinator_lost` on every row); this only words it.
  *
- * Operator rule C1 (DESIGN.md): only two things on a plan carry a warning or a
- * count: asked decisions waiting for the operator, and a coordinator that is not
- * connected with nobody assigned. Open complaints, an uncleared ledger, failed
- * checks, stalled steps, agent-decided decisions and expired log references are
- * plain words, never counted and never tinted.
+ * Operator rule C1 (DESIGN.md): two things on a plan carry a warning or a count, asked decisions waiting
+ * for the operator and a coordinator that is not connected with nobody assigned. Open complaints, uncleared
+ * resources, failed checks, stalled steps, agent-decided decisions and expired logs are plain words.
  */
 import type { ChecksSummary, DecisionState, LedgerState, PlanAcceptance, PlanCheck, PlanDecision, PlanLedgerEntry, PlanOutcome, PlanRow, PlanState, PlanStep, StepStatus } from "../../api/plans";
-import type { LiveStep } from "../page/live-steps";
+import type { LiveStep, StepState } from "../page/live-steps";
+import type { RunState } from "../workflows/run-state";
 
 /** Coordinator takeover opens five minutes after detach (`COORDINATOR_TAKEOVER_MS`). */
 export const TAKEOVER_MS = 5 * 60_000;
 
-const STATE_WORDS: Record<PlanState, string> = { draft: "Draft", active: "Active", paused: "Paused", closing: "Closing", completed: "Completed" };
-const OUTCOME_WORDS: Record<PlanOutcome, string> = { succeeded: "succeeded", partial: "partly done", failed: "failed", canceled: "canceled" };
+const STATE_WORDS: Record<PlanState, string> = { draft: "Draft", active: "Active", paused: "Paused", closing: "Closing", completed: "Finished" };
+const OUTCOME_WORDS: Record<PlanOutcome, string> = { succeeded: "Succeeded", partial: "Partly done", failed: "Failed", canceled: "Canceled" };
 
-/** "Active", "Completed · succeeded". One state word per plan. */
-export function stateWord(plan: { state: PlanState; outcome: PlanOutcome | null }): string {
+/** One plan in a phrase, the same in the list and on its page: what it waits for from the operator, else where it is. */
+export function planState(plan: Pick<PlanRow, "state" | "outcome" | "current_step" | "operator_decisions" | "coordinator_lost" | "coordinator_connected">): RunState {
+  const waiting = (text: string): RunState => ({ dot: "attention", text, tone: "attention", group: "waiting" });
+  const decisions = plan.operator_decisions === 1 ? "1 decision" : `${plan.operator_decisions} decisions`;
+  if (plan.state !== "completed" && plan.operator_decisions > 0) return waiting(plan.coordinator_lost ? `${decisions}, coordinator not connected` : decisions);
+  if (plan.state !== "completed" && plan.coordinator_lost) return waiting("Coordinator not connected");
+  if (plan.state === "completed") return { dot: null, text: plan.outcome ? OUTCOME_WORDS[plan.outcome] : STATE_WORDS.completed, tone: "plain", group: "finished" };
+  const active = plan.state === "active";
   const word = STATE_WORDS[plan.state] ?? plan.state;
-  return (plan.state === "completed" || plan.state === "closing") && plan.outcome ? `${word} · ${OUTCOME_WORDS[plan.outcome]}` : word;
+  return { dot: active && plan.coordinator_connected ? "working" : null, text: active && plan.current_step ? `${word}, step ${plan.current_step}` : word, tone: "plain", group: "active" };
 }
 
-export const STEP_STATUS_WORDS: Record<StepStatus, string> = {
-  pending: "Pending",
-  in_progress: "In progress",
-  blocked: "Blocked",
-  review: "In review",
-  accepted: "Accepted",
-  reopened: "Reopened",
-  dropped: "Dropped",
-  declined: "Declined",
-};
-
-/** The step word; a pending step that can start says "Ready". */
-export function stepWord(step: Pick<PlanStep, "status" | "ready">): string {
-  return step.status === "pending" && step.ready ? "Ready" : (STEP_STATUS_WORDS[step.status] ?? step.status);
+/** What waits for the operator first, then work under way, then history; each group keeps the server's order. */
+export function groupPlans(plans: readonly PlanRow[]): { plan: PlanRow; state: RunState }[] {
+  const rows = plans.map((plan) => ({ plan, state: planState(plan) }));
+  return (["waiting", "active", "finished"] as const).flatMap((group) => rows.filter((row) => row.state.group === group));
 }
 
 export const TERMINAL_STEPS: ReadonlySet<StepStatus> = new Set(["accepted", "dropped", "declined"]);
 
-/**
- * A step as a `LiveSteps` entry. Never `failed`: a reopened step, a failed check
- * or a blocked step is agent work in progress (C1), so it keeps a neutral state
- * and says what it is in words.
- */
-export function liveStep(step: PlanStep): LiveStep {
-  const base = { id: step.step_key, label: step.step_key };
-  switch (step.status) {
-    case "accepted":
-      return { ...base, state: "done", at: step.acceptance?.at ?? step.updated_at, detail: null };
-    case "in_progress":
-      return { ...base, state: "active", at: null, detail: "In progress" };
-    case "reopened":
-      return { ...base, state: "active", at: null, detail: "Reopened" };
-    case "review":
-      return { ...base, state: "active", at: null, detail: "In review" };
-    case "blocked":
-      return { ...base, state: "pending", at: null, detail: "Blocked" };
-    case "dropped":
-    case "declined":
-      return { ...base, state: "skipped", at: null, detail: STEP_STATUS_WORDS[step.status] };
-    default:
-      return { ...base, state: "pending", at: null, detail: step.ready ? "Ready" : null };
-  }
+/** What a step's mark cannot say: nothing for an accepted one, nor for one that waits for its turn. In a `closed` plan nothing moves any more. */
+export function stepWord(step: Pick<PlanStep, "status" | "ready">, closed = false): string | null {
+  if (closed && !TERMINAL_STEPS.has(step.status)) return step.status === "pending" ? "Not started" : "Not finished";
+  const words: Partial<Record<StepStatus, string>> = { in_progress: "In progress", blocked: "Blocked", review: "In review", reopened: "Reopened", dropped: "Dropped", declined: "Declined" };
+  return step.status === "pending" && step.ready ? "Ready" : (words[step.status] ?? null);
 }
+
+const MARK: Record<StepStatus, StepState> = { accepted: "done", in_progress: "active", reopened: "active", review: "active", dropped: "skipped", declined: "skipped", blocked: "pending", pending: "pending" };
+/** A step as a `LiveSteps` entry. Never `failed`: a reopened or blocked step or a failed check is agent work in progress (C1). */
+export const liveStep = (step: Pick<PlanStep, "step_key" | "title" | "status">, closed = false): LiveStep => ({ id: step.step_key, label: step.title, state: closed && !TERMINAL_STEPS.has(step.status) ? "skipped" : (MARK[step.status] ?? "pending") });
 
 /** Steps in plan order. */
 export const orderedSteps = (steps: readonly PlanStep[]): PlanStep[] => [...steps].sort((a, b) => a.position - b.position || a.step_key.localeCompare(b.step_key));
@@ -80,34 +58,40 @@ export function checksWords(summary: ChecksSummary | null | undefined): string {
   return `${total} ${total === 1 ? "check" : "checks"}${failed ? ` · ${failed} ${failed === 1 ? "fail" : "fails"}` : ""}`;
 }
 
-/** "Accepted · human", "Accepted · declared", "Rejected · human". */
-export function reviewWords(acceptance: PlanAcceptance | null | undefined): string | null {
-  if (!acceptance) return null;
-  return `${acceptance.verdict === "accepted" ? "Accepted" : "Rejected"} · ${acceptance.independence}`;
-}
+const REVIEWER: Record<PlanAcceptance["independence"], string> = { human: "by a person", proven: "by an independent agent", declared: "by a subagent of the coordinator" };
+/** "Accepted by a person": the verdict and how independent the reviewer was. */
+export const reviewWords = (acceptance: Pick<PlanAcceptance, "verdict" | "independence">): string => `${acceptance.verdict === "accepted" ? "Accepted" : "Rejected"} ${REVIEWER[acceptance.independence] ?? acceptance.independence}`;
 
 export const shortSha = (sha: string): string => sha.slice(0, 8);
 
 const CHECK_WORDS: Record<PlanCheck["outcome"], string> = { pass: "Passed", fail: "Failed", error: "Error", skipped: "Skipped" };
 export const checkOutcomeWord = (outcome: string): string => CHECK_WORDS[outcome as PlanCheck["outcome"]] ?? outcome;
 
-/** "12 of 14 passed · 0.8 s" from a check's counts. */
+/** "12 of 14 passed, 0.8 s" from a check's counts. */
 export function checkCounts(counts: PlanCheck["counts"]): string | null {
   if (!counts) return null;
   const parts: string[] = [];
   if (counts.total !== undefined) parts.push(`${counts.passed ?? 0} of ${counts.total} passed`);
   else if (counts.passed !== undefined) parts.push(`${counts.passed} passed`);
-  if (counts.failed) parts.push(`${counts.failed} failed`);
+  if (counts.failed && counts.total === undefined) parts.push(`${counts.failed} failed`);
   if (counts.skipped) parts.push(`${counts.skipped} skipped`);
   if (counts.duration_s !== undefined) parts.push(`${counts.duration_s} s`);
-  return parts.length ? parts.join(" · ") : null;
+  return parts.length ? parts.join(", ") : null;
 }
 
+const LOG_KIND: Record<string, string> = { project_file: "Log in the project's files", transfer: "Log in shared files", host_path: "Log on the host", workflow_run: "Log in a workflow run" };
 /** A log reference's words: a transfer past its expiry reads "Log expired" in plain text (C1). */
 export function logWords(ref: PlanCheck["log_ref"], now = Date.now()): { text: string; expired: boolean } | null {
   if (!ref) return null;
   const expired = ref.kind === "transfer" && ref.expires_at ? Date.parse(ref.expires_at) <= now : false;
-  return { text: expired ? "Log expired" : ref.kind === "url" ? "Open log" : `Log · ${ref.kind.replace(/_/g, " ")}`, expired };
+  return { text: expired ? "Log expired" : ref.kind === "url" ? "Open log" : (LOG_KIND[ref.kind] ?? "Log recorded"), expired };
+}
+
+/** An agent as the plan pages name it; `engine` and `host` only where the console knows them. */
+export interface PlanAgent {
+  name: string;
+  engine?: string | null;
+  host?: string | null;
 }
 
 // ─────────────────────────── attention ─────────────────────────────
@@ -120,11 +104,6 @@ export function takeoverDueAt(plan: { state: PlanState; coordinator: Coordinator
   if (plan.state === "completed" || !coordinator || coordinator.connected || coordinator.takeover_open || coordinator.session_ended || !coordinator.detached_at) return null;
   const at = Date.parse(coordinator.detached_at);
   return Number.isFinite(at) ? new Date(at + TAKEOVER_MS).toISOString() : null;
-}
-
-/** What a row says when the coordinator is lost (the server's rule), else nothing. */
-export function coordinatorWords(row: Pick<PlanRow, "coordinator_lost" | "state">): string | null {
-  return row.state !== "completed" && row.coordinator_lost ? "Coordinator not connected" : null;
 }
 
 // ─────────────────────────── decisions ─────────────────────────────
@@ -167,22 +146,26 @@ export function decisionBatches(decisions: readonly PlanDecision[]): DecisionBat
 /** The label of a decision's option, or its id. */
 export const optionLabel = (decision: Pick<PlanDecision, "options">, id: string | undefined): string | null => (id ? (decision.options.find((option) => option.id === id)?.label ?? id) : null);
 
-/** The outcome line of a decided or answered decision: the choice, the text, and where it came from. */
-export function outcomeWords(decision: PlanDecision): string {
-  const outcome = decision.outcome;
-  if (!outcome) return "No outcome recorded";
-  const choice = optionLabel(decision, outcome.choice_id);
-  const sources: Record<string, string> = { question: "answered on the board", console: "set in the console", conversation: "recorded by agent from a conversation", agent: "decided by agent" };
-  const paths: Record<string, string> = { console: "in the console", portal: "in the portal", mcp: "by an agent", agent: "by an agent" };
-  const how = outcome.path ? `answered ${paths[outcome.path] ?? outcome.path}${outcome.accepted_recommendation ? ", recommendation accepted" : ""}` : outcome.source ? (sources[outcome.source] ?? outcome.source) : "";
-  return `${choice ? `${choice}: ` : ""}${outcome.text}${how ? ` (${how})` : ""}`;
+const SOURCES: Record<NonNullable<PlanDecision["outcome"]>["source"], string> = { question: "answered on the board", console: "set in the console", conversation: "recorded by an agent from a conversation", agent: "decided by an agent" };
+const PATHS: Record<string, string> = { console: "answered in the console", portal: "answered in the portal", mcp: "answered by an agent", agent: "answered by an agent" };
+/** Where an outcome came from: "answered in the portal, as recommended". */
+export function outcomeSource(outcome: NonNullable<PlanDecision["outcome"]>): string {
+  if (outcome.path) return `${PATHS[outcome.path] ?? outcome.path}${outcome.accepted_recommendation ? ", as recommended" : ""}`;
+  return SOURCES[outcome.source] ?? outcome.source ?? "";
+}
+/** What was decided, in one line: the choice and the words that came with it. */
+export function outcomeWords(decision: Pick<PlanDecision, "options" | "outcome">): string {
+  if (!decision.outcome) return "No outcome recorded";
+  const choice = optionLabel(decision, decision.outcome.choice_id);
+  const text = decision.outcome.text.trim();
+  return [choice, text === choice ? "" : text].filter(Boolean).join(": ");
 }
 
-// ─────────────────────────── ledger ─────────────────────────────
+// ─────────────────────────── resources ─────────────────────────────
 
 export const LEDGER_FILTERS: { value: "" | LedgerState; label: string }[] = [
-  { value: "", label: "All entries" },
-  { value: "active", label: "Active" },
+  { value: "", label: "All" },
+  { value: "active", label: "In use" },
   { value: "removed", label: "Removed" },
   { value: "verified", label: "Verified" },
   { value: "kept", label: "Kept" },
@@ -190,16 +173,22 @@ export const LEDGER_FILTERS: { value: "" | LedgerState; label: string }[] = [
 
 export const filterLedger = (ledger: readonly PlanLedgerEntry[], filter: string): PlanLedgerEntry[] => (filter ? ledger.filter((entry) => entry.state === filter) : [...ledger]);
 
-export function ledgerStateWord(entry: Pick<PlanLedgerEntry, "state" | "keep">): string {
-  if (entry.state === "kept") return entry.keep ? `Kept · ${entry.keep.reason_class.replace(/_/g, " ")}` : "Kept";
-  return entry.state[0]!.toUpperCase() + entry.state.slice(1);
+const KINDS: Record<string, string> = { dir: "Directory", db: "Database", unit: "Service", slop_job: "Slop job" };
+/** "Merge request", "Database": what the entry is. */
+export const ledgerKind = (kind: string): string => KINDS[kind] ?? kind.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** Where the entry stands, and who checked that it is gone: "Verified by the server". */
+export function ledgerWords(entry: Pick<PlanLedgerEntry, "state" | "keep" | "verification">): string {
+  if (entry.state === "kept") return entry.keep ? `Kept, ${entry.keep.reason_class.replace(/_/g, " ")}` : "Kept";
+  if (entry.state === "verified") return `Verified by ${entry.verification?.method === "agent" ? "an agent" : "the server"}`;
+  return entry.state === "removed" ? "Removed" : "In use";
 }
 
 export const PLAN_STATE_FILTERS: { value: "" | PlanState; label: string }[] = [
-  { value: "", label: "All states" },
+  { value: "", label: "Any state" },
   { value: "active", label: "Active" },
   { value: "paused", label: "Paused" },
   { value: "closing", label: "Closing" },
-  { value: "completed", label: "Completed" },
+  { value: "completed", label: "Finished" },
   { value: "draft", label: "Draft" },
 ];

@@ -386,13 +386,6 @@ export function poolResets(pool: Pick<EnginePool, "usable">, now = Date.now()): 
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.account.id - b.account.id);
 }
 
-/** The order of the long resets for the header tooltip: "Weekly resets: Bay in 2 d 4 h, Private in 5 d 8 h." */
-export function poolResetOrderText(pool: Pick<EnginePool, "usable">, now = Date.now()): string {
-  const long = poolResets(pool, now).filter((reset) => reset.window !== "short");
-  if (long.length < 2) return "";
-  return `${long[0]!.window === "period" ? "Billing periods reset" : "Weekly resets"}: ${long.map((reset) => `${displayName(reset.account)} in ${reset.in}`).join(", ")}.`;
-}
-
 /** The server's untouched default label ("Claude", "Claude account", "Claude 1"), which reads like the provider. */
 export const isDefaultLabel = (label: string): boolean => rules.isDefaultLabel(label);
 
@@ -1384,7 +1377,7 @@ export function earlyResetBadge(account: Pick<ProviderAccount, "early_reset">, n
     lines: record.resets.map((r) => {
       const scheduled = Date.parse(r.scheduled_reset_at);
       const when = Number.isFinite(scheduled) && Number.isFinite(observed) && scheduled > observed ? `, ${untilPrecise(scheduled, observed)} before its scheduled reset` : "";
-      return `${r.window === "short" ? "5-hour" : "Weekly"} limit back at ${r.after} % (was ${r.before} %)${when}.`;
+      return `${r.window === "short" ? "5-hour" : "Weekly"} limit back at ${r.after}% (was ${r.before}%)${when}.`;
     }),
   };
 }

@@ -1,7 +1,7 @@
 import { ownerStream } from "./owner-stream";
 import { fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { test, expect } from "@playwright/test";
-test("daemon indicators are separate, enabled-only, and update live", async ({
+test("the Hosts list says where agents cannot be started, says nothing where they can, and follows live", async ({
   page,
 }) => {
   let emit: (s: string) => void = () => {};
@@ -72,32 +72,23 @@ test("daemon indicators are separate, enabled-only, and update live", async ({
   });
   await page.goto("/admin/hosts");
   await expect(page.getByText("daemon-1.test", {exact:true}).first()).toBeVisible({timeout:20_000});
-  await expect(
-    page.locator('[data-daemon-state="green"]:visible').first(),
-  ).toBeVisible();
-  await expect(
-    page.locator('[data-daemon-state="yellow"]').first(),
-  ).toHaveAttribute("aria-label", /8\/8 slots/);
-  await expect(
-    page.locator('[data-daemon-state="red"]').first(),
-  ).toHaveAttribute("aria-label", /unreachable/);
-  // C1 and engine_dot: Ready is plain words, all slots in use is muted, only the fault keeps a tone and its glyph.
-  await expect(page.locator('[data-daemon-state="green"]:visible').first()).toHaveAttribute("data-tone", "plain");
-  await expect(page.locator('[data-daemon-state="green"]:visible').first().locator(".rounded-full, svg")).toHaveCount(0);
-  await expect(page.locator('[data-daemon-state="yellow"]:visible').first()).toHaveAttribute("data-tone", "muted");
-  await expect(page.locator('[data-daemon-state="yellow"]:visible').first()).toContainText("Daemon · Busy");
-  await expect(page.locator('[data-daemon-state="red"]:visible').first()).toHaveAttribute("data-tone", "danger");
-  await expect(page.locator('[data-daemon-state="red"]:visible').first().locator('svg[data-glyph="cross"]')).toHaveCount(1);
-  // C-5: in the Engines cell the daemon is not a third engine: a line of its own (a direct child of
-  // the cell, below the engine names) in the muted ink; only the fault keeps its danger tone.
-  const ready = page.locator('[data-daemon-state="green"]:visible').first();
-  await expect(ready).toHaveClass(/text-muted-foreground/);
-  expect(await ready.evaluate((element) => element.parentElement?.tagName)).toBe("TD");
-  await expect(page.locator('[data-daemon-state="red"]:visible').first()).toHaveClass(/text-destructive/);
-  const row = page
-    .getByRole("row")
-    .filter({ has: page.getByText("daemon-4.test", { exact: true }) });
-  await expect(row.locator("[data-daemon-state]")).toHaveCount(0);
+  const row = (id: number) => page.getByRole("row").filter({ has: page.getByText(`daemon-${id}.test`, { exact: true }) });
+  const starts = (id: number) => row(id).locator("[data-daemon-state]");
+  // Ready is the normal case and takes no room; neither does a host without remote starts.
+  await expect(starts(2)).toBeVisible();
+  await expect(starts(1)).toHaveCount(0);
+  await expect(starts(4)).toHaveCount(0);
+  // Every place taken settles by itself: muted words. Only the fault keeps a tone and its glyph (C1, engine_dot).
+  await expect(starts(2)).toHaveText("Remote starts busy");
+  await expect(starts(2)).toHaveAttribute("data-tone", "muted");
+  await expect(starts(2)).toHaveClass(/text-muted-foreground/);
+  await expect(starts(2).locator("svg")).toHaveCount(0);
+  await expect(starts(3)).toHaveText("Remote starts unavailable");
+  await expect(starts(3)).toHaveAttribute("data-tone", "danger");
+  await expect(starts(3)).toHaveClass(/text-destructive/);
+  await expect(starts(3).locator('svg[data-glyph="cross"]')).toHaveCount(1);
+  await expect(starts(3)).toHaveAttribute("title", "the service on the host does not answer");
+  // The host's report reaches the list without a reload.
   daemons[0]!.health.state = "red";
   daemons[0]!.health.reasons = ["heartbeat_expired"];
   emit(
@@ -107,10 +98,10 @@ test("daemon indicators are separate, enabled-only, and update live", async ({
       ts: stamp(),
     }),
   );
-  await expect(page.locator('[data-daemon-state="green"]')).toHaveCount(0);
+  await expect(starts(1)).toHaveText("Remote starts unavailable");
 });
 
-test('closed-window daemon remains online and can be opened from host details', async ({ page }) => {
+test('a host with closed access says what remote starts need; opening it makes them ready and Start agent works', async ({ page }) => {
   const stamp = () => new Date().toISOString();
   const daemon = {
     host_id: 1, enabled: true, username: 'root', default_cwd: '',
@@ -141,29 +132,31 @@ test('closed-window daemon remains online and can be opened from host details', 
     if(path==='/admin/insecure-approvals/pending') return json({requests:[]});
     return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
-  await page.goto('/admin/hosts/1#settings');
-  await page.getByTestId('host-advanced').locator(':scope > summary').click();
-  await expect(page.getByText('Daemon · Online · access blocked')).toBeVisible();
-  // C-5: the host page spells the detail out as text, not only in a title or label.
-  await expect(page.getByTestId('daemon-detail')).toBeVisible();
-  await expect(page.getByTestId('daemon-detail')).toContainText('0 of 8 slots in use · Access closed · last contact');
-  await expect(page.getByRole('link', {name:'Start agent on this host'})).toHaveAttribute('href', '/admin/agents?host=1');
-  // The remote-sessions panel points at Access instead of carrying a second open button.
-  await expect(page.getByRole('button',{name:'Open access for remote starts'})).toHaveCount(0);
-  await expect(page.getByRole('link',{name:'Access',exact:true})).toHaveAttribute('href','#host-access');
+  await page.goto('/admin/hosts/1');
+  const remote = page.getByTestId('host-remote');
+  const starts = remote.locator('[data-daemon-state]');
+  // C-5: the host page spells the state and the places out as text, not only in a title or label.
+  await expect(starts).toContainText('Remote starts need open access');
+  await expect(page.getByTestId('daemon-detail')).toHaveText(', 0 of 8 running');
+  await expect(starts).toHaveAttribute('data-tone', 'muted');
+  const start = page.getByRole('link', {name:'Start agent',exact:true});
+  await expect(start).toHaveAttribute('href', '/admin/agents?host=1');
+  // The row points at Access instead of carrying a second open button.
+  await expect(remote.getByRole('button',{name:/open access/i})).toHaveCount(0);
+  await expect(remote.getByRole('link',{name:'Access',exact:true})).toHaveAttribute('href','#host-access');
   await page.getByRole('button',{name:'Open access',exact:true}).click();
   await page.getByRole('button',{name:'Open',exact:true}).click();
   expect(grants).toBe(1);
-  await expect(page.getByText('Daemon · Ready')).toBeVisible();
-  // D-R1: Ready on the host page is plain text in the text ink.
-  await expect(page.locator('[data-variant="detail"] p').first()).toHaveClass(/text-foreground/);
-  // The link opens the Start agent sheet for this host on the Agents page.
-  await page.getByRole('link', {name:'Start agent on this host'}).click();
+  // Ready is plain words without a tone.
+  await expect(starts).toContainText('Remote starts ready');
+  await expect(starts).toHaveAttribute('data-tone', 'plain');
+  // The button opens the Start agent sheet for this host on the Agents page.
+  await start.click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page).not.toHaveURL(/host=/);
   // The fixture daemon has no FQDN, so the preselected host shows the fallback name.
   await expect(page.getByLabel('Host',{exact:true})).toHaveText('Unknown host');
-  await page.locator('summary').filter({hasText: /^Working directory$/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:/^More options/}).click();
   await expect(page.getByLabel('Working directory',{exact:true})).toHaveAttribute('placeholder','Service account home directory');
   await page.getByLabel('Title',{exact:true}).fill('Home default');
   await page.getByLabel('Instruction',{exact:true}).fill('Use the service home');

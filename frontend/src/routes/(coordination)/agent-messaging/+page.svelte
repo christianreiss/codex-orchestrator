@@ -1,99 +1,91 @@
 <script lang="ts">
-  import ModuleOffNotice from "#lib/components/feedback/ModuleOffNotice.svelte";
-  import { useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
-  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import Settings from "@lucide/svelte/icons/settings";
+  /** Messaging: whether messages between agents arrive, which one is stuck and why, who can be reached and who follows what. */
+  import Plus from "@lucide/svelte/icons/plus";
+  import Settings2 from "@lucide/svelte/icons/settings-2";
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { PageShell, StatStrip } from "#lib/components/page/index.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
   import AddressesView from "#lib/components/agent-messaging/AddressesView.svelte";
   import ConversationsView from "#lib/components/agent-messaging/ConversationsView.svelte";
-  import DeliveryLog from "#lib/components/agent-messaging/DeliveryLog.svelte";
-  import Groups from "#lib/components/agent-messaging/Groups.svelte";
+  import DeliveriesView from "#lib/components/agent-messaging/DeliveriesView.svelte";
+  import GroupsView from "#lib/components/agent-messaging/GroupsView.svelte";
+  import { MessagingFilters, VIEWS } from "#lib/components/agent-messaging/messaging-filters.svelte.ts";
+  import { messagingVerdict } from "#lib/components/agent-messaging/messaging-words.ts";
   import MessagingToolbar from "#lib/components/agent-messaging/MessagingToolbar.svelte";
-  import ServiceNotes from "#lib/components/agent-messaging/ServiceNotes.svelte";
-  import TrafficByEngine from "#lib/components/agent-messaging/TrafficByEngine.svelte";
-  import { createMessagingFilters } from "#lib/components/agent-messaging/messaging-filters.svelte.ts";
+  import { Publications } from "#lib/components/agent-messaging/publication.svelte.ts";
   import { createServiceToggle } from "#lib/components/agent-messaging/service-toggle.svelte.ts";
-  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import TrafficByEngine from "#lib/components/agent-messaging/TrafficByEngine.svelte";
+  import TabNav from "#lib/components/layout/TabNav.svelte";
+  import { DraftGuard, Fact, Facts, IconAction, Notice, PageShell, StateBlock } from "#lib/components/page/index.ts";
   import ConsequenceList from "#lib/components/settings/ConsequenceList.svelte";
-  import { agentMessagingKeys } from "#lib/api/agentMessaging.ts";
+  import ModuleOptions from "#lib/components/settings/ModuleOptions.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { plural } from "#lib/verdict/verdict.ts";
 
-  const filters = createMessagingFilters();
+  const model = new MessagingFilters();
+  const publications = new Publications();
   const service = createServiceToggle();
   const confirm = $derived(service.dialog);
-  const queryClient = useQueryClient();
-
-  let settingsOpen = $state(page.url.hash === "#service-state");
   const snapshot = $derived(service.state);
   const enabled = $derived(snapshot?.enabled ?? false);
-  // Same statuses as the traffic matrix, reboot holds included. Neutral: in-flight work resolves itself.
-  const inFlight = $derived(
-    snapshot?.in_flight ?? (snapshot?.messages.queued ?? 0) + (snapshot?.messages.leased ?? 0) + (snapshot?.messages.accepted ?? 0) + (snapshot?.messages.reboot_hold ?? 0),
-  );
-  const needsFreshStart = $derived(snapshot?.needs_fresh_start ?? 0);
-  const stats = $derived([
-    { label: "Reachable addresses", value: snapshot?.addresses ?? 0 },
-    { label: "Live", value: snapshot?.live_addresses ?? 0, tone: "success" as const },
-    { label: "Relays", value: snapshot?.relays ?? 0 },
-    { label: "Conversations", value: snapshot?.conversations ?? snapshot?.open_conversations ?? 0 },
-    { label: "In flight", value: inFlight },
-  ]);
-  function showFreshStart() {
-    filters.needs = "fresh_start";
-    filters.view = "deliveries";
-  }
 
-  async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: agentMessagingKeys.all });
-    toast.success("Messages refreshed");
+  const waiting = $derived(snapshot?.needs_fresh_start ?? 0);
+  const tabs = $derived(VIEWS.map(({ value, label }) => ({
+    href: model.href(value), label, active: model.view === value,
+    ...(value === "deliveries" && waiting > 0 ? { badge: waiting, badgeVariant: "attention" as const, badgeLabel: plural(waiting, "task needs you", "tasks need you") } : {}),
+  })));
+  let count = $state<string>();
+  let failed = $state(false);
+  let bare = $state(false);
+  let creating = $state(false);
+
+  // The options also open by address: other pages link to `#service-state`.
+  const linked = $derived(page.url.hash === "#service-state");
+  let optionsOpen = $state(false);
+  function closeOptions() {
+    optionsOpen = false;
+    if (!linked) return;
+    const url = new URL(location.href);
+    url.hash = "";
+    void goto(url, { replace: true, reset: false });
   }
 </script>
 
-<PageShell
-  title="Messaging"
-  description="Conversations between agents and the server."
-  toggle={{ label: "Enable messaging", checked: service.checked, disabled: service.disabled, onChange: (next) => service.request(next) }}
->
-  {#snippet actions()}
-    <Button variant="outline" size="sm" onclick={refresh}><RefreshCw class="h-4 w-4" /> Refresh</Button>
-    <Button variant="ghost" size="icon" aria-label="Service settings" aria-expanded={settingsOpen} aria-controls="service-state" title="Service settings" onclick={() => (settingsOpen = !settingsOpen)}>
-      <Settings class="h-4 w-4" />
-    </Button>
-  {/snippet}
+{#snippet newGroup()}<Button variant="outline" aria-label="New group" disabled={!enabled} onclick={() => (creating = true)}><Plus class="h-4 w-4" aria-hidden="true" /><span class="max-sm:hidden">New group</span></Button>{/snippet}
 
-  {#if needsFreshStart > 0}
-    <p role="status" class="flex flex-wrap items-center gap-3 rounded-md border border-warning/25 bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground">
-      <span class="min-w-0">{needsFreshStart === 1 ? "1 work item waits" : `${needsFreshStart} work items wait`} for a fresh-start approval. Approve a fresh start or discard {needsFreshStart === 1 ? "it" : "them"}.</span>
-      <Button size="sm" variant="outline" onclick={showFreshStart}>Review {needsFreshStart === 1 ? "it" : "them"}</Button>
-    </p>
-  {/if}
+<PageShell title="Messaging" verdict={snapshot && !service.error ? messagingVerdict(snapshot) : null} phoneVerdict="hidden" width="wide" inlineActions>
+  {#snippet actions()}<IconAction label="Messaging options" onclick={() => (optionsOpen = true)}><Settings2 aria-hidden="true" /></IconAction>{/snippet}
 
+  {#if service.error && !failed}<StateBlock state={snapshot ? "stale" : "error"} cause={service.error} message={`Could not check messaging: ${service.error.message}`} onRetry={() => service.retry()} retryLabel="Retry messaging state" />{/if}
   {#if snapshot && !enabled}
-    <ModuleOffNotice>
-      Messages are off. Discovery, send, reply, wake, resume and relay polling are blocked; retained metadata and audit history stay readable.
-    </ModuleOffNotice>
+    <Notice title="Messaging is off" description="Agents cannot write to each other or be woken. What was sent stays readable.">
+      {#snippet action()}{#if service.canManage}<Button variant="outline" size="sm" disabled={service.disabled} onclick={() => service.request(true)}>Turn on</Button>{/if}{/snippet}
+    </Notice>
   {/if}
 
-  {#if settingsOpen}<ServiceNotes {enabled} />{/if}
+  <TabNav items={tabs} aria-label="Messaging sections" />
+  {#if !bare || model.narrowed}<MessagingToolbar {model} {count} actions={model.view === "groups" && service.canManage ? newGroup : undefined} />{/if}
 
-  {#if snapshot && enabled}<StatStrip items={stats} />{:else if !snapshot}<p role="status" class="text-body-sm text-muted-foreground">Message counts unavailable until the service status loads.</p>{/if}
-
-  <MessagingToolbar model={filters} />
-
-  {#if filters.view === "conversations"}
-    <ConversationsView {filters} />
-  {:else if filters.view === "addresses"}
-    <AddressesView {enabled} />
-  {:else if filters.view === "groups"}
-    <Groups {enabled} />
-  {:else}
-    <DeliveryLog {filters} {enabled} />
-  {/if}
-
-  <TrafficByEngine traffic={snapshot} />
+  {#if model.view === "conversations"}<ConversationsView filters={model} bind:count bind:failed bind:bare />
+  {:else if model.view === "deliveries"}<DeliveriesView filters={model} {enabled} bind:count bind:failed bind:bare />
+  {:else if model.view === "addresses"}<AddressesView filters={model} {enabled} bind:count bind:failed bind:bare />
+  {:else}<GroupsView filters={model} {enabled} {publications} canCreate={service.canManage} bind:creating bind:count bind:failed bind:bare />{/if}
 </PageShell>
+<DraftGuard dirty={publications.unsent} preserveOnSamePath />
+
+<ModuleOptions
+  title="Messaging" label="Enable messaging" description="Agents write to each other and wake each other"
+  open={optionsOpen || linked} onClose={closeOptions} id="service-state"
+  enabled={snapshot?.enabled} report={service.report} needs={!service.canManage && "agent_messaging.manage"} onToggle={(next) => service.request(next)}
+>
+  {#snippet info()}<p>On: every active host adds the messaging instructions to its agents at their next launch.</p><p>Both directions ask first and name what they change.</p>{/snippet}
+  <Facts label="Limits">
+    <Fact label="Longest message" value="32 KiB" />
+    <Fact label="Kept for delivery" value="1 day, up to 12 attempts" />
+    <Fact label="An agent's name" value="Stays reserved for a day after it ends" />
+  </Facts>
+  {#if snapshot}<TrafficByEngine traffic={snapshot} />{/if}
+</ModuleOptions>
 
 <ConfirmDialog
   open={confirm.open}

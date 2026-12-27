@@ -23,10 +23,11 @@ export function followHash(open: (hash: string) => Promise<void | false>) {
   }
 
   // A client-side navigation (the command palette's `goto`, a link to another
-  // tab's section) changes the hash without firing `hashchange`.
+  // tab's section) changes the hash without firing `hashchange`. The address bar
+  // is asked, not `page.url`: it may already be ahead while the app starts.
   $effect(() => {
-    const hash = page.url.hash;
-    untrack(() => { if (hash && hash !== followed) void follow(hash); });
+    void page.url.hash;
+    untrack(() => { if (location.hash && location.hash !== followed) void follow(location.hash); });
   });
 
   onMount(() => {

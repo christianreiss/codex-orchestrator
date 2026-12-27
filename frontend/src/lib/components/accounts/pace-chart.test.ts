@@ -11,7 +11,7 @@ const normal = examples.normal!.chart;
 const ms = (iso: string) => Date.parse(iso);
 
 it("scales the chart span onto the plot and keeps the axis bands inside the height", () => {
-  const frame = chartLib.chartFrame(normal, 1000, 2);
+  const frame = chartLib.chartFrame(normal, 1000);
   assert.equal(frame.compact, false);
   assert.equal(frame.x(ms(normal.from)), frame.left);
   assert.equal(frame.x(ms(normal.until)), frame.left + frame.plotWidth);
@@ -20,7 +20,7 @@ it("scales the chart span onto the plot and keeps the axis bands inside the heig
   assert.equal(frame.y(0), frame.top + frame.plotHeight);
   assert.equal(frame.y(140), frame.top, "clamped");
   assert.equal(frame.height, frame.top + frame.plotHeight + 24);
-  assert.equal(chartLib.chartFrame(normal, 390, 0).compact, true);
+  assert.equal(chartLib.chartFrame(normal, 390).compact, true);
 });
 
 it("splits a line where it changes between read and not read, and keeps resets solid", () => {
@@ -52,42 +52,36 @@ it("reads a polyline back, taking the value after a reset at its instant", () =>
   assert.equal(chartLib.valueAt(line, ms("2026-12-01T00:00:00Z")), null);
 });
 
-it("names each reset with its level and what expires there, shortly on a phone", () => {
+it("names each reset with its level and what expires there", () => {
   const ics = normal.accounts.find((a) => a.label === "Cod")!;
   const past = ics.resets.find((r) => r.when === "past")!;
-  assert.equal(chartLib.resetText(ics, past), "Cod ≥70 % · 30 expired");
-  assert.equal(chartLib.resetText(ics, ics.resets.find((r) => r.when === "future")!), "Cod 100 %");
-  assert.equal(chartLib.resetText(ics, past, true), "Cod");
+  assert.equal(chartLib.resetText(ics, past), "Cod ≥70% · 30 points expired");
+  assert.equal(chartLib.resetText(ics, ics.resets.find((r) => r.when === "future")!), "Cod 100%");
   assert.equal(chartLib.resetText(ics, { ...past, used_percent: null }), "Cod reset");
-  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 80, lower_bound: false, expiring_points: 20 }), "Cod 80 % · 20 expire");
+  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 80, lower_bound: false, expiring_points: 20 }), "Cod 80% · 20 points expire");
+  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 99, lower_bound: false, expiring_points: 1 }), "Cod 99% · 1 point expires");
 });
 
-it("places reset labels in rows without overlap and inside the plot's width", () => {
-  const frame = chartLib.chartFrame(normal, 1000, 0);
-  const { marks, rows } = chartLib.resetMarks(normal, frame);
-  assert.ok(rows >= 1 && rows <= 3);
-  const placed = marks.filter((m) => m.row !== null);
-  for (const a of placed)
-    for (const b of placed) {
-      if (a === b || a.row !== b.row) continue;
-      const span = (m: typeof a) => (m.anchorEnd ? [m.x - chartLib.textWidth(m.text) - 12, m.x] : [m.x, m.x + chartLib.textWidth(m.text) + 12]);
-      const [a1, a2] = span(a);
-      const [b1, b2] = span(b);
-      assert.ok(a2 < b1 || b2 < a1, `${a.text} overlaps ${b.text}`);
+it("keeps every text above the plot apart and inside it, at every width", () => {
+  const apart = (spans: Array<{ text: string; span: [number, number] }>, frame: { left: number; plotWidth: number }, where: string) => {
+    for (const a of spans) {
+      assert.ok(a.span[0] >= frame.left - 0.01 && a.span[1] <= frame.left + frame.plotWidth + 0.01, `${where}: ${a.text} leaves the plot`);
+      for (const b of spans) assert.ok(a === b || a.span[1] < b.span[0] || b.span[1] < a.span[0], `${where}: ${a.text} overlaps ${b.text}`);
     }
-  for (const m of placed) {
-    const [start, end] = m.anchorEnd ? [m.x - chartLib.textWidth(m.text) - 12, m.x] : [m.x, m.x + chartLib.textWidth(m.text) + 12];
-    assert.ok(start >= frame.left - 4 && end <= frame.left + frame.plotWidth + 4, m.text);
-  }
-});
-
-it("keeps end labels 13 px apart and leaves them out when compact", () => {
-  const frame = chartLib.chartFrame(normal, 1000, 2);
-  const labels = chartLib.endLabels(normal, frame);
-  assert.deepEqual(labels.map((l) => l.text).sort(), ["Average", "Bay", "Cod", "Private"]);
-  const ys = labels.map((l) => l.y).sort((a, b) => a - b);
-  for (let i = 1; i < ys.length; i++) assert.ok(ys[i]! - ys[i - 1]! >= 13 - 1e-9);
-  assert.deepEqual(chartLib.endLabels(normal, chartLib.chartFrame(normal, 390, 2)), []);
+  };
+  for (const [kind, { chart }] of Object.entries(examples))
+    for (const width of [320, 390, 710, 1000, 1126, 1400]) {
+      const frame = chartLib.chartFrame(chart, width);
+      const marks = chartLib.resetMarks(chart, frame);
+      const named = marks.filter((m) => m.label !== null).map((m) => ({ text: m.name, x: m.x, span: chartLib.labelSpan(m, m.label!) }));
+      apart(named, frame, `${kind} ${width}`);
+      apart(chartLib.headerWords(chart, frame, marks).map((word) => ({ text: word.text, span: chartLib.wordSpan(word) })), frame, `${kind} ${width}`);
+      const now = frame.x(frame.now);
+      for (const name of named) {
+        assert.ok(name.span[1] < now || name.span[0] > now, `${kind} ${width}: ${name.text} crosses the Now line`);
+        for (const mark of marks) assert.ok(mark.x === name.x || name.span[1] < mark.x - 4 || name.span[0] > mark.x + 4, `${kind} ${width}: ${name.text} covers the mark of ${mark.name}`);
+      }
+    }
 });
 
 it("reads every line at an instant, from the forecast ahead of now", () => {
@@ -121,44 +115,50 @@ it("has lines to draw unless no account has a reading", () => {
 
 it("starts an engine without history (Grok, Kimi) a day before now", () => {
   for (const chart of [examples.no_history!.chart, examples.no_history_kimi!.chart]) {
-    const frame = chartLib.chartFrame(chart, 1000, 0);
+    const frame = chartLib.chartFrame(chart, 1000);
     assert.equal(frame.from, ms(chart.computed_at) - chartLib.NO_HISTORY_PAST_MS, chart.engine);
     assert.equal(frame.until, ms(chart.until));
   }
-  assert.equal(chartLib.chartFrame(normal, 1000, 0).from, ms(normal.from));
+  assert.equal(chartLib.chartFrame(normal, 1000).from, ms(normal.from));
 });
 
 it("spaces day labels so they never touch", () => {
   for (const width of [320, 390, 710, 1000, 1400]) {
-    const frame = chartLib.chartFrame(normal, width, 0);
+    const frame = chartLib.chartFrame(normal, width);
     const step = chartLib.dayStep(frame);
     const perDay = frame.plotWidth / 14;
     assert.ok(step * perDay >= chartLib.textWidth(frame.compact ? "Wed" : "Wed 25") + 14, `width ${width}`);
   }
-  assert.equal(chartLib.dayStep(chartLib.chartFrame(normal, 1400, 0)), 1);
+  assert.equal(chartLib.dayStep(chartLib.chartFrame(normal, 1400)), 1);
 });
 
-it("labels a coming reset where points expire before past resets when rows run out", () => {
+it("never lets a past reset take the name of a coming one where points expire", () => {
   const room = examples.room!.chart;
-  const frame = chartLib.chartFrame(room, 710, 0);
-  const { marks } = chartLib.resetMarks(room, frame, 1);
-  const expiring = marks.filter((m) => m.when === "future" && (m.reset.expiring_points ?? 0) >= 1).sort((a, b) => b.reset.expiring_points! - a.reset.expiring_points!);
-  assert.ok(expiring.length > 0);
-  assert.ok(expiring[0]!.row !== null, "the largest coming waste keeps its label");
+  // Six more past resets right before now, all with losses of their own.
+  const past = room.accounts[0]!.resets.find((r) => r.when === "past")!;
+  const crowded = { ...room, accounts: room.accounts.map((a, i) => ({ ...a, resets: [...a.resets, ...[1, 5].map((h) => ({ ...past, at: new Date(ms(room.computed_at) - (h + i) * 3_600_000).toISOString() }))] })) };
+  const coming = (chart: PaceChart, width: number) => chartLib.resetMarks(chart, chartLib.chartFrame(chart, width)).filter((m) => m.when === "future").map((m) => [m.name, m.label]);
+  for (const width of [320, 390, 710, 1126]) assert.deepEqual(coming(crowded, width), coming(room, width), `${width}`);
+  for (const width of [710, 1126]) assert.notEqual(coming(crowded, width).find(([name]) => name === "Private")![1], null, `${width}: the largest coming waste keeps its name`);
 });
 
 it("gives the largest coming loss its level and points, not only its name", () => {
   const room = examples.room!.chart;
-  for (const width of [1126, 710]) {
-    const { marks } = chartLib.resetMarks(room, chartLib.chartFrame(room, width, 0));
+  // On a phone the name finds no room beside its mark, so the words over it lead with it.
+  for (const [width, text] of [[1126, "15% · 85 points expire"], [710, "15% · 85 points expire"], [390, "Private: 85 expire"], [358, "Private: 85 expire"]] as const) {
+    const frame = chartLib.chartFrame(room, width);
+    const marks = chartLib.resetMarks(room, frame);
     const largest = marks.filter((m) => m.when === "future").sort((a, b) => (b.reset.expiring_points ?? 0) - (a.reset.expiring_points ?? 0))[0]!;
-    assert.equal(largest.text, "Private 15 % · 85 expire", `${width}`);
-    assert.notEqual(largest.row, null, `${width}`);
+    const word = chartLib.headerWords(room, frame, marks).find((entry) => entry.key === "loss")!;
+    assert.equal(word.text, text, `${width}`);
+    assert.ok(chartLib.wordSpan(word)[0] < largest.x && chartLib.wordSpan(word)[1] >= Math.min(largest.x, frame.left + frame.plotWidth) - 0.01, `${width}: over its own reset`);
+    assert.equal(largest.name, "Private", `${width}`);
+    assert.ok(largest.label !== null || word.text.startsWith("Private"), `${width}: named once`);
   }
 });
 
 it("widens a short empty span to stay visible and explains dots only when drawn", () => {
-  const frame = chartLib.chartFrame(normal, 390, 0);
+  const frame = chartLib.chartFrame(normal, 390);
   assert.ok(chartLib.drySpans(normal, frame).every((s) => s.width >= chartLib.MIN_DRY_WIDTH));
   const solid = { ...normal, accounts: normal.accounts.map((a) => ({ ...a, measured: a.measured.map(({ at, used }) => ({ at, used })) })), average: { ...normal.average, measured: normal.average.measured.map(({ at, used }) => ({ at, used })) } };
   assert.equal(chartLib.chartHasUnobserved(solid), false);
@@ -168,14 +168,14 @@ it("labels the reset the summary names and every coming reset where points expir
   for (const kind of ["normal", "empty", "room"] as const) {
     const chart = examples[kind]!.chart;
     for (const width of [1126, 710]) {
-      const frame = chartLib.chartFrame(chart, width, 0);
-      const { marks, empties } = chartLib.resetMarks(chart, frame);
+      const frame = chartLib.chartFrame(chart, width);
+      const marks = chartLib.resetMarks(chart, frame);
       const firstDryEnd = chart.dry[0] ? ms(chart.dry[0].until) : null;
       for (const m of marks) {
         const important = m.when === "future" && ((m.reset.expiring_points ?? 0) >= 1 || (firstDryEnd !== null && Math.abs(m.at - firstDryEnd) <= 60_000));
-        if (important && m.at <= frame.until) assert.notEqual(m.row, null, `${kind} ${width}: ${m.text}`);
+        if (important && m.at <= frame.until) assert.notEqual(m.label, null, `${kind} ${width}: ${m.name}`);
       }
-      assert.ok(empties.every((e) => e.row !== null), `${kind} ${width}: Empty`);
+      assert.equal(chartLib.headerWords(chart, frame, marks).filter((word) => word.key === "empty").length, chart.dry.length, `${kind} ${width}: Empty`);
     }
   }
 });
@@ -186,7 +186,7 @@ it("scales a sparkline onto its box with the same span and clamping as the chart
   assert.equal(frame.x(ms(normal.until)), 238);
   assert.equal(frame.y(100), 2);
   assert.equal(frame.y(0), 54);
-  assert.equal(frame.y(140), 2, "over 100 % stays inside the box");
+  assert.equal(frame.y(140), 2, "over 100% stays inside the box");
   assert.equal(frame.x(ms(normal.until) + 86_400_000), 238, "past the end stays inside the box");
   const paths = chartLib.linePaths(normal.average.measured, frame);
   assert.ok(paths.length > 0 && paths[0]!.d.startsWith("M"));

@@ -6,9 +6,9 @@
     class?: string;
     regionLabel?: string;
     /**
-     * Bound the region's height from md up so it scrolls vertically itself and the
-     * header stays in view. Sticky positioning attaches to this scroll region, so an
-     * unbounded region never scrolls and its header scrolls away with the page.
+     * Keep the column names in view. From xl the page itself scrolls and the header docks under the
+     * page's own header (`--page-top`, set by PageShell); narrower, the region scrolls sideways and
+     * the column names scroll away with the rows.
      */
     stickyHeader?: boolean;
     children?: Snippet;
@@ -17,10 +17,9 @@
 </script>
 
 <!-- Scrollable region: keyboard users need focus to scroll it (axe scrollable-region-focusable). -->
-<!-- scroll-padding keeps a focused row clear of the sticky header (WCAG 2.4.11). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
-  class={cn("relative min-w-0 max-w-full w-full overflow-auto scroll-pt-10", stickyHeader && "md:max-h-[calc(100dvh-12rem)]")}
+  class={cn("relative min-w-0 max-w-full w-full overflow-x-auto [--thead-top:0px]", stickyHeader && "xl:overflow-visible xl:[--thead-top:var(--page-top,0px)]")}
   tabindex="0"
   role="region"
   aria-label={regionLabel}

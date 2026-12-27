@@ -1,23 +1,20 @@
 <script lang="ts">
-  /**
-   * Who is signed in, as the header above the account tabs. Read-only: the API
-   * offers no self-service profile edit, so there is nothing to put in a tab.
-   * The role reads as People writes it.
-   */
-  import RoleBadge from "#lib/components/users/RoleBadge.svelte";
+  /** Who is signed in. Read-only: names and roles are changed under People. */
+  import Initials from "#lib/components/access/Initials.svelte";
+  import { roleLabel } from "#lib/components/users/roles.ts";
   import { authStore } from "#lib/stores/auth.ts";
 
   const user = $derived($authStore.user);
-  const roles = $derived($authStore.roles);
-  const identity = $derived([user?.username, user?.email].filter(Boolean) as string[]);
+  const name = $derived(user?.name?.trim() || user?.username || "");
+  const facts = $derived([...$authStore.roles.map(roleLabel), user?.name?.trim() ? user.username : null, user?.email].filter(Boolean).join(" · "));
 </script>
 
-{#if user?.name || identity.length || roles.length}
-  <div class="flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Signed in as">
-    {#if user?.name}<p class="min-w-0 break-words text-h2">{user.name}</p>{/if}
-    {#each roles as role (role)}<RoleBadge {role} />{/each}
-    {#if identity.length}
-      <p class="w-full min-w-0 break-words text-body-sm text-muted-foreground">{identity.join(" · ")}</p>
-    {/if}
+{#if name}
+  <div class="flex min-w-0 items-center gap-4" role="group" aria-label="Signed in as">
+    <Initials {name} class="h-14 w-14 text-h1" />
+    <div class="min-w-0">
+      <p class="text-h2 [overflow-wrap:anywhere]">{name}</p>
+      <p class="text-body-sm text-muted-foreground [overflow-wrap:anywhere]">{facts}</p>
+    </div>
   </div>
 {/if}

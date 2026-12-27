@@ -50,6 +50,8 @@ export interface GitWorktreeRow {
   worktree_id: string;
   worktree_path: string;
   username: string;
+  /** The name of the agent that registered it; absent when no session is known. */
+  agent_name?: string;
   engine: string | null;
   branch: string | null;
   head_sha: string | null;
@@ -95,6 +97,8 @@ export interface GitStaleWorktreeRow {
   worktree_id: string;
   worktree_path: string;
   username: string;
+  /** See `GitWorktreeRow.agent_name`. */
+  agent_name?: string;
   engine: string | null;
   branch: string | null;
   task: string | null;

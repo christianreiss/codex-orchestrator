@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Claude banked resets on Accounts across a six-account pool (mocked admin routes): the Banked column,
-// "not checked" versus none, grants grouped into items with the server's advice as a verdict, and 320 px.
+// Claude banked resets on Accounts across a six-account pool (mocked admin routes): what a row says of
+// them, and in the account's sheet "not checked" versus none, grants grouped into items with the
+// server's advice as a verdict, and 320 px.
 const HOUR = 3_600_000;
 const now = Date.now();
 const iso = (hours: number) => new Date(now + hours * HOUR).toISOString();
@@ -71,7 +72,19 @@ async function fixtures(page: Page) {
   });
 }
 
-const rowOf = (page: Page, name: string) => page.getByRole("row", { name: new RegExp(`^${name}`) }).and(page.locator(":not([data-testid=account-group])"));
+const rowOf = (page: Page, name: string) => page.getByRole("row", { name: new RegExp(`^${name}`) });
+const bankedPart = (page: Page, name: string) => rowOf(page, name).getByTestId("account-status").locator("[data-part=banked]");
+/** Opens an account's sheet from its row (closing the one before it) and returns it. */
+async function details(page: Page, label: string) {
+  const sheet = page.getByTestId("account-detail");
+  if (await sheet.count()) {
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+  }
+  await page.getByTestId("account-row").getByRole("button", { name: label, exact: true }).click();
+  await expect(sheet.getByRole("heading", { name: label, exact: true })).toBeVisible();
+  return sheet;
+}
 
 for (const width of [1280, 320]) {
   test(`banked resets across the pool at ${width} px`, async ({ page }) => {
@@ -80,29 +93,21 @@ for (const width of [1280, 320]) {
     // Every time in the fixtures counts from `now`, so the page reads the same clock.
     await page.clock.setFixedTime(now);
     await page.goto("/admin/accounts?engine=claude");
-    // Banked resets live in their own column only; the summary does not repeat them.
-    await expect(page.getByTestId("pool-banked")).toHaveCount(0);
-    // The Banked column is plain text: an expiry within 30 days as a muted caption; amber only for the server's
-    // advice to spend one (D-11), worded as its verdict; no badge.
-    await expect(rowOf(page, "Alpha").getByTestId("account-banked")).toHaveText(/^(Banked:\s*)?1 reset\s*$/);
-    await expect(rowOf(page, "Beta").getByTestId("account-banked")).toContainText("first expires in 1 day 6 hours");
-    await expect(rowOf(page, "Beta").getByTestId("account-banked").locator(".text-warning")).toHaveCount(1);
-    await expect(rowOf(page, "Beta").getByTestId("account-banked-action")).toHaveText(/^Use \S.* – \S/);
-    await expect(rowOf(page, "Eta").getByTestId("account-banked")).toContainText("first expires in 20 hours");
-    await expect(rowOf(page, "Eta").getByTestId("account-banked").locator(".text-warning")).toHaveCount(0);
-    await expect(rowOf(page, "Eta").getByTestId("account-banked-action")).toHaveCount(0);
-    await expect(rowOf(page, "Delta").getByTestId("account-banked")).toContainText("Not checked");
-    await expect(rowOf(page, "Gamma").getByTestId("account-banked")).toHaveCount(0);
-    await expect(rowOf(page, "Epsilon").getByTestId("account-banked")).toHaveCount(0);
-    await expect(page.locator("tbody .min-h-5.rounded-md.border")).toHaveCount(0);
-    // An off-schedule reset of the last day: a caption on the window it reset, the words in the detail row.
+    // A row names its banked resets in plain words; amber only for the server's advice to spend one (D-11), with its hours.
+    await expect(bankedPart(page, "Alpha")).toHaveText("1 banked reset");
+    await expect(bankedPart(page, "Zeta")).toHaveText("4 banked resets");
+    await expect(bankedPart(page, "Beta")).toHaveText(/^\s*Use a banked reset \S.* – \S/);
+    await expect(bankedPart(page, "Eta")).toHaveText("1 banked reset");
+    await expect(page.locator("[data-part=banked][data-tone=warning]")).toHaveCount(1);
+    await expect(bankedPart(page, "Beta")).toHaveAttribute("data-tone", "warning");
+    // None and not checked are no news; the sheet tells them apart.
+    for (const name of ["Gamma", "Delta", "Epsilon"]) await expect(bankedPart(page, name)).toHaveCount(0);
+    // An off-schedule reset of the last day: a caption on the window it reset, the words in the sheet.
     await expect(rowOf(page, "Epsilon").getByTestId("usage-cell").nth(1)).toContainText("reset early");
     await expect(rowOf(page, "Alpha").getByText("reset early")).toHaveCount(0);
-    await page.getByRole("button", { name: "Details for Epsilon" }).click();
-    await expect(page.getByTestId("account-early-reset")).toBeVisible();
-    await page.getByRole("button", { name: "Details for Epsilon" }).click();
-    // Details: one item per group of grants, the verdict as a word, the reasons on demand.
-    await page.getByRole("button", { name: "Details for Alpha" }).click();
+    if (width === 320) expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    // The sheet: one item per group of grants, the verdict as a word, the reasons on demand.
+    const alphaSheet = await details(page, "Alpha");
     const alpha = page.getByTestId("account-banked-detail");
     // Only grants that can still do something are listed; a spent one is a count, not a line.
     await expect(alpha.getByTestId("banked-group")).toHaveCount(1);
@@ -120,40 +125,32 @@ for (const width of [1280, 320]) {
     await expect(tip).toContainText("Keep it: Fable has used 12 % of the weekly limit.");
     await page.keyboard.press("Escape");
     // Layout: every label sits on its value's line (from 640 px); one label column and one value edge, so nothing shifts.
-    const geometry = await page.getByTestId("account-detail").locator("dl > div").evaluateAll((pairs) =>
+    const geometry = await alphaSheet.locator("dl > div").evaluateAll((pairs) =>
       pairs.map((p) => {
         const dt = p.querySelector("dt")!.getBoundingClientRect();
         const dd = p.querySelector("dd")!.getBoundingClientRect();
         return { dtLeft: Math.round(dt.left), dtTop: Math.round(dt.top), ddTop: Math.round(dd.top), ddLeft: Math.round(dd.left) };
       }),
     );
-    expect(geometry.length).toBeGreaterThanOrEqual(5);
+    expect(geometry.length).toBeGreaterThanOrEqual(4);
     if (width >= 640) for (const g of geometry) expect(Math.abs(g.dtTop - g.ddTop)).toBeLessThanOrEqual(2);
     expect(new Set(geometry.map((g) => g.dtLeft)).size).toBe(1);
     expect(new Set(geometry.map((g) => g.ddLeft)).size).toBe(1);
-    // The detail is as wide as the table's visible region, whatever the columns need: it never runs off to the right.
-    const inView = await page.getByTestId("account-detail").locator("dl").evaluate((dl) => {
-      const region = dl.closest("[role=region]")!.getBoundingClientRect();
-      const box = dl.getBoundingClientRect();
-      return box.left >= region.left - 1 && box.right <= region.right + 1;
+    // Nothing in the sheet runs off to the right: it lies in the window and does not scroll sideways.
+    const inView = () => alphaSheet.evaluate((sheet) => {
+      const box = sheet.getBoundingClientRect();
+      const right = Math.max(...[...sheet.querySelectorAll("dl, ul, p")].map((el) => el.getBoundingClientRect().right));
+      return { sheet: box.left >= -1 && box.right <= window.innerWidth + 1, content: right <= box.right + 1, scrolls: sheet.scrollWidth > sheet.clientWidth + 1 };
     });
-    expect(inView).toBe(true);
+    expect(await inView()).toEqual({ sheet: true, content: true, scrolls: false });
     if (width === 1280) {
-      // Also where the columns need more room than the region has (the table scrolls sideways, the detail does not).
       await page.setViewportSize({ width: 800, height: 900 });
-      const narrow = await page.getByTestId("account-detail").locator("dl").evaluate((dl) => {
-        const region = dl.closest("[role=region]")!;
-        const edge = region.getBoundingClientRect();
-        const box = dl.getBoundingClientRect();
-        return { scrolls: region.scrollWidth > region.clientWidth + 1, inView: box.left >= edge.left - 1 && box.right <= edge.right + 1 };
-      });
-      expect(narrow).toEqual({ scrolls: true, inView: true });
+      expect(await inView()).toEqual({ sheet: true, content: true, scrolls: false });
       await page.setViewportSize({ width, height: 900 });
     }
     if (process.env.SHOT_DIR) await page.getByTestId("account-detail").screenshot({ path: `${process.env.SHOT_DIR}/detail-${width}.png` });
-    await page.getByRole("button", { name: "Details for Alpha" }).click();
     // A corridor: the hours as a zoned span with both exact ends, when it opens, the gain, and the line it is drawn on.
-    await page.getByRole("button", { name: "Details for Beta" }).click();
+    await details(page, "Beta");
     const advice = page.getByTestId("banked-advice");
     await expect(page.getByTestId("banked-group")).toHaveAttribute("data-advice", "window");
     await expect(advice).toContainText(/^Use\s/);
@@ -162,7 +159,7 @@ for (const width of [1280, 320]) {
     await expect(advice.getByTestId("banked-span")).toHaveAttribute("title", / to /);
     await expect(advice).toContainText(/opens in (5 h|4 h 5\d min)/);
     await expect(advice).toContainText("saves about 12 h without capacity");
-    const bar = await advice.getByTestId("banked-track").locator("span > span").evaluate((el) => ({ left: parseFloat((el as HTMLElement).style.left), width: parseFloat((el as HTMLElement).style.width) }));
+    const bar = await page.getByTestId("banked-track").locator("[style*=left]").evaluate((el) => ({ left: parseFloat((el as HTMLElement).style.left), width: parseFloat((el as HTMLElement).style.width) }));
     // 5 h to 9 h of the 30 h until it expires.
     expect(bar.left).toBeGreaterThan(15);
     expect(bar.left).toBeLessThan(18);
@@ -170,9 +167,9 @@ for (const width of [1280, 320]) {
     expect(bar.width).toBeLessThan(14.5);
     // The verdict that acts is the warning; the expiry beside it is plain (D-11).
     await expect(page.getByTestId("banked-group").locator(".text-warning")).toHaveText("Use");
-    await page.getByRole("button", { name: "Details for Beta" }).click();
+    await expect(page.getByTestId("banked-group")).toContainText(/Expires\s*in 1 d 6 h/);
     // Three grants that read the same are one item; a grant without advice says its state.
-    await page.getByRole("button", { name: "Details for Zeta" }).click();
+    await details(page, "Zeta");
     const groups = page.getByTestId("banked-group");
     await expect(groups).toHaveCount(2);
     await expect(groups.nth(0)).toContainText("1 × 5-hour reset");
@@ -183,20 +180,21 @@ for (const width of [1280, 320]) {
     await expect(page.getByTestId("banked-tip").getByRole("listitem")).toHaveCount(3);
     await expect(page.getByTestId("banked-tip")).toContainText("“New model launch y”");
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Details for Zeta" }).click();
+    // D-11: an unneeded reset that lapses soon is a plain expiry, never a warning.
+    await details(page, "Eta");
+    await expect(page.getByTestId("banked-group")).toContainText(/Expires\s*in 20 h/);
+    await expect(page.getByTestId("banked-group").locator(".text-warning")).toHaveCount(0);
     // Unknown is never none.
-    await page.getByRole("button", { name: "Details for Gamma" }).click();
+    await details(page, "Gamma");
     await expect(page.getByTestId("banked-empty")).toHaveText("Not checked yet");
-    await page.getByRole("button", { name: "Details for Gamma" }).click();
-    await page.getByRole("button", { name: "Details for Delta" }).click();
+    await details(page, "Delta");
+    await expect(page.getByTestId("banked-empty")).toHaveText("Not checked yet");
     await expect(page.getByTestId("banked-likely")).toContainText("Likely also holds “One full limit reset (December 2026)”");
-    await page.getByRole("button", { name: "Details for Delta" }).click();
-    await page.getByRole("button", { name: "Details for Epsilon" }).click();
+    await details(page, "Epsilon");
     await expect(page.getByTestId("banked-empty")).toHaveText("None to use");
-    await expect(page.getByTestId("account-early-reset")).toHaveText(/^Weekly\s*88% → 3%, 3 days before schedule\s*Seen\s*(1 h|\d+ min) ago\s*$/);
+    await expect(page.getByTestId("account-early-reset")).toHaveText(/^Reset early\s*Weekly\s*88% → 3%, 3 days before schedule\s*Seen\s*(1 h|\d+ min) ago\s*$/);
     if (width === 320) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-      // The table itself fits too: an open detail row is read without scrolling sideways.
       expect(await page.locator("table").first().evaluate((table) => table.parentElement!.scrollWidth <= table.parentElement!.clientWidth + 1)).toBe(true);
     }
   });

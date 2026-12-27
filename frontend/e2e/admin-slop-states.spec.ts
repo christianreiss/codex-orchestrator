@@ -6,9 +6,13 @@ test.beforeEach(async ({ page }) => { await installFixtures(page); });
 test("unknown project coordination state cannot be changed", async ({ page }) => {
   await page.route("**/admin/projects/state", route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "State temporarily unavailable" }) }));
   await page.goto("/admin/projects");
-  await expect(page.getByText("Project coordination state unavailable:", { exact: false })).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Enable project coordination", exact: true })).toBeDisabled();
+  await expect(page.getByText("Could not load the project coordination state: State temporarily unavailable", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry coordination state" })).toBeVisible();
+  // The switch sits in the project settings and stays out of reach until its state is known.
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Project settings" });
+  await expect(settings.getByRole("switch", { name: "Enable project coordination", exact: true })).toBeDisabled();
+  await expect(settings.getByRole("button", { name: "Retry coordination state" })).toBeVisible();
 });
 
 test("a delayed card create keeps its title and sends one request", async ({ page }) => {
@@ -37,7 +41,8 @@ test("reset without a token explains recovery before password entry", async ({ p
   await page.goto("/admin/password/reset?token=%20");
   await expect(page.getByText("This reset link is missing its token.", { exact: false })).toBeVisible();
   await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Return to sign in" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Request a new link" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to sign in" })).toBeVisible();
 });
 
 test("retrying a failed background setup check preserves a project draft", async ({ page }) => {

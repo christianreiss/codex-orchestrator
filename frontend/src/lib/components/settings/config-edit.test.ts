@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 const modulePath = "./config-edit.ts";
-const { parseNativeSettings, mergeNativeSettings, mergeFormSettings, hasAdvancedHooks, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes } = await import(modulePath) as typeof import("./config-edit");
+const { parseNativeSettings, mergeNativeSettings, mergeFormSettings, hasAdvancedHooks, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes, settingsCount } = await import(modulePath) as typeof import("./config-edit");
 
 describe("Codex profile editing", () => {
   it("creates, edits and removes profiles without touching root or unrelated legacy fields", () => {
@@ -38,6 +38,10 @@ describe("native settings editing", () => {
     assert.throws(() => mergeNativeSettings({}, { native_settings: { language: "fr" } }, { language: "de" }), /changed elsewhere/);
     assert.throws(() => mergeNativeSettings({ native_settings: { language: "en" } }, { native_settings: {} }, { language: "de" }), /changed elsewhere/);
     assert.deepEqual(mergeNativeSettings({}, { native_settings: { language: "de" }, model: "new" }, { language: "de" }), { native_settings: { language: "de" }, model: "new" });
+  });
+  it("counts the values a document sets", () => {
+    assert.equal(settingsCount({}), 0);
+    assert.equal(settingsCount({ features: { async_compaction: false, tuning: { size: 1 } }, tui: { notifications: ["a", "b"] }, history: {} }), 4);
   });
   it("supports explicit removal and ignores JSON key order", () => {
     assert.deepEqual(mergeNativeSettings({ native_settings: { language: "en" } }, { native_settings: { language: "en" } }, {}), { native_settings: {} });

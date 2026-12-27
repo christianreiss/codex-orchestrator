@@ -1,186 +1,86 @@
 <script lang="ts">
-  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
-  /**
-   * Import skills from a curated upstream repository (Matt Pocock's skills).
-   * Secondary action on the Skills list: opted in per fleet, optionally
-   * auto-updating, and always flagged as an external instruction supply chain.
-   */
+  /** Skills from Matt Pocock's public repository: whether the fleet gets them, whether they update by themselves, how fresh they are. */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
   import ExternalLink from "@lucide/svelte/icons/external-link";
-  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import {
-    MATTPOCOCK_REPOSITORY,
-    mattPocockSkillsApi,
-    mattPocockSkillsKeys,
-    type SkillSourceState,
-    type SkillSourceUpdate,
-  } from "#lib/api/skillSources.ts";
+  import { MATTPOCOCK_REPOSITORY, mattPocockSkillsApi, mattPocockSkillsKeys, type SkillSourceState, type SkillSourceUpdate } from "#lib/api/skillSources.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { relativeTime } from "#lib/utils/format.ts";
-  import * as Alert from "#lib/components/ui/alert/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import { Fact, Facts, ReadOnly, rowReport, SettingsGroup, SettingsRow, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { StateBlock } from "#lib/components/page/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { ConfirmGate, isConfirmCancelled } from "#lib/components/ui/confirm-gate.svelte.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
 
   let { open = $bindable() }: { open: boolean } = $props();
 
   const qc = useQueryClient();
-  const query = createQuery(
-    () => ({
-      queryKey: mattPocockSkillsKeys.source(),
-      queryFn: () => mattPocockSkillsApi.get(),
-      enabled: open,
-    }),
-  );
-
-  function acceptState(next: SkillSourceState) {
+  const query = createQuery(() => ({ queryKey: mattPocockSkillsKeys.source(), queryFn: () => mattPocockSkillsApi.get(), enabled: open }));
+  const accept = (next: SkillSourceState) => {
     qc.setQueryData(mattPocockSkillsKeys.source(), next);
     void qc.invalidateQueries({ queryKey: mattPocockSkillsKeys.all });
+  };
+  const reload = () => void qc.invalidateQueries({ queryKey: mattPocockSkillsKeys.source() });
+  const update = createMutation(() => ({ mutationFn: (payload: SkillSourceUpdate) => mattPocockSkillsApi.update(payload), onSuccess: accept, onError: reload }));
+  const check = createMutation(() => ({ mutationFn: () => mattPocockSkillsApi.refresh(), onSuccess: accept, onError: reload }));
+
+  const source = $derived(query.data);
+  const canManage = $derived($authStore.authenticated && $authStore.can("content.manage"));
+  const locked = $derived(!canManage || !source || query.isFetching || update.isPending || check.isPending);
+  const row = (field: keyof SkillSourceUpdate) => (update.variables?.[field] !== undefined ? rowReport(update, null, gate.open) : {});
+
+  // Text from outside reaches every agent, so switching it on asks once; switching it off does not.
+  const gate = new ConfirmGate<boolean>();
+  function setEnabled(enabled: boolean) {
+    if (!enabled) update.mutate({ enabled });
+    else gate.ask(true).catch((error) => { if (!isConfirmCancelled(error)) throw error; });
   }
-
-  const updateMutation = createMutation(() => ({
-    mutationFn: (payload: SkillSourceUpdate) => mattPocockSkillsApi.update(payload),
-    onSuccess: (next) => {
-      acceptState(next);
-      toast.success("Skill source settings updated");
-    },
-    onError: (error: unknown) => {
-      void qc.invalidateQueries({ queryKey: mattPocockSkillsKeys.source() });
-      toast.error(error instanceof Error ? error.message : "Failed to update skill source");
-    },
-  }));
-
-  const refreshMutation = createMutation(() => ({
-    mutationFn: () => mattPocockSkillsApi.refresh(),
-    onSuccess: (next) => {
-      acceptState(next);
-      toast.success(`Skill source checked · ${next.skill_count} skills`);
-    },
-    onError: (error: unknown) => {
-      void qc.invalidateQueries({ queryKey: mattPocockSkillsKeys.source() });
-      toast.error(error instanceof Error ? error.message : "Failed to check skill source");
-    },
-  }));
-
-  const state = $derived(query.data);
-  const canMutate = $derived($authStore.authenticated && $authStore.can("content.manage"));
-  const busy = $derived(query.isLoading || query.isFetching || updateMutation.isPending || refreshMutation.isPending);
-
-  function statusVariant(status: string | undefined) {
-    switch (status?.toLowerCase()) {
-      case "ok": return "success" as const;
-      case "error": return "destructive" as const;
-      default: return "secondary" as const;
-    }
-  }
-
-  const shortRevision = (revision: string | null | undefined) =>
-    !revision ? "—" : revision.length > 12 ? `${revision.slice(0, 12)}…` : revision;
-
-  const details = $derived<Array<{ label: string; value: string; title?: string; mono?: boolean }>>([
-    { label: "Upstream version", value: state?.upstream_version ?? "—", mono: true },
-    { label: "Ref", value: state?.ref ?? "—", mono: true },
-    { label: "Revision", value: shortRevision(state?.revision), title: state?.revision ?? undefined, mono: true },
-    { label: "Imported", value: state ? `${state.skill_count} skills · ${state.file_count} files` : "—" },
-    { label: "Last checked", value: state?.last_checked_at ? relativeTime(state.last_checked_at) : "—", title: state?.last_checked_at ?? undefined },
-    { label: "Last synced", value: state?.last_synced_at ? relativeTime(state.last_synced_at) : "—", title: state?.last_synced_at ?? undefined },
-  ]);
 </script>
 
 <Sheet.Root bind:open>
-  <Sheet.Content side="right" class="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-lg">
+  <Sheet.Content side="right" class="w-full overflow-y-auto sm:max-w-lg">
     <Sheet.Header>
-      <Sheet.Title class="flex flex-wrap items-center gap-2">
-        Import skills from a repository
-        {#if state}<Badge variant={statusVariant(state.status)}>{state.status || "unknown"}</Badge>{/if}
-        {#if state && !canMutate}<Badge variant="secondary">Read-only</Badge>{/if}
-      </Sheet.Title>
+      <Sheet.Title>Import skills</Sheet.Title>
       <Sheet.Description>
-        Matt Pocock's curated skills. Opt this collection into the fleet skill library.
+        <a href={source?.repository ?? MATTPOCOCK_REPOSITORY} target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 rounded-sm text-body outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">Matt Pocock's skills on GitHub <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" /></a>
       </Sheet.Description>
     </Sheet.Header>
 
-    <Alert.Root variant="warning">
-      <WarningIcon class="h-4 w-4" />
-      <Alert.Title>External instruction supply chain</Alert.Title>
-      <Alert.Description>
-        Enabling this source distributes upstream-authored instructions and supporting files to the fleet.
-        Auto-update lets later upstream changes flow in automatically.
-        <a href={MATTPOCOCK_REPOSITORY} target="_blank" rel="noreferrer" class="ml-1 inline-flex items-center gap-1 font-medium underline underline-offset-2">
-          Review repository
-          <ExternalLink class="h-3 w-3" />
-        </a>
-      </Alert.Description>
-    </Alert.Root>
+    <div class="mt-4 space-y-6">
+      {#if source && !canManage}<ReadOnly needs="content.manage" />{/if}
+      {#if source?.last_error}<StateBlock state="error" message={`The last update failed: ${source.last_error}`} />{/if}
 
-    {#if query.isError}
-      <StateBlock state="error" cause={query.error} message={`Could not load source state: ${query.error instanceof Error ? query.error.message : "the source API request failed."}`} onRetry={() => void query.refetch()} />
-    {/if}
-    {#if state && !canMutate}
-      <p class="text-body-sm text-muted-foreground">Owner or admin access is required to change or refresh this source.</p>
-    {/if}
+      <SettingsGroup title="Matt Pocock's skills" hideTitle loading={query.isLoading && "Loading the import"} failed={query.isError && !source ? { message: `Could not load the import: ${query.error.message}`, cause: query.error, onRetry: () => void query.refetch() } : null}>
+        <SettingsRow label="Give them to the fleet" labelFor="mattpocock-skills-enabled" description="Every agent can use them; here they stay read only." {...row("enabled")}>
+          {#snippet control()}<Switch id="mattpocock-skills-enabled" bind:checked={() => source?.enabled ?? false, () => {}} disabled={locked} onCheckedChange={setEnabled} />{/snippet}
+        </SettingsRow>
+        <SettingsRow label="Update by itself" labelFor="mattpocock-skills-auto-update" description={source?.enabled ? "New versions go live without asking." : "Needs the switch above."} {...row("auto_update")}>
+          {#snippet control()}<Switch id="mattpocock-skills-auto-update" bind:checked={() => source?.auto_update ?? false, () => {}} disabled={locked || !source?.enabled} onCheckedChange={(auto_update) => update.mutate({ auto_update })} />{/snippet}
+        </SettingsRow>
+        <SettingsRow label="Last checked" pending={check.isPending} saved={check.isSuccess} error={check.isError ? check.error.message : null}>
+          {#snippet note()}<p class="text-body-sm text-muted-foreground"><Timestamp value={source?.last_checked_at} fallback="Never" /></p>{/snippet}
+          {#snippet control()}{#if source?.enabled && canManage}<Button variant="outline" size="sm" disabled={locked} onclick={() => check.mutate()}>Check now</Button>{/if}{/snippet}
+        </SettingsRow>
+      </SettingsGroup>
 
-    <div class="divide-y rounded-md border">
-      <div class="flex items-center justify-between gap-4 p-3">
-        <div>
-          <Label for="mattpocock-skills-enabled">Include in fleet</Label>
-          <p class="text-body-sm text-muted-foreground">Import and publish the upstream collection through the existing skill sync.</p>
-        </div>
-        <Switch
-          id="mattpocock-skills-enabled"
-          checked={state?.enabled ?? false}
-          disabled={busy || !state || !canMutate}
-          onCheckedChange={(enabled) => updateMutation.mutate({ enabled: Boolean(enabled) })}
-        />
-      </div>
-      <div class="flex items-center justify-between gap-4 p-3">
-        <div>
-          <Label for="mattpocock-skills-auto-update">Auto-update</Label>
-          <p class="text-body-sm text-muted-foreground">
-            {state && !state.enabled ? "Applies once the source is included in the fleet." : "Periodically adopt the latest validated upstream revision."}
-          </p>
-        </div>
-        <Switch
-          id="mattpocock-skills-auto-update"
-          checked={state?.auto_update ?? false}
-          disabled={busy || !state || !canMutate || !state.enabled}
-          onCheckedChange={(auto_update) => updateMutation.mutate({ auto_update: Boolean(auto_update) })}
-        />
-      </div>
-    </div>
-
-    <dl class="grid gap-x-4 gap-y-2 text-body-sm sm:grid-cols-2">
-      {#each details as item (item.label)}
-        <div>
-          <dt class="text-muted-foreground">{item.label}</dt>
-          <dd class={item.mono ? "font-mono" : undefined} title={item.title}>{item.value}</dd>
-        </div>
-      {/each}
-      <div class="sm:col-span-2">
-        <dt class="text-muted-foreground">Repository</dt>
-        <dd class="truncate font-mono" title={state?.repository ?? MATTPOCOCK_REPOSITORY}>{state?.repository ?? MATTPOCOCK_REPOSITORY}</dd>
-      </div>
-    </dl>
-
-    {#if state?.last_error}
-      <Alert.Root variant="destructive">
-        <Alert.Title>Last source update failed</Alert.Title>
-        <Alert.Description>{state.last_error}</Alert.Description>
-      </Alert.Root>
-    {/if}
-
-    <Sheet.Footer class="mt-auto">
-      <Button variant="outline" onclick={() => refreshMutation.mutate()} disabled={busy || !state?.enabled || !canMutate}>
-        <RefreshCw class={refreshMutation.isPending ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-        Check now
-      </Button>
-      {#if state && !state.enabled}
-        <p class="text-body-sm text-muted-foreground">Include the source in the fleet to check it.</p>
+      {#if source}
+        <Facts label="Imported version">
+          <Fact label="Contents">{source.skill_count} skills, {source.file_count} files</Fact>
+          <Fact label="Version" value={source.upstream_version} mono />
+          <Fact label="Commit" mono><span title={source.revision ?? undefined}>{source.revision ? `${source.revision.slice(0, 12)} on ${source.ref}` : "—"}</span></Fact>
+          <Fact label="Last update"><Timestamp value={source.last_synced_at} fallback="Never" /></Fact>
+        </Facts>
       {/if}
-    </Sheet.Footer>
+    </div>
   </Sheet.Content>
 </Sheet.Root>
+
+<ConfirmDialog
+  bind:open={gate.open}
+  title="Give Matt Pocock's skills to the fleet?"
+  description="Instructions written outside this fleet then reach every agent. Read the repository first."
+  confirmLabel="Import skills"
+  busy={gate.busy}
+  error={gate.error}
+  onConfirm={() => gate.confirm((enabled) => update.mutateAsync({ enabled }), "Could not import the skills")}
+  onClose={() => gate.cancel()}
+/>

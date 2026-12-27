@@ -1,86 +1,82 @@
 <script lang="ts">
-  import { page } from "$app/state";
+  /** The target of a mailed reset link: a new password, or why the link no longer works. */
+  import { tick } from "svelte";
+  import { fade } from "svelte/transition";
   import { resolve } from "$app/paths";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
+  import { page } from "$app/state";
+  import { resetPassword } from "#lib/api/account.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import PasswordFields from "#lib/components/access/PasswordFields.svelte";
   // Not from the page barrel, which would add every page component to the sign-in download.
   import AuthShell from "#lib/components/page/AuthShell.svelte";
-  import { FormField } from "#lib/components/ui/form-field/index.ts";
-  import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
-  import { ApiError } from "#lib/api/client.ts";
-  import { resetPassword } from "#lib/api/account.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { PASSWORD_RULES } from "#lib/constants/password.ts";
+  import { motionMs } from "#lib/utils/motion.ts";
 
   const token = $derived(page.url.searchParams.get("token")?.trim() ?? "");
-  let newPassword = $state("");
-  let confirmPassword = $state("");
-  let submitting = $state(false);
-  let complete = $state(false);
-  let confirmError = $state<string | null>(null);
-  let error = $state<string | null>(null);
-  /** The server refused the token: expired, already used or unknown. The form cannot succeed. */
-  let tokenRefused = $state(false);
+  let password = $state("");
+  let confirm = $state("");
+  let errors = $state<{ password?: string; confirm?: string }>({});
+  let error = $state("");
+  let busy = $state(false);
+  let outcome = $state<"done" | "refused" | null>(null);
+  let next = $state<HTMLElement>();
 
-  async function submit() {
-    error = null;
-    confirmError = null;
-    if (!token) {
-      error = "This reset link is missing its token.";
+  const view = $derived(outcome ?? (token ? "form" : "incomplete"));
+  const TITLE = { form: "Choose a new password", done: "Password changed", refused: "This link no longer works", incomplete: "This link is incomplete" };
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (busy) return;
+    error = "";
+    const missing = PASSWORD_RULES.find((rule) => !rule.test(password));
+    errors = missing ? { password: missing.label } : password !== confirm ? { confirm: "Type the same password again." } : {};
+    if (errors.password || errors.confirm) {
+      document.getElementById(errors.password ? "new-password" : "new-password-confirm")?.focus();
       return;
     }
-    if (newPassword !== confirmPassword) {
-      confirmError = "Password confirmation does not match.";
-      return;
-    }
-    submitting = true;
+    busy = true;
     try {
-      await resetPassword({
-        token,
-        new_password: newPassword,
-        confirm_password: confirmPassword,
-      });
-      complete = true;
-      newPassword = "";
-      confirmPassword = "";
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "reset_token_invalid") tokenRefused = true;
-      else error = err instanceof ApiError ? err.message : "Could not reset the password.";
+      await resetPassword({ token, new_password: password, confirm_password: confirm });
+      settle("done");
+    } catch (cause) {
+      // Expired, already used or unknown: this form cannot succeed any more.
+      if (cause instanceof ApiError && cause.code === "reset_token_invalid") settle("refused");
+      else error = cause instanceof ApiError ? cause.message : "Could not reset the password.";
     } finally {
-      submitting = false;
+      busy = false;
     }
   }
 
+  function settle(result: "done" | "refused") {
+    outcome = result;
+    password = confirm = "";
+    void tick().then(() => next?.querySelector("a")?.focus());
+  }
 </script>
 
-<AuthShell title="Choose a new password" description="Reset links are single-use and expire after 60 minutes.">
-  <div class="space-y-4">
-    {#if error && !tokenRefused}
-      <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
-    {/if}
+{#snippet back()}
+  <Button variant="link" size="sm" class="px-0" href={resolve("login")}>Back to sign in</Button>
+{/snippet}
 
-    {#if complete}
-      <Alert><AlertDescription>Your password has been reset. You can now sign in.</AlertDescription></Alert>
-      <Button href={resolve("login")} class="w-full">Return to sign in</Button>
-    {:else if tokenRefused}
-      <Alert variant="destructive"><AlertDescription>This reset link has expired, was already used or is not valid. Request a new one.</AlertDescription></Alert>
-      <Button href={resolve("login?reset=1")} class="w-full">Request a new link</Button>
-      <Button variant="link" class="w-full" href={resolve("login")}>Back to sign in</Button>
-    {:else if !token}
-      <Alert variant="destructive"><AlertDescription>This reset link is missing its token. Request a new password reset link from the sign-in page.</AlertDescription></Alert>
-      <Button href={resolve("login")} class="w-full">Return to sign in</Button>
-    {:else}
-      <form class="space-y-4" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <FormField id="new-password" label="New password" hint="Use at least 12 characters.">
-          <Input id="new-password" type="password" autocomplete="new-password" minlength={12} required bind:value={newPassword} aria-describedby="new-password-hint" />
-        </FormField>
-        <FormField id="confirm-password" label="Confirm new password" error={confirmError ?? undefined}>
-          <Input id="confirm-password" aria-invalid={!!confirmError} aria-describedby={confirmError ? "confirm-password-error" : undefined} type="password" autocomplete="new-password" minlength={12} required bind:value={confirmPassword} />
-        </FormField>
-        <Button type="submit" class="w-full" disabled={submitting || !token}>
-          {submitting ? "Resetting…" : "Reset password"}
-        </Button>
-      </form>
-      <Button variant="link" class="w-full" href={resolve("login")}>Back to sign in</Button>
-    {/if}
-  </div>
-
+<AuthShell title={TITLE[view]} steady>
+  {#key view}
+    <div bind:this={next} class="space-y-4" in:fade={{ duration: motionMs(160) }}>
+      {#if view === "form"}
+        <form class="space-y-4 [&_input]:h-11 [&_input]:text-body-lg" novalidate aria-busy={busy} onsubmit={submit}>
+          <PasswordFields id="new-password" bind:password bind:confirm label="New password" confirmLabel="Confirm new password" {errors} disabled={busy} />
+          <p role="alert" class="text-body-sm text-destructive empty:hidden">{error}</p>
+          <Button type="submit" size="lg" class="w-full" disabled={busy}>{busy ? "Resetting…" : "Reset password"}</Button>
+        </form>
+        {@render back()}
+      {:else if view === "done"}
+        <p class="text-body" role="status">Your password has been reset.</p>
+        <Button size="lg" class="w-full" href={resolve("login")}>Sign in</Button>
+      {:else}
+        <p class="text-body" role="alert">{view === "refused" ? "This reset link has expired, was already used or is not valid." : "This reset link is missing its token."} Request a new one.</p>
+        <Button size="lg" class="w-full" href={resolve("login?reset=1")}>Request a new link</Button>
+        {@render back()}
+      {/if}
+    </div>
+  {/key}
 </AuthShell>

@@ -50,7 +50,7 @@ export function agentMessagingConfirmCopy(
         `An Agent Messaging section is added to the managed AGENTS.md and CLAUDE.md served to ${hostPhrase(radius.activeHosts)}. The whole file is replaced; there is no separate managed block on the host.`,
         "Hosts pick it up on the next wrapper launch or successful background maintenance check, scheduled every 15 minutes. Managed content writes wait while another session holds the sync lock.",
         "Every agent on those hosts gains the cxx-agent MCP server and its ten peer-messaging tools, becomes addressable by other agents, and can be woken by them.",
-        "There is no per-host opt-out. The fleet switch is the only switch, and it covers insecure hosts too.",
+        "There is no per-host opt-out. The fleet switch is the only switch, and it covers untrusted hosts too.",
       ],
       confirmLabel: "Enable for the fleet",
       destructive: false,

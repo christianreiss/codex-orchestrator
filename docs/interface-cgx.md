@@ -128,7 +128,7 @@ work in `content` or forward it with `agent_send` `forward_message_id` instead. 
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
-Operator access to agent sessions requires a dashboard account or its paired
+Operator access to agent sessions requires a console account or its paired
 Android device (the console Agents page, `cxx portal` commands); session settings and
 remote-session controls are in the console Agents page.
 
@@ -175,7 +175,7 @@ The managed `~/.grok/AGENTS.md` gets the same optional per-host suffix as Codex 
 
 ## Fleet commit preferences
 
-Managed AGENTS.md carries the fleet's short/long commit preference and AI attribution setting from the Git Director page, independently of Director, MCP and Skills activation. Defaults: a subject-only message and no automatic AI markers/co-authors. Long adds change/reason and relevant verification; attribution adds one `AI-Assisted-By: Grok` trailer after a blank line, also in short mode. Git author/committer and commit/push authorization remain unchanged; explicit operator instructions take precedence. The next content sync/launch refreshes the document hash; active sessions may retain previous guidance, and explicit blank generation mode suppresses managed rules. API contract: [Fleet commit preferences](interface-api.md#fleet-commit-preferences).
+Managed AGENTS.md carries the fleet's short/long commit preference and AI attribution setting from the Git merges page, independently of Director, MCP and Skills activation. Defaults: a subject-only message and no automatic AI markers/co-authors. Long adds change/reason and relevant verification; attribution adds one `AI-Assisted-By: Grok` trailer after a blank line, also in short mode. Git author/committer and commit/push authorization remain unchanged; explicit operator instructions take precedence. The next content sync/launch refreshes the document hash; active sessions may retain previous guidance, and explicit blank generation mode suppresses managed rules. API contract: [Fleet commit preferences](interface-api.md#fleet-commit-preferences).
 
 ## Private leader diagnostics
 
@@ -542,7 +542,7 @@ as the provider default. This catalog describes native
 supported IDs; subscription entitlement still depends on the provider. Codex
 lane/profile settings and Claude artifact settings do not apply.
 
-The Engines page's Model defaults tab saves the context window immediately through
+*New sessions* under **Engines → Grok** saves the context window immediately through
 `/admin/model-defaults/grok`. The canonical `context_window` setting renders
 only the effective model's native `context_window` field, after host model
 overrides. The existing model catalog and all other native model fields remain
@@ -813,7 +813,7 @@ See the [selection and quota rules](interface-api.md#provider-quota-recommendati
 
 ## Subscription usage in the dashboard
 
-Dashboard and Accounts show the official Grok Build billing reading per account:
+Overview and Accounts show the official Grok Build billing reading per account:
 percentage used, provider-defined weekly/monthly period and reset, shared-pool
 scope, and the reading time. The API worker polls `/v1/billing?format=credits`
 on `cli-chat-proxy.grok.com` every five minutes via the existing fenced auth
@@ -941,8 +941,8 @@ an unset key reads as on, and a session still moves only when every lease of its
   `overloaded`) stay `capacity`. With live switching on, the server marks the
   account exhausted until its reset and moves the scope; a reading after the
   reset ends the marker. Either way the refusal is recorded as
-  a quota stop (`agent_quota_stops`, proof `quota_limit`; Accounts → Quota
-  stops). A live cgx session with its receiver attached can be continued from
+  a quota stop (`agent_quota_stops`, proof `quota_limit`; **Accounts →
+  Sessions stopped at a usage limit**). A live cgx session with its receiver attached can be continued from
   there once (`continue`, through the quota-switch watchdog); under the manual
   account policy with live switching on, the resume asks for the switch of the
   stopped launch's own scope (its provider lease), not of another launch on
@@ -992,7 +992,7 @@ footer uses the final session/auth outcome after private-runtime cleanup.
 
 ## Fleet engine suspension
 
-An engine switched off fleet-wide (Admin → Engines → Engine master switches; server contract in
+An engine switched off fleet-wide (the switch at the top of its tab on the Engines page; server contract in
 [interface-api.md → Engine master switches](interface-api.md#engine-master-switches)) is
 *suspended*, never removed:
 
@@ -1017,7 +1017,7 @@ An engine switched off fleet-wide (Admin → Engines → Engine master switches;
 
 ## Console sign-in (not available yet)
 
-Accounts → "Sign in here" reports Grok as `available: false`, `reason:
+**Accounts → Add account → Sign in here** reports Grok as `available: false`, `reason:
 "not_available_yet"`. A console login would also need exactly one refresher,
 which a dedicated device login provides, but no attended console run of
 `grok login --device-auth` has been observed yet; seeding stays the one-time
@@ -2179,7 +2179,7 @@ guidance, not runtime admission enforcement. Only a concrete session model
 overrides the configured model; a generic “GPT-6” label does not make configured
 Luna unknown. An unknown model never aborts. Changes apply on the next sync.
 
-The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it under Feedback in the WebUI (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
+The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it on the console's **Feedback** page (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
 
 Claims are exclusive, token-fenced and renewable for 30 minutes. Updates check the item version and append history. Resolved requires a fix reference and verification evidence; deployment is recorded separately. Host/engine attribution is authenticated; optional agent UUIDs are descriptive. Admin routes use `feedback.read`/`feedback.manage`. No agent is started and no merge or deployment is implied. See [MCP workflow](MCP.md#orchestrator-feedback-workflow) for request/response contracts.
 
@@ -2485,7 +2485,7 @@ session delivery lock fails immediately and preserves the pending notice.
 
 ## Native process stop
 
-Managed native launches expose a launch-scoped stop capability only after their owned child starts. Live Topology can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. A server that answers 404 disables this optional polling. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
+Managed native launches expose a launch-scoped stop capability only after their owned child starts. The console (**Stop agent…** in a conversation, **Stop the process…** in the graph) can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. A server that answers 404 disables this optional polling. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
 
 ## Direct agent conversations
 
@@ -2496,7 +2496,7 @@ chair-managed task lifecycle.
 
 ## Current model policy
 
-Engines → **Current models → Only current models** is an independent switch for
+**Engines → Only current models** is an independent switch for
 each engine, off by default. It keeps the highest numeric version of each family
 in the maintained fleet catalog. Codex Sol, Astra, Luna and Terra remain separate;
 Claude Fable, Opus, Sonnet and Haiku remain separate; Grok standard and Build Fast
@@ -2734,7 +2734,7 @@ command's environment only; see [the shared command contract](interface-cdx.md#l
 
 ## Optional emulated short quota
 
-Providers → Usage limits offers an engine-specific emulation switch, 5h/8h fixed
+**Settings → Usage limits** offers an engine-specific emulation switch, 5h/8h fixed
 windows, pause/continue advice or hard stop, and a separate server-resume switch.
 Both switches default off. The budget is the proportional share of weekly allowance
 per provider account across hosts, only when native short quota is absent. No

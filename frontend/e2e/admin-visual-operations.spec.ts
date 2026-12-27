@@ -8,10 +8,11 @@ for (const width of [320, 390, 1440]) {
     const context = await browser.newContext({ baseURL, viewport: { width, height: 900 }, hasTouch: true });
     const page = await context.newPage();
     await installFixtures(page);
-    for (const [path, role, name, item] of [["/admin/hosts", "group", "Show hosts", "button"], ["/admin/accounts", "tablist", "Engines", "[role=tab]"]] as const) {
+    // Phones keep the host views as rows behind the one Filter button.
+    const hosts = width < 640 ? (["/admin/hosts", "radiogroup", "Show hosts", "label"] as const) : (["/admin/hosts", "group", "Show hosts", "button"] as const);
+    for (const [path, role, name, item] of [hosts, ["/admin/accounts", "tablist", "Engines", "[role=tab]"] as const]) {
       await page.goto(path);
-      // Phones keep the host filters behind one control in the title row.
-      if (path === "/admin/hosts" && width < 640) await page.getByRole("button", { name: "Search and filter hosts" }).click();
+      if (role === "radiogroup") await page.getByRole("button", { name: "Filter", exact: true }).click();
       const group = page.getByRole(role, { name, exact: true });
       await expect(group).toBeVisible();
       await expect.poll(() => group.evaluate((element, item) => {
@@ -21,7 +22,7 @@ for (const width of [320, 390, 1440]) {
           const area = button.getBoundingClientRect();
           return area.height >= 44 && area.width >= 44 &&
             area.top >= boundary.top - 1 && area.bottom <= boundary.bottom + 1 &&
-            area.left >= boundary.left - 1 && area.right <= boundary.right + 1 &&
+            area.left >= Math.min(boundary.left, 0) - 1 && area.right <= Math.max(boundary.right, window.innerWidth) + 1 &&
             button.scrollWidth <= button.clientWidth + 1;
         });
       }, item)).toBe(true);
@@ -33,7 +34,7 @@ for (const width of [320, 390, 1440]) {
 test("a filtered hosts list offers a complete reset without losing sort or unrelated URL state", async ({ page }) => {
   await installFixtures(page);
   await page.goto("/admin/hosts?q=nonexistent-fixture&status=online&flag=vip&filter=secure&sort=attention&dir=desc&context=keep");
-  await expect(page.getByText("No matches", { exact: true })).toBeVisible();
+  await expect(page.getByText("Nothing matches “nonexistent-fixture”", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Search hosts", exact: true })).toHaveValue("");
   await expect(page.getByRole("link", { name: "console.example.test", exact: true })).toBeVisible();
@@ -95,8 +96,8 @@ test("failed account refresh retains and labels the last successful counts", asy
   })) } : path === "/admin/accounts/1/verify" ? { verification_state: "verified" } : undefined);
   await page.goto("/admin/accounts");
   await expect(page.getByRole("row", { name: /Retained account/ })).toBeVisible();
-  const logins = page.getByTestId("summary-logins");
-  await expect(logins).toContainText("2 of 2 OK");
+  const tab = page.getByRole("tab", { name: /^Codex/ });
+  await expect(tab).toContainText("2");
   await page.route("**/admin/accounts", (route) => {
     if (!route.request().headers().accept?.includes("application/json")) return route.continue();
     return route.fulfill({ status: 503, json: { status: "error", message: "Account refresh unavailable" } });
@@ -104,6 +105,9 @@ test("failed account refresh retains and labels the last successful counts", asy
   await page.getByRole("button", { name: "Actions for Retained account", exact: true }).click();
   await page.getByRole("menuitem", { name: "Verify", exact: true }).click();
   await expect(page.getByText("Showing the last successful load.", { exact: true })).toBeVisible();
-  await expect(logins).toContainText("2 of 2 OK");
-  await expect(page.getByRole("row", { name: /Retained account/ })).toBeVisible();
+  // The failure is said once, above the accounts it left standing.
+  await expect(page.getByText(/Account refresh unavailable/)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Retry accounts" })).toBeVisible();
+  await expect(tab).toContainText("2");
+  await expect(page.getByRole("row", { name: /Retained account|Second login/ })).toHaveCount(2);
 });

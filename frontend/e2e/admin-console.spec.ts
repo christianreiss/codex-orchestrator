@@ -1,9 +1,10 @@
 import { ownerStream } from "./owner-stream";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 import type { ModelDefaultsValue } from "../src/lib/api/types";
 import { CAPABILITIES } from "../src/lib/auth/capabilities";
+import { chooseOption } from "./select-option";
 
 import { user, RENDERED_AGENTS_CONTENT, BUILDER_STATE, SECURITY_LEVELS_STANDARD, SECURITY_CATALOG, PROVENANCE_DOC, PROVENANCE_ENTRIES, BUILDER_CATALOG, CANONICAL_DESTINATIONS, fixture, FixtureOverride, installFixtures, oneAccountPerEngine, paceExample } from "./admin-fixtures";
 
@@ -15,19 +16,38 @@ async function expectNoSeriousAxeFindings(page: Page): Promise<void> {
 }
 
 /** /engines shows one engine per tab; the tab lives in the URL and survives a reload. */
-async function engineTab(page: Page, label: "Codex" | "Claude" | "Grok"): Promise<void> {
+async function engineTab(page: Page, label: "Codex" | "Claude" | "Grok" | "Kimi Code"): Promise<void> {
   const tab = page.getByRole("tab", { name: label });
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+/** What an engine's new sessions start with: one select per row, which reads its value and saves at once. */
+type DefaultChoice = "Default model" | "Effort" | "Context window";
+const defaultChoice = (engine: Locator, name: DefaultChoice) => engine.getByRole("combobox", { name, exact: true });
+/** The row's own status region says which choice was saved. */
+const defaultSaved = (engine: Locator, name: DefaultChoice) => expect(engine.getByRole("status").filter({ hasText: `Saved: ${name}` })).toHaveCount(1);
+/** Every option a select offers right now, in order; it stays unchanged. */
+async function offeredBy(trigger: Locator): Promise<string[]> {
+  await trigger.click();
+  const labels = await trigger.page().getByRole("option").allInnerTexts();
+  await trigger.page().keyboard.press("Escape");
+  await expect(trigger.page().getByRole("listbox")).toHaveCount(0);
+  return labels.map((label) => label.trim());
+}
+/** Opens a select, moves by one option and takes it, with the keyboard alone. */
+async function chooseByKeyboard(trigger: Locator, key: "ArrowDown" | "ArrowUp"): Promise<void> {
+  await trigger.focus();
+  const { keyboard } = trigger.page();
+  await keyboard.press("Enter");
+  await expect(trigger.page().getByRole("listbox")).toBeVisible();
+  await keyboard.press(key);
+  await keyboard.press("Enter");
+  await expect(trigger.page().getByRole("listbox")).toHaveCount(0);
 }
 
 test.beforeEach(async ({ page }) => {
   await installFixtures(page);
 });
-
-/** One engine's figure under Engine installs ("Codex installed"). */
-const installOf = (page: import("@playwright/test").Page, label: string) =>
-  page.getByTestId("engine-installs").getByTestId("engine-install").filter({ hasText: `${label} installed` });
 
 test("working secrets are shared across engines without a scope selector", async ({ page }) => {
   let saved: Record<string, unknown> | undefined;
@@ -101,26 +121,27 @@ test("quick settings save model and catalog effort together for both engines and
   await page.goto("/admin/engines#defaults");
   const codex = page.getByRole("region", { name: "Codex", exact: true });
   const claude = page.getByRole("region", { name: "Claude", exact: true });
-  await expect(codex.getByRole("radio", { name: "Ultra", exact: true })).toBeChecked({ timeout: 15_000 });
-  await codex.getByRole("radio", { name: "GPT-6 Astra", exact: true }).locator("..").click();
+  await expect(defaultChoice(codex, "Effort")).toHaveText("Ultra", { timeout: 15_000 });
+  await chooseOption(defaultChoice(codex, "Default model"), "GPT-6 Astra");
   expect(writes).toEqual([]);
-  await codex.getByRole("radio", { name: "GPT-6 Luna", exact: true }).locator("..").click();
-  await expect(codex.getByRole("radio", { name: "Medium Default", exact: true })).toBeChecked();
-  await expect(codex.getByRole("radio", { name: "Ultra", exact: true })).toHaveCount(0);
-  await expect(codex.getByRole("status")).toHaveText("Saved");
-  await codex.getByRole("radio", { name: "Max", exact: true }).locator("..").click();
-  await expect(codex.getByRole("status")).toHaveText("Saved");
+  await chooseOption(defaultChoice(codex, "Default model"), "GPT-6 Luna");
+  await expect(defaultChoice(codex, "Effort")).toHaveText("Medium (default)");
+  await defaultSaved(codex, "Default model");
+  expect(await offeredBy(defaultChoice(codex, "Effort"))).toEqual(["Low", "Medium (default)", "High", "Extra high", "Max"]);
+  await chooseOption(defaultChoice(codex, "Effort"), "Max");
+  await defaultSaved(codex, "Effort");
   await engineTab(page, "Claude");
-  await claude.getByRole("radio", { name: "Opus 5.5", exact: true }).locator("..").click();
-  await expect(claude.getByRole("radio", { name: "Medium Default", exact: true })).toBeChecked();
-  await expect(claude.getByRole("radio", { name: "Max", exact: true })).toHaveCount(0);
-  await expect(claude.getByRole("status")).toHaveText("Saved");
-  await claude.getByRole("radio", { name: "Sonnet 4.6", exact: true }).locator("..").click();
-  await expect(claude.getByRole("radio", { name: "Extra high", exact: true })).toHaveCount(0);
-  await expect(claude.getByRole("status")).toHaveText("Saved");
-  await claude.getByRole("radio", { name: "Haiku 4.5", exact: true }).locator("..").click();
+  await chooseOption(defaultChoice(claude, "Default model"), "Opus 5.5");
+  await expect(defaultChoice(claude, "Effort")).toHaveText("Medium (default)");
+  await defaultSaved(claude, "Default model");
+  expect(await offeredBy(defaultChoice(claude, "Effort"))).toEqual(["Low", "Medium (default)", "High", "Extra high"]);
+  await chooseOption(defaultChoice(claude, "Default model"), "Sonnet 4.6");
+  await expect(defaultChoice(claude, "Effort")).toHaveText("High (default)");
+  await defaultSaved(claude, "Default model");
+  expect(await offeredBy(defaultChoice(claude, "Effort"))).toEqual(["Low", "Medium", "High (default)"]);
+  await chooseOption(defaultChoice(claude, "Default model"), "Haiku 4.5");
   await expect(claude.getByText("No effort setting", { exact: true })).toBeVisible();
-  await expect(claude.getByRole("status")).toHaveText("Saved");
+  await defaultSaved(claude, "Default model");
   expect(writes).toEqual([
     { engine: "codex", body: { model: "gpt-6-luna", reasoning_effort: "medium" } },
     { engine: "codex", body: { model: "gpt-6-luna", reasoning_effort: "max" } },
@@ -130,11 +151,11 @@ test("quick settings save model and catalog effort together for both engines and
   ]);
   await page.reload();
   await engineTab(page, "Codex");
-  await expect(codex.getByRole("radio", { name: "Max", exact: true })).toBeChecked();
+  await expect(defaultChoice(codex, "Effort")).toHaveText("Max");
   await engineTab(page, "Claude");
-  await expect(claude.getByRole("radio", { name: "Haiku 4.5", exact: true })).toBeChecked();
-  await claude.getByRole("radio", { name: "Fable 5.1", exact: true }).locator("..").click();
-  await expect(claude.getByRole("radio", { name: "High Default", exact: true })).toBeChecked();
+  await expect(defaultChoice(claude, "Default model")).toHaveText("Haiku 4.5");
+  await chooseOption(defaultChoice(claude, "Default model"), "Fable 5.1");
+  await expect(defaultChoice(claude, "Effort")).toHaveText("High (default)");
 });
 
 test("Fable 5.2 quick defaults persist native effort and retain active Fable 5.1", async ({ page }) => {
@@ -148,23 +169,24 @@ test("Fable 5.2 quick defaults persist native effort and retain active Fable 5.1
   await page.goto("/admin/engines#defaults");
   await engineTab(page, "Claude");
   const claude = page.getByRole("region", { name: "Claude", exact: true });
-  await expect(claude.getByRole("radio", { name: "Fable 5.1", exact: true })).toBeChecked();
-  await claude.getByRole("radio", { name: "Fable 5.2", exact: true }).locator("..").click();
-  await expect(claude.getByRole("radio", { name: "Medium Default", exact: true })).toBeChecked();
-  await expect(claude.getByRole("radio", { name: "Max", exact: true })).toHaveCount(0);
-  await expect(claude.getByRole("status")).toHaveText("Saved");
-  await claude.getByRole("radio", { name: "Extra high", exact: true }).locator("..").click();
-  await expect(claude.getByRole("status")).toHaveText("Saved");
+  const model = defaultChoice(claude, "Default model"), effort = defaultChoice(claude, "Effort");
+  await expect(model).toHaveText("Fable 5.1");
+  await chooseOption(model, "Fable 5.2");
+  await expect(effort).toHaveText("Medium (default)");
+  await defaultSaved(claude, "Default model");
+  expect(await offeredBy(effort)).toEqual(["Low", "Medium (default)", "High", "Extra high"]);
+  await chooseOption(effort, "Extra high");
+  await defaultSaved(claude, "Effort");
   expect(writes).toEqual([
     { model: "claude-fable-5-2", reasoning_effort: "medium" },
     { model: "claude-fable-5-2", reasoning_effort: "xhigh" },
   ]);
   await page.reload();
-  await expect(claude.getByRole("radio", { name: "Fable 5.2", exact: true })).toBeChecked();
-  await expect(claude.getByRole("radio", { name: "Extra high", exact: true })).toBeChecked();
-  await claude.getByRole("radio", { name: "Fable 5.1", exact: true }).locator("..").click();
-  await expect(claude.getByRole("radio", { name: "High Default", exact: true })).toBeChecked();
-  await expect(claude.getByRole("status")).toHaveText("Saved");
+  await expect(model).toHaveText("Fable 5.2");
+  await expect(effort).toHaveText("Extra high");
+  await chooseOption(model, "Fable 5.1");
+  await expect(effort).toHaveText("High (default)");
+  await defaultSaved(claude, "Default model");
   expect(writes.at(-1)).toEqual({ model: "claude-fable-5-1", reasoning_effort: "high" });
 });
 
@@ -178,38 +200,39 @@ test("quick settings save Grok context windows, retain them across model and eff
   });
   await page.goto("/admin/engines#defaults");
   const grok = page.getByRole("region", { name: "Grok", exact: true });
-  const window256 = grok.getByRole("radio", { name: "256k tokens Default", exact: true });
+  const contextWindow = defaultChoice(grok, "Context window");
   await engineTab(page, "Grok");
-  const window500 = grok.getByRole("radio", { name: "500k tokens", exact: true });
-  await expect(window256).toBeChecked();
+  await expect(contextWindow).toHaveText("256k tokens (default)");
   for (const engine of ["Codex", "Claude", "Kimi Code"] as const) {
     await engineTab(page, engine);
-    await expect(page.getByRole("region", { name: engine, exact: true }).getByRole("group", { name: "Context window" })).toHaveCount(0);
+    const region = page.getByRole("region", { name: engine, exact: true });
+    await expect(defaultChoice(region, "Default model")).toBeVisible();
+    await expect(defaultChoice(region, "Context window")).toHaveCount(0);
   }
   await engineTab(page, "Grok");
-  await window256.locator("..").click();
+  await chooseOption(contextWindow, "256k tokens (default)");
   expect(writes).toEqual([]);
-  await window256.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(window500).toBeChecked();
-  await expect(grok.getByRole("status")).toHaveText("Saved");
-  await expect(window500).toBeFocused();
-  await grok.getByRole("radio", { name: "Low", exact: true }).locator("..").click();
-  await expect(grok.getByRole("status")).toHaveText("Saved");
-  await grok.getByRole("radio", { name: "Grok 4.5", exact: true }).locator("..").click();
-  await expect(grok.getByRole("status")).toHaveText("Saved");
-  await expect(window500).toBeChecked();
+  await chooseByKeyboard(contextWindow, "ArrowDown");
+  await expect(contextWindow).toHaveText("500k tokens");
+  await defaultSaved(grok, "Context window");
+  // The select is locked while it saves and gets the focus back afterwards.
+  await expect(contextWindow).toBeFocused();
+  await chooseOption(defaultChoice(grok, "Effort"), "Low");
+  await defaultSaved(grok, "Effort");
+  await chooseOption(defaultChoice(grok, "Default model"), "Grok 4.5");
+  await defaultSaved(grok, "Default model");
+  await expect(contextWindow).toHaveText("500k tokens");
   expect(writes).toEqual([
     { model: "grok-4.6", reasoning_effort: "high", context_window: 500_000 },
     { model: "grok-4.6", reasoning_effort: "low", context_window: 500_000 },
     { model: "grok-4.5", reasoning_effort: "high", context_window: 500_000 },
   ]);
   await page.reload();
-  await expect(window500).toBeChecked();
-  await window256.locator("..").click();
-  await expect(grok.getByRole("status")).toHaveText("Saved");
+  await expect(contextWindow).toHaveText("500k tokens");
+  await chooseOption(contextWindow, "256k tokens (default)");
+  await defaultSaved(grok, "Context window");
   await page.reload();
-  await expect(window256).toBeChecked();
+  await expect(contextWindow).toHaveText("256k tokens (default)");
 });
 
 test("quick settings reconcile failed Grok window saves and follow live context updates", async ({ page }) => {
@@ -228,24 +251,23 @@ test("quick settings reconcile failed Grok window saves and follow live context 
   });
   await page.goto("/admin/engines#defaults");
   const grok = page.getByRole("region", { name: "Grok", exact: true });
-  const window500 = grok.getByRole("radio", { name: "500k tokens", exact: true });
+  const contextWindow = defaultChoice(grok, "Context window");
   await engineTab(page, "Grok");
-  await window500.locator("..").click();
+  await chooseOption(contextWindow, "500k tokens");
   await expect.poll(() => Boolean(finishWrite)).toBe(true);
-  await expect(window500).toBeDisabled();
-  await expect(grok.getByRole("radio", { name: "Low", exact: true })).toBeDisabled();
+  for (const name of ["Default model", "Effort", "Context window"] as const) await expect(defaultChoice(grok, name)).toBeDisabled();
   // Another engine's controls stay usable while Grok saves.
   await engineTab(page, "Codex");
-  await expect(page.getByRole("region", { name: "Codex", exact: true }).getByRole("radio").first()).toBeEnabled();
+  await expect(defaultChoice(page.getByRole("region", { name: "Codex", exact: true }), "Default model")).toBeEnabled();
   await engineTab(page, "Grok");
   finishWrite!();
   await expect(grok.getByRole("alert")).toContainText("Configuration changed elsewhere");
-  await expect(grok.getByRole("radio", { name: "256k tokens Default", exact: true })).toBeChecked();
-  await expect(window500).toBeEnabled();
+  await expect(contextWindow).toHaveText("256k tokens (default)");
+  await expect(contextWindow).toBeEnabled();
   defaults.grok.context_window = 500_000;
   await expect.poll(() => Boolean(emit)).toBe(true);
   emit!(JSON.stringify({ type: "settings.changed", payload: {}, ts: new Date().toISOString() }));
-  await expect(window500).toBeChecked();
+  await expect(contextWindow).toHaveText("500k tokens");
 });
 
 test("quick settings isolate saving, follow live updates, and ignore stale reads during a write", async ({ page }) => {
@@ -271,22 +293,22 @@ test("quick settings isolate saving, follow live updates, and ignore stale reads
   await expect.poll(() => Boolean(emit)).toBe(true);
   defaults.codex.reasoning_effort = "high";
   emit!(JSON.stringify({ type: "settings.changed", payload: {}, ts: new Date().toISOString() }));
-  await expect(codex.getByRole("radio", { name: "High", exact: true })).toBeChecked();
-  await codex.getByRole("radio", { name: "GPT-6 Luna", exact: true }).locator("..").click();
+  await expect(defaultChoice(codex, "Effort")).toHaveText("High");
+  await chooseOption(defaultChoice(codex, "Default model"), "GPT-6 Luna");
   await expect.poll(() => Boolean(finishWrite)).toBe(true);
-  await expect(codex.getByRole("radio", { name: "Max", exact: true })).toBeDisabled();
+  await expect(defaultChoice(codex, "Effort")).toBeDisabled();
   // Another engine's controls stay usable while Codex saves.
   await engineTab(page, "Claude");
-  await expect(claude.getByRole("radio", { name: "Opus 5.5", exact: true })).toBeEnabled();
+  await expect(defaultChoice(claude, "Default model")).toBeEnabled();
   await engineTab(page, "Codex");
   const refreshed = page.waitForResponse((response) => response.url().endsWith("/admin/model-defaults/codex") && response.request().method() === "GET");
   emit!(JSON.stringify({ type: "settings.changed", payload: {}, ts: new Date().toISOString() }));
   await refreshed;
-  await expect(codex.getByRole("radio", { name: "GPT-6 Luna", exact: true })).toBeChecked();
-  await expect(codex.getByRole("status")).toHaveText("Saving…");
+  await expect(defaultChoice(codex, "Default model")).toHaveText("GPT-6 Luna");
+  await expect(codex.getByRole("status").filter({ hasText: "Saving Default model" })).toHaveCount(1);
   finishWrite!();
-  await expect(codex.getByRole("status")).toHaveText("Saved");
-  await expect(codex.getByRole("radio", { name: "Medium Default", exact: true })).toBeChecked();
+  await defaultSaved(codex, "Default model");
+  await expect(defaultChoice(codex, "Effort")).toHaveText("Medium (default)");
   expect(writes).toBe(1);
 });
 
@@ -307,16 +329,17 @@ test("quick settings recover failed saves and keep controls locked until authori
   });
   await page.goto("/admin/engines#defaults");
   const codex = page.getByRole("region", { name: "Codex", exact: true });
-  await codex.getByRole("radio", { name: "GPT-6 Luna", exact: true }).locator("..").click();
-  await expect(codex.getByRole("alert").filter({ hasText: "Could not save" })).toContainText("Configuration changed elsewhere");
-  await expect(codex.getByRole("radio", { name: "GPT-6 Astra", exact: true })).toBeChecked();
-  await expect(codex.getByRole("radio", { name: "GPT-6 Luna", exact: true })).toBeDisabled();
+  const model = defaultChoice(codex, "Default model");
+  await chooseOption(model, "GPT-6 Luna");
+  await expect(codex.getByRole("alert").filter({ hasText: "Not saved" })).toContainText("Configuration changed elsewhere");
+  await expect(model).toHaveText("GPT-6 Astra");
+  await expect(model).toBeDisabled();
   await expect(codex.getByRole("button", { name: "Retry Codex defaults" })).toBeEnabled();
   defaults.codex.reasoning_effort = "low";
   readsFail = false;
   await codex.getByRole("button", { name: "Retry Codex defaults" }).click();
-  await expect(codex.getByRole("radio", { name: "Low", exact: true })).toBeChecked();
-  await expect(codex.getByRole("radio", { name: "GPT-6 Luna", exact: true })).toBeEnabled();
+  await expect(defaultChoice(codex, "Effort")).toHaveText("Low");
+  await expect(model).toBeEnabled();
 });
 
 test("quick settings support keyboard selection, mobile layout, themes, and palette navigation", async ({ page }, info) => {
@@ -330,20 +353,24 @@ test("quick settings support keyboard selection, mobile layout, themes, and pale
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/admin/engines#defaults");
   const codex = page.getByRole("region", { name: "Codex", exact: true });
-  await codex.getByRole("radio", { name: "GPT-6 Astra", exact: true }).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(codex.getByRole("radio", { name: "GPT-6 Luna", exact: true })).toBeChecked();
-  await expect(codex.getByRole("status")).toHaveText("Saved");
-  await expect(codex.getByRole("radio", { name: "GPT-6 Luna", exact: true })).toBeFocused();
+  const model = defaultChoice(codex, "Default model"), effort = defaultChoice(codex, "Effort");
+  await expect(model).toHaveText("GPT-6 Astra");
+  await chooseByKeyboard(model, "ArrowDown");
+  await expect(model).toHaveText("GPT-6 Luna");
+  await defaultSaved(codex, "Default model");
+  await expect(model).toBeFocused();
   await page.keyboard.press("Tab");
-  await page.keyboard.press("ArrowRight");
-  await expect(codex.getByRole("radio", { name: "High", exact: true })).toBeChecked();
-  await expect(codex.getByRole("status")).toHaveText("Saved");
+  await expect(effort).toBeFocused();
+  await chooseByKeyboard(effort, "ArrowDown");
+  await expect(effort).toHaveText("High");
+  await defaultSaved(codex, "Effort");
   for (const theme of ["light", "dark"]) {
     await page.evaluate((theme) => document.documentElement.classList.toggle("dark", theme === "dark"), theme);
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 1000 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      // The rows fade to the new theme; axe reads the colours once they stand. The header's line follows the scroll position and never ends.
+      await page.waitForFunction(() => document.getAnimations().every((animation) => !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running"));
       await expectNoSeriousAxeFindings(page);
       if (width !== 320) await page.screenshot({ path: info.outputPath(`engines-defaults-${theme}-${width}.png`), fullPage: true });
     }
@@ -374,51 +401,60 @@ test("every canonical destination deep-links into a bounded desktop workspace", 
   expect(pageErrors).toEqual([]);
 });
 
-test("desktop shell exposes direct task navigation and the command palette", async ({ page }) => {
+test("desktop shell lists every destination by name, keeps settings in one menu, and opens the command palette", async ({ page }) => {
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/admin/dashboard");
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("Codex CLI update available", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByText("Overview", { exact: true })).toBeVisible();
   }
 
-  // The rail is nine hubs with no disclosure; the active hub lists its pages
-  // beneath it, so every page is one click away and no page needs a hub tab row.
+  // The sidebar lists every destination under its plain name, always: nothing folds and nothing
+  // hides behind a hub, so each one is a single click away from any page (NAV-1).
   const primary = page.getByRole("navigation", { name: "Primary navigation" });
-  const hubs: Array<[string, string]> = [
-    ["Overview", "/admin/dashboard"], ["Hosts", "/admin/hosts"], ["Agents", "/admin/agents"], ["Projects", "/admin/projects"],
-    ["Coordination", "/admin/agent-messaging"], ["Activity", "/admin/activity"],
-    ["Providers", "/admin/accounts"], ["Library", "/admin/library"], ["Access & Settings", "/admin/people"],
+  const main: Array<[string, string]> = [
+    ["Overview", "/admin/dashboard"], ["Agents", "/admin/agents"], ["Projects", "/admin/projects"], ["Hosts", "/admin/hosts"], ["Accounts", "/admin/accounts"],
   ];
-  for (const [name, href] of hubs) {
-    await expect(primary.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  const groups: Array<[string, Array<[string, string]>]> = [
+    ["Automation", [["Workflows", "/admin/workflows"], ["Plans", "/admin/plans"], ["Wake-ups", "/admin/schedules"]]],
+    ["Between agents", [["Messaging", "/admin/agent-messaging"], ["Git merges", "/admin/git-director"], ["Shared files", "/admin/transfers"], ["Advisor", "/admin/advisor"]]],
+    ["Knowledge", [["Library", "/admin/library"], ["Secrets", "/admin/secrets"]]],
+    ["System", [["Activity", "/admin/activity"], ["Feedback", "/admin/reports"], ["Settings", "/admin/settings"]]],
+  ];
+  for (const [name, href] of main) await expect(primary.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  for (const [group, entries] of groups) {
+    const list = primary.getByRole("list", { name: group });
+    await expect(list.getByRole("link")).toHaveText(entries.map(([name]) => name));
+    for (const [name, href] of entries) await expect(list.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
   }
   await expect(primary.getByRole("button")).toHaveCount(0);
-  const hubPages: Array<[string, string, string[]]> = [
-    ["Coordination", "/admin/agent-messaging", ["Messaging", "Wake-ups", "Git merges", "Shared files", "Advisor", "Workflows", "Plans"]],
-    ["Activity", "/admin/activity", ["Activity", "Feedback"]],
-    ["Providers", "/admin/accounts", ["Accounts", "Engines", "Usage limits"]],
-    ["Access & Settings", "/admin/people", ["People", "API keys", "Connectors", "External clients", "Secrets", "Settings"]],
-  ];
-  for (const [hub, path, pages] of hubPages) {
+
+  // The page is the current location.
+  await page.goto("/admin/agent-messaging");
+  await expect(primary.getByRole("link", { name: "Messaging", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(primary.locator("[aria-current]")).toHaveCount(1);
+  // An area with more than one page says so once, as tabs on the page; its destination stays lit.
+  await page.goto("/admin/project-changelog");
+  const projectPages = page.getByRole("main").getByRole("navigation", { name: "Projects pages" });
+  await expect(projectPages.getByRole("link")).toHaveText(["Projects", "Questions", "Changelog"]);
+  await expect(projectPages.getByRole("link", { name: "Changelog", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(primary.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "true");
+
+  // Everything that is set lives in Settings: one menu beside the page, and "Settings" stays lit.
+  const settings = page.getByRole("navigation", { name: "Settings", exact: true });
+  for (const [path, name] of [["/admin/engines", "Engines"], ["/admin/limits", "Usage limits"], ["/admin/people", "People"], ["/admin/connectors", "Connectors"], ["/admin/account", "My account"], ["/admin/settings?group=rollout", "Updates"]] as const) {
     await page.goto(path);
-    const children = primary.getByRole("list", { name: `${hub} pages` });
-    await expect(children.getByRole("link")).toHaveText(pages);
-    // The page is the current location; its hub is the section it sits in.
-    await expect(children.getByRole("link", { name: pages[0], exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(primary.getByRole("link", { name: hub, exact: true }).first()).toHaveAttribute("aria-current", "true");
-    // No second navigation row above the page: the hub tab strip is gone.
-    await expect(page.getByRole("main").getByRole("navigation", { name: `${hub} pages` })).toHaveCount(0);
+    await expect(settings.getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(primary.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "true");
   }
-  // Moved pages keep their URLs and now sit under Access & Settings.
-  await page.goto("/admin/connectors");
-  await expect(primary.getByRole("list", { name: "Access & Settings pages" }).getByRole("link", { name: "Connectors", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(primary.getByRole("list", { name: "Coordination pages" })).toHaveCount(0);
-  // A one-page hub is itself the current page and lists nothing beneath it.
-  await page.goto("/admin/library");
-  await expect(primary.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(primary.getByRole("list", { name: "Library pages" })).toHaveCount(0);
+  await expect(settings.getByRole("link")).toHaveText([
+    "Settings", "Hosts", "Agents", "Engines", "Usage limits", "Terminal", "Updates", "Retention",
+    "People", "API keys", "Connectors", "External clients", "My account",
+  ]);
+  // The Settings page itself lists the same entries with a line each, so it shows no menu beside them.
+  await page.goto("/admin/settings");
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await expect(settings).toHaveCount(0);
   await page.goto("/admin/quick-settings");
   await expect(page).toHaveURL(/\/admin\/engines#defaults$/);
   await expect(page.getByRole("heading", { name: "Engines", level: 1 })).toBeVisible();
@@ -434,7 +470,8 @@ test("desktop shell exposes direct task navigation and the command palette", asy
   await page.getByRole("combobox", { name: "Search fleet and commands" }).fill("password");
   await page.getByRole("option", { name: /Password & passkeys/ }).click();
   await expect(page).toHaveURL(/\/admin\/account#security$/);
-  await page.keyboard.press("Control+K");
+  // The sidebar's search field opens the same palette.
+  await page.getByRole("complementary", { name: "Fleet workspace" }).getByRole("button", { name: "Search" }).click();
   await page.getByRole("combobox", { name: "Search fleet and commands" }).fill("Agent Portal");
   await expect(page.getByRole("option", { name: /Agent Portal/ })).toHaveCount(0);
 });
@@ -459,7 +496,7 @@ test("the command palette does not offer a switched-off engine's views, even fro
   await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   await page.keyboard.press("Control+K");
   // The view just used would head the Recent group; with Grok off it is not offered.
-  await expect(page.getByRole("option", { name: /Engines \/ Codex/ }).first()).toBeAttached();
+  await expect(page.getByRole("option", { name: /^Go to Engines/ }).first()).toBeAttached();
   await expect(page.getByRole("option", { name: /Grok native settings/ })).toHaveCount(0);
   await palette.fill("grok");
   await expect(page.getByRole("option", { name: /Grok native settings/ })).toHaveCount(0);
@@ -467,7 +504,7 @@ test("the command palette does not offer a switched-off engine's views, even fro
   await expect(page.getByRole("option", { name: /Go to Engines \/ On and off/ })).toBeVisible();
   // A Settings row is found by its technical name.
   await palette.fill("auto-update");
-  await expect(page.getByRole("option", { name: /Settings \/ Update hosts automatically/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Settings \/ Automatic updates/ })).toBeVisible();
 });
 
 test("dashboard renders while setup infrastructure checks are pending", async ({ page }) => {
@@ -514,6 +551,8 @@ test("Overview counts hosts and stored accounts", async ({ page }) => {
   await expect(accounts.getByTestId("figure")).toHaveAttribute("href", "/admin/accounts");
   await expect(accounts.getByTestId("figure")).toHaveText("2 of 3");
   await expect(accounts).toContainText("Accounts usable");
+  // What hosts have installed is Engines' business; the Overview does not repeat it.
+  await expect(page.getByTestId("engine-installs")).toHaveCount(0);
 });
 
 test("an operator who cannot answer agents sees them waiting in plain words, not in the warning colour (D-8)", async ({ page }) => {
@@ -578,28 +617,28 @@ test.describe("Overview on a phone (coarse pointer)", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const part of await parts.all()) await expect(part).toBeVisible();
   });
-  test("Quota by engine keeps the window words whole: side by side at 390 px, stacked at 320 px and 200 % text (C-9)", async ({ page }) => {
+  test("Usage by engine keeps the window words whole: side by side at 390 px, one line each at 320 px and 200 % text (C-9)", async ({ page }) => {
     await installFixtures(page, (path) => (path === "/admin/accounts" ? { accounts: oneAccountPerEngine(["codex"]) } : undefined));
     await page.goto("/admin/dashboard");
-    const row = page.getByRole("list", { name: "Quota by engine" }).locator("[data-testid=engine-quota][data-engine]")
+    const row = page.getByRole("list", { name: "Usage by engine" }).locator("[data-testid=engine-quota][data-engine]")
       .filter({ has: page.getByTestId("engine-short").getByRole("meter") }).filter({ has: page.getByTestId("engine-long").getByRole("meter") }).first();
     const cells = async () => Promise.all(["engine-short", "engine-long"].map((id) => row.getByTestId(id).evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };
     })));
     await expect(row.getByTestId("engine-short")).toBeVisible();
-    let [short, long] = await cells();
+    const [short, long] = await cells();
     expect(Math.abs(short!.top - long!.top)).toBeLessThanOrEqual(1);
     await page.setViewportSize({ width: 320, height: 844 });
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-    await expect.poll(async () => { [short, long] = await cells(); return long!.top >= short!.bottom - 1; }).toBe(true);
-    // Each figure's label stays on one line.
+    // Each figure's label stays on one line, and nothing reaches past the screen.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     for (const word of await row.locator("dt").all()) {
       const lines = await word.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
       expect(lines).toBe(1);
     }
   });
-  test("hostnames break only after dots at 320 px and 200 % text: list, title and breadcrumb (C-10)", async ({ page }) => {
+  test("hostnames break only after dots at 320 px and 200 % text: list and title (C-10)", async ({ page }) => {
     const long = "build-runner-01.eu-central.example.test";
     await installFixtures(page, (path) => {
       if (path === "/admin/hosts") { const list = fixture(path) as { hosts: Record<string, unknown>[] }; return { ...list, hosts: list.hosts.map((h, i) => (i === 0 ? { ...h, fqdn: long } : h)) }; }
@@ -620,22 +659,22 @@ test.describe("Overview on a phone (coarse pointer)", () => {
     const title = page.getByRole("heading", { level: 1 });
     await expect(title.locator("[data-host-label]").first()).toBeVisible();
     expect(await unbroken(title)).toEqual([]);
-    expect(await unbroken(page.getByRole("navigation", { name: "Breadcrumb" }))).toEqual([]);
   });
-  test("the breadcrumb link and the skip link are 44 px targets under a coarse pointer", async ({ page }) => {
+  test("the way back and the skip link are 44 px targets under a coarse pointer", async ({ page }) => {
     await page.goto("/admin/hosts/1");
-    const crumb = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Hosts" });
-    await expect(crumb).toBeVisible();
-    const box = (await crumb.boundingBox())!;
+    const back = page.getByRole("main").getByRole("link", { name: "Back to Hosts" });
+    await expect(back).toBeVisible();
+    await expect(back).toHaveAttribute("href", "/admin/hosts");
+    const box = (await back.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect((await page.locator("a.skip-link").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 
-  test("Quota by engine wraps its figures without overlap under a coarse pointer", async ({ page }) => {
+  test("Usage by engine wraps its figures without overlap under a coarse pointer", async ({ page }) => {
     await installFixtures(page, (path) => (path === "/admin/accounts" ? { accounts: oneAccountPerEngine() } : undefined));
     await page.goto("/admin/dashboard");
-    const rows = page.getByRole("list", { name: "Quota by engine" }).locator("[data-testid=engine-quota][data-engine]");
+    const rows = page.getByRole("list", { name: "Usage by engine" }).locator("[data-testid=engine-quota][data-engine]");
     await expect(rows.first().locator("dl > div").first()).toBeVisible();
     for (const row of await rows.all()) {
       const boxes = await row.locator("dl > div").evaluateAll((cells) => cells.filter((cell) => cell.getBoundingClientRect().height > 0).map((cell) => {
@@ -668,7 +707,7 @@ test("Overview: one outage is said once, with one Retry, and the sections make n
   // The cause is named once with one Retry: no second Retry in the rail and no Refresh beside it.
   await expect(page.getByRole("button", { name: /Retry|Refresh/ })).toHaveCount(1);
   await expect(page.getByText("Access check failed")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Quota by engine" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Usage" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Needs you" })).toHaveCount(0);
   await expect(page.getByTestId("verdict")).toHaveCount(0);
 });
@@ -690,7 +729,7 @@ test("Overview: every read refused for one capability says No access once under 
   await expect(main.getByText("settings.read")).toHaveCount(1);
   await expect(main.getByText("No access", { exact: true })).toHaveCount(1);
   await expect(page.getByRole("button", { name: /Retry|Refresh/ })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Quota by engine" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Usage" })).toHaveCount(0);
 });
 
 test("rail: a refused access-request read is muted No access without Retry; a failed one keeps Retry off the Overview", async ({ page }) => {
@@ -702,7 +741,8 @@ test("rail: a refused access-request read is muted No access without Retry; a fa
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/hosts");
-  const denied = page.getByTestId("access-alert-denied");
+  // The status lines exist twice, at the foot of the sidebar and above the phone's tab bar; one of them shows.
+  const denied = page.getByTestId("access-alert-denied").filter({ visible: true });
   await expect(denied).toHaveText("Access requests: no access");
   await expect(denied).toHaveClass(/text-muted-foreground/);
   await expect(page.getByText("Access check failed")).toHaveCount(0);
@@ -717,7 +757,7 @@ test("rail: a refused access-request read is muted No access without Retry; a fa
   await expect(page.getByTestId("access-alert-denied")).toHaveCount(0);
 });
 
-test("Overview: a failed accounts read is named once in Quota by engine", async ({ page }) => {
+test("Overview: a failed accounts read is named once under Usage", async ({ page }) => {
   await installFixtures(page);
   await page.route("**/admin/accounts", async (route) => {
     if (!route.request().headers().accept?.includes("application/json")) return route.fallback();
@@ -743,7 +783,7 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
   await expect(page.getByTestId("verdict")).toHaveCount(0);
   await expect(page.getByTestId("health-hosts").getByTestId("figure")).toBeVisible();
   const needsYou = await page.getByRole("heading", { name: "Needs you", level: 2 }).boundingBox();
-  const quota = await page.getByRole("heading", { name: "Quota by engine", level: 2 }).boundingBox();
+  const quota = await page.getByRole("heading", { name: "Usage", level: 2 }).boundingBox();
   const fleet = await page.getByTestId("fleet-health").boundingBox();
   expect(needsYou!.y).toBeLessThan(quota!.y);
   expect(quota!.y).toBeLessThan(fleet!.y);
@@ -789,7 +829,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
           current_window: { used_percent: 95, period: "weekly", starts_at: null, resets_at: new Date(Date.now() + 30 * 3600_000).toISOString(), shared: true } } }),
       ] };
     }
-    // Unclaimed feedback is on the top bar and the Feedback page, not in Needs you.
+    // Unclaimed feedback is on its own entry in the sidebar and its page, not in Needs you.
     if (path === "/admin/feedback/summary") return { open: 3, in_progress: 1, blocked: 0 };
     // The server's pace for this pool: claude-2 and claude-3 lose 4 and 48 points at their resets.
     if (path === "/admin/accounts/pace") return { computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room", { labels: { Private: "claude-1", Cod: "claude-2", Bay: "claude-3" } }) } };
@@ -822,7 +862,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(list.locator("svg.lucide-triangle-alert")).toHaveCount(0);
   // Near quota stays where quota is read: Grok's row says so in words. Its one account at 95 % lasts
   // until the reset, so the words are muted and the bars keep the calm colour (quota_colour, P1-1).
-  const grokQuota = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="grok"]');
+  const grokQuota = page.getByRole("list", { name: "Usage by engine" }).locator('[data-testid=engine-quota][data-engine="grok"]');
   await expect(grokQuota).toContainText("Near quota");
   await expect(grokQuota.getByTestId("engine-quota-words")).toHaveAttribute("data-warns", "false");
   await expect(grokQuota.getByTestId("engine-quota-words")).toHaveClass(/text-muted-foreground/);
@@ -830,7 +870,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(grokQuota.locator(".bg-destructive, .bg-warning")).toHaveCount(0);
   await expect(grokQuota.locator(".bg-primary").first()).toBeVisible();
   // An engine with no account has no pace to judge: Kimi says "No account" and no pace verdict (P2-7).
-  const kimiQuota = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="kimi"]');
+  const kimiQuota = page.getByRole("list", { name: "Usage by engine" }).locator('[data-testid=engine-quota][data-engine="kimi"]');
   await expect(kimiQuota.getByTestId("engine-accounts")).toHaveText("No account");
   await expect(kimiQuota.getByTestId("engine-pace")).toHaveCount(0);
   // The verdict does not raise it either: no quota part takes the warning tone.
@@ -839,7 +879,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   }
   // The Fleet bar counts the same live agent as waiting for you, in the warning colour (one rule, agents/inbox.ts).
   const waiting = page.getByTestId("agents-bar").locator('li[data-part="needs-you"]');
-  await expect(waiting).toHaveText(/^\s*1\s+need you$/);
+  await expect(waiting).toHaveText(/^\s*1\s+needs you$/);
   await expect(waiting).toHaveClass(/text-warning/);
   // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).
   const rail = page.getByRole("navigation", { name: "Primary navigation" });
@@ -854,25 +894,26 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   // The verdict sentence counts what the list counts; the quota table judges Claude as one pool.
   // One per row: the request, the agent, the sign-in and the banked reset (an engine's failed check is the sign-in, D-9).
   await expect(page.getByTestId("verdict-lead")).toHaveText("4 things need you");
-  const claude = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="claude"]');
+  const claude = page.getByRole("list", { name: "Usage by engine" }).locator('[data-testid=engine-quota][data-engine="claude"]');
   await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
   await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
   // The pool is drawn as one meter per window, the mean of its accounts, with its coverage.
   await expect(claude.getByRole("meter", { name: "Claude 5-hour" })).toHaveAttribute("aria-valuenow", "51");
   await expect(claude.getByRole("meter", { name: "Claude Weekly" })).toHaveAttribute("aria-valuenow", "25");
-  await expect(claude.getByTestId("engine-long")).toContainText("avg of 2");
+  // Both accounts report, so the mean says nothing more; coverage is named only while an account is missing from it.
+  await expect(claude.getByTestId("engine-long")).toHaveText("Weekly 25%");
   // claude-2 is at 92 %, but claude-3 has headroom: the bars stay calm and nothing says near quota.
   await expect(claude).not.toContainText("Near quota");
   await expect(claude).not.toContainText("No account has room");
   // The next reset names the account that gets capacity back first, in precise relative time.
   await expect(claude.getByTestId("engine-reset")).toContainText(/in (19 h \d+ min|20 h)/);
-  await expect(claude.getByTestId("reset-account")).toHaveText("claude-2");
+  await expect(claude.getByTestId("reset-account")).toHaveText("only claude-2");
   // The server's verdict in words, with what follows it in its headline; the waste per account lives on Accounts.
   await expect(claude.getByTestId("engine-pace")).toContainText("Room to spare");
-  await expect(claude.getByTestId("engine-pace")).toContainText("52 points expire unused");
+  await expect(claude.getByTestId("engine-pace")).toContainText("52 points unused");
   await expect(claude.getByTestId("engine-pace").getByRole("link")).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
   // The broken Codex login is the row's one badge.
-  const codex = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="codex"]');
+  const codex = page.getByRole("list", { name: "Usage by engine" }).locator('[data-testid=engine-quota][data-engine="codex"]');
   await expect(codex.getByTestId("engine-logins")).toContainText("1 sign-in needs attention");
   await expect(page.getByRole("list", { name: "Needs you" })).toContainText("1 account sign-in needs attention");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
@@ -880,11 +921,12 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(list.getByRole("group", { name: "Answer the access request from build-01.example.test" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(list.getByRole("group", { name: "Answer the access request from build-01.example.test" }).getByRole("button")).toHaveText(["Allow for 8 hours", "Deny access"]);
-  // One fact, one place: on the Overview neither the rail nor the top bar repeats the request or the open access.
-  await expect(page.getByRole("link", { name: /^Access requests:/ })).toHaveCount(0);
-  await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
+  // The navigation counts it on Hosts, as Agents and Projects count what waits there; open access is not repeated.
+  await expect(page.getByTestId("hosts-nav-badge")).toHaveText("1");
+  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: /^Hosts/ })).toHaveAccessibleName("Hosts (1 host is asking for access)");
+  await expect(page.getByTestId("shell-fleet-access")).toHaveCount(0);
   await list.getByRole("link", { name: /is asking for access/ }).click();
-  await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Host access" })).toBeVisible();
 });
 
 test("Overview Refresh re-reads everything the page shows while live updates are off", async ({ page }) => {
@@ -897,33 +939,126 @@ test("Overview Refresh re-reads everything the page shows while live updates are
   await expect.poll(() => paths.filter((path) => !reads.get(path))).toEqual([]);
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   await expect(refresh).toBeEnabled();
-  await expect(page.getByText(/^Updated /).first()).toBeVisible();
+  // How old the page is belongs to the control that makes it new: its tooltip says so.
+  await refresh.hover();
+  await expect(page.getByRole("tooltip")).toContainText(/^Updated /);
   const before = new Map(paths.map((path) => [path, reads.get(path)!]));
   await refresh.click();
   await expect.poll(() => paths.filter((path) => reads.get(path)! <= before.get(path)!)).toEqual([]);
 });
 
-test("the access box opens on its decision; its key hint shows only while the keys work", async ({ page }) => {
+test("the access box answers no stray key; its key hint shows only while the keys work", async ({ page }) => {
   const soon = new Date(Date.now() + 240_000).toISOString();
   await installFixtures(page, (path) => path === "/admin/insecure-approvals/pending"
     ? { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.test", request_ip: "203.0.113.9", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: soon }] }
     : undefined);
   // The box opens by itself on every page except the Overview, where Needs you answers in place (C-4).
   await page.goto("/admin/hosts");
-  const dialog = page.getByRole("dialog", { name: "build-01.example.test is asking for access" });
+  const dialog = page.getByRole("dialog", { name: "A host is asking for access" });
   await expect(dialog).toBeVisible();
-  // Initial focus is the decision, not Copy (must-fix 8).
-  await expect(dialog.getByRole("button", { name: "Allow for 8 hours" })).toBeFocused();
-  await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter allow, D deny");
-  // The deadline is labelled, and the sentence says the request's own wait, never a fixed 5 minutes (P2-1).
-  await expect(dialog).toContainText(/Denied in \d+:\d{2}/);
-  await expect(dialog).toContainText("Allowing lets the host fetch credentials for 8 hours. Requests nobody answers are denied after 4 minutes.");
+  // Nobody asked for the box: the focus is on it and not on a button, and the answers wake up after a beat.
+  const answer = dialog.getByRole("group", { name: "Answer the access request from build-01.example.test" });
+  await expect(dialog).toBeFocused();
+  await expect(answer.getByRole("button", { name: "Allow for 8 hours" })).toBeEnabled();
+  await expect(answer.getByRole("button")).toHaveText(["Allow for 8 hours", "Deny access", "Allow *.example.test for 8 hours…"]);
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter allow D deny");
+  // The deadline is labelled and counts from the request's own timestamps, never a fixed 5 minutes (P2-1).
+  await expect(dialog).toContainText(/Denied in [34]:\d{2}/);
+  await expect(dialog).toContainText("Allowing lets a host fetch the fleet's sign-ins for 8 hours.");
   // On Copy the keys keep Copy's meaning, so no hint.
-  await dialog.getByRole("button", { name: "Copy FQDN build-01.example.test" }).focus();
+  await dialog.getByRole("button", { name: "Copy name build-01.example.test" }).focus();
   await expect(dialog.getByTestId("access-keys-hint")).toHaveCount(0);
   // On Deny, Enter denies.
   await dialog.getByRole("button", { name: "Deny access" }).focus();
   await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter deny");
+  // Everything else about access is one step away, in the sheet every access link opens.
+  await dialog.getByRole("button", { name: "Host access…" }).click();
+  await expect(page.getByRole("dialog", { name: "Host access" })).toContainText("build-01.example.test");
+});
+
+test("a request that arrives while the operator writes is not answered by what they type", async ({ page }) => {
+  let requests: Record<string, unknown>[] = [];
+  const answers: string[] = [];
+  let emit: ((data: string) => void) | undefined;
+  await page.routeWebSocket("**/approvals-ws", (ws) => { ownerStream(ws); emit = (data) => ws.send(data); });
+  await installFixtures(page, (path) => {
+    if (path === "/admin/ws/info") return { enabled: true, url: "ws://127.0.0.1:4173/approvals-ws" };
+    if (path === "/admin/insecure-approvals/pending") return { requests };
+    if (/\/admin\/insecure-approvals\/\d+\/(approve|deny)$/.test(path)) { answers.push(path); return {}; }
+  });
+  await page.goto("/admin/hosts");
+  await expect.poll(() => emit !== undefined).toBe(true);
+  const search = page.getByRole("textbox", { name: "Search hosts" });
+  await search.pressSequentially("build");
+  requests = [{ id: 7, host_id: 1, fqdn: "build-01.example.test", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: new Date(Date.now() + 240_000).toISOString() }];
+  emit!(JSON.stringify({ type: "insecure.requested", payload: {}, ts: new Date().toISOString() }));
+  const dialog = page.getByRole("dialog", { name: "A host is asking for access" });
+  await expect(dialog).toBeFocused();
+  // Keys that were on their way to the page land on the box: they answer nothing, at once or after its beat.
+  for (const key of ["Enter", "Space", "d"]) await page.keyboard.press(key);
+  const allow = dialog.getByRole("button", { name: "Allow for 8 hours" });
+  await expect(allow).toBeEnabled();
+  for (const key of ["Enter", "Space", "d"]) await page.keyboard.press(key);
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  expect(answers).toEqual([]);
+  // Turning to the box makes it an answer again.
+  await allow.click();
+  await expect.poll(() => answers).toEqual(["/admin/insecure-approvals/7/approve"]);
+});
+
+test("the keys of the access box wait again when another request takes its place", async ({ page }) => {
+  const request = (id: number, fqdn: string) => ({ id, host_id: id, fqdn, status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: new Date(Date.now() + 240_000).toISOString() });
+  let requests = [request(7, "build-01.example.test"), request(8, "build-02.example.test")];
+  const answers: string[] = [];
+  await installFixtures(page, (path) => {
+    if (path === "/admin/insecure-approvals/pending") return { requests };
+    const answered = /\/admin\/insecure-approvals\/(\d+)\/(approve|deny)$/.exec(path);
+    if (answered) { answers.push(path); requests = requests.filter((row) => row.id !== Number(answered[1])); return {}; }
+  });
+  await page.goto("/admin/hosts");
+  const dialog = page.getByRole("dialog", { name: /asking for access/ });
+  const first = dialog.getByRole("group", { name: "Answer the access request from build-01.example.test" }).getByRole("button", { name: "Allow for 8 hours" });
+  await expect(first).toBeEnabled();
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveCount(0);
+  await first.click();
+  // Only the other host is left: Enter, still on its way, does not allow it unread.
+  await expect(page.getByRole("dialog", { name: "A host is asking for access" })).toBeVisible();
+  await page.getByRole("heading", { name: "A host is asking for access" }).click();
+  await page.keyboard.press("Enter");
+  expect(answers).toEqual(["/admin/insecure-approvals/7/approve"]);
+  await expect(dialog.getByTestId("access-keys-hint")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => answers).toEqual(["/admin/insecure-approvals/7/approve", "/admin/insecure-approvals/8/approve"]);
+});
+
+test("a key pressed on the page just before the access box opens keeps its shortcuts off", async ({ page }) => {
+  let requests: Record<string, unknown>[] = [];
+  const answers: string[] = [];
+  let emit: ((data: string) => void) | undefined;
+  await page.routeWebSocket("**/approvals-ws", (ws) => { ownerStream(ws); emit = (data) => ws.send(data); });
+  await installFixtures(page, (path) => {
+    if (path === "/admin/ws/info") return { enabled: true, url: "ws://127.0.0.1:4173/approvals-ws" };
+    if (path === "/admin/insecure-approvals/pending") return { requests };
+    if (/\/admin\/insecure-approvals\/\d+\/(approve|deny)$/.test(path)) { answers.push(path); return {}; }
+  });
+  await page.goto("/admin/hosts");
+  await expect.poll(() => emit !== undefined).toBe(true);
+  // Nobody writes, but a hand is on the keyboard: it scrolls the list.
+  await page.keyboard.press("ArrowDown");
+  requests = [{ id: 7, host_id: 1, fqdn: "build-01.example.test", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: new Date(Date.now() + 240_000).toISOString() }];
+  emit!(JSON.stringify({ type: "insecure.requested", payload: {}, ts: new Date().toISOString() }));
+  const dialog = page.getByRole("dialog", { name: "A host is asking for access" });
+  const allow = dialog.getByRole("button", { name: "Allow for 8 hours" });
+  await expect(allow).toBeEnabled();
+  for (const key of ["Enter", "d"]) await page.keyboard.press(key);
+  await expect(dialog.getByTestId("access-keys-hint")).toHaveCount(0);
+  expect(answers).toEqual([]);
+  // Touching the box says that the next key is for it.
+  await dialog.getByRole("heading", { name: "A host is asking for access" }).click();
+  await expect(dialog.getByTestId("access-keys-hint")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => answers).toEqual(["/admin/insecure-approvals/7/approve"]);
 });
 
 test("Overview answers the only access request and the only short question in place", async ({ page }) => {
@@ -987,13 +1122,13 @@ test("Overview shows each engine's quota pace, links to Accounts, counts Too hot
     : path === "/admin/accounts" ? { accounts: oneAccountPerEngine() } : undefined);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const pace = (engine: string) => page.getByRole("list", { name: "Quota by engine" }).locator(`[data-testid=engine-quota][data-engine="${engine}"]`).getByTestId("engine-pace");
+  const pace = (engine: string) => page.getByRole("list", { name: "Usage by engine" }).locator(`[data-testid=engine-quota][data-engine="${engine}"]`).getByTestId("engine-pace");
   for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
     const section = page.locator("section#usage");
-    await expect(section.getByRole("heading", { name: "Quota by engine", level: 2 })).toBeVisible({ timeout: 15_000 });
+    await expect(section.getByRole("heading", { name: "Usage", level: 2 })).toBeVisible({ timeout: 15_000 });
     // The verdict in words (VIS-4) and what the server's headline adds to it.
     await expect(pace("codex")).toContainText("Too hot");
     await expect(pace("codex")).toContainText("dry in 2 d 17 h");
@@ -1003,13 +1138,12 @@ test("Overview shows each engine's quota pace, links to Accounts, counts Too hot
     await expect(pace("grok")).toContainText("Usage unavailable");
     await expect(pace("kimi")).toContainText("On course");
     await expect(pace("claude").getByRole("link")).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
-    await expect(section.getByTestId("quota-scope").locator("time")).toHaveAttribute("datetime", "2026-11-28T12:00:00.000Z");
     // A Too hot pace is never a Needs you row, but it carries an action (D-17): the lead counts it once
     // and the empty list names it instead of claiming that nothing needs you (C-16), also on a phone,
     // where the verdict keeps only its lead.
     await expect(page.getByTestId("verdict-lead")).toHaveText("1 thing needs you");
     await expect(page.getByTestId("needs-you-pace")).toContainText("Codex's pace runs too hot");
-    await expect(page.getByTestId("needs-you-pace").getByRole("link", { name: "Quota by engine" })).toHaveAttribute("href", "#usage");
+    await expect(page.getByTestId("needs-you-pace").getByRole("link", { name: "Usage" })).toHaveAttribute("href", "#usage");
     await expect(page.getByText("Nothing needs you", { exact: false })).toHaveCount(0);
     await expect(page.getByRole("list", { name: "Needs you" })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => {
@@ -1023,7 +1157,7 @@ test("Overview shows each engine's quota pace, links to Accounts, counts Too hot
   await page.setViewportSize({ width: 1440, height: 1000 });
   await pace("claude").getByRole("link").click();
   await expect(page).toHaveURL(/\/admin\/accounts\?engine=claude#pace-claude$/);
-  await expect(page.getByRole("heading", { name: "Claude quota pace", level: 2 })).toBeVisible();
+  await expect(page.locator("#pace-claude")).toBeInViewport();
   expect(errors).toEqual([]);
 });
 
@@ -1088,7 +1222,7 @@ test("Overview quota pace says it could not load and recovers on Retry", async (
   const section = page.locator("section#usage");
   await expect(section.getByRole("alert")).toContainText("Could not load quota pace: Pace cache unavailable", { timeout: 10_000 });
   // Usage stays: a pace failure never blanks the bars.
-  await expect(section.getByRole("list", { name: "Quota by engine" })).toBeVisible();
+  await expect(section.getByRole("list", { name: "Usage by engine" })).toBeVisible();
   fail = false;
   await section.getByRole("button", { name: "Retry" }).click();
   await expect(section.locator('[data-testid=engine-quota][data-engine="claude"]').getByTestId("engine-pace")).toContainText("Room to spare");
@@ -1142,7 +1276,7 @@ test("a role that may read but not act gets neutral words on the Overview and no
   // No call to action in the shell: no Agents badge, no access alert on another page.
   await page.goto("/admin/hosts");
   await expect(page.getByTestId("agents-nav-badge")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /^Access requests:/ })).toHaveCount(0);
+  await expect(page.getByTestId("hosts-nav-badge")).toHaveCount(0);
   await expect(page.getByText("Access check failed")).toHaveCount(0);
 });
 
@@ -1266,7 +1400,7 @@ test("a completed fleet returns from a bare setup URL while a new fleet keeps it
   await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   total = 0;
   await page.goto("/admin/setup");
-  await expect(page.getByRole("heading", { name: "Register your first host" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add your first host" })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/setup$/);
 });
 
@@ -1279,48 +1413,54 @@ test("failed initial auth status preserves the route instead of opening setup", 
   await expect(page.getByRole("heading", { name: "Set up Codex Orchestrator" })).toHaveCount(0);
 });
 
-test("daily navigation keeps the rail to nine hubs and preserves access on desktop and mobile", async ({ page }, info) => {
+test("daily navigation reaches every page by its name on desktop, in the folded sidebar and on a phone", async ({ page }, info) => {
   await page.goto("/admin/dashboard");
   const primary = page.getByRole("navigation", { name: "Primary navigation" });
-  for (const name of ["Overview", "Agents", "Projects", "Hosts", "Coordination", "Activity", "Providers", "Library", "Access & Settings"]) {
+  for (const name of ["Overview", "Agents", "Projects", "Hosts", "Accounts", "Workflows", "Wake-ups", "Messaging", "Git merges", "Shared files", "Library", "Secrets", "Activity", "Feedback", "Settings"]) {
     await expect(primary.getByRole("link", { name, exact: true })).toBeVisible();
   }
   await page.screenshot({ path: info.outputPath("workspace-desktop.png") });
-  await primary.getByRole("link", { name: "Activity", exact: true }).click();
+  const activity = primary.getByRole("link", { name: "Activity", exact: true });
+  await activity.click();
   await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
-  // The Activity hub and its Activity page share a name: the hub is the
-  // section, only the page is the current location.
-  const activityHub = primary.getByRole("link", { name: "Activity", exact: true }).first();
-  const activityPage = primary.getByRole("list", { name: "Activity pages" }).getByRole("link", { name: "Activity", exact: true });
-  await expect(activityHub).toHaveAttribute("aria-current", "true");
-  await expect(activityPage).toHaveAttribute("aria-current", "page");
-  await expect(primary.locator('[aria-current="page"]')).toHaveCount(1);
+  await expect(activity).toHaveAttribute("aria-current", "page");
+  await expect(primary.locator("[aria-current]")).toHaveCount(1);
   await page.goto("/admin/activity?type=tools");
-  await expect(activityPage).toHaveAttribute("aria-current", "page");
+  await expect(activity).toHaveAttribute("aria-current", "page");
   await primary.getByRole("link", { name: "Feedback", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Feedback", level: 1 })).toBeVisible();
-  await expect(activityPage).not.toHaveAttribute("aria-current", /.+/);
-  await expect(activityHub).toHaveAttribute("aria-current", "true");
+  await expect(activity).not.toHaveAttribute("aria-current", /.+/);
   await page.goto("/admin/topology");
   await expect(primary.getByRole("link", { name: "Agents", exact: true })).toHaveAttribute("aria-current", "page");
 
-  // A short compact rail scrolls itself so the current page is never below the fold.
+  // The operator folds the sidebar to icons and it stays folded; the names stay with the links.
+  const sidebar = page.getByRole("complementary", { name: "Fleet workspace" });
+  await sidebar.getByRole("button", { name: "Collapse the sidebar" }).click();
+  await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeLessThan(72);
+  await expect(primary.getByRole("link", { name: "Hosts", exact: true })).toBeVisible();
+  await page.reload();
+  await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeLessThan(72);
+  await sidebar.getByRole("button", { name: "Expand the sidebar" }).click();
+  await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeGreaterThan(200);
+
+  // On a narrow window it is folded by itself; a short one scrolls so the current page is never below the fold.
   await page.setViewportSize({ width: 900, height: 600 });
   await page.goto("/admin/settings");
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-  await expect(primary.locator('[aria-current="page"]')).toBeInViewport();
+  await expect(primary.locator("[aria-current]")).toBeInViewport();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/dashboard");
   const mobile = page.getByRole("navigation", { name: "Mobile primary navigation" });
-  await expect(mobile.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
-  await expect(mobile.getByRole("link", { name: "Activity", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Open navigation menu" }).click();
+  await expect(mobile.getByRole("link")).toHaveText(["Overview", "Agents", "Projects", "Hosts"]);
+  await page.getByRole("button", { name: "More: open navigation menu" }).click();
   await page.screenshot({ path: info.outputPath("workspace-mobile-menu.png") });
-  // The sheet mirrors the rail: a multi-page hub is a heading over its pages.
-  const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("list", { name: "Access & Settings pages" }).getByRole("link")).toHaveCount(6);
-  await expect(sheet.getByRole("list", { name: "Coordination pages" }).getByRole("link", { name: /^Connectors/ })).toHaveCount(0);
+  // The menu lists what the tab bar does not, under the sidebar's own headings.
+  const sheet = page.getByRole("dialog", { name: "Navigation" });
+  await expect(sheet.getByRole("region", { name: "Automation" }).getByRole("link")).toHaveCount(3);
+  await expect(sheet.getByRole("region", { name: "Between agents" }).getByRole("link")).toHaveCount(4);
+  await expect(sheet.getByRole("region", { name: "System" }).getByRole("link", { name: /^Settings/ })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Overview", exact: true })).toHaveCount(0);
   await sheet.getByRole("link", { name: /^Activity/ }).click();
   await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
 });
@@ -1335,7 +1475,9 @@ test("the Library type filter switches from Skills to Agent rules with a legacy 
   await page.getByRole("navigation", { name: "Library content type" }).getByRole("link", { name: "Agent rules" }).click();
 
   await expect(page).toHaveURL(/\/admin\/library\/agent-rules$/);
-  await expect(page.getByRole("heading", { name: "Agent rules", level: 1, exact: true })).toBeVisible();
+  // Another tab of the same page: its title stays, the tab is the current one.
+  await expect(page.getByRole("heading", { name: "Library", level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Agent rules", exact: true })).toHaveAttribute("aria-current", "page");
   // The host and engine pickers live in the live preview, there is no separate preview button.
   await expect(page.getByRole("button", { name: "Preview effective draft" })).toHaveCount(0);
   await expect(page.getByRole("combobox", { name: "Host for rendered AGENTS preview" })).toBeVisible();
@@ -1345,10 +1487,10 @@ test("the Library type filter switches from Skills to Agent rules with a legacy 
 test("rendered AGENTS preview is a document and copies its exact Markdown", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/admin/library/agent-rules");
-  await expect(page.getByRole("heading", { name: "Agent rules", level: 1, exact: true })).toBeVisible({
-    timeout: 15_000,
-  });
-  await expect(page.getByRole("switch", { name: "Fleet identity (required)" })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Agent rules", exact: true })).toHaveAttribute("aria-current", "page", { timeout: 15_000 });
+  // What always goes in is named, and offers no switch.
+  await expect(page.getByText(/^Always: .*Fleet identity/)).toBeVisible();
+  await expect(page.getByRole("switch", { name: /Fleet identity/ })).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Security and trust boundaries" })).toBeChecked();
   await page.getByRole("switch", { name: "Security and trust boundaries" }).click();
   await expect(page.getByRole("switch", { name: "Security and trust boundaries" })).not.toBeChecked();
@@ -1393,6 +1535,7 @@ test("every setting updates the effective preview without a button press", async
   await expect(preview).toContainText("autonomy=3 modules=3", { timeout: 15_000 });
 
   // A posture slider — the setting that reached no preview at all before.
+  await page.getByRole("button", { name: "Set each area", exact: true }).click();
   await page.getByRole("slider", { name: "Working without asking level" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(preview).toContainText("autonomy=4", { timeout: 10_000 });
@@ -1476,12 +1619,13 @@ test("manual mode stores the bytes in the textarea, not the composed document", 
   await raw.fill("# House rules\n\nMine, by hand.\n");
   // The canonical pane is "what this editor stores", so it follows the textarea
   // rather than the composition the builder is still holding.
-  await page.getByRole("button", { name: "Canonical base" }).click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.getByRole("combobox", { name: "Host for rendered AGENTS preview" }).click();
+  await page.getByRole("option", { name: "Only what is stored here" }).click();
   await expect(page.getByRole("heading", { name: "Stored canonical base" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Generated AGENTS.md base content" })).toContainText("House rules");
 
-  // `.first()`: the header Save precedes any posture or verbosity Save.
-  await page.getByRole("button", { name: "Save" }).first().click();
+  await page.getByRole("button", { name: "Save agent rules", exact: true }).click();
   await expect.poll(() => stored).toEqual({ content: "# House rules\n\nMine, by hand.\n" });
 });
 
@@ -1561,6 +1705,7 @@ test("a setting and the text it produces are visually linked, both ways", async 
   await expectNoSeriousAxeFindings(page);
 
   // An axis names every section it reaches, and says how many.
+  await page.getByRole("button", { name: "Set each area", exact: true }).click();
   const axisRow = page.getByRole("group", { name: "Working without asking" });
   await expect(axisRow).toContainText("contributes to 1 block");
   await axisRow.hover();
@@ -1568,11 +1713,11 @@ test("a setting and the text it produces are visually linked, both ways", async 
 
   // Text → setting: a shared block outlines every axis feeding it, not one.
   await preview.getByRole("heading", { name: "Hard Stop Lines" }).hover();
-  await expect(page.getByRole("group", { name: "Working without asking" })).toHaveClass(/ring-2/);
-  await expect(page.getByRole("group", { name: "Skipping verification" })).toHaveClass(/ring-2/);
+  await expect(page.getByRole("group", { name: "Working without asking" })).toHaveAttribute("data-linked", "");
+  await expect(page.getByRole("group", { name: "Skipping verification" })).toHaveAttribute("data-linked", "");
 });
 
-test("the Projects page carries the coordination switch in its header and the board switch in settings", async ({ page }) => {
+test("the project settings carry the coordination switch and the board switch", async ({ page }) => {
   // The board shipped once with its API, its client functions and its tests all
   // present and NOTHING rendering the switch — so the only way to enable it was
   // SQL, while the MCP error told operators to use the console. Nothing caught
@@ -1589,10 +1734,9 @@ test("the Projects page carries the coordination switch in its header and the bo
   });
 
   await page.goto("/admin/projects");
-  await expect(page.getByLabel("Enable project coordination")).toBeChecked();
-
-  // The board switch sits behind the gear, not above the project list.
+  // Every switch of this area sits behind the gear, not above the project list.
   await page.getByRole("button", { name: "Project settings" }).click();
+  await expect(page.getByLabel("Enable project coordination")).toBeChecked();
   const board = page.getByLabel("Project board");
   await expect(board).toBeVisible();
   await expect(board).not.toBeChecked();
@@ -1612,16 +1756,22 @@ test("operator tables use the full workspace and the mobile menu retains all rou
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await page.getByRole("button", { name: "Open navigation menu" }).click();
+  await page.getByRole("button", { name: "More: open navigation menu" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("link", { name: /Library/ })).toBeVisible();
-  for (const label of ["Messaging", "Wake-ups", "Git merges", "Shared files", "Workflows", "Connectors", "External clients", "Feedback"]) {
-    await expect(dialog.getByRole("link", { name: new RegExp(`^${label}`) })).toBeVisible();
+  for (const label of ["Accounts", "Messaging", "Wake-ups", "Git merges", "Shared files", "Workflows", "Secrets", "Feedback", "Settings", "My account", "Manual"]) {
+    await expect(dialog.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await expect(dialog.getByRole("link", { name: /Agent Portal/ })).toHaveCount(0);
   await dialog.getByRole("link", { name: /^Wake-ups/ }).click();
   await expect(page.getByRole("heading", { name: "Wake-ups", exact: true })).toBeVisible();
   await expect(dialog).toHaveCount(0);
+  // Settings lists every page where something is set: on a phone the index is the menu.
+  await page.goto("/admin/settings");
+  const main = page.getByRole("main");
+  for (const [name, href] of [["Engines", "/admin/engines"], ["Usage limits", "/admin/limits"], ["People", "/admin/people"], ["API keys", "/admin/api-keys"], ["Connectors", "/admin/connectors"], ["External clients", "/admin/external-clients"]]) {
+    await expect(main.locator(`a[href="${href}"]`).filter({ hasText: name })).toBeVisible();
+  }
 });
 
 test("hosts list leads with one verdict sentence and a compact table", async ({ page }) => {
@@ -1633,7 +1783,7 @@ test("hosts list leads with one verdict sentence and a compact table", async ({ 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/hosts");
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
-  await expect(page.getByTestId("verdict")).toContainText(/ online$/);
+  await expect(page.getByTestId("verdict")).toHaveText("1 of 1 offline");
   await expect(page.getByRole("button", { name: "Add host", exact: true })).toBeVisible();
 
   const hostRow = page.getByRole("row").filter({ hasText: "console.example.test" });
@@ -1645,44 +1795,51 @@ test("hosts list leads with one verdict sentence and a compact table", async ({ 
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  // Under 640 px each host is a card instead of a table row; search and filters wait behind one control.
-  const hostCard = page.getByRole("listitem").filter({ hasText: "console.example.test" });
+  // Under 640 px each host is a row of its own instead of a table row. One line above the list holds
+  // the search and everything that narrows it, behind one button.
+  const hostCard = page.getByRole("main").getByRole("listitem").filter({ hasText: "console.example.test" });
   await expect(hostCard).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Search hosts" })).toBeHidden();
-  await page.getByRole("button", { name: "Search and filter hosts" }).click();
   await expect(page.getByRole("textbox", { name: "Search hosts" })).toBeVisible();
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await expect(page.getByRole("radiogroup", { name: "Show hosts" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Order" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test("neutral configuration template has no serious Axe findings", async ({ page }) => {
   await page.goto("/admin/account#appearance");
   await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
-  await expect(page.getByText("System", { exact: true })).toBeVisible();
-  await expect(page.getByText("Light", { exact: true })).toBeVisible();
-  await expect(page.getByText("Dark", { exact: true })).toBeVisible();
+  const themes = page.getByRole("radiogroup", { name: "Theme" });
+  for (const theme of ["System", "Light", "Dark"]) await expect(themes.getByText(theme, { exact: true })).toBeVisible();
 
   await expectNoSeriousAxeFindings(page);
 });
 
-test("Claude client settings use one full-width operator workflow", async ({ page }) => {
+test("Claude client settings are rows that show their value and open their editor in place", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/engines#claude-client");
   await expect(page.getByRole("heading", { name: "Engines", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Claude client settings", level: 3 })).toBeVisible();
-  await expect(page.getByText("Fleet configuration", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Environment variables", level: 3 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Permissions", level: 3 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Hooks", level: 3 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "settings.json preview", level: 3 })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "NAME" })).toHaveValue("OPERATIONS_MODE");
+  const client = page.locator("#claude-client");
+  const row = (name: string) => client.getByRole("button", { name, exact: true });
+  for (const name of ["Permission mode", "Permission rules", "Environment variables", "Hooks", "Status line", "settings.json preview"]) {
+    await expect(row(name)).toHaveAttribute("aria-expanded", "false");
+  }
+  // Closed, a row says what is stored; its editor is only there once it is open.
+  await expect(client.locator("#claude-env")).toContainText("1 set");
+  await expect(client.getByRole("textbox")).toHaveCount(0);
+  await row("Environment variables").click();
+  await expect(client.getByRole("textbox", { name: "Name" })).toHaveValue("OPERATIONS_MODE");
+  await expect(client.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await row("settings.json preview").click();
   await expect(page.getByText('"OPERATIONS_MODE": "managed"')).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
   await expectNoSeriousAxeFindings(page);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Claude client settings", level: 3 })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
+  await row("Environment variables").click();
+  await expect(client.getByRole("textbox", { name: "Name" })).toHaveValue("OPERATIONS_MODE");
+  await expect(client.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test("engine policy settings land on the usage limits page", async ({ page }) => {
@@ -1701,75 +1858,72 @@ test("engine policy settings land on the usage limits page", async ({ page }) =>
   await expect(page.locator("#quotas")).toBeVisible();
 });
 
-test("account tabs preserve drafts, deep links and browser history", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+test("account sections preserve drafts, deep links and browser history", async ({ page }) => {
+  // Low enough that a section has to be scrolled to.
+  await page.setViewportSize({ width: 1440, height: 560 });
   await page.goto("/admin/account");
-  await expect(page.getByRole("heading", { name: "Account", level: 1 })).toBeVisible();
-  // Who is signed in is a header above the tabs, not a tab of its own.
-  await expect(page.getByRole("tab", { name: "Profile" })).toHaveCount(0);
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
-  await expect(page.getByLabel("Current password")).not.toBeVisible();
-  await page.locator("summary").filter({ hasText: "Change password" }).click();
+  await expect(page.getByRole("heading", { name: "My account", level: 1 })).toBeVisible();
+  // Who is signed in is a header above the sections, not a section of its own.
+  await expect(page.getByRole("group", { name: "Signed in as" })).toContainText("Owner");
+  await expect(page.getByRole("tab")).toHaveCount(0);
+  const devices = page.getByRole("heading", { name: "Companion devices", exact: true });
+  await expect(page.getByLabel("Current password")).toHaveCount(0);
+  await page.getByRole("button", { name: "Password", exact: true }).click();
   await page.getByLabel("Current password").fill("draft-password");
-  await expect(page.getByText("Operator laptop", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Appearance", exact: true }).click();
-  await expect(page.getByRole("radio", { name: /System/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Operator laptop", exact: true })).toBeVisible();
+  await expect(devices).not.toBeInViewport();
+  await page.getByRole("button", { name: /Account menu for/ }).click();
+  await page.getByRole("menuitem", { name: "Companion devices" }).click();
+  await expect(page).toHaveURL(/\/admin\/account#devices$/);
+  await expect(devices).toBeInViewport();
   await page.goBack();
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
+  await expect(page).toHaveURL(/\/admin\/account$/);
   await expect(page.getByLabel("Current password")).toHaveValue("draft-password");
   await page.goForward();
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Appearance");
+  await expect(page).toHaveURL(/\/admin\/account#devices$/);
+  await expect(devices).toBeInViewport();
   await page.reload();
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Appearance");
+  await expect(devices).toBeInViewport();
   await expectNoSeriousAxeFindings(page);
   await page.goto("/admin/account/passkeys");
   await expect(page).toHaveURL(/\/admin\/account#security$/);
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
+  await expect(page.getByRole("heading", { name: "Sign-in", exact: true })).toBeInViewport();
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(page.getByRole("tab", { name: "Devices", exact: true })).toBeVisible();
+    for (const name of ["Sign-in", "Appearance", "Companion devices"]) await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-  await page.getByRole("tab", { name: "Security", exact: true }).focus();
-  // A tab is selected by the URL alone: never before the navigation it starts
-  // has landed, or a later link or Back would be overwritten by that navigation.
-  const hashAtSelection = await page.getByRole("tab", { name: "Appearance", exact: true }).evaluateHandle((tab) => {
-    const seen: string[] = [];
-    new MutationObserver(() => { if (tab.getAttribute("aria-selected") === "true") seen.push(location.hash); })
-      .observe(tab, { attributeFilter: ["aria-selected"] });
-    return seen;
-  });
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "Appearance", exact: true })).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Appearance");
-  await expect(page).toHaveURL(/\/admin\/account#appearance$/);
-  expect(await hashAtSelection.jsonValue()).toEqual(["#appearance"]);
-  await page.goto("/admin/account#unknown");
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
-  await page.goto("/admin/account#profile");
-  await expect(page.getByRole("tab", { selected: true })).toHaveText("Security");
+  // A section that does not exist, and the retired profile section, leave the page at its top.
+  for (const hash of ["unknown", "profile"]) {
+    await page.goto("/admin/dashboard");
+    await page.goto(`/admin/account#${hash}`);
+    await expect(page.getByRole("group", { name: "Signed in as" })).toBeInViewport();
+  }
 });
 
-test("the user menu reaches each account section", async ({ page }) => {
+test("the user menu reaches each account section, the manual and the shortcuts", async ({ page }) => {
   await page.goto("/admin/dashboard");
+  const sidebar = page.getByRole("complementary", { name: "Fleet workspace" });
   await page.getByRole("button", { name: /Account menu for/ }).click();
-  for (const name of ["Account", "Password & passkeys", "Companion devices"]) {
+  for (const name of ["My account", "Password & passkeys", "Companion devices", "Manual", "Keyboard shortcuts", "Sign out"]) {
     await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
   }
-  // Appearance is switched in place rather than linked.
-  await expect(page.getByRole("group", { name: "Appearance" }).getByRole("menuitemradio")).toHaveText(["Light", "Dark", "System"]);
   await page.getByRole("menuitem", { name: "Companion devices" }).click();
   await expect(page).toHaveURL(/\/admin\/account#devices$/);
   await page.getByRole("button", { name: /Account menu for/ }).click();
   await page.getByRole("menuitem", { name: "Manual", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/manual$/);
+  // The manual and the appearance have their own visible controls beside the account.
+  await page.goto("/admin/dashboard");
+  await expect(sidebar.getByRole("link", { name: "Manual", exact: true })).toHaveAttribute("href", "/admin/manual");
+  await sidebar.getByRole("button", { name: /^Appearance: / }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Light", "Dark", "System"]);
 });
 
 test("project detail and standalone approval keep their task-focused layouts", async ({ page }) => {
   await page.goto("/admin/authoring/agents");
   await expect(page).toHaveURL(/\/admin\/library\/agent-rules$/);
-  await expect(page.getByRole("heading", { name: "Agent rules", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Agent rules", exact: true })).toHaveAttribute("aria-current", "page");
 
   // A project opens on its board; About and the roster live behind the header button.
   await page.goto("/admin/projects/fleet-console");
@@ -1784,39 +1938,27 @@ test("project detail and standalone approval keep their task-focused layouts", a
   await expectNoSeriousAxeFindings(page);
 });
 
-test("host detail leads with status and what to do, settings and Advanced collapsed", async ({ page }) => {
+test("host detail leads with its state and what to do; every setting is a row that shows its value", async ({ page }) => {
   await page.goto("/admin/hosts/1");
   await expect(page.getByRole("heading", { name: "console.example.test", level: 1 })).toBeVisible();
-  // The breadcrumb names the host rather than its id, and the name does not linger.
-  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-  await expect(crumbs.getByText("console.example.test", { exact: true })).toBeVisible();
-  await expect(crumbs.getByText("Host #1", { exact: true })).toHaveCount(0);
+  // The title says where the page belongs, and there are no tabs.
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Hosts", exact: true })).toHaveAttribute("href", "/admin/hosts");
+  await expect(page.getByRole("tab")).toHaveCount(0);
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Hosts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
-  await expect(crumbs.getByText("console.example.test", { exact: true })).toHaveCount(0);
   await page.goBack();
   await expect(page.getByRole("heading", { name: "console.example.test", level: 1 })).toBeVisible();
-  await expect(page.getByRole("tab")).toHaveCount(0);
-  // Not installed yet: one install action, in Needs attention; the header does not repeat it (P2-2).
-  await expect(page.getByRole("button", { name: "Get install command" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Show install command/ })).toBeVisible();
-  // A status strip, then one "Needs attention" list, then every setting folded under a summary of values.
-  await expect(page.getByRole("definition").filter({ hasText: "Not installed yet" })).toBeVisible();
-  const headings = await page.locator("main").getByRole("heading", { level: 2 }).allTextContents();
-  expect(headings.slice(0, 3)).toEqual(["Needs attention", "Renew key", "Delete host"]);
-  await expect(page.getByTestId("host-settings")).not.toHaveAttribute("open", "");
-  await page.getByTestId("host-settings").locator(":scope > summary").click();
-  expect((await page.locator("main").getByRole("heading", { level: 2 }).allTextContents()).slice(0, 7)).toEqual(["Needs attention", "Engines", "Access", "Agent instructions", "Secret scope", "Renew key", "Delete host"]);
-  const advanced = page.getByTestId("host-advanced");
-  await expect(advanced).not.toHaveAttribute("open", "");
-  await advanced.locator(":scope > summary").click();
-  for (const name of ["Per-host exceptions", "Fleet behaviour and integrations"]) {
-    await expect(page.getByRole("heading", { name, level: 3 })).toBeVisible();
-  }
-  // Network sits inside Settings after Access; it opens by itself only for an offline host, and this one never connected.
-  await expect(page.getByTestId("host-network")).not.toHaveAttribute("open", "");
-  await page.getByTestId("host-network").locator(":scope > summary").click();
-  await expect(page.getByText("Reverse DNS lookup", { exact: true })).toBeVisible();
+  // Not installed yet: said once under the name, with the one install action beside the sentence (P2-2).
+  await expect(page.getByTestId("page-status")).toContainText("Not installed yet");
+  await expect(page.getByTestId("host-needs-you").getByRole("button", { name: /install command/i })).toHaveCount(1);
+  await expect(page.getByRole("main").getByRole("button", { name: /install command/i })).toHaveCount(1);
+  // The groups an operator looks for stand open; what is rarely touched is one folded line below them.
+  const main = page.getByRole("main");
+  for (const name of ["Engines", "Access", "How agents work here"]) await expect(main.getByRole("heading", { name, level: 2 })).toBeVisible();
+  await expect(main.getByText("DNS name check", { exact: true })).toBeHidden();
+  await main.getByRole("button", { name: /^Network, updates and limits/ }).click();
+  await expect(main.getByRole("heading", { name: "Network", level: 2 })).toBeVisible();
+  await expect(main.getByText("DNS name check", { exact: true })).toBeVisible();
   await expectNoSeriousAxeFindings(page);
 });
 
@@ -1858,7 +2000,7 @@ test("mobile project file errors stay beside Save and preserve the keyboard draf
   finishValidation();
 
   const alert = dialog.getByRole("alert");
-  await expect(alert).toHaveText(/content is not valid base64.*correct it before saving again/);
+  await expect(alert).toHaveText(/content is not valid base64.*Correct it, then save again/);
   await expect(content).toHaveAttribute("aria-invalid", "true");
   await expect(content).toHaveAccessibleDescription(/content is not valid base64/);
   expect(await page.locator("[data-sonner-toast]").count()).toBe(0);
@@ -1890,7 +2032,7 @@ test("a new project file labels only an identified editable validation field", a
     ? route.fallback()
     : route.fulfill({ status: 422, json: { status: "error", code: "validation_failed", message: "Validation failed", param } }));
   await page.goto("/admin/projects/fleet-console/documents?kind=files");
-  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("button", { name: "New document" }).click();
   await page.getByRole("menuitem", { name: "New file" }).click();
   const dialog = page.getByRole("dialog", { name: "New file" });
   const name = dialog.getByLabel("Stored name");
@@ -1939,12 +2081,14 @@ test("project peer views keep records dense, readable, and inspectable", async (
 
   await page.goto("/admin/projects/fleet-console/feedback");
   await expect(page).toHaveURL(/\/admin\/projects\/fleet-console\/reports$/);
-  await expect(page.getByText(/1 of 1 reports · 1 open/)).toBeVisible();
+  await expect(page.getByRole("group", { name: "Show reports" }).getByRole("button", { name: "Open 1", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: /Runner label is stale/ })).toBeVisible();
 
   await page.goto("/admin/projects/fleet-console/activity");
-  await page.getByRole("button", { name: /todo\.updated/ }).click();
-  await expect(page.getByText("Entity:", { exact: true })).toBeVisible();
+  // An event reads as a sentence; opened, it says what the server recorded.
+  await page.getByRole("button", { name: "To-do #1 updated", exact: true }).click();
+  await expect(page.getByText("todo.updated", { exact: true })).toBeVisible();
+  await expect(page.getByText("Entity", { exact: true })).toBeVisible();
   await expectNoSeriousAxeFindings(page);
 });
 
@@ -1989,19 +2133,15 @@ test("control dashboard is accessible with both engines at desktop and mobile si
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
     await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible({ timeout: 15_000 });
-    // One page, no tabs, in the shared order: Needs you, Quota by engine, Fleet (with the credential check), then engine installs.
+    // One page, no tabs, in one order: what needs you, how much is left, who works, how the fleet stands.
     await expect(page.getByRole("tab")).toHaveCount(0);
-    expect(await page.evaluate(() => [...document.querySelectorAll("main section")].map((section) => section.querySelector(":scope > div > div > h2")?.textContent?.trim()).filter(Boolean)))
-      .toEqual(["Needs you", "Quota by engine", "Fleet", "Engine installs"]);
-    await expect(page.getByRole("list", { name: "Quota by engine" }).getByRole("meter")).toHaveCount(3);
-    await expect(installOf(page, "Codex")).toContainText("9 of 12");
-    await expect(installOf(page, "Claude")).toContainText("8 of 12");
-    await expect(installOf(page, "Grok")).toContainText("No data");
-    await expect(page.getByText("No CLI version reported by 1 host.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Needs you", "Usage", "Working now", "Fleet"]);
+    await expect(page.getByRole("list", { name: "Usage by engine" }).getByRole("meter")).toHaveCount(3);
     // The Fleet figure says only whether the check runs; each engine's result is on Accounts (D-9).
     await expect(page.getByTestId("health-runner").getByTestId("state-word")).toHaveText("Ready");
     await expect(page.getByRole("list", { name: "Credential check by engine" })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Add host" })).toBeVisible();
+    // The fleet has hosts, so adding one is a matter for Hosts.
+    await expect(page.getByRole("link", { name: "Add host" })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => {
       const main = document.querySelector("main")!;
       return main.scrollWidth <= main.clientWidth && document.documentElement.scrollWidth <= innerWidth;
@@ -2033,15 +2173,15 @@ test("Grok account usage shows real periods and follows live updates without inv
     }] };
     return controlFixture(path);
   });
-  const row = page.getByRole("list", { name: "Quota by engine" }).locator('[data-testid=engine-quota][data-engine="grok"]');
+  const row = page.getByRole("list", { name: "Usage by engine" }).locator('[data-testid=engine-quota][data-engine="grok"]');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
     await expect(row.getByRole("meter", { name: "Grok Weekly" })).toHaveAttribute("aria-valuenow", "5");
     await expect(row).not.toContainText("Shared across");
-    // The reset has its own column next to the bars and names the account.
+    // The reset has its own column next to the bars; with one account there is no other it could mean.
     await expect(row.getByTestId("engine-reset").locator("time")).toHaveAttribute("datetime", resetsAt);
-    await expect(row.getByTestId("reset-account")).toHaveText("Personal");
+    await expect(row.getByTestId("reset-account")).toHaveCount(0);
     await expect(row).not.toContainText("Short window");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expectNoSeriousAxeFindings(page);
@@ -2083,7 +2223,7 @@ test("Grok usage on Accounts retains unknown state and supports dark mode", asyn
   await page.reload();
   // Grok reports one period of unknown length: named "Period" in the long column, never "Weekly".
   await expect(row.getByRole("meter", { name: "Period usage" })).toHaveAttribute("aria-valuenow", "75");
-  await expect(row).toContainText("reset time unavailable");
+  await expect(row).toContainText("no reset time");
   await expect(row).not.toContainText("Weekly");
   // On a phone the window's own name is the label above the bar, said once (C-10).
   await expect(row.getByTestId("usage-window")).toHaveText(["5-hour", "Period"]);
@@ -2101,7 +2241,7 @@ test("accounts shows one tab per provider", async ({ page }) => {
         short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null },
     })),
   } : undefined);
-  // Each engine here has two accounts: its tab lists them as plain rows under the summary.
+  // Each engine here has two accounts: its tab counts them and lists them as plain rows.
   const rows = page.getByRole("row", { name: /Subscription/ });
   const tabs = page.getByRole("tablist", { name: "Engines" });
   for (const width of [1440, 390]) {
@@ -2109,18 +2249,20 @@ test("accounts shows one tab per provider", async ({ page }) => {
     await page.goto("/admin/accounts");
     // Claude has accounts, so it is the default tab.
     await expect(tabs.getByRole("tab", { name: /^Claude/ })).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.getByRole("tab", { name: /^Claude/ })).toContainText("2");
+    await expect(page.getByRole("heading", { name: "Claude accounts", level: 2 })).toBeVisible();
     await expect(rows).toHaveCount(2);
-    await expect(page.getByTestId("account-group")).toHaveCount(0);
-    await expect(page.getByTestId("account-summary")).toBeVisible();
     await tabs.getByRole("tab", { name: /^Grok/ }).click();
+    await expect(page.getByRole("heading", { name: "Grok accounts", level: 2 })).toBeVisible();
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: "Subscription 6" })).toContainText("Paused");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expectNoSeriousAxeFindings(page);
   }
   await page.getByRole("button", { name: "Add account", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Engine");
-  await expect(page.getByRole("dialog").getByRole("radio", { name: "Grok", exact: true })).toBeVisible();
+  const engines = page.getByRole("dialog").getByRole("radiogroup", { name: "Engine" });
+  // The open tab's engine is chosen already.
+  await expect(engines.getByRole("radio", { name: "Grok", exact: true })).toBeChecked();
   await page.keyboard.press("Escape");
   total = 7;
   await page.goto("/admin/accounts?engine=grok");
@@ -2147,8 +2289,9 @@ test("host table engine chips show assignments and drop fleet-suspended engines 
     await expect(row.getByRole("img", { name: /^Claude: ready/ }).filter({ visible: true })).toHaveCount(1);
     // Engines the host does not run get no chip at all.
     await expect(row.getByRole("img", { name: /^Grok:/ })).toHaveCount(0);
-    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true })).toContainText("Codex");
-    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true }).locator("span")).toHaveCount(0);
+    // The engine is its own logo; its state is in the name and the tooltip, never a dot or a colour.
+    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true })).toHaveText("");
+    await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true })).toHaveAttribute("title", /^Codex: ready/);
     await expectNoSeriousAxeFindings(page);
   }
   suspended = true;
@@ -2157,77 +2300,6 @@ test("host table engine chips show assignments and drop fleet-suspended engines 
   // A switched-off engine is not part of the fleet: the host keeps the assignment, the chip goes.
   await expect(row.getByRole("img", { name: /^Codex: ready/ }).filter({ visible: true })).toHaveCount(1);
   await expect(row.getByRole("img", { name: /^Claude:/ })).toHaveCount(0);
-});
-
-test("engine installs report independent counts, zeroes, and unavailable snapshots", async ({ page }) => {
-  let hosts = 130;
-  let available = true;
-  let counts = { codex: 121, claude: 30, grok: 2 };
-  let unreported = 9;
-  await installFixtures(page, path => path === "/admin/overview" ? {
-    ...controlFixture(path), totals: { hosts },
-    version_distribution: available ? {
-      codex: [], claude: [], grok: [], engine_counts: counts,
-      install_combinations: [{ engines: [], count: unreported }],
-      install: { both: 0, codex_only: 0, claude_only: 0, neither: 0 },
-    } : null,
-  } : controlFixture(path));
-  const coverage = page.locator("section#engines");
-  const [codex, claude, grok] = ["Codex", "Claude", "Grok"].map((label) => installOf(page, label));
-  await page.goto("/admin/dashboard");
-  await expect(codex).toContainText("121 of 130 hosts (93%)");
-  await expect(claude).toContainText("30 of 130 hosts (23%)");
-  await expect(grok).toContainText("2 of 130 hosts (2%)");
-  await expect(coverage).toContainText("No CLI version reported by 9 hosts.");
-  await expect(coverage).toContainText("Hosts with several engines count towards each.");
-  await expect(coverage.getByText("Codex + Claude", { exact: true })).toHaveCount(0);
-
-  counts = { codex: 130, claude: 0, grok: 0 };
-  unreported = 0;
-  await page.reload();
-  await expect(codex).toContainText("130 of 130 hosts (100%)");
-  await expect(claude).toContainText("0 of 130 hosts (0%)");
-  await expect(coverage).toContainText("No CLI version reported by 0 hosts.");
-
-  counts = { codex: 0, claude: 0, grok: 0 };
-  unreported = 130;
-  await page.reload();
-  await expect(codex).toContainText("0 of 130 hosts (0%)");
-  await expect(coverage).toContainText("No CLI version reported by 130 hosts.");
-
-  hosts = 0;
-  await page.reload();
-  await expect(coverage).toContainText("Register a host to start building your fleet.");
-  await expect(coverage.getByTestId("engine-install")).toHaveCount(0);
-
-  available = false;
-  await page.reload();
-  await expect(coverage).toContainText("Engine coverage is unavailable until a fleet snapshot loads.");
-});
-
-test("control overview distinguishes unavailable, stale, and recovered snapshots", async ({ page }) => {
-  await installFixtures(page, controlFixture);
-  let failed = true;
-  await page.route("**/admin/overview", async (route) => route.fulfill({
-    status: failed ? 503 : 200, contentType: "application/json",
-    body: JSON.stringify(failed ? { status: "error", message: "Snapshot temporarily unavailable" } : controlFixture("/admin/overview")),
-  }));
-  await page.goto("/admin/dashboard");
-  await expect(page.getByText("Could not load fleet overview", { exact: false })).toBeVisible({ timeout: 15_000 });
-  const engines = page.locator("section#engines");
-  await expect(engines).toContainText("unavailable");
-  failed = false;
-  await engines.getByRole("alert").getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(installOf(page, "Codex")).toContainText("9 of 12 hosts (75%)");
-  await expect(installOf(page, "Claude")).toContainText("8 of 12 hosts (67%)");
-  failed = true;
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await expect(page.getByText("Overview could not refresh", { exact: false })).toBeVisible();
-  await expect(installOf(page, "Codex")).toContainText("9 of 12 hosts (75%)");
-  failed = false;
-  await engines.getByRole("alert").getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByText("Overview could not refresh", { exact: false })).toHaveCount(0);
-  await expect(installOf(page, "Codex")).toContainText("9 of 12 hosts (75%)");
 });
 
 test("control usage preserves missing windows and bounds over-limit meter semantics", async ({ page }) => {
@@ -2239,7 +2311,7 @@ test("control usage preserves missing windows and bounds over-limit meter semant
     return controlFixture(path);
   });
   await page.goto("/admin/dashboard");
-  const usage = page.getByRole("list", { name: "Quota by engine" });
+  const usage = page.getByRole("list", { name: "Usage by engine" });
   await expect(usage.locator('[data-testid=engine-quota][data-engine="codex"]').getByTestId("engine-short").getByTestId("figure-value")).toHaveText("No quota windows reported");
   await expect(usage.getByRole("meter")).toHaveCount(1);
   await expect(usage.getByRole("meter")).toHaveAttribute("aria-valuenow", "100");
@@ -2288,33 +2360,38 @@ test("control navigation highlights mobile account destinations", async ({ page 
   await page.goto("/admin/dashboard");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/account#appearance");
-  const menu = page.getByRole("button", { name: "Open navigation menu" });
+  const menu = page.getByRole("button", { name: "More: open navigation menu" });
   await expect(menu).toHaveAttribute("aria-current", "true");
   await menu.click();
-  await expect(page.getByRole("dialog").getByRole("link", { name: "Password & passkeys", exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("link", { name: "Appearance", exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("link", { name: "Companion devices", exact: true })).toBeVisible();
+  const sheet = page.getByRole("dialog", { name: "Navigation" });
+  await expect(sheet.getByRole("link", { name: "My account", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(sheet.getByRole("link", { name: "Manual", exact: true })).toBeVisible();
+  // Light and dark are switched in place, without leaving the menu for another page.
+  await sheet.getByRole("button", { name: /^Appearance: / }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Light", "Dark", "System"]);
 });
 
 test("Agent Messaging uses peer URL-backed operational views", async ({ page }) => {
   await page.goto("/admin/agent-messaging?view=conversations");
   await expect(page.getByRole("heading", { name: "Messaging", level: 1 })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Conversations", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("agent:console ↔ agent:review")).toBeVisible();
+  const section = (name: string) => page.getByRole("navigation", { name: "Messaging sections" }).getByRole("link", { name, exact: true });
+  await expect(section("Conversations")).toHaveAttribute("aria-current", "page");
 
-  await page.getByRole("button", { name: "Deliveries", exact: true }).click();
+  // A conversation leads to its own deliveries, and the address and the filter both say so.
+  await page.getByRole("button", { name: "agent:console ↔ agent:review", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Open delivery log", exact: true }).click();
   await expect(page).toHaveURL(/view=deliveries/);
   await expect(page).toHaveURL(/conversation_id=11111111-1111-4111-8111-111111111111/);
-  await expect(page.getByRole("button", { name: "Delivery log", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("heading", { name: "Delivery log" })).toBeVisible();
-  await expect(page.getByLabel("Filter deliveries by conversation UUID")).toHaveValue(
-    "11111111-1111-4111-8111-111111111111",
-  );
+  await expect(section("Deliveries")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("Only one conversation", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Filter, 1 set", exact: true }).click();
+  await expect(page.getByLabel("Conversation id", { exact: true })).toHaveValue("11111111-1111-4111-8111-111111111111");
+  await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "Addresses", exact: true }).click();
+  await section("Addresses").click();
   await expect(page).toHaveURL(/view=addresses/);
-  await expect(page.getByRole("heading", { name: "Addresses" })).toBeVisible();
-  await expect(page.getByText("agent:console", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Addresses" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "agent:console", exact: true })).toBeVisible();
 });
 
 test("quota advice settings save centrally and survive reload", async ({ page }) => {
@@ -2330,33 +2407,56 @@ test("quota advice settings save centrally and survive reload", async ({ page })
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/admin/engines#quota-enforcement");
-  const quotas = page.locator("#quotas");
-  await expect(page.getByLabel("Maximum measurement age (minutes)")).toHaveValue("30");
-  await expect(page.locator("#quota-week-partition")).toContainText("Off");
-  await expect(quotas.getByRole("button", { name: "Save quotas", exact: true })).toBeDisabled();
+  const quotas = page.locator("#quotas"), suggest = page.locator("#quota-advice");
+  const open = suggest.getByRole("button", { name: "Engine suggestion", exact: true });
+  const age = suggest.getByLabel("Reading no older than (minutes)"), save = suggest.getByRole("button", { name: "Save", exact: true });
+  const remember = quotas.getByRole("switch", { name: "Remembered choice", exact: true });
+  // Closed, every rule says its value in words; no form lies open and nothing waits to be saved.
+  await expect(quotas.getByRole("combobox", { name: "Action at the limit", exact: true })).toHaveText("Refuse new sessions");
+  await expect(page.locator("#quota-limit")).toContainText("95%");
+  await expect(quotas.getByRole("combobox", { name: "Weekly allowance", exact: true })).toHaveText("Not split");
+  await expect(quotas).toContainText("Codex only");
+  await expect(suggest).toContainText("At 85% used, or on course for 100% at the reset.");
+  await expect(quotas.getByRole("spinbutton")).toHaveCount(0);
   await expect(quotas).not.toContainText("Unsaved changes");
-  await expect(quotas).toContainText("Claude, Grok and Kimi hosts warn");
-  await expect(quotas.getByText("Week partition (Codex only)")).toBeVisible();
-  await page.locator("#quota-advice-mode").click();
-  await page.getByRole("option", { name: "Hint only", exact: true }).click();
-  await page.getByLabel("High usage (%)", { exact: true }).fill("90");
-  await page.getByLabel("Maximum measurement age (minutes)").fill("15");
-  await page.getByRole("switch", { name: "Allow remembering the provider until local midnight" }).click();
-  await expect(quotas).toContainText("Unsaved changes");
-  await quotas.getByRole("button", { name: "Save quotas", exact: true }).click();
-  await expect(quotas).not.toContainText("Unsaved changes");
-  await expect(quotas.getByRole("button", { name: "Save quotas", exact: true })).toBeDisabled();
+  await quotas.getByRole("button", { name: "About Action at the limit" }).hover();
+  await expect(page.getByText("Claude, Grok and Kimi hosts warn")).toBeVisible();
+  // A switch saves at once, and every write carries the complete rules.
+  await remember.click();
   await expect.poll(() => writes.length).toBe(1);
+  await expect(remember).toBeEnabled();
+  expect(stored).toEqual({ hard_fail: true, limit_percent: 95, week_partition: "off", advice: {
+    mode: "ask", high_usage_percent: 85, projected_usage_percent: 100,
+    min_pressure_gap: 20, max_age_minutes: 30, remember_day: false,
+  } });
+  await open.click();
+  await expect(age).toHaveValue("30");
+  await expect(save).toBeDisabled();
+  await suggest.getByRole("button", { name: "Only a hint", exact: true }).click();
+  await suggest.getByLabel("High usage (%)", { exact: true }).fill("90");
+  await age.fill("15");
+  await expect(suggest).toContainText("Unsaved changes");
+  await save.click();
+  await expect(suggest).not.toContainText("Unsaved changes");
+  await expect(save).toBeDisabled();
+  await expect.poll(() => writes.length).toBe(2);
   expect(stored).toEqual({ hard_fail: true, limit_percent: 95, week_partition: "off", advice: {
     mode: "hint", high_usage_percent: 90, projected_usage_percent: 100,
     min_pressure_gap: 20, max_age_minutes: 15, remember_day: false,
   } });
+  // A hint asks nothing, so there is no choice to remember.
+  await expect(remember).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("#quota-advice-mode")).toContainText("Hint only");
-  await expect(page.getByLabel("Maximum measurement age (minutes)")).toHaveValue("15");
-  await expect(page.getByRole("switch", { name: "Allow remembering the provider until local midnight" })).not.toBeChecked();
+  await expect(suggest).toContainText("Only a hint");
+  await expect(suggest).toContainText("At 90% used");
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(quotas.getByRole("button", { name: "Save quotas", exact: true })).toBeVisible();
+  await open.click();
+  await expect(age).toHaveValue("15");
+  await suggest.getByRole("button", { name: "Ask", exact: true }).click();
+  await save.click();
+  await expect(remember).toBeVisible();
+  await expect(remember).not.toBeChecked();
+  await expect(save).toBeVisible();
   await expectNoSeriousAxeFindings(page);
 });
 
@@ -2435,10 +2535,12 @@ for (const mode of ["triage", "manage"] as const) {
     broadcast("insecure.requested");
     for (const client of clients) {
       await expect(client.getByRole("dialog")).toContainText("host2.example.test");
+      // "manage" answers the same queue in Host access, which the sidebar and links open.
       if (mode === "manage") {
         await client.keyboard.press("Escape");
+        await expect(client.getByRole("dialog")).toBeHidden();
         await client.evaluate(() => window.dispatchEvent(new Event("codex:open-insecure-approvals")));
-        await expect(client.getByRole("dialog")).toBeVisible();
+        await expect(client.getByRole("dialog", { name: "Host access" })).toBeVisible();
       }
     }
     requests = [...requests, request(3)];
@@ -2461,8 +2563,8 @@ for (const mode of ["triage", "manage"] as const) {
   });
 }
 
-test("the fleet-wide access chip says the contract's sentence with the end time and lands on the fleet window's Close action (C-12)", async ({ page }) => {
-  // 14:30 local today, or one hour ahead if that has passed: the chip names a clock time, not a countdown (D-14).
+test("open access for all hosts stands in the navigation with its end, and leads to the row that closes it (C-12)", async ({ page }) => {
+  // 14:30 local today, or one hour ahead if that has passed: the row names a clock time, not a countdown (D-14).
   const end = new Date();
   end.setHours(14, 30, 0, 0);
   if (end.getTime() <= Date.now() + 60_000) end.setTime(Date.now() + 3_600_000);
@@ -2472,10 +2574,8 @@ test("the fleet-wide access chip says the contract's sentence with the end time 
     : undefined);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/activity");
-  const chip = page.getByRole("banner").getByRole("link", { name: /^Open access for all hosts until / });
-  await expect(chip).toBeVisible();
-  // The contract's words (access.open_fleet), as on Android, at a wide bar.
-  await expect(chip).toContainText(/^Open access for all hosts until /);
+  const note = page.getByRole("complementary", { name: "Fleet workspace" }).getByTestId("shell-fleet-access");
+  await expect(note).toBeVisible();
   // The browser's own clock words for that instant ("14:30", "02:30 PM"), as the shared time helper
   // writes them; the zone stays in the name. Late in the evening the end falls on the next day and
   // the date joins the time, so only the clock words are pinned.
@@ -2483,45 +2583,39 @@ test("the fleet-wide access chip says the contract's sentence with the end time 
     new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(at)),
     new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(new Date(at)),
   ], until);
-  await expect(chip).toContainText(clock);
-  // The title is the sentence with the zone; the name is the visible words (label in name).
-  expect(await chip.getAttribute("title")).toMatch(/^Open access for all hosts until /);
-  expect((await chip.getAttribute("title"))!.endsWith(zoned)).toBe(true);
+  await expect(note).toContainText(/Open to all until /);
+  await expect(note).toContainText(clock);
+  // The title is the contract's sentence with the zone (access.open_fleet, as on Android); the name
+  // starts with the visible words (label in name).
+  expect(await note.getAttribute("title")).toMatch(/^Open access for all hosts until /);
+  expect((await note.getAttribute("title"))!.endsWith(zoned)).toBe(true);
+  await expect(note).toHaveAccessibleName(/^Open to all until .+ Open access for all hosts until /);
   // Plain status, not a warning (C1): no warning or danger tone, and no ticking seconds.
-  await expect(chip).not.toHaveClass(/warning|destructive/);
-  await expect(chip).not.toContainText(/\d+m \d{2}s/);
-  // The chip opens the access panel on the fleet window card, Close now in reach without another click.
-  await chip.click();
-  const dialog = page.getByRole("dialog", { name: "Open access" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("tab", { name: /^Windows/ })).toHaveAttribute("aria-selected", "true");
-  const card = dialog.getByRole("region", { name: "Fleet window" });
-  await expect(card).toHaveAttribute("id", "fleet-window");
-  await expect(card.getByRole("button", { name: "Close now" })).toBeVisible();
-  await expect(card.getByRole("button", { name: "Close now" })).toBeEnabled();
+  await expect(note).not.toHaveClass(/warning|destructive|attention/);
+  await expect(note).not.toContainText(/\d+m \d{2}s/);
+  // It opens Host access at the row for all hosts, Close now in reach without another click.
+  await note.click();
+  const sheet = page.getByRole("dialog", { name: "Host access" });
+  await expect(sheet).toBeVisible();
+  const row = sheet.locator("#fleet-window");
+  await expect(row).toBeInViewport();
+  await expect(row).toContainText("Open until");
+  await expect(row.getByRole("button", { name: "Close now" })).toBeEnabled();
   await expect(page).toHaveURL(/\/admin\/hosts$/);
   await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  // The Windows tab was for that visit: the next opening starts at Requests.
-  await page.evaluate(() => window.dispatchEvent(new Event("codex:open-insecure-approvals")));
-  await expect(dialog.getByRole("tab", { name: /^Requests/ })).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  // A phone keeps the short words; the accessible name starts with them and still says until when, with the zone.
+  await expect(sheet).toHaveCount(0);
+  // Folded, the sidebar keeps the icon with the same name.
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(note).toBeVisible();
+  await expect(note).toHaveAccessibleName(/^Open to all until /);
+  // A phone says it in one line above the tab bar.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole("banner").getByRole("link", { name: /^Fleet open\s*·\s*Open access for all hosts until / })).toBeVisible();
-  const phoneChip = page.getByRole("banner").locator('a[href$="hosts?insecure=fleet"]');
-  expect(await phoneChip.evaluate((el) => el.textContent ?? "")).toContain(zoned);
-  await expect(phoneChip.getByText("Fleet open", { exact: true })).toBeVisible();
-  await expect(phoneChip.getByText(/^Fleet open until/)).toBeHidden();
-  await expect(phoneChip.getByText(/^Open access for all hosts/)).toBeHidden();
-  // A tablet-width bar shortens the words but keeps the time.
-  await page.setViewportSize({ width: 1024, height: 800 });
-  await expect(phoneChip.getByText(/^Fleet open until/)).toBeVisible();
-  await expect(phoneChip.getByText(/^Open access for all hosts/)).toBeHidden();
+  const phone = page.getByTestId("shell-fleet-access").locator("visible=true");
+  await expect(phone).toHaveCount(1);
+  await expect(phone).toContainText(clock);
 });
 
-test("open access on a host is plain status: no top-bar chip; the access link opens the panel on a direct load", async ({ page }) => {
+test("open access on a host is plain status: nothing in the navigation; the access link opens Host access on a direct load", async ({ page }) => {
   const until = new Date(Date.now() + 600_000).toISOString();
   await installFixtures(page, (path) => path === "/admin/hosts/insecure"
     ? {
@@ -2529,20 +2623,60 @@ test("open access on a host is plain status: no top-bar chip; the access link op
         hosts: [{ id: 1, fqdn: "build-01.example.test", active: true, insecure_enabled_until: until, secure: false }],
       }
     : undefined);
-  // It closes by itself, so nothing waits on the operator (C1): no chip on any route.
+  // It closes by itself, so nothing waits on the operator (C1): no row on any route.
   await page.goto("/admin/activity");
   await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
-  await expect(page.getByRole("banner").getByRole("link", { name: /open access/i })).toHaveCount(0);
-  // A directly loaded access link opens the panel, then drops the parameter so
+  await expect(page.getByTestId("shell-fleet-access")).toHaveCount(0);
+  // A directly loaded access link opens the sheet, then drops the parameter so
   // a reload does not reopen it.
   await page.goto("/admin/hosts?insecure=1");
-  await expect(page.getByRole("dialog", { name: "Open access" })).toBeVisible();
+  const sheet = page.getByRole("dialog", { name: "Host access" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toContainText("No host is waiting for access.");
+  await expect(sheet.getByRole("button", { name: "Close access of build-01.example.test" })).toBeEnabled();
   await expect(page).toHaveURL(/\/admin\/hosts$/);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Host access: open for all hosts, extend or close one host, remove a domain, close everything", async ({ page }) => {
+  const posts: Array<[string, unknown]> = [];
+  const until = new Date(Date.now() + 600_000).toISOString();
+  let fleet = false;
+  await installFixtures(page, (path, body) => {
+    if (body && /insecure/.test(path)) { posts.push([path, body]); if (path.endsWith("/insecure/window")) fleet = true; return {}; }
+    if (path !== "/admin/hosts/insecure") return undefined;
+    return {
+      count: 1, active: 1, domains: [{ id: 5, domain: "lab.example.test", enabled_until: null }], domains_active: 1,
+      fleet_window: fleet ? { open: true, until, opened_at: until } : { open: false, until: null, opened_at: null },
+      hosts: [{ id: 1, fqdn: "build-01.example.test", active: true, insecure_enabled_until: until, secure: false }],
+    };
+  });
+  await page.route("**/admin/hosts/1/insecure/disable", (route) => { posts.push(["/admin/hosts/1/insecure/disable", null]); return route.fulfill({ json: { status: "ok", data: {} } }); });
+  await page.route("**/admin/insecure-domain-allows/5/revoke", (route) => { posts.push(["/admin/insecure-domain-allows/5/revoke", null]); return route.fulfill({ json: { status: "ok", data: {} } }); });
+  await page.route("**/admin/hosts/insecure/disable-all", (route) => { posts.push(["/admin/hosts/insecure/disable-all", null]); return route.fulfill({ json: { status: "ok", data: {} } }); });
+  await page.goto("/admin/hosts?insecure=1");
+  const sheet = page.getByRole("dialog", { name: "Host access" });
+  await sheet.getByRole("button", { name: "Extend", exact: true }).click();
+  await page.getByRole("spinbutton", { name: "Duration in minutes" }).fill("90");
+  await page.getByRole("button", { name: "Extend", exact: true }).last().click();
+  await expect.poll(() => posts.at(-1)).toEqual(["/admin/hosts/1/insecure/enable", { duration_minutes: 90 }]);
+  await sheet.getByRole("button", { name: "Close access of build-01.example.test" }).click();
+  await expect.poll(() => posts.at(-1)?.[0]).toBe("/admin/hosts/1/insecure/disable");
+  await expect(sheet).toContainText("*.lab.example.test");
+  await expect(sheet).toContainText("No end");
+  await sheet.getByRole("button", { name: "Remove lab.example.test" }).click();
+  await expect.poll(() => posts.at(-1)?.[0]).toBe("/admin/insecure-domain-allows/5/revoke");
+  await sheet.getByRole("button", { name: "Open for all" }).click();
+  await page.getByRole("menuitem", { name: "4 hours" }).click();
+  await expect.poll(() => posts.at(-1)).toEqual(["/admin/hosts/insecure/window", { duration_minutes: 240 }]);
+  // While every host is let in, closing one would only last until its next request.
+  await expect(sheet.getByRole("button", { name: "Close access of build-01.example.test" })).toBeDisabled();
+  await sheet.getByRole("button", { name: "Close all access" }).click();
+  await expect.poll(() => posts.at(-1)?.[0]).toBe("/admin/hosts/insecure/disable-all");
 });
 
 
@@ -2557,16 +2691,17 @@ test("Grok quick defaults honor model-specific effort and persist across reload"
   await page.goto("/admin/engines#defaults");
   const grok = page.getByRole("region", { name: "Grok", exact: true });
   await engineTab(page, "Grok");
-  await expect(grok.getByRole("radio", { name: "High Default", exact: true })).toBeChecked();
-  await grok.getByRole("radio", { name: "Extra high", exact: true }).locator("..").click();
-  await expect(grok.getByRole("status")).toHaveText("Saved");
-  await grok.getByRole("radio", { name: "Grok 4.5", exact: true }).locator("..").click();
-  await expect(grok.getByRole("radio", { name: "Extra high", exact: true })).toHaveCount(0);
-  await expect(grok.getByRole("radio", { name: "High Default", exact: true })).toBeChecked();
-  await expect(grok.getByRole("status")).toHaveText("Saved");
+  const model = defaultChoice(grok, "Default model"), effort = defaultChoice(grok, "Effort");
+  await expect(effort).toHaveText("High (default)");
+  await chooseOption(effort, "Extra high");
+  await defaultSaved(grok, "Effort");
+  await chooseOption(model, "Grok 4.5");
+  await expect(effort).toHaveText("High (default)");
+  await defaultSaved(grok, "Default model");
+  expect(await offeredBy(effort)).toEqual(["Low", "Medium", "High (default)"]);
   expect(writes).toEqual([{ model: "grok-4.6", reasoning_effort: "xhigh", context_window: 256_000 }, { model: "grok-4.5", reasoning_effort: "high", context_window: 256_000 }]);
   await page.reload();
-  await expect(grok.getByRole("radio", { name: "Grok 4.5", exact: true })).toBeChecked();
+  await expect(model).toHaveText("Grok 4.5");
 });
 
 test("Access shows the Grok text gateway and issues a scoped client key", async ({ page }) => {
@@ -2580,22 +2715,25 @@ test("Access shows the Grok text gateway and issues a scoped client key", async 
     }
   });
   await page.goto("/admin/api-keys");
-  await page.getByRole("button", { name: "API endpoints", exact: true }).click();
+  await page.getByRole("button", { name: "Addresses", exact: true }).click();
   await expect(page.locator('[data-endpoint="grok"]').getByText(new URL("/grok/v1", page.url()).href, { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Routing", exact: true }).click();
+  await page.getByRole("tab", { name: "Who answers", exact: true }).click();
   await page.getByRole("switch", { name: "Enable /grok/v1", exact: true }).click();
-  await page.locator("#grok-proxy > summary").click();
-  await expect(page.locator("#grok-engine")).toContainText("Grok cannot read images sent by an app.");
-  await expect(page.getByRole("switch", { name: "Grok 4.7", exact: true })).toBeChecked();
-  await page.getByRole("switch", { name: "Grok 4.5", exact: true }).click();
+  const grok = page.locator("#grok-proxy");
+  await grok.getByRole("button", { name: "Grok", exact: true }).click();
+  await expect(grok.getByRole("switch", { name: "Grok 4.7 grok-4.7", exact: true })).toBeChecked();
+  await grok.getByRole("switch", { name: "Grok 4.5 grok-4.5", exact: true }).click();
   await expect.poll(() => writes.some(w => w.path === "/admin/grok/models/grok-4.5/toggle")).toBe(true);
-  await page.getByRole("tab", { name: "Gateway keys", exact: true }).click();
-  await page.getByRole("group", { name: "Filter keys by API" }).getByRole("button", { name: "Grok", exact: true }).click();
-  await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
+  await grok.getByRole("button", { name: "About Grok", exact: true }).focus();
+  await expect(page.getByText("Grok cannot read images sent by an app.")).toBeVisible();
+  // The filter of the list is the API a new key starts with.
+  await page.goto("/admin/api-keys?api=grok");
+  await page.getByRole("button", { name: "New key", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("combobox", { name: "API", exact: true })).toContainText("Grok");
-  await dialog.getByRole("radio", { name: /^Grok/ }).click();
+  await expect(dialog.getByRole("radiogroup", { name: "API", exact: true }).getByRole("radio", { name: "Grok", exact: true })).toBeChecked();
+  await dialog.getByRole("button", { name: /^More options/ }).click();
+  await dialog.getByRole("radiogroup", { name: "Who answers", exact: true }).getByRole("radio", { name: "Grok", exact: true }).click();
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Grok test");
   await dialog.getByRole("button", { name: "Create key" }).click();
   await expect.poll(() => writes.some(w => w.path === "/admin/grok/keys")).toBe(true);
@@ -2605,13 +2743,21 @@ test("Access shows the Grok text gateway and issues a scoped client key", async 
 });
 
 
-test("engine deep links open the owning tab, its Advanced block and scroll to the anchor", async ({ page }) => {
+test("engine deep links open the owning tab and row and scroll to the anchor", async ({ page }) => {
   await page.goto("/admin/engines#claude-client");
   await expect(page.getByRole("tab", { name: "Claude" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#claude-advanced")).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#claude-client")).toBeInViewport();
+  // The anchor of one row lands on it, opened.
+  await page.goto("/admin/engines#claude-status-line");
+  await expect(page.getByRole("tab", { name: "Claude" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#claude-status-line").getByRole("button", { name: "Status line", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#claude-status-line")).toBeInViewport();
   await page.goto("/admin/engines?engine=grok");
   await expect(page.getByRole("tab", { name: "Grok" })).toHaveAttribute("aria-selected", "true");
+  // The old address of an engine's collapsed Advanced block is the group of its options now.
+  await page.goto("/admin/engines#kimi-advanced");
+  await expect(page.getByRole("tab", { name: "Kimi Code" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#kimi-advanced")).toBeInViewport();
   // Sections that moved off this page keep their old bookmarks.
   await page.goto("/admin/engines#cxx-rollout");
   await expect(page).toHaveURL(/\/admin\/settings\?group=rollout#cxx-rollout$/);
@@ -2634,13 +2780,14 @@ test("engine master switch confirms both edges and reverts on cancel", async ({ 
     }
   });
   await page.goto("/admin/engines#engine-state");
+  await engineTab(page, "Grok");
   const grok = page.getByRole("switch", { name: "Grok (cgx)", exact: true });
   await expect(grok).toBeChecked();
 
   // Cancel must not leave the switch flipped.
   await grok.click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Disable Grok for the fleet" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Turn off Grok for the fleet?" })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(grok).toBeChecked();
@@ -2648,12 +2795,12 @@ test("engine master switch confirms both edges and reverts on cancel", async ({ 
 
   // Confirm disables, and the Grok section says so while staying editable.
   await grok.click();
-  await page.getByRole("dialog").getByRole("button", { name: "Disable Grok", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Turn off Grok", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toEqual({ path: "/admin/engines/grok/state", body: { enabled: false } });
   await expect(grok).not.toBeChecked();
-  await engineTab(page, "Grok");
-  await expect(page.locator("#grok-defaults").getByText("Off fleet-wide; these settings apply when it is turned back on.")).toBeVisible();
+  await expect(page.locator("#grok-defaults").getByText("The settings below apply once it is on again.")).toBeVisible();
+  await expect(defaultChoice(page.locator("#grok-defaults"), "Default model")).toBeEnabled();
   // Off is said once, in plain text: no warning badge, and no green "Active" on an engine that is on.
   await expect(page.locator("#grok-defaults").getByText("Disabled fleet-wide")).toHaveCount(0);
   await expect(page.locator("#engine-state").getByTestId("engine-off-grok")).toBeVisible();
@@ -2661,8 +2808,8 @@ test("engine master switch confirms both edges and reverts on cancel", async ({ 
 
   // Enabling confirms too.
   await grok.click();
-  await expect(page.getByRole("dialog").getByRole("heading", { name: "Enable Grok for the fleet" })).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Enable Grok", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Turn on Grok for the fleet?" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Turn on Grok", exact: true }).click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toEqual({ path: "/admin/engines/grok/state", body: { enabled: true } });
   await expect(grok).toBeChecked();
@@ -2683,7 +2830,6 @@ test("host engine switches support all seven combinations and preserve one enabl
     if (path === "/admin/hosts/1/detail") return { ...detail, host };
   });
   await page.goto("/admin/hosts/1");
-  await page.getByTestId("host-settings").locator(":scope > summary").click();
   await expect(page.getByRole("switch", { name: "Grok engine", exact: true })).toBeChecked();
   await expect(page.getByRole("switch", { name: "Grok engine", exact: true })).toBeDisabled();
   const all = ["Codex", "Claude", "Grok", "Kimi Code"];
@@ -2698,8 +2844,9 @@ test("host engine switches support all seven combinations and preserve one enabl
     if (target.length === 1) await expect(page.getByRole("switch", { name: `${target[0]} engine`, exact: true })).toBeDisabled();
   }
   expect(writes.length).toBeGreaterThanOrEqual(7);
-  await page.getByTestId("host-advanced").locator(":scope > summary").click();
-  await expect(page.getByRole("region", { name: "Grok engine overrides", exact: true })).toBeVisible();
+  // An engine's own model and version open under its row.
+  await page.getByTestId("host-engine-grok").getByRole("button", { name: /Grok/ }).first().click();
+  await expect(page.getByTestId("host-engine-grok").getByRole("combobox", { name: "Model", exact: true })).toBeVisible();
 });
 
 
@@ -2723,13 +2870,15 @@ test("Grok host provisioning names its missing credentials and opens subscriptio
     if (path === "/admin/hosts/1/detail") return { ...detail, host };
   });
   await page.goto("/admin/hosts?dialog=new-host");
-  await expect(page.getByRole("checkbox", { name: /Grok Build \(cgx\)/ })).toBeChecked();
-  await page.getByLabel("Hostname (FQDN)").fill("grok-new.example.test");
-  await page.getByRole("button", { name: "Register host", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Host registered", exact: true })).toBeVisible();
+  const sheet = page.getByRole("dialog", { name: "Add host" });
+  await expect(sheet.getByRole("checkbox", { name: /^Grok/ })).toBeChecked();
+  await sheet.getByLabel("Hostname (FQDN)").fill("grok-new.example.test");
+  await sheet.getByRole("button", { name: "Add host", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Host added", exact: true })).toBeVisible();
   expect(registered).toMatchObject({ engines: ["grok"] });
-  await expect(page.getByText("The fleet has no Grok credentials yet, so the host cannot sync until they are seeded.", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "Seed Grok credentials", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "No Grok account yet" })).toBeVisible();
+  await expect(page.getByText("The host can sync once the fleet has one.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add Grok sign-in", exact: true }).click();
   await expect(page.getByText("Grok subscription sign-in JSON", { exact: true })).toBeVisible();
   await expect(page.getByText("ChatGPT session auth JSON", { exact: true })).toHaveCount(0);
 });
@@ -2746,9 +2895,12 @@ test("setup saves a Grok-only fleet choice and offers subscription credentials",
   });
   await page.goto("/admin/setup?step=engines");
   await page.getByRole("button", { name: "None yet", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Grok Hosts get the cgx alias.", exact: true }).click();
-  await page.getByRole("button", { name: "Save and continue", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Provider credentials", exact: true })).toBeVisible();
+  const grok = page.getByRole("checkbox", { name: "Grok", exact: true });
+  await expect(grok).not.toBeChecked();
+  await grok.click();
+  await expect(grok).toBeChecked();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Add your engines' credentials", exact: true })).toBeVisible();
   await expect(page.getByText("Grok subscription sign-in JSON", { exact: true })).toBeVisible();
   await expect(page.getByText("xAI API key", { exact: true })).toHaveCount(0);
   expect(writes).toContainEqual({ last_step: "auth", engines: ["grok"] });
@@ -2788,37 +2940,60 @@ test("messaging shows all sixteen engine directions", async ({ page }) => {
       ["codex", "claude", "grok", "kimi"].map(target_engine => ({ source_engine, target_engine, total: 1, pending: 0, completed: 1, dead: 0, ambiguous: 0 }))) };
   });
   await page.goto("/admin/agent-messaging");
-  const matrix = page.locator("details").filter({ has: page.locator("summary", { hasText: "Traffic by engine" }) });
-  await matrix.locator("summary").click();
+  await page.getByRole("button", { name: "Messaging options", exact: true }).click();
+  const matrix = page.getByRole("region", { name: "Traffic by engine" });
   const names: Record<string, string> = { codex: "Codex", claude: "Claude", grok: "Grok", kimi: "Kimi Code" };
+  // Each cell names its direction and says how many messages went that way.
   for (const source of ["codex", "claude", "grok", "kimi"]) for (const target of ["codex", "claude", "grok", "kimi"]) {
-    await expect(matrix.getByText(`${names[source]} → ${names[target]}`, { exact: true })).toBeVisible();
+    await expect(matrix.getByRole("cell", { name: `${names[source]} → ${names[target]} 1`, exact: true })).toBeVisible();
   }
 });
 
-// API keys puts the daily key list first; routing and provider keys are their own tabs.
-const keyFilter = (page: Page) => page.getByRole("group", { name: "Filter keys by API" });
+// API keys puts the daily list of app keys first; who answers and the provider keys are tabs of their own.
+const appKey = (id: number, name: string) => ({ id, name, key_prefix: `sk-cdx-test${id}`, is_active: true, use_count: 0, created_at: "2026-10-01T00:00:00Z", last_used_at: null, expires_at: null });
+const keySearch = (page: Page) => page.getByRole("textbox", { name: "Search app keys" });
+/** The API of a new key, in the sheet that makes one. */
+const newKeyApi = (page: Page, name: string) => page.getByRole("dialog").getByRole("radiogroup", { name: "API", exact: true }).getByRole("radio", { name, exact: true });
 
 test("Access keeps keys visible, copies endpoints and preserves the vendor filter", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await installFixtures(page, (path, body) => {
+    if (body) return;
+    if (path === "/admin/openai/keys") return [appKey(1, "CI runner")] as unknown as Record<string, unknown>;
+    if (path === "/admin/claude/keys") return [appKey(2, "Docs bot")] as unknown as Record<string, unknown>;
+    if (path === "/admin/api/surfaces") {
+      const data = fixture(path) as { surfaces: Array<Record<string, unknown>> };
+      return { ...data, surfaces: data.surfaces.map(row => row.surface === "openai" || row.surface === "anthropic" ? { ...row, key_count: 1 } : row) };
+    }
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/api-keys");
   await expect(page.getByRole("heading", { name: "API keys", exact: true })).toBeInViewport();
-  await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).toBeVisible();
+  await expect(keySearch(page)).toBeVisible();
   await expect(page.getByRole("switch", { name: /^API traffic/ })).not.toBeVisible();
-  await expect(page.getByRole("button", { name: /^Change who answers \/v1$/ })).not.toBeVisible();
-  await page.getByRole("button", { name: "API endpoints", exact: true }).click();
+  const changeRoute = page.getByRole("button", { name: "OpenAI: change who answers /v1", exact: true });
+  await expect(changeRoute).not.toBeVisible();
+  await page.getByRole("button", { name: "Addresses", exact: true }).click();
   await page.getByRole("button", { name: "Copy /anthropic/v1 URL", exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(new URL("/anthropic/v1", page.url()).href);
-  await page.getByRole("button", { name: "Show Anthropic keys" }).click();
-  await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("tab", { name: "Routing", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Who answers your apps" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).not.toBeVisible();
-  await page.getByRole("tab", { name: "Gateway keys", exact: true }).click();
-  await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
-  await expect(page.getByRole("dialog").getByRole("combobox", { name: "API", exact: true })).toContainText("Anthropic");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Who answers", exact: true }).click();
+  await expect(changeRoute).toBeVisible();
+  // The number of its keys leads from an API to the list, narrowed to that API.
+  await page.getByRole("button", { name: "1 app key for the Anthropic API", exact: true }).click();
+  const narrowed = page.getByRole("button", { name: "Filter, 1 set", exact: true });
+  await expect(narrowed).toBeVisible();
+  await expect(page.getByRole("button", { name: "Docs bot", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "CI runner", exact: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Who answers", exact: true }).click();
+  await expect(changeRoute).toBeVisible();
+  await expect(keySearch(page)).not.toBeVisible();
+  await page.getByRole("tab", { name: "App keys", exact: true }).click();
+  await expect(narrowed).toBeVisible();
+  await expect(page.getByRole("button", { name: "CI runner", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "New key", exact: true }).click();
+  await expect(newKeyApi(page, "Anthropic")).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10000 });
@@ -2826,7 +3001,8 @@ test("Access keeps keys visible, copies endpoints and preserves the vendor filte
   await page.screenshot({ path: "test-results/access-desktop.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/api-keys");
-  await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).toBeVisible();
+  await expect(keySearch(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "CI runner", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "test-results/access-mobile.png", fullPage: true });
 });
@@ -2836,20 +3012,22 @@ test("Access resolves legacy API anchors and the new-key deep link", async ({ pa
     await page.goto(`/admin/api-keys#${anchor}`);
     await expect(page).toHaveURL(new RegExp(`/admin/api-keys\\?tab=routing#${anchor}$`));
     await expect(page.locator(target)).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Routing", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Who answers", exact: true })).toHaveAttribute("aria-selected", "true");
   }
   await page.goto("/admin/api-keys?dialog=new&engine=grok");
-  await expect(page.getByRole("dialog").getByRole("combobox", { name: "API", exact: true })).toContainText("Grok");
+  await expect(newKeyApi(page, "Grok")).toBeChecked();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page).not.toHaveURL(/dialog=new/);
-  await expect(keyFilter(page).getByRole("button", { name: "Grok", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "App keys", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
 test("Access reports disabled and rerouted backends without changing key namespaces", async ({ page }) => {
-  await installFixtures(page, (path) => {
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/openai/keys" && !body) return [appKey(1, "CI runner")] as unknown as Record<string, unknown>;
     if (path === "/admin/api/surfaces") {
       const data = fixture(path) as { surfaces: Array<Record<string, unknown>> };
-      return { ...data, surfaces: data.surfaces.map(row => row.surface === "openai" ? { ...row, backend: "grok" } : row.surface === "anthropic" ? { ...row, disabled: true } : row) };
+      return { ...data, surfaces: data.surfaces.map(row => row.surface === "openai" ? { ...row, backend: "grok", key_count: 1 } : row.surface === "anthropic" ? { ...row, disabled: true } : row) };
     }
     if (path === "/admin/engines/state") {
       const data = fixture(path) as { engines: Array<Record<string, unknown>> };
@@ -2857,29 +3035,34 @@ test("Access reports disabled and rerouted backends without changing key namespa
     }
   });
   await page.goto("/admin/api-keys");
-  await page.getByRole("button", { name: "API endpoints", exact: true }).click();
+  await page.getByRole("button", { name: "Addresses", exact: true }).click();
   await expect(page.locator('[data-endpoint="openai"]')).toContainText("Default engine off");
   await expect(page.locator('[data-endpoint="anthropic"]')).toContainText("Disabled");
   await expect(page.locator('[data-endpoint="grok"]')).toContainText("Default engine off");
-  await page.getByRole("button", { name: "Show OpenAI keys" }).click();
-  await expect(keyFilter(page).getByRole("button", { name: "OpenAI", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Grok answers the OpenAI API, and its key is still a key of the OpenAI API.
+  await page.getByRole("tab", { name: "Who answers", exact: true }).click();
+  await page.getByRole("button", { name: "1 app key for the OpenAI API", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]api=openai\b/);
+  await expect(page.getByRole("row").filter({ has: page.getByRole("button", { name: "CI runner", exact: true }) }).getByRole("cell", { name: "OpenAI", exact: true })).toBeVisible();
   await installFixtures(page, path => path === "/admin/api/state" ? { disabled: true } : undefined);
   await page.reload();
-  await expect(page.getByRole("status").filter({ hasText: "All API traffic is disabled" })).toBeVisible();
-  await page.getByRole("button", { name: "API endpoints", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "All API traffic is off" })).toBeVisible();
+  await page.getByRole("button", { name: "Addresses", exact: true }).click();
   await expect(page.locator('[data-endpoint="openai"]')).toContainText("All traffic off");
 });
 
 test("Access reports query errors instead of claiming access is enabled", async ({ page }) => {
   await page.route("**/admin/engines/state", route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "status unavailable" }) }));
   await page.goto("/admin/api-keys");
-  await page.getByRole("button", { name: "API endpoints", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Failed to load API status" })).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: "Addresses", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not check the APIs" })).toBeVisible({ timeout: 15000 });
   await expect(page.locator('[data-endpoint="openai"]')).toContainText("Status unavailable");
   await page.route("**/admin/api/surfaces", route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "endpoints unavailable" }) }));
   await page.reload();
-  await page.getByRole("button", { name: "API endpoints", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Failed to load endpoints" })).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: "Addresses", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not load the addresses: endpoints unavailable" })).toBeVisible({ timeout: 15000 });
 });
 
 test("Access retains search, toggle and revoke for issued keys", async ({ page }) => {
@@ -2893,18 +3076,39 @@ test("Access retains search, toggle and revoke for issued keys", async ({ page }
   });
   await page.goto("/admin/api-keys");
   await expect(page.getByRole("cell", { name: /^CI runner/ })).toBeVisible();
-  const search = page.getByRole("textbox", { name: "Search keys by name or prefix" });
-  await search.fill("nothing");
-  await expect(page.getByText("No matches")).toBeVisible();
-  await search.fill("");
-  await page.getByRole("switch", { name: "Active: CI runner", exact: true }).click();
+  await keySearch(page).fill("nothing");
+  await expect(page.getByText("Nothing matches “nothing”")).toBeVisible();
+  await keySearch(page).fill("");
+  await page.getByRole("button", { name: "Turn off CI runner", exact: true }).click();
   await expect.poll(() => writes).toContain("/admin/openai/keys/7/toggle");
-  await expect(page.getByRole("switch", { name: "Active: CI runner", exact: true })).not.toBeChecked();
-  await page.getByRole("button", { name: "Actions for CI runner" }).click();
-  await page.getByRole("menuitem", { name: "Revoke key" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Revoke key", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Turn on CI runner", exact: true })).toBeVisible();
+  // A refused switch goes back and says so in its row, with the way to try it again.
+  let refuse = true;
+  await page.route("**/admin/openai/keys/7/toggle", route => refuse ? route.fulfill({ status: 409, json: { status: "error", message: "The key changed on the server." } }) : route.fallback());
+  const runner = page.getByRole("row").filter({ hasText: "CI runner" });
+  await runner.getByRole("button", { name: "Turn on CI runner", exact: true }).click();
+  await expect(runner.getByRole("alert")).toContainText("Could not turn the key on: The key changed on the server.");
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(runner.getByRole("button", { name: "Turn on CI runner", exact: true })).toBeVisible();
+  refuse = false;
+  await runner.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(runner.getByRole("button", { name: "Turn off CI runner", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  // In the key's sheet the same switch is part of the draft: it is saved with the rest, or discarded.
+  await page.getByRole("button", { name: "CI runner", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "CI runner" });
+  const before = writes.length;
+  await sheet.getByRole("switch", { name: "Apps can use this key" }).click();
+  await expect(sheet.getByRole("switch", { name: "Apps can use this key" })).not.toBeChecked();
+  expect(writes.length).toBe(before);
+  await sheet.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(writes.slice(before)).toEqual(["/admin/openai/keys/7/toggle"]);
+  await expect(page.getByRole("button", { name: "Turn on CI runner", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Revoke CI runner", exact: true }).click();
+  await page.getByRole("dialog", { name: "Revoke CI runner?" }).getByRole("button", { name: "Revoke key", exact: true }).click();
   await expect.poll(() => writes).toContain("/admin/openai/keys/7");
-  await expect(page.getByText("No API keys yet")).toBeVisible();
+  await expect(page.getByText("No app keys yet")).toBeVisible();
 });
 
 test("Access configuration saves routing and backend defaults and supports keyboard navigation", async ({ page }) => {
@@ -2914,19 +3118,21 @@ test("Access configuration saves routing and backend defaults and supports keybo
       writes.push({ path, body });
       return body as Record<string, unknown>;
     }
+    if (path === "/admin/openai/keys" && !body) return [appKey(1, "CI runner")] as unknown as Record<string, unknown>;
+    if (path === "/admin/claude/keys" && !body) return [appKey(2, "Docs bot")] as unknown as Record<string, unknown>;
   });
   await page.goto("/admin/api-keys#configuration");
-  await page.getByRole("button", { name: /^Change who answers \/v1$/ }).click();
-  await page.getByRole("radio", { name: /^Claude/ }).click();
+  await page.getByRole("button", { name: "OpenAI: change who answers /v1", exact: true }).click();
+  await page.getByRole("dialog").getByRole("radio", { name: "Claude", exact: true }).click();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/surfaces/openai", body: { backend: "claude" } });
-  for (const [engine, model, option] of [["claude", "claude-opus-5-6", "Opus 5.6"], ["grok", "grok-4.7", "Grok 4.7"]] as const) {
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  for (const [engine, label, model, option] of [["claude", "Claude", "claude-opus-5-6", "Opus 5.6"], ["grok", "Grok", "grok-4.7", "Grok 4.7"]] as const) {
     const row = page.locator(`#${engine}-proxy`);
-    await row.locator("> summary").click();
-    await expect(row.getByRole("button", { name: /^Save standard model/ })).toBeDisabled();
-    await row.getByRole("combobox", { name: "Standard model" }).click();
+    // Grok's row opens for the models apps may use; Claude has only the one choice, in the row itself.
+    if (engine === "grok") await row.getByRole("button", { name: label, exact: true }).click();
+    await row.getByRole("combobox", { name: `Standard model of ${label}`, exact: true }).click();
     await page.getByRole("option", { name: option, exact: true }).click();
-    await row.getByRole("button", { name: /^Save standard model/ }).click();
     await expect.poll(() => writes).toContainEqual({ path: `/admin/${engine}/settings`, body: { default_model: model } });
   }
   await page.getByRole("switch", { name: "API traffic: On" }).click();
@@ -2935,13 +3141,19 @@ test("Access configuration saves routing and backend defaults and supports keybo
   // The closing dialog hands focus back to its trigger; let it finish before moving focus.
   await expect(page.getByRole("dialog", { name: "Turn off all API traffic?" })).toHaveCount(0);
   // Arrow keys move between the tabs and select them.
-  await page.getByRole("tab", { name: "Routing", exact: true }).focus();
+  await page.getByRole("tab", { name: "Who answers", exact: true }).focus();
   await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("tab", { name: "Gateway keys", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "App keys", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(/\/admin\/api-keys$/);
-  await keyFilter(page).getByRole("button", { name: "Anthropic", exact: true }).focus();
+  // The filter works without a mouse as well.
+  await page.getByRole("button", { name: "Filter", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("radiogroup", { name: "API", exact: true }).getByRole("radio", { name: "Anthropic", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Filter, 1 set", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Docs bot", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "CI runner", exact: true })).toHaveCount(0);
 });
 
 test("appearance menu switches light and dark immediately and persists across reload", async ({ page }) => {
@@ -2957,30 +3169,29 @@ test("appearance menu switches light and dark immediately and persists across re
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/admin/dashboard");
   await expect(page.locator("html")).toHaveClass(/dark/);
-  // The quick switch is the Appearance group of the account menu.
-  const accountMenu = page.getByRole("button", { name: /Account menu for/ });
+  // Light, dark or the system's choice is one visible button at the foot of the sidebar.
+  const appearance = page.getByRole("button", { name: /^Appearance: / });
   for (const choice of ["Light", "Dark"]) {
-    await accountMenu.click();
+    await appearance.click();
     await expect(page.getByRole("menuitemradio", { name: choice, exact: true })).toBeVisible();
     await page.getByRole("menuitemradio", { name: choice, exact: true }).click();
     await expect.poll(() => page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(choice === "Dark");
     await expect.poll(() => writes.at(-1)).toBe(choice.toLowerCase());
+    await expect(appearance).toHaveAccessibleName(`Appearance: ${choice}`);
     await page.reload();
     await expect.poll(() => page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(choice === "Dark");
   }
   await page.goto("/admin/account#appearance");
   await expect(page.getByRole("radio", { name: /Dark/ })).toBeChecked();
-  await accountMenu.click();
+  await appearance.click();
   await page.getByRole("menuitemradio", { name: "Light", exact: true }).click();
   await expect(page.getByRole("radio", { name: /Light/ })).toBeChecked();
   await expect.poll(() => writes.at(-1)).toBe("light");
   // Selection updates the theme before the closing menu releases its focus
   // scope. Wait for removal before opening it with the keyboard.
   await expect(page.getByRole("menuitemradio", { name: "Light", exact: true })).toHaveCount(0);
-  await accountMenu.focus();
+  await appearance.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Account", exact: true })).toBeFocused();
-  for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitemradio", { name: "Light", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitemradio", { name: "Dark", exact: true })).toBeFocused();
@@ -3007,7 +3218,7 @@ test("appearance menu restores the previous theme when saving fails", async ({ p
   }));
   await page.goto("/admin/dashboard");
   await expect(page.locator("html")).toHaveClass(/dark/);
-  await page.getByRole("button", { name: /Account menu for/ }).click();
+  await page.getByRole("button", { name: /^Appearance: / }).click();
   await page.getByRole("menuitemradio", { name: "Light", exact: true }).click();
   await expect(page.getByText("Could not save appearance", { exact: true })).toBeVisible();
   await expect(page.locator("html")).toHaveClass(/dark/);
@@ -3015,7 +3226,7 @@ test("appearance menu restores the previous theme when saving fails", async ({ p
 });
 
 
-test("new host Kimi key 8 and daemon key 9 stay independent and reset", async ({ page }) => {
+test("Add host: key 8 (Kimi) and key 9 (Remote starts) stay independent, and Add another starts clean", async ({ page }) => {
   const registrations: Record<string, unknown>[] = [];
   const detail = fixture("/admin/hosts/1/detail") as { host: Record<string, unknown> };
   await installFixtures(page, (path, body) => {
@@ -3025,11 +3236,13 @@ test("new host Kimi key 8 and daemon key 9 stay independent and reset", async ({
     }
   });
   await page.goto("/admin/hosts?dialog=new-host");
-  const daemon = page.getByRole("checkbox", { name: /Remote sessions/ });
+  const sheet = page.getByRole("dialog", { name: "Add host" });
+  const add = sheet.getByRole("button", { name: "Add host", exact: true });
+  const daemon = page.getByRole("switch", { name: "Remote starts", exact: true });
   await expect(daemon).not.toBeChecked();
   await page.getByLabel("Hostname (FQDN)").fill("daemon.example.test");
   await daemon.focus();
-  const kimi = page.getByRole("checkbox", { name: /Kimi Code/ });
+  const kimi = page.getByRole("checkbox", { name: /^Kimi/ });
   await expect(kimi).not.toBeChecked();
   await page.keyboard.press("8");
   await expect(kimi).toBeChecked();
@@ -3037,24 +3250,43 @@ test("new host Kimi key 8 and daemon key 9 stay independent and reset", async ({
   await page.keyboard.press("9");
   await expect(daemon).toBeChecked();
   await expect(page.getByText("Requires root and enabled Agent Messaging.", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "Register host", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Host registered", exact: true })).toBeVisible();
-  expect(registrations[0]).toMatchObject({ daemon_enabled: true });
+  await add.click();
+  await expect(page.getByRole("heading", { name: "Host added", exact: true })).toBeVisible();
+  expect(registrations[0]).toMatchObject({ daemon_enabled: true, secure: true });
   expect(registrations[0].engines).toContain("kimi");
-  await expect(page.getByText("Remote sessions (Linux service)", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Register another", exact: true }).click();
+  await expect(page.getByText("Remote starts are on.", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Add another", exact: true }).click();
   await expect(daemon).not.toBeChecked();
   await daemon.click();
   await expect(daemon).toBeChecked();
   await daemon.click();
   await expect(daemon).not.toBeChecked();
   await page.getByLabel("Hostname (FQDN)").fill("regular.example.test");
-  await page.getByRole("button", { name: "Register host", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Host registered", exact: true })).toBeVisible();
+  await add.click();
+  await expect(page.getByRole("heading", { name: "Host added", exact: true })).toBeVisible();
   expect(registrations[1]).toMatchObject({ daemon_enabled: false });
-  await expect(page.getByText("Remote sessions (Linux service)", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Remote starts are on.", { exact: false })).toHaveCount(0);
 });
 
+
+test("Add host: Enter on Cancel cancels, Enter in the name adds", async ({ page }) => {
+  const added: unknown[] = [];
+  await installFixtures(page);
+  await page.route("**/admin/hosts/register", (route) => { added.push(route.request().postDataJSON()); return route.fulfill({ status: 500, json: { status: "error", message: "Not today" } }); });
+  await page.goto("/admin/hosts?dialog=new-host");
+  const sheet = page.getByRole("dialog", { name: "Add host" });
+  const name = sheet.getByRole("textbox", { name: /hostname/i });
+  await name.fill("new-01.example.test");
+  const cancel = sheet.getByRole("button", { name: "Cancel", exact: true });
+  await cancel.focus();
+  await cancel.press("Enter");
+  await expect(sheet).toHaveCount(0);
+  expect(added).toEqual([]);
+  await page.getByRole("button", { name: "Add host", exact: true }).click();
+  await name.fill("new-01.example.test");
+  await name.press("Enter");
+  await expect.poll(() => added.length).toBe(1);
+});
 
 test("Add host refuses a registered name, links the host and sends create_only (D-3)", async ({ page }) => {
   const registrations: Record<string, unknown>[] = [];
@@ -3066,9 +3298,9 @@ test("Add host refuses a registered name, links the host and sends create_only (
   });
   await page.goto("/admin/hosts?dialog=new-host");
   const name = page.getByLabel("Hostname (FQDN)");
-  const submit = page.getByRole("button", { name: "Register host", exact: true });
+  const submit = page.getByRole("dialog", { name: "Add host" }).getByRole("button", { name: "Add host", exact: true });
   await name.fill(" Console.Example.Test ");
-  await expect(page.getByText("is already registered. Adding it again is not possible", { exact: false })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "is already registered. Open host to renew its key." })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open host", exact: true })).toHaveAttribute("href", "/admin/hosts/1");
   await expect(name).toHaveAttribute("aria-describedby", /fqdn-existing/);
   await expect(submit).toBeDisabled();
@@ -3080,9 +3312,9 @@ test("Add host refuses a registered name, links the host and sends create_only (
   await submit.click();
   await expect.poll(() => registrations.length).toBe(1);
   expect(registrations[0]).toMatchObject({ fqdn: "late.example.test", create_only: true });
-  await expect(page.getByText("is already registered. Adding it again is not possible", { exact: false })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "is already registered. Open host to renew its key." })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open host", exact: true })).toHaveAttribute("href", "/admin/hosts/5");
-  await expect(page.getByRole("heading", { name: "Host registered" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Host added" })).toHaveCount(0);
 });
 
 test("Renew key on the host page asks for the exact name and shows the new install command (D-3)", async ({ page }) => {
@@ -3094,7 +3326,8 @@ test("Renew key on the host page asks for the exact name and shows the new insta
     }
   });
   await page.goto("/admin/hosts/1");
-  await page.getByRole("button", { name: "Renew key…" }).click();
+  await page.getByRole("button", { name: "More host actions" }).click();
+  await page.getByRole("menuitem", { name: "Renew key…" }).click();
   const confirm = page.getByRole("dialog", { name: "Renew the key of this host?" });
   await expect(confirm).toContainText("The current key stops working at once");
   const go = confirm.getByRole("button", { name: "Renew key", exact: true });
@@ -3114,9 +3347,9 @@ test("a new hostname asks for its name before the result view deletes it", async
   });
   await page.goto("/admin/hosts?dialog=new-host");
   await page.getByLabel("Hostname (FQDN)").fill("fresh.example.test");
-  await page.getByRole("button", { name: "Register host", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Host registered", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Delete host", exact: true }).click();
+  await page.getByRole("dialog", { name: "Add host" }).getByRole("button", { name: "Add host", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Host added", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Delete host…", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "Delete fresh.example.test?" });
   await expect(confirm).toContainText("Removes the registration you just created");
   await expect(confirm.getByRole("button", { name: "Delete host", exact: true })).toBeDisabled();
@@ -3125,18 +3358,21 @@ test("a new hostname asks for its name before the result view deletes it", async
 test("setup host registration offers the same optional persistent daemon", async ({ page }) => {
   let registered: unknown;
   const detail = fixture("/admin/hosts/1/detail") as { host: Record<string, unknown> };
+  // A host that was just added has not reported anything yet.
+  const fresh = { ...detail.host, fqdn: "setup-daemon.example.test", last_refresh: null, claude_last_refresh: null, grok_last_refresh: null, kimi_last_refresh: null, last_cron_check: null, installer_used_at: null };
   await installFixtures(page, (path, body) => {
     if (path === "/admin/hosts/register") {
       registered = body;
-      return { host: detail.host, installer: { command: "printf 'fake installer'", expires_at: new Date(Date.now() + 3_600_000).toISOString() } };
+      return { host: fresh, installer: { command: "printf 'fake installer'", expires_at: new Date(Date.now() + 3_600_000).toISOString() } };
     }
+    if (path === "/admin/hosts/1/detail") return { ...detail, host: fresh };
   });
   await page.goto("/admin/setup?step=host");
-  const daemon = page.getByRole("checkbox", { name: /Remote sessions/ });
+  const daemon = page.getByRole("switch", { name: "Remote starts", exact: true });
   await expect(daemon).not.toBeChecked();
   await daemon.click();
   await page.getByLabel("Hostname (FQDN)").fill("setup-daemon.example.test");
-  await page.getByRole("button", { name: "Register host", exact: true }).click();
+  await page.getByRole("button", { name: "Add host", exact: true }).click();
   await expect.poll(() => registered).toMatchObject({ daemon_enabled: true, fqdn: "setup-daemon.example.test" });
   await expect(page.getByText("printf 'fake installer'", { exact: false }).first()).toBeVisible();
 });

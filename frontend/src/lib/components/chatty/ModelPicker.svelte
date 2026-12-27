@@ -1,81 +1,55 @@
 <script lang="ts">
-  /**
-   * Who answers: one compact chip in the composer footer instead of engine
-   * and model pills in the header. Automatic shows the configured order; each
-   * engine shows whether it can answer now and why not. Locked while a request
-   * is active, as the server requires.
-   */
-  import { reasonText } from "./presentation";
+  /** Who answers: a chip in the composer with the engines, whether each can answer now, and the chosen one's models. */
   import * as Popover from "#lib/components/ui/popover/index.ts";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
   import { engineLabel, isEngine } from "#lib/constants/engines.ts";
-  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import { cn } from "#lib/utils/cn.ts";
   import type { ChattyStatus, Engine, Selection } from "#lib/api/chatty.ts";
+  import { reasonText } from "./presentation";
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import Route from "@lucide/svelte/icons/route";
 
+  /** `locked` while a request is active, as the server requires. */
   type Props = { engines: ChattyStatus["engines"]; selection: Selection | undefined; locked: boolean; onSelect: (engine: Engine | null, model: string | null) => void };
   let { engines, selection, locked, onSelect }: Props = $props();
   let open = $state(false);
-  const chosen = $derived(engines.find((e) => e.engine === selection?.engine));
+  const engine = $derived(selection?.engine ?? null);
+  const chosen = $derived(engines.find((e) => e.engine === engine));
   const modelName = $derived(chosen?.models.find((m) => m.id === selection?.model)?.display_name);
-  const label = $derived(selection?.engine ? `${engineLabel(selection.engine)}${modelName ? ` · ${modelName}` : ""}` : "Automatic");
-  const order = $derived(engines.map((e) => engineLabel(e.engine)).join(" → "));
-  function pick(engine: Engine | null, model: string | null = null, close = true) {
-    onSelect(engine, model);
+  const label = $derived(engine ? `${engineLabel(engine)}${modelName ? ` · ${modelName}` : ""}` : "Automatic");
+  function pick(next: Engine | null, model: string | null = null, close = true) {
+    onSelect(next, model);
     if (close) open = false;
   }
 </script>
 
 <Popover.Root bind:open>
-  <Popover.Trigger disabled={locked} aria-label={`Who answers: ${label}${locked ? " (locked while Chatty works)" : ""}`}
-    title={locked ? "Locked while Chatty works" : "Choose who answers"}
-    class="chatty-element inline-flex min-h-8 min-w-0 max-w-[14rem] items-center gap-1.5 rounded px-2 text-body-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60">
-    {#if selection?.engine && isEngine(selection.engine)}<EngineAvatar engine={selection.engine} size="xs" />{:else}<Route size={16} class="shrink-0" aria-hidden="true" />{/if}
-    <!-- Locked while Chatty works: only the glyph, never a clipped stub of the label (the name stays in aria-label). -->
-    {#if !locked}<span class="min-w-0 truncate">{label}</span>
-    <ChevronDown size={16} class="shrink-0" aria-hidden="true" />{/if}
+  <Popover.Trigger disabled={locked} aria-label={`Who answers: ${label}${locked ? " (locked while Chatty works)" : ""}`} title={locked ? "Locked while Chatty works" : "Choose who answers"}
+    class="inline-flex min-h-8 min-w-0 max-w-[14rem] items-center gap-1.5 rounded-full px-2.5 text-body-sm font-medium text-muted-foreground outline-hidden transition-colors duration-operator hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:bg-transparent">
+    {#if engine && isEngine(engine)}<EngineMark {engine} class="h-4 w-4" />{/if}<span class="min-w-0 truncate">{label}</span>{#if !locked}<ChevronDown class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{/if}
   </Popover.Trigger>
-  <Popover.Content side="top" align="start" class="w-80 max-w-[calc(100vw-2rem)] p-2">
+  <Popover.Content side="top" align="start" class="w-80 max-w-[calc(100vw-1.5rem)] p-1.5" aria-label="Who answers">
     <div role="group" aria-label="Chatty engine">
-      <p class="px-2 pb-1 pt-1 text-caption font-medium text-muted-foreground">Who answers</p>
-      <button type="button" class="picker-row" aria-pressed={!selection?.engine} onclick={() => pick(null)}>
-        <span class="picker-check">{#if !selection?.engine}<Check size={16} aria-hidden="true" />{/if}</span>
-        <span class="min-w-0 flex-1"><span class="block font-medium">Automatic</span><span class="block text-caption text-muted-foreground">{order}; the next one answers if one fails</span></span>
-      </button>
-      {#each engines as engine (engine.engine)}
-        <button type="button" class="picker-row" aria-pressed={selection?.engine === engine.engine}
-          aria-label={`${engineLabel(engine.engine)}${engine.ready ? "" : ` · unavailable${engine.reason ? `: ${reasonText(engine.reason)}` : ""}`}`}
-          onclick={() => pick(engine.engine, null, false)}>
-          <span class="picker-check">{#if selection?.engine === engine.engine}<Check size={16} aria-hidden="true" />{/if}</span>
-          <span class="min-w-0 flex-1">
-            <span class="flex items-center gap-2 font-medium">{engineLabel(engine.engine)}{#if !engine.ready}<span class="h-2 w-2 rounded-full bg-warning" aria-hidden="true"></span>{/if}</span>
-            {#if !engine.ready}<span class="block break-words text-caption text-muted-foreground">Unavailable{engine.reason ? `: ${reasonText(engine.reason)}` : ""}</span>{/if}
-          </span>
-        </button>
+      {@render row({ label: "Automatic", detail: engines.map((e) => engineLabel(e.engine)).join(", then "), pressed: !engine, onclick: () => pick(null) })}
+      {#each engines as e (e.engine)}
+        {@const why = e.reason ? `: ${reasonText(e.reason)}` : ""}
+        {@render row({ engine: e.engine, label: engineLabel(e.engine), detail: e.ready ? null : `Unavailable${why}`, name: `${engineLabel(e.engine)}${e.ready ? "" : ` · unavailable${why}`}`, pressed: engine === e.engine, onclick: () => pick(e.engine, null, false) })}
       {/each}
     </div>
     {#if chosen}
-      <div role="group" aria-label="Chatty model" class="mt-2 max-h-56 overflow-y-auto border-t pt-2">
-        <p class="px-2 pb-1 text-caption font-medium text-muted-foreground">{engineLabel(chosen.engine)} model</p>
-        <button type="button" class="picker-row" aria-pressed={!selection?.model} onclick={() => pick(chosen.engine, null)}>
-          <span class="picker-check">{#if !selection?.model}<Check size={16} aria-hidden="true" />{/if}</span><span class="min-w-0 flex-1">Default model</span>
-        </button>
-        {#each chosen.models as model (model.id)}
-          <button type="button" class="picker-row" aria-pressed={selection?.model === model.id} onclick={() => pick(chosen.engine, model.id)}>
-            <span class="picker-check">{#if selection?.model === model.id}<Check size={16} aria-hidden="true" />{/if}</span><span class="min-w-0 flex-1 break-words">{model.display_name}</span>
-          </button>
-        {/each}
+      <div role="group" aria-label="Chatty model" class="mt-1.5 border-t pt-1.5">
+        {@render row({ label: "Default model", pressed: !selection?.model, onclick: () => pick(chosen.engine, null) })}
+        {#each chosen.models as model (model.id)}{@render row({ label: model.display_name, pressed: selection?.model === model.id, onclick: () => pick(chosen.engine, model.id) })}{/each}
       </div>
     {/if}
   </Popover.Content>
 </Popover.Root>
 
-<style>
-  .picker-row { display: flex; width: 100%; min-height: 2.25rem; align-items: flex-start; gap: .5rem; border-radius: var(--radius-sm); padding: .5rem; text-align: left; font-size: .875rem; line-height: 1.25rem; transition: background-color var(--dur, .12s); }
-  .picker-row:hover { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
-  .picker-row:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
-  .picker-row[aria-pressed="true"] { background: hsl(var(--primary) / .08); }
-  .picker-check { display: inline-flex; width: 1rem; height: 1.25rem; flex-shrink: 0; align-items: center; color: hsl(var(--primary)); }
-  @media (any-pointer: coarse) { .picker-row { min-height: 44px; } }
-</style>
+{#snippet row({ engine: mark, label, detail, name, pressed, onclick }: { engine?: Engine; label: string; detail?: string | null; name?: string; pressed: boolean; onclick: () => void })}
+  <button type="button" aria-pressed={pressed} aria-label={name} {onclick}
+    class={cn("flex min-h-9 w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-body outline-hidden transition-colors duration-operator focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", pressed ? "bg-accent" : "hover:bg-secondary")}>
+    {#if mark && isEngine(mark)}<EngineMark engine={mark} class={cn("mt-0.5 h-4 w-4", detail && "text-muted-foreground")} />{/if}
+    <span class="min-w-0 flex-1 break-words"><span class={cn("block", mark && detail && "text-muted-foreground")}>{label}</span>{#if detail}<span class="block text-body-sm text-muted-foreground">{detail}</span>{/if}</span>
+    {#if pressed}<Check class="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />{/if}
+  </button>
+{/snippet}

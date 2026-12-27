@@ -13,11 +13,9 @@
   import { deliveryWord, toneOf, TONE_CLASS } from "./conversation-gate";
 
   /**
-   * The delivery of one own message (PLAN §1.1, Android §1.6): the newest own
-   * message shows glyph and word; older ones only the glyph, with the word for
-   * assistive technology; failed, expired, withdrawn and not sent always show
-   * the word with its reason. Not a live region: the conversation announces
-   * the newest state once, in its single polite region.
+   * How far one own message got: the newest says it in words, older ones by their sign (the word is there for
+   * assistive technology), failures always with their reason. Not a live region: the conversation announces
+   * the newest state once.
    */
   type Props = {
     delivery: DeliveryStatus;
@@ -46,13 +44,12 @@
   const Glyph = $derived(GLYPHS[(lookup?.glyph ?? "check") as keyof typeof GLYPHS] ?? CheckIcon);
 </script>
 
-<span class="inline-flex flex-wrap items-center gap-x-2 gap-y-1" data-delivery={delivery.kind}>
-  <span class="inline-flex items-center gap-1 font-medium {toneClass}">
-    <Glyph class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-    {#if showWord}<span>{word}</span>{:else}<span class="sr-only">{word}</span>{/if}
-  </span>
+<span class="inline-flex min-w-0 flex-wrap items-center justify-end gap-x-2 text-right" data-delivery={delivery.kind}>
+  <!-- In words the sign belongs to the text, so it stays with the first word when the line wraps. -->
+  {#if showWord}<span class="min-w-0 text-balance break-words {toneClass}"><Glyph class="mr-1 inline-block h-3.5 w-3.5 align-[-0.15em]" aria-hidden="true" />{word}</span>
+  {:else}<span class={toneClass}><Glyph class="h-3.5 w-3.5" aria-hidden="true" /><span class="sr-only">{word}</span></span>{/if}
   {#if withdrawable(delivery.kind) && onwithdraw}
-    <button type="button" class="min-h-8 underline-offset-4 hover:underline disabled:opacity-60 pointer-coarse:min-h-11" disabled={withdrawing} onclick={withdraw}>{withdrawing ? "Withdrawing…" : "Withdraw"}</button>
+    <button type="button" class="link min-h-6 disabled:opacity-60" disabled={withdrawing} onclick={withdraw}>{withdrawing ? "Withdrawing…" : "Withdraw"}</button>
   {/if}
   {#if withdrawError}<span class="text-destructive">Couldn't withdraw · it may already be on its way</span>{/if}
 </span>

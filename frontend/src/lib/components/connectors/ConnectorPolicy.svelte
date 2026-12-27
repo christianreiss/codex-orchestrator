@@ -1,101 +1,74 @@
 <script lang="ts">
-  import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { toast } from "svelte-sonner";
-  import { api } from "#lib/api/client.ts";
-  import type { Config, Policy } from "#lib/api/connectors.ts";
-  import { connectorConnections } from "#lib/api/connectors.ts";
-  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import { Section } from "#lib/components/page/index.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  /** The most any chat app can be given. Each row opens its own fields and saves only them; a connection never gains anything from it. */
+  import type { Config, Policy, Scope } from "#lib/api/connectors.ts";
+  import PickList from "#lib/components/access/PickList.svelte";
+  import { DraftGuard, EditorForm, SettingsGroup, SettingsRow } from "#lib/components/page/index.ts";
+  import { isConfirmCancelled } from "#lib/components/ui/confirm-gate.svelte.ts";
+  import { partValue, PARTS, samePart, takePart, type ChatApp, type PartId } from "./connector-model.ts";
   import ScopeEditor from "./ScopeEditor.svelte";
-  /** The administrator's connector policy: the ceiling every grant stays under. The page owns the draft for its DraftGuard. */
-  let { c, draft = $bindable() }: { c: Config; draft: Policy | null } = $props();
-  const client = useQueryClient();
-  const connections = connectorConnections();
-  const connectionCount = $derived(connections.data?.connections.length ?? 0);
-  let confirmOff = $state(false);
-  /** Turning access off revokes every connection, so that save asks first. */
-  function requestSave() {
-    if (!draft) return;
-    if (c.policy.enabled && !draft.enabled) confirmOff = true;
-    else save.mutate(JSON.parse(JSON.stringify(draft)));
+
+  type Row = PartId | "apps";
+  /** `save` rejects when the server refused it, and with a cancelled question when the operator kept things as they are. */
+  let { c, apps, save }: { c: Config; apps: readonly ChatApp[]; save: (policy: Policy) => Promise<void> } = $props();
+
+  let scopes = $state<Partial<Record<PartId, Scope>>>({});
+  let allowed = $state<Policy["providers"] | null>(null);
+  let busy = $state<Row | null>(null);
+  let saved = $state<Row | null>(null);
+  let failure = $state<{ row: Row; error: unknown } | null>(null);
+
+  const now = $derived(c.policy.ceiling);
+  const totals = $derived({ hosts: c.hosts.length, projects: c.projects.length });
+  const dirty = (row: Row): boolean => {
+    if (row === "apps") return !!allowed && JSON.stringify(allowed) !== JSON.stringify(c.policy.providers);
+    const draft = scopes[row];
+    return !!draft && !samePart(row, draft, now);
+  };
+  const anyDirty = $derived(dirty("apps") || PARTS.some((part) => dirty(part.id)));
+  const connecting = $derived(apps.filter((app) => c.policy.providers[app.id]).length);
+  const picked = $derived(allowed ?? c.policy.providers);
+
+  function undo(row: Row): void {
+    failure = null;
+    if (row === "apps") allowed = null;
+    else delete scopes[row];
   }
-  const save = createMutation(() => ({
-    mutationFn: (policy: Policy) => api.put("/admin/connectors/config", policy),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["connectors"] });
-      draft = null;
-      toast.success("Connector policy saved");
-    },
-    onError: (e: Error) => {
-      toast.error(e.message);
-    },
-  }));
+  async function store(row: Row): Promise<void> {
+    const draft = row === "apps" ? null : scopes[row];
+    const policy = $state.snapshot(row === "apps" ? { ...c.policy, providers: picked } : { ...c.policy, ceiling: takePart(row, draft!, now) }) as Policy;
+    busy = row;
+    failure = null;
+    saved = null;
+    try {
+      await save(policy);
+      undo(row);
+      saved = row;
+    } catch (error) {
+      if (!isConfirmCancelled(error)) failure = { row, error };
+    } finally {
+      busy = null;
+    }
+  }
 </script>
 
-<Section
-  title="Administrator policy"
-  description="Set the maximum permissions. Saving broader policy never expands existing grants."
->
-  {#if !draft}<p>
-      Connector access is {c.policy.enabled ? "on" : "off"}.
-    </p>
-    <Button
-      class="mt-2"
-      variant="outline"
-      onclick={() => {
-        save.reset();
-        draft = structuredClone(c.policy);
-      }}>Edit policy</Button
-    >{:else}
-    <fieldset disabled={save.isPending} class="space-y-4">
-      <legend class="font-medium">Policy permissions</legend>
-      <label class="flex min-h-10 items-center gap-2"
-        ><Checkbox bind:checked={draft.enabled} />Enable
-        connector access (switching off revokes all connections)</label
-      >
-      {#each ["chatgpt", "claude", "grok", "kimi"] as p}<label
-          class="flex min-h-10 items-center gap-2"
-          ><Checkbox
-            bind:checked={
-              draft.providers[p as keyof typeof draft.providers]
-            }
-          />Enable {p}</label
-        >{/each}
-      <ScopeEditor
-        bind:value={draft.ceiling}
-        hosts={c.hosts}
-        projects={c.projects}
-      />
-      <div class="mt-4 flex gap-2">
-        <Button
-          disabled={save.isPending}
-          onclick={requestSave}
-          >{save.isPending ? "Saving policy…" : "Save policy"}</Button
-        ><Button
-          variant="outline"
-          disabled={save.isPending}
-          onclick={() => (draft = null)}>Cancel</Button
-        >
-      </div>
-    </fieldset>
-    {#if save.error}<p class="text-destructive" role="alert">
-        Policy save failed: {save.error.message}. Your draft is
-        retained; retry saving.
-      </p>{/if}
-  {/if}
-  {#if save.isSuccess}<p role="status">
-      Policy saved and confirmed by the server.
-    </p>{/if}
-</Section>
+<DraftGuard dirty={anyDirty} />
 
-<ConfirmDialog
-  bind:open={confirmOff}
-  title="Switch connector access off?"
-  description={`Saving revokes ${connectionCount === 1 ? "the 1 connection" : `all ${connectionCount} connections`}. Each chat app has to be authorized again after access is switched back on.`}
-  confirmLabel="Save and revoke"
-  destructive
-  busy={save.isPending}
-  onConfirm={() => { confirmOff = false; if (draft) save.mutate(JSON.parse(JSON.stringify(draft))); }}
-/>
+{#snippet editor(row: Row)}
+  <EditorForm dirty={dirty(row)} pending={busy === row} disabled={busy !== null} saved={saved === row} error={failure?.row === row ? failure.error : null} onSave={() => void store(row)} onReset={() => undo(row)}>
+    {#if row === "apps"}
+      <PickList
+        label="Apps" items={apps.map((app) => ({ value: app.id, label: app.name, engine: app.engine }))} picked={apps.filter((app) => picked[app.id]).map((app) => app.id)} disabled={busy !== null}
+        onChange={(next) => (allowed = { ...picked, ...Object.fromEntries(apps.map((app) => [app.id, next.includes(app.id)])) })}
+      />
+    {:else}
+      <ScopeEditor part={row} scope={scopes[row] ?? now} onChange={(next) => (scopes[row] = next)} {c} disabled={busy !== null} />
+    {/if}
+  </EditorForm>
+{/snippet}
+
+<SettingsGroup id="limits" title="What apps may do" description="The most an app can be given when somebody connects it.">
+  <SettingsRow id="connector-apps" label="Apps that may connect" value={connecting === 0 ? "None" : connecting === apps.length ? "All" : `${connecting} of ${apps.length}`} dirty={dirty("apps")}>{@render editor("apps")}</SettingsRow>
+  {#each PARTS as part (part.id)}
+    <SettingsRow id="connector-{part.id}" label={part.label} value={partValue(part.id, now, totals)} dirty={dirty(part.id)}>{@render editor(part.id)}</SettingsRow>
+  {/each}
+</SettingsGroup>

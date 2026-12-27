@@ -45,29 +45,43 @@ for (const width of [320, 1440]) {
 for (const width of [320, 1440]) {
   test(`message filters explain their current values before opening at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await installFixtures(page);
+    // The log with its text holds a delivery too: over an empty one there is no filter to look at.
+    await installFixtures(page, (path) => (path === "/admin/agent-messaging/messages/read" ? fixture("/admin/agent-messaging/messages") : undefined));
     await page.goto("/admin/agent-messaging");
-    const conversation = page.getByRole("combobox", { name: "Conversation status", exact: true });
-    await expect(page.getByText("Conversation status", { exact: true })).toBeVisible();
-    await expect(conversation).toHaveText("All conversations");
-    await conversation.click();
-    await page.getByRole("option", { name: "Open", exact: true }).click();
-    await expect(conversation).toHaveText("Open");
-    await page.getByRole("button", { name: "Delivery log", exact: true }).click();
-    const delivery = page.getByRole("combobox", { name: "Delivery status", exact: true });
-    await expect(delivery).toHaveText("All deliveries");
-    await expect(page.getByText("Delivery status", { exact: true })).toBeVisible();
+    // One button says how many filters are set; the menu behind it shows their values.
+    const filter = page.getByRole("button", { name: /^Filter/ });
+    const menu = page.locator("[data-popover-content]");
+    const close = async () => { await page.keyboard.press("Escape"); await expect(menu).toHaveCount(0); };
+    const show = (section: string) => page.getByRole("navigation", { name: "Messaging sections" }).getByRole("link", { name: section }).click();
+    await expect(filter).toHaveAccessibleName("Filter");
+    await filter.click();
+    await expect(menu.getByRole("radio", { name: "All", exact: true })).toBeChecked();
+    await menu.getByRole("radio", { name: "Open", exact: true }).click();
+    await close();
+    await expect(filter).toHaveAccessibleName("Filter, 1 set");
+    await show("Deliveries");
+    await expect(filter).toHaveAccessibleName("Filter");
+    await filter.click();
+    const delivery = menu.getByRole("combobox", { name: "State", exact: true });
+    await expect(delivery).toHaveText("Any state");
     await delivery.click();
-    await page.getByRole("option", { name: "queued", exact: true }).click();
+    await page.getByRole("option", { name: "Queued", exact: true }).click();
     await expect(delivery).toHaveText("Queued");
+    await close();
     await expect(page).toHaveURL(/message_status=queued/);
     await page.reload();
+    await expect(filter).toHaveAccessibleName("Filter, 1 set");
+    await filter.click();
     await expect(delivery).toHaveText("Queued");
-    await page.getByRole("button", { name: "Conversations", exact: true }).click();
-    await expect(conversation).toHaveText("Open");
-    await page.getByRole("button", { name: "Addresses", exact: true }).click();
-    await expect(conversation).toHaveCount(0);
-    await page.getByRole("button", { name: "Groups", exact: true }).click();
+    await close();
+    await show("Conversations");
+    await filter.click();
+    await expect(menu.getByRole("radio", { name: "Open", exact: true })).toBeChecked();
+    await close();
+    await show("Addresses");
+    await expect(filter).toHaveCount(0);
+    await show("Groups");
+    await expect(page).toHaveURL(/view=groups/);
   });
 
   test(`board holder and due date keep their label at ${width}px`, async ({ page }) => {

@@ -1,11 +1,13 @@
 <script lang="ts">
   /**
-   * The installer and host environment own the readiness prerequisites.
-   * An operator can repeat the shared status check after repairing the host.
+   * What the server needs before anything can be set up here. A console cannot repair it, so a failing
+   * check names the command that does, and "Check again" repeats the shared status check.
    */
-  import { DangerIcon as CircleX, SuccessIcon as CircleCheck, WarningIcon as CircleAlert } from "#lib/verdict/tone-icons.ts";
-  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
+  import LoaderCircle from "@lucide/svelte/icons/loader-circle";
+  import { DangerIcon, SuccessIcon, WarningIcon } from "#lib/verdict/tone-icons.ts";
+  import { Notice, Panel } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import type { SetupCheck } from "#lib/api/setup.ts";
 
   let { checks, warnings, checking, paused, refreshError, onRecheck }: {
@@ -17,88 +19,63 @@
     onRecheck: () => void;
   } = $props();
 
-  const failing = $derived(checks.filter((check) => check.critical && !check.ok));
+  const failing = $derived(checks.filter((check) => check.critical && !check.ok).length);
 
   /** Same mapping `bin/install.sh doctor` prints, so both name one fix. */
-  function remedy(id: string): string {
-    switch (id) {
-      case "database":
-        return "docker compose logs mysql, then bin/install.sh --from datatier";
-      case "migrations":
-        return "bin/install.sh --only schema";
-      case "runner":
-        return "docker compose logs auth-runner — it needs build-time internet access";
-      case "signer":
-        return "bin/install.sh --only signer";
-      case "wrappers":
-        return "bin/install.sh --only wrappers --force wrappers";
-      case "public_base_url":
-        return "bin/install.sh --only urls";
-      case "capacity":
-        return "Turn on automatic cleanup: Settings › Data retention";
-      case "forwarded_headers":
-        return "bin/install.sh --only tls --tls none --proxy-cidrs <proxy network>, then bin/orchestrator start";
-      default:
-        return "docker compose logs api";
-    }
-  }
+  const REMEDIES: Record<string, { note?: string; commands?: string[] }> = {
+    database: { commands: ["docker compose logs mysql", "bin/install.sh --from datatier"] },
+    migrations: { commands: ["bin/install.sh --only schema"] },
+    runner: { note: "It needs internet access while it is built.", commands: ["docker compose logs auth-runner"] },
+    signer: { commands: ["bin/install.sh --only signer"] },
+    wrappers: { commands: ["bin/install.sh --only wrappers --force wrappers"] },
+    public_base_url: { commands: ["bin/install.sh --only urls"] },
+    capacity: { note: "Turn on Automatic deletion: Settings › Retention" },
+    forwarded_headers: { commands: ["bin/install.sh --only tls --tls none --proxy-cidrs <proxy network>", "bin/orchestrator start"] },
+  };
+  const remedy = (id: string) => REMEDIES[id] ?? { commands: ["docker compose logs api"] };
 </script>
 
-<div class="space-y-4">
-  {#each warnings as warning}
-    <Alert variant="warning">
-      <AlertTitle>Attention</AlertTitle>
-      <AlertDescription>{warning}</AlertDescription>
-    </Alert>
-  {/each}
+<div class="space-y-5">
+  <p role="status" class="flex min-h-6 items-center gap-2 text-body-lg">
+    {#if checking}<LoaderCircle class="h-5 w-5 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />Checking infrastructure…
+    {:else if paused}Waiting for a network connection…
+    {:else if failing > 0}<DangerIcon class="h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />{failing === 1 ? "One check is failing." : `${failing} checks are failing.`}
+    {:else if !refreshError}<SuccessIcon class="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />All required checks passed.{/if}
+  </p>
 
-  <ul aria-label="Last reported infrastructure checks" class="divide-y rounded-md border">
+  {#each warnings as warning (warning)}<Notice tone="warning" title={warning} />{/each}
+
+  <Panel as="ul" label="Last reported infrastructure checks">
     {#each checks as check (check.id)}
-      <li class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 p-3 text-body">
-        <span class="flex flex-wrap items-center gap-2">
-          <span class={`inline-flex items-center gap-1 text-body-sm font-medium ${check.ok ? "text-success" : check.critical ? "text-destructive" : "text-warning-muted-foreground"}`}>
-            {#if check.ok}<CircleCheck class="h-4 w-4" aria-hidden="true" /> Passed{:else if check.critical}<CircleX class="h-4 w-4" aria-hidden="true" /> Failing{:else}<CircleAlert class="h-4 w-4" aria-hidden="true" /> Warning{/if}
-          </span>
-          <span class="font-medium">{check.label}</span>
+      {@const fix = check.ok ? null : remedy(check.id)}
+      <li class="flex items-start gap-3 px-4 py-3">
+        <span class="mt-0.5 shrink-0">
+          {#if check.ok}<SuccessIcon class="h-4 w-4 text-primary" aria-hidden="true" />{:else if check.critical}<DangerIcon class="h-4 w-4 text-destructive" aria-hidden="true" />{:else}<WarningIcon class="h-4 w-4 text-warning" aria-hidden="true" />{/if}
         </span>
-        <span class="min-w-0 break-words text-right text-body-sm text-muted-foreground">
-          {check.detail}
-          {#if !check.ok && !check.critical}<br /><span class="text-foreground">{remedy(check.id)}</span>{/if}
-        </span>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-baseline gap-x-2 text-body">
+            <span class="font-medium">{check.label}</span>
+            {#if check.ok}<span class="sr-only">Passed</span>{:else}<span class="text-body-sm font-medium {check.critical ? 'text-destructive' : 'text-warning'}">{check.critical ? "Failing" : "Warning"}</span>{/if}
+            <span class="min-w-0 text-body-sm text-muted-foreground [overflow-wrap:anywhere] sm:ml-auto sm:max-w-[60%] sm:text-right">{check.detail}</span>
+          </div>
+          {#if fix}
+            <div class="mt-2 space-y-1.5">
+              {#if fix.note}<p class="text-body-sm">{fix.note}</p>{/if}
+              {#each fix.commands ?? [] as command (command)}
+                <div class="flex items-center gap-2 rounded-lg bg-muted py-1 pl-3 pr-1">
+                  <code class="min-w-0 flex-1 font-mono text-caption [overflow-wrap:anywhere]">{command}</code>
+                  <CopyButton value={command} subject={command} variant="ghost" size="icon-sm" />
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
       </li>
     {/each}
-  </ul>
+  </Panel>
 
-  {#if failing.length > 0}
-    <Alert variant="destructive">
-      <AlertTitle>
-        {failing.length === 1 ? "One check is failing" : `${failing.length} checks are failing`}
-      </AlertTitle>
-      <AlertDescription>
-        <p class="mb-2">
-          Repair the failing checks on the machine running the stack, then choose Check again.
-        </p>
-        <ul class="space-y-1">
-          {#each failing as check (check.id)}
-            <li><span class="font-medium">{check.label}</span> — <code class="text-body-sm">{remedy(check.id)}</code></li>
-          {/each}
-        </ul>
-      </AlertDescription>
-    </Alert>
-  {/if}
-
-  {#if refreshError && !checking && !paused}
-    <Alert variant="destructive">
-      <AlertTitle>Could not refresh infrastructure checks</AlertTitle>
-      <AlertDescription>{refreshError} The list shows the last reported results. Choose Check again to retry.</AlertDescription>
-    </Alert>
-  {/if}
-  <div class="flex flex-wrap items-center gap-2">
-    <Button variant="outline" aria-disabled={checking || paused} onclick={() => { if (!checking && !paused) onRecheck(); }}>
-      Check again
-    </Button>
-    <p role="status" class="text-body-sm text-muted-foreground">
-      {#if checking}Checking infrastructure…{:else if paused}Waiting for a network connection…{:else if !refreshError && failing.length === 0}All required checks passed.{/if}
-    </p>
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <Button variant="outline" aria-disabled={checking || paused} onclick={() => { if (!checking && !paused) onRecheck(); }}>Check again</Button>
+    {#if refreshError && !checking && !paused}<p role="alert" class="min-w-0 flex-1 basis-60 text-body-sm text-destructive">Could not refresh infrastructure checks: {refreshError} The list shows the last results.</p>{/if}
   </div>
 </div>

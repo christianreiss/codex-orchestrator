@@ -37,7 +37,7 @@ test("a non-critical check reads Warning with its fix, not Failing", async ({ pa
   const row = page.getByRole("listitem").filter({ hasText: "Record limits" });
   await expect(row.getByText("Warning")).toBeVisible();
   await expect(row.getByText("Failing")).toHaveCount(0);
-  await expect(row.getByText("Turn on automatic cleanup: Settings › Data retention")).toBeVisible();
+  await expect(row.getByText("Turn on Automatic deletion: Settings › Retention")).toBeVisible();
   await expect(page.getByText("All required checks passed.")).toBeVisible();
 });
 
@@ -52,6 +52,6 @@ test("the host step points at an unsynced host instead of offering a second regi
     ? status({ completed_at: null, dismissed_at: null, last_step: "host", engines: ["codex"] }, { hosts: { total: 1, synced: 0 }, next_actions: [] })
     : undefined);
   await page.goto("/admin/setup?step=host");
-  await expect(page.getByText("A host is registered but has not synced yet")).toBeVisible();
+  await expect(page.getByText("A host is added but has not synced yet")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open Hosts" })).toBeVisible();
 });

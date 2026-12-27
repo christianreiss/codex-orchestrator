@@ -470,7 +470,7 @@ export const waitingForYou = (counts: Partial<InboxView["counts"]> | undefined) 
 
 // ─────────────────────────── administration ─────────────────────────────
 
-/** `board_import_preview` (a read) and `board_import_execute`: what the import of the earlier board does. */
+/** `board_import_preview` (a read) and `board_import_execute`: what the import of the previous board does. */
 export interface ImportReport {
   dry_run?: boolean;
   import_id?: string;
@@ -558,6 +558,14 @@ export const inboxQueryOptions = (enabled: boolean) => ({
   enabled,
   // A switched-off board module answers 503 `board_disabled`: not a failure to retry.
   retry: (count: number, error: unknown) => !(error instanceof ApiError && (error.status < 500 || error.code === "board_disabled")) && count < 2,
+});
+
+/** The same for one project: the count on its Board tab and what each card says. */
+export const projectInboxOptions = (slug: string, enabled: boolean) => ({
+  queryKey: [...boardKeys.inbox(), slug],
+  queryFn: () => fetchInbox({ slug }),
+  enabled: enabled && !!slug,
+  retry: false,
 });
 
 /** The board module is switched off fleet-wide: a state to explain, not a failed read. */

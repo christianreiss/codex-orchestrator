@@ -1,13 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { CAPABILITIES } from "../src/lib/auth/capabilities";
-import { fixture, PROVIDER_KEYS_FIXTURE } from "./admin-fixtures";
+import { answerDraft, fixture, PROVIDER_KEYS_FIXTURE } from "./admin-fixtures";
 
 /**
- * Provider keys (one tab per provider on `/admin/api-keys`): the real provider
- * API keys a gateway API spends while a provider API key answers it, with an
- * optional monthly API credit per key. A stateful stub stands in for the server
- * so every write is recorded and later reads reflect it.
+ * Provider keys (a tab of `/admin/api-keys`, one group per provider): the real
+ * provider API keys an API spends while a provider answers it, with an optional
+ * monthly credit per key. A stateful stub stands in for the server so every
+ * write is recorded and later reads reflect it.
  */
 type Key = Record<string, unknown> & { id: number; provider: string; label: string; sort_order: number; state: string; verification_state: string };
 type Write = { method: string; path: string; body: unknown };
@@ -179,99 +179,111 @@ function makeCredit(amount_cents: number, reset_day: number, extra: Record<strin
   };
 }
 
-const PAGE = "/admin/api-keys?tab=openai";
-const tabPage = (provider: string) => `/admin/api-keys?tab=${provider}`;
-const region = (page: Page, label: string) => page.getByRole("region", { name: `${label} keys` });
-const rowOf = (page: Page, label: string) => page.locator("tr[data-key-id]").filter({ hasText: label });
+const PAGE = "/admin/api-keys?tab=provider-keys";
+const region = (page: Page, label: string) => page.getByRole("region", { name: `${label} keys`, exact: true });
+const rowOf = (page: Page, label: string) => page.locator("[data-key-id]").filter({ hasText: label });
+/** A key's row opens its sheet: state, switch, fields and facts. */
+const openKey = (page: Page, label: string) => page.getByRole("button", { name: label, exact: true }).click();
 async function rowAction(page: Page, label: string, action: string) {
   await page.getByRole("button", { name: `Actions for ${label}`, exact: true }).click();
   await page.getByRole("menuitem", { name: action, exact: true }).click();
 }
 const mutating = (writes: Write[]) => writes.filter((w) => w.method !== "GET");
+/** The finer print behind the info mark of a provider's heading. */
+async function finePrint(page: Page, provider: string) {
+  await page.getByRole("button", { name: `About ${provider} keys`, exact: true }).focus();
+  return page.getByRole("tooltip");
+}
 
-test("lists each provider's keys in failover order with their verdicts", async ({ page }) => {
+test("lists each provider's keys in failover order and names only what is not normal", async ({ page }) => {
   await providerKeys(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(PAGE);
   await expect(page.getByRole("heading", { level: 1, name: "API keys" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "OpenAI keys" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tablist", { name: "API keys sections" }).getByRole("tab")).toHaveText(["Gateway keys", "Routing", "OpenAI keys", "Anthropic keys", "xAI keys", "Moonshot AI keys"]);
-  // One provider per tab: never two providers' keys in one view.
-  await expect(page.getByRole("heading", { level: 2, name: "OpenAI", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Anthropic", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Provider keys" })).toHaveAttribute("aria-selected", "true");
+  // One group per provider with keys; the others wait together below.
+  await expect(page.getByRole("tabpanel", { name: "Provider keys" }).getByRole("heading", { level: 2 })).toHaveText(["OpenAI", "Anthropic", "No key yet"]);
+  await expect(page.getByText("2 provider keys ready", { exact: true })).toBeVisible();
 
   const openai = region(page, "OpenAI");
-  await expect(openai.locator("tr[data-key-id]")).toHaveText([/Primary/, /Backup/, /Old project/]);
-  await expect(rowOf(page, "Primary")).toContainText("Verified");
+  await expect(openai.locator("[data-key-id]")).toHaveText([/Primary/, /Backup/, /Old project/]);
   await expect(rowOf(page, "Primary")).toContainText("In use");
-  await expect(page.locator("#provider-openai")).toContainText("Requests go to Primary.");
-  await expect(rowOf(page, "Primary")).toContainText("No monthly credit");
+  await expect(rowOf(page, "Primary")).not.toContainText("Verified");
   await expect(rowOf(page, "Backup")).toContainText("Paused");
-  await expect(rowOf(page, "Backup")).toContainText("Not tried while paused");
   await expect(rowOf(page, "Old project")).toContainText("Rejected");
-  await expect(rowOf(page, "Old project")).toContainText("Skipped in failover");
-  // The reason and the endpoint sit in the row's detail.
-  await page.getByRole("button", { name: "Details for Old project", exact: true }).click();
-  await expect(page.getByTestId("provider-key-detail")).toContainText("Rejected: HTTP 401.");
-  await expect(page.getByTestId("provider-key-detail")).toContainText("https://api.openai.com/v1");
-  await expect(page.locator("#provider-openai")).toContainText("1 of 3 keys usable");
-  await expect(page.locator("#provider-openai").getByRole("link", { name: "Change under Routing" })).toHaveAttribute("href", "/admin/api-keys?tab=routing#exposed-apis");
+  await expect(openai).toContainText("A subscription answers /v1.");
+  await expect(await finePrint(page, "OpenAI")).toHaveText("Only app keys with their own choice use these keys.");
+  await expect(openai.getByRole("link", { name: "/v1" })).toHaveAttribute("href", "/admin/api-keys?tab=routing#exposed-apis");
+  // No key here carries a credit, so nothing speaks of one.
+  await expect(openai.getByText("No monthly credit")).toHaveCount(0);
 
   const axe = await new AxeBuilder({ page }).include("main").analyze();
   expect(axe.violations.filter((v) => ["critical", "serious"].includes(v.impact ?? ""))).toEqual([]);
 
-  await page.getByRole("tab", { name: "Anthropic keys" }).click();
-  await expect(page).toHaveURL(/\?tab=anthropic$/);
-  await expect(rowOf(page, "Claude team")).toContainText("Unchecked");
-  await expect(region(page, "Anthropic").locator("tr[data-key-id]")).toHaveText([/Claude team/]);
+  // The reason, the place in the order and the address are in the key's sheet.
+  await openKey(page, "Old project");
+  const rejected = page.getByRole("dialog", { name: "Old project" });
+  await expect(rejected).toContainText("OpenAI rejects this key: HTTP 401");
+  await expect(rejected.getByTestId("provider-key-detail")).toContainText("Not tried: the provider rejects it");
+  await expect(rejected.getByTestId("provider-key-detail")).toContainText("https://api.openai.com/v1");
+  await page.keyboard.press("Escape");
+  await expect(rejected).toHaveCount(0);
+  await openKey(page, "Backup");
+  await expect(page.getByTestId("provider-key-detail")).toContainText("Not tried while paused");
+  await page.keyboard.press("Escape");
 
-  // An empty provider says what a key is for and offers to add one; xAI has no credit column.
-  await page.getByRole("tab", { name: "xAI keys" }).click();
-  await expect(page.locator("#provider-xai")).toContainText("No xAI keys");
+  await expect(region(page, "Anthropic").locator("[data-key-id]")).toHaveText([/Claude team/]);
+  await expect(rowOf(page, "Claude team")).toContainText("Not checked yet");
+
+  // A provider without keys names the API it would answer and offers to add one.
+  await expect(page.locator("#provider-xai")).toContainText("A subscription answers /grok/v1");
   await expect(page.getByRole("button", { name: "Add xAI key", exact: true })).toBeVisible();
-  await expect(page.locator("#provider-xai")).toContainText("/grok/v1 answered by:");
-  await expect(page.getByRole("columnheader", { name: "Monthly credit" })).toHaveCount(0);
-  // Each provider names the surface it answers: Moonshot AI is the /kimi/v1 key path.
-  await page.getByRole("tab", { name: "Moonshot AI keys" }).click();
-  await expect(page.locator("#provider-moonshot")).toContainText("/kimi/v1 answered by: Subscription");
+  await expect(page.locator("#provider-moonshot")).toContainText("A subscription answers /kimi/v1");
 });
 
-test("an upstream API without a usable key warns beside its table", async ({ page }) => {
-  await providerKeys(page, { sources: { openai: "upstream" }, keys: [makeKey(3, "openai", "Old project", 0, { verification_state: "invalid" })] });
+test("an upstream API without a usable key warns beside its provider", async ({ page }) => {
+  await providerKeys(page, { sources: { openai: "upstream", xai: "upstream" }, keys: [makeKey(3, "openai", "Old project", 0, { verification_state: "invalid" })] });
   await page.goto(PAGE);
   const section = page.locator("#provider-openai");
-  await expect(section).toContainText("Provider API key");
-  await expect(section.getByRole("status")).toContainText("/v1 is answered by a provider API key, but no OpenAI key is usable: its requests fail (503)");
+  await expect(section.getByRole("status")).toHaveText("No key here can be used: requests to /v1 fail (503).");
+  // Nothing answers, so nothing claims that these keys do.
+  await expect(section).not.toContainText("billed to your OpenAI account");
+  await expect(page.locator("#provider-xai")).toContainText("/grok/v1 needs one: until then its requests fail (503).");
+  await expect(page.getByText("2 providers need a key that works", { exact: true })).toBeVisible();
 });
 
 test("a fallback API without a usable key says the subscription answers instead", async ({ page }) => {
   await providerKeys(page, { sources: { openai: "upstream" }, fallbacks: { openai: "emulated" }, keys: [makeKey(1, "openai", "Primary", 0)] });
   await page.goto(PAGE);
   const section = page.locator("#provider-openai");
-  await expect(section).toContainText("Provider API key, then subscription");
+  await expect(section).toContainText("Answers /v1, billed to your OpenAI account.");
+  await expect(await finePrint(page, "OpenAI")).toHaveText("A subscription takes over when no key can answer.");
   await rowAction(page, "Primary", "Pause key");
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("/v1 is answered by Provider API key, then subscription, so a subscription answers its requests instead, spending subscription quota");
+  await expect(dialog).toContainText("It is the last usable OpenAI key: a subscription answers /v1 instead, and uses up its limit.");
   await expect(dialog).not.toContainText("503");
 });
 
-test("the retired /admin/provider-keys URL and Provider keys tab open the provider's tab", async ({ page }) => {
+test("every retired address of a provider's keys opens the tab at that provider", async ({ page }) => {
   await providerKeys(page);
   await page.goto("/admin/provider-keys#provider-xai");
-  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=xai$/);
-  await expect(page.locator("#provider-xai")).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=provider-keys#provider-xai$/);
+  await expect(page.locator("#provider-xai")).toBeInViewport();
   await page.goto("/admin/provider-keys");
-  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=openai$/);
-  await expect(page.getByRole("tab", { name: "OpenAI keys" })).toHaveAttribute("aria-selected", "true");
-  await page.goto("/admin/api-keys?tab=provider-keys#provider-anthropic");
-  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=anthropic#provider-anthropic$/);
-  await expect(page.getByRole("tab", { name: "Anthropic keys" })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=provider-keys$/);
+  await expect(page.getByRole("tab", { name: "Provider keys" })).toHaveAttribute("aria-selected", "true");
+  // The time when every provider had its own tab.
+  for (const provider of ["openai", "anthropic", "xai", "moonshot"]) {
+    await page.goto(`/admin/api-keys?tab=${provider}`);
+    await expect(page).toHaveURL(new RegExp(`/admin/api-keys\\?tab=provider-keys#provider-${provider}$`));
+    await expect(page.locator(`#provider-${provider}`)).toBeInViewport();
+  }
 });
 
 test("shows loading, then a denial without retry", async ({ page }) => {
   const state = await providerKeys(page, { list: "hold" });
   await page.goto(PAGE);
-  await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading provider keys" })).toBeVisible();
   state.control.list = "deny";
   state.releaseList();
   await expect(page.getByText("No access", { exact: true })).toBeVisible();
@@ -282,7 +294,7 @@ test("shows loading, then a denial without retry", async ({ page }) => {
 test("a load failure offers retry and recovers", async ({ page }) => {
   const state = await providerKeys(page, { list: "fail" });
   await page.goto(PAGE);
-  await expect(page.getByRole("alert")).toContainText("Could not load provider keys: Database unavailable");
+  await expect(page.getByRole("alert")).toContainText("Could not load the provider keys: Database unavailable");
   state.control.list = "ok";
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(rowOf(page, "Primary")).toBeVisible();
@@ -293,8 +305,8 @@ test("a failed refresh keeps the loaded keys and says so", async ({ page }) => {
   await providerKeys(page, { list: "fail-after-first" });
   await page.goto(PAGE);
   await expect(rowOf(page, "Primary")).toBeVisible();
-  await rowAction(page, "Primary", "Verify key");
-  await expect(page.getByRole("alert").filter({ hasText: "Refresh failed. Showing previously loaded keys." })).toBeVisible({ timeout: 10_000 });
+  await rowAction(page, "Primary", "Check key");
+  await expect(page.getByRole("status").filter({ hasText: "Could not refresh the provider keys: Database unavailable. Showing the last successful load." })).toBeVisible({ timeout: 10_000 });
   await expect(rowOf(page, "Primary")).toBeVisible();
 });
 
@@ -302,23 +314,29 @@ test("without keys.manage the page is read-only", async ({ page }) => {
   const state = await providerKeys(page, { capabilities: CAPABILITIES.filter((c) => c !== "keys.manage") });
   await page.goto(PAGE);
   await expect(rowOf(page, "Primary")).toBeVisible();
-  await expect(page.getByText("Read-only: adding, changing, ordering and deleting provider keys requires the keys.manage capability.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add key", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("tabpanel", { name: "Provider keys" })).toContainText("Read only. Changes need keys.manage.");
+  await expect(page.getByRole("button", { name: /^Add / })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Actions for / })).toHaveCount(0);
-  await page.goto(tabPage("xai"));
-  await expect(page.locator("#provider-xai")).toContainText("No xAI keys");
-  await expect(page.getByRole("button", { name: "Add xAI key" })).toHaveCount(0);
+  await expect(page.locator("#provider-xai")).toContainText("A subscription answers /grok/v1");
+  // A key still opens, with its facts and nothing to change.
+  await openKey(page, "Primary");
+  const sheet = page.getByRole("dialog", { name: "Primary" });
+  await expect(sheet.getByTestId("provider-key-detail")).toContainText("https://api.openai.com/v1");
+  await expect(sheet.locator("input")).toHaveCount(0);
+  await expect(sheet.getByRole("button")).toHaveText(["Close"]);
   expect(mutating(state.writes)).toEqual([]);
 });
 
-test("a switched-off engine hides its provider's tab and a link to it says why", async ({ page }) => {
+test("a switched-off engine hides its provider's keys and a link to them says why", async ({ page }) => {
   await providerKeys(page, { disabledEngines: ["claude"] });
   await page.goto(PAGE);
   await expect(rowOf(page, "Primary")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Anthropic keys" })).toHaveCount(0);
-  await page.goto(tabPage("anthropic"));
+  await expect(page.locator("#provider-anthropic")).toHaveCount(0);
+  await expect(page.getByText("1 item from switched-off engines is hidden.", { exact: false })).toBeVisible();
+  await page.goto(`${PAGE}#provider-anthropic`);
   await expect(page.getByText("Claude is switched off", { exact: true })).toBeVisible();
   await expect(page.getByText("1 stored key is kept.", { exact: false })).toBeVisible();
+  await expect(page.locator("#provider-anthropic").getByRole("link", { name: "Open Engines" })).toBeVisible();
   await expect(rowOf(page, "Claude team")).toHaveCount(0);
 });
 
@@ -340,38 +358,42 @@ test("reflows at 320 px without horizontal overflow", async ({ page }) => {
 
 test("adding a key chains a verification and shows its verdict", async ({ page }) => {
   const state = await providerKeys(page, { verdict: { verification_state: "valid", verification_reason: "restricted (HTTP 403)" } });
-  await page.goto(tabPage("xai"));
-  await page.getByRole("button", { name: "Add key", exact: true }).click();
+  await page.goto(PAGE);
+  await page.getByRole("button", { name: "Add xAI key", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("xAI · its key answers /grok/v1");
+  const provider = dialog.getByRole("radio", { name: "xAI", exact: true });
+  await expect(provider).toBeChecked();
+  await expect(provider).toHaveAccessibleDescription("For /grok/v1");
   // xAI has no price table: no credit fields.
-  await expect(dialog.getByLabel("Monthly API credit (optional)")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Address", exact: true }).click();
+  await expect(dialog.getByLabel("Address", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Monthly credit", { exact: true })).toHaveCount(0);
   await dialog.getByLabel("Name").fill("Grok research");
   const keyField = dialog.getByLabel("API key");
   await expect(keyField).toHaveAttribute("type", "password");
   await keyField.fill("xai-0123456789abcdef0123");
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
-  await expect(dialog.getByRole("status").filter({ hasText: "Saved and verified: xAI accepted the key with limited rights (restricted (HTTP 403))." })).toBeVisible();
+  await expect(dialog.getByRole("status").filter({ hasText: "xAI accepts the key with limited rights (restricted (HTTP 403))." })).toBeVisible();
   expect(mutating(state.writes)).toEqual([
     { method: "POST", path: "/admin/provider-keys", body: { provider: "xai", label: "Grok research", key: "xai-0123456789abcdef0123" } },
     { method: "POST", path: "/admin/provider-keys/100/verify", body: {} },
   ]);
-  await expect(dialog.getByRole("button", { name: "Verify again" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Check again" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(region(page, "xAI").locator("tr[data-key-id]")).toHaveText([/Grok research/]);
+  await expect(region(page, "xAI").locator("[data-key-id]")).toHaveText([/Grok research/]);
 });
 
-test("a rejected key can be verified again from the dialog", async ({ page }) => {
+test("a rejected key can be checked again from the sheet", async ({ page }) => {
   const state = await providerKeys(page, { verdict: { verification_state: "invalid", verification_reason: "HTTP 401" } });
-  await page.goto(tabPage("xai"));
+  await page.goto(PAGE);
   await page.getByRole("button", { name: "Add xAI key", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name").fill("Wrong key");
   await dialog.getByLabel("API key").fill("xai-0123456789abcdef0123");
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
-  await expect(dialog.getByRole("status").filter({ hasText: "Saved, but xAI rejected the key (HTTP 401). It is skipped in failover until you replace it." })).toBeVisible();
-  await dialog.getByRole("button", { name: "Verify again", exact: true }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "xAI rejects the key (HTTP 401). No request uses it until you replace it." })).toBeVisible();
+  await dialog.getByRole("button", { name: "Check again", exact: true }).click();
   await expect.poll(() => mutating(state.writes).map((w) => w.path)).toEqual(["/admin/provider-keys", "/admin/provider-keys/100/verify", "/admin/provider-keys/100/verify"]);
 });
 
@@ -381,66 +403,70 @@ test("field errors stay beside their field and keep the draft", async ({ page })
   await page.getByRole("button", { name: "Add key", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
-  await expect(dialog).toContainText("Name the key, for example the account or project it belongs to.");
+  await expect(dialog).toContainText("Name the key, for example after the account it belongs to.");
   await expect(dialog).toContainText("Paste the API key.");
   expect(mutating(state.writes)).toEqual([]);
 
   await dialog.getByLabel("Name").fill("Pasted the wrong thing");
   await dialog.getByLabel("API key").fill("sk-cdx-0123456789abcdef0123");
-  await dialog.getByLabel("Base URL (optional)").fill("ftp://example.com");
+  const fold = dialog.getByRole("button", { name: /^Monthly credit and address/ });
+  await fold.click();
+  await dialog.getByLabel("Address", { exact: true }).fill("ftp://example.com");
+  await fold.click();
+  await expect(dialog.getByLabel("Address", { exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
+  // The folded field opens for its error.
   await expect(dialog).toContainText("Enter a full URL that starts with https://.");
   expect(mutating(state.writes)).toEqual([]);
 
-  await dialog.getByLabel("Base URL (optional)").fill("");
+  await dialog.getByLabel("Address", { exact: true }).fill("");
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
   await expect(dialog.getByLabel("API key")).toHaveAttribute("aria-invalid", "true");
-  await expect(dialog).toContainText("This is a gateway key issued by this orchestrator, not a provider API key.");
+  await expect(dialog).toContainText("This is an app key of this server, not a provider key. Paste a key from your provider account.");
   await expect(dialog.getByLabel("Name")).toHaveValue("Pasted the wrong thing");
-  // A refused save is never followed by a verification.
+  // A refused save is never followed by a check.
   expect(mutating(state.writes).map((w) => w.path)).toEqual(["/admin/provider-keys"]);
 });
 
 test("editing sends only the changed fields and never prefills the key", async ({ page }) => {
   const state = await providerKeys(page);
   await page.goto(PAGE);
-  await rowAction(page, "Primary", "Edit key");
+  await openKey(page, "Primary");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Edit Primary" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Primary", exact: true })).toBeVisible();
   await expect(dialog.getByLabel("Name")).toHaveValue("Primary");
   await expect(dialog.getByLabel("New API key")).toHaveValue("");
   await expect(dialog.getByLabel("New API key")).toHaveAttribute("type", "password");
-  await expect(dialog.getByRole("button", { name: "Save key", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
 
-  // A rename is not a new credential: no verification follows.
+  // A rename is not a new credential: no check follows.
   await dialog.getByLabel("Name").fill("Primary account");
-  await dialog.getByRole("button", { name: "Save key", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(mutating(state.writes)).toEqual([{ method: "PATCH", path: "/admin/provider-keys/1", body: { label: "Primary account" } }]);
   await expect(rowOf(page, "Primary account")).toBeVisible();
 
-  // A new base URL is checked again.
-  await rowAction(page, "Primary account", "Edit key");
-  await dialog.getByLabel("Base URL (optional)").fill("https://eu.api.openai.com/v1");
-  await dialog.getByRole("button", { name: "Save key", exact: true }).click();
-  await expect(dialog.getByRole("status").filter({ hasText: "Saved and verified: OpenAI accepted the key." })).toBeVisible();
+  // A new address is checked again.
+  await openKey(page, "Primary account");
+  await dialog.getByRole("button", { name: /^Monthly credit and address/ }).click();
+  await dialog.getByLabel("Address", { exact: true }).fill("https://eu.api.openai.com/v1");
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "OpenAI accepts the key." })).toBeVisible();
   expect(mutating(state.writes).slice(1)).toEqual([
     { method: "PATCH", path: "/admin/provider-keys/1", body: { base_url: "https://eu.api.openai.com/v1" } },
     { method: "POST", path: "/admin/provider-keys/1/verify", body: {} },
   ]);
 });
 
-test("closing a dirty dialog asks before discarding", async ({ page }) => {
+test("closing a dirty sheet asks before discarding", async ({ page }) => {
   await providerKeys(page);
   await page.goto(PAGE);
   await page.getByRole("button", { name: "Add key", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name").fill("Half typed");
-  const prompts: string[] = [];
-  page.once("dialog", async (prompt) => { prompts.push(prompt.message()); await prompt.dismiss(); });
   await page.keyboard.press("Escape");
+  await answerDraft(page, "Discard the new key?", "Keep editing");
   await expect(dialog.getByLabel("Name")).toHaveValue("Half typed");
-  expect(prompts).toEqual(["Discard this provider key?"]);
 });
 
 test("Move up and Move down reorder by posting the full order", async ({ page }) => {
@@ -450,7 +476,7 @@ test("Move up and Move down reorder by posting the full order", async ({ page })
   await expect(page.getByRole("menuitem", { name: "Move up", exact: true })).toBeDisabled();
   await page.keyboard.press("Escape");
   await rowAction(page, "Backup", "Move up");
-  await expect(region(page, "OpenAI").locator("tr[data-key-id]")).toHaveText([/Backup/, /Primary/, /Old project/]);
+  await expect(region(page, "OpenAI").locator("[data-key-id]")).toHaveText([/Backup/, /Primary/, /Old project/]);
   expect(mutating(state.writes)).toEqual([{ method: "POST", path: "/admin/provider-keys/order", body: { provider: "openai", ids: [2, 1, 3] } }]);
   await expect(page.getByText("Backup moved to position 1 of the keys without a credit")).toBeAttached();
 });
@@ -464,14 +490,14 @@ test("deleting names the failover consequence before it runs", async ({ page }) 
   await rowAction(page, "Primary", "Delete key");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Delete Primary?" })).toBeVisible();
-  await expect(dialog).toContainText("The OpenAI key sk-…0001 is removed from this server.");
-  await expect(dialog).toContainText("It is the key in use. The next key, Second, takes over.");
+  await expect(dialog).toContainText("The OpenAI key sk-…0001 is removed from this server and cannot be restored.");
+  await expect(dialog).toContainText("It is in use now. Second takes over.");
   await dialog.getByRole("button", { name: "Delete key", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(rowOf(page, "Primary")).toHaveCount(0);
 
   await rowAction(page, "Second", "Delete key");
-  await expect(dialog).toContainText("It is the last usable OpenAI key. /v1 is answered by Provider API key, so its requests fail (503)");
+  await expect(dialog).toContainText("It is the last usable OpenAI key: requests to /v1 fail (503) until there is another one.");
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(rowOf(page, "Second")).toBeVisible();
   expect(mutating(state.writes)).toEqual([{ method: "DELETE", path: "/admin/provider-keys/1", body: null }]);
@@ -495,13 +521,14 @@ test("uses a chosen key first and stops on request", async ({ page }) => {
   await expect(rowOf(page, "Second")).toContainText("In use");
   await expect(rowOf(page, "Second")).toContainText("Preferred");
   await expect(rowOf(page, "Primary")).not.toContainText("In use");
-  await expect(page.locator("#provider-openai")).toContainText("Requests go to Second, then Primary.");
-  await expect(page.getByTestId("preferred-summary")).toContainText("Second is used first, ahead of this order. When the provider refuses it, the next key takes over until it works again.");
-  await expect(page.getByRole("tabpanel", { name: "OpenAI keys" }).getByRole("status").filter({ hasText: "Second is now used first" })).toBeAttached();
+  await expect(rowOf(page, "Primary")).toContainText("Next");
+  await expect(page.getByTestId("preferred-summary")).toHaveText("Second goes first.");
+  await expect(await finePrint(page, "OpenAI")).toContainText("If OpenAI refuses Second, the next key takes over.");
+  await expect(page.getByRole("tabpanel", { name: "Provider keys" }).getByRole("status").filter({ hasText: "Second now goes first" })).toBeAttached();
 
   // Deleting a key that is not in use says nothing changes for traffic.
   await rowAction(page, "Primary", "Delete key");
-  await expect(page.getByRole("dialog")).toContainText("It is not the key in use, so requests still go to Second");
+  await expect(page.getByRole("dialog")).toContainText("It is not in use now. Requests keep going to Second.");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
 
   await rowAction(page, "Second", "Stop using this key first");
@@ -520,7 +547,7 @@ test("pausing the last usable key of an upstream API asks first", async ({ page 
   await rowAction(page, "Primary", "Pause key");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Pause Primary?" })).toBeVisible();
-  await expect(dialog).toContainText("its requests fail (503)");
+  await expect(dialog).toContainText("requests to /v1 fail (503)");
   expect(mutating(state.writes)).toEqual([]);
   await dialog.getByRole("button", { name: "Pause key", exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -528,10 +555,10 @@ test("pausing the last usable key of an upstream API asks first", async ({ page 
   expect(mutating(state.writes)).toEqual([{ method: "POST", path: "/admin/provider-keys/1/state", body: { state: "paused" } }]);
 });
 
-test("the verify row action shows the provider's verdict in the row", async ({ page }) => {
+test("checking a key shows the provider's verdict in the row", async ({ page }) => {
   const state = await providerKeys(page, { verdict: { verification_state: "invalid", verification_reason: "HTTP 401" } });
-  await page.goto(tabPage("anthropic"));
-  await rowAction(page, "Claude team", "Verify key");
+  await page.goto(PAGE);
+  await rowAction(page, "Claude team", "Check key");
   await expect(rowOf(page, "Claude team")).toContainText("Rejected");
   await expect(page.getByText("Claude team: Rejected, HTTP 401")).toBeAttached();
   expect(mutating(state.writes)).toEqual([{ method: "POST", path: "/admin/provider-keys/4/verify", body: {} }]);
@@ -546,15 +573,16 @@ test("a key's monthly credit: bar, reset order, no pointer, and a correction", a
     ],
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(tabPage("anthropic"));
+  await page.goto(PAGE);
   // Credit left by soonest reset first, then the key without a credit.
-  await expect(region(page, "Anthropic").locator("tr[data-key-id]")).toHaveText([/Max plan/, /Team org/, /Pay as you go/]);
-  await expect(page.locator("#provider-anthropic")).toContainText("Requests go to Max plan, then Team org, then Pay as you go.");
+  await expect(region(page, "Anthropic").locator("[data-key-id]")).toHaveText([/Max plan/, /Team org/, /Pay as you go/]);
   await expect(rowOf(page, "Max plan")).toContainText("In use");
-  await expect(rowOf(page, "Team org")).toContainText("$143 of $200 left · resets 20 Dec");
+  await expect(rowOf(page, "Team org")).toContainText("Next");
+  await expect(rowOf(page, "Team org")).toContainText("$57 of $200 used");
+  await expect(rowOf(page, "Team org")).toContainText("resets 20 Dec");
   // The meter's name carries what it shows and that the figure is this server's estimate.
   await expect(rowOf(page, "Team org").getByRole("button", {
-    name: "Monthly credit of Team org: 72% $143 of $200 left · resets 20 Dec (00:00 UTC), an estimate by this server",
+    name: "Monthly credit of Team org: $57 of $200 used · resets 20 Dec (00:00 UTC), an estimate by this server",
     exact: true,
   })).toBeVisible();
   await expect(rowOf(page, "Pay as you go")).toContainText("No monthly credit");
@@ -565,11 +593,11 @@ test("a key's monthly credit: bar, reset order, no pointer, and a correction", a
   await expect(page.getByRole("menuitem", { name: "Move up", exact: true })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Correct credit left…", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("This server estimates $143 of $200 left until 20 Dec.");
-  await dialog.getByLabel("Amount (USD)").fill("50");
+  await expect(dialog).toContainText("This server estimates $143 of $200 left until 20 Dec. Enter what Anthropic shows.");
+  await dialog.getByLabel("Amount in US dollars").fill("50");
   await dialog.getByRole("button", { name: "Save correction", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(rowOf(page, "Team org")).toContainText("$50 of $200 left");
+  await expect(rowOf(page, "Team org")).toContainText("$150 of $200 used");
   expect(mutating(state.writes)).toEqual([{ method: "POST", path: "/admin/provider-keys/1/credit", body: { remaining_cents: 5_000 } }]);
 
   const axe = await new AxeBuilder({ page }).include("main").analyze();
@@ -577,7 +605,7 @@ test("a key's monthly credit: bar, reset order, no pointer, and a correction", a
 });
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`an API that drains the monthly credit says what is left, who answers and which keys it does not use (${colorScheme})`, async ({ page }) => {
+  test(`an API that drains the monthly credit says what is used, who answers and which keys it does not use (${colorScheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     const state = await providerKeys(page, {
       sources: { anthropic: "upstream" }, fallbacks: { anthropic: "credit_drain" },
@@ -588,15 +616,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       ],
     });
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(tabPage("anthropic"));
+    await page.goto(PAGE);
     const section = page.locator("#provider-anthropic");
     const summary = page.getByTestId("drain-summary");
-    await expect(section).toContainText("Monthly credit, then subscription");
-    await expect(summary).toHaveText("$143 of $400 monthly credit left across 2 keys. Team org answers /anthropic/v1 now; when the credit is used up, a subscription does. The next renewal is on 12 Dec (00:00 UTC).");
-    await expect(section).toContainText("Requests go to Team org, then to a subscription.");
+    await expect(summary).toHaveText("$257 of $400 monthly credit used");
+    await expect(await finePrint(page, "Anthropic")).toHaveText("/anthropic/v1 spends only the monthly credit of 2 keys. Once it is used up, a subscription answers until the next one renews on 12 Dec.");
     await expect(rowOf(page, "Team org")).toContainText("In use");
-    await expect(rowOf(page, "Max plan")).toContainText("Not used until the credit renews");
-    await expect(rowOf(page, "Pay as you go")).toContainText("Not used by /anthropic/v1: no monthly credit");
+    // A used-up credit is part of the plan while another key or the subscription answers: said once, without red.
+    await expect(rowOf(page, "Max plan")).toContainText("Used up");
+    await expect(rowOf(page, "Max plan").getByText("Used up", { exact: true })).not.toHaveClass(/text-destructive/);
+    await expect(rowOf(page, "Pay as you go")).toContainText("Not used: no monthly credit");
     await page.screenshot({ path: `test-results/credit-drain-table-${colorScheme}.png`, fullPage: true });
     const axe = await new AxeBuilder({ page }).include("main").analyze();
     expect(axe.violations.filter((v) => ["critical", "serious"].includes(v.impact ?? ""))).toEqual([]);
@@ -610,7 +639,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     // The last credit goes: the subscription answers now, no key is in use.
     Object.assign(state.keys.find((k) => k.id === 1)!, { credit: makeCredit(20_000, 20, { spent_cents: 20_000, remaining_cents: 0, exhausted: true }) });
     await page.reload();
-    await expect(summary).toContainText("The monthly credit is used up: a subscription answers /anthropic/v1 now.");
+    await expect(summary).toHaveText("Monthly credit used up: a subscription answers until 12 Dec.");
+    await expect(await finePrint(page, "Anthropic")).toHaveText("/anthropic/v1 spends only monthly credit. The next one renews on 12 Dec.");
     await expect(section.getByText("In use", { exact: true })).toHaveCount(0);
   });
 }
@@ -622,29 +652,28 @@ test("a preferred key whose credit is used up is on hold and the normal order ap
       makeKey(2, "anthropic", "Max plan", 1, { credit: makeCredit(20_000, 12) }),
     ],
   });
-  await page.goto(tabPage("anthropic"));
+  await page.goto(PAGE);
   await expect(rowOf(page, "Max plan")).toContainText("In use");
   await rowAction(page, "Team org", "Use this key first");
   await expect(rowOf(page, "Team org")).toContainText("Preferred, on hold");
   await expect(rowOf(page, "Max plan")).toContainText("In use");
-  await expect(page.getByTestId("preferred-summary")).toContainText(
-    "Team org is chosen to be used first, but its credit is used up: the order above applies until it can be used again.",
-  );
+  await expect(page.getByTestId("preferred-summary")).toHaveText("Team org is on hold: its credit is used up. The usual order applies.");
   expect(mutating(state.writes)).toEqual([{ method: "POST", path: "/admin/provider-keys/preferred", body: { provider: "anthropic", key_id: 1 } }]);
 });
 
-test("entering a credit in the key dialog sends cents and the reset day", async ({ page }) => {
+test("entering a credit in the key's sheet sends cents and the reset day", async ({ page }) => {
   const state = await providerKeys(page);
   await page.goto(PAGE);
-  await rowAction(page, "Primary", "Edit key");
+  await openKey(page, "Primary");
   const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /^Monthly credit and address/ }).click();
   await expect(dialog.getByLabel("Renews on day")).toBeDisabled();
-  await dialog.getByLabel("Monthly API credit (optional)").fill("200");
-  await dialog.getByRole("button", { name: "Save key", exact: true }).click();
-  await expect(dialog).toContainText("Enter the day of the month the credit renews");
+  await dialog.getByLabel("Monthly credit", { exact: true }).fill("200");
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(dialog).toContainText("Enter the day it renews, as on your billing page.");
   await dialog.getByLabel("Renews on day").fill("12");
-  await dialog.getByRole("button", { name: "Save key", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(mutating(state.writes)).toEqual([{ method: "PATCH", path: "/admin/provider-keys/1", body: { credit_cents: 20_000, credit_reset_day: 12 } }]);
-  await expect(rowOf(page, "Primary")).toContainText("$200 of $200 left · resets 12 Dec");
+  await expect(rowOf(page, "Primary")).toContainText("$0 of $200 used");
 });

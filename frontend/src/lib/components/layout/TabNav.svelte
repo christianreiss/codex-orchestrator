@@ -4,6 +4,8 @@
   import { page } from "$app/state";
   import { base } from "#lib/utils/base-path.ts";
   import { cn } from "#lib/utils/cn.ts";
+  import { edgeFade } from "#lib/utils/edge-fade.ts";
+  import { slideIndicator } from "#lib/utils/slide-indicator.ts";
   import { Badge } from "#lib/components/ui/badge/index.ts";
 
   export type TabNavItem = {
@@ -12,16 +14,17 @@
     label: string;
     icon?: Component;
     badge?: string | number;
-    /** A count that waits on the operator takes the warning pill; plain counts stay neutral (C1). */
-    badgeVariant?: "secondary" | "warning";
+    /** A count that waits on the operator takes the attention pill; plain counts stay neutral (C1). */
+    badgeVariant?: "secondary" | "attention";
     /** What the badge counts, for screen readers ("2 questions wait for your answer"). */
     badgeLabel?: string;
-    group?: string;
     /**
      * Base-inclusive path prefix that lights this tab, when it differs from
      * `href` (a tab linking to `/logs/events` that also owns `/logs/mcp`).
      */
     activePath?: string;
+    /** For tabs whose choice lives in the query, not in the path: once one item says, the path decides nothing. */
+    active?: boolean;
   };
 
   type Props = HTMLAttributes<HTMLElement> & {
@@ -46,6 +49,7 @@
   // Longest matching href wins, so a nested route's tab (e.g. /authoring/agents)
   // takes precedence over its parent (e.g. /authoring) instead of both lighting up.
   const activeHref = $derived.by(() => {
+    if (items.some((item) => item.active !== undefined)) return items.find((item) => item.active)?.href ?? null;
     let best: string | null = null;
     for (const item of items) {
       const itemPath = stripBase(item.activePath ?? item.href);
@@ -59,6 +63,7 @@
 
   // On a phone the strip scrolls; bring the current tab into view so it is not clipped at the edge.
   let strip = $state<HTMLElement | null>(null);
+  let mark = $state<HTMLElement>();
   $effect(() => {
     // Counts arrive after the first paint and widen the tabs, so re-run when the items change too.
     activeHref;
@@ -71,30 +76,15 @@
     return () => cancelAnimationFrame(frame);
   });
 
-  type Group = { group: string | undefined; items: TabNavItem[] };
-  const groups = $derived.by(() => {
-    const out: Group[] = [];
-    for (const item of items) {
-      let bucket = out.find((g) => g.group === item.group);
-      if (!bucket) {
-        bucket = { group: item.group, items: [] };
-        out.push(bucket);
-      }
-      bucket.items.push(item);
-    }
-    return out;
-  });
 </script>
 
 {#snippet tab(item: TabNavItem)}
-  {@const active = activeHref !== null && stripBase(item.activePath ?? item.href) === activeHref}
+  {@const active = activeHref !== null && (item.active ?? stripBase(item.activePath ?? item.href) === activeHref)}
   <a
     href={item.href}
     class={cn(
-      "-mb-px inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-body font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-      active
-        ? "border-primary text-foreground"
-        : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
+      "relative inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-t-md px-3 text-body font-medium transition-colors duration-operator focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+      active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
     )}
     aria-current={active ? "page" : undefined}
   >
@@ -109,9 +99,14 @@
   </a>
 {/snippet}
 
-<nav class={cn("min-w-0 max-w-full border-b", className)} {...rest}>
-  <div bind:this={strip} class="flex min-w-0 gap-1 overflow-x-auto">
-    {#each items as item (item.href)}
+<!-- The hairline belongs to the nav, not to the strip, so it stays whole while the strip scrolls. -->
+<nav class={cn("relative isolate min-w-0 max-w-full after:absolute after:inset-x-0 after:bottom-0 after:-z-10 after:h-px after:bg-border", className)} {...rest}>
+  <!-- The strip reaches 12 px past the text on both sides, so the first tab starts where the page does. The line under
+       the current tab slides to the next one. An edge with more tabs behind it fades. -->
+  <div bind:this={strip} use:slideIndicator={{ active: '[aria-current="page"]', mark }} use:edgeFade class="edge-fade relative isolate -mx-3 flex min-w-0 overflow-x-auto [scrollbar-width:none]">
+    <span bind:this={mark} class="pointer-events-none absolute left-0 top-0 -z-10 opacity-0 transition-[transform,width,height,opacity] duration-200 ease-operator after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary" aria-hidden="true"></span>
+    <!-- Keyed by name: an address carries the page's filters and changes while one is typed. -->
+    {#each items as item (item.label)}
       {@render tab(item)}
     {/each}
   </div>

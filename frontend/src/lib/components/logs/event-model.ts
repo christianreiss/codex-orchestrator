@@ -34,23 +34,7 @@ export function parseMaybe(value: unknown): unknown {
   }
 }
 
-/** Compact one-line JSON for a details column. */
-export function detailsToString(details: unknown): string {
-  if (details === null || details === undefined) return "";
-  const parsed = parseMaybe(details);
-  if (typeof parsed === "string") return parsed;
-  try {
-    return JSON.stringify(parsed);
-  } catch {
-    return String(parsed);
-  }
-}
-
-export function truncate(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
-/** Full payload of a change row, for the copy button and the expanded view. */
+/** Full payload of a change row, for the copy button and the raw view. */
 export function changePayload(row: AdminAuditLogRow): Record<string, unknown> {
   return {
     id: row.id,
@@ -65,7 +49,31 @@ export function pageCountFor(total: number, size = PAGE_SIZE): number {
   return Math.max(1, Math.ceil(total / size));
 }
 
-export function paginate<T>(items: T[], page: number, size = PAGE_SIZE): T[] {
-  const current = Math.min(Math.max(1, page), pageCountFor(items.length, size));
-  return items.slice((current - 1) * size, current * size);
+export interface Day<T> { id: string; label: string; rows: T[] }
+
+/** Rows, newest first, under the local calendar day they happened on: Today, Yesterday, then the date (with its year once it is another one). */
+export function byDay<T extends { created_at?: string | null }>(rows: readonly T[], now = new Date(), locale?: string): Day<T>[] {
+  const id = (date: Date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+  const today = id(now);
+  const yesterday = id(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const days: Day<T>[] = [];
+  for (const row of rows) {
+    const date = row.created_at ? new Date(row.created_at) : null;
+    const key = date && !Number.isNaN(date.getTime()) ? id(date) : "unknown";
+    if (days.at(-1)?.id !== key) {
+      const label = key === "unknown" ? "Unknown time" : key === today ? "Today" : key === yesterday ? "Yesterday"
+        : date!.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", ...(date!.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+      days.push({ id: key, label, rows: [] });
+    }
+    days.at(-1)!.rows.push(row);
+  }
+  return days;
+}
+
+/** How many entries arrived since `shown` was read, under the same filters. */
+export function arrivals(shown: { rows: readonly AdminAuditLogRow[]; total: number }, fresh: { rows: readonly AdminAuditLogRow[]; total: number }, page: number): number {
+  const known = new Set(shown.rows.map((row) => String(row.id)));
+  const first = fresh.rows.findIndex((row) => known.has(String(row.id)));
+  // On the first page the unknown rows on top are the new ones; further back only the total tells.
+  return Math.max(0, fresh.total - shown.total, page === 1 ? (first === -1 ? fresh.rows.length : first) : 0);
 }

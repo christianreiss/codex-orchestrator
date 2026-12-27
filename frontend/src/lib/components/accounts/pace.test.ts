@@ -71,10 +71,18 @@ it("an aged reading is a lower bound with its report time", () => {
   const aged = structuredClone(examples.room);
   aged.accounts[0].long.freshness = "aged";
   aged.accounts[0].long.observed_at = "2026-11-28T10:00:00.000Z";
-  assert.deepEqual(pace.agedReadings(aged), [{ account_id: 1, label: "Private", used: "≥86 %", observed_at: "2026-11-28T10:00:00.000Z" }]);
+  assert.deepEqual(pace.agedReadings(aged), [{ account_id: 1, label: "Private", used: "≥86%", observed_at: "2026-11-28T10:00:00.000Z" }]);
   assert.deepEqual(pace.agedReadings(examples.room), []);
-  assert.equal(pace.usedText({ used_percent: 15.6, freshness: "fresh" }), "16 %");
-  assert.equal(pace.usedText({ used_percent: 0, freshness: "assumed_reset" }), "0 % (assumed)");
+  assert.equal(pace.usedText({ used_percent: 15.6, freshness: "fresh" }), "16%");
+  assert.equal(pace.usedText({ used_percent: 0, freshness: "assumed_reset" }), "0% (assumed)");
+});
+
+it("counts and rounds a span as the server does in its own sentences", () => {
+  // The cases of the server's `spanText`: minutes up to an hour and a half, hours up to two days, then days.
+  const spans: Array<[number, string]> = [[0.2, "1 min"], [40, "40 min"], [89, "89 min"], [90, "2 h"], [545, "9 h"], [47 * 60, "47 h"], [48 * 60, "2 d"], [51 * 60, "2 d 3 h"], [140.8 * 60, "5 d 21 h"], [168 * 60, "7 d"]];
+  for (const [minutes, text] of spans) assert.equal(pace.spanText(minutes * 60_000), text, `${minutes} min`);
+  assert.equal(pace.inText("2026-12-06T05:48:00Z", "2026-11-30T09:00:00Z"), "in 5 d 21 h");
+  assert.equal(pace.inText("2026-11-30T09:00:30Z", "2026-11-30T09:00:00Z"), "now");
 });
 
 it("shows engines in fleet order and tolerates a response without engines", () => {

@@ -26,7 +26,7 @@ const FIELD_FAMILIES: Record<"audit_days" | "quota_days" | "history_hours", Rete
   quota_days: ["quota"],
   history_hours: ["portal", "conversations"],
 };
-/** Families the server deletes only while automatic cleanup is on. */
+/** Families the server deletes only while Automatic deletion is on. */
 const ARMED_ONLY: ReadonlySet<RetentionFamily> = new Set(["auditlogs", "adminaudit", "quota", "receipts"]);
 
 /** Families whose period the draft shortens and that a cleanup pass deletes under the saved on/off state. */
@@ -39,7 +39,7 @@ export function shortenedFamilies(saved: RetentionPolicy, next: RetentionPolicy)
   return out;
 }
 
-/** Families that turning automatic cleanup on starts deleting. */
+/** Families that turning Automatic deletion on starts deleting. */
 export const ARMING_FAMILIES: RetentionFamily[] = ["auditlogs", "adminaudit", "quota", "receipts"];
 
 export function eligibleCount(families: readonly RetentionFamily[], preview: Partial<Record<string, { eligible: number }>> | undefined): number {

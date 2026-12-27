@@ -6,6 +6,6 @@
   let { class: className, children, ...rest }: Props = $props();
 </script>
 
-<div class={cn("flex flex-col space-y-2 text-center sm:text-left", className)} {...rest}>
+<div class={cn("flex flex-col space-y-1 pr-8 text-left", className)} {...rest}>
   {@render children?.()}
 </div>

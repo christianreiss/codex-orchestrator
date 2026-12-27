@@ -213,7 +213,7 @@ export class SetupStatusService {
       ...([{
         id: 'server_cleanup',
         complete: serverRetentionPolicy(owner.state.snapshot()).armed,
-        label: 'Turn on automatic cleanup of audit, quota and command history',
+        label: 'Turn on automatic deletion of audit, quota and command history',
         href: '/admin/settings?group=retention',
       }]),
     ];

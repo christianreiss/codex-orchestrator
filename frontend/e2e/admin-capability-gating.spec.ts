@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fixture, installFixtures } from "./admin-fixtures";
 
 // Actions a role cannot perform are not offered, or are disabled with the capability named. Mocked admin routes.
 const stamp = new Date().toISOString();
@@ -50,15 +51,16 @@ test("the N shortcut and its line in the shortcut list follow the capability", a
   await page.keyboard.press("?");
   const list = page.getByRole("dialog");
   await expect(list).toBeVisible();
-  await expect(list).not.toContainText("Register a new host");
-  await expect(list).not.toContainText("Open or close Chatty");
+  await expect(list).toContainText("Search");
+  await expect(list).not.toContainText("Add host");
+  await expect(list).not.toContainText("Ask Chatty");
 });
 
 test("the command palette leaves out actions the role cannot perform", async ({ page }) => {
   await as(page, ["hosts.read", "hosts.manage"]);
   await page.goto("/admin/hosts");
   await expect(page.getByRole("heading", { name: "Hosts", level: 1 })).toBeVisible();
-  await page.getByRole("button", { name: /Search fleet/ }).click();
+  await page.getByRole("complementary", { name: "Fleet workspace" }).getByRole("button", { name: /^Search/ }).click();
   const palette = page.getByRole("dialog");
   await page.getByPlaceholder("Search fleet or run a command…").fill("host");
   await expect(palette.getByRole("option", { name: /Quick VM/ })).toBeVisible();
@@ -81,18 +83,19 @@ test("a link that would create an API key or a project opens nothing without the
   await expect(page.getByText("Creating a project needs projects.manage.", { exact: true })).toBeVisible();
 });
 
-test("New project says why it cannot be used: the capability, or the module being off", async ({ page }) => {
-  await as(page, ["projects.read"]);
-  await page.goto("/admin/projects");
-  const create = page.getByRole("button", { name: "New project", exact: true });
-  await expect(create).toBeDisabled();
-  await expect(create).toHaveAttribute("title", "Read only. Creating a project needs projects.manage.");
-});
-
-test("New project and New report name the capability they need", async ({ page }) => {
-  await as(page, ["feedback.read"]);
-  await page.goto("/admin/reports");
-  const report = page.getByRole("button", { name: "New report", exact: true });
-  await expect(report).toBeDisabled();
-  await expect(report).toHaveAttribute("title", "Read only. Changing this needs feedback.manage.");
+// A button nobody here can press is not shown; one line at the top names the capability instead.
+for (const [path, heading, create, capability] of [
+  ["/admin/projects", "Projects", "New project", "projects.manage"],
+  ["/admin/projects/fleet-console/documents", "Documents", "New document", "projects.manage"],
+  ["/admin/projects/fleet-console/reports", "Reports", "New report", "projects.manage"],
+  ["/admin/projects/fleet-console/changelog", "Changelog", "New entry", "projects.manage"],
+  ["/admin/reports", "Feedback", "New report", "feedback.manage"],
+  ["/admin/secrets", "Secrets", "New secret", "secrets.manage"],
+] as const) test(`${path} without ${capability}: the page reads, says what a change needs and offers none`, async ({ page }) => {
+  const capabilities = ["admin.read", "settings.read", "projects.read", "feedback.read", "secrets.read"];
+  await installFixtures(page, (url) => (url === "/admin/auth/status" ? { ...fixture(url), roles: ["fleet_operator"], capabilities } : undefined));
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: heading, exact: true })).toBeAttached();
+  await expect(page.getByText(`Read only. Changes need ${capability}.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: create, exact: true })).toHaveCount(0);
 });

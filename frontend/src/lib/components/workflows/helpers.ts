@@ -1,5 +1,10 @@
-import type { WorkflowDocument } from "../../api/workflows";
+import type { WorkflowDocument, WorkflowRun } from "../../api/workflows";
 export const statusLabel = (value: string | null | undefined) => value ? value.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()) : "Not recorded";
+/** An agent of a run as people know it: its name, its engine and where it runs. */
+export function memberOf(run: Pick<WorkflowRun, "members">, addressId: string): { name: string; engine?: string; host?: string } {
+  const member = run.members.find((entry) => entry.address_id === addressId);
+  return { name: member?.name ?? member?.display_name ?? member?.agent_address ?? `agent:${addressId}`, engine: member?.engine, host: member?.fqdn ?? undefined };
+}
 /** Mirrors the server's `WORKFLOW_LIMITS` and field limits (api/src/services/workflows/contract.ts). */
 export const WORKFLOW_LIMITS = { tasks: 200, knowledge: 100, inputs: 64, criteria: 100, options: 100, name: 255, textBytes: 64 * 1024, documentBytes: 512 * 1024, uri: 2048 } as const;
 /** The server's create rule (`api/src/services/workflows/contract.ts`), which the wrapper's tool schema repeats. */
@@ -16,7 +21,7 @@ export function dropBlankLines(document: WorkflowDocument) {
 }
 export function formatDuration(seconds: number) {
   const total = Math.max(0, Math.floor(seconds)), h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
-  return h ? `${h} h ${m} min` : m ? `${m} min ${s} sec` : `${s} sec`;
+  return h ? `${h} h ${m} min` : m >= 10 ? `${m} min` : m ? `${m} min ${s} sec` : `${s} sec`;
 }
 /**
  * One look at the earliest future instant in `dueAts` (D-20): a coordinator's
@@ -32,15 +37,6 @@ export function recheckAt(dueAts: readonly (string | null | undefined)[] | undef
 /** A run canceled before execution (D-21): completed, outcome canceled, never started. */
 export const canceledBeforeExecution = (run: { status: string; outcome: string | null; started_at?: string | null }): boolean =>
   run.status === "completed" && run.outcome === "canceled" && !run.started_at;
-/** The run list's evaluation column, from the evaluation row the server reports (null: none yet). */
-export function evaluationLabel(evaluation: { status?: string } | null | undefined, runStatus: string, neverStarted = false) {
-  // A run canceled before it ever started closes without an evaluation (D-21).
-  if (evaluation?.status === "final" && neverStarted) return "Not needed";
-  if (evaluation?.status === "final") return "Finalized";
-  if (evaluation?.status === "draft") return "Draft saved";
-  if (evaluation?.status === "pending" || runStatus === "evaluating") return "Awaiting evaluation";
-  return "Not due yet";
-}
 const issueLabel = (seg: string[]) => {
   const n = Number(seg[1]) + 1;
   if (seg[0] === "tasks" && seg.length > 2) return `Task ${n} ${seg[2].replaceAll("_", " ")}`;
@@ -94,9 +90,26 @@ export function safeWorkflowUrl(value: unknown): string | null {
   if (/^\/admin(?:\/|\?|$)/.test(value)) return value;
   try { const url = new URL(value); return ["http:", "https:"].includes(url.protocol) ? url.href : null; } catch { return null; }
 }
+/** The look of a link that stands alone: under a finger its area is 44 px high, and nothing around it moves. */
+export const LONE_LINK = "link relative inline-grid [overflow-wrap:anywhere] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3";
+/** An answer as people say it. */
+export const answerWords = (value: unknown) => (value === undefined || value === null || value === "" ? "Not answered" : typeof value === "boolean" ? (value ? "Yes" : "No") : typeof value === "object" ? JSON.stringify(value, null, 2) : String(value));
 export const displayValue = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "Not recorded";
 export const factLabel = (key: string) => key.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()).replace(/\b(fqdn|ip|ipam|os|ipa|mac|dns|ram|ssh|url|uuid|id|ipv6|vcpus|gib|sha256)\b/gi, word => ({ vcpus: "vCPUs", ipv6: "IPv6", gib: "GiB" }[word.toLowerCase()] ?? word.toUpperCase()));
 export const newWorkflowDocument = (): WorkflowDocument => ({ schema_version: 1, title: "", summary: "", goal: { statement: "", success_criteria: [{ id: "criterion-1", text: "" }] }, inputs: [], tasks: [{ id: "task-1", title: "", instructions: "", acceptance_criteria: [""], depends_on: [], knowledge_ids: [] }], knowledge: [] });
+/** What kind of answer a question takes, for people. */
+export const INPUT_WORDS = { string: "Text", number: "Number", boolean: "Yes or no", enum: "One of a list" } as const;
+/** When a task is done if its author says nothing else; the server wants at least one criterion. */
+export const TASK_DONE = "Everything the instructions ask for is done.";
+/** What a task waits for, by the numbers beside the tasks: "after 2 and 3". The first one, and one that follows the task above it, need no words. */
+export function afterWords(tasks: readonly { id: string; depends_on?: string[] }[], index: number): string {
+  const numbers = (tasks[index]?.depends_on ?? []).map((id) => tasks.findIndex((task) => task.id === id) + 1).filter((n) => n > 0).sort((a, b) => a - b);
+  if (!numbers.length) return index === 0 ? "" : "can start right away";
+  if (numbers.length === 1 && numbers[0] === index) return "";
+  return `after ${numbers.length > 1 ? `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}` : numbers[0]}`;
+}
+/** A slug from a title: what the author would type, within the server's rule. */
+export const slugFrom = (title: string) => title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/, "");
 export function moveTask(document: WorkflowDocument, index: number, delta: number): WorkflowDocument {
   const tasks = [...document.tasks], other = index + delta;
   if (other < 0 || other >= tasks.length) return document;

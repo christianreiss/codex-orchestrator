@@ -20,7 +20,7 @@ export type SecurityAxisId =
 
 export type SecurityLevels = Record<SecurityAxisId, number>;
 
-/** `prose_only` is a promise the UI must keep — see the badge in the panel. */
+/** `prose_only` is a promise the UI must keep: the panel says that nothing enforces it. */
 export type AxisEnforcement = "mechanical" | "partial" | "prose_only";
 
 export interface SecurityAxisSpec {

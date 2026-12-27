@@ -1,28 +1,23 @@
 <script lang="ts">
   /**
    * "Sign in here": a provider login run by the server, finished in the operator's browser
-   * (docs/interface-api.md, "Console provider sign-in"). Mounted only inside `SeedAuthPanel`,
-   * so the panel stays the one auth UI; `hasPendingInput()` / `submit()` there remain upload-only.
+   * (docs/interface-api.md, "Console provider sign-in"). Mounted only inside `SeedAuthPanel`.
    *
-   * - Nothing starts on mount or tab select: the wizard mounts one panel per engine and the
-   *   server allows four open sign-ins. An open attempt of this operator for the same account
-   *   (or the same engine's "add") is resumed instead, so closing the dialog loses nothing.
-   * - Live state comes from the WS event `accounts.login.updated`, which the server publishes on
-   *   every attempt change; it carries no link or code, so it only invalidates the attempt query.
+   * - Nothing starts by itself: the wizard mounts one panel per engine and the server allows four open
+   *   sign-ins. This operator's running attempt for the same target is resumed, so closing loses nothing.
+   * - The live event `accounts.login.updated` carries no link or code; it only refreshes the attempt.
    * - Success is the server's `stored` (a verified store), never an accepted code (ACC-5).
    */
   import { untrack } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import ExternalLink from "@lucide/svelte/icons/external-link";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  import { MoreOptions, Timestamp } from "#lib/components/page/index.ts";
   import { ApiError } from "#lib/api/client.ts";
   import type { AuthEngine } from "#lib/api/auth.ts";
   import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "#lib/api/logins.ts";
@@ -51,8 +46,10 @@
     onSignedIn: (attempt: LoginAttempt) => void;
     /** Shown as "Done" after a verified store, when the container can close. */
     onDone?: () => void;
+    /** Level of the two step headings, one below the container's. */
+    heading?: "h3" | "h4";
   };
-  let { engine, accountId, accountName, accountEmail, label, overview, overviewPending, overviewFailed, onSignedIn, onDone }: Props = $props();
+  let { engine, accountId, accountName, accountEmail, label, overview, overviewPending, overviewFailed, onSignedIn, onDone, heading = "h3" }: Props = $props();
 
   const idPrefix = $props.id();
   const qc = useQueryClient();
@@ -203,6 +200,11 @@
     await start();
   }
 
+  /** Where the link leads, so nobody has to read the whole address. */
+  function linkHost(url: string): string {
+    try { return new URL(url).host; } catch { return ""; }
+  }
+
   const alertVariant = (tone: LoginNotice["tone"]) => (tone === "destructive" ? "destructive" : tone === "warning" ? "warning" : tone === "info" ? "info" : "default");
 </script>
 
@@ -213,135 +215,88 @@
   </Alert>
 {/snippet}
 
-{#snippet transcript(lines: string[])}
-  {#if lines.length}
-    <Collapsible.Root>
-      <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-        <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
-        Sign-in output
-      </Collapsible.Trigger>
-      <Collapsible.Content>
-        <pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted p-3 font-mono text-body-sm" aria-label="Sign-in output, sanitized">{lines.join("\n")}</pre>
-      </Collapsible.Content>
-    </Collapsible.Root>
-  {/if}
+{#snippet waiting(text: string)}
+  <p class="flex items-center gap-2 text-body text-muted-foreground" role="status"><LoaderCircle class="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />{text}</p>
 {/snippet}
 
-{#snippet startButton(text: string, variant: "default" | "outline" = "default")}
-  <Button {variant} onclick={start} disabled={busy !== null}>{busy === "start" ? "Starting…" : text}</Button>
+{#snippet startButton(text: string)}
+  <Button onclick={start} disabled={busy !== null}>{busy === "start" ? "Starting…" : text}</Button>
 {/snippet}
 
 <div class="space-y-4" data-testid="provider-login">
   {#if !canLogin}
-    <Alert>
-      <AlertTitle>Signing in from the console is not available to you</AlertTitle>
-      <AlertDescription>{missingCapabilityReason("auth.login")} Upload and the one-time command are unaffected.</AlertDescription>
-    </Alert>
+    {@render notice({ tone: "default", title: "You cannot sign in from the console", body: `${missingCapabilityReason("auth.login")} Upload and the one-time command still work.` })}
   {:else if attempt}
     {#if attempt.state === "starting"}
-      <p class="flex items-center gap-2 text-body text-muted-foreground" role="status">
-        <LoaderCircle class="h-4 w-4 animate-spin" aria-hidden="true" />Starting the {engineName} sign-in…
-      </p>
+      {@render waiting(`Starting the ${engineName} sign-in…`)}
     {:else if attempt.state === "awaiting_user" && attempt.sign_in}
       {@const signIn = attempt.sign_in}
-      <ol class="space-y-6">
+      <!-- The filled button is the next thing to do: open the page, then hand over its code. -->
+      {@const typed = code.trim() !== ""}
+      <ol class="space-y-5">
         <li class="space-y-2">
-          <h4 class="text-body font-semibold">1. Open the {provider} sign-in page</h4>
-          {#if signIn.needs_code && signIn.login_hint}
-            <p class="text-body">Sign in as <strong class="break-all">{signIn.login_hint}</strong>.</p>
-          {/if}
-          {#if engine === "kimi" && target.mode === "renew"}
-            <p class="text-body-sm text-muted-foreground">Kimi Code cannot tell accounts apart: sign in with the account this renewal is for.</p>
-          {/if}
-          <div class="flex flex-wrap gap-2">
-            <Button href={signIn.url} target="_blank" rel="noopener noreferrer">
-              <ExternalLink class="h-4 w-4" aria-hidden="true" />Open sign-in page
-            </Button>
-            <CopyButton value={signIn.url} label="Copy link" copiedLabel="Link copied" toastMessage="Sign-in link copied" />
+          <svelte:element this={heading} class="text-body font-semibold">1. Open the {provider} sign-in page</svelte:element>
+          {#if signIn.needs_code && signIn.login_hint}<p class="text-body">Sign in as <strong class="break-all">{signIn.login_hint}</strong>.</p>{/if}
+          {#if engine === "kimi" && target.mode === "renew"}<p class="text-body-sm text-muted-foreground">Kimi Code cannot tell accounts apart: use the account this renewal is for.</p>{/if}
+          <div class="flex flex-wrap items-center gap-2">
+            <Button href={signIn.url} target="_blank" rel="noopener noreferrer" variant={typed ? "outline" : "default"}><ExternalLink class="h-4 w-4" aria-hidden="true" />Open sign-in page</Button>
+            <CopyButton value={signIn.url} label="Copy link" copiedLabel="Link copied" toastMessage="Sign-in link copied" variant="ghost" />
+            <span class="text-body-sm text-muted-foreground">{linkHost(signIn.url)}</span>
           </div>
-          <p class="break-all font-mono text-body-sm text-muted-foreground">{signIn.url}</p>
         </li>
         {#if signIn.needs_code}
           <li class="space-y-2">
-            <h4 class="text-body font-semibold">2. Paste the sign-in code</h4>
+            <svelte:element this={heading} class="text-body font-semibold">2. Paste the sign-in code</svelte:element>
             <form class="space-y-3" onsubmit={submitCode}>
-              <FormField
-                id="{idPrefix}-login-code"
-                label="Sign-in code"
-                hint={`${provider} shows it after you approve. Paste it exactly, on one line.`}
-                error={codeError ?? attempt.input_error?.message ?? undefined}
-              >
-                {#snippet children(f)}
-                  <Input
-                    id="{idPrefix}-login-code"
-                    bind:value={code}
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck={false}
-                    class="font-mono"
-                    aria-describedby={f.describedBy}
-                    aria-invalid={f.invalid}
-                    disabled={busy === "code"}
-                  />
-                {/snippet}
+              <FormField id="{idPrefix}-login-code" label="Sign-in code" class="[&>label]:sr-only" hint={`${provider} shows it after you approve.`} error={codeError ?? attempt.input_error?.message ?? undefined}>
+                {#snippet children(f)}<Input id="{idPrefix}-login-code" bind:value={code} autocomplete="off" autocapitalize="off" spellcheck={false} class="font-mono" aria-describedby={f.describedBy} aria-invalid={f.invalid} disabled={busy === "code"} />{/snippet}
               </FormField>
-              <Button type="submit" disabled={busy !== null}>{busy === "code" ? "Completing…" : "Complete sign-in"}</Button>
+              <Button type="submit" variant={typed ? "default" : "outline"} disabled={busy !== null}>{busy === "code" ? "Completing…" : "Complete sign-in"}</Button>
             </form>
           </li>
         {:else if signIn.user_code}
           <li class="space-y-2">
-            <h4 class="text-body font-semibold">2. Enter this code</h4>
-            <div class="flex flex-wrap items-center gap-3">
-              <p class="select-all font-mono text-h2 font-semibold tabular-nums" aria-label={`One-time code ${signIn.user_code.split("").join(" ")}`}>{signIn.user_code}</p>
-              <CopyButton value={signIn.user_code} label="Copy code" copiedLabel="Code copied" toastMessage="Code copied" size="sm" />
+            <svelte:element this={heading} class="text-body font-semibold">2. Enter this code</svelte:element>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p class="select-all font-mono text-figure tabular-nums" aria-label={`One-time code ${signIn.user_code.split("").join(" ")}`}>{signIn.user_code}</p>
+              <CopyButton value={signIn.user_code} label="Copy code" copiedLabel="Code copied" toastMessage="Code copied" variant="ghost" size="sm" />
+              {#if signIn.code_expires_at ?? attempt.deadline_at}<p class="text-body-sm text-muted-foreground">Code expires <Timestamp value={signIn.code_expires_at ?? attempt.deadline_at} live /></p>{/if}
             </div>
-            {#if signIn.code_expires_at ?? attempt.deadline_at}
-              <p class="text-body-sm text-muted-foreground">Code expires <Timestamp value={signIn.code_expires_at ?? attempt.deadline_at} live /></p>
-            {/if}
-            <p class="flex items-center gap-2 text-body text-muted-foreground" role="status">
-              <LoaderCircle class="h-4 w-4 animate-spin" aria-hidden="true" />Waiting for your approval…
-            </p>
+            {@render waiting("Waiting for your approval…")}
           </li>
         {/if}
       </ol>
-      {#if signIn.needs_code && attempt.deadline_at}
-        <p class="text-body-sm text-muted-foreground">The link stops working <Timestamp value={attempt.deadline_at} live />.</p>
-      {/if}
-      <div class="flex flex-wrap gap-2">
-        <Button variant="outline" onclick={startOver} disabled={busy !== null}>{busy === "start" ? "Starting…" : "Start over"}</Button>
-        <Button variant="ghost" onclick={() => cancel(attempt.attempt_id)} disabled={busy !== null}>{busy === "cancel" ? "Cancelling…" : "Cancel sign-in"}</Button>
+      <div class="-ml-2.5 flex flex-wrap items-center gap-x-1 gap-y-2">
+        <Button variant="ghost" size="sm" onclick={startOver} disabled={busy !== null}>{busy === "start" ? "Starting…" : "Start over"}</Button>
+        <Button variant="ghost" size="sm" onclick={() => cancel(attempt.attempt_id)} disabled={busy !== null}>{busy === "cancel" ? "Cancelling…" : "Cancel sign-in"}</Button>
+        {#if signIn.needs_code && attempt.deadline_at}<p class="pl-2 text-body-sm text-muted-foreground">The link stops working <Timestamp value={attempt.deadline_at} live />.</p>{/if}
       </div>
     {:else if attempt.state === "awaiting_user" || attempt.state === "verifying"}
-      <div class="space-y-1">
-        <p class="flex items-center gap-2 text-body font-medium" role="status">
-          <LoaderCircle class="h-4 w-4 animate-spin" aria-hidden="true" />Verifying with {provider}…
-        </p>
-        <p class="text-body-sm text-muted-foreground">The new credential is stored only after a live check with the provider confirms it.</p>
-      </div>
+      {@render waiting(`Verifying with ${provider}…`)}
     {:else if attempt.state === "stored"}
-      <p class="text-body" role="status">Signed in and verified. The result is shown above.</p>
+      <p class="text-body" role="status">Signed in and verified.</p>
       {#if onDone}<Button onclick={onDone}>Done</Button>{/if}
     {:else if failure}
       {@render notice(failure)}
-      {#if failure.retry && attempt.retry_until}
-        <p class="text-body-sm text-muted-foreground">The signed-in credential is held until <Timestamp value={attempt.retry_until} absolute />.</p>
-      {/if}
+      {#if failure.retry && attempt.retry_until}<p class="text-body-sm text-muted-foreground">The signed-in credential is held until <Timestamp value={attempt.retry_until} absolute />.</p>{/if}
       <div class="flex flex-wrap gap-2">
         {#if failure.retry}
           <Button onclick={retry} disabled={busy !== null}>{busy === "retry" ? "Storing…" : "Store the credential again"}</Button>
-          <Button variant="ghost" onclick={() => cancel(attempt.attempt_id)} disabled={busy !== null}>Discard this sign-in</Button>
           <Button variant="outline" onclick={startOver} disabled={busy !== null}>Start over</Button>
+          <Button variant="ghost" onclick={() => cancel(attempt.attempt_id)} disabled={busy !== null}>Discard this sign-in</Button>
         {:else}
           {@render startButton("Start a new sign-in")}
         {/if}
       </div>
-      {@render transcript(attempt.transcript)}
+      {#if attempt.transcript.length}
+        <MoreOptions label="Sign-in output"><pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 font-mono text-caption" aria-label="Sign-in output, sanitized">{attempt.transcript.join("\n")}</pre></MoreOptions>
+      {/if}
     {:else if ended}
       {@render notice(ended)}
       {@render startButton("Start a new sign-in")}
     {/if}
   {:else if attemptId !== null && attemptQuery.isPending}
-    <p class="text-body text-muted-foreground" role="status">Loading the sign-in…</p>
+    {@render waiting("Loading the sign-in…")}
   {:else if attemptId !== null && attemptQuery.isError}
     {@render notice({ tone: "destructive", title: "This sign-in cannot be shown", body: attemptQuery.error instanceof Error ? attemptQuery.error.message : "It could not be loaded." })}
     {@render startButton("Start a new sign-in")}
@@ -349,28 +304,16 @@
     <Alert variant="warning">
       <AlertTitle>Another admin is signing in</AlertTitle>
       <AlertDescription>
-        A {target.mode === "renew" ? "renewal of this account" : `${engineName} sign-in`} is in progress for another admin, started
-        <Timestamp value={foreignAttempt.created_at} />. Only they can continue it; cancelling it changes nothing that is stored.
+        A {target.mode === "renew" ? "renewal of this account" : `${engineName} sign-in`} started <Timestamp value={foreignAttempt.created_at} />. Only they can continue it; cancelling it changes nothing that is stored.
       </AlertDescription>
     </Alert>
     <Button variant="outline" onclick={() => cancel(foreignAttempt.attempt_id)} disabled={busy !== null}>{busy === "cancel" ? "Cancelling…" : "Cancel their sign-in"}</Button>
   {:else if overviewPending}
-    <p class="text-body text-muted-foreground" role="status">Checking whether {engineName} sign-in is available…</p>
+    {@render waiting(`Checking whether ${engineName} sign-in is available…`)}
   {:else if unavailable}
     {@render notice(unavailable)}
   {:else}
-    <div class="space-y-1">
-      <p class="text-body">
-        {#if target.mode === "renew"}
-          Sign in to {provider} in your browser to renew {accountName ?? "this account"}.
-        {:else}
-          Sign in to {provider} in your browser to add the account to the {engineName} pool.
-        {/if}
-      </p>
-      <p class="text-body-sm text-muted-foreground">
-        The server runs the {engineName} CLI sign-in and gives you its sign-in link{engine === "codex" ? " and a one-time code" : ""}. Nothing is stored until {provider} confirms the new credential.
-      </p>
-    </div>
+    <p class="text-body text-muted-foreground">{target.mode === "renew" ? `Sign in to ${provider} in your browser to renew ${accountName ?? "this account"}.` : `You sign in to ${provider} in your browser; the server keeps the sign-in.`}</p>
     {#if refusal}{@render notice(refusal)}{/if}
     {@render startButton(`Sign in to ${provider}`)}
   {/if}

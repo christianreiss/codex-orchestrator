@@ -38,7 +38,7 @@ docker compose --profile caddy up -d
 1. **Clone and run the installer.** `bin/install.sh` prompts for `.env` values, generates all installation-owned secrets plus an installation-specific wrapper signing key, builds/publishes all five `cxx` platforms, provisions the schema, imports the private key encrypted, starts the critical stack with bounded waiting, and probes both local and public readiness. Continue only when it prints `READY` and the exact `/admin/setup` URL; `INCOMPLETE` is always non-zero.
 2. **Schema.** The Drizzle schema in `api/src/db/schema.ts` mirrors the database; the hand-written SQL in `api/src/db/migrations/` is what actually changes it. Those migrations *extend* a schema rather than create one, so an empty database is bootstrapped from `api/src/db/baseline/schema.sql` by `migrate.js --init-schema` — which applies the baseline only when `information_schema` reports no application tables, then migrates on top, and is therefore safe to re-run against a populated database. The API applies every pending migration on boot (`RUN_MIGRATIONS_ON_BOOT`, default on) and `scripts/deploy.sh` applies them explicitly before starting the stack, so a normal deploy needs no manual step. To drive it yourself: `docker compose run --rm -T api node migrate.js` (or `--list` / `--check` / `--dry-run`). Do **not** use `drizzle-kit push` against a real database — it reconciles the whole mirror and cannot express foreign keys.
 3. **Claim the first owner.** `/admin/setup` is the only console surface for an empty install. The claim is serialized, always creates one active owner, and signs it in immediately. Do not expose an unclaimed installation.
-4. **Finish operational onboarding.** The setup wizard continues past the owner claim through engines, credentials, fleet defaults, agent policy, modules, collaboration and an optional first host. None of those block the console, and everything unanswered stays on the Overview page's resume notice until verified canonical auth, host registration, and first sync are present.
+4. **Finish operational onboarding.** The setup wizard continues past the owner claim through engines, credentials, fleet defaults, agent policy, modules, collaboration and an optional first host. None of those block the console, and everything unanswered stays in a notice on the Overview until verified canonical auth, host registration, and first sync are present.
 5. **Wrapper signing lifecycle.** Setup injects the generated public key through Go linker data without modifying tracked `pubkey.pem`, imports the private PEM as a secretbox envelope, verifies DB read-back/signing, and only then removes plaintext. Existing installations are never auto-rotated; mismatches and mixed artifacts fail closed.
 
 ## The installer
@@ -71,19 +71,19 @@ Recovery on the server, without the console: `bin/install.sh reset-owner-passwor
 |---|---|---|
 | Infrastructure | Nothing — it reports the six critical checks (`database`, `migrations`, `runner`, `signer`, `wrappers`, `public_base_url`) and the command that fixes each. The `runner` check is the auth runner's own health for the engines you run, not a stored credential: an expired login never fails it. After a host repair, choose **Check again**, which probes the runner again before re-reading the checks. Continue unlocks when all six pass. | **yes** |
 | Owner | The one-time first-owner claim, which issues the session inline. | **yes** |
-| Engines | Codex, Claude, both, or neither. Drives the next step. | no |
-| Credentials | One canonical credential per selected engine. Each engine's badge says what is stored: **Not connected yet**, **Waiting for check** (stored, the provider check is still to come), **Verified**, or **Sign-in failed** (the stored login was rejected, so the panel opens on **Sign in here**). Disappears from the rail entirely when the answer was "neither". | no |
+| Engines | Any of Codex, Claude, Grok and Kimi Code, or none yet. Drives the next step. | no |
+| Credentials | One canonical credential per selected engine. Each engine's badge says what is stored: **Not connected yet**, **Waiting for check** (stored, the provider check is still to come), **Verified**, or **Sign-in failed** (the stored login was rejected, so the panel opens on **Sign in here**). Skipped when no engine was chosen. | no |
 | Fleet defaults | Model and reasoning effort — **and the write that activates MCP**. | no |
 | Agent policy | Shows the seeded fleet policy; optional house rules are appended to it. | no |
 | Modules | Projects and Secrets, both off until enabled. | no |
-| Collaboration | Agent portal and agent messaging, both off until enabled. | no |
+| Collaboration | Agent sessions and Agent Messaging, both off until enabled. | no |
 | First host | Optional. Registers a host and prints its one-time installer command. | no |
 
-Only the first two block: infrastructure is not fixable from a browser, and nothing else can be written without the session the owner claim issues. Everything after has **Skip**, because "no" is a complete answer to most of it.
+Only the first two block: infrastructure is not fixable from a browser, and nothing else can be written without the session the owner claim issues. Everything after has **Skip**, because "no" is a complete answer to most of it; on the last step **Finish** does the same.
 
-Position and completion persist in a `setup_wizard_state` blob behind `GET`/`POST /admin/setup/wizard`, so an interrupted run resumes from the Overview page's resume notice and a finished or dismissed one stops nagging. That blob exists because neither existing notion can carry it: `setup_complete` is `criticalComplete && ownerCreated` and goes true at step two of nine, and a `next_action` can only ever be complete-when-done, which would leave anyone who declined every optional module staring at a permanently unfinished list.
+Position and completion persist in a `setup_wizard_state` blob behind `GET`/`POST /admin/setup/wizard`, so an interrupted run resumes from the notice on the Overview and a finished or dismissed one stops nagging. That blob exists because neither existing notion can carry it: `setup_complete` is `criticalComplete && ownerCreated` and goes true at step two of nine, and a `next_action` can only ever be complete-when-done, which would leave anyone who declined every optional module staring at a permanently unfinished list.
 
-**Fleet defaults is not cosmetic.** A fresh install has no `client_config_documents` row. Without one the managed feature context reports `config_missing` and resolves skills, memory, projects and secrets to disabled *before their own switches are read* — so enabling Projects on a brand-new install does nothing at all. `POST /admin/model-defaults/:engine` (and the admin config store routes) create that row, while the matching `GET` returns a default that was never persisted, which is how a console can look configured while every managed feature is dark. The wizard therefore saves Codex defaults on that step even on **Skip** (catalog defaults), including on the "neither engine" path: it is MCP activation, not credentials.
+**Fleet defaults is not cosmetic.** A fresh install has no `client_config_documents` row. Without one the managed feature context reports `config_missing` and resolves skills, memory, projects and secrets to disabled *before their own switches are read* — so enabling Projects on a brand-new install does nothing at all. `POST /admin/model-defaults/:engine` (and the admin config store routes) create that row, while the matching `GET` returns a default that was never persisted, which is how a console can look configured while every managed feature is dark. The wizard therefore saves Codex defaults on that step even on **Skip** (catalog defaults), also when no engine was chosen: it is MCP activation, not credentials.
 
 ## Environment variables the app reads
 
@@ -100,14 +100,14 @@ These are the variables consumed by `api/src/env.ts`. The file is parsed with Zo
 - `PUBLIC_BASE_URL` — canonical base URL the installer script embeds.
 - `PUBLIC_BASE_URL_REQUIRED` — bool, default `true`. Makes installer-command creation fail while no base URL is configured; it does not validate request `Host` headers.
 - `ADMIN_SESSION_COOKIE` — default `codex_admin_session`.
-- `ADMIN_SESSION_TTL_MINUTES` — default `43200` (30 days) in `env.ts`. `AdminAuthService.sessionTtlSeconds()` clamps this to 5 min – 7 days at login, so a fresh session starts at 7 days; `auth-admin.ts`'s `resolveAdmin` then rolls `expiresAt` forward on every authenticated request using the same TTL clamped to 5 min – 30 days, so an actively used session keeps renewing out to 30 days.
+- `ADMIN_SESSION_TTL_MINUTES` — default `43200` (30 days) in `env.ts`, clamped to 5 minutes to 7 days. The sign-in cookie is set once, so you sign in again after that time. `auth-admin.ts` extends the session's own database row on use, once half of its time is over.
 - `ADMIN_WEBAUTHN_RP_ID`, `ADMIN_WEBAUTHN_ORIGIN`, `ADMIN_WEBAUTHN_RP_NAME` — passkey relying-party metadata.
 - `ADMIN_WS_ENABLED` — defaults to `false` in env.ts, but **the compose file sets it to `1` (enabled) by default** when using the compose stack. Also: `ADMIN_WS_PUBLIC_URL`, `ADMIN_WS_HEARTBEAT_SECONDS`, `ADMIN_WS_BACKLOG_LIMIT`.
 - `CORS_ALLOWED_ORIGINS` — default empty (no cross-origin browser access).
 - `LISTEN_HOST` (default `0.0.0.0`), `LISTEN_PORT` (default `8080`), `LOG_LEVEL` (default `info`), `LOG_PRETTY` (default `false`), `STATIC_ROOT` (defaults to the bundled `public/admin`).
 - `INSTALLATION_ID` — optional installation identifier.
 
-### Agent portal, Active Clients, and file transfer
+### Agent sessions
 
 - `AGENT_PORTAL_RETENTION_HOURS` — default `24`; how long an ended agent session stays readable on the Agents page and the portal.
 - `AGENT_PORTAL_BRIDGE_TTL_SECONDS` — default `900`; lifetime of the per-session bridge token a wrapper uses to register and heartbeat.
@@ -189,10 +189,11 @@ If a proxy you run in front terminates mTLS, the API does not read any `X-MTLS-*
 
 ## Seeding the canonical auth
 
-Hosts cannot fetch auth until the orchestrator has its own copy. One shared form, reachable from the Accounts page and two setup paths: the wizard's **Credentials** step, and *Providers → Accounts → Add account* afterwards (the Hosts page no longer has its own entry). All mount the same `SeedAuthPanel`, so the product's only canonical-auth UI cannot drift into two versions. It offers two paths:
+Hosts cannot fetch auth until the orchestrator has its own copy. You add it in the wizard's **Credentials** step, later with **Add account** on [Accounts](accounts), or while you add a host whose engine has no account yet. All three use the same form (`SeedAuthPanel`), with these ways:
 
-- **Upload.** Paste the credential or pick the file. The route is `POST /admin/auth/upload`. This is the normal path once you are running.
-- **Seed auth token.** `POST /admin/auth/seed-command` mints a single-use token, backed by an `auth_seed_tokens` row. The generated `curl | bash` snippet is copied automatically; the admin runs it on the machine that currently holds the canonical `~/.codex/auth.json` (or `~/.claude/.credentials.json`). The seed endpoint is `POST /seed/auth/{token}` (aliased to `/seed/v2/auth/{token}`). Tokens are UUIDs and are consumed on success. Token TTL is controlled by `AUTH_SEED_TOKEN_TTL_SECONDS` (default 900 s).
+- **Sign in here** (Codex and Claude). The server runs the vendor's own login and you finish it in your browser.
+- **Upload.** Paste the credential or pick the file. The route is `POST /admin/auth/upload`.
+- **One-time command.** `POST /admin/auth/seed-command` mints a single-use token, backed by an `auth_seed_tokens` row. The generated `curl | bash` snippet is copied automatically. Run it on the machine that currently holds the canonical `~/.codex/auth.json` (or `~/.claude/.credentials.json`); for Grok and Kimi Code it runs a device login of its own. The seed endpoint is `POST /seed/auth/{token}` (aliased to `/seed/v2/auth/{token}`). Tokens are UUIDs and are consumed on success. Token TTL is controlled by `AUTH_SEED_TOKEN_TTL_SECONDS` (default 900 s).
 
 The GET twin at `/seed/auth/{token}` returns an executable shell script that reads your local credential file and POSTs it back.
 
@@ -200,7 +201,7 @@ Every candidate is verified against the live provider before it is stored, and t
 
 ## Registering a host
 
-`POST /admin/hosts/register` creates a host row and returns a one-shot installer token. The token is stored in `install_tokens`. `GET /install/{token}` (aliased to `/install/v2/{token}`) returns a launcher without credentials that checks `python3`, `curl` and a writable bin directory; only when they pass does it consume the token with `POST /install/{token}`, which emits the per-host POSIX shell installer. A failed check leaves the token usable: fix the cause and re-run the same command. It installs one `cxx` plus relative `cdx -> cxx` and/or `clx -> cxx` aliases into `/usr/local/bin` by default (root/passwordless `sudo` required; `BIN_DIR` is the explicit custom-prefix override). The admin sees a `curl … | sh` command after **Add host** on the Hosts page (or from **Get install command** on a host's page, formerly *Mint installer*).
+`POST /admin/hosts/register` creates a host row and returns a one-shot installer token. The token is stored in `install_tokens`. `GET /install/{token}` (aliased to `/install/v2/{token}`) returns a launcher without credentials that checks `python3`, `curl` and a writable bin directory; only when they pass does it consume the token with `POST /install/{token}`, which emits the per-host POSIX shell installer. A failed check leaves the token usable: fix the cause and re-run the same command. It installs one `cxx` plus relative `cdx -> cxx` and/or `clx -> cxx` aliases into `/usr/local/bin` by default (root/passwordless `sudo` required; `BIN_DIR` is the explicit custom-prefix override). The console shows it as a `curl … | sh` command after **Add host** on [Hosts](hosts), and again under **More → Reinstall…** on the page of a host.
 
 What the installer actually does on the target machine:
 
@@ -250,9 +251,9 @@ which names the exact `/wrapper/v2/bin/...` artifact for their platform.
 
 ## Post-install smoke test
 
-- The Overview page shows a **Resume setup** / **Finish setting up** notice while the wizard is unfinished and at least one next action is still open. It deep-links back to the step you stopped on; **Dismiss** hides it permanently.
-- From the admin UI, visit *Overview*. New hosts appear under *Hosts → More filters → No credentials yet* (unprovisioned) until they complete a successful sync; after that they count as *Trusted hosts* (or *Untrusted hosts*, if you activated insecure mode on registration). Use the **Verification runner** section's **Run verification** button (one per engine) to confirm the runner is reachable; it calls `POST /admin/runner/run` for Codex or `/admin/runner/run-claude` for Claude.
-- Click into any host to see its per-host baked config version, last auth digest, and IP binding state.
+- The Overview shows **Finish setting up** (later **Resume setup**) while the wizard is unfinished and at least one step is still open. Its button opens the first open step; **Dismiss** hides it for good.
+- Look at **Credential check** on the [Overview](dashboard): it should say *Ready*. The round arrow beside it tests every engine that is switched on; it calls `POST /admin/runner/run` for Codex and `POST /admin/runner/run-claude` for Claude.
+- On [Hosts](hosts) a new host says *Not installed yet* until its installer has run. The filter *No credentials yet* lists hosts that have not received the sign-in of an engine.
 
 ## Backups
 

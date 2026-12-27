@@ -19,13 +19,13 @@ test('pairs and revokes an Android device from Account', async ({ page }) => {
   });
   await page.goto('/admin/account#devices');
   await expect(page.getByRole('heading', { name: 'Companion devices', exact: true })).toBeVisible();
-  await expect(page.getByText('Pair an Android phone or KDE Plasma widget', { exact: false })).toBeVisible();
-  await expect(page.getByText('Android push notifications are not configured.', { exact: false })).toBeVisible();
+  await expect(page.getByText('An Android phone or KDE Plasma widget, signed in as you.', { exact: true })).toBeVisible();
+  await expect(page.locator('#devices [data-row]').filter({ has: page.getByRole('heading', { name: 'Android notifications', exact: true }) })).toContainText('Not set up');
   await expect(page.getByText('Retired phone', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Paired companion devices' }).getByRole('listitem')).toHaveCount(1);
   await page.getByRole('button', { name: 'Pair companion device', exact: true }).click();
   await expect(page.getByRole('img', { name: 'One-time pairing QR code for Android' })).toBeVisible();
-  await expect(page.getByText('For KDE Plasma, copy the pairing code', { exact: false })).toBeVisible();
+  await expect(page.getByText('or copy it into the KDE Plasma widget', { exact: false })).toBeVisible();
   expect(paired).toBe(1);
   await page.screenshot({ path: 'test-results/companion-pairing.png' });
   await page.keyboard.press('Escape');

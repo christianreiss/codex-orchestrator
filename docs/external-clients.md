@@ -25,7 +25,7 @@ these can be added without a version break.
 
 | Concept | Rule |
 | --- | --- |
-| Identity | One row in `external_clients` per client (`docs/interface-db.md`), one bearer key (`cxe_…`, only its SHA-256 is stored), one agent address. Created by an owner/admin in **Admin → External clients** (`external_clients.manage`). |
+| Identity | One row in `external_clients` per client (`docs/interface-db.md`), one bearer key (`cxe_…`, only its SHA-256 is stored), one agent address. Created by an owner/admin in **Settings → External clients** (`external_clients.manage`). |
 | How it joins the bus | The server holds one *virtual native session* per client on a server-owned pseudo-host (`hosts.internal_role = 'external'`, FQDN `external.internal`, created at boot like the advisor host). The existing owned messaging services (send, reply, claim, ack, discovery) run unchanged on it. The address and name are stable across restarts. |
 | Engine value | `external`. Appears in `agent_list` and in message `sender.engine`. Never a member of `ENGINES`; provider code paths never see it. |
 | Name, description | Admin-set. Both are normalised by the server (one line, no control characters, backticks turned into quotes). The client cannot set them. |
@@ -345,7 +345,7 @@ later refinement; they need wrapper support to be shown.)
 
 ## Admin
 
-**Admin → External clients** (`/admin/external-clients`): create (name,
+**Settings → External clients** (`/admin/external-clients`): create (name,
 description, trust, project view, enabled), edit, disable, replace key, delete.
 The project view is entered as a Git remote (`project_remote`); the server keeps
 only its repository key (`project_repository_key`), never the remote text, and

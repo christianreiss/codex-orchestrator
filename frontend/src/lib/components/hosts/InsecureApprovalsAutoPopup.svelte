@@ -6,30 +6,26 @@
   import { base } from "#lib/utils/base-path.ts";
   import type { Readable } from "svelte/store";
   import type { WsEvent } from "#lib/ws/client.ts";
-  import { insecureApprovalsQuery } from "#lib/api/insecure.ts";
   import { isActionableRequest } from "./access-requests";
   import { ghostCount, resolutions } from "#lib/stores/insecure-resolutions.ts";
-  import InsecureApprovalsDialog, {
-    type InsecureDialogMode,
-  } from "./InsecureApprovalsDialog.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { AccessDesk } from "./access-desk.svelte.ts";
+  import AccessSheet from "./AccessSheet.svelte";
+  import InsecureApprovalsDialog from "./InsecureApprovalsDialog.svelte";
   import type { InsecureApprovalRequest } from "#lib/api/types.ts";
 
   /**
-   * Global owner of the InsecureApprovalsDialog state.
+   * Owner of the access desk on every page.
    *
-   * Auto-opens the modal (in `triage` mode) when a pending request appears
-   * — on a WS push, a poll, or already on first load — except on the
-   * Overview, whose Needs you row lists the request with Allow and Deny in
-   * place (one fact, one place; the beep and the background notification
-   * still run, and a request seen there does not open the box on the next
-   * page) — and in
-   * `manage` mode when any component dispatches
-   * `codex:open-insecure-approvals` on window, or when the URL carries
-   * `?insecure=1` (the link every access badge and alert uses) or
-   * `?insecure=fleet` (the top bar's fleet chip: the Windows tab, whose
-   * fleet window card has Close now). Also
-   * plays a short beep and (if the tab is in the background and the user
-   * has granted permission) fires a desktop Notification.
+   * A host asking for access opens the box by itself (`InsecureApprovalsDialog`), with a short beep and,
+   * for a tab in the background, a desktop notification: on a push, a refetch or already on the first
+   * load. Not on the Overview, whose Needs you row lists the request with Allow and Deny in place (one
+   * fact, one place; the beep still runs, and a request seen there does not open the box on the next
+   * page), and not for an operator who may not answer.
+   *
+   * The Host access sheet (`AccessSheet`) opens when a component dispatches
+   * `codex:open-insecure-approvals`, or for the address `?insecure=1`, the link of every access badge;
+   * `?insecure=fleet` starts at the row for all hosts.
    */
 
   type Props = {
@@ -37,14 +33,16 @@
   };
   let { events }: Props = $props();
 
-  let open = $state(false);
-  let mode = $state<InsecureDialogMode>("triage");
-  let tab = $state<"requests" | "windows" | "domains">("requests");
+  /** The box and the sheet are one desk, so at most one of them is open. */
+  let view = $state<"box" | "sheet" | null>(null);
+  let atFleet = $state(false);
   let hadPendingRequests = $state(false);
   // Compare identities, so replacing one request with another also opens the box.
   let lastSettledIds: Set<number> | null = null;
 
-  const approvals = insecureApprovalsQuery();
+  const desk = new AccessDesk(() => view !== null, () => events);
+  const approvals = desk.approvals;
+  const canDecide = $derived($authStore.can("hosts.activate_insecure"));
 
   let now = $state(Date.now());
   const onOverview = $derived(page.url.pathname.replace(base, "") === "/dashboard");
@@ -105,8 +103,8 @@
     if (Notification.permission !== "granted") return;
     if (!document.hidden) return;
     try {
-      const n = new Notification("Insecure access requested", {
-        body: fqdn ? `Pending approval for ${fqdn}` : "A host is requesting insecure access.",
+      const n = new Notification("A host is asking for access", {
+        body: fqdn ?? "Open the console to answer.",
         tag: "insecure-request",
       });
       n.onclick = () => {
@@ -129,63 +127,53 @@
     const prev = lastSettledIds;
     const incoming = waiting.filter((r) => !prev?.has(r.id));
     lastSettledIds = new Set(waiting.map((r) => r.id));
-    if (incoming.length === 0) return;
+    if (incoming.length === 0 || !untrack(() => canDecide)) return;
     if (prev !== null) {
       playBeep();
       maybeNotify(incoming[incoming.length - 1]?.fqdn);
     }
     if (untrack(() => onOverview)) return;
     untrack(() => {
-      if (!open) mode = "triage";
+      view ??= "box";
       hadPendingRequests = true;
-      open = true;
     });
   });
 
-  // A manually opened management panel with no requests stays available.
-  // Once a queue has been shown, close after it drains in either dialog mode.
+  // Once a queue has been shown, the box or the sheet closes when it is empty. A sheet that was opened
+  // without a request stays.
   $effect(() => {
-    if (open && pendingCount > 0) hadPendingRequests = true;
+    if (view && pendingCount > 0) hadPendingRequests = true;
   });
   $effect(() => {
-    if (!open || (mode === "manage" && !hadPendingRequests)) return;
+    if (!view || (view === "sheet" && !hadPendingRequests)) return;
     if (!approvals.isSuccess || approvals.isFetching) return;
-    // Let the final approval/denial feedback finish before closing.
-    if (pendingCount === 0 && $ghostCount === 0) {
-      open = false;
-      hadPendingRequests = false;
-    }
+    // The last answer finishes showing first.
+    if (pendingCount === 0 && $ghostCount === 0) close();
   });
 
-  function openManage(): void {
-    mode = "manage";
-    open = true;
+  function close(): void {
+    view = null;
+    hadPendingRequests = false;
+    atFleet = false;
+  }
+  function openSheet(): void {
+    view = "sheet";
     hadPendingRequests = false;
   }
 
-  // `?insecure=1` is read here rather than by the Hosts page: this component
-  // owns the panel, so a directly loaded link opens it whatever mounts first.
-  // The parameter is dropped afterwards so a reload or Back does not reopen it.
+  // The address is read here rather than by the Hosts page: a directly loaded link opens the sheet
+  // whatever mounts first. The parameter goes afterwards, so a reload or Back does not reopen it.
   $effect(() => {
     const target = page.url.searchParams.get("insecure");
     if (target !== "1" && target !== "fleet") return;
     untrack(() => {
-      tab = target === "fleet" ? "windows" : "requests";
-      openManage();
+      atFleet = target === "fleet";
+      openSheet();
       const url = new URL(page.url.href);
       url.searchParams.delete("insecure");
       void goto(url, { replace: true, reset: false });
     });
   });
-
-  function onDialogOpenChange(value: boolean): void {
-    open = value;
-    if (!value) {
-      hadPendingRequests = false;
-      // The fleet chip's Windows tab is for that visit; the next opening starts at Requests.
-      tab = "requests";
-    }
-  }
 
   let unsubEvents: (() => void) | null = null;
   let manualOpenListener: ((e: Event) => void) | null = null;
@@ -194,17 +182,14 @@
     if (!browser) return;
     const clock = setInterval(() => (now = Date.now()), 1000);
 
-    // The live `insecure.requested` push only needs to *wake the query*: the
-    // global WS→query wiring already invalidates ["insecure-approvals"], but we
-    // also nudge an explicit refetch so the identity comparison runs with
-    // the smallest possible latency. The actual open/beep/notify is owned by
-    // that effect, so the WS-on and WS-off paths behave identically.
+    // The push only wakes the query (the shared map invalidates it too); opening, beep and notification
+    // belong to the effect above, so with and without a live connection the behaviour is the same.
     unsubEvents = events.subscribe((evt) => {
       if (!evt || evt.type !== "insecure.requested") return;
       void approvals.refetch?.();
     });
 
-    manualOpenListener = openManage;
+    manualOpenListener = openSheet;
     window.addEventListener("codex:open-insecure-approvals", manualOpenListener);
     return () => clearInterval(clock);
   });
@@ -217,4 +202,5 @@
   });
 </script>
 
-<InsecureApprovalsDialog bind:open bind:mode bind:tab onOpenChange={onDialogOpenChange} {events} />
+<InsecureApprovalsDialog bind:open={() => view === "box", (value) => { if (!value && view === "box") close(); }} {desk} {canDecide} onManage={() => { atFleet = false; view = "sheet"; }} />
+<AccessSheet bind:open={() => view === "sheet", (value) => { if (!value && view === "sheet") close(); }} {desk} {canDecide} {atFleet} />

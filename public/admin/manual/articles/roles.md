@@ -1,10 +1,12 @@
 ---
-title: Roles and capabilities
+title: People and roles
 section: Admin access and identity
 order: 410
 summary: Console roles and the capabilities behind them, and the authorization mode that applies them.
-sources: api/src/services/admin-auth.ts, api/src/services/admin-users.ts, api/src/control-plane/state/admin.ts, api/src/http/plugins/auth-admin.ts, api/src/http/plugins/capabilities.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/security/authorization-mode.ts, api/src/routes/admin/auth/index.ts, api/src/routes/admin/users/index.ts, api/src/routes/admin/settings/index.ts, api/src/db/migrations/0022_set_authorization_mode.sql, frontend/src/lib/auth/capabilities.ts, frontend/src/lib/components/users/PeopleSection.svelte, frontend/src/lib/components/users/userSchema.ts, frontend/src/lib/components/policies/AuthorizationPolicy.svelte, frontend/src/lib/api/types.ts
+sources: api/src/services/admin-auth.ts, api/src/services/admin-users.ts, api/src/control-plane/state/admin.ts, api/src/http/plugins/auth-admin.ts, api/src/http/plugins/capabilities.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/security/authorization-mode.ts, api/src/routes/admin/auth/index.ts, api/src/routes/admin/users/index.ts, api/src/routes/admin/settings/index.ts, api/src/db/migrations/0022_set_authorization_mode.sql, frontend/src/lib/auth/capabilities.ts, frontend/src/routes/(access)/people/+page.svelte, frontend/src/lib/components/users/PeopleList.svelte, frontend/src/lib/components/users/PersonSheet.svelte, frontend/src/lib/components/users/userSchema.ts, frontend/src/lib/components/policies/AuthorizationPolicy.svelte, frontend/src/lib/api/types.ts
 ---
+
+**People** (`/users`, under *Settings → Access*) lists who can sign in and which role each person has. This article explains what the roles may do and how the server enforces it.
 
 Authorization is a **default-deny capability layer**, not a session check. `app.requireAdmin` (`api/src/http/plugins/auth-admin.ts`) only *authenticates*: it resolves the session cookie and requires an active `admin_users` row. What decides whether the caller may proceed is `api/src/security/route-capabilities.ts`, which assigns exactly one capability to every route under `/admin/*`, and `api/src/http/plugins/capabilities.ts`, which attaches the matching guard as each route is registered. A route missing from that inventory is a **startup failure** — the plugin collects every governed route it cannot find and throws at `onReady`, so a new endpoint cannot ship session-only by omission.
 
@@ -17,7 +19,7 @@ Constants declared in `api/src/services/admin-auth.ts`; `VALID_ACCESS_LEVELS` is
   - Owner rows belong to owners (`guardOwnerAuthority` in `api/src/control-plane/state/admin.ts`). Changing or deleting an account whose role is `owner` (role, active, password, name, email or username) and granting `owner` through create or update need an active owner as caller. An admin gets `403 owner_required`. The one exception: while no account is an active owner, an active admin may grant `owner`.
   - Only an owner may delete every other account (the wipe path below).
   - For both: the last active owner or admin cannot be demoted, deactivated or deleted (`guardLastOwner`, `409 last_admin`), and the last active owner cannot step down while only admins would remain (`409 last_owner`).
-- Only an `owner` account's room messages carry `author_role: "owner"`, which agents treat as the fleet owner's instruction. An installation needs an owner for that. An update makes the only active admin the owner when there is none (migration 0193). With several admins nothing changes and the People page asks for a choice: edit the person and set the role to Owner. Any admin can do this while no active owner exists.
+- Only an `owner` account's room messages carry `author_role: "owner"`, which agents treat as the fleet owner's instruction. An installation needs an owner for that. An update makes the only active admin the owner when there is none (migration 0193). With several admins nothing changes and the People page asks for a choice: open the person and choose the role Owner. Any admin can do this while no active owner exists.
 - `ROLE_FLEET = 'fleet_operator'` — runs the fleet: hosts, insecure windows, global settings, canonical credentials, Git Director arbitration, and the file-transfer pool. Holds no account management and no reveal of any kind.
 - `ROLE_TRUSTED = 'trusted_user'` — the reads plus `hosts.activate_insecure`, `workflows.run` and `plans.review`. Fleet operators also hold workflow execution controls and plan review; template management and plan management remain with owner/admin. Every role reads plans, but a plan's decrypted verbatim order is shown only to owner and admin (`plans.manage`) and to the console user who requested the plan; everyone else sees it redacted.
 - `ROLE_VIEWER = 'viewer'` and the legacy `ROLE_USER = 'user'` — read-only.
@@ -46,7 +48,7 @@ Points worth knowing:
 2. Session for an inactive user → `403` with code `admin_disabled`.
 3. Session whose role lacks the route's capability → `403` with code `admin_role_required` and a `required_capability` field naming what was missing.
 
-`GET /admin/auth/status` returns the caller's row of the matrix as `capabilities` (plus the fleet's `authorization_mode`). The console reads it through `frontend/src/lib/auth/capabilities.ts` and the `can()` helper on `authStore` to disable the controls a `403` would meet; the tooltip names the missing capability. That is presentation only — the server re-checks every request.
+`GET /admin/auth/status` returns the caller's row of the matrix as `capabilities` (plus the fleet's `authorization_mode`). The console reads it through `frontend/src/lib/auth/capabilities.ts` and the `can()` helper on `authStore` to hide or disable the controls a `403` would meet, and the page names the missing capability. That is presentation only — the server re-checks every request.
 
 ## Enforcement modes: compatible and strict
 
@@ -59,37 +61,32 @@ Before this layer, every admin route not covered by one of six hand-written gate
 
 Migration `0022_set_authorization_mode.sql` writes `compatible` on an installation that already had users and `strict` on a fresh one (`DEFAULT_AUTHORIZATION_MODE` is `strict`), so that upgrade changed nobody's access and a new install is secure from first boot. Since 1.0.0 every route added after the matrix is held to it in both modes: it had no earlier caller to keep. Three capabilities are enforced under **both** modes (`ALWAYS_ENFORCED`): `security.manage_authorization`, `agent_portal.reveal_transcript`, and `agent_portal.manage`.
 
-While a fleet runs in `compatible`, every request the matrix *would* have refused is recorded. **Settings → Agents → Role checks** (authorization mode; `AuthorizationPolicy`, at `/settings#agents`) reads `GET /admin/authorization` and, while the mode is compatible, lists those distinct role / capability / route triples under *Requests strict mode would refuse* with their last-seen time, so "what breaks if I switch" is answered by your own traffic. Picking **Strict: enforce capabilities** asks once and names how many recorded request patterns strict mode would refuse; **Compatible: legacy role rules** saves at once. Either posts `{ mode }` to `POST /admin/authorization`; the selector needs `security.manage_authorization` (owner and admin only) and is read-only otherwise. Instances cache the mode for up to 30 seconds, so a multi-instance deployment converges within that window without a restart.
+While a fleet runs in `compatible`, every request the matrix *would* have refused is recorded. **Settings → Agents → Role checks** (`/settings?group=agents#authorization`) reads `GET /admin/authorization` and, while the mode is compatible, lists those distinct role / capability / route triples with their last-seen time, so "what breaks if I switch" is answered by your own traffic. Choosing **Strict** asks once and names how many recorded request patterns it would refuse; **Compatible** saves at once. Either posts `{ mode }` to `POST /admin/authorization`; the selector needs `security.manage_authorization` (owner and admin only) and is read-only otherwise. Instances cache the mode for up to 30 seconds, so a multi-instance deployment converges within that window without a restart.
 
 ## First-run path
 
 `AdminAuthService.isEnforced()` returns false until at least one active `owner` or `admin` exists. While `admin_users` is empty, `/admin/setup/owner` and the legacy `POST /admin/users` bootstrap path enter the same serialized zero-user claim: it locks the installation bootstrap point, rechecks inside the lock, creates a fixed active `owner`, and rejects every concurrent or later unauthenticated claim. A successful `/admin/setup/owner` claim immediately issues the normal session cookie.
 
-## Managing users in the UI
+## Managing people in the console
 
-The roster lives on the **People** page (admin users; `/people`, in Access & Settings). Any role may open it (`users.read`); the **Add person** button, the per-row **Edit** and **Delete** menu items, and the active switch render only when the caller holds `users.manage`, so a viewer sees a read-only table rather than buttons that would `403`. An admin sees an owner's row as **Owner only**, with no Edit or Delete and the active switch off limits, because only an owner can change an owner. The *Danger zone* at the bottom of the page (collapsed) renders for an owner only.
+**Settings → People** (`/people`) lists everybody with an account: name, role and last sign-in, the username and email in small type below the name. People who are deactivated stand in a group of their own at the end. The search matches name, username, email and role; the column heads sort, the role by privilege.
 
-The page provides:
+Any role may open the page (`users.read`). What changes something is drawn only for a caller with `users.manage`; everybody else reads which permission they need. An admin sees an owner's row with a lock and cannot open it, because only an owner can change an owner. While no active account is the owner, a notice says so.
 
-- A notice while no active account is the owner.
-- A debounced search box matching name, username, email, and role.
-- A sortable table (Person, Role, Status, Last sign-in; Person ascending by default). Sorting by role uses the API's own privilege order — `owner`, `admin`, `viewer`, `fleet_operator`, `trusted_user`, `user` (`USER_ROLES` in `frontend/src/lib/api/types.ts`) — with unknown values last.
-- **Add person** — opens `UserFormDialog` in create mode.
-- Per-row **Edit** — opens `UserFormDialog` in edit mode.
-- Per-row **Delete** — opens a *Delete person* confirmation.
-- **Delete every other admin account…** (owner only) — names how many accounts would go and opens `WipeUsersDialog`, which asks you to type `WIPE`. It is disabled when yours is the only account. The toast reports how many accounts the server removed.
+- **Add person** and opening a row lead to the same form beside the list.
+- The icons at the end of a row deactivate or activate a person, or delete them. Your own row has none.
+- **What each role may do** (the icon in the header) says it in one line per role and, behind **Every permission**, as the capability matrix. Both come from `GET /admin/users/roles` (`users.read`), generated by `renderRoleDocs` (`api/src/security/role-docs.ts`) from `ROLE_CAPABILITIES`, so the page cannot differ from what the server enforces. The matrix is the strict one; on a fleet still on Compatible role checks it says so.
+- **Delete every other account…** (the ⋯ menu, owner only) names how many accounts would go and asks you to type `WIPE`. It is unavailable when yours is the only account.
 
-### Creating or editing a user
+### Adding or changing a person
 
-`UserFormDialog` accepts username, password, role, and active status. `ROLE_OPTIONS` (`frontend/src/lib/components/users/userSchema.ts`) lists all six roles — Owner, Admin, Viewer, Fleet Operator, Trusted User, User. The dialog offers Owner to an owner, and to an admin only while no active owner exists. The frontend enforces a stricter password policy than the backend: minimum 12 characters and at least two character classes (lowercase, uppercase, digit, symbol); the backend checks length only (`PASSWORD_MIN_LENGTH = 12`).
+The form takes name, email, username, role and password. The username is suggested from the email. **Can sign in** switches the account on or off. Each role carries a line that says what it means; Owner is offered to an owner, and to an admin only while no active owner exists. The console enforces a stricter password policy than the server: minimum 12 characters and at least two character classes (lowercase, uppercase, digit, symbol); the server checks length only (`PASSWORD_MIN_LENGTH = 12`).
 
-The form shows one line under the chosen role, and People ends with **What each role may do**: one line per role and, behind **Show the full table**, the capability matrix. Both come from `GET /admin/users/roles` (`users.read`), generated by `renderRoleDocs` (`api/src/security/role-docs.ts`) from `ROLE_CAPABILITIES`, so the page cannot differ from what the server enforces. The table is the Strict-mode matrix; on a fleet still on Compatible role checks it says so.
+Saving calls `POST /admin/users` (create) or `POST /admin/users/{id}` (update), both `users.manage`. `AdminUserService.update` validates the role against `VALID_ACCESS_LEVELS`, refuses a non-owner changing an owner or granting `owner` (`403 owner_required`), and refuses any change that would leave zero active `owner`/`admin` rows.
 
-Submitting calls `POST /admin/users` (create) or `POST /admin/users/{id}` (update), both `users.manage`. `AdminUserService.update` validates the role against `VALID_ACCESS_LEVELS`, refuses a non-owner changing an owner or granting `owner` (`403 owner_required`), and refuses any change that would leave zero active `owner`/`admin` rows.
+### Deleting one person
 
-### Deleting a single user
-
-The *Delete person* confirmation calls `DELETE /admin/users/{id}` (`users.manage`). Deleting an owner needs an owner, and `guardLastOwner` prevents deleting the last active owner or admin.
+**Delete person** asks first, then calls `DELETE /admin/users/{id}` (`users.manage`). Their sign-in, open sessions and passkeys go at once. Deleting an owner needs an owner, and `guardLastOwner` prevents deleting the last active owner or admin.
 
 ## The wipe path
 
@@ -111,7 +108,9 @@ The *Delete person* confirmation calls `DELETE /admin/users/{id}` (`users.manage
 - api/src/routes/admin/users/index.ts (user CRUD, zero-user bootstrap)
 - api/src/routes/admin/settings/index.ts (`GET`/`POST /admin/authorization`)
 - frontend/src/lib/auth/capabilities.ts (mirrored capability names, `can()` predicate, tooltip reason)
-- frontend/src/lib/components/users/PeopleSection.svelte (role sort order; controls hidden without `users.manage`)
+- frontend/src/routes/(access)/people/+page.svelte (who may do what, confirmations)
+- frontend/src/lib/components/users/PeopleList.svelte (groups, sorting, row actions)
+- frontend/src/lib/components/users/PersonSheet.svelte (the form for a person)
 - frontend/src/lib/components/users/userSchema.ts (`ROLE_OPTIONS`, password character-mix rule)
 - frontend/src/lib/components/policies/AuthorizationPolicy.svelte (Settings → Agents → Role checks)
 - frontend/src/lib/api/types.ts (`USER_ROLES`)

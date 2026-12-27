@@ -1,7 +1,7 @@
 /**
- * One engine's credential check as Accounts shows it in the engine tab's summary (operator decision
- * D-9, 2026-12-14): the verdict of the server's check of the engine's serving credential, and for
- * Claude the sign-in's expiry. The Overview shows only whether the check service runs.
+ * One engine's credential check as Accounts shows it (operator decision D-9, 2026-12-14): the verdict of
+ * the server's check of the engine's serving credential, the account it blames, and for Claude the
+ * sign-in's expiry. The Overview shows only whether the check service runs.
  *
  * Pure (type imports and pure relative modules only) so `node --test` can load it.
  */
@@ -9,6 +9,7 @@ import type { LoginExpiry, RunnerStatus } from "../../api/runner";
 import type { ProviderAccount } from "../../api/accounts";
 import type { Engine } from "../../constants/engines";
 import { runnerCheckedAt, runnerEngineStatus } from "../dashboard/runner-state";
+import { displayName } from "./account-state";
 
 export interface EngineCheck {
   /** "OK", "Failed", "Checking", "Not checked yet", "Not configured", "Check service unavailable". */
@@ -17,7 +18,7 @@ export interface EngineCheck {
   tone: "default" | "danger" | "muted";
   /** The time the verdict stands on (a failure's own time, else the newest check). */
   at: string | null;
-  /** The server's reason for a failure ("<account> failed its check: …"). */
+  /** The server's reason for a failure ("Claude credential of <account> failed its check: …"). */
   error: string | null;
   /** The check can run now (the service is ready). */
   runnable: boolean;
@@ -41,29 +42,37 @@ export function engineCheck(runner: RunnerStatus | null, engine: Engine, running
   return { ...base, word: "Not checked yet", tone: "muted", at: null };
 }
 
+/**
+ * The account a failed check names, so that its own row can say it. Null when the failure names none, or
+ * one that is not listed: nobody's row stands for it then.
+ */
+export function blamedAccount(error: string | null, accounts: readonly ProviderAccount[]): ProviderAccount | null {
+  const subject = error?.match(/^(?:\w+ credential of )?(.+?) failed its check/)?.[1];
+  return (subject && accounts.find((a) => [a.label, displayName(a), a.email, a.provider_email].includes(subject))) || null;
+}
+
 export interface SignInExpiry {
   tone: "danger" | "warning";
-  /** The value after the "Sign-in expiry" label: "Expired", "in 2 days". */
+  /** What the row says: "Sign-in has expired", "Sign-in ends in 2 days". */
   text: string;
   at: string | null;
-  /** The account whose refresh token it is, when one matches the expiry (to offer its Sign in…). */
+  /** The account whose sign-in it is; null when several could be meant. */
   account: ProviderAccount | null;
 }
 
 /**
  * Claude's sign-in expiry (the refresh token of the credential the check judged), only when it needs
  * the operator: expired (danger) or expiring within the server's warning window (warning). The remedy
- * is a new sign-in on that account, from the console; the account is the enabled one whose refresh
- * token ends at the same minute.
+ * is a new sign-in on that account, from the console: the one whose refresh token ends at the same
+ * minute, or the engine's only account.
  */
 export function signInExpiry(expiry: LoginExpiry | null | undefined, accounts: readonly ProviderAccount[]): SignInExpiry | null {
   if (!expiry || (expiry.state !== "expired" && expiry.state !== "expiring")) return null;
   const at = expiry.expires_at;
   const end = at ? Date.parse(at) : NaN;
-  const account = Number.isFinite(end)
-    ? (accounts.find((a) => a.state !== "removing" && a.refresh_expires_at && Math.abs(Date.parse(a.refresh_expires_at) - end) < 60_000) ?? null)
-    : null;
-  if (expiry.state === "expired") return { tone: "danger", text: "Expired", at, account };
+  const listed = accounts.filter((a) => a.state !== "removing");
+  const account = listed.find((a) => a.refresh_expires_at && Math.abs(Date.parse(a.refresh_expires_at) - end) < 60_000) ?? (listed.length === 1 ? listed[0]! : null);
+  if (expiry.state === "expired") return { tone: "danger", text: "Sign-in has expired", at, account };
   const days = expiry.days_remaining;
-  return { tone: "warning", text: days === null ? "soon" : `in ${days} ${days === 1 ? "day" : "days"}`, at, account };
+  return { tone: "warning", text: `Sign-in ends ${days === null ? "soon" : `in ${days} ${days === 1 ? "day" : "days"}`}`, at, account };
 }

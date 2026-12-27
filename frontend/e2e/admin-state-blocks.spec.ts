@@ -8,8 +8,8 @@ import { installFixtures } from "./admin-fixtures";
  * names the resource and offers Retry.
  */
 const regions = [
-  { name: "Server history", path: "/admin/server-retention", loading: "Loading server retention", failure: "Could not load server retention" },
-  { name: "Clean up old agent sessions", path: "/admin/session-housekeeping", loading: "Loading session housekeeping rules", failure: "Could not load session housekeeping rules" },
+  { name: "Server history", id: "retention", path: "/admin/server-retention", loading: "Loading server retention", failure: "Could not load server retention" },
+  { name: "Agent sessions on the hosts", id: "session-housekeeping", path: "/admin/session-housekeeping", loading: "Loading session housekeeping rules", failure: "Could not load session housekeeping rules" },
 ] as const;
 
 /** Fixtures first: a route registered later wins, so each test's override goes on top. */
@@ -19,10 +19,11 @@ async function openRetention(page: Page, override: (page: Page) => Promise<void>
   await page.goto("/admin/settings?group=retention");
 }
 
-function region(page: Page, name: string) {
-  return name === "Server history"
-    ? page.getByRole("region", { name })
-    : page.locator("#session-housekeeping");
+/** The group with its heading: that stays, whatever became of its rows. */
+async function region(page: Page, { id, name }: (typeof regions)[number]) {
+  const group = page.locator(`#${id}`);
+  await expect(group.getByRole("heading", { name, exact: true })).toBeVisible();
+  return group;
 }
 
 for (const r of regions) {
@@ -34,9 +35,10 @@ for (const r of regions) {
       await held;
       return route.fallback();
     }));
-    await expect(region(page, r.name).getByRole("status", { name: r.loading })).toBeVisible();
+    const loading = (await region(page, r)).getByRole("status", { name: r.loading });
+    await expect(loading).toBeVisible();
     release();
-    await expect(region(page, r.name).getByRole("status", { name: r.loading })).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
   });
 
   test(`${r.name}: a 403 says No access, without Retry`, async ({ page }) => {
@@ -45,7 +47,7 @@ for (const r of regions) {
         ? route.fulfill({ status: 403, json: { status: "error", message: "Forbidden", required_capability: "settings.read" } })
         : route.fallback(),
     ));
-    const scope = region(page, r.name);
+    const scope = await region(page, r);
     await expect(scope.getByRole("heading", { name: "No access", exact: true })).toBeVisible();
     await expect(scope.getByText("You need the settings.read capability.", { exact: false })).toBeVisible();
     await expect(scope.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
@@ -58,7 +60,7 @@ for (const r of regions) {
         ? route.fulfill({ status: 500, json: { status: "error", message: "Database unavailable" } })
         : route.fallback(),
     ));
-    const scope = region(page, r.name);
+    const scope = await region(page, r);
     const alert = scope.getByRole("alert").filter({ hasText: r.failure });
     await expect(alert).toContainText("Database unavailable");
     fail = false;

@@ -2,15 +2,15 @@
  * The canonical names of Settings rows, kept as search terms.
  *
  * A row's plain label is what the operator reads; its implementation name
- * (`auto-update`, `reverse DNS`, `insecure-host approvals`) is what docs, the
- * CLI and old habits use. `PolicyRow` shows the first term inside the row's
- * "More" disclosure instead of beside the label, and the command palette can
- * offer every row through `POLICY_PALETTE_ENTRIES`, so searching for the old
- * word still lands on the setting.
+ * (`auto-update`, `reverse DNS`, `prune policy`) is what docs, the
+ * CLI and old habits use. A row names the first term behind its info mark
+ * ("Also called …"), and the command palette and "Find a setting" offer every
+ * row through `POLICY_PALETTE_ENTRIES`, so searching for the old word still
+ * lands on the setting.
  *
  * Pure and import-free so `node --test` can load it.
  */
-export type PolicyGroup = "hosts" | "agents" | "rollout" | "retention";
+export type PolicyGroup = "hosts" | "agents" | "terminal" | "rollout" | "retention";
 
 export interface PolicyTerms {
   group: PolicyGroup;
@@ -21,22 +21,21 @@ export interface PolicyTerms {
 }
 
 export const POLICY_TERMS: Readonly<Record<string, PolicyTerms>> = {
-  "host-spawn": { group: "hosts", label: "Let agents set up new hosts", terms: ["System Spawn", "provision", "installer", "vip"] },
-  "auto-update": { group: "hosts", label: "Update hosts automatically", terms: ["auto-update", "autoupdate", "upgrade", "versions"] },
-  "launch-picker": { group: "hosts", label: "Choose the model before a session starts", terms: ["launch picker", "launch-picker", "model picker"] },
-  "reverse-dns": { group: "hosts", label: "Look up host names", terms: ["reverse DNS", "ptr", "dns"] },
-  "insecure-approval": { group: "hosts", label: "Allow access requests", terms: ["insecure-host approvals", "insecure", "access window", "temporary access", "approval"] }, // slop-ok: search synonyms for the old words
-  "prune-policy": { group: "hosts", label: "Remove inactive hosts", terms: ["prune policy", "inactivity", "stale hosts"] },
-  "api-keys-in-chat": { group: "agents", label: "Tell agents how to treat keys pasted in chat", terms: ["API keys in chat", "secrets in chat"] },
-  "model-tier-check": { group: "agents", label: "Agents check their model against the task", terms: ["model-tier self-check", "tier", "underclassed"] },
-  "subagent-model-selection": { group: "agents", label: "Choose models for delegated work", terms: ["subagent model selection", "delegation", "subagents"] },
+  "host-spawn": { group: "hosts", label: "Host setup by agents", terms: ["System Spawn", "provision", "installer", "vip"] },
+  "auto-update": { group: "rollout", label: "Automatic updates", terms: ["auto-update", "autoupdate", "upgrade", "versions"] },
+  "launch-picker": { group: "terminal", label: "Model picker at the start", terms: ["launch picker", "launch-picker", "model picker"] },
+  "reverse-dns": { group: "hosts", label: "DNS name check", terms: ["reverse DNS", "ptr", "look up host names"] },
+  "prune-policy": { group: "hosts", label: "Removal of inactive hosts", terms: ["prune policy", "inactivity", "stale hosts"] },
+  "api-keys-in-chat": { group: "agents", label: "Guidance on keys pasted in chat", terms: ["API keys in chat", "secrets in chat"] },
+  "model-tier-check": { group: "agents", label: "Model check against the task", terms: ["model-tier self-check", "tier", "underclassed"] },
+  "subagent-model-selection": { group: "agents", label: "Model choice for delegated work", terms: ["subagent model selection", "delegation", "subagents"] },
   "model-tiers": { group: "agents", label: "Model tiers", terms: ["model tier placements", "tier", "model class", "drag"] },
   authorization: { group: "agents", label: "Role checks", terms: ["authorization mode", "strict", "capabilities", "rbac"] },
   "agent-sessions": { group: "agents", label: "Agent sessions", terms: ["agent portal", "transcripts", "sessions"] },
-  "session-housekeeping": { group: "retention", label: "Clean up old agent sessions", terms: ["session housekeeping", "cleanup", "disk space"] },
+  "session-housekeeping": { group: "retention", label: "Agent sessions on the hosts", terms: ["session housekeeping", "clean up old sessions", "cleanup", "disk space"] },
 };
 
-/** The word a row shows in its "More" disclosure, or undefined for a row without one. */
+/** The word a row names behind its info mark, or undefined for a row without one. */
 export function policyTerm(id: string): string | undefined {
   return POLICY_TERMS[id]?.terms[0];
 }

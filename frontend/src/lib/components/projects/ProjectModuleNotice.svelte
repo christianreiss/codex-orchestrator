@@ -1,33 +1,25 @@
 <script lang="ts">
   /**
-   * Says so when the module behind a project tab is switched off. The admin can
-   * still read the tab, so without this an empty tab looks like "no work yet"
-   * when it means "agents cannot create any". Renders nothing while the state
-   * is unknown or the module is on.
+   * Says on a project's tab that its module is off: the tab stays readable, so an empty one would
+   * otherwise look like "no work yet". Nothing shows while the state is unknown or the module is on.
    */
   import { createQuery } from "@tanstack/svelte-query";
+  import { Notice } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import ModuleOffNotice from "#lib/components/feedback/ModuleOffNotice.svelte";
   import ProjectSettingsSheet from "./ProjectSettingsSheet.svelte";
-  import { fetchBoardState, fetchChangelogState, fetchSlopState, projectKeys } from "#lib/api/projects.ts";
+  import { PROJECT_MODULES, type ProjectModule } from "./project-modules.ts";
 
-  type Module = "board" | "slop" | "changelog";
-  let { module }: { module: Module } = $props();
-
-  const MODULES = {
-    board: { key: projectKeys.boardState, load: fetchBoardState, text: "The project board is off. Agents cannot claim or move cards; the board stays readable." },
-    slop: { key: projectKeys.slopState, load: fetchSlopState, text: "Design review is off. Agents cannot create review jobs; existing jobs stay readable until they expire." },
-    changelog: { key: projectKeys.changelogState, load: fetchChangelogState, text: "The changelog is off. Agents cannot add entries; existing entries stay readable." },
-  } as const;
-
-  const moduleState = createQuery(() => ({ queryKey: [...MODULES[module].key], queryFn: MODULES[module].load }));
+  let { module }: { module: ProjectModule } = $props();
+  const spec = $derived(PROJECT_MODULES[module]);
+  const stored = createQuery(() => ({ queryKey: spec.key, queryFn: spec.load }));
   let settingsOpen = $state(false);
 </script>
 
-{#if moduleState.data && moduleState.data.enabled === false}
-  <ModuleOffNotice>
-    {MODULES[module].text}
-    <Button variant="link" size="sm" class="h-auto p-0 align-baseline" onclick={() => (settingsOpen = true)}>Open project settings</Button>
-  </ModuleOffNotice>
+{#if spec.notice && stored.data && !stored.data.enabled}
+  <div role="status">
+    <Notice title={spec.notice.title} description={spec.notice.description}>
+      {#snippet action()}<Button variant="outline" size="sm" onclick={() => (settingsOpen = true)}>Project settings</Button>{/snippet}
+    </Notice>
+  </div>
   <ProjectSettingsSheet bind:open={settingsOpen} />
 {/if}

@@ -88,8 +88,7 @@
      "2026-12-02T08:00:00.000Z",
      "3 days"
     ]
-   ],
-   "order": "Weekly resets: Account 31 in 2 days, Account 30 in 3 days."
+   ]
   },
   {
    "engine": "claude",
@@ -385,8 +384,7 @@
      "2026-12-01T08:00:00.000Z",
      "2 days"
     ]
-   ],
-   "order": "Weekly resets: Claude account #3 in 10 hours, Account 1 in 2 days, a@example.test in 2 days, Account 8 in 2 days, Account 9 in 2 days, Account 10 in 2 days, Account 11 in 2 days, Account 12 in 2 days, Account 13 in 2 days, Account 14 in 2 days, Account 15 in 2 days, Account 16 in 2 days, Account 17 in 2 days, Account 18 in 2 days, Account 19 in 2 days, Account 20 in 2 days, Account 21 in 2 days, Account 26 in 2 days."
+   ]
   },
   {
    "engine": "grok",
@@ -433,8 +431,7 @@
      "2026-12-19T08:00:00.000Z",
      "20 days"
     ]
-   ],
-   "order": "Billing periods reset: Account 40 in 4 days, Account 41 in 20 days."
+   ]
   },
   {
    "engine": "kimi",
@@ -462,8 +459,7 @@
    "unchecked": [],
    "draining": [],
    "detail": "No current reading for Account 51: unknown until one arrives, never counted as its old figure or as 0%.",
-   "resets": [],
-   "order": ""
+   "resets": []
   }
  ],
  "rows": {

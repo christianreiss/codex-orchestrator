@@ -1,147 +1,109 @@
 <script lang="ts">
-  import { engineLabel } from "#lib/constants/engines.ts";
   /**
-   * Provider auth for whichever engines the previous step selected.
-   *
-   * With both engines chosen this shows one panel per engine, each with its own
-   * verified/pending state, because they are independent credentials with
-   * independent failure modes.
-   *
-   * The panels' own Upload buttons are hidden: the wizard footer calls
-   * `submit()`, which uploads whatever has been pasted and holds position on a
-   * failure so the operator sees it.
+   * One sign-in per chosen engine, each a row that says where it stands and opens its panel. One panel is
+   * open at a time; a folded one keeps what was typed, and Continue uploads whatever is pasted in any of
+   * them. A failed upload holds the wizard on the step.
    */
-  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import SeedAuthPanel from "./SeedAuthPanel.svelte";
+  import { untrack } from "svelte";
+  import { createQuery } from "@tanstack/svelte-query";
+  import Check from "@lucide/svelte/icons/check";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import type { AuthEngine } from "#lib/api/auth.ts";
+  import { loginKeys, loginsApi } from "#lib/api/logins.ts";
   import { credentialStateOf, runnerHealthyFor, type CredentialState, type SetupStatus } from "#lib/api/setup.ts";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
+  import { Notice, Panel, StateBlock } from "#lib/components/page/index.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import SeedAuthPanel from "./SeedAuthPanel.svelte";
 
-  type Props = {
-    engines: AuthEngine[];
-    status: SetupStatus;
-  };
-
+  type Props = { engines: AuthEngine[]; status: SetupStatus };
   let { engines: chosen, status }: Props = $props();
 
-  // Seeding a fleet-disabled engine is refused by the server, so only engines
-  // still on get a panel; the rest are named below instead.
+  // The server refuses a sign-in for an engine that is off, so only the others get a row.
   const fleet = useFleetEngines();
   const engines = $derived(chosen.filter((engine) => $fleet.isEnabled(engine)));
-  const skipped = $derived(chosen.filter((engine) => !$fleet.isEnabled(engine)));
+  const off = $derived(chosen.filter((engine) => !$fleet.isEnabled(engine)));
+  // The panels put "Sign in here" first when the server offers it, judged once when they appear.
+  const logins = createQuery(() => ({ queryKey: loginKeys.overview(), queryFn: loginsApi.overview, retry: false }));
 
   let panels = $state<Record<AuthEngine, SeedAuthPanel | null>>({ codex: null, claude: null, grok: null, kimi: null });
 
   export function isBusy(): boolean {
     return engines.some((engine) => panels[engine]?.isBusy() ?? false);
   }
-
   /** Whether Continue will upload something. */
   export function hasPendingInput(): boolean {
     return engines.some((engine) => panels[engine]?.hasPendingInput() ?? false);
   }
-
-  /** Uploads every panel with pasted content. False holds the wizard in place. */
+  /** Uploads every panel with pasted content. False holds the wizard in place, at the panel that failed. */
   export async function submit(): Promise<boolean> {
     let ok = true;
     for (const engine of engines) {
       const panel = panels[engine];
       if (!panel?.hasPendingInput()) continue;
       const outcome = await panel.submit();
-      if (outcome === "failed" || outcome === "error") ok = false;
+      if (outcome !== "failed" && outcome !== "error") continue;
+      if (ok) open = engine;
+      ok = false;
     }
     return ok;
   }
 
-  const label = (engine: AuthEngine) => engineLabel(engine);
   const stateOf = (engine: AuthEngine): CredentialState => credentialStateOf(status, engine);
-  // The runner's health for this engine only, never a credential's verdict (SETUP-01).
-  const runnerHealthy = (engine: AuthEngine): boolean => runnerHealthyFor(status, engine);
+  const wanting = (engine: AuthEngine): boolean => stateOf(engine) === "none" || stateOf(engine) === "failed";
+  const WORDS: Record<CredentialState, string> = { verified: "Verified", pending: "Waiting for check", failed: "Sign-in failed", none: "Not connected yet" };
 
-  /** One badge per stored-credential state (SETUP-06); only a failure needs the operator. */
-  const BADGES: Record<CredentialState, { label: string; variant: "success" | "outline" | "secondary" | "danger" }> = {
-    verified: { label: "Verified", variant: "success" },
-    pending: { label: "Waiting for check", variant: "secondary" },
-    failed: { label: "Sign-in failed", variant: "danger" },
-    none: { label: "Not connected yet", variant: "outline" },
-  };
+  let open = $state<AuthEngine | null>(untrack(() => engines.find(wanting) ?? null));
+  // Once an engine is connected, the next one that still needs a sign-in opens.
+  let seen = untrack(() => new Set(engines.filter((engine) => !wanting(engine))));
+  $effect(() => {
+    const done = new Set(engines.filter((engine) => !wanting(engine)));
+    untrack(() => {
+      if (open && done.has(open) && !seen.has(open) && !panels[open]?.hasPendingInput()) open = engines.find(wanting) ?? open;
+      seen = done;
+    });
+  });
 </script>
 
-{#if skipped.length > 0}
-  <Alert variant="warning" class="mb-4">
-    <AlertTitle>{skipped.map(label).join(" and ")} {skipped.length === 1 ? "is" : "are"} disabled fleet-wide</AlertTitle>
-    <AlertDescription>
-      Credentials cannot be seeded while an engine is off. Turn it back on under Engines, then seed it
-      from Providers › Accounts.
-    </AlertDescription>
-  </Alert>
+{#if off.length > 0}
+  <div class="mb-4"><Notice title="{off.map(engineLabel).join(' and ')} {off.length === 1 ? 'is' : 'are'} switched off" description="Switch it on under Settings › Engines, then sign in under Accounts." /></div>
 {/if}
 
 {#if engines.length === 0}
-  <Alert>
-    <AlertTitle>No engines selected</AlertTitle>
-    <AlertDescription>
-      Nothing to seed. Everything else still gets configured, and you can add credentials
-      later from Providers → Accounts → Add account.
-    </AlertDescription>
-  </Alert>
+  <p class="text-body text-muted-foreground">Nothing to connect. Accounts takes a sign-in at any time.</p>
+{:else if logins.isLoading}
+  <StateBlock state="loading" rows={engines.length} message="Loading sign-ins" />
 {:else}
-  <div class="space-y-6">
-    <p class="text-body text-muted-foreground">
-      Each credential is checked with the provider before it is stored, so a bad value fails
-      here instead of on a host later. Paste or upload one below, then continue.
-    </p>
-
+  <Panel>
     {#each engines as engine (engine)}
-      {@const state = stateOf(engine)}
-      <section class="rounded-md border p-[min(1rem,5vw)]" data-testid="setup-auth-{engine}">
-        <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-body font-medium">{label(engine)}</h3>
-          <Badge variant={BADGES[state].variant}>{BADGES[state].label}</Badge>
-        </header>
-
-        {#if state === "verified"}
-          <p class="text-body text-muted-foreground">
-            A verified canonical credential is already stored. Upload again only to replace
-            it.
-          </p>
-          <details class="mt-3">
-            <summary class="cursor-pointer text-body-sm text-muted-foreground hover:text-foreground">
-              Replace {label(engine)} credentials
-            </summary>
-            <div class="pt-3">
-              <SeedAuthPanel
-                bind:this={panels[engine]}
-                allowedEngines={[engine]}
-                defaultEngine={engine}
-                runnerHealthy={runnerHealthy(engine)}
-                hideActions
-              />
+      {@const credential = stateOf(engine)}
+      {@const shown = open === engine}
+      <section data-testid="setup-auth-{engine}" aria-labelledby="setup-auth-{engine}-name">
+        <div class="relative flex min-h-14 flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-3 transition-colors hover:bg-muted">
+          <EngineMark {engine} class="h-5 w-5" />
+          <h3 id="setup-auth-{engine}-name" class="min-w-fit flex-1 text-body font-medium">
+            <button type="button" class="rounded-sm text-left outline-hidden after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring" aria-expanded={shown} aria-controls="setup-auth-{engine}-panel" onclick={() => (open = shown ? null : engine)}>{engineLabel(engine)}</button>
+          </h3>
+          <span class={cn("flex items-center gap-1.5 text-body-sm", credential === "failed" ? "font-medium text-destructive" : credential === "verified" ? "text-foreground" : "text-muted-foreground")}>
+            {#if credential === "verified"}<Check class="h-4 w-4 animate-in text-primary zoom-in-50 duration-200" aria-hidden="true" />{/if}<span>{WORDS[credential]}</span>
+          </span>
+          <ChevronDown class={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-operator", shown && "rotate-180")} aria-hidden="true" />
+          {#if credential === "failed"}<p class="basis-full pl-8 text-body-sm text-muted-foreground">The stored sign-in failed its check with the provider. Sign in again to replace it.</p>{/if}
+          <!-- The runner's own health for this engine, never a stored credential's verdict (SETUP-01). -->
+          {#if !runnerHealthyFor(status, engine)}<p class="basis-full pl-8 text-body-sm text-warning">The auth runner cannot check {engineLabel(engine)} credentials, so none can be stored. Repair it under Infrastructure first.</p>{/if}
+        </div>
+        <!-- Folded, not removed: a pasted credential survives a look at another engine. -->
+        <div id="setup-auth-{engine}-panel" class={cn("grid transition-[grid-template-rows] duration-200 ease-operator", shown ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
+          <div class={cn("min-h-0 overflow-hidden transition-[visibility] duration-200", !shown && "invisible")}>
+            <div class="px-4 pb-5 pt-1">
+              {#if credential === "verified"}<p class="mb-3 text-body-sm text-muted-foreground">A new sign-in replaces the stored one.</p>{/if}
+              <SeedAuthPanel bind:this={panels[engine]} allowedEngines={[engine]} defaultEngine={engine} preferSignIn={credential === "failed"} hideActions />
             </div>
-          </details>
-        {:else}
-          {#if state === "pending"}
-            <p class="mb-3 text-body text-muted-foreground">
-              A {label(engine)} credential is stored and waits for its check with the provider. Nothing
-              to do unless you want to replace it.
-            </p>
-          {:else if state === "failed"}
-            <p class="mb-3 text-body text-muted-foreground">
-              The stored {label(engine)} credential failed its check with the provider, usually because
-              the sign-in expired or was revoked. Sign in again to replace it.
-            </p>
-          {/if}
-          <SeedAuthPanel
-            bind:this={panels[engine]}
-            allowedEngines={[engine]}
-            defaultEngine={engine}
-            runnerHealthy={runnerHealthy(engine)}
-            preferSignIn={state === "failed"}
-            hideActions
-          />
-        {/if}
+          </div>
+        </div>
       </section>
     {/each}
-  </div>
+  </Panel>
 {/if}

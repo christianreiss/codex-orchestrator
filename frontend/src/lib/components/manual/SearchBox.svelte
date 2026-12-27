@@ -1,57 +1,18 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  /** The manual's search field; Enter opens the first article found. */
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { Input } from "#lib/components/ui/input/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
 
-  type Props = {
-    value: string;
-    placeholder?: string;
-    onInput: (value: string) => void;
-  };
-
-  let { value = $bindable(), placeholder = "Search the manual…", onInput }: Props = $props();
-
-  let timer: ReturnType<typeof setTimeout> | null = null;
-
-  function handleInput(event: Event) {
-    const target = event.target as HTMLInputElement;
-    value = target.value;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      onInput(target.value);
-    }, 150);
-  }
-
-  function clear() {
-    value = "";
-    if (timer) clearTimeout(timer);
-    onInput("");
-  }
-
-  onDestroy(() => {
-    if (timer) clearTimeout(timer);
-  });
+  let { value = $bindable(), first, class: className }: { value: string; first?: string; class?: string } = $props();
+  let field = $state<HTMLInputElement | null>(null);
 </script>
 
-<div class="relative">
-  <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-  <Input
-    type="search"
-    {value}
-    {placeholder}
-    aria-label="Search the manual"
-    oninput={handleInput}
-    class="pl-9 pr-9"
-  />
-  {#if value}
-    <button
-      type="button"
-      onclick={clear}
-      aria-label="Clear search"
-      class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-    >
-      <X class="h-3.5 w-3.5" />
-    </button>
-  {/if}
-</div>
+<form role="search" class={cn("group/search relative", className)} onsubmit={(event) => { event.preventDefault(); if (first) void goto(resolve(`manual/${first}`)); }}>
+  <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground transition-colors group-focus-within/search:text-foreground" aria-hidden="true" />
+  <Input bind:ref={field} bind:value type="search" placeholder="Search the manual" aria-label="Search the manual" autocomplete="off" class={cn("pl-9 [&::-webkit-search-cancel-button]:hidden", value && "pr-9")} />
+  {#if value}<button type="button" class="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label="Clear search" onclick={() => { value = ""; field?.focus(); }}><X class="h-4 w-4" aria-hidden="true" /></button>{/if}
+</form>

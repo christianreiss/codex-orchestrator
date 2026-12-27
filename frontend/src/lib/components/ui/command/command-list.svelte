@@ -12,7 +12,7 @@
   tabindex={0}
   {...rest}
 >
-  <CommandPrimitive.Viewport class="p-1">
+  <CommandPrimitive.Viewport class="p-1.5">
     {@render children?.()}
   </CommandPrimitive.Viewport>
 </CommandPrimitive.List>

@@ -9,23 +9,25 @@
     title: string;
     description?: string;
     width?: "sm" | "lg";
+    /** For content that changes its height: the card keeps its top instead of centring anew. */
+    steady?: boolean;
     children?: Snippet;
     footer?: Snippet;
   };
-  let { title, description, width = "sm", children, footer }: Props = $props();
+  let { title, description, width = "sm", steady = false, children, footer }: Props = $props();
 </script>
 
 <svelte:head><title>{title} · Codex Orchestrator</title></svelte:head>
 
-<main class="auth-scroll flex h-dvh flex-col overflow-y-auto bg-background px-[min(1rem,5vw)] py-8 md:px-6">
-  <div class={cn("mx-auto my-auto w-full shrink-0 space-y-6", width === "sm" ? "max-w-sm" : "max-w-4xl")}>
-    <div class="flex items-center justify-center gap-2 text-body-sm font-medium text-muted-foreground" aria-label="Codex Orchestrator">
-      <BrandMark class="h-5 w-5 shrink-0" /> Codex Orchestrator
+<main class="auth-scroll flex h-dvh flex-col overflow-y-auto bg-canvas px-[min(1rem,5vw)] py-8 md:px-6">
+  <div class={cn("mx-auto w-full shrink-0 animate-arrive space-y-5", steady ? "mb-auto mt-[max(0px,calc(50dvh-15rem))]" : "my-auto", width === "sm" ? "max-w-[25rem]" : "max-w-4xl")}>
+    <div class="flex items-center justify-center gap-2.5 text-body font-semibold tracking-tight">
+      <BrandMark class="h-8 w-8" /> Codex Orchestrator
     </div>
-    <section aria-labelledby="auth-heading" class="space-y-6 rounded-md border bg-card p-[min(1rem,5vw)] sm:p-6">
-      <header class="space-y-2">
+    <section aria-labelledby="auth-heading" class="space-y-5 rounded-2xl bg-background p-[min(1.25rem,5vw)] shadow-panel sm:p-8"> <!-- slop-ok: the page's one raised panel (VIS-1), not a card kit -->
+      <header class="space-y-1">
         <h1 id="auth-heading" class="break-words text-h1">{title}</h1>
-        {#if description}<p class="text-body-sm text-muted-foreground">{description}</p>{/if}
+        {#if description}<p class="text-body text-muted-foreground">{description}</p>{/if}
       </header>
       <MutationNotice />
       <div class="min-w-0">{@render children?.()}</div>

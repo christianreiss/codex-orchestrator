@@ -2,19 +2,20 @@
 
 Scope coordination protocol 1 uses the existing managed session identity and bus.
 It is initially disabled (`versions.agent_coordination_enabled=0` or absent).
-Enable it under Settings → Agent coordination after upgrading wrappers to cxx 0.9.103 or later.
+Enable it under **Settings → Agents → Agent coordination** after upgrading wrappers to
+cxx 0.9.103 or later.
 This does not provision hosts or grant agents new authority.
 
 `agent_context_get` returning `enabled: false` and acquisitions returning
 `agent_coordination_disabled` reflect that switch, not a failed lock service.
-An operator with the existing manage capability can use Settings → Agent coordination or
+An operator with the existing manage capability can use that setting or
 `POST /admin/agent-messaging/scopes/state` to enable it after the rollout checks
 below. Agents must not enable a fleet feature just to bypass a task's missing
 ownership prerequisite. Keep tasks requiring that ownership blocked until enabled.
 The setting covers both automatic project/host rooms and new resource claims.
-Agents → Graph shows the independently loaded effective state and links to Settings;
-it does not offer a second editable control. Settings confirms accepted changes and
-reads the current state before retrying an uncertain save.
+The filter of **Agents → Graph** shows the independently loaded effective state and
+links to Settings. Settings confirms accepted changes and reads the current state
+before retrying an uncertain save.
 For cluster maintenance, all participants must agree on the same canonical
 `host_id` and service key: separate node-local keys do not serialize a cluster.
 Claims are leased ownership, not durable locks across a reboot; use the
@@ -350,13 +351,11 @@ Session bridge routes under `/host/agent-sessions/:id/agent-messaging/` are
 `claims/acquire`, `claims/status`, `claims/release`. No host-wide credential can
 impersonate a session through these routes. Broker tools remain session-scoped.
 
-Agents → Graph defaults to the original Connection topology. Project/Host grouping
-adds translucent cloud outlines and room buttons while preserving the radial graph,
-connections, zoom and selection. Project + Host displays overlapping clouds for
-shared membership, like a Venn diagram. Missing assignments remain ordinary graph nodes. Each agent appears once; legacy sessions remain visible.
+**Agents → Graph** draws the connections. Its filter can outline agents in the same project and
+directory; **Group chats** opens the rooms of a host or project. Agents without an assignment stay ordinary nodes; legacy sessions remain visible.
 Group chat includes membership, resources and conflict resolution. Rooms with unresolved claims remain accessible even after their last member leaves. Search, shared
 filters and list layout apply. `agent_coordination.changed` centrally invalidates
-scope and topology queries; periodic refresh also catches missed socket events.
+scope and topology queries; a reconnect rereads them.
 
 ## Storage and rollout
 

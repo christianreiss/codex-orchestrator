@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test';
 test('each engine limits choices and restores saved older preferences', async ({ page }) => {
   const models = { codex: ['gpt-6-sol', 'gpt-6.1-sol'], claude: ['claude-opus-5', 'claude-opus-5-5'], grok: ['grok-4.6', 'grok-4.7'], kimi: ['kimi-k2', 'k3'] };
   type Engine = keyof typeof models;
+  /** What the choice reads; a model this console does not know by name shows its id. */
+  const names: Record<string, string> = { 'gpt-6-sol': 'GPT-6 Sol', 'gpt-6.1-sol': 'GPT-6.1 Sol', 'claude-opus-5': 'Opus 5', 'claude-opus-5-5': 'Opus 5.5', 'grok-4.6': 'Grok 4.6', 'grok-4.7': 'Grok 4.7', 'kimi-k2': 'kimi-k2', k3: 'k3' };
   const flags: Record<Engine, boolean> = { codex: false, claude: false, grok: false, kimi: false };
   const writes: string[] = [];
   await page.route('**/admin/**', async route => {
@@ -41,12 +43,16 @@ test('each engine limits choices and restores saved older preferences', async ({
     await toggle.click();
     await expect(toggle).toBeChecked();
     const region = page.getByRole('region', { name: (engine === "kimi" ? "Kimi Code" : engine[0]!.toUpperCase() + engine.slice(1)), exact: true });
-    const choice = (model: string) => region.locator(`input[type="radio"][name="${engine}-quick-model"][value="${model}"]`);
-    await expect(choice(current!)).toBeChecked();
-    await expect(choice(old!)).toHaveCount(0);
+    const choice = region.getByRole('combobox', { name: 'Default model', exact: true });
+    const offered = async () => { await choice.click(); const labels = await page.getByRole('option').allInnerTexts(); await page.keyboard.press('Escape'); await expect(page.getByRole('listbox')).toHaveCount(0); return labels.map(text => text.trim()); };
+    await expect(choice).toHaveText(names[current!]!);
+    // The older preference is kept and named, but no longer on offer.
+    await expect(region).toContainText(`${names[old!]} is stored, but only current models may start.`);
+    expect(await offered()).toEqual([names[current!]]);
     await toggle.click();
     await expect(toggle).not.toBeChecked();
-    await expect(choice(old!)).toBeChecked();
+    await expect(choice).toHaveText(names[old!]!);
+    expect(await offered()).toEqual([names[old!], names[current!]]);
   }
   expect(writes).toEqual(['codex', 'codex', 'claude', 'claude', 'grok', 'grok', 'kimi', 'kimi']);
 });

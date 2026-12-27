@@ -1,19 +1,9 @@
 <script lang="ts">
-  import type { Engine } from "../../lib/constants/engines";
   /**
-   * First-run setup wizard.
-   *
-   * Renders outside AppShell (it is in the layout's STANDALONE list), so it
-   * owns the viewport.
-   *
-   * Position is client state mirrored to `?step=` for deep links and reloads,
-   * and persisted server-side so the dashboard can offer Resume. Server truth
-   * comes from the setup-status query shared by all steps.
-   *
-   * Only the first two steps block: infrastructure is not fixable from a
-   * browser, and nothing else can be written without the session the owner
-   * claim issues. Everything after is skippable, because "no" is a complete
-   * answer to most of it.
+   * First-run setup: which step is open, which are done, and what the one button does. The position lives
+   * here, mirrored to `?step=` for links and reloads and stored on the server so the Overview can offer to
+   * resume. Only the first two steps block: a browser cannot repair the server, and nothing can be written
+   * before an owner is signed in. Everything after may be skipped.
    */
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
@@ -24,6 +14,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ApiError } from "#lib/api/client.ts";
   import { AuthShell } from "#lib/components/page/index.ts";
+  import type { Engine } from "#lib/constants/engines.ts";
   import { STEP_LABELS, stepMeta } from "#lib/components/setup/step-meta.ts";
   import { stepMark } from "#lib/components/setup/step-marks.ts";
   import WizardShell from "#lib/components/setup/WizardShell.svelte";
@@ -41,6 +32,7 @@
     SETUP_STEPS,
     createProbeRunnerMutation,
     createSetupWizardMutation,
+    credentialStateOf,
     defaultEnginesOf,
     isSetupStep,
     setupStatusQuery,
@@ -56,7 +48,6 @@
   const probeRunner = createProbeRunnerMutation();
   const rechecking = $derived(status.isFetching || probeRunner.isPending);
 
-
   let current = $state<SetupStep>("infrastructure");
   let engines = $state<Engine[]>(["codex"]);
   /**
@@ -70,6 +61,8 @@
   let skippedSteps = $state<SetupStep[]>([]);
   let openedSteps = $state<SetupStep[]>([]);
   let hydrated = false;
+  /** An established fleet without a step in the link belongs on the Overview. */
+  let returning = $state(false);
   let finishing = $state(false);
 
   let ownerStep = $state<OwnerStep | null>(null);
@@ -86,20 +79,18 @@
     (data?.checks ?? []).some((check) => check.critical && !check.ok),
   );
   const infrastructureBlock = $derived(
-    status.isPaused ? "Reconnect to check the infrastructure." :
-    rechecking ? "Wait for the current check to finish." :
-    status.isError ? "Check again to verify the current infrastructure." :
-    criticalFailing ? "Fix the failing checks on the host first." : undefined,
+    status.isPaused ? "Waiting for the network." :
+    rechecking ? "Checking…" :
+    status.isError ? "Check again first." :
+    criticalFailing ? "Fix the failing checks first." : undefined,
   );
 
   const order = (step: SetupStep): number => SETUP_STEPS.indexOf(step);
   const later = (a: SetupStep, b: SetupStep): SetupStep => (order(a) >= order(b) ? a : b);
 
-  // `auth` disappears from the rail entirely when no engine is selected — an
-  // empty step reading "nothing to do here" is worse than no step.
-  const visible = $derived(
-    SETUP_STEPS.filter((step) => !(step === "auth" && engines.length === 0)),
-  );
+  // Without an engine there is nothing to connect, so that step is not in the list at all.
+  const visible = $derived(SETUP_STEPS.filter((step) => !(step === "auth" && engines.length === 0)));
+  const credentialsVerified = $derived(data !== null && engines.length > 0 && engines.every((engine) => credentialStateOf(data, engine) === "verified"));
   const steps = $derived<WizardStepMeta[]>(
     visible.map((id) => ({
       id,
@@ -112,9 +103,7 @@
             ownerCreated: data.owner_created,
             criticalComplete: data.critical_complete,
             enginesAnswered: data.wizard.engines !== null,
-            credentialsVerified:
-              engines.length > 0 &&
-              engines.every((engine) => (data.credentials?.[engine] ?? (data.canonical_auth?.[engine] ? "verified" : "none")) === "verified"),
+            credentialsVerified,
             fleetDefaultsSaved: (data.next_actions ?? []).some((a) => a.id === "fleet_defaults" && a.complete),
             hostCount: data.hosts?.total ?? 0,
           })
@@ -128,15 +117,14 @@
     return status.wizard.engines ? [...status.wizard.engines] : defaultEnginesOf(status);
   }
 
-  // Hydrate position once: the URL wins over stored progress so a deep link
-  // from the checklist lands where it says it will. Without one, an
-  // installation that already has an owner opens past the steps it cannot
-  // act on — past Infrastructure too when every critical check passes.
-  $effect(() => {
+  // The position is set once, before the first step is drawn: the link wins over the stored progress.
+  // Without one, a server that has an owner opens past the steps nobody can act on any more.
+  $effect.pre(() => {
     if (hydrated || !data) return;
     hydrated = true;
     const fromUrl = page.url.searchParams.get("step");
     if (data.owner_created && data.hosts?.total > 0 && !isSetupStep(fromUrl)) {
+      returning = true;
       void goto(resolve("dashboard"), { replace: true });
       return;
     }
@@ -237,8 +225,7 @@
         if (!(await collabStep?.persist())) return;
         break;
       case "host":
-        // A typed hostname is registered first; the step then shows the
-        // install command and progress, and the next press finishes.
+        // A typed hostname is added first; the step then shows its install, and the next press finishes.
         if (hostStep?.hasPendingInput()) {
           await hostStep.submit();
           return;
@@ -274,25 +261,22 @@
     advance();
   }
 
-  // Steps expose `isBusy()` rather than a derived value — Svelte 5 cannot
-  // export derived state — and reading it inside this `$derived` still tracks
-  // whatever signals the call touches.
-  const busy = $derived(
-    finishing ||
-      (current === "auth" && (authStep?.isBusy() ?? false)) ||
-      (current === "defaults" && (defaultsStep?.isBusy() ?? false)) ||
-      (current === "policy" && (policyStep?.isBusy() ?? false)) ||
-      (current === "modules" && (modulesStep?.isBusy() ?? false)) ||
-      (current === "collaboration" && (collabStep?.isBusy() ?? false)) ||
-      (current === "host" && (hostStep?.isBusy() ?? false)),
-  );
+  // Steps expose functions, not derived values (Svelte cannot export those); reading them here still tracks.
+  const handles = $derived({ infrastructure: null, owner: ownerStep, engines: null, auth: authStep, defaults: defaultsStep, policy: policyStep, modules: modulesStep, collaboration: collabStep, host: hostStep });
+  const busy = $derived(finishing || (handles[current]?.isBusy() ?? false));
+  const problem = $derived.by(() => {
+    const handle = handles[current];
+    return handle && "problem" in handle ? handle.problem() : null;
+  });
 
   const meta = $derived(
     stepMeta(current, {
       ownerCreated: Boolean(data?.owner_created),
       authHasInput: authStep?.hasPendingInput() ?? false,
-      collabLabel: collabStep?.primaryLabel(),
+      authOpen: !credentialsVerified,
       hostHasInput: hostStep?.hasPendingInput() ?? false,
+      hostInstalling: hostStep?.installing() ?? false,
+      hostReady: hostStep?.readyHost() ?? null,
     }),
   );
 
@@ -310,9 +294,7 @@
   const gate = $derived.by<{ kind: "error" | "wait"; message: string } | null>(() => {
     if (unauthorized) return { kind: "wait", message: "Your session has ended. Redirecting to sign in…" };
     if (status.isError && !data) return { kind: "error", message: status.error?.message ?? "Could not reach the API." };
-    if (data?.owner_created && data.hosts?.total > 0 && !isSetupStep(page.url.searchParams.get("step"))) {
-      return { kind: "wait", message: "Returning to the overview…" };
-    }
+    if (returning) return { kind: "wait", message: "Returning to the overview…" };
     return data ? null : { kind: "wait", message: "Checking installation…" };
   });
 </script>
@@ -320,15 +302,15 @@
 {#if gate}
   <AuthShell title="Set up Codex Orchestrator">
     {#if gate.kind === "error"}
-      <div class="space-y-3">
+      <div class="space-y-4">
         <Alert variant="destructive">
           <AlertTitle>API unreachable</AlertTitle>
           <AlertDescription>{gate.message}</AlertDescription>
         </Alert>
-        <Button variant="outline" onclick={() => status.refetch()}>Retry</Button>
+        <Button size="lg" class="w-full" onclick={() => status.refetch()}>Retry</Button>
       </div>
     {:else}
-      <p class="text-body-sm text-muted-foreground" role="status">{gate.message}</p>
+      <p class="text-body text-muted-foreground" role="status">{gate.message}</p>
     {/if}
   </AuthShell>
 {:else if data}
@@ -336,11 +318,8 @@
     {steps}
     {current}
     {busy}
-    title={meta.title}
-    description={meta.description}
-    skippable={meta.skippable}
-    nextLabel={meta.nextLabel}
-    blocked={current === "infrastructure" && Boolean(infrastructureBlock)}
+    {problem}
+    {...meta}
     blockedReason={current === "infrastructure" ? infrastructureBlock : undefined}
     onNavigate={navigate}
     onNext={next}

@@ -92,7 +92,7 @@ logins of a removed account stay, so that account cannot come back by sync.
 - First successful auth from a given address family binds that column.
 - Subsequent requests must match the bound address unless `allowRoamingIps=1` or the insecure window is active.
 - The same rule covers `POST /mcp` and every other host route. Only `/wrapper/v2/*` stays open to any address, so a host can always update itself.
-- A refusal appears on the Logs page as `host.access_refused` with the host, the cause and the address seen, at most once per host and cause in 15 minutes.
+- A refusal appears on [Activity](logs), recorded as `host.access_refused` with the host, the cause and the address seen, at most once per host and cause in 15 minutes.
 - Addresses in `AUTH_RUNNER_BYPASS_SUBNETS` bypass IP binding entirely (for runner/admin calls).
 
 Toggle per-host roaming at `POST /admin/hosts/{id}/roaming`. Toggle reverse-DNS enforcement at `POST /admin/hosts/{id}/reverse-dns` or the fleet-wide default at `POST /admin/reverse-dns`.
@@ -108,7 +108,7 @@ An insecure host is one where the machine is not fully trusted to hold credentia
 
 The window slides on each non-store hit while active. `store` candidates bypass this window entirely, including after `graceUntil`, without extending it. For retrieve-style calls, a matching `insecure_domain_allows` row **auto-opens a new window**; otherwise an `insecure_auth_requests` row is inserted (status=pending) and the caller sees a 423. A recent `denied` row within `APPROVAL_DENY_COOLDOWN_SECONDS` causes a 403 instead.
 
-`DEFAULT_WINDOW` is the sliding window a host gets on its own. An operator approval is a different grant: approving a request (or allowing its domain) from the console opens **480 minutes** by default and stores that length on the host, so later slides keep it — see [Hosts](/admin/manual/hosts) for the approval queue, domain allows (including permanent ones), and the fleet-wide window.
+`DEFAULT_WINDOW` is the sliding window a host gets on its own. An operator approval is a different grant: allowing a request (or its domain) in the console opens **480 minutes** by default and stores that length on the host, so later slides keep it. See [Hosts](/admin/manual/hosts) for access requests, allowed domains (also without an end) and open access for all hosts.
 
 ## Sync routes
 
@@ -263,7 +263,7 @@ the refresh token on every refresh, so whichever copy refreshes second fails wit
 
 ## Multiple provider accounts
 
-Each account has an independent canonical head, verification lineage and usage snapshots. Providers → Accounts manages enrollment and lifecycle; cxx 0.9.7 reserves a balanced account at launch and scopes subsequent auth requests and usage reports to it. Overlapping native sessions keep their account. See [Provider accounts](accounts) for management, quota policy and rollout behavior.
+Each account has an independent canonical head, verification lineage and usage snapshots. The **Accounts** page manages enrollment and lifecycle; cxx 0.9.7 reserves a balanced account at launch and scopes subsequent auth requests and usage reports to it. Overlapping native sessions keep their account. See [Accounts](accounts) for management, quota policy and rollout behavior.
 
 ## Kimi Code
 

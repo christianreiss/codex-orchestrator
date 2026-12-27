@@ -84,13 +84,13 @@ export function transferListQuery(includeRetired: () => boolean = () => false) {
   }));
 }
 
-export function transferEventsQuery(id: () => string | null) {
+export function transferEventsQuery(id: () => string | null, enabled: () => boolean = () => true) {
   return createQuery<{ events: TransferEventRow[] }>(() => ({
     get queryKey() {
       return transferKeys.events(id() ?? "");
     },
     get enabled() {
-      return id() !== null;
+      return id() !== null && enabled();
     },
     queryFn: () => api.get<{ events: TransferEventRow[] }>(`/admin/transfers/${id()}/events`),
   }));
@@ -145,6 +145,8 @@ export function transferDownloadMutation(opts: MutationOpts<void, TransferRow> =
   const invalidate = invalidateAll();
   return createMutation<void, Error, TransferRow>(() => ({
     mutationFn: (row) => downloadFile(`/admin/transfers/${row.id}/content`, row.name),
+    // The file's row and its sheet say what went wrong.
+    meta: { inlineError: true },
     ...opts,
     onSettled: (...args) => {
       invalidate();
@@ -153,11 +155,11 @@ export function transferDownloadMutation(opts: MutationOpts<void, TransferRow> =
   }));
 }
 
-/** Seconds as a compact duration, for the TTL settings inputs. */
+/** A length of time in the largest unit that divides it evenly: "1 day", "90 minutes". */
 export function formatDuration(seconds: number): string {
   if (seconds % 86_400 === 0) return `${seconds / 86_400} day${seconds === 86_400 ? "" : "s"}`;
   if (seconds % 3600 === 0) return `${seconds / 3600} hour${seconds === 3600 ? "" : "s"}`;
-  if (seconds % 60 === 0) return `${seconds / 60} minutes`;
+  if (seconds % 60 === 0) return `${seconds / 60} minute${seconds === 60 ? "" : "s"}`;
   return `${seconds} seconds`;
 }
 
@@ -166,7 +168,7 @@ export function transferStatusLabel(status: TransferStatus): string {
     case "uploading":
       return "Uploading";
     case "live":
-      return "Live";
+      return "Available";
     case "expired":
       return "Expired";
     case "deleted":
@@ -183,7 +185,7 @@ export function transferStatusLabel(status: TransferStatus): string {
 export function transferActionLabel(row: TransferEventRow): string {
   const who =
     row.actor_kind === "system"
-      ? "the sweeper"
+      ? "the fleet"
       : row.actor_kind === "admin"
         ? `admin ${row.actor_label ?? "?"}`
         : (row.actor_label ?? "an agent");
@@ -191,15 +193,15 @@ export function transferActionLabel(row: TransferEventRow): string {
     case "uploaded":
       return `Uploaded by ${who}`;
     case "appended":
-      return `Chunk appended by ${who}`;
+      return `Part added by ${who}`;
     case "sealed":
-      return `Sealed by ${who}`;
+      return `Upload completed by ${who}`;
     case "downloaded":
       return `Downloaded by ${who}`;
     case "deleted":
       return `Deleted by ${who}`;
     case "expired":
-      return "Expired and swept";
+      return "Time was up, removed";
     default:
       return row.action;
   }

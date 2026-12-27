@@ -1,39 +1,39 @@
 <script lang="ts">
   /**
-   * The one detail inspector for an agent or a connection, shared by the Live
-   * and Graph views. A docked side panel (a bottom card on phones) that does
-   * not block the page: the graph stays clickable, so selecting another node
-   * simply retargets it. The conversation
-   * drawer is one click away ("Chat").
+   * The details of the selected agent or host, for both views: a column beside the graph or the conversation,
+   * a card at the bottom of a phone. It never blocks the page, so choosing another node simply retargets it.
    */
-  import X from "@lucide/svelte/icons/x";
-  import { Button } from "#lib/components/ui/button/index.ts";
   import NodeDetail from "./NodeDetail.svelte";
   import type { AgentsView } from "./agents-view.svelte";
 
   let { agents }: { agents: AgentsView } = $props();
   const item = $derived(agents.selectedItem);
-  const node = $derived(item?.node ?? null);
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    const id = agents.selectedId;
+    agents.select(null);
+    if (id) document.querySelector<HTMLElement | SVGElement>(`[data-node="${CSS.escape(id)}"]`)?.focus();
+  }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes the column from any control in it.) -->
 <aside
   data-docked-inspector
   class:hidden={!item}
-  class="z-20 flex flex-col gap-3 overflow-y-auto rounded-md border bg-card p-3 shadow-pop max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-lg:max-h-[55dvh] lg:sticky lg:top-4 lg:max-h-[calc(100dvh-6rem)] lg:w-96 lg:shrink-0"
+  class="z-20 overflow-y-auto overscroll-contain px-4 py-4 max-lg:fixed max-lg:inset-x-2 max-lg:bottom-[calc(var(--bar)+0.5rem)] max-lg:max-h-[55dvh] max-lg:rounded-xl max-lg:bg-popover max-lg:shadow-pop lg:w-88 lg:shrink-0 lg:border-l lg:px-5"
   aria-label="Selection details"
+  {onkeydown}
 >
-  <div class="flex items-center justify-end gap-1">
-    {#if node?.kind === "communicator"}
-      <Button variant="ghost" size="sm" onclick={() => agents.toggleCollapsed(node.id)}>
-        {agents.collapsed.has(node.id) ? "Expand" : "Collapse"} agents ({node.agent_ids.length})
-      </Button>
-    {/if}
-    <Button variant="ghost" size="sm" aria-label="Close inspector" onclick={() => agents.select(null)}><X class="h-4 w-4" /> Close</Button>
-  </div>
   <NodeDetail
     snapshot={agents.topology.data}
     {item}
     stateOf={agents.stateOf}
+    stateText={agents.stateText}
+    needsYou={agents.needsYou}
+    collapsed={item ? agents.collapsed.has(item.node.id) : false}
+    ontoggle={(id) => agents.toggleCollapsed(id)}
     onselect={(id) => agents.select(id)}
     onchat={(id) => agents.openChat(id)}
     onspawn={(host) => agents.startAgent(host)}

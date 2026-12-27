@@ -1,93 +1,68 @@
 /**
- * Pure helpers for the account distribution policy form. Import-free at runtime so `node --test`
+ * Pure helpers for how an engine's pool shares the work. Import-free at runtime so `node --test`
  * can load it; the limits mirror the server contract (`POST /admin/accounts/policy/:engine`).
  */
 export const SPREAD_POINTS = { eng: 10, normal: 20, locker: 30 } as const;
 
 export type PolicyStrategyName = "balanced" | "exhaust" | "reset_aware";
 
-/** One line per strategy for the policy form: what it does, in the operator's terms. */
+export const SPREAD_WORDS = { eng: "Tight", normal: "Normal", locker: "Loose" } as const;
+
+/** What each strategy does: in one line on its card, in full behind the info mark. */
 export const STRATEGY_OPTIONS: ReadonlyArray<{ value: PolicyStrategyName; label: string; hint: string; explanation: string }> = [
   {
     value: "balanced",
     label: "Balanced",
-    hint: "Raise all accounts together",
-    explanation: "Accounts are raised together. A running scope only moves once the account it is on is further ahead of the least-used account than the band allows.",
+    hint: "Raise all accounts together.",
+    explanation: "A session moves once its account is further ahead of the least used one than the band allows.",
   },
   {
     value: "exhaust",
     label: "Exhaust",
-    hint: "Use one account up to its limit, then the next",
-    explanation: "Account 1 is used while it is below “Prefer below”, then the next one. Only when every account is past that does work continue, up to “Use up to”.",
+    hint: "Use one account up to its limit, then the next.",
+    explanation: "The first account is used while it is below “Prefer below”, then the next one. Once every account is past that, work goes on up to “Use up to”.",
   },
   {
     value: "reset_aware",
     label: "Expiring first",
-    hint: "Use the account closest to its weekly reset first",
-    explanation: "The account whose weekly quota resets soonest is used first, while it is below “Prefer below”, then the next soonest; a freshly reset account comes last. In the last hours before its reset an account is used up to “Use up to”. Quota left over at a reset is lost, so it is spent before quota that keeps for days. An account with a 5-hour window is used as if it reset within a day while it is less than one window ahead of its weekly pace, so its 5-hour windows are not left unused.",
+    hint: "Use the account closest to its weekly reset first.",
+    explanation: "Quota left at a reset is lost, so it is spent before quota that keeps for days. An account less than one 5-hour window ahead of its weekly pace counts as resetting within a day, so its 5-hour windows are not left unused.",
   },
 ];
 
-/**
- * The saved policy as short facts for the one-line summary above the policy form:
- * ["Automatic", "Expiring first", "Prefer below 95 % · use up to 100 %", "Use up 24 h before reset", "Dwell 15 min", "Pausing off"].
- * `pause` is left out on engines without pause rounds.
- */
-export function policyFacts(policy: {
+/** The saved policy in words: the answers in the rows of "How work is shared". */
+export function policyAnswers(policy: {
   mode: string; strategy: string; soft_ceiling: number; hard_ceiling: number; min_dwell_minutes: number;
-  spread?: string; spread_points?: number; pause?: "on" | "off"; use_up_before_reset_hours?: number; reserve_release_hours?: number; reserve_floor_percent?: number;
-}): string[] {
-  const pausing = policy.pause === undefined ? [] : [policy.pause === "on" ? "Pausing on" : "Pausing off"];
-  const release = policy.reserve_release_hours;
+  spread?: string; spread_points?: number; use_up_before_reset_hours?: number; reserve_release_hours?: number; reserve_floor_percent?: number;
+}) {
+  const spread = (policy.spread ?? "normal") as keyof typeof SPREAD_WORDS;
+  const useUp = policy.use_up_before_reset_hours ?? 0;
+  const release = policy.reserve_release_hours ?? 0;
   const floor = policy.reserve_floor_percent ?? 0;
-  const releasing = release === undefined ? [] : [release > 0 ? `Release reserve ${release} h before reset${floor > 0 ? `, keep ${floor} pt` : ""}` : "Reserve kept to reset"];
-  if (policy.mode === "manual") return ["Manual", ...releasing, ...pausing];
   const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
-  const limits = usesCeilings((strategy?.value ?? "balanced") as PolicyStrategyName)
-    ? `Prefer below ${policy.soft_ceiling} % · use up to ${policy.hard_ceiling} %`
-    : `Band ${({ eng: "tight", normal: "normal", locker: "loose" } as Record<string, string>)[policy.spread ?? "normal"] ?? policy.spread} (${policy.spread_points ?? SPREAD_POINTS[(policy.spread ?? "normal") as keyof typeof SPREAD_POINTS] ?? "?"} points)`;
-  const hours = policy.use_up_before_reset_hours;
-  const useUp = policy.strategy === "reset_aware" && hours !== undefined ? [hours > 0 ? `Use up ${hours} h before reset` : "No use-up before reset"] : [];
-  return ["Automatic", strategy?.label ?? policy.strategy, limits, ...useUp, ...releasing, `Dwell ${policy.min_dwell_minutes} min`, ...pausing];
+  return {
+    mode: policy.mode === "manual" ? "Manual" : "Automatic",
+    strategy: strategy?.label ?? policy.strategy,
+    strategyHint: strategy?.hint,
+    band: `${SPREAD_WORDS[spread] ?? spread}, ${policy.spread_points ?? SPREAD_POINTS[spread] ?? "?"} points`,
+    limits: `Prefer below ${policy.soft_ceiling}%, use up to ${policy.hard_ceiling}%`,
+    useUp: useUp > 0 ? `In the last ${useUp} h` : "Off",
+    dwell: policy.min_dwell_minutes > 0 ? `At least ${policy.min_dwell_minutes} min` : "No minimum",
+    reserve: release > 0 ? `Over the last ${release} h${floor > 0 ? `, all but ${floor} ${floor === 1 ? "point" : "points"}` : ""}` : "Kept until the reset",
+  };
 }
 
 /**
- * The saved policy as label/value pairs for the policy row above the account table (2026-12-16):
- * [{ label: "Mode", value: "Automatic" }, { label: "Strategy", value: "Expiring first" },
- *  { label: "Limits", value: "95 / 100 %", hint: "Prefer below 95 %, use up to 100 %" }, …].
- * The same facts as `policyFacts`, which stays the row's accessible text.
+ * Which account takes the next new session, in words (the server's `selectForLaunch`): an open drain
+ * goes first, then the strategy decides. The rule only; the console never works out the account.
  */
-export function policyFactPairs(policy: Parameters<typeof policyFacts>[0]): Array<{ label: string; value: string; hint?: string }> {
-  const pausing = policy.pause === undefined ? [] : [{ label: "Pausing", value: policy.pause === "on" ? "On" : "Off" }];
-  const release = policy.reserve_release_hours;
-  const releasing = release === undefined
-    ? []
-    : [{
-      label: "Reserve",
-      value: release > 0 ? `Released ${release} h before reset` : "Kept to reset",
-      hint: release > 0
-        ? `Each account's quota reserve shrinks over these hours before its weekly reset, so it does not expire unused${(policy.reserve_floor_percent ?? 0) > 0 ? `; ${policy.reserve_floor_percent} points of it are never released` : ", down to 0"}.`
-        : "Each account's quota reserve is kept until its weekly reset.",
-    }];
-  if (policy.mode === "manual") return [{ label: "Mode", value: "Manual" }, ...releasing, ...pausing];
-  const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
-  const spread = policy.spread ?? "normal";
-  const limits = usesCeilings((strategy?.value ?? "balanced") as PolicyStrategyName)
-    ? { label: "Limits", value: `${policy.soft_ceiling} / ${policy.hard_ceiling} %`, hint: `Prefer below ${policy.soft_ceiling} %, use up to ${policy.hard_ceiling} %` }
-    : { label: "Band", value: ({ eng: "Tight", normal: "Normal", locker: "Loose" } as Record<string, string>)[spread] ?? spread, hint: `${policy.spread_points ?? SPREAD_POINTS[spread as keyof typeof SPREAD_POINTS] ?? "?"} percentage points` };
-  const hours = policy.use_up_before_reset_hours;
-  const useUp = policy.strategy === "reset_aware" && hours !== undefined
-    ? [{ label: "Use up", value: hours > 0 ? `${hours} h before reset` : "Off" }]
-    : [];
-  return [
-    { label: "Mode", value: "Automatic" },
-    { label: "Strategy", value: strategy?.label ?? policy.strategy, hint: strategy?.hint },
-    limits,
-    ...useUp,
-    ...releasing,
-    { label: "Dwell", value: `${policy.min_dwell_minutes} min` },
-    ...pausing,
-  ];
+export function nextSessionRule(policy: { mode?: string; strategy?: string } | null | undefined, draining: string | null): string | null {
+  if (draining) return `go to ${draining} while it drains`;
+  if (!policy?.mode) return null;
+  const strategy = policy.mode === "auto" ? policy.strategy : "balanced";
+  if (strategy === "exhaust") return "fill one account after the other";
+  if (strategy === "reset_aware") return "go to the account whose week resets first";
+  return "go to the least used account";
 }
 
 /** Strategies that fill accounts to "Prefer below" and "Use up to" (soft and hard ceiling); Balanced uses the band instead. */
@@ -180,9 +155,9 @@ export function switchTargets(
 
 /** Who asked for a pending switch, finishing "Requested by …". */
 export const SWITCH_REASONS: Record<string, string> = {
-  policy: "the distribution policy",
+  policy: "the strategy",
   drain: "a drain",
-  unusable: "the policy, because its account cannot carry on",
+  unusable: "the server, because its account cannot carry on",
   admin: "an admin",
   host: "the host",
   agent: "an agent",
@@ -205,7 +180,7 @@ const WITHDRAWALS: Record<string, string> = {
   target_unavailable: "the account is no longer enabled and verified",
   readings: "the readings that asked for it no longer hold",
   expired: "it waited 24 hours without being applied",
-  manual: "the distribution policy is manual",
+  manual: "the mode is Manual now",
   requested: "cancelled",
   stale: "the scope's binding changed meanwhile",
 };

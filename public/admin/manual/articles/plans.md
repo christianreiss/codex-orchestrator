@@ -2,145 +2,144 @@
 title: Plans
 section: Fleet operations
 order: 385
-summary: Durable work plans for long agent tasks: switching the module on, what you see, answering decisions and closing a plan.
-tags: [plans, agents, decisions, ledger, coordination]
-sources: api/src/services/plans.ts, api/src/services/plans/, api/src/services/mcp-tools/plans.ts, api/src/routes/admin/plans.ts, docs/plans.md
+summary: Durable work plans for long agent tasks: switching plans on, what you see, answering decisions and closing a plan.
+tags: [plans, agents, decisions, resources, ledger, coordination]
+sources: api/src/services/plans.ts, api/src/services/plans/, api/src/services/mcp-tools/plans.ts, api/src/routes/admin/plans.ts, frontend/src/routes/(coordination)/plans/+page.svelte, frontend/src/routes/(coordination)/plans/[id]/+page.svelte, docs/plans.md
 ---
 
-A **plan** is the server's record of one long task that an agent works on for
-hours or days: the order you gave, the rules, the target, the steps and their
-order, the checks that were run, the decisions that need you, and a list of
-every resource the work created. It exists so the task survives what normally
-loses it: a compacted context, a resumed or restarted session, an account
-switch, a wake, or a new agent taking over. The server puts a short summary of
-the plan back in front of the agent at those moments.
+A **plan** is the server's record of one long task that an agent works on for hours or
+days: what you asked for, the rules, the goal, the steps, the checks, the decisions that
+need you, and everything the work created. The task survives a compacted context, a
+restarted session, an account switch or a new agent, because the server puts a short
+summary of the plan back in front of the agent.
 
-A plan is a record, not a runner. The agent does the work and writes progress
-into the plan; the server stores it and keeps writers from getting in each
-other's way.
+A plan runs nothing. The agent does the work and writes its progress into the plan.
 
 ## Turn plans on
 
-Plans are **off by default**. Open **Coordination → Plans**; while the module is
-off the page says so and, if you may manage plans (owner and admin), offers the
-module switch. The switch is the fleet setting `plans_enabled`; the same switch
-is `PUT /admin/plans/state` with `{"enabled": true}`.
+Plans are **off by default**. Open **Automation → Plans** and choose **Turn plans on**.
+Later the same switch is behind the settings icon in the title row. It is the fleet
+setting `plans_enabled` (`PUT /admin/plans/state` with `{"enabled": true}`).
 
-- **On:** agents see the `plan_*` tools and the "Plans" guidance, and can create
-  plans.
-- **Off again:** nobody can create a plan, and the guidance and the injected
-  summaries disappear. Plans that are still open **drain**: their agents keep
-  the tools and can finish, review and complete them. Nothing is deleted.
+- **On:** agents get the `plan_*` tools with their instructions, and can create plans.
+- **Off again:** nobody can create a plan. Agents finish the ones under way and keep the
+  tools for that. Nothing is deleted.
 
-Turning plans on does not need an updated `cxx`. The automatic summary after a
-compaction or resume starts on each host once its `cxx` is new enough; the
-module state shows how many hosts are ready and how many are outdated.
+Turning plans on needs no new `cxx`. The summary after a compaction or a resume starts on
+each host once its `cxx` is new enough.
 
-## Plan mode and Plans
+## Plan mode and plans
 
-Agents can still start in their CLI's own plan mode. After you approve such a
-plan, a **large** task also becomes a plan here: one that is likely to outlast a
-single context window or that several agents work on. A small change does not.
-You can always ask for a plan explicitly.
+Agents can still start in the plan mode of their own CLI. After you approve such a plan,
+a **large** task also becomes a plan here: one that is likely to outlast a context window,
+or that several agents work on. A small change does not. You can always ask for a plan.
 
-## What you see
+## The list
 
-- **The list** shows every plan with its state, project, current step, steps
-  accepted out of total, and how many decisions wait on you. Plans that need you
-  come first, then plans whose coordinator is gone, then the rest by latest
-  activity. Filter by project, state or "needs you".
-- **A plan** opens with one sentence on what it needs from you, or that it needs
-  nothing, then:
-  - decisions waiting on you, and a coordinator that is not connected;
-  - the target and its criteria, with the evidence for each;
-  - the steps in order, with who works on each, branch, result commits, checks
-    and who reviewed it;
-  - decisions, complaints and the resource ledger;
-  - the base data (your order, the repo, the rules and the starting state) and
-    the journal of everything that happened.
-- Updates arrive live; the page does not move under you.
+Plans that need you come first, then those in progress, then the finished ones. Each row
+says what the plan waits for or which step it is at, and how many of its steps are
+accepted. **All**, **Needs you** and **Active** narrow the list; **Filter** holds project
+and state. Archived plans appear with the state **Finished**.
 
-Only two things count as "needs you": a decision addressed to you that you can
-answer now, and a coordinator that has been gone for five minutes (or whose
-session ended) with nobody assigned. Open complaints, uncleaned resources,
-failed checks and stalled steps are shown as plain text, because they are the
-agent's work to fix.
+Only two things need you:
 
-Your own order is shown to you, to the plan's requester and to owners and
-admins. Other console users see the plan without the order text.
+- a **decision** that you can answer now;
+- a **coordinator that is not connected**: the agent in charge has been gone for five
+  minutes, or its session ended, and nobody else is assigned.
+
+Complaints, failed checks, slow steps and resources not cleaned up are the agent's work.
+They are shown as plain text.
+
+## The page of a plan
+
+What needs you is on top, with its answer. Then follow the result, once there is one, the
+steps, the goal with its criteria, and the decisions. Beside them stand the coordinator,
+the project and the times. Four folded lines hold the rest:
+
+- **What was asked**: your order in your own words, the rules and the state at the start.
+  The text of the order is shown only to the person who gave it, to owners and to admins.
+- **Closed complaints**, if there are any.
+- **Resources**: everything the plan created.
+- **Journal**: everything that happened.
+
+The page updates by itself.
 
 ## Steps, checks and reviews
 
-A step is done when it is **accepted**. The coordinator or a review subagent can
-accept it; the plan records whether the reviewer was **proven** independent (a
-different agent), **declared** independent (a subagent of the coordinator) or
-**human** (you). A **check** is what an agent says it ran, with counts and a log
-reference. It is an attestation, not proof: read the log before you rely on it.
+A step opens to its goal, result, branch and commits, checks, review and its own journal.
+It is done when it is **accepted**: by the coordinator, by a reviewing agent or by you.
+The review says how independent it was: **proven** (a different agent), **declared** (a
+subagent of the coordinator) or **human** (you). A **check** is what an agent says it ran.
+It is no proof, so read the log before you rely on it.
 
-You can accept or reject a step that waits in review, decline a step you do not
-want done, or raise a complaint against an accepted step. Rejecting or
-complaining reopens the step; a follow-up complaint keeps the step and adds a
-new one.
+In the open step you can **Accept** or **Reject** what waits for a review, or **Decline**
+a step you do not want. Each asks for a reason. Rejecting sends the step back to the
+agent. Declining ends it for good, and the steps that depend on it stay blocked.
+
+A complaint against an accepted step reopens it or adds a step that follows it up. Agents
+raise them; you can too through `POST /admin/plans/{id}/complaints`.
 
 ## Decisions
 
-Decisions are questions the agent needs settled, usually with options and a
-recommendation, and often blocking some steps.
+A decision is a question the agent needs settled, usually with choices and a
+recommendation. Some steps may wait for it.
 
-- **Decided for you.** When the plan's rule is "decide and record", the agent
-  decides and records why. These sit neutrally under "decided for you". You can
-  **change** one at any time. Steps you already accepted on the old answer get a
-  "decision changed" complaint and are reopened; nothing is rewritten silently.
-- **Asked of you.** The agent can ask a decision as a question. Asking needs the
-  plan to belong to a project with the project board on. It appears in the
-  console under **Projects → Questions** and on the plan page. Answer with an
-  option, with your own text, or accept the recommendation. A group of decisions
-  can be answered with "recommendation fits" in one action.
-- **In the portal.** A batch of decisions also arrives as **one portal message**
-  in the agent's chat: the open decisions grouped, each with its recommendation,
-  and one button per group ("recommendation fits"), one for all groups and one
-  that leaves them to the console. To answer single decisions, write one line
-  each, for example `A1: keep` (the option id), `A1: ok` (the recommendation) or
-  free text. If the agent is waiting on another portal prompt, the batch waits in
-  the console only.
+- **Asked of you.** Answer on the page of the plan or under **Projects → Questions**: pick
+  a choice or write your own answer. **Accept recommendations** answers a whole group at
+  once and lists the answers before you confirm. An agent can ask only if the plan belongs
+  to a project and the project board is on.
+- **Decided for you.** With the rule "decide and record", the agent decides and writes
+  down why. Open the decision and choose **Change decision** at any time. Accepted steps
+  that followed the old answer are reopened.
+- **In the portal.** The open decisions also arrive as **one message** in the agent's
+  chat, with one button per group ("recommendation fits"), one for all groups and one that
+  leaves them to the console. For single decisions write one line each: `A1: keep` (a
+  choice), `A1: ok` (the recommendation) or your own words. If the agent already waits for
+  another answer in the portal, the decisions stay in the console only.
 
-Console and portal write the same answer, so a decision answered in one place is
-no longer open in the other. The answer unblocks the waiting steps immediately.
-If a question is closed without an answer, the decision goes back to the agent.
+An answer counts in both places, and the waiting steps go on at once. If a question is
+closed without an answer, the decision goes back to the agent.
 
-## The ledger
+## Resources
 
-Every worktree, branch, directory, container, database, service, lease or claim
-that the plan creates is listed. Entries are **never deleted**: they move from
-active to removed to verified, or are kept with a reason (merge pending,
-deliverable, kept by you, shared baseline). Resources the server can see
-(worktrees, merge requests, claims, watchdogs, schedules, transfers, slop jobs)
-are recorded and verified automatically when the agent has exactly one open
-plan. For everything else the agent adds the entry and attests its removal with
-the command it ran.
+**Resources** lists every worktree, branch, directory, container, database, service, lease
+or claim the plan created. Nothing is ever taken off the list. An entry goes from **in
+use** to **removed** to **verified**, or is **kept** with a reason.
 
-## Finish, cancel, force-close
+What the server can see itself (worktrees, merge requests, claims, watchdogs, wake-ups,
+transfers, slop jobs) it records and verifies on its own while the agent has exactly one
+open plan. The rest the agent enters, with the command that removed it.
 
-A plan completes only when every step is accepted, dropped or declined, no
-complaint or decision is open, every target criterion is assessed with evidence,
-and every ledger entry is verified or kept. The agent can check this beforehand.
+## Finish, cancel, force close
 
-- **Canceling** a plan stops new work. A plan with nothing left to clean up completes
-  at once as canceled; otherwise the agent clears the ledger and completes it.
-- **Force-closing** ends the plan now. You give a reason and type the plan's slug;
-  everything not cleaned up is recorded permanently as "left behind" with its
-  location.
-- **Archiving** hides a completed plan from the default list.
-- **Assigning a coordinator** moves coordination to another agent when the original
-  one is gone. That agent then takes the plan over; subagents that worked under
-  the old coordinator must report through the new one.
+A plan is finished when every step is accepted, dropped or declined, no complaint or
+decision is open, every criterion is assessed with evidence, and every resource is
+verified or kept.
 
-Cancel, force close and the module switch need `plans.manage` (owner and
-admin). Accepting, declining, complaining and changing a decision need
-`plans.review` (also trusted users and fleet operators). Every other role reads.
+The menu beside the title ends a plan early:
 
-Finished plans are not deleted unless you choose so. In Settings, Server history, switch on "Delete finished plans automatically" and set the days after completion: a completed or canceled plan older than that is then deleted whole, with its journal, revisions and order, and each deletion is recorded as an admin event. Active plans are never deleted, and no backup is made. Keep credentials out of orders and
-plan text, and use the Secrets store; plan text is shown to other agents.
+- **Cancel plan** stops new work. The agent cleans up, then the plan closes. With nothing
+  to clean up it closes at once.
+- **Force close** ends it now. You give a reason and type the plan's slug. What was not
+  cleaned up stays on record; **Show resources** on the page leads there.
+- **Archive plan** takes a finished plan out of the list.
 
-The agent contract and limits are in `docs/plans.md`, and
-the API contract is in `docs/interface-api.md` (Plans).
+**Assign coordinator** appears when the agent in charge is gone. The new agent takes over
+when it next works on the plan. Subagents of the old one then report through the new one.
+
+Finished plans are kept. To delete them after some time, open **Settings → Retention** and
+switch on **Delete finished plans automatically**. A plan older than the days you set is
+then deleted whole, with its journal, revisions and order, and each deletion is recorded
+as an admin event. Active plans are never deleted, and no backup is made.
+
+## Who may do what
+
+Every role reads plans. Trusted users and fleet operators also accept, reject and decline
+steps, change decisions and complain (`plans.review`). Owner and admin also hold the
+switch, cancel, force close, archive and assign a coordinator (`plans.manage`).
+
+Keep passwords and keys out of orders and plan texts and use **Secrets**: other agents
+read the text of a plan.
+
+The contract for agents and the limits are in `docs/plans.md`, the API in
+`docs/interface-api.md` (Plans).

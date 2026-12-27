@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const path: string = "./access-denied.ts";
-const { accessDenied, accessDeniedText, errorText, loadFailure, sharedDenial } = await import(path) as typeof import("./access-denied");
+const { accessDenied, accessDeniedText, errorText, loadFailure, sharedDenial, sharedFailure } = await import(path) as typeof import("./access-denied");
 
 class FakeApiError extends Error {
   status: number;
@@ -77,5 +77,20 @@ describe("sharedDenial", () => {
     assert.equal(sharedDenial([refused("settings.read"), { isError: false, data: { ok: true }, error: null }]), null);
     assert.equal(sharedDenial([refused("settings.read"), { isError: true, data: undefined, error: new FakeApiError(500) }]), null);
     assert.equal(sharedDenial([refused("settings.read"), { ...refused("settings.read"), data: { kept: true } }]), null);
+  });
+});
+
+describe("sharedFailure", () => {
+  const failed = (message: string, data?: unknown) => ({ isError: true, data, error: new Error(message) });
+  it("names the one reason every read of a page failed for", () => {
+    assert.equal(sharedFailure([failed("Database unavailable"), failed("Database unavailable")]), "Database unavailable");
+  });
+  it("leaves the regions to speak for themselves otherwise", () => {
+    assert.equal(sharedFailure([]), null);
+    assert.equal(sharedFailure([failed("Database unavailable")]), null);
+    assert.equal(sharedFailure([failed("Database unavailable"), failed("Timed out")]), null);
+    assert.equal(sharedFailure([failed("Database unavailable"), { isError: false, data: undefined, error: null }]), null);
+    assert.equal(sharedFailure([failed("Database unavailable"), failed("Database unavailable", { kept: true })]), null);
+    assert.equal(sharedFailure([failed("Database unavailable"), { isError: true, data: undefined, error: new FakeApiError(403) }]), null);
   });
 });

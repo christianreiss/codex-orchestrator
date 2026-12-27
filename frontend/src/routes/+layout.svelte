@@ -9,6 +9,7 @@
   import { base } from "#lib/utils/base-path.ts";
   import { browser } from "$app/env";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
+  import "#lib/api/query-results.ts";
   import { accessDenied } from "#lib/api/access-denied.ts";
   import { toast } from "svelte-sonner";
   import { ModeWatcher } from "mode-watcher";
@@ -17,6 +18,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import Toaster from "#lib/components/feedback/Toaster.svelte";
   import { commandPalette } from "#lib/stores/command-palette.ts";
+  import { keepFocus } from "#lib/utils/restore-focus.ts";
   import { bindGlobalShortcuts } from "#lib/utils/shortcuts.ts";
   import { authActions, authStore } from "#lib/stores/auth.ts";
   import { hydrateTheme } from "#lib/stores/theme.ts";
@@ -178,8 +180,10 @@
     const onVisible = () => { if (document.visibilityState === "visible") recheck(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("codex:session-recheck", recheck);
+    const dropFocus = keepFocus();
 
     return () => {
+      dropFocus();
       window.removeEventListener("keydown", cmdK);
       window.removeEventListener("codex:session-recheck", recheck);
       document.removeEventListener("visibilitychange", onVisible);

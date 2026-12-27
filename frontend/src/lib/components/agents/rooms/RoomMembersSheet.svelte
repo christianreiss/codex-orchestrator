@@ -1,27 +1,23 @@
 <script lang="ts">
+  /** Who is in a room and what they do now. A group or conference the operator runs can invite, remove and end here. */
   import { tick } from "svelte";
   import { resolve } from "$app/paths";
-  import { formatDateTime } from "#lib/utils/format.ts";
+  import BotIcon from "@lucide/svelte/icons/bot";
+  import UserMinusIcon from "@lucide/svelte/icons/user-minus";
+  import { Fact, Facts, IconAction } from "#lib/components/page/index.ts";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import type { ChatRoom } from "#lib/api/roomChats.ts";
-  import { engineLabel } from "#lib/constants/engines.ts";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
   import type { AgentAddress } from "#lib/api/agentMessaging.ts";
   import { ROOM_MEMBER_LABELS, isRoomParticipant, roomPersonName, type RoomMemberState } from "#lib/agents/room-delivery.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
 
   type ManageAction = "invite" | "remove" | "close";
-  let {
-    open = $bindable(false),
-    room,
-    states,
-    canWrite,
-    busy,
-    retryAction,
-    candidates,
-    onmanage,
-  }: {
+  type Props = {
     open?: boolean;
     room: ChatRoom | undefined;
     /** The state word per member id. */
@@ -33,14 +29,14 @@
     candidates: AgentAddress[];
     /** Resolves true once the server confirmed the action. */
     onmanage: (action: ManageAction, addressId?: string) => Promise<boolean>;
-  } = $props();
+  };
+  let { open = $bindable(false), room, states, canWrite, busy, retryAction, candidates, onmanage }: Props = $props();
 
-  let invite = $state(""),
-    closeOpen = $state(false);
+  let invite = $state(""), closeOpen = $state(false);
+  const locked = $derived(busy || !!retryAction);
   const runManaged = $derived(!!room?.workflow_managed || !!room?.workflow_run_id);
-  const editable = $derived(
-    !!room && canWrite && !runManaged && !room.builtin && room.status === "open" && ["group", "conference"].includes(room.kind),
-  );
+  const editable = $derived(!!room && canWrite && !runManaged && !room.builtin && room.status === "open" && ["group", "conference"].includes(room.kind));
+  const MARKS: Record<RoomMemberState, "working" | "on" | null> = { working: "working", listening: "on", ready: "on", online: "on", offline: null, update_required: "on" };
   async function manage(action: ManageAction, addressId?: string) {
     if (!(await onmanage(action, addressId))) return;
     if (action === "invite") invite = "";
@@ -48,96 +44,56 @@
   }
 </script>
 
-<Sheet.Root bind:open
-  ><Sheet.Content class="w-full overflow-y-auto sm:max-w-sm"
-    >{#if room}<Sheet.Header
-        ><Sheet.Title>Participants</Sheet.Title><Sheet.Description>{room.title}</Sheet.Description></Sheet.Header
-      >
-      {#if room.description}<p class="mb-4 break-words text-body-sm text-muted-foreground">
-          {room.description}
-        </p>{/if}
-      <ul class="divide-y">
-        {#each room.members.filter(isRoomParticipant) as member (member.id)}<li class="py-3">
-            <p class="break-words text-body-sm font-medium">
-              {roomPersonName(member) ?? "Unnamed agent"}
-            </p>
-            <p class="text-caption text-muted-foreground">
-              {engineLabel(member.engine)} · {ROOM_MEMBER_LABELS[states.get(member.id) ?? "online"]}{member.role === "owner"
-                ? " · Chair"
-                : ""}
-            </p>
-            {#if editable && member.role !== "owner"}<button
-                type="button"
-                class="mt-1 min-h-8 text-caption underline pointer-coarse:min-h-11"
-                disabled={busy || !!retryAction}
-                onclick={() => manage("remove", member.id)}>Remove from room</button
-              >{/if}
-          </li>{/each}
+<Sheet.Root bind:open>
+  <Sheet.Content class="flex w-full flex-col gap-6 overflow-y-auto sm:max-w-md">
+    {#if room}
+      <Sheet.Header>
+        <Sheet.Title>Participants</Sheet.Title>
+        <Sheet.Description>{room.title}</Sheet.Description>
+      </Sheet.Header>
+      {#if room.description}<p class="break-words text-body text-muted-foreground">{room.description}</p>{/if}
+      <ul class="-mx-3">
+        {#each room.members.filter(isRoomParticipant) as member (member.id)}
+          {@const state = states.get(member.id) ?? "online"}
+          <li class="flex min-h-14 items-center gap-3 rounded-lg px-3 py-2">
+            {#if isEngine(member.engine)}<EngineAvatar engine={member.engine} presence={state === "offline" ? "offline" : "listening"} mark={MARKS[state]} size="sm" />{:else}<span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground" aria-hidden="true"><BotIcon class="h-4 w-4" /></span>{/if}
+            <div class="min-w-0 flex-1">
+              <p class="break-words text-body font-medium">{roomPersonName(member) ?? "Unnamed agent"}</p>
+              <p class="text-body-sm text-muted-foreground">{engineLabel(member.engine)} · {ROOM_MEMBER_LABELS[state]}{member.role === "owner" ? " · Chair" : ""}</p>
+            </div>
+            {#if editable && member.role !== "owner"}<div class="row-actions"><IconAction label="Remove {roomPersonName(member) ?? 'agent'} from the room" side="left" disabled={locked} onclick={() => manage("remove", member.id)}><UserMinusIcon /></IconAction></div>{/if}
+          </li>
+        {/each}
       </ul>
-      {#if editable}<div class="mt-4 text-body-sm">
-          <label class="block" for="room-invite-agent">Invite an agent</label>
-          <SimpleSelect
-            id="room-invite-agent"
-            class="mt-1 w-full"
-            bind:value={invite}
-            disabled={busy || !!retryAction}
-            options={[
-              { value: "", label: "Choose agent…" },
-              ...candidates
-                .filter((a) => a.engine !== "server" && !room.members.some((m) => m.id === a.id))
-                .map((agent) => ({ value: agent.id, label: `${agent.name ?? agent.alias ?? agent.address}${agent.engine === "external" ? " (External client)" : ""}` })),
-            ]}
-          />
-        </div><Button
-          class="mt-2"
-          size="sm"
-          variant="outline"
-          disabled={!invite || busy || !!retryAction}
-          onclick={() => manage("invite", invite)}>Invite</Button
-        >{/if}
-      <p class="mt-5 text-caption text-muted-foreground">
-        {room.workflow_run_id
-          ? "Run group history is retained with its report. Leaving this view does not delete it."
-          : "History follows the room’s existing server retention rules. Leaving this view does not delete it."}
-      </p>
-      {#if room.deadline_at}<p class="mt-2 text-caption text-muted-foreground">
-          Deadline: {formatDateTime(room.deadline_at)}
-        </p>{/if}
-      {#if canWrite && !runManaged && room.kind === "conference" && room.status === "open"}<div class="mt-6 border-t pt-4">
-          <Button
-            variant="outline"
-            class="text-destructive"
-            disabled={busy || !!retryAction}
-            onclick={() => {
-              open = false;
-              void tick().then(() => (closeOpen = true));
-            }}>End conference</Button
-          >
-        </div>{/if}
-      {#if room.workflow_run_id}<p class="mt-3 text-body-sm">
-          Invitations, membership and closure are managed by the run. <a
-            class="underline"
-            href={resolve(`workflows/runs/${encodeURIComponent(room.workflow_run_id)}`)}>Open run controls</a
-          >
-        </p>{/if}
-      {#if retryAction && !busy && !runManaged}<p class="mt-3 text-caption">Operation not confirmed.</p>
-        <Button variant="outline" onclick={() => manage(retryAction)}>Retry operation</Button>{/if}
-    {/if}</Sheet.Content
-  ></Sheet.Root
->
-<Dialog.Root bind:open={closeOpen}
-  ><Dialog.Content
-    ><Dialog.Header
-      ><Dialog.Title>End {room?.title}?</Dialog.Title><Dialog.Description
-        >New rounds stop. Outstanding answers may finish before the conference closes. Its history remains subject to
-        server retention.</Dialog.Description
-      ></Dialog.Header
-    ><Dialog.Footer
-      ><Button variant="ghost" onclick={() => (closeOpen = false)}>Keep open</Button><Button
-        variant="destructive"
-        disabled={busy}
-        onclick={() => manage("close")}>End conference</Button
-      ></Dialog.Footer
-    ></Dialog.Content
-  ></Dialog.Root
->
+      {#if editable}
+        <div>
+          <label class="text-body font-medium" for="room-invite-agent">Invite an agent</label>
+          <div class="mt-1.5 flex gap-2">
+            <SimpleSelect id="room-invite-agent" class="min-w-0 flex-1" bind:value={invite} disabled={locked}
+              options={[{ value: "", label: "Choose agent…" }, ...candidates.filter((a) => a.engine !== "server" && !room.members.some((m) => m.id === a.id)).map((agent) => ({ value: agent.id, label: `${agent.name ?? agent.alias ?? agent.address}${agent.engine === "external" ? " (External client)" : ""}` }))]} />
+            <Button variant="outline" disabled={!invite || locked} onclick={() => manage("invite", invite)}>Invite</Button>
+          </div>
+        </div>
+      {/if}
+      {#if room.deadline_at}<Facts><Fact label="Ends by itself" value={formatDateTime(room.deadline_at)} /></Facts>{/if}
+      {#if room.workflow_run_id}<p class="text-body text-muted-foreground">Invitations, membership and closure are managed by the run. <a class="link" href={resolve(`workflows/runs/${encodeURIComponent(room.workflow_run_id)}`)}>Open run controls</a></p>{/if}
+      {#if retryAction && !busy && !runManaged}<p class="flex items-center justify-between gap-3 text-body text-warning">Operation not confirmed.<Button variant="outline" onclick={() => manage(retryAction)}>Retry operation</Button></p>{/if}
+      {#if canWrite && !runManaged && room.kind === "conference" && room.status === "open"}
+        <Sheet.Footer><Button variant="ghost" class="-ml-3 mr-auto hover:text-destructive" disabled={locked} onclick={() => { open = false; void tick().then(() => (closeOpen = true)); }}>End conference</Button></Sheet.Footer>
+      {/if}
+    {/if}
+  </Sheet.Content>
+</Sheet.Root>
+
+<Dialog.Root bind:open={closeOpen}>
+  <Dialog.Content>
+    <Dialog.Header>
+      <Dialog.Title>End {room?.title}?</Dialog.Title>
+      <Dialog.Description>New rounds stop. Outstanding answers may still arrive before it closes; its history stays readable for as long as the server keeps it.</Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="ghost" onclick={() => (closeOpen = false)}>Keep open</Button>
+      <Button variant="destructive" disabled={busy} onclick={() => manage("close")}>End conference</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

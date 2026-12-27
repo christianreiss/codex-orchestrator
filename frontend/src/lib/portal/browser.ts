@@ -1,3 +1,5 @@
+import { copyTextToClipboard } from "#lib/utils/copy-text.ts";
+
 /* ── motion ──────────────────────────────────────────────────────────────── */
 
 const reduceMotion =
@@ -30,34 +32,24 @@ export function shortAge(from: string, now: number): string {
 /* ── code copy ───────────────────────────────────────────────────────────── */
 
 /**
- * Appends a copy button to each rendered code block. The class is styled in
- * styles.css rather than set inline, because the CSP blocks style attributes.
+ * Appends a copy button to each rendered code block. `md-prose.css` draws it:
+ * the CSP blocks style attributes.
  */
 export function attachCopyButtons(root: HTMLElement): void {
   for (const pre of root.querySelectorAll<HTMLPreElement>("pre:not([data-copy])")) {
     pre.dataset.copy = "1";
+    const text = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "md-copy";
-    button.textContent = "Copy";
-    button.setAttribute("aria-label", "Copy code");
+    const say = (word: string, name: string) => { button.textContent = word; button.setAttribute("aria-label", name); };
+    say("Copy", "Copy code");
     button.addEventListener("click", async () => {
       button.disabled = true;
-      try {
-        if (!navigator.clipboard) throw new Error("Clipboard unavailable");
-        const code = pre.querySelector("code");
-        const text = code?.textContent ?? Array.from(pre.childNodes)
-          .filter((node) => node !== button).map((node) => node.textContent ?? "").join("");
-        await navigator.clipboard.writeText(text);
-        button.textContent = "Copied";
-        button.setAttribute("aria-label", "Code copied");
-      } catch {
-        button.textContent = "Copy failed";
-        button.setAttribute("aria-label", "Copy failed. Select the code and copy it manually.");
-      } finally {
-        button.disabled = false;
-      }
-      setTimeout(() => { button.textContent = "Copy"; button.setAttribute("aria-label", "Copy code"); }, 1600);
+      if (await copyTextToClipboard(text)) say("Copied", "Code copied");
+      else say("Copy failed", "Copy failed. Select the code and copy it by hand.");
+      button.disabled = false;
+      setTimeout(() => say("Copy", "Copy code"), 1600);
     });
     pre.appendChild(button);
   }

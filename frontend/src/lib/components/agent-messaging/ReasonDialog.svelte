@@ -1,9 +1,9 @@
 <script lang="ts">
-  /** A small "type a reason / value, then confirm" dialog. Replaces window.prompt. */
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  /** A decision that is recorded with its reason: one line to type, then confirm. */
   import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
 
   type Props = {
     open: boolean;
@@ -11,18 +11,18 @@
     description?: string;
     label: string;
     value?: string;
-    placeholder?: string;
     confirmLabel?: string;
-    /** Block confirming an empty value (alias clearing allows it). */
-    required?: boolean;
+    destructive?: boolean;
     busy?: boolean;
     error?: string | null;
+    /** The reason is there, but confirming again would not be safe. */
     confirmDisabled?: boolean;
     onConfirm: (value: string) => void | Promise<void>;
     onClose: () => void;
   };
-  let { open, onClose, title, description, label, value = $bindable(""), placeholder, confirmLabel = "Confirm", required = true, busy = false, error = null, confirmDisabled = false, onConfirm }: Props = $props();
-  const canConfirm = $derived(!busy && !confirmDisabled && (!required || value.trim() !== ""));
+  let { open, onClose, title, description, label, value = $bindable(""), confirmLabel = "Confirm", destructive = false, busy = false, error = null, confirmDisabled = false, onConfirm }: Props = $props();
+  const uid = $props.id();
+  const canConfirm = $derived(!busy && !confirmDisabled && value.trim() !== "");
 </script>
 
 <Dialog.Root {open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
@@ -31,21 +31,12 @@
       <Dialog.Title>{title}</Dialog.Title>
       {#if description}<Dialog.Description>{description}</Dialog.Description>{/if}
     </Dialog.Header>
-    <form
-      class="space-y-4"
-      onsubmit={(event) => {
-        event.preventDefault();
-        if (canConfirm) void onConfirm(value.trim());
-      }}
-    >
-      <div class="space-y-1.5">
-        <Label for="reason-dialog-input">{label}</Label>
-        <Input id="reason-dialog-input" bind:value {placeholder} disabled={busy} />
-      </div>
+    <form class="space-y-4" onsubmit={(event) => { event.preventDefault(); if (canConfirm) void onConfirm(value.trim()); }}>
+      <FormField id="{uid}-reason" {label}>{#snippet children({ describedBy, invalid })}<Input id="{uid}-reason" bind:value disabled={busy} aria-describedby={describedBy} aria-invalid={invalid} />{/snippet}</FormField>
       {#if error}<p role="alert" class="text-body-sm text-destructive">{error}</p>{/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" disabled={busy} onclick={onClose}>Cancel</Button>
-        <Button type="submit" disabled={!canConfirm}>{busy ? "Working…" : confirmLabel}</Button>
+        <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={!canConfirm}>{busy ? "Working…" : confirmLabel}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

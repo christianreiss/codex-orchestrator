@@ -1,9 +1,11 @@
 <script lang="ts">
+  /** The text of a message. `size="inherit"` reads as large as its surroundings (a chat, 16 px). */
+  import { cn } from "#lib/utils/cn.ts";
   import MarkdownBody from "./MarkdownBody.svelte";
-  let { text, markdown = true }: { text: string; markdown?: boolean } = $props();
+  let { text, markdown = true, size = "sm" }: { text: string; markdown?: boolean; size?: "sm" | "inherit" } = $props();
 </script>
 
-<div class="message-content min-w-0 text-body-sm leading-relaxed [overflow-wrap:anywhere]">
+<div class={cn("message-content min-w-0 [overflow-wrap:anywhere]", size === "sm" && "text-body-sm leading-relaxed")}>
   {#if markdown}<MarkdownBody {text} />{:else}<p class="whitespace-pre-wrap">{text}</p>{/if}
 </div>
 

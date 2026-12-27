@@ -1,19 +1,14 @@
 <script lang="ts">
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onMount, tick } from "svelte";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
   import { toast } from "svelte-sonner";
   import { createDeleteHostMutation } from "#lib/api/hosts.ts";
   import { defaultEnginesOf, setupStatusQuery } from "#lib/api/setup.ts";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import HostRegisterForm, {
-    HOST_OPTIONS,
-    type HostOption,
-    type HostFormEngine,
-  } from "./HostRegisterForm.svelte";
+  import HostRegisterForm, { type HostFormEngine, type HostOption } from "./HostRegisterForm.svelte";
   import HostInstallProgress from "./HostInstallProgress.svelte";
   import type { HostRegisterResponse } from "#lib/api/types.ts";
 
@@ -59,11 +54,14 @@
     }
   }
 
+  // Digits typed into the hostname belong to it: the option keys work, and show themselves, once the focus is elsewhere.
+  const isTextField = (target: EventTarget | null) => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
+  let typing = $state(true);
+
   function handleSheetKeydown(event: KeyboardEvent): void {
     if (!open || result || !form || form.isBusy() || event.defaultPrevented || event.isComposing) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = event.target;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
+    if (isTextField(event.target)) return;
 
     const actions: Record<string, () => void> = {
       "1": () => form?.toggleOption("trusted"),
@@ -85,7 +83,8 @@
       return;
     }
 
-    if (event.key === "Enter") {
+    // On a button, a chip or a switch Enter is that control's own key: Cancel cancels.
+    if (event.key === "Enter" && !(event.target instanceof Element && event.target.closest("button, a, [role=checkbox], [role=switch]"))) {
       event.preventDefault();
       event.stopPropagation();
       void submit();
@@ -122,71 +121,33 @@
 </script>
 
 <Sheet.Root bind:open onOpenChange={handleOpenChange}>
-  <Sheet.Content side="right" class="w-full overflow-y-auto sm:max-w-md">
+  <Sheet.Content side="right" class="flex w-full flex-col sm:max-w-md" onfocusin={(event) => (typing = isTextField(event.target))}>
     <Sheet.Header>
-      <Sheet.Title>{result ? "Host registered" : "New host"}</Sheet.Title>
-      <Sheet.Description>
-        {result
-          ? "Run the installer on the target machine. Progress shows up here as it happens."
-          : "Register a host, pick its options and the engines it should run."}
-      </Sheet.Description>
+      <Sheet.Title>{result ? "Host added" : "Add host"}</Sheet.Title>
+      <Sheet.Description class={result ? undefined : "sr-only"}>{result ? "Run the command on the machine; the steps below move by themselves." : "Name the machine and pick what runs on it."}</Sheet.Description>
     </Sheet.Header>
 
     {#if !result}
-      <div class="mt-6">
+      <div class="pb-5">
         {#key formKey}
-          <HostRegisterForm
-            bind:this={form}
-            idPrefix="new"
-            {defaultEngines}
-            showShortcuts
-            hideSubmit
-            onSubmitRequested={submit}
-          />
+          <HostRegisterForm bind:this={form} idPrefix="new" {defaultEngines} keysLive={!typing} hideSubmit onSubmitRequested={submit} />
         {/key}
-        <div class="flex justify-end gap-2 pt-6">
-          <Button variant="ghost" onclick={() => handleOpenChange(false)} type="button">Cancel</Button>
-          <Button onclick={submit} disabled={(form?.isBusy() ?? false) || existing !== null}>
-            {form?.isBusy() ? "Registering…" : "Register host"}
-          </Button>
-        </div>
       </div>
+      <Sheet.Footer>
+        <Button variant="outline" onclick={() => handleOpenChange(false)}>Cancel</Button>
+        <Button onclick={submit} disabled={(form?.isBusy() ?? false) || existing !== null}>{form?.isBusy() ? "Adding…" : "Add host"}</Button>
+      </Sheet.Footer>
     {:else}
-      <div class="mt-6 space-y-4">
-        {#if resultOptions.length > 0}
-          <div class="flex flex-wrap gap-1.5">
-            {#each HOST_OPTIONS.filter((opt) => resultOptions.includes(opt.id)) as opt (opt.id)}
-              <Badge
-                variant={opt.id === "trusted"
-                  ? "success"
-                  : opt.id === "curl_insecure"
-                    ? "warning"
-                    : opt.id === "temporary"
-                      ? "info"
-                      : "secondary"}
-              >
-                {opt.label}
-              </Badge>
-            {/each}
-          </div>
-        {/if}
-
-        <HostInstallProgress
-          hostId={result.host.id}
-          fqdn={result.host.fqdn ?? "the host"}
-          installer={result.installer}
-        />
-
-        <div class="flex flex-wrap items-center gap-2 pt-2">
-          <Button variant="secondary" onclick={reset}>Register another</Button>
-          <Button variant="ghost" onclick={() => handleOpenChange(false)}>Close</Button>
-          <div class="ml-auto">
-            <Button variant="destructive" disabled={deleteMut.isPending} onclick={() => { deleteError = null; deleteOpen = true; }}>
-              <Trash2 class="h-4 w-4" /> {deleteMut.isPending ? "Deleting…" : "Delete host"}
-            </Button>
-          </div>
-        </div>
+      <div class="pb-5">
+        <HostInstallProgress hostId={result.host.id} fqdn={result.host.fqdn ?? "the host"} installer={result.installer} />
+        {#if resultOptions.includes("daemon")}<p class="mt-5 text-body-sm text-muted-foreground">Remote starts are on. If the installer runs without root, run <code class="font-mono text-caption">sudo cxx daemon install</code> there afterwards.</p>{/if}
       </div>
+      <Sheet.Footer>
+        <!-- Undoes a typo right here; deleting an installed host lives on its own page. -->
+        <Button variant="ghost" class="-ml-3 mr-auto hover:text-destructive" disabled={deleteMut.isPending} onclick={() => { deleteError = null; deleteOpen = true; }}><Trash2 class="h-4 w-4" aria-hidden="true" />Delete host…</Button>
+        <Button variant="outline" onclick={reset}>Add another</Button>
+        <Button onclick={() => handleOpenChange(false)}>Done</Button>
+      </Sheet.Footer>
     {/if}
   </Sheet.Content>
 </Sheet.Root>

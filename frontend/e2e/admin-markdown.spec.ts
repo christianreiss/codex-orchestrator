@@ -9,6 +9,7 @@ for (const raw of [false, true]) test(`the skill preview lowers headings without
   await installFixtures(page);
   await page.goto('/admin/library/skills/design-fixture');
   await page.getByRole('textbox', { name: 'Skill manifest' }).fill(SOURCE);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = page.getByRole('region', { name: 'Rendered Markdown preview' });
   await expect(preview.locator('h1')).toHaveCount(0);
   await expect(preview.locator('h2[data-source-heading="1"]')).toHaveText(['Title', 'Raw title']);

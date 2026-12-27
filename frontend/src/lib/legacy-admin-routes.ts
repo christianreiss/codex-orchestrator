@@ -16,8 +16,8 @@ const SETTINGS_SECTION_DESTINATIONS: Record<string, string> = {
   "agent-messaging": "/agent-messaging",
   "codex-model-defaults": "/engines#codex-defaults",
   "claude-model-defaults": "/engines#claude-defaults",
-  "codex-version": "/engines#codex-defaults",
-  "claude-version": "/engines#claude-defaults",
+  "codex-version": "/engines#codex-version",
+  "claude-version": "/engines#claude-version",
   "cdx-silent": "/engines#codex-defaults",
   quotas: "/limits#quota-enforcement",
   "claude-fleet-settings": "/engines#claude-client",
@@ -53,18 +53,12 @@ function withQuery(path: string, search: URLSearchParams, extra?: Record<string,
   return `${route}${route!.includes("?") ? "&" : "?"}${query}${hash ? `#${hash}` : ""}`;
 }
 
-/** Hashes of the retired "Configure" panel; they live on the API keys page's Routing tab now. */
+/** Hashes of the retired "Configure" panel; they are sections of API keys, "Who answers" now. */
 const API_KEY_CONFIG_ANCHORS = new Set(["configuration", "service-availability", "api-state", "exposed-apis", "backend-settings", "claude-proxy", "claude-engine", "grok-proxy", "grok-engine", "kimi-proxy", "kimi-engine"]);
 
-/**
- * Provider keys was its own page; each provider now has its own tab of API keys
- * (`?tab=openai|anthropic|xai|moonshot`). A `#provider-<id>` hash picks that tab;
- * without one the page opens the first provider tab shown.
- */
+/** Provider keys was its own page; it is a tab of API keys now, with one group per provider (`#provider-<id>`). */
 function providerKeysTarget(hash: string): string {
-  const section = decodeURIComponent(hash.replace(/^#/, ""));
-  const provider = /^provider-(openai|anthropic|xai|moonshot)$/.exec(section)?.[1];
-  return provider ? `/api-keys?tab=${provider}` : "/api-keys?tab=provider-keys";
+  return `/api-keys?tab=provider-keys${/^#provider-(openai|anthropic|xai|moonshot)$/.test(hash) ? hash : ""}`;
 }
 
 /** `/access` was one page with `#people`, `#api-keys` and `#secrets` sections; each is a page now. */
@@ -116,7 +110,7 @@ export function legacyTarget(pathname: string, search = new URLSearchParams(), h
     case "policies": return hash ? `/settings${hash}` : "/settings";
     case "quick-settings": return "/engines#defaults";
     case "instructions": return "/library/agent-rules";
-    case "memories": return withQuery("/library", search, { type: "memories" });
+    case "memories": return withQuery("/library", search, { type: "memories", ...(second === "new" ? { dialog: "new" } : {}) });
     case "hosts": return second === "new" ? "/hosts?add=1" : null;
     case "settings":
       if (second === "users") return "/people";
@@ -146,6 +140,8 @@ export function legacyTarget(pathname: string, search = new URLSearchParams(), h
     }
     default:
       if (LIBRARY_TYPES.has(head)) {
+        // "new" opens the form; a document that really is called that keeps its address under /library.
+        if (second === "new") return withQuery("/library", search, { type: head, dialog: "new" });
         return second
           ? `/library/${head}/${second}`
           : withQuery("/library", search, { type: head });

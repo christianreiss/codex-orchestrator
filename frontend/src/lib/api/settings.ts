@@ -33,7 +33,6 @@ import type {
   EngineStateValue,
   EngineActiveValue,
   HostOverrideCounts,
-  InsecureApprovalValue,
   ModelDefaultsEngine,
   ModelDefaultsUpdate,
   ModelDefaultsValue,
@@ -46,8 +45,24 @@ import { claudeSettingsKeys } from "./claudeSettings";
 
 type MutationOpts<T, V> = Omit<CreateMutationOptions<T, Error, V, unknown>, "mutationFn">;
 
-function makeToggle<T>(path: string, key: "disabled" | "enabled" | "silent") {
-  return (value: boolean) => api.post<T>(path, { [key]: value });
+/**
+ * An on/off setting, written as `{ [field]: value }`. The server answers with the state it stored, so the
+ * switch moves with that answer and not only with the read that follows.
+ */
+function toggleMutation<T extends object>(queryKey: readonly unknown[], path: string, field: "disabled" | "enabled" | "silent", opts: MutationOpts<T, boolean>) {
+  const qc = useQueryClient();
+  return createMutation<T, Error, boolean>(() => ({
+    mutationFn: (value) => api.post<T>(path, { [field]: value }),
+    ...opts,
+    onSuccess: (stored, ...rest) => {
+      qc.setQueryData<T>(queryKey, (old) => ({ ...old, ...stored }));
+      return opts.onSuccess?.(stored, ...rest);
+    },
+    onSettled: (...args) => {
+      void qc.invalidateQueries({ queryKey });
+      opts.onSettled?.(...args);
+    },
+  }));
 }
 
 /* ────────────────────────── 1. API state ─────────────────────────── */
@@ -62,15 +77,7 @@ export function apiStateQuery() {
 }
 
 export function apiStateMutation(opts: MutationOpts<ApiStateValue, boolean> = {}) {
-  const qc = useQueryClient();
-  return createMutation<ApiStateValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<ApiStateValue>("/admin/api/state", "disabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: apiStateQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+  return toggleMutation(apiStateQueryKey, "/admin/api/state", "disabled", opts);
 }
 
 /* ─────────────── 1b. Exposed APIs (surface → backend) ─────────────── */
@@ -242,15 +249,17 @@ export function modelDefaultsMutation(
 // engine's upstream release in a single call (bypassing the 1h settings
 // cache), so every engine's version section reads one query under one key and
 // a long staleTime -- otherwise each would independently re-trigger the same
-// forced upstream lookup on every stale remount. Explicit re-checks go
-// through versionsCheckMutation.
+// forced upstream lookup on every stale remount. An explicit re-check
+// refetches it; versionsCheckMutation is for callers that do not read it.
 export const versionsCheckQueryKey = ["settings", "versions-check"] as const;
 
-export function versionsQuery() {
+/** Asks the release sources, so the server allows it to `settings.manage` only; everybody else reads the overview's copy. */
+export function versionsQuery(allowed: () => boolean = () => true) {
   return createQuery<CodexVersionsCheckResult>(() => ({
     queryKey: versionsCheckQueryKey,
     queryFn: () => api.post<CodexVersionsCheckResult>("/admin/versions/check"),
     staleTime: Infinity,
+    enabled: allowed(),
   }));
 }
 
@@ -306,15 +315,7 @@ export function reverseDnsQuery() {
 }
 
 export function reverseDnsMutation(opts: MutationOpts<ReverseDnsValue, boolean> = {}) {
-  const qc = useQueryClient();
-  return createMutation<ReverseDnsValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<ReverseDnsValue>("/admin/reverse-dns", "enabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: reverseDnsQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+  return toggleMutation(reverseDnsQueryKey, "/admin/reverse-dns", "enabled", opts);
 }
 
 /* ─────────────────── 4b. Host override overview ──────────────────── */
@@ -341,15 +342,7 @@ export function launchPickerQuery() {
 }
 
 export function launchPickerMutation(opts: MutationOpts<LaunchPickerValue, boolean> = {}) {
-  const qc = useQueryClient();
-  return createMutation<LaunchPickerValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<LaunchPickerValue>("/admin/launch-picker", "enabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: launchPickerQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+  return toggleMutation(launchPickerQueryKey, "/admin/launch-picker", "enabled", opts);
 }
 
 /* ────────────────────────── 5. Auto-update ───────────────────────── */
@@ -364,15 +357,7 @@ export function autoUpdateQuery() {
 }
 
 export function autoUpdateMutation(opts: MutationOpts<AutoUpdateValue, boolean> = {}) {
-  const qc = useQueryClient();
-  return createMutation<AutoUpdateValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<AutoUpdateValue>("/admin/auto-update", "enabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: autoUpdateQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+  return toggleMutation(autoUpdateQueryKey, "/admin/auto-update", "enabled", opts);
 }
 
 /* ─────────────────── 5b. Authorization posture ───────────────────── */
@@ -408,6 +393,10 @@ export function authorizationMutation(
   return createMutation<AuthorizationState, Error, "compatible" | "strict">(() => ({
     mutationFn: (mode) => api.post<AuthorizationState>("/admin/authorization", { mode }),
     ...opts,
+    onSuccess: (stored, ...rest) => {
+      qc.setQueryData<AuthorizationState>(authorizationQueryKey, (old) => (old ? { ...old, ...stored } : stored));
+      return opts.onSuccess?.(stored, ...rest);
+    },
     onSettled: (...args) => {
       void qc.invalidateQueries({ queryKey: authorizationQueryKey });
       // The posture decides what the session may do, so the console's own
@@ -430,15 +419,7 @@ export function cdxSilentQuery() {
 }
 
 export function cdxSilentMutation(opts: MutationOpts<CdxSilentValue, boolean> = {}) {
-  const qc = useQueryClient();
-  return createMutation<CdxSilentValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<CdxSilentValue>("/admin/cdx-silent", "silent"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: cdxSilentQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+  return toggleMutation(cdxSilentQueryKey, "/admin/cdx-silent", "silent", opts);
 }
 
 /* ─────────────────── 6b. Model Class Check guidance ─────────────────── */
@@ -453,15 +434,7 @@ export function subagentModelSelectionQuery() {
   }));
 }
 export function subagentModelSelectionMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
-  const qc = useQueryClient();
-  return createMutation<ApiKeysInChatValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<ApiKeysInChatValue>("/admin/subagent-model-selection", "enabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: subagentModelSelectionQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+  return toggleMutation(subagentModelSelectionQueryKey, "/admin/subagent-model-selection", "enabled", opts);
 }
 
 /** One registry model as the tier board places it (`GET /admin/model-tiers`). */
@@ -516,18 +489,8 @@ export function modelTierCheckQuery() {
   }));
 }
 
-export function modelTierCheckMutation(
-  opts: MutationOpts<ApiKeysInChatValue, boolean> = {},
-) {
-  const qc = useQueryClient();
-  return createMutation<ApiKeysInChatValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<ApiKeysInChatValue>("/admin/model-tier-check", "enabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: modelTierCheckQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+export function modelTierCheckMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
+  return toggleMutation(modelTierCheckQueryKey, "/admin/model-tier-check", "enabled", opts);
 }
 
 /* ─────────────────── 6a. API keys supplied in chat ─────────────────── */
@@ -541,43 +504,8 @@ export function apiKeysInChatQuery() {
   }));
 }
 
-export function apiKeysInChatMutation(
-  opts: MutationOpts<ApiKeysInChatValue, boolean> = {},
-) {
-  const qc = useQueryClient();
-  return createMutation<ApiKeysInChatValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<ApiKeysInChatValue>("/admin/api-keys-in-chat", "enabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: apiKeysInChatQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
-}
-
-/* ─────────────────── 7. Insecure approval policy ─────────────────── */
-
-export const insecureApprovalQueryKey = ["settings", "insecure-approval"] as const;
-
-export function insecureApprovalQuery() {
-  return createQuery<InsecureApprovalValue>(() => ({
-    queryKey: insecureApprovalQueryKey,
-    queryFn: () => api.get<InsecureApprovalValue>("/admin/insecure-approval"),
-  }));
-}
-
-export function insecureApprovalMutation(
-  opts: MutationOpts<InsecureApprovalValue, boolean> = {},
-) {
-  const qc = useQueryClient();
-  return createMutation<InsecureApprovalValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<InsecureApprovalValue>("/admin/insecure-approval", "enabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: insecureApprovalQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+export function apiKeysInChatMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
+  return toggleMutation(apiKeysInChatQueryKey, "/admin/api-keys-in-chat", "enabled", opts);
 }
 
 /* ───────────────────────── 8. Quota mode ─────────────────────────── */
@@ -653,16 +581,17 @@ export function kimiModelToggleMutation(opts: MutationOpts<KimiModelToggle, Kimi
   } }));
 }
 
+/* ─────────────────────── Hosts set up by agents ─────────────────────── */
+
+export const hostSpawnQueryKey = ["settings", "host-spawn"] as const;
+export interface HostSpawnValue { enabled: boolean; vip_required: boolean }
+
 export function hostSpawnQuery() {
-  return createQuery(() => ({ queryKey: ['settings', 'host-spawn'],
-    queryFn: () => api.get<{ enabled: boolean; vip_required: boolean }>('/admin/host-spawn/state') }));
+  return createQuery<HostSpawnValue>(() => ({ queryKey: hostSpawnQueryKey, queryFn: () => api.get<HostSpawnValue>("/admin/host-spawn/state") }));
 }
-export function hostSpawnMutation(opts: MutationOpts<{ enabled: boolean; vip_required: boolean }, boolean> = {}) {
-  const client = useQueryClient();
-  return createMutation(() => ({ mutationFn: (enabled: boolean) =>
-    api.post<{ enabled: boolean; vip_required: boolean }>('/admin/host-spawn/state', { enabled }),
-    ...opts,
-    onSettled: (...args) => { void client.invalidateQueries({ queryKey: ['settings', 'host-spawn'] }); opts.onSettled?.(...args); } }));
+
+export function hostSpawnMutation(opts: MutationOpts<HostSpawnValue, boolean> = {}) {
+  return toggleMutation(hostSpawnQueryKey, "/admin/host-spawn/state", "enabled", opts);
 }
 
 /* ──────────────────── Claude account-move dialog ──────────────────── */
@@ -678,15 +607,7 @@ export function claudeAccountDialogQuery() {
 }
 
 export function claudeAccountDialogMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
-  const qc = useQueryClient();
-  return createMutation<ApiKeysInChatValue, Error, boolean>(() => ({
-    mutationFn: makeToggle<ApiKeysInChatValue>("/admin/claude-account-dialog", "enabled"),
-    ...opts,
-    onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: claudeAccountDialogQueryKey });
-      opts.onSettled?.(...args);
-    },
-  }));
+  return toggleMutation(claudeAccountDialogQueryKey, "/admin/claude-account-dialog", "enabled", opts);
 }
 
 /* ─────────────────────── Claude auto-compact ─────────────────────── */

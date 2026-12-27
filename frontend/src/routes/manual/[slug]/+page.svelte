@@ -1,40 +1,76 @@
 <script lang="ts">
-  import { page } from "$app/state";
-  import { resolve } from "$app/paths";
+  /** One article of the manual, with every other one a click away. */
+  import { prefersReducedMotion } from "svelte/motion";
+  import { MediaQuery } from "svelte/reactivity";
   import { createQuery } from "@tanstack/svelte-query";
-  import { PageShell } from "#lib/components/page/index.ts";
-  import ManualSidebar from "#lib/components/manual/ManualSidebar.svelte";
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import BookOpen from "@lucide/svelte/icons/book-open";
+  import { manualQueries } from "#lib/api/manual.ts";
   import ArticleView from "#lib/components/manual/ArticleView.svelte";
-  import { fetchManifest } from "#lib/api/manual.ts";
+  import ManualNav from "#lib/components/manual/ManualNav.svelte";
+  import OnThisPage from "#lib/components/manual/OnThisPage.svelte";
+  import { renderMarkdown } from "#lib/components/manual/markdown.ts";
+  import { IconAction, PageShell, StateBlock } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
 
   const slug = $derived(page.params.slug ?? "");
+  const manifest = createQuery(() => manualQueries.manifest());
+  const articles = $derived(manifest.data?.articles ?? []);
+  const position = $derived(articles.findIndex((entry) => entry.slug === slug));
+  const unknown = $derived(articles.length > 0 && position < 0);
+  const article = createQuery(() => ({ ...manualQueries.article(slug), enabled: !unknown }));
+  const text = $derived(article.data ? renderMarkdown(article.data.body) : null);
 
-  const manifestQuery = createQuery(() => ({
-    queryKey: ["manual", "manifest"],
-    queryFn: fetchManifest,
-    staleTime: 5 * 60_000,
-  }));
+  const besideList = new MediaQuery("(min-width: 1024px)");
+  const besideContents = new MediaQuery("(min-width: 1400px)");
+  let browseOpen = $state(false);
+  let active = $state<string | null>(null);
+  $effect(() => { void slug; browseOpen = false; });
 
-  const articles = $derived(manifestQuery.data?.articles ?? []);
-  const summary = $derived(articles.find((a) => a.slug === slug));
-  const notFound = $derived(!manifestQuery.isLoading && !!articles.length && !summary);
+  function jump(id: string) {
+    document.getElementById(id)?.scrollIntoView({ behavior: prefersReducedMotion.current ? "auto" : "smooth" });
+    const url = new URL(page.url.href);
+    url.hash = id;
+    void goto(url, { shallow: true, replace: true, state: page.state });
+  }
 </script>
 
-<PageShell title={notFound ? "Article not found" : (summary?.title ?? slug)} description={summary?.summary}>
-  <div class="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-    <ManualSidebar activeSlug={slug} />
-
-    <section class="min-w-0">
-      {#if notFound}
-        <div class="rounded-md border border-warning/25 bg-warning-muted p-3 text-body">
-          <p class="text-body-sm text-muted-foreground">
-            No article in the manifest matches the slug <code class="rounded-md bg-muted px-1.5 py-0.5">{slug}</code>.
-          </p>
-          <a href={resolve("manual")} class="mt-2 inline-flex text-body-sm font-medium text-primary hover:underline">Back to the manual</a>
-        </div>
+<div class="flex min-h-full items-stretch">
+  {#if besideList.current}
+    <aside aria-label="Manual navigation" class="sticky top-0 h-[var(--panel-height)] w-60 shrink-0 self-start border-r"><ManualNav {articles} activeSlug={slug} class="h-full" /></aside>
+  {/if}
+  <div class="min-w-0 flex-1">
+    <PageShell title={unknown ? "Article not found" : (articles[position]?.title ?? slug)} inlineActions>
+      {#snippet actions()}
+        {#if text?.toc.length && !besideContents.current}<OnThisPage toc={text.toc} menu onGo={jump} />{/if}
+        {#if !besideList.current}<IconAction label="Browse manual" onclick={() => (browseOpen = true)}><BookOpen /></IconAction>{/if}
+      {/snippet}
+      {#if unknown}
+        <StateBlock state="empty" message="Nothing here is called “{slug}”" description="The article may have been renamed.">
+          {#snippet action()}<Button variant="outline" href={resolve("manual")}>Open the manual</Button>{/snippet}
+        </StateBlock>
+      {:else if article.isError}
+        <StateBlock state="error" cause={article.error} message="Could not load article: {article.error.message}" onRetry={() => void article.refetch()} />
+      {:else if !text}
+        <div class="max-w-[65ch]"><StateBlock state="loading" message="Loading the article" rows={8} /></div>
       {:else}
-        <ArticleView {slug} {summary} />
+        <div class="flex gap-12">
+          <ArticleView html={text.html} bind:active previous={articles[position - 1]} next={articles[position + 1]} />
+          {#if text.toc.length && besideContents.current}<aside aria-label="Article contents" class="flex w-52 shrink-0"><OnThisPage toc={text.toc} {active} onGo={jump} /></aside>{/if}
+        </div>
       {/if}
-    </section>
+    </PageShell>
   </div>
-</PageShell>
+</div>
+
+{#if !besideList.current}
+  <Sheet.Root bind:open={browseOpen}>
+    <Sheet.Content side="right" focusSelf class="flex w-full flex-col px-0 sm:max-w-md">
+      <Sheet.Header class="px-5"><Sheet.Title>Manual</Sheet.Title><Sheet.Description class="sr-only">Search, and every article by topic.</Sheet.Description></Sheet.Header>
+      <ManualNav {articles} activeSlug={slug} class="flex-1 px-2" />
+    </Sheet.Content>
+  </Sheet.Root>
+{/if}

@@ -6,7 +6,7 @@
  *
  * Version drift and stale credentials are deliberately left out: they are
  * maintenance, not something waiting on a person. So are accounts near quota
- * (Quota by engine and Accounts show them; nothing there waits on a person)
+ * (Usage and Accounts show them; nothing there waits on a person)
  * and unclaimed feedback reports (owner decisions 2026-12-04), and open access:
  * it closes by itself when its time runs out, so it is plain status on Hosts
  * (operator decision C1, 2026-12-14). Work waiting for a fresh-start approval

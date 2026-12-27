@@ -1,9 +1,8 @@
 <script lang="ts">
   /**
-   * "Start agent": start work on a host daemon (PLAN WA6). What was the start
-   * dialog of the Remote sessions view; the sessions themselves are ordinary
-   * rows of the Agents list now. A retry after a lost response reuses the
-   * request id, so the host never starts the same work twice.
+   * Start an agent on a host: where, which engine, and what to do. A title is optional; without one the first
+   * line of the instruction names the session. A retry after a lost response reuses the request id, so the host
+   * never starts the same work twice.
    */
   import { createMutation } from "@tanstack/svelte-query";
   import { api } from "#lib/api/client.ts";
@@ -18,7 +17,10 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { MoreOptions } from "#lib/components/page/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { focusInvalid } from "#lib/utils/first-focus.ts";
 
   type Props = {
     open: boolean;
@@ -46,9 +48,12 @@
   let cwd = $state("");
   let prompt = $state("");
   let planFirst = $state(false);
+  /** Start was pressed without an instruction. */
+  let asked = $state(false);
+  let form = $state<HTMLFormElement | null>(null);
 
   $effect(() => {
-    if (!open) return;
+    if (!open) { asked = false; return; }
     if (preselected) hostId = preselected;
     else if (!hostId && hosts.length) hostId = (hosts.find((row) => !hostBlockReason(row)) ?? hosts[0]).host_id;
   });
@@ -62,6 +67,11 @@
   // ignore it, so the server refuses all three cases.
   const planReason = $derived(engine === "codex" || engine === "kimi" ? `${engineLabel(engine)} has no plan mode; its sessions always run with the host's security posture.` : (host?.permission_mode_version ?? 0) < 1 ? "This host's daemon predates plan mode. Update cxx to 0.9.146 or newer." : "");
 
+  const derivedTitle = $derived((prompt.trim().split("\n")[0] ?? "").trim().slice(0, 160));
+  const directory = $derived(cwd.trim() || host?.default_cwd || "");
+  // What is set in there, while More options is closed.
+  const optionsSummary = $derived([title.trim(), directory, planFirst && !planReason ? "plan first" : ""].filter(Boolean).join(" · "));
+
   // A retry after a lost response retains the exact request key. Edits
   // during a request never change that request's target or body.
   const keys = new Map<string, string>();
@@ -70,8 +80,9 @@
     mutationFn: ({ body, key }: { body: StartBody; key: string }) => api.post<{ session_id: string }>("/admin/daemon-sessions", { ...body, client_message_id: key }),
   }));
   async function submit() {
-    if (startReason || !title.trim() || !prompt.trim() || start.isPending) return;
-    const body: StartBody = { host_id: hostId, engine, title: title.trim(), cwd: cwd.trim() || host?.default_cwd || "", prompt: prompt.trim(), ...(planFirst && !planReason ? { permission_mode: "plan" as const } : {}) };
+    if (startReason || start.isPending) return;
+    if (!prompt.trim()) { asked = true; return focusInvalid(form); }
+    const body: StartBody = { host_id: hostId, engine, title: title.trim() || derivedTitle, cwd: cwd.trim() || host?.default_cwd || "", prompt: prompt.trim(), ...(planFirst && !planReason ? { permission_mode: "plan" as const } : {}) };
     const signature = JSON.stringify([$authStore.user?.id, body]);
     const key = keys.get(signature) ?? crypto.randomUUID();
     keys.set(signature, key);
@@ -84,30 +95,46 @@
       onstarted(result.session_id);
     } catch { /* The inline error and unchanged draft remain available. */ }
   }
+  function focusInstruction(event: Event) {
+    // On touch the keyboard would cover the host before it was read.
+    if (matchMedia("(pointer: coarse)").matches) return;
+    event.preventDefault();
+    document.getElementById("start-prompt")?.focus();
+  }
 </script>
 
 <Sheet.Root bind:open>
-  <Sheet.Content class="flex w-full flex-col overflow-y-auto sm:max-w-lg">
-    <Sheet.Header><Sheet.Title>Start agent</Sheet.Title><Sheet.Description>Choose a host and give the agent its first instruction. It appears in the Agents list.</Sheet.Description></Sheet.Header>
-    <form class="mt-6 space-y-5" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-host">Host</label><SimpleSelect id="start-host" class="w-full" value={String(hostId)} onValueChange={(value) => (hostId = Number(value))} options={[{ value: "0", label: "Choose a host" }, ...hosts.map((row) => ({ value: String(row.host_id), label: `${row.fqdn ?? "Unknown host"}${!row.enabled ? " · Disabled" : ""}` }))]} /></div>
-      <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-engine">Engine</label><SimpleSelect id="start-engine" class="w-full" value={engine} onValueChange={(value) => (engine = value as Engine)} options={$fleet.enabled.map((value) => ({ value, label: engineLabel(value), disabled: !host?.engines?.includes(value as Engine) }))} /></div>
-      <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-title">Title</label><Input id="start-title" bind:value={title} maxlength={160} required placeholder="What should this session accomplish?" /></div>
-      <div class="space-y-1.5"><label class="text-body-sm font-medium" for="start-prompt">Instruction</label><Textarea id="start-prompt" bind:value={prompt} maxlength={100000} required rows={5} placeholder="Describe the task…" /></div>
-      <details class="rounded-md border p-3"><summary class="cursor-pointer text-body-sm font-medium">Working directory</summary><div class="mt-3 space-y-1.5"><label class="text-body-sm" for="start-cwd">Working directory</label><Input id="start-cwd" bind:value={cwd} maxlength={1024} placeholder={host?.default_cwd || "Service account home directory"} /></div></details>
-      <fieldset class="space-y-1.5 rounded-md border p-3">
-        <legend class="px-1 text-body-sm font-medium">Permission mode</legend>
-        <label class="flex items-start gap-2 text-body-sm"><Checkbox class="mt-0.5" bind:checked={planFirst} disabled={!!planReason} aria-describedby="start-plan-help" /><span>Plan first, then wait for my approval</span></label>
-        <p id="start-plan-help" class="text-caption text-muted-foreground">{planReason || "The agent runs in native plan mode, proposes a plan and asks you to approve, reject or revise it before it changes anything."}</p>
-      </fieldset>
-      {#if startReason}
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p role="status" class="min-w-0 flex-1 text-body-sm text-muted-foreground">{startReason}</p>
-          {#if stale && canManage}<Button type="button" variant="outline" size="sm" aria-disabled={refreshing} onclick={() => { if (!refreshing) onrefresh(); }}>{refreshing ? "Refreshing…" : "Refresh hosts"}</Button>{/if}
+  <Sheet.Content class="flex w-full flex-col sm:max-w-lg" onOpenAutoFocus={focusInstruction}>
+    <Sheet.Header><Sheet.Title>Start agent</Sheet.Title><Sheet.Description class="sr-only">Choose a host and give the agent its first instruction.</Sheet.Description></Sheet.Header>
+    <form bind:this={form} id="start-agent" class="space-y-5 pb-5" novalidate onsubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <div class="space-y-2">
+        <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+          <FormField id="start-host" label="Host"><SimpleSelect id="start-host" class="w-full" value={String(hostId)} onValueChange={(value) => (hostId = Number(value))} options={[{ value: "0", label: "Choose a host" }, ...hosts.map((row) => ({ value: String(row.host_id), label: `${row.fqdn ?? "Unknown host"}${!row.enabled ? " · Disabled" : ""}` }))]} /></FormField>
+          <FormField id="start-engine" label="Engine"><SimpleSelect id="start-engine" class="w-full" value={engine} onValueChange={(value) => (engine = value as Engine)} options={$fleet.enabled.map((value) => ({ value, label: engineLabel(value), disabled: !host?.engines?.includes(value as Engine) }))} /></FormField>
         </div>
-      {/if}
-      {#if start.error}<p role="alert" class="text-body-sm text-destructive">{start.error.message} Your instruction is kept. Retry sends the same request.</p>{/if}
-      <Button type="submit" class="w-full" disabled={!!startReason || !title.trim() || !prompt.trim() || start.isPending}>{start.isPending ? "Starting…" : "Start agent"}</Button>
+        {#if startReason}
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p role="status" class="min-w-0 flex-1 text-body-sm text-warning">{startReason}</p>
+            {#if stale && canManage}<Button type="button" variant="outline" size="sm" aria-disabled={refreshing} onclick={() => { if (!refreshing) onrefresh(); }}>{refreshing ? "Refreshing…" : "Refresh hosts"}</Button>{/if}
+          </div>
+        {/if}
+      </div>
+      <FormField id="start-prompt" label="Instruction" error={asked && !prompt.trim() ? "Say what the agent should do." : undefined}>
+        {#snippet children({ describedBy, invalid })}<Textarea id="start-prompt" bind:value={prompt} maxlength={100000} required rows={8} placeholder="What should the agent do?" aria-describedby={describedBy} aria-invalid={invalid} onkeydown={(event: KeyboardEvent) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); void submit(); } }} />{/snippet}
+      </FormField>
+      <MoreOptions summary={optionsSummary}>
+        <FormField id="start-title" label="Title"><Input id="start-title" bind:value={title} maxlength={160} placeholder={derivedTitle || "Taken from the instruction"} /></FormField>
+        <FormField id="start-cwd" label="Working directory"><Input id="start-cwd" class="font-mono" bind:value={cwd} maxlength={1024} placeholder={host?.default_cwd || "Service account home directory"} /></FormField>
+        <div>
+          <label class="flex items-center gap-2.5 text-body font-medium {planReason ? 'text-muted-foreground' : ''}"><Checkbox bind:checked={planFirst} disabled={!!planReason} aria-describedby="start-plan-help" />Plan first, then wait for my approval</label>
+          <p id="start-plan-help" class="mt-0.5 pl-[1.875rem] text-body-sm text-muted-foreground">{planReason || "It proposes a plan and changes nothing until you approve it."}</p>
+        </div>
+      </MoreOptions>
+      {#if start.error}<p role="alert" class="rounded-lg bg-destructive-muted px-3 py-2 text-body-sm text-destructive-muted-foreground">{start.error.message} Your instruction is kept. Retry sends the same request.</p>{/if}
     </form>
+    <Sheet.Footer>
+      <Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
+      <Button type="submit" form="start-agent" disabled={!!startReason || start.isPending}>{start.isPending ? "Starting…" : "Start agent"}</Button>
+    </Sheet.Footer>
   </Sheet.Content>
 </Sheet.Root>

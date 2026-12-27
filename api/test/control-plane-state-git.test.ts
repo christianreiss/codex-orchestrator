@@ -876,6 +876,17 @@ describe('dormant clone archiving', () => {
     expect((await c.git.list({}, h.host)).clones).toHaveLength(1);
   });
 
+  it('names the agent behind a registration in the console listing, and only there', async () => {
+    const h = setup(), c = clocked(h);
+    await principal(h, () => c.git.register(args, h.host));
+    const rows = async (kind: 'worktrees' | 'stale') => (await c.git.adminClones())[0]![kind];
+    expect(await rows('worktrees')).toMatchObject([{ username: 'root', agent_name: 'Fixture' }]);
+    const listed = (await c.git.list({}, h.host)).clones as Array<Record<string, Array<Record<string, unknown>>>>;
+    expect(listed[0]!['worktrees']![0]).not.toHaveProperty('agent_name');
+    await principal(h, () => c.git.release({ worktree_path: '/repo', deregister: true }, h.host));
+    expect(await rows('stale')).toMatchObject([{ status: 'released', username: 'root', agent_name: 'Fixture' }]);
+  });
+
   it('never archives a clone that holds a registration, and counts a recent release as activity', async () => {
     const h = setup(), c = clocked(h);
     await principal(h, () => c.git.register(args, h.host));

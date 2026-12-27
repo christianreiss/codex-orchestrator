@@ -167,7 +167,7 @@ test("an off-schedule reset reads as a badge for a day, one line per window", ()
     resets: [{ window: "long" as const, before: 62, after: 0, scheduled_reset_at: "2026-12-05T06:30:00.000Z", new_reset_at: "2026-12-08T22:30:00.000Z" }],
   };
   const now = Date.parse("2026-12-01T23:00:00.000Z");
-  assert.deepEqual(earlyResetBadge({ early_reset: record }, now), { detectedAt: record.detected_at, lines: ["Weekly limit back at 0 % (was 62 %), 3 days before its scheduled reset."] });
+  assert.deepEqual(earlyResetBadge({ early_reset: record }, now), { detectedAt: record.detected_at, lines: ["Weekly limit back at 0% (was 62%), 3 days before its scheduled reset."] });
   assert.equal(earlyResetBadge({ early_reset: record }, now + 25 * 3_600_000), null);
   assert.equal(earlyResetBadge({ early_reset: null }, now), null);
 });

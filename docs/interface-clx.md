@@ -159,7 +159,7 @@ see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
 The console Agents page and Android use the existing session/receiver contracts and
 `cxx portal` commands;
-operator access requires a dashboard account or its paired device. Session
+operator access requires a console account or its paired device. Session
 settings and remote-session controls are available in the console Agents page.
 
 ## Native shutdown
@@ -194,7 +194,7 @@ hang or capacity failure keep their own recovery classification.
 
 ## Fleet commit preferences
 
-Managed CLAUDE.md carries the fleet's short/long commit preference and AI attribution setting from the Git Director page, independently of Director, MCP and Skills activation. Defaults: a subject-only message and no automatic AI markers/co-authors. Long adds change/reason and relevant verification; attribution adds one `AI-Assisted-By: Claude` trailer after a blank line, also in short mode. Git author/committer and commit/push authorization remain unchanged; explicit operator instructions take precedence. The next content sync/launch refreshes the document hash; active sessions may retain previous guidance, and explicit blank generation mode suppresses managed rules. API contract: [Fleet commit preferences](interface-api.md#fleet-commit-preferences).
+Managed CLAUDE.md carries the fleet's short/long commit preference and AI attribution setting from the Git merges page, independently of Director, MCP and Skills activation. Defaults: a subject-only message and no automatic AI markers/co-authors. Long adds change/reason and relevant verification; attribution adds one `AI-Assisted-By: Claude` trailer after a blank line, also in short mode. Git author/committer and commit/push authorization remain unchanged; explicit operator instructions take precedence. The next content sync/launch refreshes the document hash; active sessions may retain previous guidance, and explicit blank generation mode suppresses managed rules. API contract: [Fleet commit preferences](interface-api.md#fleet-commit-preferences).
 
 ## Native names in Android
 
@@ -766,7 +766,7 @@ without recursion; it does not compare possibly stale per-config wrapper targets
 
 ## Fleet engine suspension
 
-An engine switched off fleet-wide (Admin → Engines → Engine master switches; server contract in
+An engine switched off fleet-wide (the switch at the top of its tab on the Engines page; server contract in
 [interface-api.md → Engine master switches](interface-api.md#engine-master-switches)) is
 *suspended*, never removed:
 
@@ -984,8 +984,7 @@ non-dumb stderr at least 40 columns wide; other contexts fail immediately with
 guidance instead of hanging or writing cursor controls. Every pointer to the
 console (approval box, refusals, IP-binding denial) names this host's page,
 `<base_url>/admin/hosts/<id>` from the signed config, or "the Orchestrator
-console (Hosts, then this host)" when no config is loaded. The console has no
-"Admin → Host Detail" page.
+console (Hosts, then this host)" when no config is loaded.
 The boot summary uses the same client-version policy as the updater:
 non-exact latest/current targets only show an arrow when the resolved target is
 newer than the local Claude CLI.
@@ -1444,7 +1443,7 @@ are opt-in; an absent extension adds no native defaults or features.
 ### Auto-compact (fleet setting)
 
 `engine_options.claude_auto_compact` carries the fleet's auto-compact choice
-(`GET|POST /admin/claude-auto-compact`, Engines → Claude → Advanced). clx
+(`GET|POST /admin/claude-auto-compact`, **Engines → Claude → Auto-compact**). clx
 copies its `modelSettings.<model>.autoCompactWindow` entries (and a
 numeric top-level `autoCompactWindow`, which the server does not send), and
 nothing else, into the per-run `--settings` overlay. Values are `"auto"` or a
@@ -1488,8 +1487,8 @@ exactly that, so without a fleet answer every move prompts and every
 unattended resume stops.
 
 `engine_options.claude_skip_account_dialog` (`GET|POST
-/admin/claude-account-dialog`, Engines → Claude → Advanced, "Switch Claude
-accounts without asking") makes clx add
+/admin/claude-account-dialog`, **Engines → Claude → Switch Claude
+accounts without asking**) makes clx add
 `env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG = "1"` to its per-run `--settings`
 overlay, Claude Code's documented switch for that guard. On by default: an
 unset row reads as on, only an explicit off removes the key. A failure to
@@ -2239,7 +2238,7 @@ See the [API quota recommendation](interface-api.md#provider-quota-recommendatio
 
 ## Login expiry warning
 
-Startup and `clx status` assess the selected local credential after synchronization, including offline use. Claude OAuth logins within 72 hours of `refreshTokenExpiresAt` display the remaining days (rounded upward), UTC expiry, and `Run /login in Claude launched through clx.` Expired logins display `Claude login expired`. The advisory does not change launch eligibility or exit codes; startup writes it to stderr even with `--skip-boot`, preserving child stdout. Status includes it in its normal output. Missing/malformed expiry or API-key credentials produce no warning. Access expiry more than 72 hours beyond refresh expiry suppresses the warning, matching Claude Code. Renewing through the existing login/upload flow clears the warning once the renewed local credential is selected; the dashboard clears once it becomes canonical. No extra refresh attempt is made.
+Startup and `clx status` assess the selected local credential after synchronization, including offline use. Claude OAuth logins within 72 hours of `refreshTokenExpiresAt` display the remaining days (rounded upward), UTC expiry, and `Run /login in Claude launched through clx.` Expired logins display `Claude login expired`. The advisory does not change launch eligibility or exit codes; startup writes it to stderr even with `--skip-boot`, preserving child stdout. Status includes it in its normal output. Missing/malformed expiry or API-key credentials produce no warning. Access expiry more than 72 hours beyond refresh expiry suppresses the warning, matching Claude Code. Renewing through the existing login/upload flow clears the warning once the renewed local credential is selected; the console clears it once it becomes canonical. No extra refresh attempt is made.
 
 ## Automatic reception
 
@@ -2400,7 +2399,7 @@ the model's tool permissions; no remote permission approval capability is advert
 Authenticated peer requests are handled within existing authorization; factual
 claims and supplied artifacts still require evidence.
 
-Inspect generation, native ID, heartbeat and per-source transport health in Clients
+Inspect generation, native ID, heartbeat and per-source transport health in **Agent info**
 or run `cxx agent doctor --json` (also exposed through `cdx` / `clx`). For
 Claude, that output also carries `receiver.channel_policy` (`approved` /
 `fallback` / absent): the MCP pipe and SessionStart hook behind `receiver.state
@@ -2516,7 +2515,7 @@ and maintenance never rebalance accounts. A server answer without `account_pool`
 single-account path. Existing secure-host offline fallback and insecure purge/logout behavior remain
 in force.
 
-Quota gating reads the selected account; with more than one account, advice and the quota warnings also weigh the rest of the pool (see *Pools on the card, `status`, `doctor` and the statusline* below). The startup account label identifies the selection. A missing compatible account fails with an engine-specific error; Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude. Manage pools through **Fleet → Accounts**; assignments are automatic. OAuth login sessions are not separate provider accounts. Fresh opaque Claude OAuth tokens reuse the sole account or their session/host assignment; known access/refresh lineage also identifies previous credentials. With multiple accounts and no assignment, use Replace credentials on the intended account. Use Add account or an untargeted seed command to explicitly enroll another opaque account.
+Quota gating reads the selected account; with more than one account, advice and the quota warnings also weigh the rest of the pool (see *Pools on the card, `status`, `doctor` and the statusline* below). The startup account label identifies the selection. A missing compatible account fails with an engine-specific error; Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude. Manage pools on the console's **Accounts** page; assignments are automatic. OAuth login sessions are not separate provider accounts. Fresh opaque Claude OAuth tokens reuse the sole account or their session/host assignment; known access/refresh lineage also identifies previous credentials. With multiple accounts and no assignment, use Replace credentials on the intended account. Use Add account or an untargeted seed command to explicitly enroll another opaque account.
 
 **Banked resets** (`internal/claudequota/banked.go`). While a clx session runs, the wrapper reads
 the bound account's banked usage-limit resets two minutes after launch and then hourly: `GET
@@ -2545,7 +2544,7 @@ Claude statusline reports inherit `CXX_PROVIDER_ACCOUNT_ID` and `CXX_PROVIDER_SE
 
 ### Console sign-in (server-side, no wrapper change)
 
-Accounts → "Sign in here" adds or renews a Claude account without a host: the
+**Accounts → Add account → Sign in here** adds or renews a Claude account without a host: the
 `auth-login` sidecar runs the runner image's pinned `claude auth login
 --claudeai [--email …]` in a throwaway `CLAUDE_CONFIG_DIR`, the console shows
 the `https://claude.ai/oauth/authorize` link, the operator pastes the code the
@@ -2815,7 +2814,7 @@ the account the turn failed on. Which setting decides what:
 
 | Decision | Setting |
 | --- | --- |
-| Continue on another account now | Account policy mode `auto` (Accounts → distribution policy) |
+| Continue on another account now | Account policy mode `auto` (**Accounts → How work is shared**) |
 | Wait for a reset and resume then | Quota policy `short_auto_resume` / `long_auto_resume` |
 
 Without `quota_limit` the server writes no marker: a turn whose account already reads 100 % still
@@ -3923,7 +3922,7 @@ reflection does not authorize fixes or deployments. The manifest is published vi
 reaches a host with its next instructions sync. This is agent guidance,
 not a runtime completion hook or a background schedule.
 
-The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it under Feedback in the WebUI (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
+The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it on the console's **Feedback** page (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
 
 Claims are exclusive, token-fenced and renewable for 30 minutes. Updates check the item version and append history. Resolved requires a fix reference and verification evidence; deployment is recorded separately. Host/engine attribution is authenticated; optional agent UUIDs are descriptive. Admin routes use `feedback.read`/`feedback.manage`. No agent is started and no merge or deployment is implied. See [MCP workflow](MCP.md#orchestrator-feedback-workflow) for request/response contracts.
 
@@ -4011,12 +4010,12 @@ See [Communicator ownership and rollout](communicator.md#central-sync-ownership)
 
 ## Native process stop
 
-Managed native launches expose a launch-scoped stop capability only after their owned child starts. Live Topology can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. A server answering 404 disables this optional polling. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
+Managed native launches expose a launch-scoped stop capability only after their owned child starts. The console (**Stop agent…** in a conversation, **Stop the process…** in the graph) can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. A server answering 404 disables this optional polling. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
 
 
 ## Current model policy
 
-Engines → **Current models → Only current models** is an independent switch for
+**Engines → Only current models** is an independent switch for
 each engine, off by default. It keeps the highest numeric version of each family
 in the maintained fleet catalog. Codex Sol, Astra, Luna and Terra remain separate;
 Claude Fable, Opus, Sonnet and Haiku remain separate; Grok standard and Build Fast
@@ -4306,7 +4305,7 @@ command's environment only; see [the shared command contract](interface-cdx.md#l
 
 ## Optional emulated short quota
 
-Providers → Usage limits offers an engine-specific emulation switch, 5h/8h fixed
+**Settings → Usage limits** offers an engine-specific emulation switch, 5h/8h fixed
 windows, pause/continue advice or hard stop, and a separate server-resume switch.
 Both switches default off. The budget is the proportional share of weekly allowance
 per provider account across hosts, only when native short quota is absent. No

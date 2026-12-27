@@ -14,6 +14,7 @@
    * `compact` lays the steps out on one wrapping line, for a row per host.
    * The model and its rules live in `live-steps.ts`.
    */
+  import type { Snippet } from "svelte";
   import Check from "@lucide/svelte/icons/check";
   import Circle from "@lucide/svelte/icons/circle";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
@@ -21,7 +22,7 @@
   import X from "@lucide/svelte/icons/x";
   import Timestamp from "./Timestamp.svelte";
   import { cn } from "#lib/utils/cn.ts";
-  import { STEP_WORDS, stepAnnouncement, type LiveStep, type StepState } from "./live-steps.ts";
+  import { stepAnnouncement, stepWords, type LiveStep, type StepState } from "./live-steps.ts";
 
   type Props = {
     steps: LiveStep[];
@@ -32,16 +33,18 @@
     announce?: boolean;
     /** False while `steps` show a placeholder (the query is loading); changes until then are not announced. */
     ready?: boolean;
+    /** The page's own words for a step in the text's place (a row that opens). It still names the step and its state. */
+    item?: Snippet<[LiveStep, number]>;
     class?: string;
   };
-  let { steps, label, compact = false, announce = true, ready = true, class: className }: Props = $props();
+  let { steps, label, compact = false, announce = true, ready = true, item, class: className }: Props = $props();
 
   const MARKER: Record<StepState, string> = {
-    done: "border-success/40 bg-success-muted text-success-muted-foreground",
-    active: "border-primary/40 text-primary",
-    failed: "border-destructive/40 bg-destructive-muted text-destructive-muted-foreground",
-    skipped: "border-muted-foreground/30 text-muted-foreground",
-    pending: "border-muted-foreground/30 text-muted-foreground/50",
+    done: "border-transparent bg-primary text-primary-foreground",
+    active: "border-primary bg-accent text-primary",
+    failed: "border-transparent bg-destructive text-destructive-foreground",
+    skipped: "border-border bg-secondary text-muted-foreground",
+    pending: "border-input/60 bg-background text-transparent",
   };
 
   // Not reactive: the steps last seen, and whether they were real data. The
@@ -59,9 +62,13 @@
   });
 </script>
 
-{#snippet marker(state: StepState, size: string, glyph: string)}
-  <span class={cn("flex shrink-0 items-center justify-center rounded-full border", size, MARKER[state])} aria-hidden="true">
-    {#if state === "done"}
+{#snippet marker(step: LiveStep, size: string, glyph: string)}
+  {@const state = step.state}
+  {@const waiting = state === "active" && step.waiting}
+  <span class={cn("relative flex shrink-0 items-center justify-center rounded-full border transition-colors duration-300", size, waiting ? "border-warning bg-warning-muted text-warning" : MARKER[state])} aria-hidden="true">
+    {#if waiting}
+      <Circle class={cn("fill-current", compact ? "h-1.5 w-1.5" : "h-2 w-2")} />
+    {:else if state === "done"}
       <Check class={glyph} />
     {:else if state === "active"}
       <LoaderCircle class={cn(glyph, "animate-spin motion-reduce:animate-none")} />
@@ -81,10 +88,10 @@
       <li class="flex min-w-0 items-center gap-1.5" aria-current={step.state === "active" ? "step" : undefined}>
         <!-- The connector would dangle at a line start once a narrow row wraps, so it is a wide-screen cue only. -->
         {#if i > 0}<span class="hidden h-px w-3 shrink-0 bg-border sm:block" aria-hidden="true"></span>{/if}
-        {@render marker(step.state, "h-4 w-4", "h-2.5 w-2.5")}
+        {@render marker(step, "h-4 w-4", "h-2.5 w-2.5")}
         <span class={cn(step.state === "pending" || step.state === "skipped" ? "text-muted-foreground" : "font-medium")}>
           {step.label}
-          <span class="sr-only">({STEP_WORDS[step.state]})</span>
+          <span class="sr-only">({stepWords(step)})</span>
         </span>
         {#if step.at}<Timestamp value={step.at} class="text-caption text-muted-foreground" />{/if}
         {#if step.detail}<span class="text-muted-foreground">{step.detail}</span>{/if}
@@ -92,21 +99,24 @@
     {/each}
   </ol>
 {:else}
-  <ol class={cn("space-y-0 rounded-md border p-3", className)} aria-label={label}>
-    {#each steps as step (step.id)}
+  <ol class={className} aria-label={label}>
+    {#each steps as step, i (step.id)}
       {@const done = step.state === "done" || step.state === "failed"}
       {@const active = step.state === "active"}
-      <li class="flex items-start gap-3 py-1.5" aria-current={active ? "step" : undefined}>
-        {@render marker(step.state, "mt-0.5 h-5 w-5", "h-3 w-3")}
-        <span class="min-w-0 flex-1">
+      <!-- The line to the next step fills in once this one is done. -->
+      <li class="relative flex items-start gap-3 pb-4 last:pb-0" aria-current={active ? "step" : undefined}>
+        {#if i < steps.length - 1}<span class={cn("absolute bottom-0 left-[0.6875rem] top-6 w-0.5 -translate-x-1/2 rounded-full transition-colors duration-500", step.state === "done" ? "bg-primary" : "bg-border")} aria-hidden="true"></span>{/if}
+        {@render marker(step, "h-[1.375rem] w-[1.375rem]", "h-3 w-3")}
+        {#if item}<div class="-mt-2 min-w-0 flex-1">{@render item(step, i)}<span class="sr-only">({stepWords(step)})</span></div>
+        {:else}<span class="min-w-0 flex-1">
           <span class={cn("block text-body", done ? "font-medium" : !active && "text-muted-foreground")}>
             {step.label}
-            <span class="sr-only">({STEP_WORDS[step.state]})</span>
+            <span class="sr-only">({stepWords(step)})</span>
           </span>
           <span class="block text-body-sm text-muted-foreground">
             {#if step.at}<Timestamp value={step.at} />{/if}{#if step.at && step.detail}{" · "}{/if}{#if step.detail}{step.detail}{/if}
           </span>
-        </span>
+        </span>{/if}
       </li>
     {/each}
   </ol>

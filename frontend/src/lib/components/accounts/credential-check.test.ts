@@ -7,7 +7,7 @@ import type { RunnerStatus } from "../../api/runner";
 // Console modules import each other without extensions (Vite resolves them); node needs the `.ts`.
 registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
 const mod: string = "./credential-check.ts";
-const { engineCheck, signInExpiry } = (await import(mod)) as typeof import("./credential-check");
+const { blamedAccount, engineCheck, signInExpiry } = (await import(mod)) as typeof import("./credential-check");
 
 const T = "2026-12-14T10:00:00.000Z";
 const runner = (patch: Partial<RunnerStatus> = {}, engines: RunnerStatus["engines"] = {}): RunnerStatus =>
@@ -29,6 +29,17 @@ describe("engine credential check on Accounts (D-9)", () => {
     assert.equal(engineCheck(runner({}, { codex: { state: "idle" } }), "codex").word, "Not checked yet");
     assert.equal(engineCheck(runner({}, { codex: { state: "ok", last_check: T } }), "codex", true).word, "Checking");
   });
+
+  it("finds the account a failure names, so its own row says it, and nobody when it names none", () => {
+    const listed = [{ id: 1, label: "Reviews" }, { id: 2, label: "team@example.test", provider_email: "bay@example.test" }] as unknown as ProviderAccount[];
+    // The server's sentence (`runner-proxy.ts`) and the older one without the engine.
+    assert.equal(blamedAccount("Claude credential of Reviews failed its check: invalid_grant", listed)?.id, 1);
+    assert.equal(blamedAccount("Reviews failed its check: invalid_grant", listed)?.id, 1);
+    assert.equal(blamedAccount("Codex credential of bay@example.test failed its check", listed)?.id, 2);
+    assert.equal(blamedAccount("Claude credential failed its check: no answer", listed), null);
+    assert.equal(blamedAccount("Claude credential of Gone failed its check", listed), null);
+    assert.equal(blamedAccount(null, listed), null);
+  });
 });
 
 describe("Claude sign-in expiry on Accounts (D-9)", () => {
@@ -39,10 +50,13 @@ describe("Claude sign-in expiry on Accounts (D-9)", () => {
     assert.equal(signInExpiry({ state: "unknown", expires_at: null, days_remaining: null }, accounts), null);
     assert.equal(signInExpiry(undefined, accounts), null);
     const soon = signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 2 }, accounts);
-    assert.deepEqual([soon?.tone, soon?.text, soon?.account?.id], ["warning", "in 2 days", 2]);
-    assert.equal(signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 1 }, accounts)?.text, "in 1 day");
+    assert.deepEqual([soon?.tone, soon?.text, soon?.account?.id], ["warning", "Sign-in ends in 2 days", 2]);
+    assert.equal(signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 1 }, accounts)?.text, "Sign-in ends in 1 day");
+    assert.equal(signInExpiry({ state: "expiring", expires_at: null, days_remaining: null }, accounts)?.text, "Sign-in ends soon");
     const gone = signInExpiry({ state: "expired", expires_at: "2026-12-01T00:00:00.000Z", days_remaining: 0 }, accounts);
-    assert.deepEqual([gone?.tone, gone?.text, gone?.account], ["danger", "Expired", null]);
+    assert.deepEqual([gone?.tone, gone?.text, gone?.account], ["danger", "Sign-in has expired", null]);
+    // A server that does not date each account's sign-in: with one account there is no doubt whose it is.
+    assert.equal(signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 2 }, [account(3, null)])?.account?.id, 3);
     // An account being removed is no remedy.
     assert.equal(signInExpiry({ state: "expiring", expires_at: "2026-12-16T08:00:00.000Z", days_remaining: 2 }, [account(2, "2026-12-16T08:00:00.000Z", "removing")])?.account, null);
   });

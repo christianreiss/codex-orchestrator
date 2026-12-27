@@ -68,7 +68,7 @@ export interface LastOperatorMessage {
   delivery: DeliveryView;
 }
 
-/** The listing class (Android `Liveness`): only `live` and `sleeping` are listed in Current. */
+/** The listing class (Android `Liveness`): only `live` and `sleeping` are listed above Recent. */
 export type Liveness = LivenessCode;
 
 /** How a message sent now would be handled. */

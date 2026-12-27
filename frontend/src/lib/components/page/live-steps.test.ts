@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { STEP_WORDS, stepAnnouncement, stepsFromMilestones, type LiveStep } from "./live-steps.ts";
+import { STEP_WORDS, stepAnnouncement, stepWords, stepsFromMilestones, type LiveStep } from "./live-steps.ts";
 
 const install = (fetched: string | null, installed: string | null, synced: string | null) =>
   stepsFromMilestones([
@@ -36,6 +36,14 @@ describe("stepsFromMilestones", () => {
   });
 });
 
+describe("stepWords", () => {
+  it("says who an active step waits for, and only while it is active", () => {
+    assert.equal(stepWords({ state: "active", waiting: true }), "waiting for you");
+    assert.equal(stepWords({ state: "active" }), "in progress");
+    assert.deepEqual((["pending", "done", "failed", "skipped"] as const).map((state) => stepWords({ state, waiting: true })), ["pending", "done", "failed", "skipped"]);
+  });
+});
+
 describe("stepAnnouncement", () => {
   const steps = (...states: LiveStep["state"][]): LiveStep[] =>
     states.map((state, i) => ({ id: `s${i}`, label: `Step ${i + 1}`, state }));
@@ -54,6 +62,9 @@ describe("stepAnnouncement", () => {
   });
   it("announces a failure and a skip in words", () => {
     assert.equal(stepAnnouncement(steps("active", "pending"), steps("failed", "skipped")), "Step 1: failed. Step 2: skipped.");
+  });
+  it("announces that a step waits for you", () => {
+    assert.equal(stepAnnouncement(steps("pending"), [{ ...steps("active")[0]!, waiting: true }]), "Step 1: waiting for you.");
   });
   it("announces a step that appears for the first time", () => {
     assert.equal(stepAnnouncement(steps("done"), steps("done", "active")), "Step 2: in progress.");

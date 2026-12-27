@@ -8,7 +8,7 @@
 
 <tr
   class={cn(
-    "border-b border-border/65 transition-colors hover:bg-muted/45 data-[state=selected]:bg-accent/70",
+    "border-b border-border transition-colors duration-100 hover:bg-muted data-[state=selected]:bg-accent",
     className,
   )}
   {...rest}

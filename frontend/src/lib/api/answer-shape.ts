@@ -78,6 +78,31 @@ export const expectDaemonHosts = (value: unknown): { hosts: DaemonHost[] } =>
 export const expectModelDefaults = (value: unknown): ModelDefaultsValue =>
   expectFields(value, "model defaults", { "": "object", catalog: "array" });
 
+/** `GET /admin/agent-messaging/search`. */
+export const expectSearchPage = <T>(value: unknown): T =>
+  expectFields<T>(value, "the message search", { "": "object", results: "array" });
+
+/** `GET /admin/companion/devices`. */
+export const expectCompanionDevices = <T>(value: unknown): T =>
+  expectFields<T>(value, "companion devices", { "": "object", devices: "array" });
+
+/** `GET /admin/connectors/config`. */
+export const expectConnectorConfig = <T>(value: unknown): T =>
+  expectFields<T>(value, "connectors", {
+    "": "object",
+    policy: "object",
+    "policy.providers": "object",
+    "policy.ceiling": "object",
+    "policy.ceiling.categories": "object",
+    hosts: "array",
+    projects: "array",
+    catalog: "array",
+  });
+
+/** `GET /admin/connectors/connections`. */
+export const expectConnections = <T>(value: unknown): T =>
+  expectFields<T>(value, "connected apps", { "": "object", connections: "array" });
+
 /** The message lists of the delivery log and a conversation's transcript. */
 export const expectMessages = <T>(value: unknown): T =>
   expectFields<T>(value, "messages", { "": "object", messages: "array" });

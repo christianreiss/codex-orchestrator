@@ -27,9 +27,9 @@ and zero expiry, refreshed by the communicator when canonical access changes.
 
 ## Models, native settings and usage
 
-Open Engines → Kimi Code (`/engines?engine=kimi`). Version, model and thinking
+Open **Settings → Engines → Kimi Code** (`/engines?engine=kimi`). Version, model and thinking
 effort are independent of other engines; supported efforts are `low`, `high` and
-`max`. Host exceptions can override each. Native settings preserve user-owned
+`max`. A host's page can override each for that host. Native settings preserve user-owned
 keys; consult the linked Kimi configuration reference before editing.
 
 Accounts and Overview show server-polled 5-hour, optional weekly, monthly total
@@ -52,12 +52,13 @@ is distinct from a reply and from completion. There is no idle injection channel
 
 ## HTTP gateway
 
-Access → API keys → Routing exposes `/kimi/v1` with OpenAI-shaped requests and
-`sk-ckx-` orchestrator keys. **The surface starts disabled.** Enable it explicitly
-after reviewing whether subscription-backed third-party gateway use fits your
-terms. The fleet master switch, surface switch and per-key backend selection
-remain independent. Managed `ckx` hosts do not require gateway opt-in.
+`/kimi/v1` takes OpenAI-shaped requests with `sk-ckx-` orchestrator keys. **It
+starts disabled.** Switch it on under **API keys → Who answers**, after reviewing
+whether subscription-backed third-party gateway use fits your terms. The engine's
+fleet-wide switch, this switch and the answer chosen for a single key remain
+independent. Managed `ckx` hosts do not require gateway opt-in.
 
-**Subscription settings → Kimi Code** on the same tab provides Kimi's standard model and per-model gates. Disabled
-models leave `/kimi/v1/models` and are refused at inference. Use the model list
+**Standard model → Kimi Code** on the same tab has the model that answers when an
+app names none, and the models apps may use. Disabled models leave
+`/kimi/v1/models` and are refused at inference. Use the model list
 from your configured endpoint rather than a model from another provider.

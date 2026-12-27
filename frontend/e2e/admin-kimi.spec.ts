@@ -11,7 +11,8 @@ test('Kimi Code tab owns its native reference, version and effort', async ({ pag
   await expect(page.locator('#kimi-defaults')).toContainText('Kimi Code');
   await expect(page.locator('#kimi-native-settings').getByRole('link', { name: /^Kimi Code \d+\.\d+\.\d+ settings$/ })).toHaveAttribute('href', 'https://moonshotai.github.io/kimi-code/en/configuration/config-files.html');
   await expect(page.locator('#kimi-version-exact')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Kimi Code', exact: true }).getByText('Max', { exact: true })).toBeVisible();
+  await page.getByRole('region', { name: 'Kimi Code', exact: true }).getByRole('combobox', { name: 'Effort', exact: true }).click();
+  await expect(page.getByRole('option', { name: 'Max', exact: true })).toBeVisible();
 });
 
 test('Kimi gateway starts off and explains the explicit opt-in', async ({ page }) => {
@@ -22,7 +23,8 @@ test('Kimi gateway starts off and explains the explicit opt-in', async ({ page }
   const card = page.locator('[data-api="kimi"]');
   await expect(card).toContainText('/kimi/v1');
   await expect(card.getByRole('switch')).not.toBeChecked();
-  await expect(card).toContainText('check that your Kimi Code subscription may be used by other apps');
+  await card.getByRole('button', { name: 'About Kimi Code', exact: true }).focus();
+  await expect(page.getByRole('tooltip')).toContainText('First check that your Kimi Code subscription may be used by other apps.');
 });
 
 test('Kimi usage retains zero and all four independent windows', async ({ page }, info) => {
@@ -44,11 +46,11 @@ test('Kimi usage retains zero and all four independent windows', async ({ page }
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto('/admin/dashboard');
     // Four windows in one engine block: the two figures with bars plus the monthly ones as a caption (per-window resets live on Accounts).
-    const usage = page.getByRole('list', { name: 'Quota by engine' }).locator('[data-testid=engine-quota][data-engine="kimi"]');
+    const usage = page.getByRole('list', { name: 'Usage by engine' }).locator('[data-testid=engine-quota][data-engine="kimi"]');
     await expect(usage.getByRole('meter')).toHaveCount(2);
     await expect(usage.getByRole('meter', { name: 'Kimi Code 5-hour' })).toHaveAttribute('aria-valuenow', '0');
     await expect(usage.getByRole('meter', { name: 'Kimi Code Weekly' })).toHaveAttribute('aria-valuenow', '25');
-    await expect(usage.getByTestId('extra-windows')).toHaveText('Monthly: total 40% · code 18%');
+    await expect(usage.getByTestId('extra-windows')).toHaveText('Monthly 40% · code 18%');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.locator('#usage').screenshot({ path: info.outputPath(`kimi-${width}-${scheme}.png`) });
   }

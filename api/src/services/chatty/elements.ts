@@ -47,10 +47,15 @@ export const PAGE_TARGETS = {
   hosts: { path: '/hosts', label: 'Hosts', capability: 'hosts.read' },
   agents: { path: '/agents', label: 'Agents', capability: 'agent_portal.read' },
   projects: { path: '/projects', label: 'Projects', capability: 'projects.read' },
+  questions: { path: '/project-questions', label: 'Questions', capability: 'projects.participate' },
+  changelog: { path: '/project-changelog', label: 'Changelog', capability: 'projects.read' },
+  plans: { path: '/plans', label: 'Plans', capability: 'plans.read' },
   messages: { path: '/agent-messaging', label: 'Messaging', capability: 'agent_messaging.read' },
   schedules: { path: '/schedules', label: 'Wake-ups', capability: 'agent_messaging.read' },
   'git-director': { path: '/git-director', label: 'Git merges', capability: 'git_director.read' },
   transfers: { path: '/transfers', label: 'Shared files', capability: 'transfers.read' },
+  advisor: { path: '/advisor', label: 'Advisor', capability: 'admin.read' },
+  connectors: { path: '/connectors', label: 'Connectors', capability: 'account.self_manage' },
   'external-clients': { path: '/external-clients', label: 'External clients', capability: 'external_clients.read' },
   workflows: { path: '/workflows', label: 'Workflows', capability: 'workflows.read' },
   'workflow-runs': { path: '/workflows/runs', label: 'Workflow runs', capability: 'workflows.read' },
@@ -60,7 +65,7 @@ export const PAGE_TARGETS = {
   engines: { path: '/engines', label: 'Engines', capability: 'settings.read' },
   'engine-state': { path: '/engines#engine-state', label: 'Engine switches', capability: 'settings.read' },
   limits: { path: '/limits', label: 'Usage limits', capability: 'settings.read' },
-  'quota-enforcement': { path: '/limits#quota-enforcement', label: 'Quota enforcement', capability: 'settings.read' },
+  'quota-enforcement': { path: '/limits#quota-enforcement', label: 'Action at the limit', capability: 'settings.read' },
   library: { path: '/library', label: 'Library', capability: 'content.read' },
   'agent-rules': { path: '/library/agent-rules', label: 'Agent rules', capability: 'content.read' },
   memories: { path: '/library?type=memories', label: 'Memories', capability: 'memory.read' },
@@ -70,10 +75,10 @@ export const PAGE_TARGETS = {
   settings: { path: '/settings', label: 'Settings', capability: 'settings.read' },
   chatty: { path: '/settings#chatty', label: 'Chatty settings', capability: 'settings.read' },
   'host-settings': { path: '/settings#hosts', label: 'Host settings', capability: 'settings.read' },
-  retention: { path: '/settings#retention', label: 'Data retention', capability: 'settings.read' },
-  supervisor: { path: '/settings#agent-supervisor', label: 'Agent-Supervisor', capability: 'settings.read' },
+  retention: { path: '/settings#retention', label: 'Retention', capability: 'settings.read' },
+  supervisor: { path: '/settings#agent-supervisor', label: 'Agent supervisor', capability: 'settings.read' },
   manual: { path: '/manual', label: 'Manual', capability: 'admin.read' },
-  account: { path: '/account', label: 'Mein Konto', capability: 'account.self_manage' },
+  account: { path: '/account', label: 'Account', capability: 'account.self_manage' },
 } as const satisfies Record<string, { path: string; label: string; capability: Capability }>;
 export type PageTarget = keyof typeof PAGE_TARGETS;
 
@@ -256,7 +261,7 @@ export function cleanLabel(value: string, max = 60) {
 
 /** Final gate: only base-relative paths built from the templates above can leave this module. */
 const ALLOWED_PATH =
-  /^\/(?:dashboard|hosts|agents|projects|agent-messaging|schedules|git-director|transfers|external-clients|workflows|activity|reports|accounts|engines|limits|library|people|api-keys|secrets|settings|manual|account)(?:\/[A-Za-z0-9._~%-]+)*(?:\?type=[a-z-]+)?(?:#[a-z-]+)?$/;
+  /^\/(?:dashboard|hosts|agents|projects|project-questions|project-changelog|plans|agent-messaging|schedules|git-director|transfers|advisor|connectors|external-clients|workflows|activity|reports|accounts|engines|limits|library|people|api-keys|secrets|settings|manual|account)(?:\/[A-Za-z0-9._~%-]+)*(?:\?type=[a-z-]+)?(?:#[a-z-]+)?$/;
 export function safePath(path: string) {
   return ALLOWED_PATH.test(path) && !path.includes('//') && !/(^|\/)\.\.?(\/|$|\?|#)/.test(path);
 }

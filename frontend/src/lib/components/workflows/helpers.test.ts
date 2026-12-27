@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 const modulePath: string = "./helpers.ts";
-const {newWorkflowDocument, validateDraft, moveTask, safeWorkflowUrl, dropBlankLines, mapServerIssues, evaluationLabel, canceledBeforeExecution, recheckAt, formatDuration, controlErrorText, WORKFLOW_SLUG, WORKFLOW_LIMITS} = await import(modulePath) as typeof import("./helpers");
+const {newWorkflowDocument, validateDraft, moveTask, safeWorkflowUrl, dropBlankLines, mapServerIssues, canceledBeforeExecution, afterWords, slugFrom, recheckAt, formatDuration, controlErrorText, WORKFLOW_SLUG, WORKFLOW_LIMITS} = await import(modulePath) as typeof import("./helpers");
 const valid = () => { const d = newWorkflowDocument(); d.title = "Verify"; d.goal.statement = "Produce a verified artifact"; d.goal.success_criteria[0].text = "Hash matches"; d.tasks[0].title = "Build"; d.tasks[0].instructions = "Build and hash"; d.tasks[0].acceptance_criteria = ["Hash recorded"]; return d; };
 describe("workflow editing", () => {
   it("accepts no knowledge and one task, while requiring one verifiable goal", () => { assert.deepEqual(validateDraft(valid()), {}); const d=valid(); d.goal.success_criteria=[]; assert.ok(validateDraft(d).criteria); d.tasks=[]; assert.ok(validateDraft(d).tasks); });
@@ -27,14 +27,18 @@ describe("workflow editing", () => {
     assert.match(mapped["task-second"], /^Task 2 title: Too big/); assert.match(mapped["input-label-0"], /^Input 1 label/); assert.match(mapped.criteria, /Must not be blank/); assert.match(mapped.slug, /^Slug: /);
     assert.deepEqual(Object.keys(mapped).sort(), ["criteria", "input-label-0", "slug", "task-second"]);
   });
-  it("labels the evaluation from the evaluation row, never as not due once the work ended", () => {
-    assert.equal(evaluationLabel({ status: "final" }, "completed"), "Finalized"); assert.equal(evaluationLabel({ status: "draft" }, "evaluating"), "Draft saved");
-    assert.equal(evaluationLabel({ status: "pending" }, "evaluating"), "Awaiting evaluation"); assert.equal(evaluationLabel(null, "running"), "Not due yet");
-    // D-21: a run canceled before execution closes without an evaluation.
-    assert.equal(evaluationLabel({ status: "final" }, "completed", true), "Not needed");
+  it("tells a run canceled before execution from one that was stopped (D-21)", () => {
     assert.equal(canceledBeforeExecution({ status: "completed", outcome: "canceled", started_at: null }), true);
     assert.equal(canceledBeforeExecution({ status: "completed", outcome: "canceled", started_at: "2026-12-01T10:00:00Z" }), false);
     assert.equal(canceledBeforeExecution({ status: "evaluating", outcome: "canceled", started_at: null }), false);
+  });
+  it("names what a task waits for by number and stays silent for a plain sequence", () => {
+    const tasks = [{ id: "a", depends_on: [] }, { id: "b", depends_on: ["a"] }, { id: "c", depends_on: ["a"] }, { id: "d", depends_on: ["c", "b"] }, { id: "e", depends_on: [] }, { id: "f", depends_on: ["e", "a", "b"] }];
+    assert.deepEqual(tasks.map((_, i) => afterWords(tasks, i)), ["", "", "after 1", "after 2 and 3", "can start right away", "after 1, 2 and 5"]);
+  });
+  it("derives a slug the server accepts from any title", () => {
+    assert.equal(slugFrom("  Prüfe & signiere: Release v2.4 "), "prufe-signiere-release-v2-4"); assert.equal(slugFrom("…"), "");
+    const long = slugFrom("a very long title ".repeat(10)); assert.ok(long.length <= 64 && WORKFLOW_SLUG.test(long) && !long.endsWith("-"));
   });
   it("formats an execution time in hours and minutes", () => { assert.equal(formatDuration(45), "45 sec"); assert.equal(formatDuration(125), "2 min 5 sec"); assert.equal(formatDuration(7500), "2 h 5 min"); });
   it("advises a reload only for a version conflict", () => {

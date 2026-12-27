@@ -498,8 +498,8 @@ refuses to run while a signing-key rotation leaves more than one active key.
   fleet — infrastructure, owner, engines, credentials, fleet defaults, agent
   policy, modules, collaboration, first host. The first two block; everything
   after is skippable, and progress is saved so an interrupted run resumes from
-  the dashboard card. See "The first-run wizard" below.
-- Admin dashboard: `/admin/` — login-first once admin users exist.
+  the notice on the Overview. See "The first-run wizard" below.
+- Admin console: `/admin/` — login-first once admin users exist.
 - Runner verification is on by default (`AUTH_RUNNER_URL=http://auth-runner:8080/verify`).
   Leaving it blank keeps existing verified auth readable but blocks every
   canonical-changing store. The API keeps canonical Codex/Claude auth fresh (and
@@ -620,7 +620,7 @@ After `bin/install.sh` prints `READY`, open `/admin/setup` (the closing message 
 
 Everything after the owner has **Skip**, because "no" is a complete answer to
 most of it. Position is saved server-side, so an interrupted run resumes from
-the dashboard card; finishing or dismissing hides that card for good.
+the notice on the Overview; finishing or dismissing hides that notice for good.
 
 ### Why "Fleet defaults" is not cosmetic
 
@@ -635,8 +635,8 @@ console can look configured while every managed feature is dark.
 The wizard therefore saves codex defaults on that step even when you press
 **Skip** (Skip saves the catalog defaults), including when you answered
 "neither" on the engines step: it is about MCP activation, not credentials. If
-the row is still missing, the `fleet_defaults` next action keeps the dashboard
-setup card open.
+the row is still missing, the `fleet_defaults` next action keeps the setup
+notice on the Overview.
 
 The wizard also saves Claude and Grok defaults when those engines are selected.
 Explicit Grok host provisioning creates the Grok defaults if its config row is
@@ -645,8 +645,8 @@ provisioning and saves. Reading model defaults alone does not persist them.
 
 ### Seeding credentials by hand
 
-The wizard's credentials step is also reachable afterwards from Hosts → More →
-**Seed canonical auth**, which opens the same panel in a dialog. Either way:
+After setup, **Accounts → Add account** opens the same panel as the wizard's credentials
+step. Either way:
 
 1. Log into Codex on a trusted machine to create `~/.codex/auth.json`, or have
    an OpenAI / Anthropic API key ready.
@@ -684,9 +684,9 @@ The host installer recognises TrueNAS SCALE / Community Edition and, because `/u
 ## Retention maintenance without an additional backup
 
 Deploy the API with `scripts/deploy.sh --service api --skip-wrappers --no-backup`.
-A new installation starts with automatic cleanup on: 14 days of audit history and
+A new installation starts with **Automatic deletion** on: 14 days of audit history and
 seven days of quota history. An existing installation keeps its setting.
-Use Settings → Data retention to preview and start a guarded history cleanup;
+Use **Settings → Retention** to preview and start a guarded history cleanup;
 local engine transcripts and host overrides are separate policies.
 For initial operator maintenance, the offline command
 `node retention-maintenance.js --activate --no-backup` activates the saved policy

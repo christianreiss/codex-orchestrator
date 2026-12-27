@@ -33,7 +33,7 @@
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" class="block h-14 w-full" aria-hidden="true">
       <rect x={nowX} y="0" width={Math.max(0, W - nowX)} height={H} class="fill-muted/70" />
       {#each dry as span, i (i)}
-        <rect x={span.x} y="0" width={span.width} height={H} class="fill-warning-muted" />
+        <rect x={span.x} y="0" width={span.width} height={H} class="fill-foreground/15" />
       {/each}
       <line x1="0" x2={W} y1={frame.y(chart.target_percent)} y2={frame.y(chart.target_percent)} class="stroke-muted-foreground/30" stroke-dasharray="2 3" vector-effect="non-scaling-stroke" />
       <line x1={nowX} x2={nowX} y1="0" y2={H} class="stroke-muted-foreground/60" vector-effect="non-scaling-stroke" />

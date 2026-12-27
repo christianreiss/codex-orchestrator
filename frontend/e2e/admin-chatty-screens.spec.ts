@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { CAPABILITIES } from "../src/lib/auth/capabilities";
 import { user } from "./admin-fixtures";
-import { AGENT_ANSWER, ANSWER, BUSY_STARTERS, HOST, PREVIEWS, READY_STATUS, STOP_ACTIVE, STOP_REQUEST, SWITCH_REQUEST, archivedConversation, chattyFixtures, engineChange, historyList, stopChange, type ChattyScenario } from "./chatty-fixtures";
+import { AGENT_ANSWER, ANSWER, BUSY_STARTERS, HOST, PREVIEWS, READY_STATUS, STOP_ACTIVE, STOP_REQUEST, SWITCH_REQUEST, archivedConversation, chattyFixtures, engineChange, historyList, openChatty, stopChange, type ChattyScenario } from "./chatty-fixtures";
 
 /**
  * Design-review captures of the Chatty panel (PLAN §6). Not part of the gate:
@@ -121,7 +121,7 @@ async function capture(page: Page, name: string, width: number, height: number, 
   if (options.verify) await verifyAs(page, options.verify);
   if (options.startersFail) await page.route("**/admin/chatty/starters*", (route) => route.fulfill({ status: 503, json: { status: "error", error: { message: "unavailable", code: "unavailable" } } }));
   await page.goto(path);
-  await page.getByRole("button", { name: "Open Chatty" }).click();
+  await openChatty(page);
   const panel = page.getByLabel("Chatty", { exact: true });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("log")).toBeVisible();
@@ -166,9 +166,9 @@ for (const scheme of ["light", "dark"] as const) {
     await capture(page, "28-needs-ok-strip", 1440, 480, scheme, "confirm", "/admin/hosts", false, async (p) => {
       await p.getByRole("log", { name: "Chatty conversation" }).evaluate((el) => { el.scrollTop = 0; });
     });
-    await capture(page, "29-launcher-working", 1440, 900, scheme, "running", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Minimize Chatty" }).click(); });
-    await capture(page, "30-launcher-needs-you", 1440, 900, scheme, "confirm", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Minimize Chatty" }).click(); });
-    await capture(page, "31-launcher-offline", 1440, 900, scheme, "error", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Minimize Chatty" }).click(); });
+    await capture(page, "29-launcher-working", 1440, 900, scheme, "running", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Close Chatty" }).click(); });
+    await capture(page, "30-launcher-needs-you", 1440, 900, scheme, "confirm", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Close Chatty" }).click(); });
+    await capture(page, "31-launcher-offline", 1440, 900, scheme, "error", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Close Chatty" }).click(); });
   });
 }
 
@@ -183,7 +183,7 @@ test.describe("touch", () => {
 /** Phase B states (starters, poses, mentions, entity cards, action-button cards, launcher), across the viewport matrix. */
 const typeMention = async (p: Page) => { await p.getByRole("textbox", { name: "Message to Chatty" }).pressSequentially("Is @web0"); await expect(p.getByRole("option").first()).toBeVisible(); };
 const withChip = async (p: Page) => { await typeMention(p); await p.keyboard.press("Enter"); await p.keyboard.type("still offline?"); };
-const minimize = async (p: Page) => { await p.getByRole("button", { name: "Minimize Chatty" }).click(); };
+const minimize = async (p: Page) => { await p.getByRole("button", { name: "Close Chatty" }).click(); };
 for (const scheme of ["light", "dark"] as const) {
   test(`Chatty phase B screens (${scheme})`, async ({ page }) => {
     test.setTimeout(240_000);
@@ -195,7 +195,7 @@ for (const scheme of ["light", "dark"] as const) {
     await capture(page, "b06-cards-docked", 1440, 900, scheme, "cards");
     await capture(page, "b07-action-checking", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "hold" });
     await capture(page, "b08-action-pending", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "ok" });
-    await capture(page, "b09-action-applied", 1440, 900, scheme, "action", "/admin/hosts", false, async (p) => { await openAction(p); await p.getByRole("button", { name: "Enable Claude", exact: true }).click(); await expect(p.getByText("Done.", { exact: true })).toBeVisible(); }, { verify: "ok" });
+    await capture(page, "b09-action-applied", 1440, 900, scheme, "action", "/admin/hosts", false, async (p) => { await openAction(p); await p.getByRole("button", { name: "Enable Claude", exact: true }).click(); await expect(p.getByText("Done", { exact: true })).toBeVisible(); }, { verify: "ok" });
     await capture(page, "b10-action-check-failed", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "fail" });
     await capture(page, "b11-launcher-working", 1440, 900, scheme, "running", "/admin/hosts", false, minimize);
     await capture(page, "b12-launcher-needs-you", 1440, 900, scheme, "confirm", "/admin/hosts", false, minimize);
@@ -241,7 +241,8 @@ async function capturePage(page: Page, name: string, width: number, height: numb
   await chattyFixtures(page, scenario);
   await before?.(page);
   await page.goto(path);
-  await expect(page.getByRole("heading", { level: 1, name: "Chatty" })).toBeVisible();
+  // Below lg an open conversation has its own head; the page's title is then there for screen readers only.
+  await expect(page.getByRole("heading", { level: 1, name: "Chatty" })).toBeAttached();
   await prepare?.(page);
   await page.waitForTimeout(250);
   await page.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png` });
@@ -338,7 +339,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(p.locator("main").getByRole("complementary", { name: "Chatty" })).toBeVisible();
       await expect(p.getByRole("region", { name: "Conversations" }).getByRole("link", { name: /Switch .* to Claude only/ })).toBeVisible();
       listFails = true; await changed(p);
-      await expect(p.getByText("Chatty couldn't refresh this list.")).toBeVisible();
+      await expect(p.getByText("Couldn't refresh this list.")).toBeVisible();
       await expect(p.getByRole("region", { name: "Conversations" }).getByRole("link", { name: /Switch .* to Claude only/ })).toBeVisible();
     }, scenarios.history!, (p) => p.route("**/admin/chatty/conversations", (route) => listFails
       ? route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } }) : route.fallback()));
@@ -391,7 +392,7 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await chattyFixtures(page, scenarios.stop!);
   await page.goto("/admin/agents");
-  await page.getByRole("button", { name: /Open Chatty/ }).click();
+  await openChatty(page);
   report["axe-panel-stop-card"] = (await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations;
   // Where opening the panel puts focus, then what Tab reaches from there (past the panel it leaves the document).
   report["state-on-open"] = "stop card waiting for the typed name (Carolina), request waiting_confirmation";
@@ -411,7 +412,7 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   await page.keyboard.press("Escape");
   report["escape-from-panel"] = await describeFocus();
   // The inline delete confirmation takes focus on "Keep it"; Escape cancels and returns to the composer.
-  await page.getByRole("button", { name: /Open Chatty/ }).click();
+  await openChatty(page);
   await expect(page.getByRole("button", { name: "Not now" })).toBeFocused();
   await page.getByRole("button", { name: "More Chatty actions" }).click();
   await page.getByRole("menuitem", { name: "Delete conversation…" }).click();
@@ -463,27 +464,27 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   await page.getByRole("textbox", { name: "Message to Chatty" }).focus();
   await page.keyboard.press("Escape");
   report["escape-on-page-keeps-panel"] = await page.locator("main").getByRole("complementary", { name: "Chatty" }).isVisible();
-  // Below lg the page shows the directory or one conversation; "All conversations" leads back.
+  // Below lg the page shows the list or one conversation; "Back to conversations" leads back.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/assistant?c=6");
   await expect(page.getByRole("note")).toBeVisible();
   report["axe-page-archived-390"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
   await page.locator("main").focus();
   await tabs("tab-page-archived-390", 8);
-  // Below lg, opening a conversation from the directory moves focus to the way back.
+  // Below lg, opening a conversation from the list moves focus to its name.
   await page.goto("/admin/assistant");
   await page.getByRole("link", { name: /Switch .* to Claude only/ }).first().click();
   await expect(page.getByRole("note")).toBeVisible();
   report["open-below-lg-focus"] = await describeFocus();
-  // "All conversations" leads back with focus on the directory heading.
-  await page.getByRole("link", { name: "All conversations" }).click();
+  // The way back returns the focus to the list's heading.
+  await page.getByRole("button", { name: "Back to conversations" }).click();
   await expect(page.getByRole("heading", { name: "Conversations" })).toBeFocused();
   report["all-conversations-focus"] = await describeFocus();
   // A failed list on a phone: the current conversation is one link away, and focus follows it.
   await page.route("**/admin/chatty/conversations", (route) => route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } }));
   await page.goto("/admin/assistant");
   await page.getByRole("link", { name: "Open the current conversation" }).click();
-  await expect(page.getByRole("link", { name: "All conversations" })).toBeFocused();
+  await expect(page.getByRole("region", { name: "Current conversation" }).getByRole("heading", { level: 2 })).toBeFocused();
   report["list-error-open-current-focus"] = await describeFocus();
   report["list-error-current-shown"] = await page.locator("main").getByLabel("Chatty", { exact: true }).isVisible();
   await page.unroute("**/admin/chatty/conversations");
@@ -509,7 +510,7 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   for (const [where, path] of [["page", "/admin/assistant?c=6"], ["panel", "/admin/agents"]] as const) {
     olderFails = true;
     await page.goto(path);
-    if (where === "panel") await page.getByRole("button", { name: "Open Chatty" }).click();
+    if (where === "panel") await openChatty(page);
     const button = page.getByRole("button", { name: "Load older messages" }).first();
     await button.click();
     await expect(page.getByText("Older messages did not load. Try again.").first()).toBeVisible();

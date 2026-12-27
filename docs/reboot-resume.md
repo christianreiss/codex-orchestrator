@@ -68,7 +68,7 @@ supervisor and stops only its own child process group. The supervisor asks after
 15 seconds, and each answer without a stop doubles the wait up to one minute, so a
 stop takes effect within about a minute.
 
-Active Clients displays the reboot state and links the old and new launches.
+The conversation on the console's **Agents** page shows the reboot state and links the old and new launches.
 The previous Portal history stays with the previous launch. The current accepted
 instruction and its reply live with the continuation. Native history stays in the
 same provider transcript.
@@ -169,6 +169,6 @@ native sessions. The final readiness fix preserves strict IP binding.
 
 Source verification includes full Go tests/build/vet and targeted race tests,
 API unit/contract coverage, MySQL integration for original Peer/Wake/Portal
-claims and daemon continuity, frontend checks, and Active Clients browser tests.
+claims and daemon continuity, frontend checks, and browser tests of the Agents page.
 The VM proves provider resume and host lifecycle; transferred work receipts were
 verified by integration tests, not by the direct-prompt VM runs.

@@ -1,153 +1,43 @@
 <script lang="ts">
-  import { StateBlock } from "#lib/components/page/index.ts";
-  import { fetchArticle } from "#lib/api/manual.ts";
-  import { renderMarkdown, type TocEntry } from "./markdown";
-  import { copyCodeBlocks } from "./copyCodeBlocks";
+  /** One article to read, in a column of 65 characters, with its neighbours at the end. Reports which heading is being read. */
+  import { resolve } from "$app/paths";
   import type { ManualArticleSummary } from "#lib/api/types.ts";
+  import { focusWhatScrolls } from "#lib/components/authoring/focusWhatScrolls.ts";
+  import { attachCopyButtons } from "#lib/portal/browser.ts";
 
-  type Props = {
-    slug: string;
-    summary?: ManualArticleSummary;
-  };
+  type Props = { html: string; active?: string | null; previous?: ManualArticleSummary; next?: ManualArticleSummary };
+  let { html, active = $bindable(null), previous, next }: Props = $props();
+  let content = $state<HTMLElement>();
 
-  let { slug, summary }: Props = $props();
-
-  let loading = $state(true);
-  let retry = $state(0);
-  let error = $state<string | null>(null);
-  let html = $state("");
-  let toc = $state<TocEntry[]>([]);
-  let meta = $state<Record<string, string>>({});
-  let activeId = $state<string | null>(null);
-
-  let contentRef: HTMLDivElement | null = $state(null);
-
-  // Re-fetch and re-render whenever slug changes.
   $effect(() => {
-    const currentSlug = slug;
-    void retry;
-    loading = true;
-    error = null;
-    html = "";
-    toc = [];
-    meta = {};
-    activeId = null;
+    if (!html || !content) return;
+    attachCopyButtons(content);
+    const forget = focusWhatScrolls(content);
+    const start = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+    start?.scrollIntoView();
 
-    void (async () => {
-      try {
-        const article = await fetchArticle(currentSlug);
-        if (currentSlug !== slug) return; // stale
-        meta = article.meta;
-        const rendered = renderMarkdown(article.body);
-        html = rendered.html;
-        toc = rendered.toc;
-      } catch (err) {
-        if (currentSlug !== slug) return;
-        error = err instanceof Error ? err.message : "Failed to load article";
-      } finally {
-        if (currentSlug === slug) loading = false;
-      }
-    })();
-  });
-
-  // After render, scroll to any hash anchor.
-  $effect(() => {
-    if (!html || !contentRef) return;
-    queueMicrotask(() => {
-      const hash = decodeURIComponent(window.location.hash.replace(/^#/, ""));
-      if (hash) {
-        const el = document.getElementById(hash);
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-      } else {
-        // Reset scroll on article switch.
-        contentRef?.scrollTo?.({ top: 0 });
-      }
-    });
-  });
-
-  // Track which heading is in view to highlight the TOC.
-  // Re-runs whenever the rendered article (html) or contentRef changes, so it
-  // re-arms for each article without polling forever.
-  $effect(() => {
-    if (!html || !contentRef) return;
-    let observer: IntersectionObserver | null = null;
-    queueMicrotask(() => {
-      if (!contentRef) return;
-      const headings = contentRef.querySelectorAll<HTMLHeadingElement>("h2[id], h3[id]");
-      if (!headings.length) return;
-      observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting) {
-              activeId = entry.target.id;
-              break;
-            }
-          }
-        },
-        { rootMargin: "-20% 0px -70% 0px", threshold: 0 },
-      );
-      headings.forEach((h) => observer!.observe(h));
-    });
+    const headings = [...content.querySelectorAll<HTMLElement>("h2[id], h3[id]")];
+    const panel = content.closest("main");
+    const read = () => { active = (headings.findLast((heading) => heading.getBoundingClientRect().top < 160) ?? headings[0])?.id ?? null; };
+    read();
+    panel?.addEventListener("scroll", read, { passive: true });
     return () => {
-      observer?.disconnect();
+      forget();
+      panel?.removeEventListener("scroll", read);
     };
   });
-
-  function jumpTo(event: MouseEvent, id: string) {
-    event.preventDefault();
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    if (typeof history !== "undefined") {
-      history.replaceState(null, "", `#${id}`);
-    }
-    activeId = id;
-  }
 </script>
 
-<div class="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_14rem]">
-  <article class="min-w-0 max-w-[65ch] [overflow-wrap:anywhere]">
-    {#if loading}
-      <StateBlock state="loading" rows={5} />
-    {:else if error}
-      <StateBlock state="error" message={`Could not load article: ${error}`} onRetry={() => retry++} />
-    {:else}
-      <div class="mb-4 flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground">
-        {#if summary?.section}
-          <span class="rounded-md bg-secondary px-2 py-0.5 text-secondary-foreground">{summary.section}</span>
-        {/if}
-        {#each summary?.tags ?? [] as tag}
-          <span class="rounded-md border border-border px-1.5 py-0.5">#{tag}</span>
-        {/each}
-      </div>
+{#snippet neighbour(word: string, article: ManualArticleSummary, side: string)}
+  <a href={resolve(`manual/${article.slug}`)} class="-mx-3 block rounded-lg px-3 py-2.5 outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring {side}"><span class="block text-caption text-muted-foreground">{word}</span><span class="text-body font-medium">{article.title}</span></a>
+{/snippet}
 
-      <div bind:this={contentRef} class="md-prose" use:copyCodeBlocks={html}>
-        {@html html}
-      </div>
-    {/if}
-  </article>
-
-  {#if !loading && !error && toc.length}
-    <aside aria-label="Article contents" class="hidden xl:block">
-      <div class="sticky top-4">
-        <p class="section-label mb-2">On this page</p>
-        <nav aria-label="Table of contents">
-          <ul class="space-y-0.5 border-l border-border">
-            {#each toc as entry}
-              <li>
-                <a
-                  href={`#${entry.id}`}
-                  onclick={(e) => jumpTo(e, entry.id)}
-                  class={"block border-l-2 py-1 pl-3 text-body-sm transition-colors " +
-                    (activeId === entry.id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground") +
-                    (entry.level === 3 ? " pl-6" : "")}
-                >
-                  {entry.text}
-                </a>
-              </li>
-            {/each}
-          </ul>
-        </nav>
-      </div>
-    </aside>
+<article class="min-w-0 max-w-[65ch] flex-1 text-body-lg">
+  <div bind:this={content} class="md-prose">{@html html}</div>
+  {#if previous || next}
+    <nav aria-label="Previous and next article" class="mt-14 grid grid-cols-2 gap-8 border-t pt-3">
+      <div>{#if previous}{@render neighbour("Previous", previous, "")}{/if}</div>
+      <div>{#if next}{@render neighbour("Next", next, "text-right")}{/if}</div>
+    </nav>
   {/if}
-</div>
+</article>

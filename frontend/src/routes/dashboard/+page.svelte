@@ -1,18 +1,15 @@
 <script lang="ts">
   /**
-   * Overview: an operator's five-second read, in the order every surface shares (Direction B):
-   * one verdict sentence under the title (what needs you and quota; operator decision 2026-12-16),
-   * then what is waiting on the operator (Needs you), then each engine's quota pool as key figures
-   * beside a small pace picture, then the fleet's activity as figures with status bars (hosts,
-   * agents, accounts, credential check with its run button). Engine installs follow as reference;
-   * every part links to the page that owns it.
+   * Overview: an operator's five-second read. One sentence says how things stand, then what waits on
+   * the operator, then how much each engine has left, then who works right now beside the fleet's
+   * counts. Every part opens the page that owns it.
    */
   import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { PageShell, Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import { IconAction, MoreLink, PageShell, Panel, Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { accountsQuery, paceQuery } from "#lib/api/accounts.ts";
   import { createRunnerStateQuery } from "#lib/api/runner.ts";
@@ -21,6 +18,7 @@
   import type { HostsListResponse } from "#lib/api/types.ts";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "#lib/api/agentSessions.ts";
   import { authStore } from "#lib/stores/auth.ts";
+  import { updatesMissing } from "#lib/stores/ws-status.ts";
   import { enginePools, poolAtLimit } from "#lib/components/accounts/account-state.ts";
   import { paceEngines } from "#lib/components/accounts/pace.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
@@ -35,7 +33,7 @@
   import NeedsYou from "#lib/components/dashboard/NeedsYou.svelte";
   import FleetStrip from "#lib/components/dashboard/FleetStrip.svelte";
   import EngineQuota from "#lib/components/dashboard/EngineQuota.svelte";
-  import EngineInstalls from "#lib/components/dashboard/EngineInstalls.svelte";
+  import WorkingNow from "#lib/components/dashboard/WorkingNow.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Plus from "@lucide/svelte/icons/plus";
   import { accessDenied, errorText, loadFailure, sharedDenial } from "#lib/api/access-denied.ts";
@@ -74,10 +72,11 @@
     }
   }
 
-  // The Overview had Provider/Engines/Runner tabs. Their links (`?tab=runner` from older bookmarks,
-  // `?tab=engines#engines` from Engines) still land on the matching section.
-  const LEGACY_TABS: Record<string, string> = { runner: "runner", engines: "engines", provider: "usage" };
+  // The Overview had Provider/Engines/Runner tabs. Their links (`?tab=runner` from older bookmarks)
+  // still land on the matching section; what hosts have installed moved to Engines.
+  const LEGACY_TABS: Record<string, string> = { runner: "runner", provider: "usage" };
   $effect(() => {
+    if (page.url.searchParams.get("tab") === "engines" || page.url.hash === "#engines") { void goto(resolve("engines"), { replace: true }); return; }
     const wanted = LEGACY_TABS[page.url.searchParams.get("tab") ?? ""];
     if (!wanted) return;
     // The credential check is a Fleet figure, drawn only with admin.read: without it land on Fleet.
@@ -117,6 +116,7 @@
   }));
   // The engines whose Too hot pace the lead counts (C-16): Needs you names them while its list is empty.
   const hotPaces = $derived(quotaRead.status === "ok" ? quotaRead.value.filter((fact) => fact.verdict === "hot" && !fact.signIn).map((fact) => fact.label) : []);
+  const noHosts = $derived(hosts.data !== undefined && (hosts.data.hosts ?? []).length === 0);
   const verdict = $derived(overviewVerdict({
     needs: needs.list,
     hosts: readout(auth.can("hosts.read"), hosts, (data) => {
@@ -158,32 +158,27 @@
   }
 </script>
 
-{#snippet freshness()}
-  {#if updatedAt}
-    <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
-  {/if}
-  <!-- During an outage the outage block's Retry is the page's one retry control (INT-7). -->
-  {#if !outage && !refused}
-    <Button variant="outline" class="pointer-coarse:min-h-11" onclick={refresh} disabled={refreshing}>
-      <RefreshCw class="h-4 w-4 {refreshing ? 'animate-spin' : ''}" /> Refresh
-    </Button>
-  {/if}
-  <!-- Registering a host needs hosts.security_transition (owner and admin): other roles are not offered it. -->
-  {#if auth.can("hosts.security_transition")}
-    <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
-  {/if}
-{/snippet}
-
 <PageShell title="Overview" verdict={outage || refused ? null : verdict} inlineActions phoneVerdict="lead">
   {#snippet actions()}
-    <!-- On a phone Needs you comes first; freshness and the page actions follow it. -->
-    <div class="flex flex-wrap items-center gap-2 max-md:hidden">{@render freshness()}</div>
+    <!-- The page keeps itself current. Only while live updates are missing does it offer Refresh; during an outage the
+         outage block's Retry is the page's one retry control (INT-7). -->
+    {#if $updatesMissing && !outage && !refused}
+      <IconAction label="Refresh" onclick={refresh} disabled={refreshing}>
+        <RefreshCw class={refreshing ? "animate-spin" : ""} aria-hidden="true" />
+        {#snippet tip()}{#if refreshing}Refreshing…{:else if updatedAt}Updated <Timestamp value={updatedAt} live />{:else}Refresh{/if}{/snippet}
+      </IconAction>
+    {/if}
+    <!-- The first host is the next thing to do; every further one starts on Hosts. Registering one needs
+         hosts.security_transition (owner and admin): other roles are not offered it. -->
+    {#if noHosts && auth.can("hosts.security_transition")}
+      <Button href={resolve("hosts?dialog=new-host")} class="pointer-coarse:min-h-11"><Plus class="h-4 w-4" /> Add host</Button>
+    {/if}
   {/snippet}
 
   {#if outage}
     <div data-testid="overview-outage">
       <StateBlock state="error" message={`Could not load the Overview: ${outage.replace(/\.$/, "")}.`} onRetry={retryAll} busy={retrying} />
-      <p class="mt-2 text-body-sm text-muted-foreground">Access requests, waiting agents, quota, hosts, agents, accounts and the credential check are not shown until the server answers.</p>
+      <p class="mt-2 text-body-sm text-muted-foreground">Nothing is shown here until the server answers.</p>
     </div>
   {:else if refused}
     <div data-testid="overview-denied">
@@ -193,22 +188,21 @@
   <div class="flex flex-col gap-8">
     <div class="flex flex-col gap-3">
       <NeedsYou {needs} {hotPaces} />
-      <div class="flex flex-wrap items-center gap-2 md:hidden">{@render freshness()}</div>
+      <CapacityNotice />
+      <OnboardingNotice />
     </div>
 
-    <CapacityNotice />
-
-    <OnboardingNotice />
-
     {#if allDisabled}
-      <Section id="usage" title="Engines">
-        <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Quota, credential check and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
+      <Section id="usage" title="Usage">
+        <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Turn an engine on to see its usage and run agents.">
           {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
         </StateBlock>
       </Section>
     {:else}
-      <Section id="usage" title="Quota by engine" description="Each engine's accounts judged as one pool, its next reset and whether the current pace fits. Every account is listed in Accounts.">
-        {#snippet actions()}{#if !accessDenied(accounts.error)}<Button size="sm" variant="outline" href={resolve("accounts")}>Open Accounts</Button>{/if}{/snippet}
+      <Section id="usage" title="Usage">
+        {#snippet actions()}
+          {#if !accessDenied(accounts.error)}<MoreLink href={resolve("accounts")} label="All accounts" />{/if}
+        {/snippet}
         <EngineQuota
           accounts={accountRows}
           loading={accounts.isPending}
@@ -218,29 +212,19 @@
       </Section>
     {/if}
 
-    <!-- Activity comes after quota (the shared fact order); what needs you is said above, once. -->
-    <Section id="fleet" title="Fleet">
-      <!-- Quota by engine names its own failed accounts read with Retry; the figure says "—" for it. The credential check names its own. -->
-      <FleetStrip namedElsewhere={allDisabled ? [] : ["accounts"]} />
-    </Section>
-
-    {#if !allDisabled}
-      <Section id="engines" title="Engine installs" description="Hosts reporting each CLI, and the latest release.">
-        {#snippet actions()}<Button size="sm" variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
-        {#if overview.isError}
-          <div class="mb-2">
-            <StateBlock
-              state="error"
-              cause={overview.error}
-              message={`${overview.data ? "Overview could not refresh; showing the last snapshot" : "Could not load fleet overview"}: ${overview.error?.message || "the server returned no reason"}`}
-              onRetry={() => overview.refetch()}
-            />
-          </div>
-        {/if}
-        <!-- The error block above already says why there is no snapshot; a second "unavailable" line would repeat it. -->
-        {#if overview.data || !overview.isError}<EngineInstalls overview={overview.data} loading={overview.isPending} />{/if}
+    <div class="grid grid-cols-1 gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:items-start">
+      {#if sessions.data?.enabled || (sessions.isPending && auth.can("agent_portal.read"))}
+        <Section id="working" title="Working now">
+          {#snippet actions()}<MoreLink href={resolve("agents")} label="All agents" />{/snippet}
+          {#if sessions.data}<WorkingNow sessions={sessions.data.sessions ?? []} />
+          {:else}<Panel class="px-4"><StateBlock state="loading" message="Loading the agents" rows={3} lines={2} /></Panel>{/if}
+        </Section>
+      {/if}
+      <Section id="fleet" title="Fleet">
+        <!-- Usage names its own failed accounts read with Retry; the row says "—" for it. The credential check names its own. -->
+        <FleetStrip namedElsewhere={allDisabled ? [] : ["accounts"]} />
       </Section>
-    {/if}
+    </div>
   </div>
   {/if}
 </PageShell>

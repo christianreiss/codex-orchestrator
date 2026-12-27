@@ -24,7 +24,7 @@ Orchestrator is a Node 22 + Fastify 5 + TypeScript HTTP service backed by MySQL 
    9. `envelopePlugin` (registered last — catches errors from all plugins above)
 
    Plugins live in `api/src/http/plugins/`. `db`, `env`, and `keyring` are decorated onto the Fastify instance during boot.
-3. `registerAllRoutes` in `api/src/routes/index.ts` wires the host-facing API, MCP, wrapper-v2, OpenAI- and Anthropic-compatible APIs, the OpenAI-shaped Grok gateway (`/grok/v1/*`), and the full admin surface. Each route group registers its handlers; admin routes attach `app.requireAdmin` as a preHandler (authentication), and the capabilities plugin adds the role check (authorization) — see [Roles and capabilities](/admin/manual/roles).
+3. `registerAllRoutes` in `api/src/routes/index.ts` wires the host-facing API, MCP, wrapper-v2, OpenAI- and Anthropic-compatible APIs, the OpenAI-shaped Grok gateway (`/grok/v1/*`), and the full admin surface. Each route group registers its handlers; admin routes attach `app.requireAdmin` as a preHandler (authentication), and the capabilities plugin adds the role check (authorization) — see [People and roles](/admin/manual/roles).
 4. After routes, `server.ts` starts the in-process background workers from `api/src/ops/`: auth verification and auth retention, the Matt Pocock skills source, the agent portal, agent messaging, the insecure fleet window, and the file-transfer sweeper.
 5. Admin HTML page navigations (`/admin/*` with `Accept: text/html`) are caught by `adminSpaHtmlPreHandler` in `api/src/routes/admin/pages/static.ts`, which returns the SvelteKit `index.html` shell. The SPA then hydrates by calling `GET /admin/auth/status`; there is no server-rendered session bootstrap.
 
@@ -54,7 +54,7 @@ The binary self-updates if `wrapper.auto_update` is true in its config: when `PO
 
 ## Admin websocket
 
-Live admin events stream over `/admin/ws` using `@fastify/websocket` (see `api/src/ws/server.ts`). The websocket runs in-process — no separate daemon — and requires the same admin session cookie used elsewhere. Services publish events through the singleton `wsPublisher` in `api/src/ws/publisher.ts` (`wsPublisher.publish(type, payload)`); the WS handler fans them out to every connected client. The admin UI discovers the URL via `GET /admin/ws/info`. `ADMIN_WS_ENABLED` defaults to `false` in `api/src/env.ts`, but the shipped `docker-compose.yml` overrides it to `1`, so the websocket is on by default in a standard compose deployment; set it to `0` to disable, in which case the UI falls back to polling.
+Live admin events stream over `/admin/ws` using `@fastify/websocket` (see `api/src/ws/server.ts`). The websocket runs in-process — no separate daemon — and requires the same admin session cookie used elsewhere. Services publish events through the singleton `wsPublisher` in `api/src/ws/publisher.ts` (`wsPublisher.publish(type, payload)`); the WS handler fans them out to every connected client. The admin UI discovers the URL via `GET /admin/ws/info`. `ADMIN_WS_ENABLED` defaults to `false` in `api/src/env.ts`, but the shipped `docker-compose.yml` overrides it to `1`, so the websocket is on by default in a standard compose deployment; set it to `0` to disable it. The console then says *Updates paused* at the foot of the sidebar and reads new data only when you open or reload a page.
 
 ## Database
 
@@ -78,7 +78,7 @@ The MySQL container lives next to the app in `docker-compose.yml`; backups are y
 
 ## Engine support
 
-Everything that can vary by engine takes an `Engine` value from `api/src/util/engine.ts` — `ENGINE_CODEX`, `ENGINE_CLAUDE`, or `ENGINE_GROK`. A single host runs any nonempty subset of the three; the wrappers report their capabilities back on register. The dashboard, config builder, and the sync flow all branch on engine where needed.
+Everything that can vary by engine takes an `Engine` value from `api/src/util/engine.ts` — `ENGINE_CODEX`, `ENGINE_CLAUDE`, or `ENGINE_GROK`. A single host runs any nonempty subset of the three; the wrappers report their capabilities back on register. The console, config builder, and the sync flow all branch on engine where needed.
 
 ## Source references
 

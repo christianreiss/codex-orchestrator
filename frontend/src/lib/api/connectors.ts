@@ -1,4 +1,5 @@
-import { createQuery } from "@tanstack/svelte-query";
+import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+import { expectConnections, expectConnectorConfig } from "./answer-shape";
 import { api } from "./client";
 export interface Scope {
   categories: Record<string, "ro" | "rw">;
@@ -8,14 +9,6 @@ export interface Scope {
   global: boolean;
   sensitive: string[];
 }
-export const emptyScope = (): Scope => ({
-  categories: { hosts: "ro", projects: "ro" },
-  tools: [],
-  hosts: [],
-  projects: [],
-  global: false,
-  sensitive: [],
-});
 export interface Policy {
   enabled: boolean;
   providers: Record<"chatgpt" | "claude" | "grok" | "kimi", boolean>;
@@ -43,11 +36,18 @@ export interface Connection {
 export const connectorConfig = () =>
   createQuery(() => ({
     queryKey: ["connectors", "config"],
-    queryFn: () => api.get<Config>("/admin/connectors/config"),
+    queryFn: async () => expectConnectorConfig<Config>(await api.get("/admin/connectors/config")),
   }));
 export const connectorConnections = () =>
   createQuery(() => ({
     queryKey: ["connectors", "connections"],
-    queryFn: () =>
-      api.get<{ connections: Connection[] }>("/admin/connectors/connections"),
+    queryFn: async () => expectConnections<{ connections: Connection[] }>(await api.get("/admin/connectors/connections")),
   }));
+/** Stores the whole policy; done once every connector query has the server's answer. */
+export const createPolicyMutation = () => {
+  const client = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (policy: Policy) => api.put("/admin/connectors/config", policy),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["connectors"] }),
+  }));
+};

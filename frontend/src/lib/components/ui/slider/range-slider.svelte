@@ -45,7 +45,7 @@
     onValueChange={(next) => onValueChange([Number(next[0]), Number(next[1])])}
     class="relative flex w-full touch-none select-none items-center py-3 data-[disabled]:opacity-50"
   >
-    <span class="relative h-2 w-full grow overflow-hidden rounded-full bg-muted">
+    <span class="relative h-2 w-full grow overflow-hidden rounded-full bg-secondary">
       <span class="absolute inset-y-0 left-0 bg-primary" style:width={`${at(value[0])}%`}></span>
       <SliderPrimitive.Range class="absolute h-full bg-primary/35" />
     </span>

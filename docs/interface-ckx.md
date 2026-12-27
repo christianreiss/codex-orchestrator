@@ -822,12 +822,12 @@ with `tools: []` and the supplied system text, then starts `-p` with
 stream-json provides no usage or stop reason: adapters preserve unknown usage
 and reject controls requiring exact telemetry instead of inventing values.
 
-### Admin API and dashboard shapes
+### Admin API and console shapes
 
 - `/admin/kimi/*` mirrors `/admin/grok/*` (keys, settings, models, config and
   the version lock `POST /admin/kimi/version`) with `kimi` substituted; `/admin/hosts/:id/kimi-version`
   mirrors the Grok route.
-- Account usage for `engine = "kimi"` (Accounts, Dashboard, `/quota`):
+- Account usage for `engine = "kimi"` (Accounts, Overview, `/quota`):
   `{"plan_name": string|null, "windows": [{"kind": "five_hour"|"weekly"|"month_total"|"month_code", "used_percent": number, "resets_at": string|null}], "fetched_at": string|null, "checked_at": string, "error_code": string|null}`.
   `five_hour` maps to the short quota window and `weekly` to the long one.
   Fresh 5-hour and weekly terminal quota bars mark elapsed time and color usage

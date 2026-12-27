@@ -1,41 +1,34 @@
 <script lang="ts" generics="T extends { enabled: boolean }">
   /**
-   * One fleet on/off switch whose save can be ambiguous (the response is lost
-   * after the server applied it). A failed save never leaves the control guessing:
-   * it re-reads the server, reports "already applied" when the read confirms the
-   * request, and otherwise offers one "Check state and retry". Shared by agent
-   * coordination and the agent supervisor.
+   * One fleet on/off switch whose answer can get lost after the server applied it. A failed save reads
+   * the state again: the read confirms the change, or the row says "Not saved" with Try again; while the
+   * state stays unknown, "Check again" reads it before it sends anything a second time.
    */
   import { untrack, type Snippet } from "svelte";
-  import { hasFocus, restoreFocus } from "#lib/utils/restore-focus.ts";
   import { createMutation, useQueryClient, type CreateQueryResult } from "@tanstack/svelte-query";
   import { authStore } from "#lib/stores/auth.ts";
   import type { Capability } from "#lib/auth/capabilities.ts";
-  import { Section, SaveState, StateBlock } from "#lib/components/page/index.ts";
+  import { notLoaded, notSaved, SettingsRow } from "#lib/components/page/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
 
   type Props = {
     id: string;
-    title: string;
+    label: string;
+    /** One line: what it does while it is on. */
     description: string;
-    toggleLabel: string;
-    help: string;
-    /** Lower-case noun for messages, e.g. "agent coordination". */
-    subject: string;
     readPermission: Capability;
     managePermission: Capability;
     queryKey: readonly unknown[];
     useQuery: () => CreateQueryResult<T, Error>;
     write: (enabled: boolean) => Promise<T>;
-    /** Extra lines after the switch; receives the confirmed value. */
+    /** A line under the description while it applies; receives the confirmed value. */
     extra?: Snippet<[T]>;
-    /** Plain sentence under the switch: what turning it off does. */
-    footnote: string;
+    /** The finer print behind the info mark: limits, and what turning it off does. */
+    info: Snippet;
     /** Called once a requested state is confirmed, e.g. to refresh dependent views. */
     onConfirmed?: () => void;
   };
-  let { id, title, description, toggleLabel, help, subject, readPermission, managePermission, queryKey, useQuery, write, extra, footnote, onConfirmed }: Props = $props();
+  let { id, label, description, readPermission, managePermission, queryKey, useQuery, write, extra, info, onConfirmed }: Props = $props();
 
   const query = untrack(() => useQuery());
   const client = useQueryClient();
@@ -45,9 +38,12 @@
   let saveError = $state<unknown>(null);
   let checking = $state(false);
   let saved = $state(false);
-  let recovered = $state(false);
-  const mutation = createMutation<T, Error, boolean>(() => ({ mutationFn: (enabled) => untrack(() => write)(enabled), retry: false }));
+  const mutation = createMutation<T, Error, boolean>(() => ({ meta: { inlineError: true }, mutationFn: (enabled) => untrack(() => write)(enabled), retry: false }));
   const pending = $derived(mutation.isPending || checking);
+  const failure = $derived.by((): { error: string | null; retryLabel?: string } => {
+    if (saveError && !pending) return query.isError ? { error: `${notSaved(saveError).replace("Not saved", "Not confirmed")}. The server may have saved the change.`, retryLabel: "Check again" } : { error: notSaved(saveError) };
+    return query.isError && !saveError ? { error: notLoaded(query.error), retryLabel: "Retry loading" } : { error: null };
+  });
 
   function confirm() {
     attempted = null; saveError = null; saved = true;
@@ -58,7 +54,7 @@
     try {
       const result = await query.refetch({ throwOnError: true });
       if (attempted !== null && result.data?.enabled === attempted) {
-        recovered = true; confirm();
+        confirm();
       } else if (retry && attempted !== null && canManage) {
         const enabled = attempted;
         checking = false;
@@ -70,58 +66,38 @@
   }
   async function save(enabled: boolean) {
     if (!canManage || pending) return;
-    // The switch is re-created when the confirmed state changes; give it back its keyboard focus.
-    const refocus = hasFocus(`${id}-toggle`);
-    attempted = enabled; saveError = null; saved = false; recovered = false;
+    attempted = enabled; saveError = null; saved = false;
     await client.cancelQueries({ queryKey: [...queryKey] });
     try {
       const next = await mutation.mutateAsync(enabled);
       client.setQueryData([...queryKey], next);
-      if (next.enabled !== enabled) throw new Error(`The server returned a different ${subject} setting.`);
+      if (next.enabled !== enabled) throw new Error("the server returned a different value");
       confirm();
     } catch (error) {
       saveError = error;
       await reconcile();
-    } finally {
-      if (refocus) await restoreFocus(`${id}-toggle`);
     }
   }
 </script>
 
-<Section {id} {title} {description}>
-  {#if !canRead}
-    <p class="text-body-sm text-muted-foreground">Viewing this setting requires <code class="font-mono">{readPermission}</code>. Ask an administrator for access.</p>
-  {:else if query.isPending}
-    <StateBlock state="loading" rows={2} />
-  {:else}
-    {#if query.isError}
-      <StateBlock state="error" cause={query.error} message={query.data ? `Could not refresh ${subject}. The displayed state is stale.` : `Could not load ${subject}.`} onRetry={() => void reconcile()} />
-    {/if}
-    {#if query.data}
-      <div class="flex items-start justify-between gap-4 border-y py-3">
-        <div class="min-w-0 space-y-1">
-          <label for={`${id}-toggle`} class="text-body font-medium">{toggleLabel}</label>
-          <p id={`${id}-help`} class="text-body-sm text-muted-foreground">{help}</p>
-          <!-- The switch already shows the state; the words appear only when it cannot be trusted. -->
-          {#if query.isError}<p class="text-body-sm">Last confirmed state: <strong>{query.data.enabled ? "Enabled" : "Disabled"}</strong></p>{/if}
-          {@render extra?.(query.data)}
-        </div>
-        {#key `${mutation.status}:${query.data.enabled}`}
-          <Switch id={`${id}-toggle`} checked={query.data.enabled} disabled={!canManage || pending || query.isError || attempted !== null} aria-describedby={`${id}-help ${id}-status`} onCheckedChange={(enabled) => void save(enabled)} />
-        {/key}
-      </div>
-    {/if}
-    <div id={`${id}-status`} class="mt-2 space-y-2">
-      <p class="text-body-sm text-muted-foreground">Changes save immediately. {footnote}</p>
-      {#if !canManage}<p class="text-body-sm text-muted-foreground">Read only. Changes require <code class="font-mono">{managePermission}</code>.</p>{/if}
-      {#if pending}<p role="status" class="text-body-sm text-muted-foreground">{checking ? "Checking the current server state…" : "Saving… Waiting for server confirmation."}</p>
-      {:else if saveError}
-        <SaveState error={saveError} />
-        <p class="text-body-sm">Requested state: {attempted ? "Enabled" : "Disabled"}. {query.isError ? "Current server state is unconfirmed." : "The current server state is shown above."}</p>
-        <Button variant="outline" size="sm" onclick={() => void reconcile(canManage)}>{canManage ? "Check state and retry" : "Check current state"}</Button>
-      {:else if saved}<SaveState saved />
-        {#if recovered}<p class="text-body-sm text-muted-foreground">The save response failed, but a fresh server read confirmed the requested state. No repeat write was needed.</p>{/if}
-      {/if}
-    </div>
-  {/if}
-</Section>
+{#if !canRead}
+  <SettingsRow {id} {label} {description} value="No access">
+    {#snippet note()}<p class="text-body-sm text-muted-foreground">Seeing this needs <code class="font-mono text-caption">{readPermission}</code>.</p>{/snippet}
+  </SettingsRow>
+{:else}
+  {#snippet toggle()}
+    <!-- Bound to the confirmed value: a save that is not confirmed never leaves the switch ahead of the server. -->
+    <Switch id="{id}-toggle" bind:checked={() => query.data?.enabled ?? false, () => {}} disabled={!canManage || pending || query.isError} aria-describedby="{id}-help" onCheckedChange={(enabled) => void save(enabled)} />
+  {/snippet}
+  <!-- No switch before the server has said how it stands: a disabled one would read as "off". -->
+  <SettingsRow
+    {id} {label} {description} {info} labelFor={query.data ? `${id}-toggle` : undefined} descriptionId="{id}-help" {pending} {saved}
+    control={query.data ? toggle : undefined} value={query.isPending ? "Loading…" : "Not available"}
+    {...failure} onRetry={() => void reconcile(saveError !== null && canManage)}
+  >
+    {#snippet note()}
+      {#if query.data}{@render extra?.(query.data)}{/if}
+      {#if !canManage}<p class="text-body-sm text-muted-foreground">Changes need <code class="font-mono text-caption">{managePermission}</code>.</p>{/if}
+    {/snippet}
+  </SettingsRow>
+{/if}

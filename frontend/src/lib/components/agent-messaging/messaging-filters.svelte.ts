@@ -1,117 +1,84 @@
-/**
- * Page state for Messages that lives in the URL, so a filtered view can be
- * shared and survives a reload. Must be called during component initialisation.
- */
-import { page } from "$app/state";
-import { goto } from "$app/navigation";
+/** What the Messaging page shows, kept in its address: the view, one search for all of them, and each view's filters. Construct during component init. */
+import type { AgentMessageStatus } from "#lib/api/agentMessaging.ts";
+import { resolve } from "$app/paths";
+import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+import { DELIVERY_FILTERS } from "./messaging-words";
 
-export const CONVERSATION_STATUSES = [
-  { value: "all", label: "All conversations" },
-  { value: "open", label: "Open" },
-  { value: "canceled", label: "Canceled" },
+export const VIEWS = [
+  { value: "conversations", label: "Conversations" },
+  { value: "deliveries", label: "Deliveries" },
+  { value: "addresses", label: "Addresses" },
+  { value: "groups", label: "Groups" },
 ] as const;
-export const MESSAGE_STATUSES = [
-  "all", "queued", "leased", "accepted", "completed", "dead", "ambiguous",
-  "expired", "canceled", "batched", "digested", "superseded",
-] as const;
-export const LIMITS = [50, 100, 250, 500] as const;
-export const VIEWS = ["conversations", "addresses", "groups", "deliveries"] as const;
-
-export type ConversationStatusFilter = (typeof CONVERSATION_STATUSES)[number]["value"];
-export type MessageStatusFilter = (typeof MESSAGE_STATUSES)[number];
-export type MessagingView = (typeof VIEWS)[number];
+export type MessagingView = (typeof VIEWS)[number]["value"];
+export const CONVERSATION_STATES = [{ value: "all", label: "All" }, { value: "open", label: "Open" }, { value: "canceled", label: "Canceled" }] as const;
+type ConversationState = (typeof CONVERSATION_STATES)[number]["value"];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** How many rows the server is asked for; "Show more" takes the next one. */
+const LIMITS = [50, 100, 250, 500];
+const DEFAULTS = { view: "conversations", participant: "", conversation_status: "all", message_status: "all", needs: "", conversation_id: "", message_id: "", group: "", service: "", limit: "100" };
+/** An address can carry anything; an unknown value counts as the default. */
+const known = <T extends string>(options: readonly { value: T }[], value: string, fallback: T): T => options.find((option) => option.value === value)?.value ?? fallback;
 
-function param(key: string): string | null {
-  return page.url.searchParams.get(key);
+export class MessagingFilters {
+  readonly #url = new UrlFilters({ ...DEFAULTS });
+  /** The search once typing pauses: what the server is asked. */
+  participant = $state("");
+
+  constructor() {
+    this.participant = this.#url.values.participant.trim();
+    $effect(() => {
+      const next = this.search.trim();
+      const timer = setTimeout(() => (this.participant = next), 300);
+      return () => clearTimeout(timer);
+    });
+  }
+
+  get view(): MessagingView { return known(VIEWS, this.#url.values.view, "conversations"); }
+  /** The address of a view; the search and every filter go with it. */
+  href(view: MessagingView): string {
+    const query = new URLSearchParams(Object.entries({ ...this.#url.values, view }).filter(([key, value]) => value !== DEFAULTS[key as keyof typeof DEFAULTS]));
+    return resolve("agent-messaging") + (query.size ? `?${query}` : "");
+  }
+  get search() { return this.#url.values.participant; }
+  set search(next: string) { this.#url.values.participant = next; }
+  get includeService() { return this.#url.values.service === "1"; }
+  set includeService(next: boolean) { this.#url.values.service = next ? "1" : ""; }
+
+  get conversationState(): ConversationState { return known(CONVERSATION_STATES, this.#url.values.conversation_status, "all"); }
+  set conversationState(next: ConversationState) { this.#url.values.conversation_status = next; }
+
+  /** The delivery state, or `fresh_start` for the work that waits for an operator's approval. */
+  get delivery() { return this.needs ?? known(DELIVERY_FILTERS, this.#url.values.message_status, "all"); }
+  set delivery(next: string) { Object.assign(this.#url.values, { needs: next === "fresh_start" ? next : "", message_status: next === "fresh_start" ? "all" : next }); }
+  get needs() { return this.#url.values.needs === "fresh_start" ? ("fresh_start" as const) : undefined; }
+  get messageStatus() { return this.delivery === "all" || this.needs ? undefined : (this.delivery as AgentMessageStatus); }
+
+  get conversationId() { return this.#url.values.conversation_id; }
+  set conversationId(next: string) { this.#url.values.conversation_id = next; }
+  get validConversationId() { const id = this.conversationId.trim(); return UUID.test(id) ? id : undefined; }
+  get conversationIdValid() { return this.conversationId.trim() === "" || this.validConversationId !== undefined; }
+  get messageId() { return this.#url.values.message_id || undefined; }
+
+  /** The followed thing whose sheet is open: a group's short name, or a topic such as `agent:…`. */
+  get group() { return this.#url.values.group; }
+  set group(next: string) { this.#url.values.group = next; }
+
+  get limit() { const limit = Number(this.#url.values.limit); return LIMITS.includes(limit) ? limit : 100; }
+  get canShowMore() { return this.limit < LIMITS.at(-1)!; }
+  showMore() { this.#url.values.limit = String(LIMITS.find((limit) => limit > this.limit) ?? this.limit); }
+
+  /** How many filters behind the Filter button narrow the open view. */
+  get active() {
+    const { view } = this;
+    if (view === "conversations") return Number(this.conversationState !== "all") + Number(this.includeService);
+    if (view === "deliveries") return Number(this.delivery !== "all") + Number(this.conversationId.trim() !== "") + Number(!!this.messageId) + Number(this.includeService);
+    return 0;
+  }
+  /** Something keeps rows out of the list; the server's own messages only add some. */
+  get narrowed() { return this.search.trim() !== "" || this.active > Number(this.includeService); }
+  clear() { Object.assign(this.#url.values, { ...DEFAULTS, view: this.view, group: this.group }); }
+  /** The deliveries, all of them or those of one conversation. */
+  openDeliveries(conversationId = "") { Object.assign(this.#url.values, { ...DEFAULTS, view: "deliveries", conversation_id: conversationId }); }
 }
-
-export function createMessagingFilters() {
-  const initialView = param("view");
-  const initialConversation = param("conversation_status");
-  const initialMessage = param("message_status");
-  const initialLimit = Number(param("limit"));
-
-  let view = $state<MessagingView>(VIEWS.includes(initialView as MessagingView) ? (initialView as MessagingView) : "conversations");
-  let conversationStatus = $state<ConversationStatusFilter>(
-    CONVERSATION_STATUSES.some((option) => option.value === initialConversation) ? (initialConversation as ConversationStatusFilter) : "all",
-  );
-  let messageStatus = $state<MessageStatusFilter>(MESSAGE_STATUSES.includes(initialMessage as MessageStatusFilter) ? (initialMessage as MessageStatusFilter) : "all");
-  // `needs=fresh_start` lists exactly the work waiting for an operator's fresh-start approval.
-  let needs = $state<"fresh_start" | "">(param("needs") === "fresh_start" ? "fresh_start" : "");
-  let conversationId = $state(param("conversation_id") ?? "");
-  // `search` follows the input; `participant` is what the server is asked, after typing pauses.
-  let search = $state(param("participant") ?? "");
-  let participant = $state(search.trim());
-  let includeService = $state(param("service") === "1");
-  $effect(() => {
-    const next = search.trim();
-    if (next === participant) return;
-    const timer = setTimeout(() => { participant = next; }, 300);
-    return () => clearTimeout(timer);
-  });
-  let limit = $state<number>((LIMITS as readonly number[]).includes(initialLimit) ? initialLimit : 100);
-  let lastObservedUrl = page.url.href;
-
-  const validConversationId = $derived(UUID.test(conversationId.trim()) ? conversationId.trim() : undefined);
-  const conversationIdValid = $derived(conversationId.trim() === "" || validConversationId !== undefined);
-
-  // Back/forward and in-page links change `view` from outside this component.
-  $effect(() => {
-    const currentUrl = page.url.href;
-    if (currentUrl === lastObservedUrl) return;
-    lastObservedUrl = currentUrl;
-    const requested = param("view");
-    needs = param("needs") === "fresh_start" ? "fresh_start" : "";
-    if (VIEWS.includes(requested as MessagingView) && requested !== view) view = requested as MessagingView;
-    if (requested === null && view !== "conversations") view = "conversations";
-  });
-
-  $effect(() => {
-    const url = new URL(page.url.href);
-    const setOrDelete = (key: string, value: string, fallback = "") => {
-      if (value === fallback) url.searchParams.delete(key);
-      else url.searchParams.set(key, value);
-    };
-    setOrDelete("view", view, "conversations");
-    setOrDelete("conversation_status", conversationStatus, "all");
-    setOrDelete("message_status", messageStatus, "all");
-    setOrDelete("needs", needs);
-    setOrDelete("conversation_id", conversationId.trim());
-    setOrDelete("participant", participant);
-    setOrDelete("service", includeService ? "1" : "");
-    setOrDelete("limit", String(limit), "100");
-    if (url.search !== page.url.search) void goto(url, { replace: true, reset: false });
-  });
-
-  return {
-    get view() { return view; },
-    set view(next: MessagingView) { view = next; },
-    get conversationStatus() { return conversationStatus; },
-    set conversationStatus(next: ConversationStatusFilter) { conversationStatus = next; },
-    get messageStatus() { return messageStatus; },
-    set messageStatus(next: MessageStatusFilter) { messageStatus = next; },
-    get needs() { return needs; },
-    set needs(next: "fresh_start" | "") { needs = next; },
-    get conversationId() { return conversationId; },
-    set conversationId(next: string) { conversationId = next; },
-    get search() { return search; },
-    set search(next: string) { search = next; },
-    /** The settled search sent to the server. */
-    get participant() { return participant; },
-    get includeService() { return includeService; },
-    set includeService(next: boolean) { includeService = next; },
-    get limit() { return limit; },
-    set limit(next: number) { limit = next; },
-    get validConversationId() { return validConversationId; },
-    get conversationIdValid() { return conversationIdValid; },
-    /** Jump to the delivery log narrowed to one conversation. */
-    openDeliveries(id?: string) {
-      if (id) conversationId = id;
-      view = "deliveries";
-    },
-  };
-}
-
-export type MessagingFilters = ReturnType<typeof createMessagingFilters>;

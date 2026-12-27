@@ -1,37 +1,17 @@
 /**
- * URL-anchor routing for /engines. Rarely-changed settings live in a collapsed
- * "Advanced" disclosure per engine, which does not render its content while
- * closed, so a hash that points into one must open that disclosure first.
- *
- * Pure and import-free at runtime so `node --test` can load it.
+ * Which tab of /engines an anchor belongs to. A row opens itself when the hash names it, so the page
+ * only brings the right engine on screen. Pure, so `node --test` can load it.
  */
 import type { Engine } from "../../constants/engines";
-export type AnchorEngine = Engine;
 
-const ENGINE_ANCHOR = /^(codex|claude|grok|kimi)-(advanced|native-settings|profile-settings)$/;
-const CODEX_ONLY = new Set(["codex-async-compaction", "cdx-silent"]);
+/** `codex-defaults`, `claude-client`, `grok-danger`, `kimi-native-settings`: a row or group of one engine. */
+const ENGINE_ANCHOR = /^(codex|claude|grok|kimi)-[a-z-]+$/;
 
-/** The engine whose Advanced disclosure holds `#hash`, or null when the hash is not inside one. */
-export function advancedEngineForHash(hash: string): AnchorEngine | null {
+/** The engine whose tab holds `#hash`. Null for page-level (`#engine-state`, `#defaults`) and unknown anchors: the current tab stays. */
+export function tabEngineForHash(hash: string): Engine | null {
   const id = hash.replace(/^#/, "");
-  if (id === "claude-client") return "claude";
-  if (CODEX_ONLY.has(id)) return "codex";
-  const match = ENGINE_ANCHOR.exec(id);
-  return match ? (match[1] as AnchorEngine) : null;
-}
-
-const ENGINE_TAB_ANCHOR = /^(codex|claude|grok|kimi)-(defaults|danger)$/;
-
-/**
- * The engine tab that holds `#hash`: everything {@link advancedEngineForHash}
- * knows, plus the per-engine defaults and danger-zone anchors. Null when the hash is page-level
- * (`#engine-state`, `#defaults`) or unknown, so the current tab stays.
- */
-export function tabEngineForHash(hash: string): AnchorEngine | null {
-  const advanced = advancedEngineForHash(hash);
-  if (advanced) return advanced;
-  const match = ENGINE_TAB_ANCHOR.exec(hash.replace(/^#/, ""));
-  return match ? (match[1] as AnchorEngine) : null;
+  if (id === "cdx-silent") return "codex";
+  return (ENGINE_ANCHOR.exec(id)?.[1] as Engine | undefined) ?? null;
 }
 
 /** Sections that used to live on /engines and moved; the hash keeps its name on the new page. */

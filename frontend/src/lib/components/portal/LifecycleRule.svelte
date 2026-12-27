@@ -1,17 +1,10 @@
 <script lang="ts">
+  /** A session's own milestones (started, resumed, completed, failed). They stay visible while routine steps fold. */
   import type { EventRow } from "#lib/portal/types.ts";
   import { eventText } from "#lib/portal/grouping.ts";
   import { clockTime } from "#lib/portal/browser.ts";
 
-  // Session boundaries stay visible as calm timeline markers, even when
-  // nearby routine progress collapses.
   let { event }: { event: EventRow } = $props();
-
-  const tone = $derived(
-    event.type === "failed" ? "text-destructive" : event.type === "completed" ? "text-success" : "text-muted-foreground",
-  );
 </script>
 
-<p class="my-3 text-center text-caption font-medium {tone}">
-  {eventText(event)} · {clockTime(event.created_at)}
-</p>
+<p class="mx-auto mt-6 max-w-[75ch] text-balance text-center text-caption {event.type === 'failed' ? 'text-destructive' : 'font-normal text-muted-foreground'}">{eventText(event)} · {clockTime(event.created_at)}</p>

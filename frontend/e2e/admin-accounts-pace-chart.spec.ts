@@ -52,31 +52,31 @@ function shot(testInfo: import("@playwright/test").TestInfo, name: string): stri
 
 const label = (engine: string) => engine.charAt(0).toUpperCase() + engine.slice(1);
 
-/** The axis caption, when drawn, ends left of "Now" (measured in the browser). */
-async function expectCaptionClearOfNow(plot: Locator) {
-  const overlap = await plot.evaluate((svg) => {
-    const caption = svg.querySelector("[data-testid=pace-chart-caption]") as SVGGraphicsElement | null;
-    const now = [...svg.querySelectorAll("text")].find((t) => t.textContent === "Now") as SVGGraphicsElement | undefined;
-    if (!caption || !now) return false;
-    const [a, b] = [caption.getBBox(), now.getBBox()];
-    return a.x + a.width > b.x && a.y < b.y + b.height && b.y < a.y + a.height;
-  });
-  expect(overlap).toBe(false);
-}
+/** The value of one pace figure, without the list under it. */
+const figure = (panel: Locator, testId: string) => panel.getByTestId(testId).locator("dd > span").first();
 
-/** No reset or "Empty" stem runs through a label above the plot (measured in the browser). */
-async function expectNoStemThroughLabel(plot: Locator) {
-  const hits = await plot.evaluate((svg) => {
-    const labels = [...svg.querySelectorAll("text[data-mark-label]")].map((t) => ({ text: t.textContent, box: (t as SVGGraphicsElement).getBBox() }));
-    const stems = [...svg.querySelectorAll("line[data-stem]")].map((l) => {
-      const [y1, y2] = [Number(l.getAttribute("y1")), Number(l.getAttribute("y2"))];
-      return { x: Number(l.getAttribute("x1")), top: Math.min(y1, y2), bottom: Math.max(y1, y2) };
-    });
-    return labels.flatMap(({ text, box }) =>
-      stems.filter((s) => s.x > box.x + 1 && s.x < box.x + box.width - 1 && s.top < box.y + box.height - 1 && s.bottom > box.y + 1).map((s) => `${text} @ ${s.x}`),
-    );
-  });
-  expect(hits).toEqual([]);
+/**
+ * Above the plot no word touches another, none leaves the picture, and neither the "Now" line nor
+ * another reset's mark runs through one (measured in the browser).
+ */
+async function expectWordsApart(plot: Locator) {
+  // The picture follows its box a frame later; measure it once it stands still.
+  await expect.poll(() => plot.evaluate(async (svg) => {
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const box = (el: Element) => (el as SVGGraphicsElement).getBBox();
+    const words = [...svg.querySelectorAll("text[data-word], text[data-mark-label]")].map((el) => ({ text: el.textContent, box: box(el) }));
+    const drawn = [...svg.querySelectorAll("[data-testid=pace-chart-now], g[data-mark] > path")].map(box);
+    const width = (svg as SVGSVGElement).viewBox.baseVal.width;
+    if (width !== svg.closest("[role=slider]")!.clientWidth) return ["still resizing"];
+    const touch = (a: DOMRect, b: DOMRect) => a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
+    const span = (b: DOMRect) => `${Math.round(b.x)}–${Math.round(b.x + b.width)}`;
+    if (!words.length) return ["no words found"];
+    return words.flatMap(({ text, box: a }, i) => [
+      ...(a.x < -0.5 || a.x + a.width > width + 0.5 ? [`${text} leaves the picture`] : []),
+      ...words.slice(i + 1).filter((other) => touch(a, other.box)).map((other) => `${text} touches ${other.text}`),
+      ...drawn.filter((b) => touch(a, b)).map((b) => `a mark or "Now" at ${span(b)} runs through ${text} at ${span(a)}`),
+    ]);
+  })).toEqual([]);
 }
 
 test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and table", async ({ page }, testInfo) => {
@@ -95,20 +95,17 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
     await expect(panel.getByTestId("pace-summary")).toHaveText("Lasts until 6 Dec 2026, 06:48 CET, 9 h before Private resets. At up to 2.3 points/h it lasts through; the pool now uses 2.5 points/h.");
     await expect(panel.getByTestId("pace-summary").locator("time")).toHaveAttribute("datetime", "2026-12-06T05:48:00.000Z");
     // Every account has a 5-hour reading here, so "Room now" counts them.
-    await expect(panel.getByTestId("pace-room").getByTestId("figure-value")).toHaveText("3 of 3 accounts");
+    await expect(figure(panel, "pace-room")).toHaveText("3 of 3 accounts");
     // Every line is named with its value now; the average leads.
-    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49 % now$/, /^\s*Private\s*0 % now$/, /^\s*Cod\s*95 % now$/, /^\s*Bay\s*53 % now$/]);
-    // Reset marks name the account and the level reached (desktop: with what expires).
-    if (width >= 640) {
-      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "Cod ≥70 % · 30 expired" })).toHaveCount(1);
-      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "Cod 100 %" })).toHaveCount(1);
-      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" })).toHaveCount(1);
-      // The reset the sentence names ("9 h before Private resets") carries its label.
-      // (The node test pins which reset; Private's earlier coming reset may carry a label too.)
-      await expect(chart.getByTestId("pace-chart-plot").locator("text[data-mark-label]", { hasText: /^Private( 100 %)?$/ }).first()).toBeVisible();
-    }
-    await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: /^Now$/ })).toHaveCount(1);
-    await expectNoStemThroughLabel(chart.getByTestId("pace-chart-plot"));
+    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49% now\s*$/, /^\s*Private\s*0%\s*$/, /^\s*Cod\s*95%\s*$/, /^\s*Bay\s*53%\s*$/]);
+    // The resets are named over their marks; the levels are in the readout and the table.
+    const plot = chart.getByTestId("pace-chart-plot");
+    await expect(plot.locator("text[data-word=empty]")).toHaveText("Empty");
+    await expect(plot.locator("g[data-mark=past] text[data-mark-label]", { hasText: /^Cod$/ })).toHaveCount(1);
+    // The reset the sentence names ("9 h before Private resets") carries its name where a name has room.
+    if (width >= 640) await expect(plot.locator("g[data-mark=future] text[data-mark-label]", { hasText: /^Private$/ })).toHaveCount(1);
+    await expect(plot.locator("text", { hasText: /^Now$/ })).toHaveCount(1);
+    await expectWordsApart(plot);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await panel.scrollIntoViewIfNeeded();
     await panel.screenshot({ path: shot(testInfo, `normal-${width}-${scheme}.png`) });
@@ -133,6 +130,10 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
   await expect(tip.getByRole("listitem")).toHaveCount(4);
   await page.screenshot({ path: shot(testInfo, "normal-1440-light-hover.png") });
+  // At a reset the readout says the level reached and what expired unused.
+  const past = (await chart.locator("g[data-mark=past]", { has: page.locator("text", { hasText: /^Cod$/ }) }).locator("path").boundingBox())!;
+  await page.mouse.move(past.x + past.width / 2, box.y + box.height / 2);
+  await expect(tip).toContainText("Reset: Cod ≥70% · 30 points expired");
   await page.mouse.move(0, 0);
   await expect(tip).toHaveCount(0);
   // Keyboard: the chart is one time slider; arrows read the values out, and a hint says so.
@@ -143,7 +144,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, "normal-1440-light-keyboard.png") });
   await expect(slider).toHaveAttribute("aria-valuetext", /^Now, /);
   await page.keyboard.press("ArrowLeft");
-  await expect(slider).toHaveAttribute("aria-valuetext", /^30 Nov 2026, 07:00 CET: Average \d+ %, Private 0 %, Cod \d+ %, Bay \d+ %$/);
+  await expect(slider).toHaveAttribute("aria-valuetext", /^30 Nov 2026, 07:00 CET: Average \d+%, Private 0%, Cod \d+%, Bay \d+%$/);
   await page.keyboard.press("End");
   await expect(slider).toHaveAttribute("aria-valuetext", /forecast/);
   await page.keyboard.press("Escape");
@@ -154,14 +155,14 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await expect(chart.getByRole("button", { name: "Resets as a table" })).toHaveAttribute("aria-expanded", "true");
   await expect(chart.getByTestId("pace-chart-keyhint")).toBeHidden();
   const table = chart.getByTestId("pace-chart-table");
-  await expect(table.getByRole("row").filter({ hasText: "Cod" }).first()).toContainText("≥70 %");
-  await expect(table.getByRole("row").filter({ hasText: "Private" }).first()).toContainText("≥40 %");
+  await expect(table.getByRole("row").filter({ hasText: "Cod" }).first()).toContainText("≥70%");
+  await expect(table.getByRole("row").filter({ hasText: "Private" }).first()).toContainText("≥40%");
   const { default: AxeBuilder } = await import("@axe-core/playwright");
   expect((await new AxeBuilder({ page }).include(`#pace-${engine}`).analyze()).violations).toEqual([]);
   // The band is a figure under the chart, always visible.
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeVisible();
   // Both ends of an empty stretch are dates: two relative times would read the same.
-  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-dry").getByRole("listitem").first()).toHaveText(/^Empty from \d{1,2} Dec 2026, \d\d:\d\d CET until \d{1,2} Dec 2026, \d\d:\d\d CET$/);
+  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-dry").getByRole("listitem").first()).toHaveText(/^\d{1,2} Dec, \d\d:\d\d – \d{1,2} Dec, \d\d:\d\d CET$/);
   // Tall viewport and scrolled: the whole opened panel, clear of the sticky top bar.
   await page.setViewportSize({ width: 1440, height: 2600 });
   await page.locator(`#pace-${engine}`).scrollIntoViewIfNeeded();
@@ -182,17 +183,17 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   expect((await chart.getByTestId("pace-chart-tip").boundingBox())!.y).toBeGreaterThanOrEqual(plotBox.y + plotBox.height - 1);
   const tipBox = (await chart.getByTestId("pace-chart-tip").boundingBox())!;
   expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(390);
-  await expect(chart.getByTestId("pace-chart-tip").getByRole("listitem").first()).toContainText(/\d+ %/);
+  await expect(chart.getByTestId("pace-chart-tip").getByRole("listitem").first()).toContainText(/\d+%/);
   await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, "normal-390-dark-readout.png") });
   expect(errors).toEqual([]);
 });
 
 for (const [kind, expectation] of [
   ["no_reading", { legend: /Spare\s*not counted: no reading/, summary: /Not counted: Spare \(no reading\)\.$/ }],
-  ["empty", { legend: /Cod\s*95 %/, summary: /^Lasts until .+, 36 h before Bay resets\./ }],
-  ["room", { legend: /Bay\s*53 %/, summary: /^Lasts through\. At 0\.29 points\/h 108 points expire unused, the first 23 on Bay at its reset .+\. At least 1\.0 points\/h would use them\.$/ }],
-  ["no_history", { legend: /Cod\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
-  ["no_history_kimi", { legend: /Cod\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
+  ["empty", { legend: /Cod\s*95%/, summary: /^Lasts until .+, 36 h before Bay resets\./ }],
+  ["room", { legend: /Bay\s*53%/, summary: /^Lasts through\. At 0\.29 points\/h 108 points expire unused, the first 23 on Bay at its reset .+\. At least 1\.0 points\/h would use them\.$/ }],
+  ["no_history", { legend: /Cod\s*95%/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
+  ["no_history_kimi", { legend: /Cod\s*95%/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
 ] as const) {
   test(`pace chart: ${kind.replaceAll("_", " ")} state`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
@@ -206,14 +207,13 @@ for (const [kind, expectation] of [
       await expect(panel.getByTestId("pace-chart-legend")).toContainText(expectation.legend);
       await expect(panel.getByTestId("pace-summary")).toHaveText(expectation.summary);
       // No account here has a 5-hour reading: "Room now" is a dash, not the server's count.
-      await expect(panel.getByTestId("pace-room").getByTestId("figure-value")).toHaveText("—");
+      await expect(figure(panel, "pace-room")).toHaveText("—");
       // Grok and Kimi keep only the newest reading; the key says so.
       if (kind === "no_history") await expect(panel.getByTestId("pace-chart-key")).toContainText("Grok keeps only the newest reading");
       if (kind === "no_history_kimi") await expect(panel.getByTestId("pace-chart-key")).toContainText(/Kimi( Code)? keeps only the newest reading/);
       if (kind === "empty") await expect(panel.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" }).first()).toBeVisible();
-      await expectNoStemThroughLabel(panel.getByTestId("pace-chart-plot"));
-      // Without history "Now" sits far left: the axis caption shortens or steps aside.
-      await expectCaptionClearOfNow(panel.getByTestId("pace-chart-plot"));
+      // Without history "Now" sits far left: "measured" steps aside.
+      await expectWordsApart(panel.getByTestId("pace-chart-plot"));
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await panel.scrollIntoViewIfNeeded();
       await panel.screenshot({ path: shot(testInfo, `${kind}-${width}-${scheme}.png`) });
@@ -241,8 +241,7 @@ test("pace chart: without a usage rate there is no forecast, and the key says so
   const plot = panel.getByTestId("pace-chart-plot");
   await expect(plot).toBeVisible();
   await expect(panel.getByTestId("pace-chart-key")).toContainText("No forecast without a usage rate.");
-  await expect(panel.getByTestId("pace-chart-key")).not.toContainText("Dashed");
-  await expect(plot.locator("text", { hasText: /^Forecast$/ })).toHaveCount(0);
+  await expect(plot.locator("text[data-word=side]")).toHaveText(["measured"]);
   await panel.scrollIntoViewIfNeeded();
   await panel.screenshot({ path: shot(testInfo, "no_rate-1440-light.png") });
 });
@@ -253,11 +252,10 @@ test("pace chart: a failed chart load keeps the pace and offers Retry", async ({
   const panel = page.locator(`#pace-${engine}`);
   await expect(panel.getByTestId("pace-chart-error")).toHaveText(/^\s*Could not load the quota chart: Chart unavailable\.\s*Retry chart\s*$/, { timeout: 15_000 });
   await expect(panel.getByRole("button", { name: "Retry chart" })).toBeVisible();
-  // Without the chart the verdict, its action and the facts lead; the "Pool empty" fact carries the answer, no headline fragment.
+  // Without the chart the verdict, its action and the facts lead; the "Pool empty" fact carries the answer.
   // The operator's pool runs dry days out, after an account has refilled: Tight (D-17).
   await expect(panel.getByText("Tight", { exact: true })).toBeVisible();
   await expect(panel.getByTestId("pace-action")).toBeVisible();
-  await expect(panel.getByTestId("pace-headline")).toHaveCount(0);
   await expect(panel.getByTestId("pace-facts")).toContainText("Pool empty");
   await panel.screenshot({ path: shot(testInfo, "chart-error-1440-light.png") });
 });
@@ -281,7 +279,7 @@ test("pace chart: loading keeps the answer first, and a failed chart refresh is 
   failing = true;
   await emit("quota.pace.updated", { engine, verdict: "hot" });
   await expect(panel.getByTestId("pace-chart-stale")).toContainText("shows the last result", { timeout: 15_000 });
-  await expect(panel.getByText("Stale", { exact: true })).toBeVisible();
+  await expect(panel.getByText(/^Stale · Updated /)).toBeVisible();
   await expect(page.getByTestId("pace-stale")).toHaveCount(0);
   await expect(panel.getByTestId("pace-chart-plot")).toBeVisible();
   await panel.screenshot({ path: shot(testInfo, "stale-1440-light.png") });

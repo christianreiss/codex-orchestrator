@@ -1,45 +1,35 @@
 <script lang="ts">
-  /**
-   * What an import of the earlier board did, or would do in a preview: cards
-   * created, updated and unchanged, each conflict with its reason, renumbered
-   * cards, and the leases it carries over with when they lapse. Conflicts are
-   * named in words, never coloured alone.
-   */
-  import * as Table from "#lib/components/ui/table/index.ts";
-  import { formatDateTime } from "#lib/utils/format.ts";
+  /** What the live steps of an import do not say: each conflict with its reason, cards with a new number, and the leases that came along. */
   import type { ImportReport } from "#lib/api/board.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
 
   let { report, preview, nameOf }: { report: ImportReport; preview: boolean; nameOf: (id: string) => string } = $props();
-  const counts = $derived(report.counts);
 </script>
 
-<div class="space-y-3 text-body-sm">
-  <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1">
-    <dt class="text-muted-foreground">{preview ? "Would create" : "Created"}</dt><dd class="tabular-nums">{counts.cards_created} {counts.cards_created === 1 ? "card" : "cards"}{counts.boards_created ? `, ${counts.boards_created} board` : ""}</dd>
-    <dt class="text-muted-foreground">{preview ? "Would update" : "Updated"}</dt><dd class="tabular-nums">{counts.cards_updated}</dd>
-    <dt class="text-muted-foreground">Unchanged</dt><dd class="tabular-nums">{counts.cards_unchanged}</dd>
-    <dt class="text-muted-foreground">Conflicts</dt><dd class="tabular-nums">{counts.conflicts}</dd>
-    <dt class="text-muted-foreground">Leases carried over</dt><dd class="tabular-nums">{counts.leases_created}</dd>
-  </dl>
-  {#if report.conflicts.length}
-    <Table.Root>
-      <caption class="sr-only">Conflicts</caption>
-      <Table.Header><Table.Row><Table.Head class="w-20 text-right">Card</Table.Head><Table.Head>Reason</Table.Head></Table.Row></Table.Header>
-      <Table.Body>
-        {#each report.conflicts as conflict, index (index)}
-          <Table.Row><Table.Cell class="text-right tabular-nums">{conflict.number === null ? "—" : `#${conflict.number}`}</Table.Cell><Table.Cell class="break-words">{conflict.message}</Table.Cell></Table.Row>
-        {/each}
-      </Table.Body>
-    </Table.Root>
-  {/if}
-  {#if report.renumbered.length}
-    <p>Renumbered: {report.renumbered.map((entry) => `#${entry.old_number} → #${entry.new_number}`).join(", ")}. Their old todo ids no longer resolve.</p>
-  {/if}
-  {#if report.leases.length}
-    <ul class="space-y-1">
-      {#each report.leases as lease (lease.lease_id)}
-        <li>#{lease.number} · {nameOf(lease.holder_id)}{lease.lapses_at ? ` · lapses ${formatDateTime(lease.lapses_at)} unless its holder reconnects` : " · connected"}</li>
-      {/each}
-    </ul>
-  {/if}
-</div>
+{#if report.conflicts.length || report.renumbered.length || report.leases.length}
+  <div class="space-y-4">
+    {#if report.conflicts.length}
+      <section aria-label="Conflicts">
+        <h4 class="section-label">To check</h4>
+        <ul class="mt-1 divide-y text-body">
+          {#each report.conflicts as conflict, index (index)}<li class="py-2 [overflow-wrap:anywhere]">{#if conflict.number !== null}<span class="mr-2 tabular-nums text-muted-foreground">#{conflict.number}</span>{/if}{conflict.message}</li>{/each}
+        </ul>
+      </section>
+    {/if}
+    {#if report.renumbered.length}
+      <section aria-label="New numbers">
+        <h4 class="section-label">{preview ? "Would get a new number" : "New number"}</h4>
+        <p class="mt-1 text-body tabular-nums">{report.renumbered.map((entry) => `#${entry.old_number} → #${entry.new_number}`).join(", ")}</p>
+        <p class="text-body-sm text-muted-foreground">Their old to-do ids no longer work.</p>
+      </section>
+    {/if}
+    {#if report.leases.length}
+      <section aria-label="Leases">
+        <h4 class="section-label">{preview ? "Leases that would come along" : "Leases that came along"}</h4>
+        <ul class="mt-1 divide-y text-body">
+          {#each report.leases as lease (lease.lease_id)}<li class="py-2 [overflow-wrap:anywhere]"><span class="mr-2 tabular-nums text-muted-foreground">#{lease.number}</span>{nameOf(lease.holder_id)} <span class="text-body-sm text-muted-foreground">{lease.lapses_at ? `· lapses ${formatDateTime(lease.lapses_at)} unless its holder reconnects` : "· connected"}</span></li>{/each}
+        </ul>
+      </section>
+    {/if}
+  </div>
+{/if}

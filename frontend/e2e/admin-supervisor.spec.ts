@@ -22,17 +22,20 @@ async function fixture(page:Page,manage=true,ambiguous=false) {
 }
 test('supervision confirms an ambiguous save and shows only the switch, no incident list',async({page})=>{
  const state=await fixture(page,true,true);await page.goto('/admin/settings?group=agents#agent-supervisor');
- const area=page.locator('#agent-supervisor'),toggle=area.getByRole('switch',{name:'Enable fleet supervision'});
+ const area=page.locator('#agent-supervisor'),toggle=area.getByRole('switch',{name:'Agent supervisor'});
  await expect(toggle).toBeEnabled();await toggle.click();await expect(toggle).toBeChecked();
- await expect(area).toContainText('Saved. Confirmed by the server.');expect(state.writes()).toBe(1);
+ await expect(area.getByRole('status')).toHaveText('Saved: Agent supervisor');expect(state.writes()).toBe(1);
  // The per-agent cards (target, attempts, reason, pause) were removed; incidents live on the Agents graph.
  await expect(area).not.toContainText('Waiting for the test worker');await expect(area).not.toContainText('Recovery attempts');await expect(area).not.toContainText(target);
  await expect(area.getByRole('button',{name:'Pause recovery'})).toHaveCount(0);
 });
-test('read-only supervision keeps the recovery limits and permission boundary visible',async({page})=>{
+test('read-only supervision keeps the recovery limits and the permission boundary in reach',async({page})=>{
  await fixture(page,false);await page.goto('/admin/settings?group=agents#agent-supervisor');const area=page.locator('#agent-supervisor');
  await expect(area.getByRole('switch')).toBeDisabled();await expect(area.getByRole('button',{name:'Pause recovery'})).toHaveCount(0);
- await expect(area).toContainText('five times within two hours');await expect(area).toContainText('Read only.');
+ await expect(area).toContainText('Changes need agent_messaging.manage.');
+ // The limits stand behind the row's info mark; the keyboard reaches them.
+ await area.getByRole('button',{name:'About Agent supervisor'}).focus();
+ await expect(page.getByRole('tooltip')).toContainText('five times within two hours');
 });
 for(const theme of ['light','dark'])test(`supervisor reflows at 320px in ${theme}`,async({page})=>{
  await page.setViewportSize({width:320,height:844});await page.emulateMedia({colorScheme:theme as 'light'|'dark'});

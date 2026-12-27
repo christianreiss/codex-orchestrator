@@ -1,15 +1,16 @@
 <script lang="ts">
-  import { formatDateTime } from "#lib/utils/format.ts";
+  /**
+   * One selected agent or host in full: what it is and does, the way to talk to it, its facts, and at the end
+   * what can be stopped. Every action is confirmed and reports what the server observed.
+   */
   import { createQuery } from "@tanstack/svelte-query";
-  import { api } from "#lib/api/client.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "#lib/api/wrapper-rollout.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import CopyButton from "#lib/components/ui/copy-button/copy-button.svelte";
-  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
+  import { resolve } from "$app/paths";
+  import MessageCircleIcon from "@lucide/svelte/icons/message-circle";
+  import PlusIcon from "@lucide/svelte/icons/plus";
+  import ServerIcon from "@lucide/svelte/icons/server";
+  import XIcon from "@lucide/svelte/icons/x";
   import { forceCloseMutation, requestCloseMutation } from "#lib/api/agentSessions.ts";
+  import { api } from "#lib/api/client.ts";
   import {
     disconnectCommunicatorMutation,
     stopDaemonSessionMutation,
@@ -20,12 +21,22 @@
     type TopologyCommunicator,
     type TopologyDisconnect,
   } from "#lib/api/topology.ts";
-  import { actionReason, ageLabel, communicatorLabel, shortId, type ActionPhase, type GraphItem } from "#lib/topology/model.ts";
-  import SupervisorStatus from "./SupervisorStatus.svelte";
-  import ConfirmAction from "./ConfirmAction.svelte";
+  import { hostWrapperTarget, isWrapperBehind, wrapperRolloutQuery } from "#lib/api/wrapper-rollout.ts";
+  import { term } from "#lib/agents/vocabulary.ts";
+  import { hostShort, MARK } from "#lib/components/agents/inbox-text.ts";
+  import { Fact, Facts, IconAction, MoreOptions } from "#lib/components/page/index.ts";
+  import EngineAvatar from "#lib/components/portal/EngineAvatar.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import CopyButton from "#lib/components/ui/copy-button/copy-button.svelte";
+  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
   import type { Presence } from "#lib/portal/types.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import { presenceState } from "#lib/topology/agent-state.ts";
-  import { look, term } from "#lib/agents/vocabulary.ts";
+  import { actionReason, ageLabel, communicatorLabel, shortId, type ActionPhase, type GraphItem } from "#lib/topology/model.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import ConfirmAction from "./ConfirmAction.svelte";
+  import SupervisorStatus from "./SupervisorStatus.svelte";
 
   type Props = {
     snapshot: Topology | undefined;
@@ -33,10 +44,15 @@
     onselect: (id: string | null) => void;
     onchat?: (id: string) => void;
     onspawn?: (host: number) => void;
+    /** The host's agents are folded away in the graph. */
+    collapsed?: boolean;
+    ontoggle?: (id: string) => void;
     /** An agent node's `agent_state` code: the Chats list's word (AGENTS-14). */
     stateOf?: (node: TopologyAgent) => string;
+    stateText?: (node: TopologyAgent) => string;
+    needsYou?: (node: TopologyAgent) => boolean;
   };
-  let { snapshot, item, onselect, onchat, onspawn, stateOf = presenceState }: Props = $props();
+  let { snapshot, item, onselect, onchat, onspawn, collapsed = false, ontoggle, stateOf = presenceState, stateText = (node) => term("agent_state", stateOf(node)) ?? node.presence, needsYou = () => false }: Props = $props();
   const rollout = wrapperRolloutQuery();
 
   const node = $derived(item?.node ?? null);
@@ -178,17 +194,15 @@
     }
   }
 
-  /** The Chats list's state word and tone: only Working carries a colour; Ready is plain text in the text ink (AGT-3, D-R1). */
+  /** The Chats list's state word; only Working carries a colour (AGT-3). */
   const stateWord = (a: TopologyAgent) => term("agent_state", stateOf(a)) ?? a.presence;
-  const stateVariant = (a: TopologyAgent) => (stateOf(a) === "ready" ? "outline" : ["primary", "success"].includes(look("agent_state", stateOf(a))?.tone ?? "") ? "success" : "secondary");
-  // A quiet link recovers with the next frame: muted, not amber (AGENTS-13).
-  const healthVariant = (health: string) => (health === "live" ? "success" : health === "closing" ? "destructive" : "secondary");
+  const HEALTH: Record<TopologyCommunicator["health"], string> = { live: "Connected", stale: "Gone quiet", closing: "Closing" };
   const when = (iso: string | null) => (iso ? formatDateTime(iso) : "—");
   const agentLine = (a: TopologyAgent) => `${a.name} · ${isEngine(a.engine) ? engineLabel(a.engine) : a.engine} · ${stateWord(a)}`;
 </script>
 
 {#snippet idLink(id: string, closeFirst: boolean)}
-  <button type="button" class="underline underline-offset-2" onclick={() => { if (closeFirst) close(); onselect(id); }}>{shortId(id)}</button>{#if communicatorsById.get(id)?.process}{` (pid ${communicatorsById.get(id)!.process!.pid})`}{/if}
+  <button type="button" class="link" onclick={() => { if (closeFirst) close(); onselect(id); }}>{shortId(id)}</button>{#if communicatorsById.get(id)?.process}{` (pid ${communicatorsById.get(id)!.process!.pid})`}{/if}
 {/snippet}
 
 <!-- What followed a departed connection. A successor is shown only when its owner
@@ -199,81 +213,67 @@
     {d.successor_basis === "same_process" ? "The same process reconnected as" : "A replacement process serving the same runtime connected as"}
     {@render idLink(d.successor_id, closeFirst)}.
   {:else if d && d.candidate_ids.length > 0}
-    <span class="text-warning">Unverified:</span>
+    <span class="font-medium">Unverified:</span>
     {d.candidate_ids.length === 1 ? "a connection" : `${d.candidate_ids.length} connections`} from the same host and user
-    appeared since ({#each d.candidate_ids as candidate, index (candidate)}{#if index > 0}, {/if}{@render idLink(candidate, closeFirst)}{/each}),
+    appeared since ({#each d.candidate_ids as candidate, index (candidate)}{#if index > 0},{" "}{/if}{@render idLink(candidate, closeFirst)}{/each}),
     but nothing proves {d.candidate_ids.length === 1 ? "it is" : "any is"} this owner coming back.
   {:else}
     No new connection has appeared yet.
   {/if}
 {/snippet}
 
-<div class="flex h-full flex-col gap-4 overflow-y-auto" aria-live="polite">
+{#snippet closer()}<IconAction label="Close inspector" class="-mr-2 -mt-1" onclick={() => onselect(null)}><XIcon /></IconAction>{/snippet}
+
+<!-- One thing that can be stopped: the action in words, and why it is not available or what it leaves alone. -->
+{#snippet control(kind: ActionKind, id: string, label: string, allowed: boolean, hint: string)}
+  <div>
+    <Button variant="ghost" size="sm" class={cn("-ml-2.5 text-body", kind === "disconnect" || kind === "request_close" ? "text-foreground" : "text-destructive hover:text-destructive")} disabled={!allowed} onclick={() => begin(kind, id)}>{label}</Button>
+    {#if hint}<p class="text-body-sm text-muted-foreground">{hint}</p>{/if}
+  </div>
+{/snippet}
+
+<div class="flex flex-col gap-4">
   {#if communicator}
-    <!-- ── a communicator ─────────────────────────────────────────────────── -->
-    <section class="space-y-3">
-      <header class="flex flex-wrap items-center gap-2">
-        <h2 class="text-base font-semibold">{communicatorLabel(communicator)}</h2>
-        {#if ghost}<Badge variant="secondary">Disconnected</Badge>
-        {:else}<Badge variant={healthVariant(communicator.health)}>{communicator.health === "live" ? "Live" : communicator.health === "stale" ? "Gone quiet" : "Closing"}</Badge>{/if}
-        <Badge variant="outline">cxx {communicator.version}</Badge>
-        {#if !ghost}
-          {@const target = hostWrapperTarget(rollout.data, communicator.host_id)}
-          {#if isWrapperBehind(communicator.version, target)}<Badge variant="outline" class="font-normal text-muted-foreground" title="Updates when this host's agents are idle">update pending · cxx {target}</Badge>{/if}
-        {/if}
-      </header>
-
-      {#if !ghost && onspawn}<Button size="sm" disabled={!canRemote} onclick={() => onspawn?.(communicator.host_id)}>Start agent</Button>{/if}
-      <details><summary class="cursor-pointer text-caption">Connection details</summary>
-      {#if ghost}
-        <div class="rounded-md border bg-muted/40 p-3 text-body-sm">
-          <p>
-            {ghost.departure?.reason === "admin_disconnect"
-              ? `Closed by ${ghost.departure.actor ?? "an administrator"}.`
-              : ghost.departure?.reason === "admin_terminate"
-                ? `Stopped by ${ghost.departure.actor ?? "an administrator"}; the process acknowledged${ghost.departure.pid ? ` (pid ${ghost.departure.pid})` : ""}.`
-                : "The connection ended."}
-            {@render successorNote(ghost.departure ?? null, false)}
-          </p>
-        </div>
-      {/if}
-
-      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-body-sm">
-        <dt class="text-muted-foreground">Host</dt><dd class="break-words">{communicator.host}</dd>
-        <dt class="text-muted-foreground">OS user</dt><dd>{communicator.username}</dd>
-        <dt class="text-muted-foreground">Connection</dt>
-        <dd class="flex items-center gap-1 font-mono text-caption"><span title={communicator.id}>{shortId(communicator.id)}</span><CopyButton value={communicator.id} variant="ghost" size="icon" class="h-6 w-6" aria-label="Copy connection id" /></dd>
-        <dt class="text-muted-foreground">Connected</dt><dd>{when(communicator.connected_at)}</dd>
-        <dt class="text-muted-foreground">Last heartbeat</dt><dd>{communicator.last_heartbeat_at ? `${ageLabel(Math.round((Date.now() - Date.parse(communicator.last_heartbeat_at)) / 1000))}` : "none yet"}</dd>
-        <dt class="text-muted-foreground">Process</dt>
-        <dd>{communicator.process ? `pid ${communicator.process.pid}` : "not reported"}{#if communicator.process} <span class="text-muted-foreground">self-reported{communicator.process.started_at ? `, started ${formatDateTime(communicator.process.started_at)}` : ""}</span>{/if}</dd>
-        {#if communicator.process?.runtime_id}
-          <dt class="text-muted-foreground">Runtime</dt>
-          <dd class="font-mono text-caption" title="Hash of the owner's local socket path: the same value means the same local clients are served">{communicator.process.runtime_id.slice(0, 8)}{#if communicator.process.instance_id} <span class="text-muted-foreground">· instance {communicator.process.instance_id.slice(0, 8)}</span>{/if}</dd>
-        {/if}
-        <dt class="text-muted-foreground">Local leases</dt><dd>{communicator.leases_reported} <span class="text-muted-foreground">reported by the communicator</span></dd>
-        <dt class="text-muted-foreground">Requests</dt><dd>{communicator.requests}</dd>
-        <dt class="text-muted-foreground">Last sync</dt><dd>{when(communicator.synced_at)}{#if communicator.sync_errors > 0} · <span class="text-destructive">{communicator.sync_errors} scope{communicator.sync_errors === 1 ? "" : "s"} failing</span>{/if}</dd>
-        {#if communicator.remote_address}<dt class="text-muted-foreground">Address</dt><dd class="font-mono text-caption">{communicator.remote_address}</dd>{/if}
-        <dt class="text-muted-foreground">Host daemon</dt><dd>{communicator.daemon_attached ? "channel attached" : "not attached"}</dd>
-      </dl></details>
-    </section>
-
-    <details><summary class="cursor-pointer text-caption">Connected agents</summary>
-    <section class="space-y-2">
-      <h3 class="section-label">Agents on this connection ({children.length})</h3>
-      {#if children.length === 0}
-        <p class="text-body-sm text-muted-foreground">
-          No session traffic has been seen on this connection.{communicator.leases_reported > 0 ? ` The communicator reports ${communicator.leases_reported} local lease${communicator.leases_reported === 1 ? "" : "s"}, which can be sessions that have not spoken to the server through it yet.` : ""}
+    <header class="flex items-start gap-3">
+      <span class="grid h-9 w-9 shrink-0 place-content-center rounded-md bg-secondary text-muted-foreground" aria-hidden="true"><ServerIcon class="h-4 w-4" /></span>
+      <div class="min-w-0 flex-1">
+        <h2 class="break-words text-body font-semibold">{communicatorLabel(communicator)}</h2>
+        <p class="flex flex-wrap gap-x-1.5 text-body-sm text-muted-foreground">
+          <span class={communicator.health === "closing" && !ghost ? "text-destructive" : ""}>{ghost ? "Disconnected" : HEALTH[communicator.health]}</span><span aria-hidden="true">·</span><span>cxx {communicator.version}</span>
+          {#if !ghost && isWrapperBehind(communicator.version, hostWrapperTarget(rollout.data, communicator.host_id))}<span aria-hidden="true">·</span><span title="Updates when this host's agents are idle">update pending · cxx {hostWrapperTarget(rollout.data, communicator.host_id)}</span>{/if}
         </p>
+      </div>
+      {@render closer()}
+    </header>
+    {#if ghost}
+      <p class="text-body">
+        {ghost.departure?.reason === "admin_disconnect"
+          ? `Closed by ${ghost.departure.actor ?? "an administrator"}.`
+          : ghost.departure?.reason === "admin_terminate"
+            ? `Stopped by ${ghost.departure.actor ?? "an administrator"}; the process acknowledged${ghost.departure.pid ? ` (pid ${ghost.departure.pid})` : ""}.`
+            : "The connection ended."}
+        {@render successorNote(ghost.departure ?? null, false)}
+      </p>
+    {/if}
+    {#if (!ghost && onspawn) || (ontoggle && communicator.agent_ids.length)}
+      <div class="flex flex-wrap items-center gap-1">
+        {#if !ghost && onspawn}<Button variant="outline" disabled={!canRemote} onclick={() => onspawn?.(communicator.host_id)}><PlusIcon class="h-4 w-4" />Start agent</Button>{/if}
+        {#if ontoggle && communicator.agent_ids.length}<Button variant="ghost" onclick={() => ontoggle?.(communicator.id)}>{collapsed ? "Expand" : "Collapse"} agents ({communicator.agent_ids.length})</Button>{/if}
+      </div>
+    {/if}
+
+    <section>
+      <h3 class="section-label mb-1">Agents on this connection ({children.length})</h3>
+      {#if children.length === 0}
+        <p class="text-body-sm text-muted-foreground">{communicator.leases_reported > 0 ? `None has spoken to the server through it yet; the host reports ${communicator.leases_reported} local ${communicator.leases_reported === 1 ? "session" : "sessions"}.` : "None has spoken to the server through it yet."}</p>
       {:else}
-        <ul class="space-y-1">
+        <ul class="-mx-2">
           {#each children as child (child.id)}
             <li>
-              <button type="button" class="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-body-sm hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={() => onselect(child.id)}>
-                {#if isEngine(child.engine)}<EngineAvatar engine={child.engine} presence={child.presence as Presence} size="xs" />{/if}
+              <button type="button" class="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1 text-left text-body outline-hidden transition-colors duration-operator hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => onselect(child.id)}>
+                {#if isEngine(child.engine)}<EngineAvatar engine={child.engine} presence={["offline", "ended"].includes(stateOf(child)) ? "offline" : (child.presence as Presence)} size="xs" mark={needsYou(child) ? "attention" : (MARK[stateOf(child)] ?? null)} />{/if}
                 <span class="min-w-0 flex-1 truncate font-medium">{child.name}</span>
-                <span class="text-caption text-muted-foreground">{child.association.state === "stale" ? `quiet ${ageLabel(child.association.age_s)}` : stateWord(child)}</span>
+                <span class={cn("shrink-0 text-body-sm", needsYou(child) ? "font-medium text-warning" : "text-muted-foreground")}>{needsYou(child) ? "Needs you" : child.association.state === "stale" ? `quiet ${ageLabel(child.association.age_s)}` : stateWord(child)}</span>
               </button>
             </li>
           {/each}
@@ -281,49 +281,61 @@
       {/if}
     </section>
 
-    </details>
+    <MoreOptions label="Connection details">
+      <Facts label="Connection details">
+        <Fact label="Host"><a class="link" href={resolve(`hosts/${communicator.host_id}`)}>{communicator.host}</a></Fact>
+        <Fact label="OS user" value={communicator.username} />
+        <Fact label="Connection" mono><span class="flex items-center gap-1"><span title={communicator.id}>{shortId(communicator.id)}</span><CopyButton value={communicator.id} variant="ghost" size="icon" class="-my-1.5 h-8 w-8" aria-label="Copy connection id" /></span></Fact>
+        <Fact label="Connected" value={when(communicator.connected_at)} />
+        <Fact label="Last heartbeat" value={communicator.last_heartbeat_at ? ageLabel(Math.round((Date.now() - Date.parse(communicator.last_heartbeat_at)) / 1000)) : "none yet"} />
+        <Fact label="Process">{communicator.process ? `pid ${communicator.process.pid}` : "not reported"}{#if communicator.process}<span class="block text-body-sm text-muted-foreground">self-reported{communicator.process.started_at ? `, started ${formatDateTime(communicator.process.started_at)}` : ""}</span>{/if}</Fact>
+        {#if communicator.process?.runtime_id}<Fact label="Runtime" mono><span title="Hash of the owner's local socket path: the same value means the same local clients are served">{communicator.process.runtime_id.slice(0, 8)}{#if communicator.process.instance_id}{" "}<span class="text-muted-foreground">· instance {communicator.process.instance_id.slice(0, 8)}</span>{/if}</span></Fact>{/if}
+        <Fact label="Local sessions" value={communicator.leases_reported} />
+        <Fact label="Requests" value={communicator.requests} />
+        <Fact label="Last sync">{when(communicator.synced_at)}{#if communicator.sync_errors > 0}<span class="block text-destructive">{communicator.sync_errors} scope{communicator.sync_errors === 1 ? "" : "s"} failing</span>{/if}</Fact>
+        {#if communicator.remote_address}<Fact label="Address" mono value={communicator.remote_address} />{/if}
+        <Fact label="Host daemon" value={communicator.daemon_attached ? "channel attached" : "not attached"} />
+      </Facts>
+    </MoreOptions>
+
     {#if !ghost}
-      <section class="flex flex-wrap items-center gap-2 border-t bg-card pt-2">
-        <h3 class="sr-only">Control</h3>
-        <Button variant="outline" size="sm" class="justify-start text-destructive" disabled={!canPortal || communicator.health === "closing"} onclick={() => begin("disconnect", communicator.id)}>
-          Disconnect this communicator…
-        </Button>
-        <p class="text-caption text-muted-foreground">
-          {#if !canPortal}Requires the agent-sessions management permission.
-          {:else}Reconnects automatically; agents keep running.{/if}
-        </p>
-        {#if communicator.can_terminate}
-          <Button variant="outline" size="sm" class="justify-start text-destructive" disabled={!canPortal || communicator.health === "closing"} onclick={() => begin("terminate", communicator.id)}>
-            Stop the communicator process…
-          </Button>
-          <p class="text-caption text-muted-foreground">A stop acknowledgement alone does not confirm exit.</p>
-        {:else}
-          <p class="text-caption text-muted-foreground">This communicator did not announce that it can be stopped remotely, so only its connection can be closed from here.</p>
-        {/if}
+      <section class="space-y-2 border-t pt-3" aria-label="Control">
+        {@render control("disconnect", communicator.id, "Disconnect this communicator…", canPortal && communicator.health !== "closing", canPortal ? "It reconnects by itself; the agents keep running." : "Needs the agent sessions manage permission.")}
+        {#if communicator.can_terminate}{@render control("terminate", communicator.id, "Stop the communicator process…", canPortal && communicator.health !== "closing", "")}
+        {:else}<p class="text-body-sm text-muted-foreground">Its process did not announce that it can be stopped remotely.</p>{/if}
       </section>
     {/if}
   {:else if agent}
-    <!-- ── an agent session ───────────────────────────────────────────────── -->
-    <section class="space-y-3">
-      <header class="flex flex-wrap items-center gap-2">
-        {#if isEngine(agent.engine)}<EngineAvatar engine={agent.engine} presence={agent.presence as Presence} size="sm" logo />{/if}
-        <h2 class="min-w-0 break-words text-base font-semibold">{agent.name}</h2>
-        {#if ghost}<Badge variant="secondary">Ended</Badge>{:else}<Badge variant={stateVariant(agent)}>{stateWord(agent)}</Badge>{/if}
-      </header>
-
-      <p class="text-caption text-muted-foreground">{agent.username}@{agent.host}</p>
-      {#if agent.task_title}<p class="text-body-sm">{agent.task_title}</p>{/if}
-      {#if onchat}<Button size="sm" onclick={() => onchat?.(agent.id)}>Chat</Button>{/if}
-      {#if agent.address}<SupervisorStatus target={agent.address}/>{/if}
-      <details><summary class="cursor-pointer text-caption">Session details</summary>
-      <div class="rounded-md border p-3 text-body-sm">
+    {@const gone = Boolean(ghost) || ["offline", "ended"].includes(stateOf(agent))}
+    {@const needs = !ghost && needsYou(agent)}
+    <header class="flex items-start gap-3">
+      {#if isEngine(agent.engine)}<EngineAvatar engine={agent.engine} presence={gone ? "offline" : (agent.presence as Presence)} size="sm" mark={gone ? null : needs ? "attention" : (MARK[stateOf(agent)] ?? null)} logo />{/if}
+      <div class="min-w-0 flex-1">
+        <h2 class="break-words text-body font-semibold">{agent.name}</h2>
+        <p class="flex flex-wrap gap-x-1.5 text-body-sm text-muted-foreground">
+          {#if needs}<span class="font-medium text-warning">Needs you</span><span aria-hidden="true">·</span>{/if}
+          <span class={cn("tabular-nums", stateOf(agent) === "working" && !ghost ? "font-medium text-primary" : stateOf(agent) === "ready" && !ghost && "text-foreground")}>{ghost ? "Ended" : stateText(agent)}</span><span aria-hidden="true">·</span><a class="rounded-sm outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" href={resolve(`hosts/${agent.host_id}`)} title={`${agent.username}@${agent.host}`}>{hostShort(agent.host)}</a>
+        </p>
+      </div>
+      {@render closer()}
+    </header>
+    {#if agent.task_title}<p class="break-words text-body">{agent.task_title}</p>{/if}
+    {#if onchat}<Button variant="outline" class="w-fit" onclick={() => onchat?.(agent.id)}><MessageCircleIcon class="h-4 w-4" />Chat</Button>{/if}
+    {#if agent.address}<SupervisorStatus target={agent.address} />{/if}
+    <Facts label="Agent">
+      <Fact label="Directory" mono><span class="break-all">{agent.cwd}</span></Fact>
+      <Fact label="Started" value={when(agent.started_at)} />
+      {#if agent.close}<Fact label="Close request" value={agent.close.state === "acknowledged" ? "Acknowledged by the agent" : agent.close.state === "undeliverable" ? "Could not be delivered" : "Waiting for the agent"} />{/if}
+    </Facts>
+    <MoreOptions label="Session details">
+      <div class="text-body">
         {#if agent.association.state === "unattributed"}
           <p class="font-medium">Communicator not established</p>
-          <p class="text-muted-foreground">The current connection set has no request evidence linking this session to a communicator. This does not prove a direct connection. {agent.presence === "offline" || agent.presence === "ended" ? "This session is offline; its retained record is not an active server connection." : "After an API restart or communicator reconnect, the link returns when a qualifying session request is observed. There is no guaranteed reconnection time for an idle session."}</p>
+          <p class="text-body-sm text-muted-foreground">No request links this session to a connection yet. This does not prove a direct connection. {gone ? "This session is offline; its retained record is not an active server connection." : "The link returns with the session's next request."}</p>
         {:else if parent}
-          <p class="font-medium">Carried by <button type="button" class="underline underline-offset-2" onclick={() => onselect(parent.id)}>{communicatorLabel(parent)}</button></p>
-          <p class="text-muted-foreground">
-            {agent.association.state === "attributed" ? "Its requests were last seen on that connection" : "Its requests have not been seen on that connection since"}
+          <p class="font-medium">Carried by <button type="button" class="link break-all text-left" onclick={() => onselect(parent.id)}>{communicatorLabel(parent)}</button></p>
+          <p class="text-body-sm text-muted-foreground">
+            {agent.association.state === "attributed" ? "Its requests were last seen there" : "Its requests have not been seen there since"}
             {ageLabel(agent.association.age_s)}.
             {#if agent.association.also_seen_on.length > 0}Also seen on {agent.association.also_seen_on.length} other connection{agent.association.also_seen_on.length === 1 ? "" : "s"} during a redial.{/if}
           </p>
@@ -331,35 +343,26 @@
           <p class="font-medium">Carried by a communicator that has since disconnected</p>
         {/if}
       </div>
-
-      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-body-sm">
-        <dt class="text-muted-foreground">Engine</dt><dd>{isEngine(agent.engine) ? engineLabel(agent.engine) : agent.engine}</dd>
-        <dt class="text-muted-foreground">Host</dt><dd class="break-words">{agent.host}</dd>
-        <dt class="text-muted-foreground">OS user</dt><dd>{agent.username}</dd>
-        {#if agent.address}<dt class="text-muted-foreground">Address</dt><dd class="break-all font-mono text-caption">{agent.address}</dd>{/if}
-        <dt class="text-muted-foreground">Session</dt>
-        <dd class="flex items-center gap-1 font-mono text-caption"><span title={agent.id}>{shortId(agent.id)}</span><CopyButton value={agent.id} variant="ghost" size="icon" class="h-6 w-6" aria-label="Copy session id" /></dd>
-        {#if agent.binding_generation !== null}<dt class="text-muted-foreground">Binding</dt><dd>generation {agent.binding_generation}</dd>{/if}
-        <dt class="text-muted-foreground">Kind</dt><dd>{agent.invocation_kind}{agent.daemon ? " · launched by host daemon" : ""}</dd>
-        <dt class="text-muted-foreground">Directory</dt><dd class="break-all font-mono text-caption">{agent.cwd}</dd>
-        <dt class="text-muted-foreground">Started</dt><dd>{when(agent.started_at)}</dd>
-        <dt class="text-muted-foreground">Heartbeat</dt><dd>{ageLabel(agent.heartbeat_age_s)}</dd>
-        {#if agent.close}<dt class="text-muted-foreground">Close request</dt><dd>{agent.close.state === "acknowledged" ? "acknowledged by the agent" : agent.close.state === "undeliverable" ? "could not be delivered" : "waiting for the agent"}</dd>{/if}
-      </dl></details>
-    </section>
+      <Facts label="Session details">
+        <Fact label="Engine" value={isEngine(agent.engine) ? engineLabel(agent.engine) : agent.engine} />
+        <Fact label="Host" value={agent.host} />
+        <Fact label="OS user" value={agent.username} />
+        {#if agent.address}<Fact label="Address" mono><span class="break-all">{agent.address}</span></Fact>{/if}
+        <Fact label="Session" mono><span class="flex items-center gap-1"><span title={agent.id}>{shortId(agent.id)}</span><CopyButton value={agent.id} variant="ghost" size="icon" class="-my-1.5 h-8 w-8" aria-label="Copy session id" /></span></Fact>
+        {#if agent.binding_generation !== null}<Fact label="Binding" value={`generation ${agent.binding_generation}`} />{/if}
+        <Fact label="Kind" value={`${agent.invocation_kind}${agent.daemon ? " · launched by host daemon" : ""}`} />
+        <Fact label="Heartbeat" value={ageLabel(agent.heartbeat_age_s)} />
+      </Facts>
+    </MoreOptions>
 
     {#if !ghost}
-      <section class="flex flex-wrap items-center gap-2 border-t bg-card pt-2">
-        <h3 class="sr-only">Control</h3>
-        <Button variant="outline" size="sm" class="justify-start" disabled={!canPortal || !agent.actions.request_close.allowed} onclick={() => begin("request_close", agent.id)}>Ask the agent to close…</Button>
-        {#if !agent.actions.request_close.allowed}<p class="text-caption text-muted-foreground">{actionReason(agent.actions.request_close.reason)}</p>{/if}
-        <Button variant="outline" size="sm" class="justify-start text-destructive" disabled={agent.native_control ? !canPortal || !agent.native_control.available : !canRemote || !agent.actions.stop_process.allowed} onclick={() => begin("stop_process", agent.id)}>Stop the process…</Button>
-        {#if agent.native_control}<p class="text-caption text-muted-foreground">Native process: {agent.native_control.status}</p>{:else if !agent.actions.stop_process.allowed}<p class="text-caption text-muted-foreground">{actionReason(agent.actions.stop_process.reason)}</p>{/if}
-        <details><summary class="cursor-pointer text-caption">More actions</summary>
-        <Button variant="outline" size="sm" class="justify-start text-destructive" disabled={!canPortal || !agent.actions.end_record.allowed} onclick={() => begin("end_record", agent.id)}>End the session record…</Button>
-        <p class="text-caption text-muted-foreground">
-          {#if !canPortal}Requires the agent-sessions management permission.{:else}Ending the record changes what the server believes; it does not signal the agent's process.{/if}
-        </p></details>
+      <section class="space-y-2 border-t pt-3" aria-label="Control">
+        {@render control("request_close", agent.id, "Ask the agent to close…", canPortal && agent.actions.request_close.allowed, agent.actions.request_close.allowed ? "" : actionReason(agent.actions.request_close.reason))}
+        {@render control("stop_process", agent.id, "Stop the process…", agent.native_control ? canPortal && agent.native_control.available : canRemote && agent.actions.stop_process.allowed, agent.native_control ? (agent.native_control.available ? "" : `Native process: ${agent.native_control.status}`) : agent.actions.stop_process.allowed ? "" : actionReason(agent.actions.stop_process.reason))}
+        <MoreOptions label="More actions">
+          {@render control("end_record", agent.id, "End the session record…", canPortal && agent.actions.end_record.allowed, "Changes what the server believes; the process is not touched.")}
+        </MoreOptions>
+        {#if !canPortal}<p class="text-body-sm text-muted-foreground">Stopping needs the agent sessions manage permission.</p>{/if}
       </section>
     {/if}
   {/if}
@@ -372,12 +375,11 @@
       bind:note
       withNote
       title="Disconnect this communicator?"
-      description="Closes the server connection of one communicator. This is a transport reset, not a shutdown."
       target={[
         { label: "Communicator", value: targetCommunicator ? communicatorLabel(targetCommunicator) : "—" },
-        { label: "Host", value: targetCommunicator?.host ?? "—" },
+        { label: "OS user", value: targetCommunicator?.username ?? "—" },
         { label: "Version", value: targetCommunicator ? `cxx ${targetCommunicator.version}` : "—" },
-        { label: "Connection", value: action.id },
+        { label: "Connection", value: action.id, mono: true },
       ]}
       affected={{
         heading: `Agents carried by this connection (${action.affected.length})`,
@@ -385,10 +387,8 @@
         empty: "No session traffic has been seen on this connection.",
       }}
       effects={[
-        "Only this connection closes. Other communicators and the server are unaffected.",
-        "The communicator process keeps running and redials within 1–30 s. Agent sessions keep running.",
-        "Requests in flight on this connection finish as “outcome unknown”; callers verify before retrying, so nothing is replayed.",
-        "To stop a session itself, select that agent instead.",
+        "Only this connection closes: the process redials within 1–30 s and the agents keep running.",
+        "Requests in flight end as “outcome unknown”; nothing is replayed.",
       ]}
       confirmLabel="Disconnect"
       pendingLabel="Closing connection…"
@@ -412,12 +412,11 @@
       bind:note
       withNote
       title="Stop this communicator's process?"
-      description="Asks this communicator owner process, and only it, to exit. The result says what the server observed: an acknowledgement and a closed connection — not a process exit, which it cannot see."
       target={[
         { label: "Communicator", value: targetCommunicator ? communicatorLabel(targetCommunicator) : "—" },
-        { label: "Host", value: targetCommunicator?.host ?? "—" },
+        { label: "OS user", value: targetCommunicator?.username ?? "—" },
         { label: "Process", value: targetCommunicator?.process ? `pid ${targetCommunicator.process.pid} (self-reported)` : "not reported" },
-        { label: "Connection", value: action.id },
+        { label: "Connection", value: action.id, mono: true },
       ]}
       affected={{
         heading: `Agents carried by this connection (${action.affected.length})`,
@@ -425,10 +424,9 @@
         empty: "No session traffic has been seen on this connection.",
       }}
       effects={[
-        "Only this communicator process is asked to stop. Native agent sessions are not signalled and keep running.",
-        "The process stops admitting new work, then lets in-flight local requests finish for up to 3 s; the rest come back as “outcome unknown” and are never replayed.",
-        "A surviving client (or an attached host daemon) starts a new communicator on its next managed call.",
-        "If the process does not answer, nothing is claimed: it is reported as unacknowledged.",
+        "Native agent sessions are not signalled and keep running.",
+        "Requests in flight get up to 3 s; the rest end as “outcome unknown” and are never replayed.",
+        "The next managed call on the host starts a new communicator.",
       ]}
       confirmLabel="Stop process"
       pendingLabel="Waiting for the process to acknowledge…"
@@ -454,30 +452,25 @@
       bind:note
       withNote={action.kind !== "stop_process"}
       title={action.kind === "request_close" ? "Ask this agent to close?" : action.kind === "stop_process" ? "Stop this agent's process?" : "End this session's record?"}
-      description={action.kind === "request_close"
-        ? "Queues a close request for the agent to honour in its own time."
-        : action.kind === "stop_process"
-          ? targetAgent?.native_control ? "Stops the native process owned by this session’s wrapper." : "Asks the host daemon that launched this session to stop its process."
-          : "Marks the session ended on the server, even if the agent can no longer be reached."}
       target={[
         { label: "Agent", value: targetAgent?.name ?? "—" },
         { label: "Engine", value: targetAgent ? (isEngine(targetAgent.engine) ? engineLabel(targetAgent.engine) : targetAgent.engine) : "—" },
         { label: "Host", value: targetAgent ? `${targetAgent.username}@${targetAgent.host}` : "—" },
-        { label: "Session", value: action.id },
+        { label: "Session", value: action.id, mono: true },
       ]}
       effects={action.kind === "request_close"
         ? [
-            "The agent finishes its current turn, then sees the request. Nothing is interrupted.",
-            "If it never listens again the request stays pending; use “End the session record” as the escalation.",
+            "It finishes its current turn, then sees the request. Nothing is interrupted.",
+            "If it never listens again, the request stays pending; then end the session record instead.",
           ]
         : action.kind === "stop_process"
           ? [
-              "Unstarted work for this session is cancelled; a running turn is stopped by the daemon.",
-              targetAgent?.native_control ? "TERM is followed by KILL after five seconds. Recovery of this execution is disabled. Other sessions and the terminal shell are not targeted." : "Only sessions launched by a host daemon can be stopped this way. The stop is recorded on the daemon session.",
+              targetAgent?.native_control ? "The wrapper that owns the process sends TERM, then KILL after five seconds if needed." : "The host daemon that launched this session stops its process; a running turn ends.",
+              targetAgent?.native_control ? "Recovery of this execution is disabled. Other sessions and the terminal are not touched." : "Work that has not started is cancelled.",
             ]
           : [
               "The server stops treating the session as live straight away.",
-              "The agent's process is not signalled. It stops being served and may keep running locally until it exits.",
+              "Its process is not signalled and may keep running on the host until it exits.",
             ]}
       confirmLabel={action.kind === "request_close" ? "Send close request" : action.kind === "stop_process" ? "Stop process" : "End record"}
       pendingLabel={action.kind === "request_close" ? "Sending…" : action.kind === "stop_process" ? "Stopping…" : "Ending…"}

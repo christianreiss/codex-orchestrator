@@ -153,7 +153,7 @@ describe("transfer mutations", () => {
     assert.deepEqual(invalidations, [["transfers"]]);
   });
 
-  it("sends the limits as one payload, since the server refuses an incoherent set", async () => {
+  it("sends the limits it is given and nothing else; the server keeps the others", async () => {
     const built = asMutation(transfers.transferLimitsMutation());
     await built.mutationFn({ default_ttl_seconds: 600, max_ttl_seconds: 3600 });
     assert.deepEqual(calls, [
@@ -193,6 +193,7 @@ describe("presentation helpers", () => {
     assert.equal(transfers.formatDuration(3600), "1 hour");
     assert.equal(transfers.formatDuration(7200), "2 hours");
     assert.equal(transfers.formatDuration(600), "10 minutes");
+    assert.equal(transfers.formatDuration(60), "1 minute");
     assert.equal(transfers.formatDuration(90), "90 seconds");
   });
 
@@ -221,7 +222,7 @@ describe("presentation helpers", () => {
       }),
       "Downloaded by admin 7",
     );
-    // The sweeper is not a person and must not be rendered as one.
+    // Nobody removes an expired file by hand, so no actor is named.
     assert.equal(
       transfers.transferActionLabel({
         ...base,
@@ -229,7 +230,7 @@ describe("presentation helpers", () => {
         actor_kind: "system",
         actor_label: "sweeper",
       }),
-      "Expired and swept",
+      "Time was up, removed",
     );
     // An agent that did not say who it was still has to render.
     assert.equal(

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { chooseOption } from './select-option';
 
 for (const width of [320, 1440]) test(`Codex Terra uses its native default and persists explicit Ultra (${width}px)`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
@@ -29,16 +30,19 @@ for (const width of [320, 1440]) test(`Codex Terra uses its native default and p
   });
   await page.goto('/admin/engines?engine=codex');
   const region = page.getByRole('region', { name: 'Codex', exact: true });
-  const terra = region.getByRole('radio', { name: 'GPT-6.1 Terra', exact: true });
-  await expect(terra).toBeEnabled(); await terra.check({ force: true });
+  const model = region.getByRole('combobox', { name: 'Default model', exact: true }), effort = region.getByRole('combobox', { name: 'Effort', exact: true });
+  await expect(model).toBeEnabled(); await chooseOption(model, 'GPT-6.1 Terra');
   await expect.poll(() => selected).toEqual({ model: 'gpt-6.1-terra', reasoning_effort: 'low' });
-  await expect(region.locator('input[name="codex-quick-effort"][value="low"]')).toBeChecked();
-  await region.locator('input[name="codex-quick-effort"][value="ultra"]').check({ force: true });
+  await expect(effort).toHaveText('Low (default)');
+  await expect(effort).toBeEnabled(); await chooseOption(effort, 'Ultra');
   await expect.poll(() => selected.reasoning_effort).toBe('ultra');
-  await page.reload(); await expect(terra).toBeChecked();
-  await expect(region.locator('input[name="codex-quick-effort"][value="ultra"]')).toBeChecked();
+  await page.reload(); await expect(model).toHaveText('GPT-6.1 Terra');
+  await expect(effort).toHaveText('Ultra');
+  await model.click();
+  await expect(page.getByRole('option', { name: 'GPT-6 Astra', exact: true })).toBeEnabled();
   // GPT-5.6 Terra is deprecated: it heals to 6.1 Terra and the server catalog no longer offers it.
-  await expect(region.getByRole('radio', { name: 'GPT-5.6 Terra', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'GPT-5.6 Terra', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   expect(writes).toEqual([{ model: 'gpt-6.1-terra', reasoning_effort: 'low' }, { model: 'gpt-6.1-terra', reasoning_effort: 'ultra' }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

@@ -329,7 +329,7 @@ Full screens, no dialogs: Welcome (Scan QR, Paste pairing text, "Where do I get 
 pasted, so the one-time sign-in and the raw JSON are never shown; the JSON itself is still accepted), Confirm (server
 host, editable device name; `pairing_invalid` reads "This code expired or was used"), the notification
 permission (rationale; "Not now" allowed), then Chats. Pairing codes come from the console:
-Account → Companion devices → Pair companion device. The QR is valid for five minutes.
+My account → Companion devices → Pair companion device. The QR is valid for five minutes.
 
 The app trusts the system certificate store only. When the server's certificate does not chain to it (a
 private authority, or `--tls selfsigned`), Confirm explains that and offers "Trust certificates installed on
@@ -459,8 +459,8 @@ unknown ones.
    A private authority is accepted only after the user confirmed it while pairing (see Pairing). Proxy
    `/admin/companion/*` and `/companion/v1/*`, keeping WebSocket upgrades, SSE streaming (older apps) and the
    Authorization header.
-5. Deploy with the regular workflow; migrations apply on boot. Enable **Agent sessions** in Active
-   Clients for chat.
+5. Deploy with the regular workflow; migrations apply on boot. For chat, turn on **Agent sessions**
+   under **Settings → Agents**.
 
 Without Firebase, pairing, chat and in-app approvals still work, and the console and app say that push
 is not configured.

@@ -1,91 +1,75 @@
 <script lang="ts">
-  /**
-   * History & publishing: which stored version hosts are handed, how many
-   * versions are kept, and the version list (click one to preview, then restore).
-   * None of it changes the draft, so the live preview does not react to it.
-   */
-  import History from "@lucide/svelte/icons/history";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { relativeTime } from "#lib/utils/format.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
+  /** History and publishing: which version hosts get, the versions to look at and go back to, how many are kept. None of it touches the draft. */
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import Lock from "@lucide/svelte/icons/lock";
+  import { SaveState, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
-  import * as Select from "#lib/components/ui/select/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import type { RulesHistoryState } from "./rules-history.svelte";
 
-  let { open = $bindable(), history }: { open: boolean; history: RulesHistoryState } = $props();
-  const canManage = $derived($authStore.can("content.manage"));
-  const readOnlyReason = $derived(canManage ? undefined : "Needs content.manage");
+  let { open = $bindable(), history, readonly = false }: { open: boolean; history: RulesHistoryState; readonly?: boolean } = $props();
+
+  /** The server lists the newest 50; an older one is opened by its number. */
+  const LISTED = 50;
+  let older = $state<number | null>(null);
+  let keepDraft = $state<number | null>(null);
+  const keep = $derived(keepDraft ?? history.keep ?? 0);
+  const valid = $derived(Number.isInteger(keep) && keep >= 0 && keep <= 200);
+  const dropped = $derived(valid && keep > 0 ? Math.max(0, history.versions.length - keep) : 0);
 </script>
 
 <Sheet.Root bind:open>
-  <Sheet.Content side="right" class="flex w-full flex-col gap-4 sm:max-w-md">
+  <Sheet.Content side="right" class="flex w-full flex-col sm:max-w-md">
     <Sheet.Header>
-      <Sheet.Title class="flex items-center gap-2"><History class="h-4 w-4" />History &amp; publishing</Sheet.Title>
-      <Sheet.Description>Every save is kept as a version. These controls decide which one hosts get; they do not change the draft.</Sheet.Description>
+      <Sheet.Title>History &amp; publishing</Sheet.Title>
+      <Sheet.Description class={history.locked ? "sr-only" : undefined}>{history.locked ? "Hosts stay on one version" : "Hosts get the latest version."}</Sheet.Description>
     </Sheet.Header>
 
-    <div class="min-h-0 flex-1 space-y-5 overflow-y-auto">
-      <section class="space-y-2" aria-labelledby="rules-versions-title">
-        <h3 id="rules-versions-title" class="text-h2">Version history</h3>
-        <p class="text-body-sm text-muted-foreground">Click a version to preview it before restoring. There is no one-click restore.</p>
-        {#if history.versions.length === 0}
-          <p class="text-body-sm text-muted-foreground">No versions yet.</p>
-        {:else}
-          <ul class="divide-y rounded-md border">
-            {#each history.versions as version (version.id)}
-              <li>
-                <button type="button" class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted/50" disabled={history.loadingVersion} onclick={() => history.loadVersion(version.id)}>
-                  <span class="min-w-0">
-                    <span class="font-mono text-body-sm">#{version.id}</span>
-                    <span class="ml-2 text-body-sm text-muted-foreground">{version.updated_at ? relativeTime(version.updated_at) : "—"}</span>
-                  </span>
-                  {#if version.is_served}
-                    <Badge variant="success">served</Badge>
-                  {:else if version.is_latest}
-                    <Badge variant="secondary">latest</Badge>
-                  {/if}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
-
-      <section class="space-y-2" aria-labelledby="rules-serve-title">
-        <h3 id="rules-serve-title" class="text-h2">Which version hosts get</h3>
-        <p class="text-body-sm text-muted-foreground">
-          <strong class="font-medium text-foreground">Latest</strong>: hosts always get the newest saved version.
-          <strong class="font-medium text-foreground">Locked</strong>: hosts keep getting one chosen version, even if you save newer ones, until you switch back. (Serve mode.)
-        </p>
-        <Select.Root type="single" bind:value={history.serveMode as string} disabled={!canManage}>
-          <Select.Trigger aria-label="Serve mode">
-            <span>{history.serveMode === "locked" ? "Locked at version" : "Latest"}</span>
-          </Select.Trigger>
-          <Select.Content>
-            <Select.Item value="latest" label="Latest" />
-            <Select.Item value="locked" label="Locked at version" />
-          </Select.Content>
-        </Select.Root>
-        {#if history.serveMode === "locked"}
-          <Input class="max-w-xs" aria-label="Locked version ID" type="number" placeholder="Version ID" bind:value={history.serveLockedId} min={1} disabled={!canManage} />
-        {/if}
-        <Button size="sm" onclick={() => history.applyServeMode()} disabled={history.serving || !canManage} title={readOnlyReason}>Apply</Button>
-      </section>
-
-      <section class="space-y-2" aria-labelledby="rules-retention-title">
-        <h3 id="rules-retention-title" class="text-h2">Retention</h3>
-        <div class="flex items-end gap-2">
-          <div class="flex-1 space-y-1.5">
-            <Label for="retention-days">Versions to keep</Label>
-            <Input class="max-w-xs" id="retention-days" type="number" min={0} max={200} bind:value={history.retentionInput} disabled={!canManage} />
-          </div>
-          <Button size="sm" variant="outline" onclick={() => history.saveRetention()} disabled={history.savingRetention || !canManage} title={readOnlyReason}>Save retention</Button>
+    <div class="space-y-8">
+      {#if history.locked}
+        <div class="flex items-center gap-3 rounded-lg bg-muted px-4 py-3">
+          <Lock class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <p class="min-w-0 flex-1 text-body">Hosts are locked to #{history.currentVersionId ?? "?"}.</p>
+          <Button size="sm" variant="outline" disabled={history.serving || readonly} onclick={() => history.serveLatest()}>Serve latest</Button>
         </div>
-        <p class="text-body-sm text-muted-foreground">Older versions beyond this count are pruned. 0 keeps every version.</p>
-      </section>
+      {/if}
+
+      {#if history.versions.length === 0}
+        <StateBlock state="empty" message="No versions yet" description="Every save is kept as one." />
+      {:else}
+        <ul class="-mx-2 divide-y" aria-label="Versions">
+          {#each history.versions as version (version.id)}
+            <li>
+              <button type="button" class="flex min-h-11 w-full items-center gap-3 rounded-md px-2 text-left text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-60" disabled={history.loadingVersion} onclick={() => history.loadVersion(version.id)}>
+                <span class="w-12 shrink-0 font-medium tabular-nums">#{version.id}</span>
+                <span class="min-w-0 flex-1 text-muted-foreground"><Timestamp value={version.updated_at} /></span>
+                {#if version.is_served}<span class="text-body-sm">Hosts get this</span>{:else if version.is_latest}<span class="text-body-sm text-muted-foreground">Latest</span>{/if}
+                <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              </button>
+            </li>
+          {/each}
+        </ul>
+        {#if history.versions.length >= LISTED}
+          <form class="flex items-end gap-2" novalidate onsubmit={(event) => { event.preventDefault(); if (older && Number.isInteger(older) && older > 0) history.loadVersion(older); }}>
+            <FormField id="older-version" label="An older version"><Input id="older-version" type="number" min={1} class="w-28" placeholder="Number" bind:value={older} /></FormField>
+            <Button type="submit" variant="outline" disabled={!older || history.loadingVersion}>Open</Button>
+          </form>
+        {/if}
+      {/if}
+
+      <form novalidate onsubmit={(event) => { event.preventDefault(); if (valid && !readonly) { history.saveRetention(keep); keepDraft = null; } }}>
+        <FormField id="retention-days" label="Versions to keep" hint={dropped > 0 ? `Saving deletes the ${dropped === 1 ? "oldest version" : `${dropped} oldest versions`} for good.` : "0 keeps every version."} error={valid ? undefined : "A whole number from 0 to 200."}>
+          {#snippet children({ describedBy, invalid })}
+            <div class="flex items-center gap-2">
+              <Input id="retention-days" type="number" min={0} max={200} class="w-24 tabular-nums" aria-describedby={describedBy} aria-invalid={invalid} disabled={readonly} bind:value={() => keep, (next) => (keepDraft = Number(next))} />
+              <Button type="submit" variant="outline" disabled={readonly || !valid || keep === history.keep || history.savingRetention}>Save</Button>
+              <SaveState pending={history.savingRetention} saved={history.savedRetention && keepDraft === null} />
+            </div>
+          {/snippet}
+        </FormField>
+      </form>
     </div>
   </Sheet.Content>
 </Sheet.Root>

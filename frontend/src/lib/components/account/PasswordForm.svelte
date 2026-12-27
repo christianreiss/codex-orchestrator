@@ -1,128 +1,69 @@
+<script lang="ts" module>
+  export const emptyPassword = () => ({ current: "", next: "", confirm: "" });
+</script>
+
 <script lang="ts">
+  /** Changes your password. The draft belongs to the page, so it is still there after the row was closed. */
+  import { createMutation } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
+  import PasswordFields from "#lib/components/access/PasswordFields.svelte";
+  import { EditorForm } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
-  import { FormField } from "#lib/components/ui/form-field/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
-  import { ApiError } from "#lib/api/client.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
   import { changePassword, requestPasswordReset } from "#lib/api/account.ts";
+  import { passwordSchema } from "#lib/constants/password.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { PASSWORD_RULES, passwordSchema } from "#lib/constants/password.ts";
-  import Check from "@lucide/svelte/icons/check";
-  import X from "@lucide/svelte/icons/x";
 
-  let current = $state("");
-  let next = $state("");
-  let confirm = $state("");
-  let submitting = $state(false);
-  let saved = $state(false);
-  let formError = $state<string | null>(null);
-  let fieldErrors = $state<Record<string, string | undefined>>({});
+  let { draft = $bindable() }: { draft: ReturnType<typeof emptyPassword> } = $props();
+  let errors = $state<{ current?: string; password?: string; confirm?: string }>({});
+  const dirty = $derived(!!(draft.current || draft.next || draft.confirm));
 
-  // Live confirm match, only once the user has typed in both fields.
-  const matchState = $derived(!confirm || !next ? null : confirm === next ? "match" : "mismatch");
-  const rules = $derived(PASSWORD_RULES.map((rule) => ({ label: rule.label, ok: rule.test(next) })));
-
-  function validate(): boolean {
-    fieldErrors = {};
-    if (!current) fieldErrors.current = "Required";
-    const parsed = passwordSchema.safeParse(next);
-    if (!parsed.success) fieldErrors.next = parsed.error.issues[0]?.message ?? "Invalid";
-    if (!confirm) fieldErrors.confirm = "Required";
-    else if (confirm !== next) fieldErrors.confirm = "Does not match";
-    return Object.keys(fieldErrors).length === 0;
-  }
-
-  async function onSubmit(event: SubmitEvent) {
-    event.preventDefault();
-    formError = null;
-    saved = false;
-    if (!validate()) return;
-    submitting = true;
-    try {
-      await changePassword({ current_password: current, new_password: next, confirm_password: confirm });
-      saved = true;
-      toast.success("Password changed");
-      current = next = confirm = "";
-    } catch (err) {
-      formError = err instanceof Error ? err.message : "Failed to change password.";
-    } finally {
-      submitting = false;
-    }
+  const change = createMutation<unknown, Error, ReturnType<typeof emptyPassword>>(() => ({
+    mutationFn: ({ current, next, confirm }) => changePassword({ current_password: current, new_password: next, confirm_password: confirm }),
+    onSuccess: () => { draft = emptyPassword(); toast.success("Password changed"); },
+  }));
+  function save(): void {
+    const policy = passwordSchema.safeParse(draft.next);
+    errors = {
+      current: draft.current ? undefined : "Enter your current password.",
+      password: policy.success ? undefined : (policy.error.issues[0]?.message ?? "Choose another password."),
+      confirm: !draft.confirm ? "Repeat the new password." : draft.confirm === draft.next ? undefined : "Passwords do not match",
+    };
+    if (!errors.current && !errors.password && !errors.confirm) change.mutate($state.snapshot(draft));
   }
 
   let resetOpen = $state(false);
-  let resetSubmitting = $state(false);
-  const currentUsername = $derived($authStore.user?.username ?? "");
-
-  async function onConfirmReset() {
-    const username = currentUsername.trim();
-    if (!username) {
-      toast.error("No signed-in user.");
-      return;
-    }
-    resetSubmitting = true;
-    try {
-      await requestPasswordReset({ username });
-      toast.success("Reset email sent if a recovery address is configured.");
-      resetOpen = false;
-    } catch (err) {
-      formError = err instanceof ApiError ? err.message : "Could not request a reset.";
-      resetOpen = false;
-    } finally {
-      resetSubmitting = false;
-    }
-  }
+  const username = $derived($authStore.user?.username.trim() ?? "");
+  const reset = createMutation<unknown, Error, string>(() => ({
+    mutationFn: (name) => requestPasswordReset({ username: name }),
+    onSuccess: () => { resetOpen = false; },
+  }));
 </script>
 
-<form class="max-w-md space-y-3" onsubmit={onSubmit} novalidate aria-label="Change password">
-  {#if saved}<p role="status" class="text-body-sm text-success">Password changed.</p>{/if}
-  {#if formError}
-    <Alert variant="destructive"><AlertDescription>{formError}</AlertDescription></Alert>
-  {/if}
-
-  <p class="text-body-sm text-muted-foreground" data-testid="password-change-scope">Your other sessions end, and paired phones and connected apps are signed out too.</p>
-
-  <FormField id="current" label="Current password" error={fieldErrors.current}>
-    <Input id="current" type="password" autocomplete="current-password" bind:value={current} aria-invalid={fieldErrors.current ? "true" : undefined} />
-  </FormField>
-
-  <FormField id="next" label="New password" error={fieldErrors.next}>
-    <Input id="next" type="password" autocomplete="new-password" bind:value={next} aria-invalid={fieldErrors.next ? "true" : undefined} />
-    <ul class="mt-1 space-y-0.5 text-caption">
-      {#each rules as rule (rule.label)}
-        <li class="flex items-center gap-1.5 {rule.ok ? 'text-success' : 'text-muted-foreground'}">
-          {#if rule.ok}<Check class="h-3.5 w-3.5" />{:else}<X class="h-3.5 w-3.5 opacity-50" />{/if}
-          <span>{rule.label}</span>
-        </li>
-      {/each}
-    </ul>
-  </FormField>
-
-  <FormField id="confirm" label="Confirm new password" error={matchState === "mismatch" ? undefined : fieldErrors.confirm}>
-    <Input id="confirm" type="password" autocomplete="new-password" bind:value={confirm} aria-invalid={fieldErrors.confirm ? "true" : undefined} />
-    {#if matchState === "match"}
-      <p class="flex items-center gap-1.5 text-caption text-success"><Check class="h-3.5 w-3.5" /> Passwords match</p>
-    {:else if matchState === "mismatch"}
-      <p class="flex items-center gap-1.5 text-caption text-destructive"><X class="h-3.5 w-3.5" /> Passwords do not match</p>
-    {/if}
-  </FormField>
-
-  <div class="flex flex-wrap items-center gap-2">
-    <Button type="submit" disabled={submitting}>{submitting ? "Saving…" : "Change password"}</Button>
-    <!-- Without a mail server the link would go nowhere (D-1). -->
-    {#if $authStore.passwordReset !== "unavailable"}
-      <Button type="button" variant="ghost" onclick={() => (resetOpen = true)}>Lost access? Reset by email</Button>
-    {/if}
+<EditorForm label="Change password" {dirty} pending={change.isPending} saved={change.isSuccess} savedLabel="Password changed" error={change.error} saveLabel="Change password" resetLabel="Clear" onSave={save} onReset={() => { draft = emptyPassword(); errors = {}; change.reset(); }}>
+  <div class="space-y-4 sm:max-w-sm">
+    <FormField id="current" label="Current password" error={errors.current}>
+      {#snippet children(f)}<Input id="current" type="password" autocomplete="current-password" bind:value={draft.current} disabled={change.isPending} aria-invalid={f.invalid} aria-describedby={f.describedBy} />{/snippet}
+    </FormField>
+    <PasswordFields id="next" label="New password" confirmLabel="Confirm new password" bind:password={draft.next} bind:confirm={draft.confirm} {errors} disabled={change.isPending} />
   </div>
-</form>
+  <p class="text-body-sm text-muted-foreground" data-testid="password-change-scope">Your other sessions, paired phones and connected apps are then signed out.</p>
+  {#snippet more()}
+    <!-- Without a mail server the email would go nowhere (D-1). -->
+    {#if $authStore.passwordReset !== "unavailable" && username}<Button type="button" variant="ghost" size="sm" onclick={() => { reset.reset(); resetOpen = true; }}>Forgot it? Reset by email</Button>{/if}
+  {/snippet}
+</EditorForm>
+<!-- It never says whether there is an address: that would tell who has one. -->
+{#if reset.isSuccess}<p role="status" class="mt-3 text-body-sm">Reset requested. The email arrives if a recovery address is set up.</p>{/if}
 
 <ConfirmDialog
   bind:open={resetOpen}
-  title="Send password reset?"
-  description="We will email a one-time token to the admin recovery address on file. Use this only if you have lost the ability to sign in normally."
-  confirmLabel={currentUsername ? "Send reset email" : "No signed-in user"}
-  busy={resetSubmitting}
-  onConfirm={onConfirmReset}
+  title="Reset your password by email?"
+  description="A one-time token goes to the recovery address on file."
+  confirmLabel="Send reset email"
+  busy={reset.isPending}
+  error={reset.error ? `Could not request a reset: ${reset.error.message}` : null}
+  onConfirm={() => reset.mutate(username)}
 />

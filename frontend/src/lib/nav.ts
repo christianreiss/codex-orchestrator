@@ -1,34 +1,38 @@
 /**
  * The console route registry.
  *
- * Navigation is deliberately data rather than markup: the desktop rail,
- * mobile sheet, command palette, breadcrumbs, document titles and active
+ * Navigation is data rather than markup: the sidebar, the settings menu, the
+ * phone menu, the command palette, breadcrumbs, document titles and active
  * states all consume the same records. A page gets one stable id and one
- * owner; labels are never copied into an individual shell component.
+ * place; labels are never copied into an individual shell component.
  *
- * Two levels: `NAV` is every page (what the palette and breadcrumbs address),
- * `HUBS` groups those pages into the handful of rail entries. The rail lists
- * the active hub's pages as indented children and the mobile sheet lists every
- * hub's pages, so a page carries at most one in-page tab row of its own (an
- * engine, a settings group, a project view). The `routes/(hub)` directories
- * only keep the source tree in the same shape; no URL depends on the grouping.
+ * Three places exist, and every page has exactly one (`NAV-1`):
+ *
+ *   `rail`      a destination in the sidebar, always visible under its plain
+ *               name. A group adds a quiet heading; it never folds.
+ *   `parent`    a page that belongs to a rail destination (Questions under
+ *               Projects) or to Settings (Usage limits). Its parent's tabs or
+ *               the settings menu list it, and the parent stays lit.
+ *   `help`      the manual, beside the account in the sidebar's foot.
+ *
+ * The `routes/(group)` directories only keep the source tree tidy; no URL
+ * depends on the grouping.
  */
 import {
-  Activity,
+  Archive,
   BookOpen,
   Bot,
   CalendarClock,
+  CircleArrowUp,
   CircleUser,
-  Cpu,
-  FolderKanban,
-  GitMerge,
   FileUp,
   Gauge,
+  GitMerge,
   History,
+  House,
   KeyRound,
-  Lightbulb,
-  LayoutDashboard,
   Library,
+  Lightbulb,
   ListChecks,
   Lock,
   MessageSquareShare,
@@ -39,40 +43,33 @@ import {
   ScrollText,
   Server,
   Settings,
-  SquareKanban,
-  ShieldCheck,
   SlidersHorizontal,
+  SquareKanban,
+  SquareTerminal,
   UserRoundCog,
   Users,
-  Waypoints,
   Workflow,
 } from "@lucide/svelte";
 import type { Component } from "svelte";
 import type { Engine } from "#lib/constants/engines.ts";
+import { SETTINGS_GROUP_LABEL, isSettingsGroup, type SettingsGroup } from "#lib/components/settings/settings-anchors.ts";
 
-export type HubId =
-  | "overview"
-  | "agents"
-  | "projects"
-  | "hosts"
-  | "coordination"
-  | "activity"
-  | "providers"
-  | "library"
-  | "access";
-
-/** A page belongs to exactly one hub; footer pages belong to none. */
-export type NavGroup = HubId | "Utilities";
-
-export type HubSection = "Operate" | "Configure";
+/** The sidebar's groups, in order. `main` carries no heading: it is what the console is about. */
+export type RailGroupId = "main" | "automation" | "between" | "knowledge" | "system";
 
 export interface NavItem {
   /** Stable identifier for tests, analytics-free command ids, and persisted UI state. */
   id: string;
-  group: NavGroup;
+  /** The sidebar group that lists the page. Exactly one of `rail`, `parent` and `help` is set. */
+  rail?: RailGroupId;
+  /** The rail destination this page belongs to; `settings` puts it into the settings menu. */
+  parent?: string;
+  /** Listed beside the account in the sidebar's foot. */
+  help?: true;
   /** Canonical client route, without SvelteKit's /admin base. */
   route: string;
   label: string;
+  /** One short line: what you find there. Shown in menus, the palette and the settings index. */
   description: string;
   keywords: string[];
   icon: Component;
@@ -85,7 +82,7 @@ export interface NavItem {
    */
   engine?: Engine;
   /**
-   * A destination the rail lists only while its module has something to show
+   * A destination the sidebar lists only while its module has something to show
    * (`navItemVisible`). The page itself, and the command palette, stay reachable:
    * a module that is off keeps its switch on its own page.
    */
@@ -95,192 +92,254 @@ export interface NavItem {
 /** The modules whose navigation entry follows the module's state. */
 export type NavGate = "plans";
 
-/** Whether the rail and the phone menu list `item`: ungated, or its module is on (or has plans) or it is the current page. */
+/** Whether the sidebar and the phone menu list `item`: ungated, or its module is on (or has plans) or it is the current page. */
 export function navItemVisible(item: Pick<NavItem, "gate">, open: Readonly<Partial<Record<NavGate, boolean>>>): boolean {
   return !item.gate || open[item.gate] === true;
 }
 
-/** One rail entry: a set of related pages, listed under it while it is active. */
-export interface NavHub {
-  id: HubId;
-  section: HubSection;
+export interface RailGroup {
+  id: RailGroupId;
+  /** Absent for the first group, whose entries explain themselves. */
+  label?: string;
+  items: NavItem[];
+}
+
+/** One entry of the settings menu: a page of its own, or one group of the Settings page (`?group=`). */
+export interface SettingsEntry {
+  id: string;
   label: string;
   description: string;
   icon: Component;
-  /** Where the rail entry links: the hub's first page. */
-  route: string;
-  /** Pages in tab order. */
-  items: NavItem[];
-  /** Lower values stay in the four-item mobile bar; all others live in Menu. */
-  mobilePriority?: number;
+  /** Base-relative href, with the query that selects a group of the Settings page. */
+  href: string;
+  keywords: string[];
+  /** The page, unless this is a group of the Settings page. */
+  item?: NavItem;
+  group?: SettingsGroup;
 }
 
-export interface NavSection {
+export interface SettingsSection {
   id: string;
-  label: HubSection;
-  hubs: NavHub[];
+  label: string;
+  entries: SettingsEntry[];
 }
 
-/** A compact, route-derived trail for the persistent workspace header. */
+/** A compact, route-derived trail: the page header shows its ancestors, Chatty its last part. */
 export interface Breadcrumb {
   label: string;
   /** Canonical route for every ancestor; omit it for the current location. */
   route?: string;
 }
 
-/** Page order within a hub is tab order. */
+/** Order within a group is the order here. */
 export const NAV: NavItem[] = [
   {
-    id: "overview", group: "overview", route: "/dashboard", label: "Overview",
-    description: "What needs you, then provider usage, engines and the credential check", keywords: ["home", "health", "usage", "attention", "needs you", "dashboard"], icon: LayoutDashboard,
+    id: "overview", rail: "main", route: "/dashboard", label: "Overview",
+    description: "What needs you, then usage and engines", keywords: ["home", "health", "usage", "attention", "needs you", "dashboard"], icon: House,
   },
   {
-    id: "hosts", group: "hosts", route: "/hosts", label: "Hosts",
-    description: "Machines, their status and access", keywords: ["machines", "installers", "auth", "servers"], icon: Server,
-  },
-  {
-    id: "agents", group: "agents", route: "/agents", label: "Agents",
-    description: "Running agents, live, and how they are connected",
+    id: "agents", rail: "main", route: "/agents", label: "Agents",
+    description: "Running agents, live, and a chat with each",
     keywords: ["clients", "topology", "sessions", "wrappers", "live", "presence", "working", "graph", "connections", "communicator", "remote sessions", "conference", "conferences", "cdx", "clx", "cgx", "ckx"], icon: RadioTower,
   },
   {
-    id: "projects", group: "projects", route: "/projects", label: "Projects",
-    description: "Shared boards, documents and reports", keywords: ["coordination", "todos", "notes", "board"], icon: SquareKanban,
+    id: "projects", rail: "main", route: "/projects", label: "Projects",
+    description: "Boards, documents and reports", keywords: ["coordination", "todos", "notes", "board"], icon: SquareKanban,
   },
   {
-    id: "project-questions", group: "projects", route: "/project-questions", label: "Questions",
-    description: "Board questions and decisions waiting for your answer", keywords: ["inbox", "answers", "decisions", "asked", "board questions"], icon: MessagesSquare,
+    id: "project-questions", parent: "projects", route: "/project-questions", label: "Questions",
+    description: "Questions and decisions waiting for your answer", keywords: ["inbox", "answers", "decisions", "asked", "board questions"], icon: MessagesSquare,
   },
   {
-    id: "project-changelog", group: "projects", route: "/project-changelog", label: "Changelog",
+    id: "project-changelog", parent: "projects", route: "/project-changelog", label: "Changelog",
     description: "What changed across all projects, and why", keywords: ["changes", "history", "release notes"], icon: History,
   },
   {
-    id: "agent-messaging", group: "coordination", route: "/agent-messaging", label: "Messaging",
-    description: "Conversations between agents and the server", keywords: ["messages", "agent messaging", "agents", "codex", "claude", "grok", "kimi", "relay", "delivery"], icon: MessageSquareShare,
+    id: "hosts", rail: "main", route: "/hosts", label: "Hosts",
+    description: "Machines, their status and access", keywords: ["machines", "installers", "auth", "servers", "access requests", "temporary access", "approval", "insecure"], icon: Server, // slop-ok: a search term people still type, never shown
   },
   {
-    id: "schedules", group: "coordination", route: "/schedules", label: "Wake-ups",
-    description: "Scheduled prompts and session recovery", keywords: ["timed wake-ups", "schedules", "wake", "cron", "schedule", "interval", "resume"], icon: CalendarClock,
+    id: "provider-accounts", rail: "main", route: "/accounts", label: "Accounts",
+    description: "Provider sign-ins and how much of each is used", keywords: ["accounts", "chatgpt", "claude", "grok", "kimi", "quota", "credentials", "balance", "providers"], icon: UserRoundCog,
   },
   {
-    id: "git-director", group: "coordination", route: "/git-director", label: "Git merges",
-    description: "Open merge requests and who is working where", keywords: ["git director", "git-director", "git", "worktree", "merge", "branch", "lease", "clone"], icon: GitMerge,
+    id: "workflows", rail: "automation", route: "/workflows", label: "Workflows",
+    description: "Reusable instructions, shared runs and reports", keywords: ["tasks", "runs", "evaluation", "reports"], icon: Workflow,
   },
   {
-    id: "transfers", group: "coordination", route: "/transfers", label: "Shared files",
-    description: "Files agents hand each other, and when they expire", keywords: ["transfers", "file transfer", "file", "upload", "download", "artifact", "ttl", "expiry"], icon: FileUp,
+    id: "plans", rail: "automation", route: "/plans", label: "Plans",
+    description: "Long tasks: steps, decisions, resources", keywords: ["plan", "steps", "decisions", "resources", "ledger", "coordinator", "long task", "review"], icon: ListChecks, gate: "plans",
   },
   {
-    id: "advisor", group: "coordination", route: "/advisor", label: "Advisor",
-    description: "Second opinions agents ask the fleet advisor for", keywords: ["advisor", "fleet advisor", "second opinion", "advisor_ask", "verdict", "review", "tier check"], icon: Lightbulb,
-  },
-  { id: "workflows", group: "coordination", route: "/workflows", label: "Workflows", description: "Reusable instructions, shared runs and reports", keywords: ["tasks", "runs", "evaluation", "reports"], icon: Workflow },
-  {
-    id: "plans", group: "coordination", route: "/plans", label: "Plans",
-    description: "Long tasks: steps, decisions, ledger", keywords: ["plan", "steps", "decisions", "ledger", "coordinator", "long task", "review"], icon: ListChecks, gate: "plans",
+    id: "schedules", rail: "automation", route: "/schedules", label: "Wake-ups",
+    description: "Agents woken at a set time", keywords: ["timed wake-ups", "schedules", "wake", "cron", "schedule", "interval", "resume"], icon: CalendarClock,
   },
   {
-    id: "activity", group: "activity", route: "/activity", label: "Activity",
-    description: "Configuration and system changes", keywords: ["audit", "logs", "events", "diagnostics", "troubleshooting"], icon: ScrollText,
+    id: "agent-messaging", rail: "between", route: "/agent-messaging", label: "Messaging",
+    description: "What agents write to each other", keywords: ["messages", "agent messaging", "agents", "codex", "claude", "grok", "kimi", "relay", "delivery"], icon: MessageSquareShare,
   },
   {
-    id: "reports", group: "activity", route: "/reports", label: "Feedback",
-    description: "Bugs and requests about the orchestrator itself", keywords: ["reports", "feedback", "bugs", "features", "improvements"], icon: MessageSquareText,
+    id: "git-director", rail: "between", route: "/git-director", label: "Git merges",
+    description: "Who works where, and whose merge is next", keywords: ["git director", "git-director", "git", "worktree", "merge", "branch", "lease", "clone"], icon: GitMerge,
   },
   {
-    id: "provider-accounts", group: "providers", route: "/accounts", label: "Accounts",
-    description: "Provider sign-ins and their usage", keywords: ["accounts", "chatgpt", "claude", "grok", "kimi", "quota", "credentials", "balance"], icon: UserRoundCog,
+    id: "transfers", rail: "between", route: "/transfers", label: "Shared files",
+    description: "Files agents hand each other", keywords: ["transfers", "file transfer", "file", "upload", "download", "artifact", "ttl", "expiry"], icon: FileUp,
   },
   {
-    id: "engines", group: "providers", route: "/engines", label: "Engines",
-    description: "Switch engines on or off; default models and versions",
-    keywords: ["models", "effort", "defaults", "versions", "codex", "claude", "grok", "kimi", "kimi", "sync", "native config", "danger"], icon: SlidersHorizontal,
+    id: "advisor", rail: "between", route: "/advisor", label: "Advisor",
+    description: "Second opinions agents ask for", keywords: ["advisor", "fleet advisor", "second opinion", "advisor_ask", "verdict", "review", "tier check"], icon: Lightbulb,
   },
   {
-    id: "limits", group: "providers", route: "/limits", label: "Usage limits",
-    description: "Quota enforcement, quota warnings and provider recommendations",
-    keywords: ["quota", "limit", "usage", "warnings", "resume", "provider recommendation", "hard", "soft"], icon: Gauge,
-  },
-  {
-    id: "library", group: "library", route: "/library", label: "Library",
+    id: "library", rail: "knowledge", route: "/library", label: "Library",
     description: "Skills, agent rules, memories and reply styles",
     keywords: ["skills", "skill", "instructions", "agent rules", "agents.md", "claude.md", "memory", "memories", "subagents", "commands", "output styles", "reply styles"], icon: Library,
     match: /^\/library(?:\/|$)/,
   },
   {
-    id: "people", group: "access", route: "/people", label: "People",
+    id: "secrets", rail: "knowledge", route: "/secrets", label: "Secrets",
+    description: "Credentials agents can read", keywords: ["access", "credential", "credentials", "vault", "mcp", "secret_get"], icon: Lock,
+  },
+  {
+    id: "activity", rail: "system", route: "/activity", label: "Activity",
+    description: "What changed in the fleet, and who did it", keywords: ["audit", "logs", "events", "diagnostics", "troubleshooting"], icon: ScrollText,
+  },
+  {
+    id: "reports", rail: "system", route: "/reports", label: "Feedback",
+    description: "Bugs and requests about the orchestrator itself", keywords: ["reports", "feedback", "bugs", "features", "improvements"], icon: MessageSquareText,
+  },
+  {
+    id: "settings", rail: "system", route: "/settings", label: "Settings",
+    description: "Everything you can set, in one place", keywords: ["rollout", "canary", "rtk", "supervisor", "chatty", "policies", "dns", "prune", "retention", "auto-update", "coordination", "project rooms", "host rooms", "resource claims", "preferences", "configure"], icon: Settings,
+  },
+  {
+    id: "engines", parent: "settings", route: "/engines", label: "Engines",
+    description: "Switch engines on or off, default models and versions",
+    keywords: ["models", "effort", "defaults", "versions", "codex", "claude", "grok", "kimi", "sync", "native config", "danger"], icon: SlidersHorizontal,
+  },
+  {
+    id: "limits", parent: "settings", route: "/limits", label: "Usage limits",
+    description: "When to warn, when to stop, which provider to suggest",
+    keywords: ["quota", "limit", "usage", "warnings", "resume", "provider recommendation", "hard", "soft"], icon: Gauge,
+  },
+  {
+    id: "people", parent: "settings", route: "/people", label: "People",
     description: "Who can sign in to this console", keywords: ["users", "admin users", "roles", "access", "accounts", "sign in", "wipe"], icon: Users,
   },
   {
-    id: "api-keys", group: "access", route: "/api-keys", label: "API keys",
-    description: "Gateway keys, who answers each API, and provider API keys",
+    id: "api-keys", parent: "settings", route: "/api-keys", label: "API keys",
+    description: "App keys and who answers each API",
     keywords: [
       "keys", "access", "gateway", "openai", "anthropic", "grok", "kimi", "proxy", "availability", "routing", "answered by",
       "provider keys", "provider api keys", "xai", "moonshot", "upstream", "source", "fallback", "failover", "billing", "pay as you go",
     ], icon: KeyRound,
   },
-  { id: "connectors", group: "access", route: "/connectors", label: "Connectors", description: "OAuth access for AI chat apps", keywords: ["oauth", "chat apps", "chatgpt", "claude", "grok", "kimi"], icon: Plug },
   {
-    id: "external-clients", group: "access", route: "/external-clients", label: "External clients",
-    description: "Bots and bridges outside the fleet that take part in messaging", keywords: ["bot", "hermes", "bridge", "trust", "key", "non-fleet", "external", "communication interface"], icon: Bot,
+    id: "connectors", parent: "settings", route: "/connectors", label: "Connectors",
+    description: "Let AI chat apps read the fleet", keywords: ["oauth", "chat apps", "chatgpt", "claude", "grok", "kimi"], icon: Plug,
   },
   {
-    id: "secrets", group: "access", route: "/secrets", label: "Secrets",
-    description: "Credentials agents can read over MCP", keywords: ["access", "credential", "credentials", "vault", "mcp", "secret_get"], icon: Lock,
+    id: "external-clients", parent: "settings", route: "/external-clients", label: "External clients",
+    description: "Bots and bridges that take part in messaging", keywords: ["bot", "hermes", "bridge", "trust", "key", "non-fleet", "external", "communication interface"], icon: Bot,
   },
   {
-    id: "settings", group: "access", route: "/settings", label: "Settings",
-    description: "Fleet-wide behavior: hosts, agents, rollout, data retention", keywords: ["rollout", "canary", "rtk", "supervisor", "chatty", "policies", "dns", "prune", "retention", "insecure", "auto-update", "approval", "coordination", "project rooms", "host rooms", "resource claims"], icon: Settings,
-  },
-  {
-    id: "manual", group: "Utilities", route: "/manual", label: "Manual",
-    description: "Operator documentation", keywords: ["help", "docs", "documentation"], icon: BookOpen,
-  },
-  {
-    id: "account", group: "Utilities", route: "/account", label: "Account",
-    description: "Profile, security, appearance and devices", keywords: ["password", "passkeys", "appearance", "theme", "devices"], icon: CircleUser,
+    id: "account", parent: "settings", route: "/account", label: "My account",
+    description: "Your sign-in, appearance and paired devices", keywords: ["password", "passkeys", "appearance", "theme", "devices", "profile"], icon: CircleUser,
     match: /^\/account(?:\/|$)/,
   },
+  {
+    id: "manual", help: true, route: "/manual", label: "Manual",
+    description: "How everything works", keywords: ["help", "docs", "documentation"], icon: BookOpen,
+  },
 ];
 
-type HubDefinition = Omit<NavHub, "route" | "items">;
+const byId = new Map(NAV.map((item) => [item.id, item]));
 
-/** Rail order within a section is the order here. */
-const HUB_DEFINITIONS: HubDefinition[] = [
-  { id: "overview", section: "Operate", label: "Overview", description: "What needs you", icon: LayoutDashboard, mobilePriority: 1 },
-  { id: "hosts", section: "Operate", label: "Hosts", description: "Machines and their access", icon: Server, mobilePriority: 2 },
-  { id: "agents", section: "Operate", label: "Agents", description: "Running agents, live", icon: RadioTower, mobilePriority: 4 },
-  { id: "projects", section: "Operate", label: "Projects", description: "Boards, documents and reports", icon: FolderKanban, mobilePriority: 3 },
-  { id: "coordination", section: "Operate", label: "Coordination", description: "Messaging, wake-ups, git merges, shared files, the advisor and workflows", icon: Waypoints },
-  { id: "activity", section: "Operate", label: "Activity", description: "What changed, and feedback about the orchestrator", icon: Activity },
-  { id: "providers", section: "Configure", label: "Providers", description: "Provider accounts, engine defaults and usage limits", icon: Cpu },
-  { id: "library", section: "Configure", label: "Library", description: "Skills, agent rules, memories and reply styles", icon: Library },
-  { id: "access", section: "Configure", label: "Access & Settings", description: "People, API keys, connectors, external clients, secrets and fleet-wide settings", icon: ShieldCheck },
+/** The registry record of a page; throws on an id the registry does not know. */
+export function navItem(id: string): NavItem {
+  const item = byId.get(id);
+  if (!item) throw new Error(`Unknown page ${id}`);
+  return item;
+}
+
+const RAIL_LABELS: { id: RailGroupId; label?: string }[] = [
+  { id: "main" },
+  { id: "automation", label: "Automation" },
+  { id: "between", label: "Between agents" },
+  { id: "knowledge", label: "Knowledge" },
+  { id: "system", label: "System" },
 ];
 
-export const HUBS: NavHub[] = HUB_DEFINITIONS.map((hub) => {
-  const items = NAV.filter((item) => item.group === hub.id);
-  return { ...hub, items, route: items[0]?.route ?? "/dashboard" };
+/** The sidebar, top to bottom. */
+export const RAIL: RailGroup[] = RAIL_LABELS.map((group) => ({ ...group, items: NAV.filter((item) => item.rail === group.id) }));
+
+/** The four recurring destinations of the phone's tab bar; the rest lives in its menu. */
+export const MOBILE_NAV_PRIMARY: NavItem[] = ["overview", "agents", "projects", "hosts"].map(navItem);
+
+/** The pages of one rail destination, itself first: its tab row ("Projects", "Questions", "Changelog"). */
+export function areaTabs(id: string): NavItem[] {
+  return [navItem(id), ...NAV.filter((item) => item.parent === id)];
+}
+
+/** The tab row a location belongs to: its rail destination with the pages under it, or none for a page that stands alone. */
+export function areaFor(pathname: string): NavItem[] {
+  const own = NAV.find((item) => item.route === pathname);
+  const root = own?.parent && own.parent !== "settings" ? own.parent : own?.id;
+  if (!root || root === "settings") return [];
+  const tabs = areaTabs(root);
+  return tabs.length > 1 ? tabs : [];
+}
+
+const settingsPage = (id: string): SettingsEntry => {
+  const item = navItem(id);
+  return { id, label: item.label, description: item.description, icon: item.icon, href: item.route, keywords: item.keywords, item };
+};
+const SETTINGS_GROUP_ENTRY: Record<SettingsGroup, { description: string; icon: Component }> = {
+  hosts: { description: "DNS name check, new and inactive machines", icon: Server },
+  agents: { description: "What agents are told and may do, recovery and Chatty", icon: RadioTower },
+  terminal: { description: "Model picker, shorter command output, speech input", icon: SquareTerminal },
+  rollout: { description: "How new versions reach the hosts", icon: CircleArrowUp },
+  retention: { description: "How long sessions and history are kept", icon: Archive },
+};
+const settingsGroup = (group: SettingsGroup): SettingsEntry => ({
+  id: `settings-${group}`, label: SETTINGS_GROUP_LABEL[group], ...SETTINGS_GROUP_ENTRY[group], href: `/settings?group=${group}`, keywords: [], group,
 });
 
-export const NAV_SECTIONS: NavSection[] = (["Operate", "Configure"] as const).map((label) => ({
-  id: label.toLowerCase(),
-  label,
-  hubs: HUBS.filter((hub) => hub.section === label),
-}));
-export const NAV_FOOTER: NavItem[] = NAV.filter((item) => item.group === "Utilities");
+/** The settings menu: beside every settings page from lg, and the content of the Settings index. */
+export const SETTINGS_SECTIONS: SettingsSection[] = [
+  { id: "fleet", label: "Fleet", entries: [settingsGroup("hosts"), settingsGroup("agents"), settingsPage("engines"), settingsPage("limits"), settingsGroup("terminal"), settingsGroup("rollout"), settingsGroup("retention")] },
+  { id: "access", label: "Access", entries: [settingsPage("people"), settingsPage("api-keys"), settingsPage("connectors"), settingsPage("external-clients")] },
+  { id: "you", label: "You", entries: [settingsPage("account")] },
+];
 
-/** Mobile keeps only the recurring operational destinations on the persistent bar. */
-export const MOBILE_NAV_PRIMARY = HUBS.filter((hub) => hub.mobilePriority !== undefined).sort(
-  (a, b) => (a.mobilePriority ?? Infinity) - (b.mobilePriority ?? Infinity),
-);
-export const MOBILE_NAV_OVERFLOW = HUBS.filter((hub) => !MOBILE_NAV_PRIMARY.includes(hub));
-
-export function isActive(target: NavItem | NavHub, pathname: string): boolean {
-  if ("items" in target) return target.items.some((item) => isActive(item, pathname));
+export function isActive(target: NavItem, pathname: string): boolean {
   if (target.match) return target.match.test(pathname);
   return pathname === target.route || pathname.startsWith(target.route + "/");
+}
+
+/** Whether a sidebar entry is lit: on its own page and on every page that belongs to it. */
+export function isRailActive(target: NavItem, pathname: string): boolean {
+  return isActive(target, pathname) || NAV.some((item) => item.parent === target.id && isActive(item, pathname));
+}
+
+/**
+ * How a sidebar entry is announced: "page" is the link to where you are, "true" one that only holds it.
+ * A group of the settings (`?group=`) has its own link in the settings menu, so there "Settings" holds it.
+ */
+export function railMark(target: NavItem, pathname: string, group: string | null): "page" | "true" | undefined {
+  if (!isRailActive(target, pathname)) return undefined;
+  return isActive(target, pathname) && !(target.id === "settings" && isSettingsGroup(group)) ? "page" : "true";
+}
+
+/** Whether the settings menu stands beside this page. */
+export function inSettings(pathname: string): boolean {
+  return isRailActive(navItem("settings"), pathname);
+}
+
+/** The settings entry a location shows: a page by its path, a group of the Settings page by its query. */
+export function isSettingsEntryActive(entry: SettingsEntry, pathname: string, group: string | null): boolean {
+  if (entry.item) return isActive(entry.item, pathname);
+  return pathname === "/settings" && isSettingsGroup(group) && entry.group === group;
 }
 
 function humanize(segment: string): string {
@@ -293,12 +352,12 @@ function humanize(segment: string): string {
   }
 }
 
-const CONTEXT_BY_ROUTE = new Map(NAV.map((item) => [item.route, item.label]));
+const CONTEXT_BY_ROUTE = new Map(NAV.map((item) => [item.route, item]));
 
-/** Project views whose label is not the humanized URL segment. */
-export /** The Library's type labels, as the type switch and list headings say them. */
+/** The Library's type labels, as the type switch and list headings say them. */
 const LIBRARY_KIND_LABELS: Record<string, string> = { "agent-rules": "Agent rules", "output-styles": "Reply styles" };
 
+/** Project views whose label is not the humanized URL segment. */
 const PROJECT_VIEW_LABELS: Record<string, string> = { slop: "Design review" };
 
 function detailTrail(parent: Breadcrumb, detail: string): Breadcrumb[] {
@@ -306,8 +365,8 @@ function detailTrail(parent: Breadcrumb, detail: string): Breadcrumb[] {
 }
 
 /**
- * Produces the visible breadcrumb trail from the same registry that owns
- * navigation and document titles. Detail labels deliberately stay textual:
+ * Produces the trail from the same registry that owns navigation and document
+ * titles; the page header links its ancestors. Detail labels deliberately stay textual:
  * the parent route is the only stable, linkable ancestor for mutable objects.
  * `detailLabel` is the name a detail page gave its object (see
  * `stores/page-label.ts`); it replaces the last crumb, which the URL alone
@@ -315,6 +374,8 @@ function detailTrail(parent: Breadcrumb, detail: string): Breadcrumb[] {
  */
 export function getBreadcrumbs(pathname: string, detailLabel?: string): Breadcrumb[] {
   const trail = trailFor(pathname);
+  // One group of the Settings page is a page of its own under the index ("Settings / Retention").
+  if (pathname === "/settings" && detailLabel?.trim() && detailLabel !== "Settings") return [{ label: "Settings", route: "/settings" }, { label: detailLabel.trim() }];
   if (!detailLabel?.trim() || trail.length < 2) return trail;
   return [...trail.slice(0, -1), { ...trail[trail.length - 1]!, label: detailLabel.trim() }];
 }
@@ -336,6 +397,7 @@ function trailFor(pathname: string): Breadcrumb[] {
       ? [{ label: "Projects", route: "/projects" }, { label: project, route: `/projects/${encodeURIComponent(segments[1] ?? "")}` }, { label: PROJECT_VIEW_LABELS[segments[2]] ?? humanize(segments[2]) }]
       : detailTrail({ label: "Projects", route: "/projects" }, project);
   }
+  if (pathname === "/library/agent-rules") return [{ label: "Library" }]; // a tab of the Library, with an address of its own
   if (pathname.startsWith("/library/")) {
     const kind = LIBRARY_KIND_LABELS[segments[1] ?? ""] ?? humanize(segments[1] ?? "");
     return segments[2]
@@ -349,6 +411,7 @@ function trailFor(pathname: string): Breadcrumb[] {
   if (pathname === "/assistant") return [{ label: "Chatty" }];
 
   const direct = CONTEXT_BY_ROUTE.get(pathname);
-  if (direct) return [{ label: direct }];
+  if (direct?.parent === "settings") return detailTrail({ label: "Settings", route: "/settings" }, direct.label);
+  if (direct) return [{ label: direct.label }];
   return segments.map((segment) => ({ label: humanize(segment) }));
 }

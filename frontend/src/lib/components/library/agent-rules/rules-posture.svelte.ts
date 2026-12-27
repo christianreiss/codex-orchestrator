@@ -1,150 +1,114 @@
 /**
- * Fleet security posture and response verbosity. Both are stored apart from the
- * document (posture per profile, verbosity fleet-wide), so each has its own
- * draft, its own dirty flag and its own save.
+ * How agents behave: the freedom each area gives them, the length of their answers and how they address
+ * people. None of it is part of a document version. A draft is only what differs from the stored value,
+ * so a change made elsewhere shows up here unless it is being edited.
  */
 import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-import { toast } from "svelte-sonner";
-import { addressFormApi, responseVerbosityApi, type AddressFormOption, type ResponseVerbosityLevelOption } from "#lib/api/agents.ts";
-import { ApiError } from "#lib/api/client.ts";
-import {
-  agentPolicyProfilesApi,
-  type AgentPolicyProfile,
-  type SecurityLevelCatalog,
-  type SecurityLevels,
-} from "#lib/api/agentPolicyProfiles.ts";
+import { addressFormApi, responseVerbosityApi } from "#lib/api/agents.ts";
+import { agentPolicyProfilesApi, type SecurityAxisId, type SecurityLevels } from "#lib/api/agentPolicyProfiles.ts";
+
+type Form = "informal" | "formal";
+type Profiles = Awaited<ReturnType<typeof agentPolicyProfilesApi.list>>;
+const PROFILES = ["agent-policy-profiles"] as const;
+const VERBOSITY = ["response-verbosity"] as const;
+const ADDRESS = ["address-form"] as const;
+const same = (a: SecurityLevels, b: SecurityLevels): boolean => (Object.keys(b) as SecurityAxisId[]).every((id) => a[id] === b[id]);
 
 export class RulesPostureState {
   private qc = useQueryClient();
-  private profilesStore = createQuery(() => ({ queryKey: ["agent-policy-profiles"], queryFn: () => agentPolicyProfilesApi.list() }));
-  private verbosityStore = createQuery(() => ({ queryKey: ["response-verbosity"], queryFn: () => responseVerbosityApi.get() }));
+  private profiles = createQuery(() => ({ queryKey: PROFILES, queryFn: () => agentPolicyProfilesApi.list() }));
+  private verbosityQuery = createQuery(() => ({ queryKey: VERBOSITY, queryFn: () => responseVerbosityApi.get() }));
+  private addressQuery = createQuery(() => ({ queryKey: ADDRESS, queryFn: () => addressFormApi.get() }));
 
-  private addressFormStore = createQuery(() => ({ queryKey: ["address-form"], queryFn: () => addressFormApi.get() }));
+  private levelsDraft = $state<SecurityLevels | null>(null);
+  private verbosityDraft = $state<number | null>(null);
+  private addressDraft = $state<Form | null>(null);
 
-  securityCatalog = $state<SecurityLevelCatalog | null>(null);
-  defaultProfile = $state<AgentPolicyProfile | null>(null);
-  draftLevels = $state<SecurityLevels | null>(null);
-  private levelsHydrated = false;
+  catalog = $derived(this.profiles.data?.catalog ?? null);
+  profile = $derived(this.profiles.data?.profiles.find((profile) => profile.is_default) ?? null);
+  savedLevels = $derived(this.profile?.levels ?? this.catalog?.default_levels ?? null);
+  levels = $derived(this.levelsDraft ?? this.savedLevels);
+  verbosity = $derived(this.verbosityDraft ?? this.verbosityQuery.data?.level ?? 0);
+  verbosityLevels = $derived(this.verbosityQuery.data?.levels ?? []);
+  addressForm = $derived<Form>(this.addressDraft ?? this.addressQuery.data?.form ?? "informal");
+  addressForms = $derived(this.addressQuery.data?.forms ?? []);
 
-  savedVerbosity = $state<number | null>(null);
-  draftVerbosity = $state<number>(0);
-  verbosityLevelOptions = $state<ResponseVerbosityLevelOption[]>([]);
-  private verbosityHydrated = false;
+  loading = $derived(this.profiles.isPending || this.verbosityQuery.isPending || this.addressQuery.isPending);
+  dirty = $derived(this.levelsDraft !== null || this.verbosityDraft !== null || this.addressDraft !== null);
 
-  savedAddressForm = $state<"informal" | "formal" | null>(null);
-  draftAddressForm = $state<"informal" | "formal">("informal");
-  addressFormOptions = $state<AddressFormOption[]>([]);
-  private addressFormHydrated = false;
-
-  levelsDirty = $derived(
-    this.draftLevels !== null &&
-      this.defaultProfile !== null &&
-      JSON.stringify(this.draftLevels) !== JSON.stringify(this.defaultProfile.levels),
-  );
-  verbosityDirty = $derived(this.savedVerbosity !== null && this.draftVerbosity !== this.savedVerbosity);
-  addressFormDirty = $derived(this.savedAddressForm !== null && this.draftAddressForm !== this.savedAddressForm);
-
-  /**
-   * Claude Code refuses to start as root in bypassPermissions, so those hosts
-   * are served `auto`. Derived from the SAVED profile, not the slider: it
-   * describes what hosts are served right now, not a draft.
-   */
-  rootClampWarning = $derived.by(() => {
-    const refs = this.profilesStore.data?.root_host_refs ?? [];
-    const count = refs.length || (this.profilesStore.data?.root_hosts ?? []).length;
-    if (!this.defaultProfile || this.defaultProfile.claude_permission_mode !== "bypassPermissions") return null;
-    if (count === 0) return null;
-    const shown = refs.slice(0, 3);
-    return {
-      summary: `${count} host${count === 1 ? " runs its agent" : "s run their agent"} as root:`,
-      hosts: shown,
-      more: Math.max(0, count - shown.length),
-      consequence: `Claude Code refuses to start as root in bypassPermissions, so ${count === 1 ? "that host is" : "those hosts are"} served "auto" instead: reads and edits are auto-approved and everything else is vetted by a classifier. Run the agent as a non-root user to get the full bypass.`,
-    };
+  /** The areas this draft gives more freedom than hosts have today; saving asks about them once. */
+  widened = $derived.by(() => {
+    const { levels, savedLevels } = this;
+    if (!levels || !savedLevels || !this.catalog) return [];
+    return this.catalog.axes
+      .filter((axis) => levels[axis.id] > savedLevels[axis.id])
+      .map((axis) => ({ id: axis.id, label: axis.label, from: axis.bands[savedLevels[axis.id]] ?? "", to: axis.bands[levels[axis.id]] ?? "" }));
   });
 
-  private saveLevelsStore = createMutation(() => ({
-      mutationFn: () => {
-        if (!this.defaultProfile || !this.draftLevels) throw new Error("No fleet default profile to update");
-        return agentPolicyProfilesApi.update(this.defaultProfile.id, { levels: this.draftLevels });
-      },
-      onSuccess: (result) => {
-        this.defaultProfile = result.profile;
-        this.draftLevels = { ...result.profile.levels };
-        toast.success("Fleet posture saved");
-        void this.qc.invalidateQueries({ queryKey: ["agent-policy-profiles"] });
-      },
-      onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save posture"),
-    }));
+  /**
+   * Claude Code refuses to start as root in bypassPermissions, so those hosts are served `auto`. Read from
+   * the stored profile, not the draft: it says what hosts get now.
+   */
+  rootHosts = $derived.by(() => {
+    if (this.profile?.claude_permission_mode !== "bypassPermissions") return null;
+    const hosts = this.profiles.data?.root_host_refs ?? [];
+    const count = hosts.length || (this.profiles.data?.root_hosts ?? []).length;
+    return count ? { hosts: hosts.slice(0, 3), more: count - Math.min(hosts.length, 3), count } : null;
+  });
 
-  private saveVerbosityStore = createMutation(() => ({
-      mutationFn: () => responseVerbosityApi.set(this.draftVerbosity),
-      onSuccess: (result) => {
-        this.savedVerbosity = result.level;
-        this.draftVerbosity = result.level;
-        toast.success("Response verbosity saved");
-        void this.qc.invalidateQueries({ queryKey: ["response-verbosity"] });
-      },
-      onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save response verbosity"),
-    }));
-
-  private saveAddressFormStore = createMutation(() => ({
-      mutationFn: () => addressFormApi.set(this.draftAddressForm),
-      onSuccess: (result) => {
-        this.savedAddressForm = result.form;
-        this.draftAddressForm = result.form;
-        toast.success("Address form saved");
-        void this.qc.invalidateQueries({ queryKey: ["address-form"] });
-      },
-      onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Failed to save address form"),
-    }));
-
-  get savingAddressForm() {
-    return this.saveAddressFormStore.isPending;
+  setLevels(next: SecurityLevels): void {
+    this.levelsDraft = this.savedLevels && same(next, this.savedLevels) ? null : next;
   }
-  saveAddressForm() {
-    this.saveAddressFormStore.mutate();
+  setLevel(id: SecurityAxisId, level: number): void {
+    if (this.levels) this.setLevels({ ...this.levels, [id]: level });
+  }
+  setVerbosity(level: number): void {
+    this.verbosityDraft = level === this.verbosityQuery.data?.level ? null : level;
+  }
+  setAddressForm(form: Form): void {
+    this.addressDraft = form === this.addressQuery.data?.form ? null : form;
   }
 
-  get savingLevels() {
-    return this.saveLevelsStore.isPending;
-  }
-  get savingVerbosity() {
-    return this.saveVerbosityStore.isPending;
-  }
-  saveLevels() {
-    this.saveLevelsStore.mutate();
-  }
-  saveVerbosity() {
-    this.saveVerbosityStore.mutate();
-  }
+  private saveLevels = createMutation(() => ({
+    mutationFn: async (levels: SecurityLevels) => {
+      if (!this.profile) throw new Error("The fleet has no default profile to update.");
+      return { ...(await agentPolicyProfilesApi.update(this.profile.id, { levels })), sent: levels };
+    },
+    onSuccess: ({ profile, sent }) => {
+      this.qc.setQueryData<Profiles>(PROFILES, (old) => old && { ...old, profiles: old.profiles.map((entry) => (entry.id === profile.id ? profile : entry)) });
+      if (this.levelsDraft && same(this.levelsDraft, sent)) this.levelsDraft = null;
+      void this.qc.invalidateQueries({ queryKey: PROFILES });
+    },
+  }));
+  private saveVerbosity = createMutation(() => ({
+    mutationFn: (level: number) => responseVerbosityApi.set(level),
+    onSuccess: (result, sent) => {
+      this.qc.setQueryData<typeof result>(VERBOSITY, (old) => ({ ...old, ...result }));
+      if (this.verbosityDraft === sent) this.verbosityDraft = null;
+      void this.qc.invalidateQueries({ queryKey: VERBOSITY });
+    },
+  }));
+  private saveAddress = createMutation(() => ({
+    mutationFn: (form: Form) => addressFormApi.set(form),
+    onSuccess: (result, sent) => {
+      this.qc.setQueryData<typeof result>(ADDRESS, (old) => ({ ...old, ...result }));
+      if (this.addressDraft === sent) this.addressDraft = null;
+      void this.qc.invalidateQueries({ queryKey: ADDRESS });
+      // The render request carries no address form: the server reads the stored one.
+      void this.qc.invalidateQueries({ queryKey: ["agents-render"] });
+    },
+  }));
 
-  constructor() {
-    $effect(() => {
-      const data = this.addressFormStore.data;
-      if (!data || this.addressFormHydrated) return;
-      this.savedAddressForm = data.form;
-      this.draftAddressForm = data.form;
-      this.addressFormOptions = data.forms ?? [];
-      this.addressFormHydrated = true;
-    });
+  get saving(): boolean { return this.saveLevels.isPending || this.saveVerbosity.isPending || this.saveAddress.isPending; }
+  get saved(): boolean { return this.saveLevels.isSuccess || this.saveVerbosity.isSuccess || this.saveAddress.isSuccess; }
+  get error(): Error | null { return this.saveLevels.error ?? this.saveVerbosity.error ?? this.saveAddress.error; }
 
-    $effect(() => {
-      const data = this.profilesStore.data;
-      if (!data || this.levelsHydrated) return;
-      this.securityCatalog = data.catalog;
-      this.defaultProfile = data.profiles.find((profile) => profile.is_default) ?? null;
-      this.draftLevels = { ...(this.defaultProfile?.levels ?? data.catalog.default_levels) };
-      this.levelsHydrated = true;
-    });
-
-    $effect(() => {
-      const data = this.verbosityStore.data;
-      if (!data || this.verbosityHydrated) return;
-      this.savedVerbosity = data.level;
-      this.draftVerbosity = data.level;
-      this.verbosityLevelOptions = data.levels ?? [];
-      this.verbosityHydrated = true;
-    });
+  save(): void {
+    if (this.levelsDraft) this.saveLevels.mutate($state.snapshot(this.levelsDraft));
+    if (this.verbosityDraft !== null) this.saveVerbosity.mutate(this.verbosityDraft);
+    if (this.addressDraft !== null) this.saveAddress.mutate(this.addressDraft);
+  }
+  reset(): void {
+    this.levelsDraft = this.verbosityDraft = this.addressDraft = null;
   }
 }

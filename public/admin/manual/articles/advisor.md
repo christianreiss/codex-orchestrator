@@ -1,5 +1,5 @@
 ---
-title: Fleet Advisor
+title: Advisor
 section: Admin workspace
 order: 205
 summary: The server-hosted second opinion every agent can ask, its health, every session and each answer, and how to stop one.
@@ -7,7 +7,7 @@ tags: [advisor, agents, review, mcp]
 sources: api/src/routes/admin/advisor/index.ts, api/src/services/advisor/admin.ts, api/src/services/advisor.ts, api/src/services/advisor-delivery.ts, api/src/db/migrations/0230_advisor_session_detail.sql, api/src/security/route-capabilities.ts, frontend/src/routes/(coordination)/advisor/+page.svelte, frontend/src/lib/components/advisor/AdvisorSessionSheet.svelte, frontend/src/lib/api/advisor.ts, wrappers/cxx/internal/agentbus/advisor_context.go
 ---
 
-The **Fleet Advisor** (`/advisor`, in the *Coordination* group) gives every agent a second opinion from a strong model. Each advisor is a hidden daemon session in the stack's own `advisor` container. An agent opens one with `advisor_ask` from its session's `cxx-agent` tools and gets the answer as an `ADVISOR/1` message.
+The **Fleet Advisor** (`/advisor`, in the *Between agents* group) gives every agent a second opinion from a strong model. Each advisor is a hidden daemon session in the stack's own `advisor` container. An agent opens one with `advisor_ask` from its session's `cxx-agent` tools and gets the answer as an `ADVISOR/1` message.
 
 Claude Code's built-in advisor (`advisorModel`, `/advisor`) is switched off on every host. The Fleet Advisor is the advisor for Codex, Claude, Grok and Kimi Code alike.
 
@@ -28,17 +28,22 @@ Claude Code's built-in advisor (`advisorModel`, `/advisor`) is switched off on e
 
 ## The page
 
-The **Health** strip answers whether agents can ask right now:
-- **Advisor**: Ready, or Unavailable with the reason agents receive.
-- **Daemon**: connected or not, and its cxx version, which decides whether the effort pin applies.
-- **Slots**: busy versus the maximum.
-- **Default model**: what an agent gets without naming one.
-- **Guidance**: whether hosts are served the *Fleet Advisor* section of their instructions. It is withheld after six hours offline.
-- **Opened in 24 h** and **Failed in 24 h**: sessions of the last day; the first names the answered turns on hover.
+One line under the title answers whether agents can ask right now: **Agents can ask**, or the reason they receive instead. Then how many of the advisor's places are busy, and how many of the sessions of the last 24 hours failed, with a link to them.
 
-The **Sessions** table lists every advisor of the fleet, newest first and at most 200: caller, kind, model and effort, turns, the latest verdict, state and duration. Search by caller, host or model, and filter by Active, Failed or Closed. Health and the list need `admin.read`.
+The info icon in the title row opens **About the advisor**: the service and its cxx version (which decides whether the effort pin applies), how many can answer at the same time, open sessions, the models with the one an agent gets without naming one, the last 24 hours, and whether **agents know of it**, that is whether hosts are served the *Fleet Advisor* section of their instructions. That section is withheld after six hours offline.
 
-Opening a row shows the session. Its **Turns** section shows each question exactly as the agent asked it, the advisor's full answer, the verdict, any failure diagnostic and the timing. Questions and answers need `agent_portal.reveal_transcript`; without it the sheet shows the metadata only.
+The list shows every advisor of the fleet, newest first and at most 200: who asked and from where, how it stands, what for, the answer and when.
+
+| On the page | `kind` |
+|---|---|
+| **Check a change** | `verify` |
+| **Rate a task** | `tier_check` |
+| **Diagnose a failure** | `classify` |
+| **General question** | `general` |
+
+Search by agent, host or model; **Active**, **Failed** and **Closed** narrow the list. The page needs `admin.read`.
+
+A row opens the session as question and answer: each question exactly as the agent asked it, and the advisor's full answer with its verdict and timing. Why a session failed stands under the name, and what to do about it below the question. Model, effort, number of answers and the session id follow; **Technical details** holds what the server recorded about a failure. Questions and answers need `agent_portal.reveal_transcript`; without it the sheet shows the facts only.
 
 **Stop advisor** (`agent_messaging.manage`) ends a live advisor after a confirmation. Its caller is told. If a question was still waiting, the caller gets a `failed reason=stopped` message and the turn is recorded as never answered. Stopping an advisor that already failed keeps its failure and tells nobody again.
 

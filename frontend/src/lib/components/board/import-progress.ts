@@ -89,7 +89,7 @@ export function reduceImport(run: ImportRun | null, event: ImportProgressEvent):
   const step = next.steps[slug] ?? { id: slug, label: label(slug, next.preview), state: "pending" as StepState };
   const position = event.index && next.total ? `Project ${event.index} of ${next.total}` : null;
   if (event.step === "project")
-    next.steps[slug] = { ...step, state: "active", detail: position ?? (next.preview ? "Comparing with the earlier board" : "Copying cards, lanes and claims") };
+    next.steps[slug] = { ...step, state: "active", detail: position ?? (next.preview ? "Comparing with the previous board" : "Copying cards, lanes and claims") };
   if (event.step === "imported") next.steps[slug] = { ...step, state: "done", detail: countsText(event.counts, next.preview) };
   if (event.step === "conflicts")
     next.steps[slug] = { ...step, state: "done", detail: `${countsText(event.counts, next.preview)}; ${plural(event.counts?.conflicts ?? 0, "conflict", "conflicts")} to check` };

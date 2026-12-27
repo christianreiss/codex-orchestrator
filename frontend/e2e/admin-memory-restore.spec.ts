@@ -47,12 +47,36 @@ async function fixture(page: Page) {
 test("an operator undoes one shared-memory replace from its activity", async ({ page }) => {
   const writes = await fixture(page);
   await page.goto("/admin/library?type=memories");
-  await page.getByRole("button", { name: /Inspect deploy\.notes/ }).first().click();
+  await page.getByRole("button", { name: "Deploy notes", exact: true }).first().click();
   const sheet = page.getByRole("dialog");
-  await sheet.getByRole("tab", { name: "Activity" }).click();
+  await sheet.getByRole("button", { name: "History", exact: true }).click();
   const undo = sheet.getByRole("button", { name: "Undo this change" });
   await expect(undo).toHaveCount(1);
   await undo.click();
   await page.getByRole("alertdialog").or(page.getByRole("dialog", { name: /Restore deploy\.notes/ })).getByRole("button", { name: "Restore text" }).click();
   await expect.poll(() => writes[0]).toEqual({ path: "/admin/memories/shared/7/restore", body: { revision: 2, expected_etag: "etag-2" } });
+});
+
+test("the memory map brings the layer it draws into view and opens a memory", async ({ page }) => {
+  await fixture(page);
+  const memories = Array.from({ length: 40 }, (_, index) => ({
+    id: `memory:shared:${index + 1}`, kind: "memory", label: `Note ${index + 1}`, record_id: index + 1, memory_id: `note.${index + 1}`, scope: "shared", title: `Note ${index + 1}`,
+    summary: "How we deploy", preview: "How we deploy", tags: ["deploy"], content_length: 11, engine: "claude", revision: 1, created_at: stamp, updated_at: stamp, capabilities: caps,
+  }));
+  await page.route("**/admin/memories/graph**", (route) => route.fulfill({ json: {
+    status: "ok", nodes: [...memories, { id: "tag:deploy", kind: "tag", label: "deploy" }],
+    edges: memories.map((memory) => ({ id: `${memory.id}-deploy`, source: memory.id, target: "tag:deploy", type: "tagged_with" })),
+    facets: { scopes: [{ value: "shared", count: 40 }], hosts: [], projects: [], tags: [{ value: "deploy", count: 40 }], engines: [] },
+    facets_truncated: { hosts: false, projects: false, tags: false }, totals: { all: 40, host: 0, project: 0, shared: 40 }, count: 40, next_cursor: null, truncated: false,
+  } }));
+  await page.goto("/admin/library?type=memories&view=map");
+  const map = page.getByRole("region", { name: "Memory map" });
+  await expect(map.getByRole("button", { name: /^Note / })).toHaveCount(40);
+  await expect(map.getByText("deploy", { exact: true })).toHaveCount(0);
+  await map.getByRole("button", { name: "Tags", exact: true }).click();
+  await expect(map.getByText("deploy", { exact: true })).toBeInViewport();
+  await expect(page).toHaveURL(/layers=tags/);
+  await map.getByRole("button", { name: /^Note 7 / }).click();
+  await expect(page).toHaveURL(/node=memory/);
+  await expect(page.getByRole("dialog")).toBeVisible();
 });

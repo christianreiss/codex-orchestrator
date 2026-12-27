@@ -83,7 +83,7 @@ export type CredentialState = "verified" | "pending" | "failed" | "none";
 
 /** The engine's credential state, falling back to `canonical_auth` on an older API. */
 export function credentialStateOf(status: SetupStatus, engine: Engine): CredentialState {
-  return status.credentials?.[engine] ?? (status.canonical_auth[engine] ? "verified" : "none");
+  return status.credentials?.[engine] ?? (status.canonical_auth?.[engine] ? "verified" : "none");
 }
 
 /**

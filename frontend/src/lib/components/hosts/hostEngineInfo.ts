@@ -92,7 +92,7 @@ export function engineRowNote(host: HostDetail, engine: HostEngine, now?: number
   const target = text(host.engine_readiness?.[engine]?.cli_target);
   const parts: Array<string | null> = [
     version ? `Version ${version}` : assigned ? "Version not reported yet" : "Not installed",
-    pin ? `pinned to ${pin}` : target ? `target ${target}` : null,
+    pin ? (pin === version ? "pinned" : `pinned to ${pin}`) : target && target !== version ? `target ${target}` : null,
   ];
   if (assigned && hostStatusKind(host, now) !== "not-installed" && !text(host[DIGEST[engine]])) parts.push("No credentials yet");
   return parts.filter(Boolean).join(" · ");

@@ -7,7 +7,7 @@ import type { ManualArticleSummary } from "#lib/api/types.ts";
 // import needs the ".ts" extension that TypeScript rejects on a static import;
 // hiding it behind a variable keeps both happy. Types come from the cast.
 const filterModule: string = "./filter.ts";
-const { filterArticles } = (await import(filterModule)) as typeof import("./filter");
+const { filterArticles, groupArticles, markWords, plainSnippet } = (await import(filterModule)) as typeof import("./filter");
 
 const routing: ManualArticleSummary = {
   slug: "routing",
@@ -76,5 +76,42 @@ describe("filterArticles", () => {
     // "Changelog" + "Reference" are adjacent in the haystack but not one word.
     assert.deepEqual(filterArticles(articles, "changelog reference"), [untagged]);
     assert.deepEqual(filterArticles(articles, "changelogreference"), []);
+  });
+});
+
+describe("groupArticles", () => {
+  it("puts the articles for a first visit in front, once, and keeps the manual's order", () => {
+    const welcome = { ...quotas, slug: "welcome", section: "Orientation", tags: ["getting-started"] };
+    assert.deepEqual(
+      groupArticles([routing, welcome, quotas, untagged]).map((group) => [group.label, group.articles.map((article) => article.slug)]),
+      [["Start here", ["welcome"]], ["Gateway", ["routing"]], ["Billing", ["quotas"]], ["Reference", ["changelog"]]],
+    );
+  });
+
+  it("has no first group without such articles, and a name for articles without a section", () => {
+    assert.deepEqual(groupArticles([{ ...untagged, section: "" }]).map((group) => group.label), ["Other"]);
+  });
+});
+
+describe("plainSnippet", () => {
+  it("drops the Markdown signs and keeps the words", () => {
+    assert.equal(plainSnippet("…press **Serve latest** in the [History](instructions#history) sheet | `latest` | ## Next"), "…press Serve latest in the History sheet latest Next");
+  });
+
+  it("copes with a link the cut went through", () => {
+    assert.equal(plainSnippet("see [the runner](auth-pipe"), "see the runner");
+  });
+});
+
+describe("markWords", () => {
+  it("marks every word of the query, whatever its case, and loses no text", () => {
+    const parts = markWords("Serve latest, or lock hosts to one. Latest wins.", "LATEST hosts");
+    assert.deepEqual(parts.filter((part) => part.hit).map((part) => part.text), ["latest", "hosts", "Latest"]);
+    assert.equal(parts.map((part) => part.text).join(""), "Serve latest, or lock hosts to one. Latest wins.");
+  });
+
+  it("takes the query as text, not as a pattern", () => {
+    assert.deepEqual(markWords("a.b (c)", "(c)"), [{ text: "a.b ", hit: false }, { text: "(c)", hit: true }]);
+    assert.deepEqual(markWords("anything", " "), [{ text: "anything", hit: false }]);
   });
 });

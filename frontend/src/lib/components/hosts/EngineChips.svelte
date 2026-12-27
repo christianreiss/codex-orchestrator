@@ -1,17 +1,18 @@
 <script lang="ts">
   /**
-   * The engines a host runs, as plain names. No chip, dot or warning colour:
+   * The engines a host runs, as their logos (`names` writes them out). No chip, dot or warning colour:
    * drift, missing credentials and old versions repair themselves on the host's
    * next run and are not calls to action. The readiness state and versions stay
    * in the accessible label and `title` (role=img, `data-state`) so keyboard
    * users and tests can still reach them.
    */
   import { ENGINE_META } from "#lib/constants/engines.ts";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import type { HostDetail, HostListItem, HostEngineReadinessReason } from "#lib/api/types.ts";
   import { hostEngines } from "#lib/api/hosts.ts";
 
-  let { host }: { host: HostListItem | HostDetail } = $props();
+  let { host, names = false }: { host: HostListItem | HostDetail; names?: boolean } = $props();
   const fleet = useFleetEngines();
   // A switched-off engine is not part of the fleet: it is left out even
   // though the host keeps the assignment for a later re-enable.
@@ -35,10 +36,10 @@
   }
 </script>
 
-<span class="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+<span class={names ? "inline-flex flex-wrap items-center gap-x-3 gap-y-1" : "inline-flex items-center gap-2"}>
   {#each assigned as engine (engine)}
     {@const info = describe(engine)}
-    <span role="img" aria-label={info.label} title={info.label} data-engine={engine} data-state={info.state} class="text-body-sm">{ENGINE_META[engine].label}</span>
+    <span role="img" aria-label={info.label} title={info.label} data-engine={engine} data-state={info.state} class="inline-flex items-center gap-1.5 text-body-sm"><EngineMark {engine} class="h-4 w-4" />{#if names}{ENGINE_META[engine].label}{/if}</span>
   {:else}
     <span class="text-body-sm text-muted-foreground">None</span>
   {/each}

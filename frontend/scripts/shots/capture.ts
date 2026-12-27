@@ -277,7 +277,7 @@ function writeOutputs(results: Result[]): void {
     `## Answered by the e2e fixtures (not the demo fleet; thin or differently named data)`, "", ...group((r) => r.fallback), "",
     `## States declared but not reached`, "", ...(notReached.length ? notReached : ["- none"]), "",
     `## States this pass did not build`, "", ...NOT_REACHED.map((x) => `- ${x}`),
-    ...(missingWidths.length ? [`- Widths ${missingWidths.join(" and ")} (DESIGN section 9 names them); pass --widths to add them.`] : []), "",
+    ...(missingWidths.length ? [`- Widths ${missingWidths.join(" and ")} (DESIGN section 11 names them); pass --widths to add them.`] : []), "",
     `## Page errors`, "", ...(once(results.filter((r) => r.errors.length)).length ? once(results.filter((r) => r.errors.length)) : ["- none"]), "",
     `## Horizontal overflow (main wider than the window by more than 2 px)`, "", ...(once(results.filter((r) => r.overflow > 2)).length ? once(results.filter((r) => r.overflow > 2)) : ["- none"]), "",
     `## Not exactly one h1 (outside loading/error states this is a finding)`, "", ...(once(results.filter((r) => r.h1 !== 1 && !r.failed && !["loading", "error-500", "denied-403"].includes(r.state))).slice(0, 80)), "",

@@ -29,7 +29,17 @@ test("the Reports toolbar counts open reports by the tab's rule: a note is no re
   const report = (id: string, type: string, title: string) => ({ id, type, title, body: "", status: "open", created_at: "2026-08-01T08:00:00Z" });
   await installFixtures(page, (path) => (path === `${BASE}/feedback` ? { feedback: [report("r1", "bug", "Runner label is stale"), report("r2", "note", "Rollout went fine")] } : undefined));
   await page.goto(`${BASE}/reports`);
-  await expect(page.getByText("2 of 2 reports · 1 open", { exact: true })).toBeVisible();
+  // The page opens on what needs a decision: the same number as on the tab, and exactly those rows.
+  const views = page.getByRole("group", { name: "Show reports" });
+  await expect(views.getByRole("button", { name: "Open 1", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const reports = page.getByRole("list", { name: "Reports" });
+  await expect(reports.getByRole("listitem")).toHaveCount(1);
+  await expect(reports).toContainText("Runner label is stale");
+  // The note is no report to decide, but nothing hides it: All lists it, and so does asking for notes.
+  await views.getByRole("button", { name: "All", exact: true }).click();
+  await expect(reports.getByRole("listitem")).toHaveCount(2);
+  await page.goto(`${BASE}/reports?type=note`);
+  await expect(reports).toContainText("Rollout went fine");
 });
 
 test("a switched-off module says so on its tab", async ({ page }) => {
@@ -39,10 +49,10 @@ test("a switched-off module says so on its tab", async ({ page }) => {
     return undefined;
   });
   await page.goto(`${BASE}/slop`);
-  const notice = page.getByRole("status").filter({ hasText: "Design review is off." });
+  const notice = page.getByRole("status").filter({ hasText: "Design review is off" });
   await expect(notice).toBeVisible();
   await expect(notice).toContainText("Agents cannot create review jobs");
-  await notice.getByRole("button", { name: "Open project settings" }).click();
+  await notice.getByRole("button", { name: "Project settings" }).click();
   await expect(page.getByRole("dialog", { name: "Project settings" })).toBeVisible();
 });
 
@@ -53,8 +63,8 @@ test("a module that is on shows no notice", async ({ page }) => {
     return undefined;
   });
   await page.goto(`${BASE}/slop`);
-  await expect(page.getByText("No review jobs in this project")).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "is off." })).toHaveCount(0);
+  await expect(page.getByText("No design is under review")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /is off/ })).toHaveCount(0);
 });
 
 test("design review details open under their own row, severities are text and Expires is gone", async ({ page }) => {
@@ -65,11 +75,13 @@ test("design review details open under their own row, severities are text and Ex
     return undefined;
   });
   await page.goto(`${BASE}/slop`);
-  await expect(page.getByRole("columnheader", { name: "Expires" })).toHaveCount(0);
+  const reviews = page.getByRole("list", { name: "Design reviews" });
+  await expect(reviews).toContainText("First job");
+  await expect(page.getByText(/expires/i)).toHaveCount(0);
   await page.getByRole("button", { name: "Details of First job" }).click();
-  // The detail sits under its own row, before the second job, not below the whole table.
+  // The detail sits under its own row, before the second job, not below the whole list.
   await expect(page.getByText("Check the header")).toBeVisible();
-  const order = await page.locator("tbody").first().innerText();
+  const order = await reviews.innerText();
   expect(order.indexOf("Check the header")).toBeGreaterThan(order.indexOf("First job"));
   expect(order.indexOf("Check the header")).toBeLessThan(order.indexOf("Second job"));
   const severity = page.getByText("P0", { exact: true }).last();
@@ -86,9 +98,9 @@ test("the Projects list counts open reports per project, only above zero, linkin
     : undefined));
   await page.goto("/admin/projects");
   const table = page.getByRole("table", { name: "Projects" });
-  await expect(table.getByRole("columnheader", { name: "Open reports" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Open", exact: true })).toBeVisible();
   const count = table.getByRole("link", { name: "2 open reports in Fleet console", exact: true });
-  await expect(count).toHaveText("2");
+  await expect(count).toHaveText("2 reports");
   await expect(table.getByRole("row").filter({ hasText: "Quiet one" }).getByRole("link", { name: /open report/ })).toHaveCount(0);
   await count.click();
   await expect(page).toHaveURL(/\/admin\/projects\/fleet-console\/reports$/);
@@ -97,17 +109,18 @@ test("the Projects list counts open reports per project, only above zero, linkin
 test("the Projects list is not dimmed when coordination is off; it says so", async ({ page }) => {
   await installFixtures(page, (path) => (path === "/admin/projects/state" ? { enabled: false } : undefined));
   await page.goto("/admin/projects");
-  await expect(page.getByRole("status").filter({ hasText: "Project coordination is off." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Project coordination is off" })).toBeVisible();
   await expect(page.locator(".opacity-60").filter({ hasText: "Fleet console" })).toHaveCount(0);
 });
 
 test("the sort offers recency and name, not an all-time event count", async ({ page }) => {
   await installFixtures(page);
   await page.goto("/admin/projects");
-  await page.getByRole("combobox", { name: "Sort projects" }).click();
-  await expect(page.getByRole("option", { name: "Recently updated" })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Name" })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Most active" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  const order = page.getByRole("radiogroup", { name: "Order" });
+  await expect(order.getByRole("radio")).toHaveCount(2);
+  await expect(order.getByRole("radio", { name: "Recently updated" })).toBeChecked();
+  await expect(order.getByRole("radio", { name: "Name" })).toBeVisible();
 });
 
 test("project reports: an open report is louder than an acknowledged one", async ({ page }) => {
@@ -120,10 +133,12 @@ test("project reports: an open report is louder than an acknowledged one", async
     }
     return undefined;
   });
-  await page.goto(`${BASE}/reports`);
-  const cls = async (title: string, status: string) => (await page.getByRole("button").filter({ hasText: title }).getByText(status, { exact: true }).first().getAttribute("class")) ?? "";
-  const open = await cls("Open one", "open");
-  const taken = await cls("Taken one", "acknowledged");
+  // Every report in one list says where it stands.
+  await page.goto(`${BASE}/reports?status=`);
+  const cls = async (title: string, status: string) => (await page.getByRole("listitem").filter({ hasText: title }).getByText(status, { exact: true }).first().getAttribute("class")) ?? "";
+  const open = await cls("Open one", "Open");
+  const taken = await cls("Taken one", "Acknowledged");
+  expect(open).toMatch(/font-medium/);
   expect(open).not.toBe(taken);
   expect(taken).not.toMatch(/bg-primary(?!\/)/);
 });
@@ -132,8 +147,8 @@ test("the raw event stream is not a tab: it sits in the More menu as Event log",
   await installFixtures(page);
   await page.goto(`${BASE}/documents`);
   await expect(page.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: "Activity" })).toHaveCount(0);
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Event log (advanced)" }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Event log" }).click();
   await expect(page).toHaveURL(/\/activity$/);
   await expect(page.locator("#project-section-heading")).toHaveText("Event log");
 });

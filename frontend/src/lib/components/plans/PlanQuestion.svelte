@@ -7,6 +7,7 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import QuestionThread from "#lib/components/board/QuestionThread.svelte";
   import { principalName } from "#lib/components/board/board-model.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
   import { boardKeys, fetchBoardMembers, fetchQuestions, runBoardWrite, type QuestionView } from "#lib/api/board.ts";
 
   type Props = { questionId: string; project: string; me: string | null; answering?: boolean };
@@ -32,9 +33,11 @@
 </script>
 
 {#if thread.isPending}
-  <p class="text-body-sm text-muted-foreground" role="status">Loading the question…</p>
+  <StateBlock state="loading" message="Loading the question" rows={2} />
+{:else if !question && thread.isError}
+  <StateBlock state="error" cause={thread.error} message={`Could not load the question: ${thread.error.message}`} onRetry={() => void thread.refetch()} retryLabel="Retry question" />
 {:else if !question}
-  <p class="text-body-sm text-muted-foreground">{thread.isError ? `Could not load the question: ${thread.error.message}` : "The question is no longer available."}</p>
+  <p class="text-body-sm text-muted-foreground">The question is no longer available.</p>
 {:else}
   <QuestionThread
     {question}

@@ -342,7 +342,7 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
       );
       expect(elements).toEqual([
         { type: 'link', kind: 'host', label: `Open host ${visible}`, path: `/hosts/${id}` },
-        { type: 'link', kind: 'manual', label: 'Help: Hosts — secure, insecure, unprovisioned', path: '/manual/hosts' },
+        { type: 'link', kind: 'manual', label: 'Help: Hosts', path: '/manual/hosts' },
       ]);
       expect(rejected.map((r) => r.index)).toEqual([1, 2, 3]);
     } finally {

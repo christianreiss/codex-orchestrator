@@ -1197,10 +1197,6 @@ export interface ApiKeysInChatValue {
   enabled: boolean;
 }
 
-export interface InsecureApprovalValue {
-  enabled: boolean;
-}
-
 export interface ClaudeSettingsValue {
   default_model: string;
   max_tokens: number;
@@ -1284,12 +1280,17 @@ export interface CodexVersionsCheckResult {
     version?: string | null;
     updated_at?: string | null;
     source?: string | null;
+    /** The last lookup that answered; `cached` says that a later one did not. */
+    fetched_at?: string | null;
+    cached?: boolean;
     [key: string]: unknown;
   };
   versions: CodexVersionsSummary;
   claude_available_client?: {
     version?: string | null;
     url?: string | null;
+    fetched_at?: string | null;
+    cached?: boolean;
     [key: string]: unknown;
   } | null;
   claude_versions?: CodexVersionsSummary | null;

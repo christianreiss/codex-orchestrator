@@ -5,7 +5,7 @@ import { createTV } from "tailwind-variants/lite";
 // Custom typography names are sizes, not colors. Both cn and tv must know this
 // or text-body-sm silently removes text-primary-foreground.
 const merge = extendTailwindMerge({
-  extend: { classGroups: { "font-size": [{ text: ["body", "body-sm", "caption", "overline", "body-lg", "h1", "h2", "h3"] }] } },
+  extend: { classGroups: { "font-size": [{ text: ["body", "body-sm", "caption", "body-lg", "title", "h1", "h2", "h3", "figure"] }] } },
 });
 export function cn(...inputs: ClassValue[]): string { return merge(clsx(inputs)); }
 

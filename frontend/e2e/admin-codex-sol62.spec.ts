@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { chooseOption } from './select-option';
 
 for (const width of [320, 1440]) test(`Codex Sol 6.2 uses its native default and persists explicit Ultra (${width}px)`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
@@ -30,18 +31,20 @@ for (const width of [320, 1440]) test(`Codex Sol 6.2 uses its native default and
   });
   await page.goto('/admin/engines?engine=codex');
   const region = page.getByRole('region', { name: 'Codex', exact: true });
-  const sol = region.getByRole('radio', { name: 'GPT-6.2 Sol', exact: true });
-  await expect(sol).toBeEnabled(); await sol.check({ force: true });
+  const model = region.getByRole('combobox', { name: 'Default model', exact: true }), effort = region.getByRole('combobox', { name: 'Effort', exact: true });
+  await expect(model).toBeEnabled(); await chooseOption(model, 'GPT-6.2 Sol');
   await expect.poll(() => selected).toEqual({ model: 'gpt-6.2-sol', reasoning_effort: 'low' });
-  await expect(region.locator('input[name="codex-quick-effort"][value="low"]')).toBeChecked();
-  await region.locator('input[name="codex-quick-effort"][value="ultra"]').check({ force: true });
+  await expect(effort).toHaveText('Low (default)');
+  await expect(effort).toBeEnabled(); await chooseOption(effort, 'Ultra');
   await expect.poll(() => selected.reasoning_effort).toBe('ultra');
-  await page.reload(); await expect(sol).toBeChecked();
-  await expect(region.locator('input[name="codex-quick-effort"][value="ultra"]')).toBeChecked();
-  await expect(region.getByRole('radio', { name: 'GPT-6.1 Sol', exact: true })).toBeEnabled();
-  await expect(region.getByRole('radio', { name: 'GPT-6 Sol', exact: true })).toBeEnabled();
+  await page.reload(); await expect(model).toHaveText('GPT-6.2 Sol');
+  await expect(effort).toHaveText('Ultra');
+  await model.click();
+  await expect(page.getByRole('option', { name: 'GPT-6.1 Sol', exact: true })).toBeEnabled();
+  await expect(page.getByRole('option', { name: 'GPT-6 Sol', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
   expect(writes).toEqual([{ model: 'gpt-6.2-sol', reasoning_effort: 'low' }, { model: 'gpt-6.2-sol', reasoning_effort: 'ultra' }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await sol.scrollIntoViewIfNeeded();
+  await model.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath(`sol62-${width}.png`), fullPage: true });
 });

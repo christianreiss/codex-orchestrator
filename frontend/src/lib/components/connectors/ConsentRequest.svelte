@@ -1,147 +1,90 @@
 <script lang="ts">
+  /**
+   * A chat app asks for access (`?request=`): who asks, what it may do, and what that gives it. The server
+   * works the answer out for exactly this choice, and only a choice it has answered for can be allowed.
+   */
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import { resolve } from "$app/paths";
-  import { page } from "$app/state";
-  import { toast } from "svelte-sonner";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
   import { api } from "#lib/api/client.ts";
-  import { emptyScope, type Config, type Scope } from "#lib/api/connectors.ts";
-  import { Section, StateBlock } from "#lib/components/page/index.ts";
+  import type { Config, Scope } from "#lib/api/connectors.ts";
+  import { PageShell, SettingsGroup, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { plural } from "#lib/verdict/verdict.ts";
+  import { appName, chatApp, firstScope, offered, partValue, PARTS, type PartId } from "./connector-model.ts";
   import ScopeEditor from "./ScopeEditor.svelte";
-  /** The OAuth consent step of a chat app's connection request (`?request=`). */
-  let { c }: { c: Config } = $props();
-  let approving = $state(true);
-  let consentScope = $state(emptyScope());
-  let reviewed = $state<{
-    scope: Scope;
-    operations: string[];
-    input: string;
-    request: string | null;
-  } | null>(null);
-  const preview = createMutation(() => ({
-    mutationFn: (input: {
-      scope: Scope;
-      fingerprint: string;
-      request: string | null;
-    }) =>
-      api.post<{ scope: Scope; operations: string[] }>(
-        "/admin/connectors/preview",
-        input.scope,
-      ),
-    onSuccess: (data, input) => {
-      if (
-        input.request === request &&
-        input.fingerprint === JSON.stringify(consentScope)
-      )
-        reviewed = {
-          ...data,
-          input: input.fingerprint,
-          request: input.request,
-        };
-    },
-    onError: (e: Error) => {
-      toast.error(e.message);
-    },
+
+  let { c, request }: { c: Config; request: string } = $props();
+
+  const consent = createQuery(() => ({
+    queryKey: ["connectors", "consent", request],
+    queryFn: () => api.get<{ client: { name: string; provider: string }; csrf: string }>(`/admin/connectors/consent/${request}`),
   }));
-  function review() {
-    const scope = JSON.parse(JSON.stringify(consentScope)) as Scope;
-    preview.mutate({ scope, fingerprint: JSON.stringify(scope), request });
-  }
-  const request = $derived(page.url.searchParams.get("request"));
-  const isReviewed = $derived(!!reviewed && reviewed.request === request && reviewed.input === JSON.stringify(consentScope));
-  /** Why "Authorize connection" is disabled, so the button is never silent (check 4). */
-  const authorizeBlock = $derived(!c.policy.enabled ? "Connector access is off in the administrator policy." : !isReviewed ? "Review the effective permissions first." : null);
-  const consent = createQuery(
-    () => {
-      const id = request;
-      return {
-        queryKey: ["connectors", "consent", id],
-        enabled: !!id,
-        queryFn: () =>
-          api.get<{ client: { name: string; provider: string }; csrf: string }>(
-            `/admin/connectors/consent/${id}`,
-          ),
-      };
-    },
-  );
-  const approve = createMutation(() => ({
-    mutationFn: (approved: boolean) =>
-      api.post<{ redirect: string }>(`/admin/connectors/consent/${request}`, {
-        csrf: consent.data?.csrf,
-        scope: reviewed?.scope ?? consentScope,
-        approve: approved,
-      }),
+  const name = $derived(consent.data?.client.name ?? "");
+  const provider = $derived(appName(consent.data?.client.provider ?? ""));
+
+  const limit = $derived(c.policy.ceiling);
+  const parts = $derived(PARTS.filter((part) => offered(part.id, limit)));
+  const totals = $derived({ hosts: limit.hosts.length, projects: limit.projects.length });
+  let changed = $state<Scope | null>(null);
+  const scope = $derived(changed ?? firstScope(limit));
+  let open = $state<Partial<Record<PartId, boolean>>>({ hosts: true, projects: true });
+
+  const choice = $derived(JSON.stringify(scope));
+  const review = createQuery(() => ({
+    queryKey: ["connectors", "preview", request, choice],
+    queryFn: () => api.post<{ scope: Scope; operations: string[] }>("/admin/connectors/preview", JSON.parse(choice)),
+    enabled: !!consent.data,
+  }));
+  /** The answer for what is picked right now; one for an earlier choice never gets here, its key is another. */
+  const answer = $derived(review.data ?? null);
+
+  const answering = createMutation(() => ({
+    mutationFn: (approve: boolean) => api.post<{ redirect: string }>(`/admin/connectors/consent/${request}`, { csrf: consent.data?.csrf, scope: answer?.scope ?? scope, approve }),
     onSuccess: (data) => window.location.assign(data.redirect),
-    onError: (e: Error) => {
-      toast.error(e.message);
-    },
   }));
+  const block = $derived(!c.policy.enabled ? "Connectors are off, so nothing can be connected." : review.isError || !answer ? null : answer.operations.length ? null : "Pick something it may do first.");
 </script>
 
-<Section
-  title="Authorize connection"
-  description="Permissions are limited by your account and the administrator policy. New access always needs fresh consent."
->
-  {#if consent.error}<StateBlock state="error" cause={consent.error} message={`Could not load this authorization request: ${consent.error.message}`}>
-      {#snippet action()}<Button variant="outline" href={resolve("connectors")}>Return to connectors</Button>{/snippet}
+<PageShell title={name ? `Connect ${name}` : "Connect an app"} width="narrow">
+  {#if consent.error}
+    <StateBlock state="error" cause={consent.error} message={`Could not load this request: ${consent.error.message}`}>
+      {#snippet action()}<Button variant="outline" size="sm" href={resolve("connectors")}>Back to Connectors</Button>{/snippet}
     </StateBlock>
-  {:else if consent.data}
-    <p class="mb-4">
-      Client: <strong>{consent.data.client.name}</strong> ({consent.data
-        .client.provider}). This name is supplied by the OAuth client; it
-      is not proof of provider identity.
-    </p>
-    <fieldset disabled={approve.isPending}>
-      <legend class="font-medium">Requested permissions</legend>
-      <ScopeEditor
-        bind:value={consentScope}
-        hosts={c.hosts}
-        projects={c.projects}
-      />
-      <Button
-        class="mt-4"
-        variant="outline"
-        disabled={preview.isPending}
-        onclick={review}>Review effective permissions</Button
-      >
-      {#if reviewed && reviewed.request === request && reviewed.input === JSON.stringify(consentScope)}<p
-          class="mt-3"
-          role="status"
-        >
-          Effective access: {reviewed.operations.length} tools; {reviewed
-            .scope.hosts.length} hosts; {reviewed.scope.projects.length} projects.
-          {reviewed.scope.global
-            ? "Includes fleet-wide data."
-            : "No fleet-wide data."}
-        </p>
-        <p class="break-words text-body-sm">
-          {reviewed.operations.join(", ") ||
-            "No tools permitted by the current policy."}
-        </p>{/if}
-      {#if preview.error}<p class="mt-2 text-destructive" role="alert">
-          Permission review failed: {preview.error.message}. Your
-          selections are retained; retry the review.
-        </p>{/if}
-      {#if approve.error}<p class="mt-2 text-destructive" role="alert">
-          Authorization failed: {approve.error.message}. Your selections
-          are retained.
-        </p>{/if}
-      <div class="mt-4 flex gap-2">
-        <Button
-          disabled={approve.isPending || authorizeBlock !== null}
-          aria-describedby={authorizeBlock ? "authorize-block" : undefined}
-          onclick={() => { approving = true; approve.mutate(true); }}
-          >Authorize connection</Button
-        ><Button
-          variant="outline"
-          disabled={approve.isPending}
-          onclick={() => { approving = false; approve.mutate(false); }}>Deny</Button
-        >
+  {:else if !consent.data}
+    <StateBlock state="loading" rows={3} message="Loading the request" />
+  {:else}
+    <div class="flex items-start gap-3">
+      <EngineMark engine={chatApp(consent.data.client.provider)?.engine ?? ""} class="mt-0.5 h-5 w-5" />
+      <div class="min-w-0">
+        <p class="text-body-lg"><strong class="font-semibold">{name}</strong>{name === provider ? "" : ` (${provider})`} wants to use this server with your account.</p>
+        <p class="text-body-sm text-muted-foreground">The app chose this name itself: go on only if you started this just now.</p>
       </div>
-      {#if authorizeBlock}<p id="authorize-block" class="mt-2 text-body-sm text-muted-foreground">{authorizeBlock}</p>{/if}
-    </fieldset>
-    {#if approve.isPending}<p class="mt-2" role="status">
-        {approving ? "Authorizing reviewed permissions…" : "Denying connection…"}
-      </p>{/if}
-  {:else}<StateBlock state="loading" rows={3} message="Loading authorization request" />{/if}
-</Section>
+    </div>
+    {#if parts.length === 1}
+      <StateBlock state="empty" message="Apps may do nothing yet" description="An administrator has to choose first what they may do." />
+    {:else}
+      <SettingsGroup title="What it may do" description="Only what an administrator allows is offered.">
+        {#each parts as part (part.id)}
+          <SettingsRow label={part.label} value={partValue(part.id, scope, totals)} disabled={answering.isPending} bind:open={() => open[part.id] ?? false, (next) => (open[part.id] = next)}>
+            <ScopeEditor part={part.id} {scope} onChange={(next) => (changed = next)} {c} {limit} disabled={answering.isPending} />
+          </SettingsRow>
+        {/each}
+      </SettingsGroup>
+    {/if}
+    <div class="space-y-4">
+      <div class="min-h-11 text-body" role="status">
+        {#if answering.isPending}{answering.variables ? `Connecting ${name}…` : "Denying…"}
+        {:else if block}<span id="consent-block" class="text-muted-foreground">{block}</span>
+        {:else if answer}<p>{name} gets {plural(answer.operations.length, "tool", "tools")}.</p><p class="font-mono text-body-sm text-muted-foreground">{answer.operations.join(", ")}</p>
+        {:else if !review.isError}<span class="text-muted-foreground">Working out what this gives it…</span>{/if}
+      </div>
+      {#if review.isError}<StateBlock state="error" cause={review.error} message={`Could not work out what this gives it: ${review.error?.message}`} onRetry={() => void review.refetch()} />{/if}
+      {#if answering.error}<StateBlock state="error" message={`Could not ${answering.variables ? "connect it" : "deny it"}: ${answering.error.message}. Your choice is kept.`} />{/if}
+      <div class="flex flex-wrap gap-2">
+        <Button disabled={answering.isPending || !answer || block !== null} aria-describedby={block ? "consent-block" : undefined} onclick={() => answering.mutate(true)}>Allow access</Button>
+        <Button variant="outline" disabled={answering.isPending} onclick={() => answering.mutate(false)}>Deny</Button>
+      </div>
+    </div>
+  {/if}
+</PageShell>

@@ -1,11 +1,17 @@
 <script lang="ts">
-  import SpeechInputSettings from "../SpeechInputSettings.svelte";
+  /** How new versions reach the hosts. */
+  import { ReadGate, SettingsGroup } from "#lib/components/page/index.ts";
+  import TogglePolicy from "#lib/components/policies/TogglePolicy.svelte";
   import WrapperRolloutSection from "../WrapperRolloutSection.svelte";
-  import RtkSettings from "../RtkSettings.svelte";
+  import { autoUpdateQuery } from "#lib/api/settings.ts";
+  import { wrapperRolloutQuery } from "#lib/api/wrapper-rollout.ts";
+
+  const reads = [autoUpdateQuery(), wrapperRolloutQuery()];
 </script>
 
-<WrapperRolloutSection />
-
-<RtkSettings />
-
-<SpeechInputSettings />
+<ReadGate what="these settings" reads={reads}>
+  <SettingsGroup title="Every host" hideTitle>
+    <TogglePolicy id="auto-update" />
+  </SettingsGroup>
+  <WrapperRolloutSection />
+</ReadGate>

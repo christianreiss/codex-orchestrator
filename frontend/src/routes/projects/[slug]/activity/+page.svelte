@@ -1,88 +1,77 @@
 <script lang="ts">
-  import type { Snapshot } from "./$types";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  /** Everything that ever happened in this project, newest first, in words. Agents read the same log to catch up. */
+  import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
-  import { createQuery } from "@tanstack/svelte-query";
-  import History from "@lucide/svelte/icons/history";
-  import { DataTable, EventFeed } from "#lib/components/page/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import * as Table from "#lib/components/ui/table/index.ts";
-  import EventRow from "#lib/components/logs/EventRow.svelte";
-  import JsonExpando from "#lib/components/logs/JsonExpando.svelte";
-  import { pageCountFor, paginate } from "#lib/components/logs/event-model.ts";
-  import { ApiError } from "#lib/api/client.ts";
+  import type { Snapshot } from "./$types";
+  import { consolePrincipal, principalName } from "#lib/components/board/board-model.ts";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import DayList from "#lib/components/projects/DayList.svelte";
+  import ProjectEventRow from "#lib/components/projects/ProjectEventRow.svelte";
+  import { CardNames } from "#lib/components/projects/card-names.svelte.ts";
+  import { eventSentence } from "#lib/components/projects/project-events.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { boardKeys, fetchBoardMembers, fetchBoardView } from "#lib/api/board.ts";
+  import { buildHostLabelMap, hostsForLogsQuery } from "#lib/api/logs.ts";
   import { fetchChanges, projectKeys } from "#lib/api/projects.ts";
   import type { ProjectChange } from "#lib/api/types.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
-  const PAGE_SIZE = 25;
+  /** Board events also carry who acted and on which card. */
+  type LogEntry = ProjectChange & { actorId?: string | null; cardId?: string | null; created_at?: string | null };
+  /** The server answers with at most this many events after a number, oldest first. */
+  const PAGE = 200;
+  const STEP = 50;
   const slug = $derived(page.params.slug ?? "");
 
-  const changesQuery = createQuery(
-    () => ({ queryKey: projectKeys.changes(slug), queryFn: () => fetchChanges(slug, 0), enabled: slug.length > 0 }),
-  );
+  // To read backwards from the newest event, ask where the log ends (nothing comes after that number), then for the page before it.
+  const log = createInfiniteQuery(() => ({
+    queryKey: projectKeys.changes(slug),
+    queryFn: async ({ pageParam }: { pageParam: number | null }) => {
+      const end = pageParam ?? (await fetchChanges(slug, Number.MAX_SAFE_INTEGER)).latest_seq;
+      const since = Math.max(0, end - PAGE);
+      const { changes } = await fetchChanges(slug, since);
+      return { since, changes: changes.filter((change) => pageParam === null || change.seq <= pageParam).sort((a, b) => b.seq - a.seq) as LogEntry[] };
+    },
+    initialPageParam: null as number | null,
+    getNextPageParam: (last: { since: number }) => last.since || undefined,
+    enabled: slug.length > 0,
+  }));
+  const loaded = $derived((log.data?.pages ?? []).flatMap((part) => part.changes).map((change) => ({ ...change, created_at: change.createdAt })));
 
-  // Newest first, across everything the server returned in this fetch.
-  const all = $derived([...(changesQuery.data?.changes ?? [])].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0)));
-  let pageNo = $state(1);
-  $effect(() => { void slug; pageNo = 1; });
-  const pageCount = $derived(pageCountFor(all.length, PAGE_SIZE));
-  const rows = $derived(paginate(all, pageNo, PAGE_SIZE));
+  let shown = $state(STEP);
   let open = $state<number | null>(null);
+  $effect(() => { void slug; open = null; });
+  const rows = $derived(loaded.slice(0, shown));
+  const more = $derived(loaded.length > shown || log.hasNextPage);
+  function older() {
+    shown += STEP;
+    if (shown > loaded.length && log.hasNextPage) void log.fetchNextPage();
+  }
 
-  const actionLabel = (change: ProjectChange): string =>
-    change.eventType && change.action ? `${change.eventType}.${change.action}` : (change.action ?? "event");
-  export const snapshot: Snapshot<{ pageNo: typeof pageNo }> = {
-    capture: () => ({ pageNo }),
-    restore: (value) => { pageNo = value.pageNo; },
+  const onBoard = $derived(loaded.some((change) => change.eventType === "board" || change.eventType === "card"));
+  const cards = new CardNames(() => (onBoard ? slug : ""));
+  const members = createQuery(() => ({ queryKey: boardKeys.members(slug), queryFn: () => fetchBoardMembers(slug), enabled: onBoard }));
+  const board = createQuery(() => ({ queryKey: boardKeys.board(slug), queryFn: () => fetchBoardView(slug), enabled: onBoard }));
+  const hosts = createQuery(() => ({ ...hostsForLogsQuery(), enabled: $authStore.can("hosts.read") }));
+  const hostNames = $derived(buildHostLabelMap(hosts.data ?? []));
+  const names = { card: (id: string) => cards.name(id), lane: (key: string) => board.data?.columns.find((column) => column.key === key)?.title };
+  const hostOf = (change: LogEntry) => (change.sourceHostId == null ? undefined : (hostNames.get(String(change.sourceHostId)) ?? `Host ${change.sourceHostId}`));
+  const actorOf = (change: LogEntry) => (change.actorId ? principalName(change.actorId, members.data?.members, consolePrincipal($authStore.user)) : (hostOf(change)?.split(".")[0] ?? "Operator"));
+
+  export const snapshot: Snapshot<{ shown: number }> = {
+    capture: () => ({ shown }),
+    restore: (value) => { shown = value.shown; },
   };
 </script>
 
-<EventFeed page={Math.min(pageNo, pageCount)} {pageCount} onPage={(next) => (pageNo = next)}>
-  <DataTable
-    items={rows}
-    loading={changesQuery.isLoading}
-    error={changesQuery.isError ? (changesQuery.error instanceof ApiError ? changesQuery.error : "Could not load the event log") : null}
-    onRetry={() => void changesQuery.refetch()}
-    key={(change) => change.seq}
-    emptyIcon={History}
-    emptyTitle="No events yet"
-    emptyDescription="Changes to this project's notes, board, files and reports are recorded here."
-    caption="Project event log"
-  >
-    {#snippet head()}
-      <Table.Head class="w-8"><span class="sr-only">Details</span></Table.Head>
-      <Table.Head>Event</Table.Head>
-      <Table.Head>Action</Table.Head>
-      <Table.Head class="text-right">When</Table.Head>
-    {/snippet}
-    {#snippet row(change: ProjectChange)}
-      <EventRow
-        expanded={open === change.seq}
-        onToggle={() => (open = open === change.seq ? null : change.seq)}
-        label={`#${change.seq} ${actionLabel(change)}`}
-        columns={3}
-      >
-        {#snippet cells()}
-          <Table.Cell><Badge variant="outline" class="font-mono">#{change.seq}</Badge></Table.Cell>
-          <Table.Cell><code class="font-mono text-body-sm">{actionLabel(change)}</code></Table.Cell>
-          <Table.Cell class="whitespace-nowrap text-right text-body-sm text-muted-foreground"><Timestamp value={change.createdAt} /></Table.Cell>
-        {/snippet}
-        {#snippet detail()}
-          <div class="space-y-2">
-            {#if change.entityType || change.entityId != null || change.sourceHostId != null}
-              <div class="flex flex-wrap items-center gap-x-6 gap-y-1 text-caption text-muted-foreground">
-                {#if change.entityType}
-                  <span><span class="font-medium text-foreground">Entity:</span> <code class="font-mono">{change.entityType}{change.entityId != null ? ` #${change.entityId}` : ""}</code></span>
-                {/if}
-                {#if change.sourceHostId != null}
-                  <span><span class="font-medium text-foreground">Source host:</span> <code class="font-mono">{change.sourceHostId}</code></span>
-                {/if}
-              </div>
-            {/if}
-            <JsonExpando value={change.payloadJson ?? null} />
-          </div>
-        {/snippet}
-      </EventRow>
-    {/snippet}
-  </DataTable>
-</EventFeed>
+{#if log.isError}<StateBlock state={loaded.length ? "stale" : "error"} cause={log.error} message={`Could not load the event log: ${log.error.message}`} onRetry={() => void log.refetch()} />{/if}
+{#if log.isPending}
+  <StateBlock state="loading" message="Loading the event log" rows={8} />
+{:else if rows.length}
+  <DayList {rows} key={(change) => change.seq}>
+    {#snippet children(change)}<ProjectEventRow {slug} {change} parts={eventSentence(change, names)} actor={actorOf(change)} host={hostOf(change)} open={open === change.seq} onToggle={() => (open = open === change.seq ? null : change.seq)} />{/snippet}
+  </DayList>
+  {#if more}<div class="flex justify-center"><Button variant="outline" size="sm" disabled={log.isFetchingNextPage} onclick={older}>{log.isFetchingNextPage ? "Loading…" : "Load older events"}</Button></div>{/if}
+{:else if !log.isError}
+  <StateBlock state="empty" message="No events yet" description="Every change to this project's cards, documents and reports appears here." />
+{/if}

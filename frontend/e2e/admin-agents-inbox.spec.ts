@@ -100,14 +100,16 @@ async function fixture(page: Page, options: Options = {}) {
 
 const list = (page: Page, name: string) => page.getByRole("list", { name: new RegExp(`^${name} \\d+$`) });
 const row = (page: Page, id: string) => page.locator(`#client-${id}`);
-const filter = (page: Page, name: "Current" | "Recent") => page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name, exact: true });
+/** Recent is the last section: its heading opens it in place. */
+const recentHeading = (page: Page) => page.getByRole("region", { name: "Conversation list" }).getByRole("button", { name: /^Recent( \d+)?$/ });
 
 async function openAgents(page: Page, query = "") {
   await page.goto(`/admin/agents${query}`);
-  await expect(page.getByRole("heading", { name: "Agents", exact: true, level: 1 })).toBeVisible({ timeout: 15_000 });
+  // On a phone an open conversation takes the header's place; its heading stays for assistive technology.
+  await expect(page.getByRole("heading", { name: "Agents", exact: true, level: 1 })).toBeAttached({ timeout: 15_000 });
 }
 
-test("Current groups Needs you, Working and Ready by the server's fields; Recent holds the rest", async ({ page }) => {
+test("the list groups Needs you, Working and Ready by the server's fields; Recent opens below with the rest", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await fixture(page);
   await openAgents(page);
@@ -134,7 +136,8 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   // However often the list refreshes: the history view is not read before Recent asks for it.
   expect([...new Set(state.views)]).toEqual(["live"]);
 
-  await filter(page, "Recent").click();
+  await expect(recentHeading(page)).toHaveAttribute("aria-expanded", "false");
+  await recentHeading(page).click();
   await expect(page).toHaveURL(/list=recent/);
   const recent = list(page, "Recent");
   // An offline agent with an open question leads Recent with the marker, never Needs you.
@@ -142,12 +145,14 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   // Nobody can answer it now: muted, not attention (AGENTS-11).
   await expect(recent.locator(`#client-${ID.offline} [class*="warning"]`)).toHaveCount(0);
   await expect(recent.locator(`#client-${ID.ended}`)).toContainText("Ended");
-  await expect(recent.locator(`#client-${ID.sleeping}`)).toBeVisible();
   await expect(recent.locator(`#room-${HISTORY_ROOM}`)).toContainText("Ended");
-  await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
+  // The sleeping agent stands in Ready: nobody is listed twice, and who needs the operator stays in sight.
+  await expect(recent.locator(`#client-${ID.sleeping}`)).toHaveCount(0);
+  await expect(ready.locator(`#client-${ID.sleeping}`)).toHaveCount(1);
+  await expect(needs.locator("li")).toHaveCount(2);
   expect(state.views).toContain("history");
   await page.reload();
-  await expect(filter(page, "Recent")).toHaveAttribute("aria-pressed", "true");
+  await expect(recentHeading(page)).toHaveAttribute("aria-expanded", "true");
 
   await recent.locator(`#client-${ID.offline}`).click();
   await expect(page).toHaveURL(new RegExp(`session=${ID.offline}`));
@@ -184,9 +189,9 @@ test("from lg the first Needs-you conversation opens beside the list, once, with
   await page.goto("/admin/agents");
   await expect(row(page, ID.blocker)).toBeVisible();
   await expect(page).not.toHaveURL(/session=/);
-  // The phone list starts high: header, filter row, list switch and search, then the rows.
+  // The phone list starts high: header, one row of controls, then the rows (AGT-10).
   const first = await page.getByRole("region", { name: "Conversation list" }).locator("li").first().boundingBox();
-  expect(first!.y).toBeLessThanOrEqual(260);
+  expect(first!.y).toBeLessThanOrEqual(200);
 });
 
 test("on a phone the list has one search entry point and one + (P2-16)", async ({ page }) => {
@@ -194,25 +199,24 @@ test("on a phone the list has one search entry point and one + (P2-16)", async (
   await fixture(page);
   await openAgents(page);
   const main = page.getByRole("main");
-  // One "+": the list's menu starts an agent or a conversation; the page's Start agent steps aside.
-  await expect(main.getByRole("button", { name: "Start agent", exact: true })).toBeHidden();
-  await expect(main.getByRole("button", { name: "New conversation", exact: true })).toBeHidden();
-  const plus = main.getByRole("button", { name: "Start an agent or a conversation" });
-  await expect(plus).toBeVisible();
-  await plus.click();
-  await expect(page.getByRole("menuitem", { name: "Start agent" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "New conversation" })).toBeVisible();
+  // One "+": Start agent, an icon beside the title. A new conversation has its own sign in the list's row.
+  const start = main.getByRole("button", { name: "Start agent", exact: true });
+  await expect(start).toHaveCount(1);
+  await expect(start).toBeInViewport();
+  await expect(start.getByText("Start agent")).toBeHidden();
+  await expect(main.getByRole("button", { name: "New conversation", exact: true })).toBeInViewport();
+  // One search entry point: the messages are offered from the words typed into it.
+  await expect(main.getByRole("textbox")).toHaveCount(1);
+  await expect(main.getByRole("button", { name: /^Search messages/ })).toHaveCount(0);
+  await main.getByRole("textbox", { name: "Find a conversation" }).fill("deploy");
+  await main.getByRole("button", { name: "Search messages for “deploy”" }).click();
+  await expect(page.getByRole("dialog").getByRole("searchbox", { name: "Search text" })).toHaveValue("deploy");
+  // This server's answer lacks the matches: the sheet says so and the page stays.
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("The server's answer for the message search is missing results.");
   await page.keyboard.press("Escape");
-  // One search entry point: the find control; Search messages sits in its panel.
-  await expect(main.getByRole("button", { name: "Search messages", exact: true })).toBeHidden();
-  await main.getByRole("button", { name: "Find and filter conversations" }).click();
-  await expect(main.getByRole("textbox", { name: "Find a conversation" })).toBeVisible();
-  await expect(main.getByRole("button", { name: "Search messages" })).toBeVisible();
-  // From sm up the row keeps its labelled controls.
+  // From sm up Start agent says its name.
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(main.getByRole("button", { name: "Start agent", exact: true })).toBeVisible();
-  await expect(main.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
-  await expect(main.getByRole("button", { name: "Start an agent or a conversation" })).toBeHidden();
+  await expect(start.getByText("Start agent")).toBeVisible();
 });
 
 test("inline choices answer the current prompt with its id and version; busy agents defer", async ({ page }) => {
@@ -250,11 +254,37 @@ test("a search that hides agents that need you says how many, with Clear filters
   await page.getByRole("textbox", { name: "Find a conversation" }).fill("Rita");
   await expect(list(page, "Needs you")).toHaveCount(0);
   const hint = page.locator("[data-hidden-needs]");
-  await expect(hint).toContainText("2 more need you");
+  await expect(hint).toContainText("2 agents need you");
   await hint.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByRole("textbox", { name: "Find a conversation" })).toHaveValue("");
   await expect(list(page, "Needs you").locator("li")).toHaveCount(2);
   await expect(hint).toHaveCount(0);
+});
+
+test("the search word is in the address: reload and Back keep it, a click at once loses nothing (INT-1)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page);
+  await openAgents(page);
+  const search = page.getByRole("textbox", { name: "Find a conversation" });
+  await search.fill("Rita");
+  await expect(page).toHaveURL(/[?&]q=Rita(&|$)/);
+  await page.reload();
+  await expect(search).toHaveValue("Rita");
+  await expect(row(page, ID.working)).toHaveCount(0);
+  await row(page, ID.ready).click();
+  await expect(page).toHaveURL(new RegExp(`(?=.*[?&]q=Rita(&|$)).*[?&]session=${ID.ready}`));
+  await page.goBack();
+  await expect(page).not.toHaveURL(new RegExp(ID.ready));
+  await expect(page).toHaveURL(/[?&]q=Rita(&|$)/);
+  await expect(search).toHaveValue("Rita");
+  // Typing and opening a row in the same moment: the address has both.
+  await search.fill("Wanda");
+  await row(page, ID.working).click();
+  await expect(page).toHaveURL(new RegExp(`(?=.*[?&]q=Wanda(&|$)).*[?&]session=${ID.working}`));
+  await expect(search).toHaveValue("Wanda");
+  // An emptied search leaves no word behind.
+  await search.fill("");
+  await expect(page).not.toHaveURL(/[?&]q=/);
 });
 
 test("a viewer without transcript access sees the state without text or choices", async ({ page }) => {
@@ -300,12 +330,13 @@ test("empty and error states: no agent online, rooms that fail to load", async (
   await fixture(page, { agents: agents().filter((a) => a.id === ID.ended), failRooms: true });
   await openAgents(page);
   const alert = page.getByRole("region", { name: "Conversation list" }).getByRole("alert");
-  await expect(alert).toContainText("Rooms could not be loaded");
+  await expect(alert).toContainText("Could not load the rooms");
   await expect(alert.getByRole("button", { name: "Retry rooms" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No agent is online" })).toBeVisible();
   // The empty list offers Start agent beside the toolbar's.
   await expect(page.getByLabel("Conversation list").getByRole("button", { name: "Start agent" })).toBeVisible();
-  await page.getByRole("button", { name: "Show recent", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Conversation view" }).getByRole("button")).toHaveCount(0);
+  await recentHeading(page).click();
   await expect(row(page, ID.ended)).toBeVisible();
   await expect(page.getByText("Nothing needs you")).toHaveCount(0);
 });
@@ -317,6 +348,9 @@ test("with Agent sessions off and rooms on, nothing is in Needs you and the list
   const off = page.locator("[data-sessions-off]");
   await expect(off).toContainText("Agent sessions are off. Turn on Agent sessions in Settings → Agents.");
   await expect(off.getByRole("link", { name: "Agent session settings" })).toHaveAttribute("href", /\/settings#agent-sessions$/);
+  // Said once, and no calm claim about agents the page cannot see.
+  await expect(page.getByTestId("verdict")).toHaveCount(0);
+  await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
   await expect(list(page, "Ready")).toBeVisible();
   await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
 });
@@ -325,7 +359,7 @@ test("a failed list names the failure with Retry (AGENTS-16)", async ({ page }) 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await fixture(page, { failAgents: true, failRooms: true });
   await openAgents(page);
-  const failed = page.getByRole("alert").filter({ hasText: "Conversations could not be loaded" });
+  const failed = page.getByRole("alert").filter({ hasText: "Could not load the conversations" });
   await expect(failed).toContainText("Agent list unavailable");
   await expect(failed.getByRole("button", { name: "Retry" })).toBeVisible();
   // One cause, said once: no amber verdict sentence above the red alert (P1-9).
@@ -365,7 +399,7 @@ for (const width of [1440, 1024, 390, 320]) {
   });
 }
 
-// Design round (DESIGN.md §9): list and conversation at every width, both
+// Design round (DESIGN.md, "Before it is done"): list and conversation at every width, both
 // themes and 200 % text, with Axe. Captures land in AGENTS_DESIGN_SHOTS.
 const SHOTS = process.env.AGENTS_DESIGN_SHOTS ?? "";
 /** Elements whose right edge passes the viewport: the sideways-scroll culprits, innermost first. */
@@ -457,7 +491,7 @@ for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"]] 
     const findings: string[] = [];
     const capture = async (page: Page, surface: string) => {
       // Menus and dialogs animate in: capture the settled frame.
-      await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity));
+      await page.waitForFunction(() => document.getAnimations().every((animation) => !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity));
       await page.screenshot({ path: shot(surface) });
       findings.push(...(await serious(page, shot(surface))).map((finding) => `${surface}: ${finding}`));
     };
@@ -495,7 +529,7 @@ for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"]] 
     await expect(page.getByRole("alert").first()).toBeVisible();
     await capture(page, "error");
     await page.close();
-    // Long questions: up to 280 characters the row shows the whole question above its choices; longer ones open the conversation.
+    // Long questions: up to 200 characters the row shows the whole question above its choices; longer ones open the conversation.
     const medium = "Deploy release 2026.11.30 to every production host now? The canary on build-02 has been green for an hour, the rollback image is the previous commit, and the database migration 0412 is additive only.";
     const long = `${medium} ${"The release notes list forty changes across the API, the wrappers and the console, including the new Agents inbox. ".repeat(2)}`.trim();
     const fixtures = agents();
@@ -549,7 +583,7 @@ test("keyboard walk: list, inline answer, conversation, decision bar, Stop dialo
   // 3. The decision bar's answer buttons follow in tab order.
   const bar = page.getByRole("region", { name: "Question", exact: true });
   await expect(bar).toBeVisible();
-  await tabTo(/^button:(Approve|Reject|Type answer)/);
+  await tabTo(/^button:(Approve|Reject)/);
   // 4. More → Stop agent… opens the dialog with focus inside; Escape returns focus to More.
   await page.getByRole("button", { name: "More", exact: true }).focus();
   await page.keyboard.press("Enter");

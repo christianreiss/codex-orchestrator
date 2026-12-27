@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { IconAction } from "#lib/components/page/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import * as Select from "#lib/components/ui/select/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { hookGroups, hooksFromGroups, type HookGroup } from "./hook-model";
   import { HOOK_EVENTS } from "#lib/constants/models.ts";
   import Plus from "@lucide/svelte/icons/plus";
@@ -83,96 +84,39 @@
 
   const groups = $derived(toGroups(hooks));
   const uid = $props.id();
+  const ADD = "-ml-2.5 text-muted-foreground";
 </script>
 
 <div class="space-y-4">
-  <div class="divide-y border-y border-border">
-    {#each groups as group, gi (gi)}
-      <section class="py-4" aria-label={`Hook event ${group.event}`}>
-        <div class="flex flex-wrap items-center gap-2">
-        <Select.Root
-          type="single"
-          value={group.event}
-          onValueChange={(v) => v && setEvent(gi, v)}
-          {disabled}
-        >
-          <Select.Trigger class="w-full sm:w-[220px]" aria-label="Hook event">
-            <Select.Value placeholder="Event">{group.event}</Select.Value>
-          </Select.Trigger>
-          <Select.Content>
-            {#each HOOK_EVENTS as event (event)}
-              <Select.Item
-                value={event}
-                label={event}
-                disabled={event !== group.event && groups.some((g) => g.event === event)}
-              >
-                {event}
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          {disabled}
-          onclick={() => removeEvent(gi)}
-          aria-label="Remove event"
-        >
-          <Trash2 class="h-4 w-4 text-destructive" />
-        </Button>
-        </div>
-
-        <div class="mt-3 divide-y border-t">
-          {#each group.rows as row, ri (ri)}
-            <div class="space-y-2 py-3">
+  {#each groups as group, gi (gi)}
+    <section class="space-y-3" aria-label={`Hook event ${group.event}`}>
+      <div class="flex items-center gap-1">
+        <SimpleSelect class="w-56" aria-label="Hook event" value={group.event} options={HOOK_EVENTS.map((event) => ({ value: event, label: event, disabled: event !== group.event && groups.some((g) => g.event === event) }))} {disabled} onValueChange={(event) => setEvent(gi, event)} />
+        <IconAction size="sm" side="right" label={`Remove event ${group.event}`} {disabled} onclick={() => removeEvent(gi)}><Trash2 aria-hidden="true" /></IconAction>
+      </div>
+      <div class="space-y-4 border-l pl-4">
+        {#each group.rows as row, ri (ri)}
+          <div class="space-y-2">
             <Label for={`${uid}-matcher-${gi}-${ri}`} class="block text-caption font-normal text-muted-foreground">Matcher</Label>
-            <div class="flex items-center gap-2">
-              <Input
-                id={`${uid}-matcher-${gi}-${ri}`}
-                value={row.matcher}
-                placeholder="matcher (e.g. Bash, Edit|Write, *)"
-                {disabled}
-                oninput={(e) => setMatcher(gi, ri, e.currentTarget.value)}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                {disabled}
-                onclick={() => removeRow(gi, ri)}
-                aria-label="Remove matcher"
-              >
-                <Trash2 class="h-4 w-4 text-destructive" />
-              </Button>
+            <div class="flex items-center gap-1">
+              <Input id={`${uid}-matcher-${gi}-${ri}`} class="font-mono text-body-sm" value={row.matcher} placeholder="Everything, or e.g. Edit|Write" {disabled} autocomplete="off" spellcheck={false} oninput={(e) => setMatcher(gi, ri, e.currentTarget.value)} />
+              <IconAction size="sm" side="left" label={`Remove matcher ${ri + 1}`} {disabled} onclick={() => removeRow(gi, ri)}><Trash2 aria-hidden="true" /></IconAction>
             </div>
             <div class="space-y-2" role="group" aria-label="Commands">
+              {#if row.commands.length}<p class="text-caption text-muted-foreground" aria-hidden="true">Runs</p>{/if}
               {#each row.commands as command, ci (ci)}
-                <div class="flex items-center gap-2">
-                  <Input value={command.command} aria-label={`Command ${ci + 1}`} placeholder="command to run" {disabled} oninput={(e) => setCommand(gi, ri, ci, e.currentTarget.value)} />
-                  <Button type="button" variant="ghost" size="sm" {disabled} aria-label="Remove command" onclick={() => removeCommand(gi, ri, ci)}><Trash2 class="h-4 w-4 text-destructive" /></Button>
+                <div class="flex items-center gap-1">
+                  <Input class="font-mono text-body-sm" value={command.command} aria-label={`Command ${ci + 1}`} placeholder="~/.claude/hooks/check.sh" {disabled} autocomplete="off" spellcheck={false} oninput={(e) => setCommand(gi, ri, ci, e.currentTarget.value)} />
+                  <IconAction size="sm" side="left" label={`Remove command ${ci + 1}`} {disabled} onclick={() => removeCommand(gi, ri, ci)}><Trash2 aria-hidden="true" /></IconAction>
                 </div>
               {/each}
-              <Button type="button" variant="outline" size="sm" {disabled} onclick={() => addCommand(gi, ri)}><Plus class="h-4 w-4" /> Add command</Button>
+              <Button type="button" variant="ghost" size="sm" class={ADD} {disabled} onclick={() => addCommand(gi, ri)}><Plus class="h-4 w-4" aria-hidden="true" />Add command</Button>
             </div>
-            </div>
-          {/each}
-        </div>
-        <Button type="button" variant="outline" size="sm" class="mt-3" {disabled} onclick={() => addRow(gi)}>
-          <Plus class="h-4 w-4" />
-          Add matcher
-        </Button>
-      </section>
-    {/each}
-  </div>
-  <Button
-    type="button"
-    variant="outline"
-    size="sm"
-    disabled={disabled || groups.length >= HOOK_EVENTS.length}
-    onclick={addEvent}
-  >
-    <Plus class="h-4 w-4" />
-    Add event
-  </Button>
+          </div>
+        {/each}
+        <Button type="button" variant="ghost" size="sm" class={ADD} {disabled} onclick={() => addRow(gi)}><Plus class="h-4 w-4" aria-hidden="true" />Add matcher</Button>
+      </div>
+    </section>
+  {/each}
+  <Button type="button" variant="outline" size="sm" disabled={disabled || groups.length >= HOOK_EVENTS.length} onclick={addEvent}><Plus class="h-4 w-4" aria-hidden="true" />Add event</Button>
 </div>

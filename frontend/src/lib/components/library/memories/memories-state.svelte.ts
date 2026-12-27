@@ -1,13 +1,12 @@
 /**
- * State for the Library's Memories view: URL-driven filters, the graph query,
- * cursor paging, and the delete flow. Must be constructed during component
- * initialisation (it creates queries and effects).
+ * State of the Library's Memories: filters in the URL, the graph query, cursor paging and the delete
+ * flow. Construct it during component initialisation (it creates queries and effects).
  *
  * URL contract, all on top of `/library?type=memories`:
  *   q, scopes, tags, host, project, engine  filters
- *   view=map (or legacy graph)              relationship map instead of the list
+ *   view=map (or legacy graph)              the map instead of the list
  *   layers=tags,provenance                  optional map layers
- *   node=<id>                               the open inspector
+ *   node=<id>                               the open memory
  */
 import { untrack } from "svelte";
 import { fromStore } from "svelte/store";
@@ -29,6 +28,8 @@ import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
 export type LayerId = "tags" | "provenance";
 export const ALL_SCOPES: MemoryScope[] = ["shared", "project", "host"];
 export const ALL = "all";
+/** The filters behind the Filter button; the search has its own field. */
+const MENU_FILTERS = ["scopes", "tags", "host", "project", "engine"];
 export const PAGE_SIZE = 25;
 export const GRAPH_LIMIT = 500;
 export const GRAPH_RENDER_LIMIT = 150;
@@ -76,12 +77,6 @@ export class MemoriesState {
   private windowStartHistory = $state<number[]>([]);
   private previousSignature = "";
 
-  // ---- dialogs ----
-  createOpen = $state(false);
-  editOpen = $state(false);
-  editTarget = $state<MemoryRecord | null>(null);
-  appendOpen = $state(false);
-  appendTarget = $state<MemoryRecord | null>(null);
   deleteOpen = $state(false);
   deleteTarget = $state<MemoryRecord | null>(null);
 
@@ -107,29 +102,25 @@ export class MemoriesState {
   }
 
   private deleteStore = createMutation(() => ({
-      mutationFn: (memory: MemoryRecord) => memoriesApi.delete(memory.scope, memory.record_id, memory.etag),
-      onSuccess: () => {
-        toast.success("Memory permanently deleted");
-        this.deleteOpen = false;
-        this.clearSelection();
-        void this.qc.invalidateQueries({ queryKey: memoriesKeys.all });
-      },
-      onError: (error: unknown) => {
-        if (error instanceof ApiError && (error.status === 409 || error.code === "memory_conflict")) {
-          this.deleteOpen = false;
-          toast.error("This memory changed after you opened it. Reopen it in the inspector before deleting.");
-          if (this.deleteTarget) {
-            void this.qc.invalidateQueries({
-              queryKey: memoriesKeys.detail(this.deleteTarget.scope, this.deleteTarget.record_id),
-            });
-          }
-          return;
-        }
-        toast.error(error instanceof Error ? error.message : "Could not delete memory");
-      },
-    }));
+    mutationFn: (memory: MemoryRecord) => memoriesApi.delete(memory.scope, memory.record_id, memory.etag),
+    onSuccess: () => {
+      toast.success("Memory permanently deleted");
+      this.deleteOpen = false;
+      this.clearSelection();
+      void this.qc.invalidateQueries({ queryKey: memoriesKeys.all });
+    },
+    // The sheet behind the dialog then shows the version that got in the way.
+    onError: (_error, memory) => void this.qc.invalidateQueries({ queryKey: memoriesKeys.detail(memory.scope, memory.record_id) }),
+  }));
   get deleting() {
     return this.deleteStore.isPending;
+  }
+  get deleteError() {
+    const error = this.deleteStore.error;
+    if (!error) return null;
+    return error instanceof ApiError && (error.status === 409 || error.code === "memory_conflict")
+      ? "It changed after you opened it. Cancel, read it again, then delete it."
+      : error.message;
   }
   confirmDelete() {
     if (this.deleteTarget) this.deleteStore.mutate(this.deleteTarget);
@@ -163,14 +154,11 @@ export class MemoriesState {
   tableRows = $derived(this.memoryNodes.slice(this.tablePage * PAGE_SIZE, (this.tablePage + 1) * PAGE_SIZE));
   serverHasMore = $derived(Boolean(this.query.data?.next_cursor) || this.cursorHistory.length > 0);
   graphIsCapped = $derived(this.memoryNodes.length > GRAPH_RENDER_LIMIT);
-  hasFilters = $derived(
-    !!this.searchDebounced
-      || this.scopes.length !== ALL_SCOPES.length
-      || this.selectedTags.length > 0
-      || this.hostFilter !== ALL
-      || this.projectFilter !== ALL
-      || this.engineFilter !== ALL,
+  /** How many filters behind the Filter button narrow the list. */
+  filterCount = $derived(
+    [this.scopes.length !== ALL_SCOPES.length, this.hostFilter !== ALL, this.projectFilter !== ALL, this.engineFilter !== ALL].filter(Boolean).length + this.selectedTags.length,
   );
+  hasFilters = $derived(!!this.searchDebounced || this.filterCount > 0);
 
   selectedNode = $derived.by<MemoryGraphNode | null>(() => {
     const id = this.selectedNodeId;
@@ -276,10 +264,11 @@ export class MemoriesState {
     });
   }
 
-  clearFilters(): void {
-    this.searchInput = "";
+  /** Everything, or only what sits behind the Filter button. */
+  clearFilters(menuOnly = false): void {
+    if (!menuOnly) this.searchInput = "";
     this.updateUrl((url) => {
-      for (const key of ["q", "scopes", "tags", "host", "project", "engine"]) url.searchParams.delete(key);
+      for (const key of menuOnly ? MENU_FILTERS : ["q", ...MENU_FILTERS]) url.searchParams.delete(key);
     });
   }
 
@@ -312,18 +301,8 @@ export class MemoriesState {
     this.tablePage = 0;
   }
 
-  // ---- dialogs ----
-  openEdit(memory: MemoryRecord): void {
-    this.editTarget = memory;
-    this.editOpen = true;
-  }
-
-  openAppend(memory: MemoryRecord): void {
-    this.appendTarget = memory;
-    this.appendOpen = true;
-  }
-
   openDelete(memory: MemoryRecord): void {
+    this.deleteStore.reset();
     this.deleteTarget = memory;
     this.deleteOpen = true;
   }

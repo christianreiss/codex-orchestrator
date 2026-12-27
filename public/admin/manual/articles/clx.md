@@ -96,7 +96,7 @@ fails fast as an unknown subcommand.
 |---|---|
 | `--continue` / `-c` | Forwarded to the upstream `claude` binary |
 | `--resume [<session>]` / `-r` | Alias for the `resume` subcommand. Upstream `claude` spells resume as a flag, so the wrapper re-spells `clx resume …` to `claude --resume …`; a bare `resume` positional would otherwise be swallowed as a prompt and open a *new* session. With no session id the upstream picker is shown |
-| `--dangerously-skip-permissions` | Forwarded to the upstream `claude` binary for this run only; lights an explicit warning badge (`warning` row in `--minimal`) without claiming the launch itself failed. Per-run, not persisted — for a fleet-wide default use `permissions.defaultMode: bypassPermissions` on the Claude settings page instead |
+| `--dangerously-skip-permissions` | Forwarded to the upstream `claude` binary for this run only; lights an explicit warning badge (`warning` row in `--minimal`) without claiming the launch itself failed. Per-run, not persisted — for a fleet-wide default set **Permission mode** under **Settings → Engines → Claude** (`permissions.defaultMode: bypassPermissions`) |
 | `--help` / `-h` / `help` | Full passthrough to upstream `claude`; skips the managed run lock, sync, and boot screen, but keeps a neutral auth session and inherited active-child lease until Claude exits so pending insecure cleanup is not stranded; consumes wrapper-only `--minimal`/`--minimal-output` instead of forwarding it as an unsupported Claude flag |
 | `--wrapper-help` | Wrapper-owned command/flag reference; does not need a loadable config |
 | `--cron [install\|remove\|run]` | Forward to the one host-wide `cxx` auto-update coordinator; explicit minimal mode keeps output ASCII |

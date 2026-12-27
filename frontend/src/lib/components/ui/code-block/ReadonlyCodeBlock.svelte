@@ -49,7 +49,7 @@
     aria-label={wrap ? undefined : (label ?? "Code block")}
     tabindex={wrap ? undefined : 0}
     class={cn(
-      "rounded-md border border-input bg-muted/40 p-3 font-mono text-xs leading-relaxed text-foreground",
+      "rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed text-foreground",
       wrap ? "whitespace-pre-wrap break-words" : "overflow-x-auto whitespace-pre",
     )}
     style={`min-height: calc(${rows} * 1.25rem + 1.5rem)`}

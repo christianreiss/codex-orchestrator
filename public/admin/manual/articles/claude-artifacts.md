@@ -1,27 +1,45 @@
 ---
-title: Subagents, Commands, and Output Styles
+title: Subagents, commands and reply styles
 section: Admin workspace
 order: 170
-summary: Claude-native collections: editing each kind, its frontmatter, and how clx writes and prunes them on hosts.
+summary: What only Claude Code reads: subagents, slash commands and reply styles, how to write one and how clx puts them on the hosts.
 tags: [claude, subagents, commands, output-styles]
-sources: api/src/routes/admin/config/index.ts, api/src/services/claude-artifacts.ts, api/src/services/claude-frontmatter.ts, api/src/services/host-claude-artifacts.ts, api/src/routes/auth/index.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/routes/(library)/library/[type]/[name]/+page.svelte, frontend/src/lib/components/library/ArtifactEditor.svelte, frontend/src/lib/components/library/LibraryList.svelte, frontend/src/lib/api/claudeArtifacts.ts, frontend/src/lib/constants/models.ts, wrappers/cxx/internal/persona/claude/lifecycle/collections.go
+sources: api/src/routes/admin/config/index.ts, api/src/services/claude-artifacts.ts, api/src/services/claude-frontmatter.ts, api/src/services/host-claude-artifacts.ts, api/src/routes/auth/index.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/routes/(library)/library/[type]/[name]/+page.svelte, frontend/src/lib/components/library/ArtifactEditor.svelte, frontend/src/lib/components/library/DocumentFrame.svelte, frontend/src/lib/components/library/LibraryList.svelte, frontend/src/lib/components/library/library-types.ts, frontend/src/lib/api/claudeArtifacts.ts, frontend/src/lib/constants/models.ts, wrappers/cxx/internal/persona/claude/lifecycle/collections.go
 ---
 
-Claude Code reads three artifact *collections* off disk that Codex has no analogue for: subagents (`~/.claude/agents/`), slash commands (`~/.claude/commands/`), and output styles (`~/.claude/output-styles/`). The orchestrator manages them as fleet artifacts — one `claude_artifacts` row per item, discriminated by `kind` — and the **Library** edits them as three of its content types (chosen with the type filter): **Subagents** (`/library?type=subagents`), **Commands** (`?type=commands`), and **Reply styles** (`?type=output-styles`; output styles in Claude Code terms). They share one list-and-detail template with a different `kind`; the old `/subagents`, `/commands`, `/output-styles` and `/authoring/<kind>` URLs redirect to the Library. The Library marks these types as Claude-only: they sync to Claude Code hosts and are ignored by Codex and Grok.
+Claude Code reads three kinds of files that the other engines do not know: subagents, slash commands and output styles, which the console calls **reply styles**. The orchestrator keeps them for the whole fleet (one `claude_artifacts` row per document, told apart by `kind`) and `clx` writes them to every Claude host. Codex, Grok and Kimi Code hosts never get them.
 
-## Listing and editing
+Each kind is a tab of the **Library** and carries the Claude logo there. While Claude is switched off for the fleet the three tabs are gone; the documents stay stored.
 
-Each Library list calls `GET /admin/claude/{kind}` (`content.read`) and links to `/library/<type>/<name>` (for example `/library/output-styles/<name>`), which loads `GET /admin/claude/{kind}/{slug}`. The detail editor writes the Markdown body plus the frontmatter Claude Code expects for that kind:
+| Tab | Address | Folder on the host |
+|---|---|---|
+| **Subagents** | `/library?type=subagents` | `~/.claude/agents/` |
+| **Commands** | `/library?type=commands` | `~/.claude/commands/` |
+| **Reply styles** | `/library?type=output-styles` | `~/.claude/output-styles/` |
 
-| Kind | Frontmatter fields the editor exposes |
+## The list
+
+A tab shows each document with its name, its purpose and when it changed (`GET /admin/claude/{kind}`, `content.read`). A row opens it.
+
+- **New subagent**, **New command** or **New reply style** asks for a name, which cannot be changed later, and a purpose. Then the editor opens.
+- **Filter** sets the order and brings deleted documents back into view.
+- The bin at the end of a row deletes, the arrow restores what was deleted.
+
+## The editor
+
+**Write** shows the text, **Preview** shows it as it reads. A wide window offers both **Side by side**. What goes into the head of the file stands beside the text; on a narrow window the **Details** icon opens it.
+
+| Kind | Fields |
 |---|---|
-| Subagent | `description`, `model` (a Claude model, or *inherit*), `color` (an eight-value palette), `tools` |
-| Command | `description`, `argument_hint`, `model`, `allowed_tools` |
-| Output style | `description` only |
+| Subagent | **Purpose** (Claude picks a subagent by it), **Tools** (separated by commas; empty means all), **Model** (or inherit), **Color** |
+| Command | **Purpose**, **Argument hint**, **Allowed tools** (used without asking), **Model** |
+| Reply style | **Purpose** |
 
-**Save** posts to `POST /admin/claude/{kind}/store` and **Delete** (after a confirmation) calls `DELETE /admin/claude/{kind}/{slug}`; both need `content.manage` (owner/admin). `:kind` is normalized by `api/src/services/claude-frontmatter.ts`, so singular and plural forms are both accepted in the URL. Delete is a soft delete: hosts stop receiving the item, and the editor then shows it as deleted with a **Restore** button (also: create it again with the same slug) that serves it again. There is no import or export control on these pages — an artifact enters the fleet through the editor or the API.
+**Save** (`POST /admin/claude/{kind}/store`) stores the document; until then the page says *Unsaved changes* and the arrow beside it undoes them. **Delete** is the last entry of the More menu and asks first (`DELETE /admin/claude/{kind}/{slug}`). Hosts then stop getting the document, and the editor shows it as deleted with **Restore**.
 
-Output-style rows matter beyond the page: the fleet's response-verbosity dial (see [Agent rules](/admin/manual/instructions)) applies a *named* output style, and Claude Code keys its registry by each artifact's frontmatter `name`, not its slug — `api/test/unit/contract/output-style-name-parity.test.ts` pins the emitted names to the seeded rows.
+Saving and deleting need `content.manage` (owner, admin). `{kind}` may be written in the singular or the plural. Nothing is imported or exported here: a document enters the fleet through the editor or the API.
+
+The length of answers chosen under [Agent rules](instructions) uses reply styles as well: on Claude hosts it applies one of the delivered styles *by name*. Claude Code goes by the `name` in the head of the file, not by its slug; `api/test/unit/contract/output-style-name-parity.test.ts` holds the two together.
 
 ## How they reach hosts
 
@@ -36,8 +54,8 @@ Artifacts are not fetched by a dedicated host route. `HostClaudeArtifactsService
 - api/src/services/claude-frontmatter.ts (`:kind` normalization, frontmatter parsing)
 - api/src/services/host-claude-artifacts.ts, api/src/routes/auth/index.ts (the bootstrap bundle that carries artifacts to Claude hosts)
 - api/src/security/route-capabilities.ts (`content.read` / `content.manage`)
-- frontend/src/routes/(library)/library/+page.svelte, frontend/src/lib/components/library/LibraryList.svelte (type filter and list)
-- frontend/src/routes/(library)/library/[type]/[name]/+page.svelte, frontend/src/lib/components/library/ArtifactEditor.svelte (detail editors and their frontmatter fields)
+- frontend/src/routes/(library)/library/+page.svelte, frontend/src/lib/components/library/LibraryList.svelte, frontend/src/lib/components/library/library-types.ts (tabs and list)
+- frontend/src/routes/(library)/library/[type]/[name]/+page.svelte, frontend/src/lib/components/library/ArtifactEditor.svelte, frontend/src/lib/components/library/DocumentFrame.svelte (the editor and its fields)
 - frontend/src/lib/api/claudeArtifacts.ts (shared query/mutation factory)
 - frontend/src/lib/constants/models.ts (subagent colour palette, model options)
 - wrappers/cxx/internal/persona/claude/lifecycle/collections.go (on-disk write and manifest-bound prune)

@@ -90,15 +90,20 @@ test('moves a model without dragging and resets it to the default', async ({ pag
   await expect(card(page, 'codex:gpt-6-luna')).toContainText('unsaved, was Tier 1');
   await expect(card(page, 'claude:claude-opus-5-5')).toContainText('unsaved, was Tier 5');
 
-  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await page.getByRole('button', { name: 'Undo changes' }).click();
   await expect(column(page, 1).getByText('GPT-6 Luna')).toBeVisible();
   await expect(column(page, 5).getByText('Opus 5.5')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Reset all to defaults' }).click();
+  await page.getByRole('button', { name: 'Back to defaults' }).click();
   await page.getByRole('button', { name: 'Save tiers' }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]!.claude).toEqual({ 'claude-fable-5-2': 5, 'claude-opus-5-5': 4, 'claude-sonnet-5-5': 3 });
-  await expect(page.getByRole('button', { name: 'Reset all to defaults' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Back to defaults' })).toBeDisabled();
+  // Closed, the row still says how it stands.
+  const row = page.locator('#model-tiers');
+  await row.getByRole('button', { name: 'Model tiers', exact: true }).click();
+  await expect(page.getByTestId('tier-board')).toHaveCount(0);
+  await expect(row.getByText('Defaults', { exact: true })).toBeVisible();
 });
 
 test('shows a model that inherits its family placement, and sends it only once it moves', async ({ page }) => {
@@ -122,7 +127,7 @@ test('is read-only without settings.manage and reflows at phone width', async ({
   await serve(page, { manage: false });
   await page.goto('/admin/settings?group=agents#model-tiers');
   await expect(column(page, 3).getByText('Sonnet 5.5')).toBeVisible();
-  await expect(page.getByText(/Read-only: moving models between tiers requires/)).toBeVisible();
+  await expect(page.getByText('Read only. Changes need settings.manage.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Move / })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save tiers' })).toHaveCount(0);
   await expect(card(page, 'claude:claude-sonnet-5-5')).toHaveAttribute('draggable', 'false');

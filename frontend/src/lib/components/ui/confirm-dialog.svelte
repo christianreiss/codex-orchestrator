@@ -105,7 +105,8 @@
         variant={destructive ? "destructive" : "default"}
         disabled={busy || confirmDisabled || !matches}
         onclick={async () => {
-          if (!matches) return;
+          // While it fades out it is no longer asking.
+          if (!open || !matches) return;
           await onConfirm();
         }}
       >

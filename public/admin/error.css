@@ -1,33 +1,49 @@
+/* The static error page: shown when the console itself cannot load, so it stands on its own.
+   Colours, type and shapes repeat frontend/src/lib/styles/tokens.css. */
+
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/admin/fonts/hanken-grotesk-variable-latin.woff2") format("woff2-variations");
+}
+
 :root {
   color-scheme: light dark;
-  --bg: #f5f6f7;
-  --bg-gradient: radial-gradient(ellipse at top, #e6e9ee 0%, #f5f6f7 60%);
-  --fg: #15171a;
-  --muted: #6b7280;
-  --card-bg: #ffffff;
-  --card-border: #e5e7eb;
-  --accent: #ef4444;
-  --accent-fg: #ffffff;
+  --canvas: hsl(180 11% 94%);
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(190 30% 10%);
+  --muted: hsl(180 12% 96%);
+  --muted-foreground: hsl(207 11% 37%);
+  --border: hsl(190 12% 90%);
+  --primary: hsl(160 60% 22%);
+  --primary-foreground: hsl(0 0% 100%);
+  --ring: hsl(160 58% 30%);
+  --panel: 0 0 0 1px hsl(190 20% 20% / 0.05), 0 1px 3px hsl(190 30% 10% / 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b0d10;
-    --bg-gradient: radial-gradient(ellipse at top, #14171b 0%, #0b0d10 60%);
-    --fg: #f3f4f6;
-    --muted: #9aa0a6;
-    --card-bg: #14171b;
-    --card-border: #2a2e35;
+    --canvas: hsl(190 16% 6%);
+    --background: hsl(188 11% 10%);
+    --foreground: hsl(170 14% 93%);
+    --muted: hsl(188 10% 14%);
+    --muted-foreground: hsl(190 8% 66%);
+    --border: hsl(190 9% 20%);
+    --primary: hsl(158 46% 69%);
+    --primary-foreground: hsl(164 50% 8%);
+    --ring: hsl(158 46% 62%);
+    --panel: 0 0 0 1px hsl(190 20% 80% / 0.06), 0 1px 3px hsl(190 40% 3% / 0.4);
   }
 }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
-  background: var(--bg);
-  background-image: var(--bg-gradient);
-  color: var(--fg);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--canvas);
+  color: var(--foreground);
+  font: 400 0.875rem/1.5 "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -36,111 +52,71 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 32px 16px;
+  padding: 2rem min(1rem, 5vw);
 }
 
 .admin-error-card {
   width: 100%;
-  max-width: 560px;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: 14px;
-  padding: 32px;
-  box-shadow: 0 18px 48px rgba(15, 16, 20, 0.08);
+  max-width: 25rem;
+  background: var(--background);
+  border-radius: 1rem;
+  padding: min(2rem, 6vw);
+  box-shadow: var(--panel);
 }
 
-.admin-error-header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 18px;
-}
+.admin-error-header { margin-bottom: 0.75rem; }
 
 .admin-error-mark {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  display: block;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 1.25rem;
+  border-radius: 28%;
+  overflow: hidden;
 }
 
-.admin-error-logo {
-  display: block;
-  width: 48px;
-  height: 48px;
-}
+.admin-error-logo { display: block; width: 100%; height: 100%; }
 
-.admin-error-eyebrow {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
+.admin-error-eyebrow { display: block; font-size: 0.8125rem; color: var(--muted-foreground); }
 
 .admin-error-title {
-  margin: 4px 0 0;
-  font-size: 22px;
-  font-weight: 700;
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 650;
   line-height: 1.25;
-  color: var(--fg);
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
 }
 
-.admin-error-copy {
-  margin: 0 0 12px;
-  color: var(--fg);
-  font-size: 15px;
-  line-height: 1.55;
-}
+.admin-error-copy { margin: 0 0 0.75rem; }
 
 .admin-error-meta {
-  margin: 0 0 16px;
-  font-size: 13px;
-  color: var(--muted);
-  word-break: break-word;
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
 }
 
-.admin-error-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 22px;
-}
+.admin-error-actions { display: grid; gap: 0.5rem; margin-top: 1.25rem; }
 
 .admin-error-link {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px 18px;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
   border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 1rem;
+  font-weight: 500;
   text-decoration: none;
-  background: var(--accent);
-  color: var(--accent-fg);
-  border: 1px solid transparent;
-  transition: filter 120ms ease;
+  transition: opacity 150ms ease;
 }
 
-.admin-error-link:hover {
-  filter: brightness(1.05);
-}
+.admin-error-link:hover { opacity: 0.9; }
+.admin-error-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.admin-error-link.ghost { background: transparent; color: var(--primary); }
+.admin-error-link.ghost:hover { opacity: 1; background: var(--muted); }
 
-.admin-error-link.ghost {
-  background: transparent;
-  color: var(--fg);
-  border-color: var(--card-border);
-}
-
-.admin-error-link.ghost:hover {
-  background: rgba(0, 0, 0, 0.04);
-}
-
-@media (prefers-color-scheme: dark) {
-  .admin-error-link.ghost:hover {
-    background: rgba(255, 255, 255, 0.04);
-  }
-}
+@media (prefers-reduced-motion: reduce) { .admin-error-link { transition: none; } }

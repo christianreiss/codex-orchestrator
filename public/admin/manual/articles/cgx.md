@@ -36,7 +36,7 @@ default is Grok 4.7/high; Grok 4.7, Grok 4.7 Fast, and Grok 4.6 support low,
 medium, high, and xhigh, while Grok 4.5 supports low through high. These are
 native supported IDs; subscription availability is provider-owned.
 Codex quota lanes/profiles and Claude native artifact editors remain engine-specific.
-The Overview's Provider usage table and Accounts show your Grok usage percentage, reset time and reading age.
+The Overview and Accounts show your Grok usage percentage, reset time and reading age.
 Usage refreshes every five minutes per enabled account. A shared allowance covers
 all Grok products; weekly and monthly periods follow the provider. Failed updates
 keep a clearly marked last reading; missing data stays unknown. The wrapper still
@@ -51,9 +51,11 @@ unavailability honestly.
 
 ## HTTP gateway
 
-The API keys page under Access (**Routing → Subscription settings → Grok** and the **Grok API** card, plus the **Grok** filter on **Gateway keys**) provides Grok's independent switch, standard model, per-model
-switches, and gateway keys. A disabled model leaves `/grok/v1/models` and is
-rejected with `model_disabled`. The base path is `/grok/v1`; its `sk-cgx-` keys belong to the orchestrator and are not xAI API keys.
+On **API keys**, the **Who answers** tab has the switch of the Grok API and, under
+*Standard model → Grok*, the model that answers when an app names none and the
+models apps may use. The **App keys** tab holds its keys. A disabled model leaves
+`/grok/v1/models` and is rejected with `model_disabled`. The base path is
+`/grok/v1`; its `sk-cgx-` keys belong to the orchestrator and are not xAI API keys.
 Chat completions, responses, completions, and model discovery are supported.
 Text, model, and system instructions are supported; streaming, tools, sampling,
 stop sequences, output caps, images, and embeddings return explicit errors.

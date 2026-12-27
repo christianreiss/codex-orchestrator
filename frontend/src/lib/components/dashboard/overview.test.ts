@@ -50,7 +50,7 @@ describe("engine windows", () => {
     const windows = overview.engineWindows(pool([kimi]), noElapsed, NOW);
     assert.equal(windows.short?.value, 0);
     assert.equal(windows.long?.short, "Weekly");
-    assert.equal(overview.extraWindowsText(windows.extra), "Monthly: total 24% · code 18%");
+    assert.equal(overview.extraWindowsText(windows.extra), "Monthly 24% · code 18%");
     assert.equal(overview.coverageText(windows.long!), "");
     // poolResets does not read Kimi's window list: the pool's own weekly window gives the reset, unnamed.
     assert.deepEqual(overview.engineNextReset(pool([kimi]), windows, NOW), { at: at(50), window: "Weekly", account: null });
@@ -126,7 +126,7 @@ describe("pace headline", () => {
   it("keeps what follows the verdict word", () => {
     assert.equal(overview.paceDetail({ text: { headline: "Too hot: dry in 2 d 17 h" } } as never, "Too hot"), "dry in 2 d 17 h");
     assert.equal(overview.paceDetail({ text: { headline: "On course" } } as never, "On course"), "");
-    assert.equal(overview.paceDetail({ text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare"), "52 points expire unused");
+    assert.equal(overview.paceDetail({ text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare"), "52 points unused");
     // C-4: near quota beside a pace that fits is explained once, by the row's "Resets before it runs
     // out"; the headline does not say it a second (or third) time.
     assert.equal(overview.paceDetail({ verdict: "on_course", text: { headline: "On course" } } as never, "On course", true), "");
@@ -152,7 +152,7 @@ describe("fleet tier", () => {
     assert.deepEqual(overview.hostBreakdown([]).segments.map((s) => s.count), [0, 0, 0]);
   });
 
-  it("splits live agents into working, waiting for you and idle; the parts add up to live", () => {
+  it("splits live agents into working, waiting for you and ready; the parts add up to live", () => {
     const row = (liveness: string, extra: Partial<AgentSessionRow> = {}) => ({ id: liveness, liveness, read_only: false, ...extra }) as AgentSessionRow;
     const agents = overview.agentBreakdown([
       row("live", { presence: "working" } as Partial<AgentSessionRow>),
@@ -165,7 +165,7 @@ describe("fleet tier", () => {
     ], NOW);
     assert.equal(agents.live, 4);
     assert.equal(agents.working, 1);
-    assert.deepEqual(agents.segments.map((s) => [s.id, s.count]), [["working", 1], ["needs-you", 2], ["idle", 1]]);
+    assert.deepEqual(agents.segments.map((s) => [s.id, s.count]), [["working", 1], ["needs-you", 2], ["ready", 1]]);
     assert.equal(agents.segments.reduce((sum, s) => sum + s.count, 0), agents.live);
   });
 

@@ -48,9 +48,9 @@ export const DEFAULT_CLAUDE_PERMISSION_MODE = "auto";
  * "off"/inherit sentinel — there is always an effective mode (auto by default).
  */
 export const CLAUDE_PERMISSION_MODES: ModelOption[] = [
-  { label: "Auto (auto-approve)", value: "auto" },
-  { label: "Manual (prompt every time)", value: "manual" },
-  { label: "Default (prompt) [legacy]", value: "default" },
+  { label: "Auto", value: "auto" },
+  { label: "Manual", value: "manual" },
+  { label: "Default (older name of Manual)", value: "default" },
   { label: "Accept edits", value: "acceptEdits" },
   { label: "Plan", value: "plan" },
   { label: "Don't ask", value: "dontAsk" },

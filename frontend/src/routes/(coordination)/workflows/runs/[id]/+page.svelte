@@ -1,123 +1,204 @@
 <script lang="ts">
-  import { createQuery, createInfiniteQuery } from "@tanstack/svelte-query";
+  /** One run (pattern "Detail"): how it stands, what came out, its work as live steps, what is handed over and what was learned. */
+  import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
-  import { resolve } from "$app/paths";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { engineLabel, isEngine } from "#lib/constants/engines.ts";
-  import { workflowRunKeys, workflowKeys, workflowsApi, type WorkflowDefinition } from "#lib/api/workflows.ts";
-  import { PageShell, Section, StateBlock, Timestamp } from "#lib/components/page/index.ts";
+  import Check from "@lucide/svelte/icons/check";
+  import CircleHelp from "@lucide/svelte/icons/circle-help";
+  import X from "@lucide/svelte/icons/x";
+  import { workflowRunKeys, workflowsApi, type WorkflowDefinition } from "#lib/api/workflows.ts";
+  import { MoreOptions, Notice, PageShell, Section, StateBlock, StatusDot, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import OpenRow from "#lib/components/workflows/OpenRow.svelte";
+  import RunControls from "#lib/components/workflows/RunControls.svelte";
+  import RunEvaluation from "#lib/components/workflows/RunEvaluation.svelte";
+  import RunFacts from "#lib/components/workflows/RunFacts.svelte";
+  import RunHistory from "#lib/components/workflows/RunHistory.svelte";
+  import RunPreparation from "#lib/components/workflows/RunPreparation.svelte";
+  import RunSummary from "#lib/components/workflows/RunSummary.svelte";
+  import RunTasks from "#lib/components/workflows/RunTasks.svelte";
+  import StepsBar from "#lib/components/workflows/StepsBar.svelte";
+  import TaskSequence from "#lib/components/workflows/TaskSequence.svelte";
+  import ValueFacts from "#lib/components/workflows/ValueFacts.svelte";
   import WorkflowAvailability from "#lib/components/workflows/WorkflowAvailability.svelte";
-  import WorkflowStatus from "#lib/components/workflows/WorkflowStatus.svelte";
   import WorkflowMarkdown from "#lib/components/workflows/WorkflowMarkdown.svelte";
-  import WorkflowValue from "#lib/components/workflows/WorkflowValue.svelte";
-  import WorkflowFacts from "#lib/components/workflows/WorkflowFacts.svelte";
-  import WorkflowTaskDetail from "#lib/components/workflows/WorkflowTaskDetail.svelte";
-  import WorkflowResume from "#lib/components/workflows/WorkflowResume.svelte";
-  import WorkflowRunControls from "#lib/components/workflows/WorkflowRunControls.svelte";
-  import WorkflowPreparation from "#lib/components/workflows/WorkflowPreparation.svelte";
   import WorkflowRunForm from "#lib/components/workflows/WorkflowRunForm.svelte";
-  import WorkflowVersionDiff from "#lib/components/workflows/WorkflowVersionDiff.svelte";
-  import { canceledBeforeExecution, recheckAt, displayValue, safeWorkflowUrl, statusLabel, formatDuration } from "#lib/components/workflows/helpers.ts";
-  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
-  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
-  import { reportText } from "#lib/components/workflows/report-text.ts";
-  const canRead = $derived($authStore.can("workflows.read")), canRun = $derived($authStore.can("workflows.run")), canChat = $derived($authStore.can("agent_messaging.reveal_content"));
+  import WorkflowValue from "#lib/components/workflows/WorkflowValue.svelte";
+  import { canceledBeforeExecution, memberOf, recheckAt, statusLabel } from "#lib/components/workflows/helpers.ts";
+  import { RUN_TONE, runState } from "#lib/components/workflows/run-state.ts";
+  import { isTaskIssue, taskWord, type RunAction } from "#lib/components/workflows/run-words.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { setPageLabel } from "#lib/stores/page-label.ts";
+  import { followHash } from "#lib/utils/follow-hash.svelte.ts";
+  import { relativeTime } from "#lib/utils/format.ts";
+
+  const canRead = $derived($authStore.can("workflows.read"));
   const id = $derived(page.params.id ?? "");
   const report = createQuery(() => ({ queryKey: workflowRunKeys.report(id), queryFn: () => workflowsApi.report(id), enabled: canRead }));
   // A detached coordinator counts as gone after the reconnect grace, and no event says so (D-20): look once then.
   $effect(() => recheckAt([report.data?.attention_due_at], () => report.refetch()));
-  const events = createInfiniteQuery(() => ({ queryKey: workflowRunKeys.events(id), queryFn: ({ pageParam }: { pageParam: string | undefined }) => workflowsApi.events(id,pageParam), initialPageParam: undefined as string | undefined, getNextPageParam: (last: { next_cursor: string | number | null }) => last.next_cursor == null ? undefined : String(last.next_cursor), enabled: canRead }));
   const run = $derived(canRead ? report.data : undefined);
-  const hostName = (fqdn: string | null | undefined) => fqdn || "Host not recorded";
-  const engineName = (engine: string | null | undefined) => engine ? (isEngine(engine) ? engineLabel(engine) : engine) : "Engine not recorded";
-  const taskPages = createInfiniteQuery(() => ({ queryKey: workflowRunKeys.tasks(id), queryFn: ({ pageParam }: { pageParam: string | undefined }) => workflowsApi.runGet(id,pageParam), initialPageParam: undefined as string | undefined, getNextPageParam: (last: { next_cursor?: string | number | null }) => last.next_cursor == null ? undefined : String(last.next_cursor), enabled: canRead && !!run }));
-  const taskRows = $derived(taskPages.data?.pages.flatMap(p => p.tasks) ?? run?.tasks ?? []);
-  const appliedVersion = createQuery(() => ({ queryKey: workflowKeys.definition(run?.workflow_id ?? "", run?.evaluation?.applied_version), queryFn: () => workflowsApi.get(run!.workflow_id,run!.evaluation!.applied_version), enabled: canRead && !!run?.evaluation?.applied_version }));
-  const evaluation = $derived((run?.evaluation?.draft ?? null) as Record<string, unknown> | null);
-  const facts = $derived(run?.results ?? (run?.report?.results as Record<string, unknown> | undefined) ?? {});
-  const issues = $derived([...(run?.open_items ?? []), ...(taskRows.filter(t => ["uncertain","blocked","failed"].includes(t.status)).map(t => `${t.title}: ${statusLabel(t.status)}.`) ?? [])]);
-  const counts = $derived(run?.task_counts), totalTasks = $derived(counts?.total ?? run?.document?.tasks.length ?? taskRows.length);
-  const succeededTasks = $derived(counts ? counts.by_status.succeeded ?? 0 : taskRows.filter(t => t.status === "succeeded").length);
-  // Failed, blocked and uncertain tasks over the whole run, against those on the pages loaded so far.
-  const unloadedIssues = $derived(counts ? Math.max(0, (counts.by_status.uncertain ?? 0) + (counts.by_status.blocked ?? 0) + (counts.by_status.failed ?? 0) - taskRows.filter(t => ["uncertain", "blocked", "failed"].includes(t.status)).length) : 0);
-  const needsAssignment = $derived(run?.status === "pending" && !run.coordinator);
-  const lastControl = $derived(run && ["paused", "blocked"].includes(run.status) ? run.last_control ?? null : null);
-  const operatorBlock = $derived(run?.status === "blocked" && lastControl?.actor.kind === "admin");
-  const hasOpenWork = $derived(!!run && (issues.length > 0 || unloadedIssues > 0 || needsAssignment || run.status === "evaluating" || (!!run.cancel_requested && run.status !== "completed") || ["paused", "blocked"].includes(run.status)));
-  const preparationDefinition = $derived(run?.document ? { document: run.document, workflow_id: run.workflow_id, version: run.workflow_version } as WorkflowDefinition : null);
-  const preparing = $derived(run?.status === "pending" && !!run.preparation);
-  // The server raises it only once the coordinator is gone past the reconnect grace, never for a blip.
-  const coordinatorLost = $derived(run?.attention === "coordinator_not_connected");
+  const allowed = $derived($authStore.can("workflows.run") && !report.isError);
+  $effect(() => { if (run?.title) return setPageLabel(page.url.pathname, run.title); });
+
+  const taskPages = createInfiniteQuery(() => ({
+    queryKey: workflowRunKeys.tasks(id),
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => workflowsApi.runGet(id, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: { next_cursor?: string | number | null }) => (last.next_cursor == null ? undefined : String(last.next_cursor)),
+    enabled: canRead && !!run,
+  }));
+  const tasks = $derived(taskPages.data?.pages.flatMap((part) => part.tasks) ?? run?.tasks ?? []);
+  const counts = $derived(run?.task_counts);
+  const total = $derived(counts?.total ?? run?.document?.tasks.length ?? tasks.length);
+  const succeeded = $derived(counts ? (counts.by_status.succeeded ?? 0) : tasks.filter((task) => task.status === "succeeded").length);
+  const troubled = $derived(tasks.filter(isTaskIssue));
+  // Counted over the whole run by the server, against those on the pages loaded so far.
+  const unloaded = $derived(counts ? Math.max(0, ["uncertain", "blocked", "failed"].reduce((sum, status) => sum + (counts.by_status[status] ?? 0), 0) - troubled.length) : 0);
+  const issues = $derived([...(run?.open_items ?? []), ...troubled.map((task) => `${task.title}: ${statusLabel(task.status)}.`)]);
+
+  const now = $derived(run ? runState(run) : null);
+  // A notice on top names what the run waits for; the line under the title then only says that it needs you.
+  const noticed = $derived(now?.group === "waiting" && !run?.preparation?.phase.match(/clarifying|awaiting_confirmation/));
+  const ended = $derived(!!run && ["evaluating", "completed"].includes(run.status));
   const neverRan = $derived(!!run && canceledBeforeExecution(run));
-  let showDiff = $state(false);
-  let openTasks = $state<string[]>([]), copied = $state(""), copyError = $state("");
-  async function copy(text: string, label: string) { try { await navigator.clipboard.writeText(text); copied = label; copyError = ""; } catch { copyError = "Could not copy. Select and copy the text directly."; } }
+  const preparing = $derived(run?.status === "pending" && !!run.preparation && !!run.document);
+  const halted = $derived(!!run && ["paused", "blocked"].includes(run.status));
+  const halt = $derived(halted ? (run?.last_control ?? null) : null);
+  const haltedBy = $derived(halt ? (halt.actor.name ?? (halt.actor.kind === "admin" ? "an operator" : "an agent")) : null);
+  const facts = $derived((run?.results ?? run?.report?.results ?? {}) as Record<string, unknown>);
+  const criteria = $derived(neverRan ? [] : [...(run?.criteria ?? [])].sort((a, b) => Number(a.status === "met") - Number(b.status === "met")));
+  const met = $derived(criteria.filter((criterion) => criterion.status === "met").length);
   const assignment = $derived(run ? `Continue workflow run ${run.run_id}. Read the workflows Skill and this run, acquire coordination if eligible, clarify questions and obtain explicit confirmation of the current summary before starting, claim tasks before work, record evidence, then finish and evaluate. Report: ${run.report_url}` : "");
-  // After a recovery the agent already is the coordinator: it continues, it does not acquire.
-  const recoveryAssignment = $derived(run ? `The operator assigned you as coordinator of workflow run ${run.run_id}. Read the workflows Skill and this run, check its current state, then continue where it stands: claim tasks before work, record evidence, then finish and evaluate. Report: ${run.report_url}` : "");
-  function actorName(actor: unknown) { if (actor && typeof actor === "object") { const a = actor as Record<string, unknown>; return String(a.name ?? a.address_id ?? (a.kind === "admin" ? "Operator" : "Agent")); } return "Recorded actor"; }
-  function memberName(address: string) { const member = run?.members.find(m => m.address_id === address); return member?.name ?? member?.display_name ?? member?.agent_address ?? `agent:${address}`; }
-  // Execution time only: the wait for the evaluation is not part of it.
-  const duration = $derived.by(() => { if (!run?.started_at) return "Not started"; const end = run.finished_at ?? run.server_time ?? run.updated_at; return `${formatDuration((Date.parse(end) - Date.parse(run.started_at)) / 1000)}${run.finished_at ? "" : " so far"}`; });
+
+  let asked = $state<RunAction | null>(null);
+  let assigning = $state(false);
+  let historyOpen = $state(false);
+  let controls = $state<RunControls>();
+  let wanted = $state("");
+  $effect(() => {
+    if (!run || !allowed || !wanted) return;
+    if (wanted === "#run-recovery") assigning = run.status !== "completed";
+    else controls?.showMenu();
+    wanted = "";
+  });
+  followHash(async (hash) => {
+    if (hash === "#history") historyOpen = true;
+    if (hash !== "#run-recovery" && hash !== "#run-controls") return;
+    wanted = hash;
+    return false;
+  });
 </script>
-<PageShell title={run?.title ?? "Run report"} description={preparing ? "Prepare the request, review the summary, then confirm execution." : neverRan ? "Canceled before execution · nothing ran, so there is nothing to evaluate." : run?.status === "completed" ? "Final report · execution and evaluation preserved together." : "Live report · results and evidence update as the work proceeds."}>
-  {#snippet actions()}<Button href={resolve("workflows/runs")} variant="outline">All runs</Button>{#if run}<Button variant="outline" onclick={() => copy(run.report_url, "Report link")}>Copy link</Button><Button variant="outline" onclick={() => copy(reportText(run, issues), "Report")}>Copy report</Button>{/if}{/snippet}
-  {#if !canRead}<StateBlock state="denied" message="Workflow access required" capability="workflows.read" />{:else if report.isPending}<StateBlock state="loading" />{:else if report.isError}<StateBlock state="error" cause={report.error} message={run ? "Refresh failed. Showing the previously loaded report; its data may be stale." : `Could not load run report. ${report.error.message}`} onRetry={() => report.refetch()} />{/if}
+
+{#snippet standing()}
+  {#if run && now}
+    <div class="fact-line min-w-0">
+      <span class="inline-flex items-baseline gap-2">{#if now.dot}<StatusDot state={now.dot} class="translate-y-[-1px]" />{/if}<span class={now.tone === "plain" ? "font-medium text-foreground" : RUN_TONE[now.tone]} data-testid="run-state">{noticed ? "Needs you" : now.text}</span></span>
+      {#if ended && !neverRan}<span class="tabular-nums">{succeeded} of {total} tasks</span>{/if}
+      <span>{#if run.finished_at}<Timestamp value={run.finished_at} live />{:else}last change <Timestamp value={run.updated_at} live />{/if}</span>
+    </div>
+  {/if}
+{/snippet}
+{#snippet criterionMark(status: string)}
+  {#if status === "met"}<Check class="mt-[0.1875rem] h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span class="sr-only">Met:</span>
+  {:else if status === "not_met"}<X class="mt-[0.1875rem] h-4 w-4 shrink-0 text-destructive" aria-hidden="true" /><span class="sr-only">Not met:</span>
+  {:else}<CircleHelp class="mt-[0.1875rem] h-4 w-4 shrink-0 text-warning" aria-hidden="true" /><span class="sr-only">{statusLabel(status)}:</span>{/if}
+{/snippet}
+
+<PageShell title={run?.title ?? "Run"} status={run ? standing : undefined} inlineActions>
+  {#snippet actions()}{#if run}<RunControls bind:this={controls} {run} {issues} {allowed} bind:asked bind:assigning />{/if}{/snippet}
+
+  {#if !canRead}<StateBlock state="denied" message="Workflows are not available to this account" capability="workflows.read" />
+  {:else if report.isPending}<StateBlock state="loading" message="Loading the run" rows={6} />
+  {:else if report.isError}<StateBlock state={run ? "stale" : "error"} cause={report.error} message={run ? "Could not refresh this run." : "Could not load this run."} onRetry={() => report.refetch()} />{/if}
+
   {#if run}
-
-    {#if coordinatorLost && run.coordinator}
+    {#if run.attention === "coordinator_not_connected" && run.coordinator}
       <!-- D-20: nobody can continue or evaluate the run until a coordinator is connected; first on the page. -->
-      <Alert variant="warning" data-testid="coordinator-lost"><WarningIcon class="size-4" aria-hidden="true" /><AlertTitle>Coordinator not connected</AlertTitle><AlertDescription><p>{memberName(run.coordinator.address_id)} is not connected, so nobody can continue or evaluate this run. Assign a coordinator: another agent, or this one again once it has restarted.</p>{#if canRun && !report.isError}<Button class="mt-2" size="sm" variant="outline" href="#run-recovery">Assign coordinator</Button>{/if}</AlertDescription></Alert>
+      <Notice tone="warning" title="Coordinator not connected" description={`Nobody continues or evaluates this run until ${memberOf(run, run.coordinator.address_id).name} is back or another agent takes over.`} testId="coordinator-lost">
+        {#snippet action()}{#if allowed}<Button size="sm" variant="outline" onclick={() => (assigning = true)}>Assign coordinator</Button>{/if}{/snippet}
+      </Notice>
     {/if}
+    {#if halted}
+      <Notice id="halted" tone={now?.group === "waiting" ? "warning" : "neutral"} title={halt ? `${halt.action === "block" ? "Blocked" : "Paused"} by ${haltedBy} ${relativeTime(halt.at)}` : run.status === "blocked" ? "Blocked" : "Paused"} description={halt?.reason ?? "No reason was recorded."} testId="run-halted">
+        {#snippet action()}{#if allowed}<Button size="sm" variant="outline" onclick={() => (asked = "resume")}>Resume run…</Button>{/if}{/snippet}
+      </Notice>
+    {/if}
+    {#if run.cancel_requested && run.status !== "completed"}<Notice title="Cancellation requested" description="What still runs outside has to be checked before the run can end." />{/if}
+    {#if run.status === "pending" && !run.coordinator}
+      <Notice tone={now?.text === "Needs an agent" ? "warning" : "neutral"} title={now?.text === "Needs an agent" ? "Needs an agent" : "No agent is on it yet"} description="Give an agent this assignment. Nothing starts by itself.">
+        <MoreOptions label="Show the text" class="mt-1"><pre class="whitespace-pre-wrap text-body-sm [overflow-wrap:anywhere]">{assignment}</pre></MoreOptions>
+        {#snippet action()}<CopyButton value={assignment} label="Copy assignment" size="sm" toastMessage="Assignment copied" />{/snippet}
+      </Notice>
+    {/if}
+    {#if !run.enabled}<Notice title="Workflows are switched off" description="This run can still record results and be evaluated." />{/if}
     {#if run.status !== "completed"}<WorkflowAvailability />{/if}
-    <div class="flex flex-wrap items-center gap-2" aria-label="Run state"><WorkflowStatus value={run.status} />{#if run.outcome}<WorkflowStatus value={run.outcome} />{:else}<span class="text-body-sm text-muted-foreground">Outcome not yet recorded</span>{/if}<span class="text-body-sm text-muted-foreground">Updated <Timestamp value={run.updated_at} /></span>{#if report.isFetching}<span role="status" class="text-body-sm text-muted-foreground">Refreshing…</span>{/if}</div>
-    {#if preparing}
-      <p class="text-body-sm text-muted-foreground"><a class="inline-flex max-w-full items-center underline" href={resolve(`workflows/definitions/${encodeURIComponent(run.workflow_slug ?? run.workflow_id)}?version=${run.workflow_version}`)}>{run.document?.title ?? "Workflow"} · Version {run.workflow_version}</a></p>
-      <WorkflowPreparation {run} allowed={canRun && !report.isError} />
-    {/if}
-    <nav aria-label="Report sections" class="flex flex-wrap gap-x-4 gap-y-2 text-body-sm"><a class="inline-flex items-center underline" href="#result">Result</a>{#if hasOpenWork}<a class="inline-flex items-center underline" href="#open-work">Open work</a>{/if}{#if run.criteria?.length && !neverRan}<a class="inline-flex items-center underline" href="#acceptance">Acceptance checks</a>{/if}{#if Object.keys(facts).length}<a class="inline-flex items-center underline" href="#handover">Handover</a>{/if}<a class="inline-flex items-center underline" href="#tasks">Tasks</a><a class="inline-flex items-center underline" href="#evaluation">Evaluation</a><a class="inline-flex items-center underline" href="#history">History</a></nav>
-    <details open={!preparing && run.status !== "completed"}><summary class="cursor-pointer py-2 text-body-sm font-medium">Run details</summary><dl class="grid min-w-0 gap-x-6 gap-y-3 border-b pb-4 text-body-sm sm:grid-cols-2"><div><dt class="text-muted-foreground">Workflow</dt><dd><a class="inline-flex max-w-full items-center break-all underline" href={resolve(`workflows/definitions/${encodeURIComponent(run.workflow_slug ?? run.workflow_id)}?version=${run.workflow_version}`)}>{run.document?.title ?? run.workflow_slug ?? "Workflow"} · Version {run.workflow_version}</a></dd></div><div><dt class="text-muted-foreground">Coordinator</dt><dd class="break-all">{run.coordinator ? memberName(run.coordinator.address_id) : "Awaiting an agent"}</dd></div><div><dt class="text-muted-foreground">Started / finished</dt><dd><Timestamp value={run.started_at} fallback="Not started" /> / <Timestamp value={run.finished_at} fallback="Not finished" /></dd></div>{#if run.completed_at}<div><dt class="text-muted-foreground">{neverRan ? "Closed" : "Evaluation completed"}</dt><dd><Timestamp value={run.completed_at} /></dd></div>{/if}<div><dt class="text-muted-foreground">Execution time</dt><dd>{duration}</dd></div></dl></details>
-    <p role="status" class="text-body-sm text-muted-foreground">{copied ? `${copied} copied.` : ""}</p>{#if copyError}<p role="alert" class="text-body-sm text-destructive">{copyError}</p>{/if}
-    {#if !run.enabled}<p class="rounded-md border bg-muted p-3 text-body-sm">New workflow work is disabled. This existing run can still record results, recover coordination and complete evaluation.</p>{/if}
-    {#if run.preparation && !preparing}<WorkflowPreparation {run} allowed={canRun && !report.isError} />{/if}
-    <Section id="result" title="Result">{#if run.summary}<WorkflowMarkdown text={run.summary} />{:else}<p class="text-body text-muted-foreground">{run.status === "pending" ? "Prepared; no agent has started execution." : "No result summary has been recorded yet."}</p>{/if}</Section>
-    {#if hasOpenWork}<Section id="open-work" title="Open work"><div class={`space-y-3 border-l-2 pl-3 text-body ${operatorBlock ? "border-warning" : "border-border"}`}>
-      {#if needsAssignment}<p>Give the assignment below to an existing agent to continue preparation or start after confirmation. Preparation does not launch a session.</p>{/if}
-      {#if ["paused", "blocked"].includes(run.status)}<div class="space-y-2"><p class="font-semibold">{#if lastControl}{lastControl.action === "block" ? "Blocked" : "Paused"} by {lastControl.actor.name ?? (lastControl.actor.kind === "admin" ? "an operator" : "an agent")} <Timestamp value={lastControl.at} />{lastControl.reason ? `: ${lastControl.reason}` : "."}{:else}{run.status === "blocked" ? "Blocked" : "Paused"}; no reason was recorded.{/if}</p><WorkflowResume {run} allowed={canRun && !report.isError} /></div>{/if}
-      {#if run.status === "evaluating"}<p class="font-semibold">Evaluation pending</p><p>Work has ended. The coordinator must assess the evidence and either improve the workflow or explain why no change is needed before this run can complete.</p>{/if}
-      {#if run.cancel_requested && run.status !== "completed"}<p>Cancellation requested. Existing external work must be checked before its outcome can be recorded.</p>{/if}
-      {#if issues.length}<ul class="list-disc pl-5 space-y-2">{#each issues as issue}<li class="break-words"><WorkflowValue value={issue} /></li>{/each}</ul>{/if}
-      {#if unloadedIssues}<p class="text-body-sm text-muted-foreground">{unloadedIssues} more {unloadedIssues === 1 ? "task has" : "tasks have"} issues among the tasks not loaded yet. Load more tasks to list them.</p>{/if}
-      {#if taskRows.some(t => t.status === "uncertain")}<p>Uncertain attempts require reconciliation of the old process and target system before another attempt can start.</p>{/if}
-    </div></Section>{/if}
-    {#if run.criteria?.length && !neverRan}
-        {#snippet criterionList(criteria: NonNullable<typeof run.criteria>)}
-          <ul class="space-y-3">{#each criteria as criterion}<li class="min-w-0"><div class="flex flex-wrap gap-2"><WorkflowStatus value={criterion.status} /><span class="text-body font-medium">{run.document?.goal.success_criteria.find(c => c.id === criterion.id)?.text ?? criterion.id}</span></div><p class="mt-1 max-w-[65ch] break-words text-body">{criterion.reason}</p>{#if criterion.evidence_ids?.length}<p class="break-words text-caption text-muted-foreground">Evidence: {criterion.evidence_ids.join(", ")}</p>{/if}</li>{/each}</ul>
-        {/snippet}
-      <Section id="acceptance" title="Acceptance checks" description={`${run.criteria.filter(c => c.status === "met").length} of ${run.criteria.length} recorded checks met.`}>
 
-        {@render criterionList(run.criteria.filter(c => c.status !== "met"))}
-        {#if run.criteria.some(c => c.status === "met")}<details class="mt-3"><summary class="cursor-pointer py-2 text-body font-medium">Passed checks ({run.criteria.filter(c => c.status === "met").length})</summary><div class="mt-3">{@render criterionList(run.criteria.filter(c => c.status === "met"))}</div></details>{/if}
-      </Section>
-    {/if}
-    {#if Object.keys(facts).length}<Section id="handover" title="Handover"><WorkflowFacts values={facts} groupTitle="handover" /></Section>{/if}
-    {#if needsAssignment}<Section title="Agent assignment"><Button variant="outline" onclick={() => copy(assignment, "Assignment")}>Copy assignment</Button><details class="mt-2 text-body-sm"><summary class="w-fit cursor-pointer text-muted-foreground">Show the text</summary><pre class="mt-2 max-w-full whitespace-pre-wrap rounded-md border bg-muted p-3 text-body-sm [overflow-wrap:anywhere]">{assignment}</pre></details></Section>{/if}
-    {#if run.status === "pending" && !run.preparation && preparationDefinition}<details class="border-b pb-3"><summary class="cursor-pointer text-body font-semibold">Edit prepared run inputs</summary><div class="mt-3 max-w-3xl"><WorkflowRunForm definition={preparationDefinition} {run} allowed={canRun} /></div></details>{:else if Object.keys(run.inputs).length}<details><summary class="cursor-pointer py-1 text-body-sm">Run inputs</summary><WorkflowFacts values={run.inputs} label="Run inputs" /></details>{/if}
-    <Section id="tasks" title="Tasks" description={`${succeededTasks} of ${totalTasks} succeeded. Task success and run completion are separate.`}>
-      <details open={run.status !== "completed" || taskRows.some(t => !["succeeded", "skipped"].includes(t.status)) || !!taskPages.hasNextPage}><summary class="cursor-pointer py-2 text-body font-medium">Task evidence ({run.document?.tasks.length ?? taskRows.length})</summary><div class="mt-3"><ol class="divide-y">{#each taskRows as task (task.task_id)}{@const instruction = run.document?.tasks.find(t => t.id === task.task_id)}<li class="min-w-0 py-4 first:pt-0"><details open={openTasks.includes(task.task_id)} ontoggle={e => { if (e.currentTarget.open) openTasks = [...new Set([...openTasks,task.task_id])]; else openTasks = openTasks.filter(id => id !== task.task_id); }}><summary class="cursor-pointer"><span class="inline-flex max-w-full flex-wrap items-center gap-2 align-middle"><span class="break-words text-body font-semibold">{task.title}</span><WorkflowStatus value={task.status} />{#if run.document?.knowledge.some(k => k.required_check && instruction?.knowledge_ids.includes(k.id))}<span class="text-body-sm text-muted-foreground">Source receipt required before claim</span>{/if}</span></summary><div class="mt-2 space-y-3 pl-4">{#if task.reason}<p class="text-body-sm">{task.reason}</p>{/if}{#if task.skip_reason}<p class="text-body-sm">Skip reason: {statusLabel(task.skip_reason)}</p>{/if}<p class="break-words text-body-sm">{task.claim ? `Claimed by ${memberName(task.claim.owner_address_id)} · ${hostName(run.members.find(m => m.address_id === task.claim!.owner_address_id)?.fqdn)}` : "No active claim"}{#if task.claim}<span class="block text-caption text-muted-foreground">Generation {task.claim.generation} · {task.claim.recovery ? "Reconciliation" : "Execution"}</span>{/if}</p>{#if instruction}<p class="text-body-sm text-muted-foreground">{instruction.depends_on.length ? `Depends on ${instruction.depends_on.map(id => taskRows.find(t => t.task_id === id)?.title ?? id).join(", ")}` : "No dependencies; can run independently."}</p><WorkflowMarkdown text={instruction.instructions} />{/if}{#if openTasks.includes(task.task_id)}<WorkflowTaskDetail runId={run.run_id} taskId={task.task_id} />{/if}</div></details></li>{/each}</ol>
-      {#if taskPages.hasNextPage}<Button variant="outline" disabled={taskPages.isFetchingNextPage} onclick={() => taskPages.fetchNextPage()}>More tasks</Button>{/if}</div></details>{#if taskPages.isError}<StateBlock state="error" message="Could not load all tasks; retained task data may be stale." onRetry={() => taskPages.refetch()} />{/if}
-    </Section>
-    <Section title="Collaboration"><details open={!preparing && run.status !== "completed"}><summary class="cursor-pointer py-2 text-body font-medium">Participants ({run.members.length})</summary><p class="mt-2 text-body-sm text-muted-foreground">Membership does not mean an agent is online or its work has finished.</p><ul class="divide-y">{#each run.members as member (member.address_id)}<li class="flex min-w-0 flex-wrap items-start justify-between gap-2 py-3"><div class="min-w-0"><p class="break-all text-body font-medium">{memberName(member.address_id)}</p><p class="text-body-sm text-muted-foreground">{engineName(member.engine)} · {hostName(member.fqdn)}</p><p class="text-caption text-muted-foreground">Session binding {member.binding_generation ?? "not recorded"} · {run.coordinator?.address_id === member.address_id && typeof run.coordinator_connected === "boolean" ? (run.coordinator_connected ? "Coordinator, connected now" : "Coordinator, not connected") : "Reachability not measured here"}</p></div><WorkflowStatus value={member.status} /></li>{/each}</ul>{#if !run.members.length}<p class="text-body-sm text-muted-foreground">No participants yet.</p>{/if}
-      {#if run.invitations.length}<details class="mt-3"><summary class="cursor-pointer py-1 text-body font-medium">Invitations ({run.invitations.length})</summary><ul class="divide-y">{#each run.invitations as invitation}<li class="py-3"><div class="flex flex-wrap items-center gap-2"><span class="break-all text-body">{invitation.name ?? invitation.target_address_id}</span><WorkflowStatus value={invitation.status} /></div><p class="text-body-sm">{invitation.reason}</p>{#if invitation.expires_at}<p class="text-caption text-muted-foreground">Expires <Timestamp value={invitation.expires_at} /></p>{/if}</li>{/each}</ul></details>{/if}
-      </details>{#if run.communication}{#if canChat}<Button class="mt-3" variant="outline" href={resolve(`agents?view=live&room=${encodeURIComponent(run.communication.room_id)}`)}>{run.status === "completed" ? "Read group history" : "Open run group"}</Button>{:else}<p class="mt-3 text-body-sm">Group content requires agent_messaging.reveal_content in addition to workflow access.</p>{/if}{:else}<p class="mt-3 text-body-sm text-muted-foreground">A shared group is created when a second participant accepts.</p>{/if}
-    </Section>
-    <Section id="evaluation" title="Evaluation">
-      {#if neverRan}<p class="text-body" data-testid="evaluation-not-needed">Not needed: the run was canceled before execution, so there is nothing to evaluate.</p>{:else if evaluation}<div class="space-y-3"><WorkflowStatus value={run.evaluation?.status} /><h3 class="text-body font-semibold">{evaluation.decision === "no_change" ? (run.evaluation?.status === "final" ? "No changes needed" : "Proposed no change") : evaluation.decision === "revise" ? (run.evaluation?.status === "final" ? "Workflow improved" : "Proposed workflow improvement") : "Evaluation draft"}</h3>{#if typeof evaluation.reason === "string"}<WorkflowMarkdown text={evaluation.reason} />{/if}{#if Array.isArray(evaluation.findings) && evaluation.findings.length}<details><summary class="cursor-pointer py-2 text-body font-medium">Findings ({evaluation.findings.length})</summary><ul class="list-disc pl-5 space-y-2">{#each evaluation.findings as finding}<li class="break-words text-body-sm"><WorkflowValue value={typeof finding === "object" && finding && "text" in finding ? finding.text : finding} /></li>{/each}</ul></details>{/if}{#if Array.isArray(evaluation.lessons) && evaluation.lessons.length}<details><summary class="cursor-pointer py-2 text-body font-medium">Lessons for future runs ({evaluation.lessons.length})</summary><ul class="list-disc pl-5">{#each evaluation.lessons as lesson}<li class="break-words text-body-sm"><WorkflowValue value={lesson} /></li>{/each}</ul></details>{/if}{#if run.evaluation?.applied_version}<a class="inline-flex items-center text-body underline" href={resolve(`workflows/definitions/${encodeURIComponent(run.workflow_slug ?? run.workflow_id)}?version=${run.evaluation.applied_version}`)}>Published version {run.evaluation.applied_version}</a>{/if}{#if run.evaluation?.diff || appliedVersion.data?.diff}<details ontoggle={e => showDiff = e.currentTarget.open}><summary class="cursor-pointer py-2 text-body font-medium">Workflow changes</summary>{#if showDiff}<div class="mt-3"><WorkflowVersionDiff diff={run.evaluation?.diff ?? appliedVersion.data?.diff} /></div>{/if}</details>{/if}{#if appliedVersion.isError}<StateBlock state="error" message="Could not load the published improvement diff." onRetry={() => appliedVersion.refetch()} />{/if}</div>{:else}<p class="text-body-sm text-muted-foreground">{run.status === "evaluating" || run.evaluation?.status === "pending" ? "Waiting for the coordinator's evaluation." : "Evaluation follows the end of execution."}</p>{/if}
-    </Section>
-    <Section id="history" title="History"><details><summary class="cursor-pointer py-2 text-body font-medium">Run events</summary><ol class="divide-y">{#each events.data?.pages.flatMap(p => p.items) ?? [] as event (event.id)}<li class="py-3"><div class="flex flex-wrap items-baseline justify-between gap-2"><p class="text-body font-medium">{statusLabel(event.type.replaceAll(".", " "))}</p><span class="text-caption text-muted-foreground"><Timestamp value={event.created_at} /></span></div><p class="mt-1 break-words text-body-sm text-muted-foreground">{actorName(event.actor)}</p><details class="mt-1 text-body-sm"><summary class="cursor-pointer py-1">Event details</summary><pre class="whitespace-pre-wrap text-caption [overflow-wrap:anywhere]">{displayValue(event.actor)}
-{displayValue(event.detail)}</pre></details></li>{/each}</ol>{#if !events.isPending && !events.isError && !events.data?.pages[0]?.items.length}<p class="text-body-sm text-muted-foreground">No events recorded.</p>{/if}{#if events.hasNextPage}<Button variant="outline" disabled={events.isFetchingNextPage} onclick={() => events.fetchNextPage()}>More events</Button>{/if}</details>{#if events.isError}<StateBlock state="error" message="Could not load run history. Retained events may be stale." onRetry={() => events.refetch()} />{/if}</Section>
-    <WorkflowRunControls {run} allowed={canRun && !report.isError} assignment={recoveryAssignment} onCopy={copy} />
-    <details class="text-body-sm"><summary class="cursor-pointer py-1">Report identity</summary><p class="break-all">Run {run.run_id}</p>{#if safeWorkflowUrl(run.report_url)}<a class="inline-flex max-w-full items-center break-all underline" href={safeWorkflowUrl(run.report_url)!}>{run.report_url}</a>{/if}</details>
+    <div class="@container pt-2">
+      <div class="grid grid-cols-1 gap-x-12 gap-y-8 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <div class="min-w-0 space-y-9">
+          {#if preparing || (neverRan && run.preparation)}
+            <Section title="Preparation" hideTitle><RunPreparation {run} {allowed} /></Section>
+          {:else if run.status === "pending" && run.document}
+            <Section title="Answers"><WorkflowRunForm definition={{ document: run.document, workflow_id: run.workflow_id, version: run.workflow_version } as WorkflowDefinition} {run} {allowed} /></Section>
+          {/if}
+          {#if ended}
+            <Section id="result" title="Result">
+              {#if run.summary}<WorkflowMarkdown text={run.summary} reading />{:else}<p class="text-muted-foreground">No result was written down.</p>{/if}
+              {#if criteria.length}
+                <div id="acceptance" class="mt-5 scroll-mt-20">
+                  <h3 class="section-label mb-1">{met} of {criteria.length} checks met</h3>
+                  <ul aria-label="Acceptance checks">
+                    {#each criteria as criterion (criterion.id)}
+                      <li>
+                        <OpenRow title={run.document?.goal.success_criteria.find((entry) => entry.id === criterion.id)?.text ?? criterion.id} open={criterion.status !== "met"} light bodyClass="pl-[1.625rem] pt-0">
+                          {#snippet leading()}{@render criterionMark(criterion.status)}{/snippet}
+                          <p class="[overflow-wrap:anywhere]">{criterion.reason ?? "No reason was given."}</p>
+                          {#if criterion.evidence_ids?.length}<p class="break-words text-caption text-muted-foreground">Evidence: {criterion.evidence_ids.join(", ")}</p>{/if}
+                        </OpenRow>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+            </Section>
+          {/if}
+          {#if (run.open_items?.length || (ended && troubled.length) || unloaded) && !neverRan}
+            <Section id="open-work" title="Still open">
+              <ul class="space-y-2">
+                {#each run.open_items ?? [] as item, i (i)}<li class="flex items-baseline gap-2.5"><StatusDot state="attention" class="translate-y-[-1px]" /><WorkflowValue value={item} /></li>{/each}
+                {#if ended}{#each troubled as task (task.task_id)}<li class="flex items-baseline gap-2.5"><StatusDot state={task.status === "failed" ? "failed" : "attention"} class="translate-y-[-1px]" /><span class="min-w-0 [overflow-wrap:anywhere]">{task.title}: {taskWord(task.status)?.text.toLowerCase()}{#if task.reason}. {task.reason}{/if}</span></li>{/each}{/if}
+                {#if unloaded}<li class="text-muted-foreground">{unloaded} more {unloaded === 1 ? "task has" : "tasks have"} issues further down the list.</li>{/if}
+              </ul>
+              {#if troubled.some((task) => task.status === "uncertain")}<p class="mt-2 text-body-sm text-muted-foreground">An unclear attempt has to be checked before another one can start.</p>{/if}
+            </Section>
+          {/if}
+          {#if Object.keys(facts).length}<Section id="handover" title="Handover"><ValueFacts values={facts} label="Result facts" flatten="handover" /></Section>{/if}
+          {#if run.status === "pending" || neverRan}
+            {#if run.document && !run.preparation?.summary}<Section id="tasks" title="Planned tasks"><TaskSequence document={run.document} label="Planned tasks" /></Section>{/if}
+          {:else}
+            <Section id="tasks" title="Tasks">
+              {#snippet actions()}<StepsBar done={succeeded} {total} label={`${succeeded} of ${total} tasks succeeded`} class="text-body-sm text-muted-foreground" />{/snippet}
+              {#if taskPages.isError}<div class="mb-3"><StateBlock state="stale" cause={taskPages.error} message="Could not load all tasks." onRetry={() => taskPages.refetch()} /></div>{/if}
+              <RunTasks {run} {tasks} />
+              {#if taskPages.hasNextPage}<Button class="mt-3" size="sm" variant="outline" disabled={taskPages.isFetchingNextPage} onclick={() => taskPages.fetchNextPage()}>More tasks</Button>{/if}
+            </Section>
+          {/if}
+          {#if ended || run.evaluation?.draft}<Section id="evaluation" title="Evaluation"><RunEvaluation {run} /></Section>{/if}
+          <div>
+            {#if run.status !== "pending" && run.preparation?.summary}
+              <MoreOptions label="What was asked" summary={run.preparation.confirmation ? `confirmed ${relativeTime(run.preparation.confirmation.time)}` : undefined}>
+                <RunSummary {run} />
+                {#if run.preparation.confirmation?.user_confirmation}<p class="whitespace-pre-wrap text-body-sm text-muted-foreground [overflow-wrap:anywhere]">{run.preparation.confirmation.user_confirmation}</p>{/if}
+              </MoreOptions>
+            {:else if run.status !== "pending" && Object.keys(run.inputs).length}
+              <MoreOptions label="Answers for this run"><ValueFacts values={run.inputs} label="Run inputs" /></MoreOptions>
+            {/if}
+            <div id="history" class="scroll-mt-20"><RunHistory runId={run.run_id} {tasks} bind:open={historyOpen} /></div>
+          </div>
+        </div>
+        <aside class="min-w-0 space-y-6" aria-label="About this run"><RunFacts {run} /></aside>
+      </div>
+    </div>
   {/if}
 </PageShell>

@@ -1,29 +1,23 @@
 <script lang="ts">
   /**
-   * Chatty's composer: page-context and mention chips, an autosizing 16 px
-   * field, the model chip and one Send button that turns into a labelled Stop
-   * while a request is active. Enter sends and Shift+Enter adds a line
-   * (assistant convention, documented in DESIGN.md).
+   * Where the operator writes to Chatty: the field, who answers, what goes along (this page, mentions) and Send,
+   * which is Stop while a request runs. Enter sends, Shift+Enter adds a line.
    *
-   * `/` commands and `@` mentions share one suggestion list. Focus stays in
-   * the field (aria-activedescendant); arrows move, Enter or Tab chooses,
-   * Escape dismisses. A textarea may not take role="combobox" (ARIA in HTML),
-   * so the field is a textbox with aria-autocomplete, aria-controls and
-   * aria-activedescendant, and the list's state is announced once through the
-   * composer's single live line. The draft belongs to the panel's state owner.
+   * `/` commands and `@` mentions share one suggestion list above the field. The focus stays in the field; arrows
+   * move, Enter or Tab chooses, Escape closes. A textarea may not be a combobox (ARIA in HTML), so it is a textbox
+   * with aria-controls and aria-activedescendant, and the one live line under it says what the list holds.
    */
   import { tick } from "svelte";
+  import { fly, slide } from "svelte/transition";
   import type { ChattyStatus, Engine, Selection } from "#lib/api/chatty.ts";
+  import { IconAction } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { motionMs } from "#lib/utils/motion.ts";
   import { isLocalCommand, parseSlash, slashMatches, SLASH_COMMANDS, type SlashCommand } from "./slash";
   import { activeMentions, insertMention, mentionMatches, mentionToken, removeMention, MAX_MENTIONS, MENTION_KIND_LABEL, type MentionCandidate } from "./mentions";
   import ModelPicker from "./ModelPicker.svelte";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
-  import FolderKanban from "@lucide/svelte/icons/folder-kanban";
-  import Library from "@lucide/svelte/icons/library";
-  import Server from "@lucide/svelte/icons/server";
-  import UserRoundCog from "@lucide/svelte/icons/user-round-cog";
-  import Waypoints from "@lucide/svelte/icons/waypoints";
-  import MapPin from "@lucide/svelte/icons/map-pin";
   import Square from "@lucide/svelte/icons/square";
   import X from "@lucide/svelte/icons/x";
 
@@ -83,7 +77,7 @@
   /** The list shows while there is something to say: options, loading, nothing found, or the mention limit. */
   const listOpen = $derived(options.length > 0 || !!token);
   let active = $state(0);
-  /** The list's own height decides whether all commands show; when it scrolls, the footer says how many are below. */
+  /** The list's own height decides whether all commands show; when it scrolls, its foot says how many are below. */
   let listEl = $state<HTMLUListElement>();
   let hiddenBelow = $state(0);
   function measureList() {
@@ -110,25 +104,23 @@
   $effect(() => { void draft; blocked = null; });
   /** An expired proposal blocks everything but Stop: say so without waiting for a keypress. */
   const standing = $derived(waiting && expiredProposal ? blockedReason : null);
-  // The live line says what changed (counts); how to use the list is the field's description, read once on focus.
-  const kindIcon = { host: Server, account: UserRoundCog, project: FolderKanban, workflow: Waypoints, skill: Library } as const;
+  const said = $derived(blocked ?? standing);
+  /** What the list's foot says; without options it is all there is to say. */
+  const listNote = $derived(
+    slashList.length ? (hiddenBelow ? `${hiddenBelow} more below` : "")
+    : full ? `You can mention up to ${MAX_MENTIONS} things in one message.`
+    : options.length ? (found.more ? `${found.more} more · keep typing to narrow it down` : "")
+    : mentionsLoading ? "Loading what you can mention…"
+    : "Nothing by that name.",
+  );
+  /** The live line says what changed (counts); how to use the list is the field's description, read once on focus. */
   const listStatus = $derived(
     !listOpen ? ""
-    : slashList.length ? `${slashList.length} ${slashList.length === 1 ? "command" : "commands"}`
-    : full ? `You can mention up to ${MAX_MENTIONS} things in one message.`
-    : options.length ? `${options.length}${found.more ? ` of ${options.length + found.more}` : ""} ${options.length === 1 ? "match" : "matches"}`
-    : mentionsLoading ? "Loading what you can mention…"
-    : "Nothing to mention by that name.",
+    : options.length ? `${options.length}${found.more ? ` of ${options.length + found.more}` : ""} ${slashList.length ? (options.length === 1 ? "command" : "commands") : options.length === 1 ? "match" : "matches"}`
+    : listNote,
   );
 
-  function autosize() {
-    if (!input) return;
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 205)}px`;
-  }
-  $effect(() => { void draft; void tick().then(autosize); });
   function trackCaret() { caret = input?.selectionStart ?? draft.length; }
-
   async function chooseCommand(command: SlashCommand) {
     if (command.args && !command.args.startsWith("[")) {
       draft = `/${command.name} `; onDraft();
@@ -176,7 +168,7 @@
       choose(options[active]);
       return;
     }
-    // Escape closes the innermost layer first; only an otherwise unhandled Escape minimizes the panel.
+    // Escape closes the innermost layer first; only an otherwise unhandled Escape closes the panel.
     if (event.key === "Escape" && (listOpen || showHelp)) {
       event.preventDefault(); event.stopPropagation();
       if (listOpen) dismissedFor = draft; else onCloseHelp();
@@ -186,61 +178,41 @@
   }
 </script>
 
-<div class="chatty-composer shrink-0 border-t bg-background p-3">
+<div class="chatty-composer group/composer">
   {#if showHelp}
-    <section class="chatty-help mb-2 overflow-y-auto rounded-lg border bg-card p-3 text-body-sm" aria-labelledby="chatty-help-title">
+    <section class="chatty-help mb-2 overflow-y-auto rounded-xl bg-popover p-4 text-body shadow-pop" aria-labelledby="chatty-help-title" in:fly={{ y: 6, duration: motionMs(150) }}>
       <div class="flex items-center justify-between gap-2">
         <h3 id="chatty-help-title" class="font-semibold">Commands</h3>
-        <button type="button" class="chatty-icon-button" aria-label="Close the command list" onclick={() => { onCloseHelp(); input?.focus(); }}><X size={16} /></button>
+        <IconAction label="Close the command list" size="sm" class="-mr-1.5 -mt-1.5" onclick={() => { onCloseHelp(); input?.focus(); }}><X /></IconAction>
       </div>
-      <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-body-sm">
         {#each SLASH_COMMANDS as command (command.name)}<dt class="font-mono">/{command.name}{command.args ? ` ${command.args}` : ""}</dt><dd class="text-muted-foreground">{command.description}</dd>{/each}
         <dt class="font-mono">@name</dt><dd class="text-muted-foreground">Point Chatty at a host, account, project, workflow or skill</dd>
       </dl>
-      <p class="mt-2 text-caption text-muted-foreground">Commands that only change the panel never reach the AI. The others send an ordinary question.</p>
     </section>
   {/if}
   {#if listOpen}
-    <div class="chatty-suggestions mb-2 rounded-lg border bg-popover shadow-pop">
+    <div class="mb-2 rounded-xl bg-popover shadow-pop" in:fly={{ y: 6, duration: motionMs(120) }}>
       {#if options.length}
-        <ul bind:this={listEl} onscroll={measureList} id={listId} role="listbox" class="relative max-h-56 overflow-y-auto p-1" aria-label={slashList.length ? "Chatty commands" : "Things to mention"}>
+        <ul bind:this={listEl} onscroll={measureList} id={listId} role="listbox" class="chatty-suggestions relative max-h-60 overflow-y-auto p-1.5" aria-label={slashList.length ? "Chatty commands" : "Things to mention"}>
           {#each options as option, i (option.key)}
             <!-- svelte-ignore a11y_click_events_have_key_events -- the field owns the keyboard (aria-activedescendant) -->
-            <li id={`${uid}-option-${i}`} role="option" aria-selected={i === active} class="suggestion-row" class:active={i === active}
+            <li id={`${uid}-option-${i}`} role="option" aria-selected={i === active} class={cn("flex min-h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 text-body pointer-coarse:min-h-11", i === active ? "bg-accent" : "hover:bg-secondary")}
               onmousedown={(e) => e.preventDefault()} onclick={() => choose(option)}>
-              <span class="min-w-0 truncate {option.command ? 'font-mono font-medium' : 'font-medium'}">{option.primary}</span>
-              <span class="min-w-0 flex-1 truncate text-muted-foreground {option.command ? 'text-left' : 'text-right'}">{option.secondary}</span>
+              <span class={cn("min-w-0 truncate", option.command ? "shrink-0 font-mono text-body-sm font-medium" : "font-medium")}>{option.primary}</span>
+              <span class={cn("min-w-0 flex-1 truncate text-body-sm text-muted-foreground", !option.command && "text-right")}>{option.secondary}</span>
             </li>
           {/each}
         </ul>
       {/if}
-      <p class="border-t px-3 py-1.5 text-caption text-muted-foreground {options.length ? '' : 'border-t-0'}" class:keys-hint={(slashList.length > 0 && !hiddenBelow) || (options.length > 0 && !slashList.length && !found.more)} aria-hidden="true">
-        {#if slashList.length}{#if hiddenBelow}<span>{hiddenBelow} more below</span>{/if}<span class="keys-only">{hiddenBelow ? " · " : ""}↑↓ to move · Enter to choose · Esc to close</span>
-        {:else if full}You can mention up to {MAX_MENTIONS} things in one message.
-        {:else if options.length}{#if found.more}{found.more} more · keep typing to narrow it down{:else}↑↓ to move · Enter to choose · Esc to close{/if}
-        {:else if mentionsLoading}Loading what you can mention…
-        {:else}Nothing by that name. Hosts, accounts, projects, workflows and skills can be mentioned.{/if}
-      </p>
+      {#if listNote}<p class={cn("px-4 text-body-sm text-muted-foreground", options.length ? "border-t py-2" : "py-3")} aria-hidden="true">{listNote}</p>{/if}
     </div>
   {/if}
-  <form class="composer-box rounded-lg border border-input focus-within:border-ring {offline ? 'bg-muted' : 'bg-card'}" onsubmit={(e) => { e.preventDefault(); submit(); }}>
-    {#if contextLabel || chosen.length}
-      <div class="flex min-w-0 flex-wrap gap-1.5 px-2 pt-2">
-        {#if contextLabel}
-          <span class="chip">
-            <MapPin size={14} class="shrink-0" aria-hidden="true" />
-            <span class="min-w-0 truncate" title={contextLabel}>On: {contextLabel}</span>
-            <button type="button" class="chip-close" aria-label={`Don't send the page context (${contextLabel})`} title="Don't send this page as context" onclick={() => { onDropContext(); input?.focus(); }}><X size={14} aria-hidden="true" /></button>
-          </span>
-        {/if}
-        {#each chosen as mention (`${mention.kind}:${mention.id}`)}
-          {@const KindIcon = kindIcon[mention.kind]}
-          <span class="chip" title={`${MENTION_KIND_LABEL[mention.kind]}: ${mention.label}`}>
-            <KindIcon size={14} class="shrink-0" aria-hidden="true" />
-            <span class="min-w-0 truncate" title={`${MENTION_KIND_LABEL[mention.kind]} ${mention.label}`}><span class="sr-only">{MENTION_KIND_LABEL[mention.kind]} </span>{mention.label}</span>
-            <button type="button" class="chip-close" aria-label={`Remove the mention of ${mention.label}`} title="Remove this mention" onclick={() => dropMention(mention)}><X size={14} aria-hidden="true" /></button>
-          </span>
-        {/each}
+
+  <form class="chat-field" onsubmit={(e) => { e.preventDefault(); submit(); }}>
+    {#if chosen.length}
+      <div class="flex flex-wrap gap-1 px-1 pb-0.5 pt-1" transition:slide={{ duration: motionMs(120) }}>
+        {#each chosen as mention (`${mention.kind}:${mention.id}`)}{@render chip(mention.label, `${MENTION_KIND_LABEL[mention.kind]} ${mention.label}`, `Remove the mention of ${mention.label}`, "Remove this mention", () => dropMention(mention))}{/each}
       </div>
     {/if}
     <!-- slop-ok: chat composer; grows with its content and sends on a key, unlike the form Textarea --><textarea bind:this={input} bind:value={draft} oninput={() => { onDraft(); trackCaret(); dismissedFor = null; }} onkeydown={fieldKeys} onkeyup={trackCaret} onclick={trackCaret} onselect={trackCaret}
@@ -248,55 +220,37 @@
       rows="1" maxlength="16000" aria-label="Message to Chatty" aria-autocomplete="list" aria-controls={options.length ? listId : undefined} aria-activedescendant={activeId}
       aria-describedby={`${uid}-keys`}
       placeholder={answering ? "Answer Chatty…" : "Ask Chatty…"}
-      class="chatty-field block w-full min-w-0 resize-none bg-transparent px-3 py-2 placeholder:text-muted-foreground focus-visible:outline-hidden"></textarea><!-- slop-ok: the surrounding composer box shows focus-within -->
-    <div class="flex min-w-0 items-center justify-between gap-2 px-1 pb-1">
-      <ModelPicker {engines} {selection} locked={selectionLocked} {onSelect} />
-      <div class="flex items-center gap-1.5">
-        {#if stoppable}
-          <button type="button" class="send-button stop" class:quiet={waiting || applying} disabled={busy} onclick={onStop} aria-label="Stop Chatty's request">
-            <!-- While a change waits, "Stop" alone sits too close to the card's own confirm ("Stop Carolina"). -->
-            <Square size={14} fill="currentColor" aria-hidden="true" /><span>{waiting ? "Stop Chatty's request" : "Stop"}</span>
-          </button>
-        {:else}
-          {#if answering}
-            <!-- Chatty asked something: answering continues the request, Stop ends it. -->
-            <button type="button" class="send-button stop quiet" disabled={busy} onclick={onStop} aria-label="Stop Chatty's request"><Square size={14} fill="currentColor" aria-hidden="true" /><span>Stop</span></button>
-          {/if}
-          <button type="submit" class="send-button" aria-label={answering ? "Send answer" : "Send message"} disabled={!canSend || !draft.trim()}><ArrowUp size={16} aria-hidden="true" /></button>
-        {/if}
+      class="chat-input block max-h-48 min-h-9 w-full resize-none bg-transparent px-3 py-1.5 text-body-lg leading-6 outline-hidden [field-sizing:content] placeholder:text-muted-foreground pointer-coarse:py-2.5"></textarea>
+    <div class="flex min-w-0 items-end gap-1">
+      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        <ModelPicker {engines} {selection} locked={selectionLocked} {onSelect} />
+        {#if contextLabel}{@render chip(`On: ${contextLabel}`, contextLabel, `Don't send the page context (${contextLabel})`, "Don't send this page along", () => { onDropContext(); input?.focus(); }, "max-w-max grow basis-28")}{/if}
       </div>
+      {#if stoppable || answering}
+        <!-- While a change waits or Chatty asked something, that leads; stopping steps back. -->
+        <Button variant={stoppable && !waiting && !applying ? "default" : "ghost"} size="icon" class="rounded-full" disabled={busy} onclick={onStop} aria-label="Stop Chatty's request" title="Stop Chatty's request"><Square class="h-3 w-3" fill="currentColor" aria-hidden="true" /></Button>
+      {/if}
+      {#if !stoppable}
+        {@const send = answering ? "Send answer" : "Send message"}
+        <Button type="submit" size="icon" class="rounded-full" aria-label={send} title={send} disabled={!canSend || !draft.trim()}><ArrowUp class="h-4 w-4" aria-hidden="true" /></Button>
+      {/if}
     </div>
   </form>
-  <!-- The composer's one announcement channel: blocked sends and the suggestion list's state. -->
   <span id={`${uid}-keys`} class="sr-only">Type / for commands or @ to mention something. In the list, up and down move, Enter or Tab chooses, Escape closes.</span>
-  <p class="text-caption text-muted-foreground {blocked || standing ? 'mt-1.5' : ''}" aria-live="polite">{blocked ?? standing ?? ""}<span class="sr-only">{listStatus}</span></p>
+  <!-- The one line that speaks: a blocked send and the state of the list. The keys show while somebody writes. -->
+  <p class="min-h-5 px-3 pt-1 text-caption font-normal text-muted-foreground"><span aria-live="polite">{said ?? ""}<span class="sr-only">{listStatus}</span></span>{#if !said}<span class="opacity-0 transition-opacity duration-operator group-focus-within/composer:opacity-100 pointer-coarse:hidden" aria-hidden="true">Enter sends · / for commands · @ to point at something</span>{/if}</p>
 </div>
 
+<!-- A long name shortens before the chip moves to a line of its own. -->
+{#snippet chip(text: string, title: string, label: string, hint: string, onclick: () => void, place = "max-w-full")}
+  <span class={cn("inline-flex min-h-8 min-w-0 items-center rounded-full bg-secondary pl-3 pr-1 text-body-sm text-muted-foreground", place)}>
+    <span class="min-w-0 truncate" {title}>{text}</span>
+    <button type="button" class="ml-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full outline-hidden transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={label} title={hint} {onclick}><X class="h-3.5 w-3.5" aria-hidden="true" /></button>
+  </span>
+{/snippet}
+
 <style>
-  .chatty-field { font-size: 1rem; line-height: 1.6; max-height: 205px; }
-  .composer-box:focus-within { box-shadow: 0 0 0 1px hsl(var(--ring)); }
-  .send-button { display: inline-flex; white-space: nowrap; flex-shrink: 0; min-width: 36px; min-height: 36px; align-items: center; justify-content: center; gap: .375rem; border-radius: var(--radius-sm); background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: .875rem; font-weight: 500; transition: background-color var(--dur, .12s), opacity var(--dur, .12s); }
-  .send-button:hover:not(:disabled) { background: hsl(var(--primary) / .9); }
-  /* Disabled without opacity (ACC-2): a muted button with a legible glyph and a visible edge. */
-  .send-button:disabled { cursor: not-allowed; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
-  .send-button.stop { padding: 0 .75rem; background: hsl(var(--foreground)); color: hsl(var(--background)); }
-  .send-button.stop:hover:not(:disabled) { background: hsl(var(--foreground) / .85); }
-  .send-button.stop.quiet { background: transparent; color: hsl(var(--foreground)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
-  .send-button.stop.quiet:hover:not(:disabled) { background: hsl(var(--accent)); }
-  .send-button:focus-visible, .chip-close:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
-  .chip { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: .25rem; border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: .125rem .125rem .125rem .5rem; font-size: .75rem; line-height: 1rem; color: hsl(var(--muted-foreground)); }
-  /* 24 px for a mouse. On coarse pointers the button itself is 44 px and the chip grows with it, so the
-     hit area never reaches over the neighbouring chip or the field (ACC-3; no pseudo-element). */
-  .chip-close { display: inline-flex; flex-shrink: 0; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
-  @media (any-pointer: coarse) { .chip-close { width: 44px; height: 44px; } .chip { padding-block: 0; } }
-  .chip-close:hover { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
-  .suggestion-row { display: flex; width: 100%; min-height: 2.25rem; cursor: pointer; align-items: center; gap: .75rem; border-radius: var(--radius-sm); padding: .375rem .5rem; font-size: .875rem; }
-  .suggestion-row:hover, .suggestion-row.active { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
-  .suggestion-row.active { box-shadow: inset 2px 0 0 hsl(var(--primary)); }
-  /* Short viewports: the command list scrolls inside itself instead of pushing the field off screen. */
-  .chatty-help { max-height: min(45vh, 20rem); }
-  @media (max-height: 560px) { .chatty-suggestions ul { max-height: 9rem; } }
-  @media (any-pointer: coarse) { .send-button, .suggestion-row { min-height: 44px; } .send-button { min-width: 44px; } }
-  /* Keyboard hints mean nothing to a finger. */
-  @media (pointer: coarse) { .keys-hint, .keys-only { display: none; } }
+  /* Short viewports: the lists scroll inside themselves instead of pushing the field off the screen. */
+  .chatty-help { max-height: min(45vh, 24rem); }
+  @media (max-height: 560px) { .chatty-suggestions { max-height: 9rem; } }
 </style>

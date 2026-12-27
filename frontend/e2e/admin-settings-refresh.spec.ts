@@ -18,7 +18,7 @@ test('background refreshes never lock controls or flash status text', async ({ p
     if (SECTION_FIXTURES.has(path)) return json(adminFixture(path));
     if (path === '/admin/agent-supervisor') return json({ enabled: true, effective: true, dependencies: [], states: [] });
     if (path === '/admin/agent-messaging/scopes/state') return json({ enabled: true });
-    if (/auto-update|reverse-dns|insecure-approval|host-spawn|api-keys-in-chat|model-tier|subagent/.test(path)) return json({ status: 'ok', data: { enabled: true } });
+    if (/auto-update|reverse-dns|host-spawn|api-keys-in-chat|model-tier|subagent/.test(path)) return json({ status: 'ok', data: { enabled: true } });
     return json({});
   });
   for (const group of ['hosts', 'agents']) {
@@ -29,7 +29,7 @@ test('background refreshes never lock controls or flash status text', async ({ p
       const w = window as any; w.__log = []; let prev = '';
       setInterval(() => {
         const sw = [...document.querySelectorAll('[role=switch]')].filter(e => (e as HTMLButtonElement).disabled).length;
-        const refreshing = /Refreshing current state|Loading current setting/.test(document.body.innerText);
+        const refreshing = /Loading|Refreshing|Saving/.test(document.body.innerText);
         const sig = `${sw}|${refreshing}`; if (sig !== prev) { w.__log.push([Math.round(performance.now()), sig]); prev = sig; }
       }, 16);
     });

@@ -5,14 +5,14 @@ import Description from "./alert-description.svelte";
 import type { VariantProps } from "tailwind-variants/lite";
 
 export const alertVariants = tv({
-  base: "relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground",
+  base: "relative w-full rounded-lg px-4 py-3 [&>svg~*]:pl-7 [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-3.5 [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-foreground",
   variants: {
     variant: {
-      default: "bg-background text-foreground",
+      default: "bg-muted text-foreground",
       destructive:
-        "border-destructive/25 bg-destructive-muted text-destructive-muted-foreground [&>svg]:text-destructive",
-      warning: "border-warning/25 bg-warning-muted text-warning-muted-foreground [&>svg]:text-warning",
-      info: "border-info/25 bg-info-muted text-info-muted-foreground [&>svg]:text-info",
+        "bg-destructive-muted text-destructive-muted-foreground [&>svg]:text-destructive",
+      warning: "bg-warning-muted text-warning-muted-foreground [&>svg]:text-warning",
+      info: "bg-info-muted text-info-muted-foreground [&>svg]:text-info",
     },
   },
   defaultVariants: { variant: "default" },

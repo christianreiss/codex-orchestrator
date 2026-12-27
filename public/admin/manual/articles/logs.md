@@ -1,27 +1,32 @@
 ---
-title: Activity — configuration and system changes
+title: Activity
 section: Admin workspace
 order: 230
-summary: Audit history and the SQL data it represents.
-sources: frontend/src/routes/(activity)/activity/+page.svelte, frontend/src/lib/components/logs/ChangesPanel.svelte, api/src/routes/admin/overview/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/secrets.ts
+summary: What changed in the fleet and who did it, how to find one change, and what the server records about it.
+sources: frontend/src/routes/(activity)/activity/+page.svelte, frontend/src/lib/components/logs/ActivityTimeline.svelte, frontend/src/lib/components/logs/ActivityEntry.svelte, frontend/src/lib/components/logs/activity-text.ts, frontend/src/lib/legacy-admin-routes.ts, api/src/routes/admin/overview/index.ts, api/src/services/secrets.ts
 ---
 
-# Activity
+**Activity** (`/activity`) lists what changed in the fleet, newest first and by day. Every line says in words what happened, when, and who did it, where that was recorded. A host, an account or a project in the line opens its page. You need the permission `audit.read`.
 
-Activity (`/admin/activity`) shows configuration and system changes from `logs`, through `GET /admin/logs?limit=500`. Search by action, host or details; filter by host, action prefix and time window. Results are limited to the latest 500 changes and paged 50 at a time. Expand a row for its complete JSON record and Copy JSON.
+Click a line to open it. It then shows the values before and after, what else was recorded, the exact time and the name of the event. **Raw entry** holds the complete record as JSON, with a copy button.
 
-Generic MCP call recording and its Tool calls view have been removed. Discovery, resource reads and ordinary tool calls do not create `mcp_access_logs` rows. Old `/logs/mcp` links open Activity. An error is returned directly to the caller.
+## Find a change
 
-## Data with a purpose
+- **Search** covers the whole history: events, hosts and details, not only the page on screen.
+- **Filter** narrows it by *What* (the kind of event, with its count), *Host* (or *Without a host*) and *When*.
+- A page has 50 changes. The search and the filters are part of the address, so you can share a filtered list.
 
-- `logs` supplies this change history. It also supports host provisioning grace periods, session counts, engine-change attribution, and memory-change history.
-- `admin_events` records administrative/security actions and durable Git notification delivery. Secret reads are recorded here before a value is returned; no credential value is logged.
-- Agent, room, workflow, feedback, transfer and project events are functional histories. They support chat timelines, cursors, idempotency, delivery and review; they are not generic request logs.
+New changes appear at the top by themselves. If you are reading further down, on a later page or in an open line, the list stays as it is and a button offers the new ones.
 
-## Cleanup
+Old links to `/logs`, `/logs/changes` and `/logs/mcp` open Activity with the same search and filters.
 
-The former log-retention settings had no cleanup worker. Their controls have been removed. The `/admin/log-retention` compatibility endpoint has been removed. This does not change the separate host and agent-session lifecycle cleanup.
+## What is recorded
 
-## Live updates
+- `logs` holds this history. The server also uses it for grace periods of new hosts, session counts and the history of memory changes.
+- `admin_events` holds administrative and security actions, among them every reading of a secret. The value itself is never recorded.
+- Conversations, workflows, feedback, transfers and projects keep their own histories on their own pages.
+- Ordinary MCP calls are not recorded. An error goes back to the caller at once.
 
-The console receives change notifications through `/admin/ws`. The event feed retains its filters when refreshed. Generic `mcp.invoked` notifications are no longer emitted.
+How long the history is kept is set under [Settings](settings) → Retention, *Server history*.
+
+API: `GET /admin/logs` takes `limit`, `offset`, `q`, `host`, `window` and `prefix`.

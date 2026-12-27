@@ -1,78 +1,102 @@
 <script lang="ts">
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
-  /** Sheet body for one worktree, merge request or released registration. */
-  import { Badge } from "#lib/components/ui/badge/index.ts";
+  /** One merge request, worktree or finished entry in a side sheet: how it stands, the facts, and what an operator may override. */
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
+  import { Fact, Facts, ReadOnly, StateBlock, StatusDot, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import type { GitCloneRow } from "#lib/api/gitDirector.ts";
-  import { mergeBranches, requestOutcome, staleLabel, verdictLabel, verdictVariant, type GitSelection } from "./git-rows";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { agentLabel, decisionWords, endState, mergeName, mergeState, plainReason, repoName, rowAgent, staleLabel, type GitRow, type GitSelection } from "./git-rows";
 
   type Props = {
-    clone: GitCloneRow | undefined;
-    selection: GitSelection | null;
+    open: boolean;
+    /** Null once the entry is gone from the registry. */
+    row: GitRow | null;
     canMutate: boolean;
     busy: boolean;
-    onDecide: (id: string, verdict: "allow" | "deny") => void;
-    onRelease: (worktreeId: string) => void;
+    onClose: () => void;
+    onSelect: (selection: GitSelection) => void;
+    /** An override was asked for; the page puts the question. */
+    onAsk: (row: GitRow, kind: "allow" | "deny" | "release") => void;
   };
-  let { clone, selection, canMutate, busy, onDecide, onRelease }: Props = $props();
+  let { open, row, canMutate, busy, onClose, onSelect, onAsk }: Props = $props();
 
-  const worktree = $derived(clone?.worktrees.find((w) => selection?.kind === "worktree" && w.worktree_id === selection.id));
-  const lease = $derived(clone?.leases.find((l) => selection?.kind === "lease" && l.request_id === selection.id));
-  const recent = $derived(clone?.recent.find((l) => selection?.kind === "recent" && l.request_id === selection.id));
-  const stale = $derived(clone?.stale.find((w) => selection?.kind === "stale" && w.worktree_id === selection.id));
-  const request = $derived(lease ?? recent);
-  const origin = $derived(clone && request ? mergeBranches(clone, request) : null);
-
+  const agent = $derived(row && rowAgent(row));
+  const worktree = $derived(row?.kind === "worktree" ? row.worktree : null);
+  const lease = $derived(row?.kind === "lease" ? row.lease : null);
+  const ended = $derived(row?.kind === "recent" ? row.request : null);
+  const request = $derived(lease ?? ended);
+  const title = $derived(!row ? "No longer listed" : request ? mergeName(row.clone, request) : (agent?.task ?? agent?.branch ?? "Detached worktree"));
+  const now = $derived(row && lease ? mergeState(row.clone, lease) : null);
+  const end = $derived(ended && endState(ended));
+  const reason = $derived(request ? plainReason(request.reason) : null);
 </script>
 
-<div class="space-y-4 text-body-sm">
-  {#if clone}<p class="break-all text-caption text-muted-foreground">{clone.remote_url ?? "No remote"}<br />{clone.repo_root}</p>{/if}
-  {#if worktree}
-    <p class="font-medium">{worktree.username} · {worktree.engine ?? "Unknown engine"}</p>
-    <p>{worktree.task ?? "No task declared"}</p>
-    <p>{worktree.branch ?? "Detached"} → {worktree.target_branch ?? "No target branch"}</p>
-    <p class="break-all font-mono text-caption">{worktree.worktree_path}<br />{worktree.head_sha}</p>
-    <div>
-      <h3 class="font-medium">Declared paths</h3>
-      {#each worktree.declared_paths as path (path)}<p class="break-all font-mono text-caption">{path}</p>{:else}<p class="text-muted-foreground">None declared.</p>{/each}
-    </div>
-    <p class="text-caption text-muted-foreground">
-      Registered / last request <Timestamp value={worktree.heartbeat_at} />
-      · {#if worktree.expires_at}expires <Timestamp value={worktree.expires_at} />{:else}Held while its session is connected{/if}
-      · {worktree.agent_address_bound ? "Addressable" : "No agent address bound"}
-    </p>
-    {#if worktree.status === "uncertain"}
-      <p class="rounded-md border border-info/25 bg-info-muted px-3 py-2 text-info-muted-foreground">Owner disconnected. The registration frees itself if the session does not return.</p>
-    {/if}
-    {#if canMutate}
-      <Button variant="outline" disabled={busy} onclick={() => onRelease(worktree.worktree_id)}>Release registration</Button>
-      <p class="text-caption text-muted-foreground">Also frees its held leases.</p>
-    {/if}
-  {:else if request}
-    <Badge variant={verdictVariant(request.verdict)}>{verdictLabel(request.verdict)}</Badge>
-    <h3 class="font-medium">{request.target_branch}</h3>
-    <p>{request.reason ?? "No reason recorded"}</p>
-    <p class="break-all font-mono text-caption">{clone?.worktrees.find((w) => w.worktree_id === request.worktree_id)?.worktree_path ?? request.worktree_id}</p>
-    <div>
-      <h3 class="font-medium">Overlapping paths</h3>
-      {#each request.overlap as path (path)}<p class="break-all font-mono text-caption">{path}</p>{:else}<p class="text-muted-foreground">No overlap recorded.</p>{/each}
-    </div>
-    {#if origin?.requester}<p class="text-caption text-muted-foreground">Asked by {origin.requester}{origin.source ? ` · ${origin.source} → ${request.target_branch}` : ""}</p>{/if}
-    {#if recent && requestOutcome(recent)}<p class="font-medium">{requestOutcome(recent)}</p>{/if}
-    <p class="text-caption text-muted-foreground">Decided by {request.decided_by === "llm" ? "arbiter" : request.decided_by} · requested <Timestamp value={request.requested_at} />{recent?.model ? ` · ${recent.model}` : ""}</p>
-    {#if request.lease_expires_at}<p class="text-caption text-muted-foreground">Lease expires <Timestamp value={request.lease_expires_at} /></p>{/if}
-    {#if lease && canMutate}
-      <div class="flex gap-2">
-        <!-- A granted lease is already allowed: forcing it again changes nothing. -->
-        {#if lease.verdict === "wait"}<Button variant="outline" disabled={busy} onclick={() => onDecide(lease.request_id, "allow")}>Force allow</Button>{/if}
-        <Button variant="destructive" disabled={busy} onclick={() => onDecide(lease.request_id, "deny")}>Deny</Button>
+{#snippet files(label: string, paths: readonly string[], none: string)}
+  <Fact {label}>{#each paths as path (path)}<span class="block break-all font-mono text-body-sm">{path}</span>{:else}<span class="text-muted-foreground">{none}</span>{/each}</Fact>
+{/snippet}
+
+<Sheet.Root {open} onOpenChange={(next) => { if (!next) onClose(); }}>
+  <Sheet.Content side="right" class="flex w-full flex-col gap-5 sm:max-w-xl">
+    <Sheet.Header>
+      <Sheet.Title class={["[overflow-wrap:anywhere]", request && "font-mono text-body-lg"]}>{title}</Sheet.Title>
+      <Sheet.Description>{#if row}{repoName(row.clone.repo_root)} on {row.clone.fqdn ?? `host ${row.clone.host_id}`}{:else}It ended or was released.{/if}</Sheet.Description>
+    </Sheet.Header>
+
+    {#if !row}
+      <StateBlock state="empty" message="Nothing to show" />
+    {:else}
+      <div class="space-y-1">
+        <p class="flex flex-wrap items-baseline gap-x-2 text-body font-medium">
+          {#if now}
+            <StatusDot state={now.dot} class="translate-y-[-1px]" /><span class={now.dot === "failed" ? "text-destructive" : undefined}>{now.words}</span>
+            {#if now.holder}{@const holder = now.holder}<button type="button" class="rounded-sm text-left font-mono text-body-sm text-primary outline-hidden [overflow-wrap:anywhere] hover:underline focus-visible:ring-2 focus-visible:ring-ring" onclick={() => onSelect({ kind: "lease", id: holder.id })}>{holder.name}</button>
+            {:else if lease?.verdict === "allow" && now.note}<span class="font-normal text-muted-foreground">{now.note}</span>{/if}
+          {:else if end}{end.words}{#if end.words === "Merged" && end.note}<span class="font-mono text-body-sm font-normal text-muted-foreground">{end.note}</span>{/if}
+          {:else if worktree}<StatusDot state={worktree.status === "uncertain" ? "off" : "on"} class="translate-y-[-1px]" />{worktree.status === "uncertain" ? "Owner disconnected" : "In use"}
+          {:else if row.kind === "stale"}{staleLabel(row.stale.status)}{/if}
+        </p>
+        {#if reason}<p class="text-body text-muted-foreground">{reason}</p>{/if}
+        {#if worktree?.status === "uncertain"}<p class="text-body text-muted-foreground">It frees itself if the session does not come back.</p>{/if}
       </div>
+
+      <Facts>
+        <Fact label="Agent">{#if agent}<span class="flex items-baseline gap-1.5">{#if agent.engine}<EngineMark engine={agent.engine} labelled class="self-center" />{/if}<span class="min-w-0 [overflow-wrap:anywhere]">{agentLabel(agent)}{#if agent.agent_name}<span class="text-muted-foreground">{" "}as {agent.username}</span>{/if}</span></span>{:else}—{/if}</Fact>
+        {#if request && agent?.task}<Fact label="Task" value={agent.task} />{/if}
+        {#if !request}<Fact label="Branch" mono value={`${agent?.branch ?? "Detached"}${worktree?.target_branch ? ` → ${worktree.target_branch}` : ""}`} />{/if}
+        {#if request}{@render files("Same files", request.overlap, "None")}{/if}
+        {#if worktree}{@render files("Will change", worktree.declared_paths, "Not declared")}{/if}
+        {#if agent}<Fact label="Worktree"><span class="flex items-start gap-1"><span class="min-w-0 break-all font-mono text-body-sm">{agent.worktree_path}</span><CopyButton value={agent.worktree_path} variant="ghost" size="icon-sm" class="-my-1.5 shrink-0" aria-label="Copy worktree path" toastMessage="Path copied" /></span></Fact>{/if}
+        {#if worktree?.head_sha}<Fact label="Commit" mono value={worktree.head_sha.slice(0, 12)} />{/if}
+        <Fact label="Remote" mono value={row.clone.remote_url ?? "None"} />
+        {#if request}
+          <Fact label="Decision" value={decisionWords(request)} />
+          <Fact label="Asked"><Timestamp value={request.requested_at} /></Fact>
+          {#if lease?.lease_expires_at && lease.verdict === "allow"}<Fact label="May merge until"><Timestamp value={lease.lease_expires_at} absolute /></Fact>{/if}
+          {#if ended?.completed_at}<Fact label="Ended"><Timestamp value={ended.completed_at} /></Fact>{/if}
+        {/if}
+        {#if worktree}
+          <Fact label="Last request"><Timestamp value={worktree.heartbeat_at} /></Fact>
+          <Fact label="Reserved">{#if worktree.expires_at}Until <Timestamp value={worktree.expires_at} absolute />{:else}While its session is connected{/if}</Fact>
+          <Fact label="Messages" value={worktree.agent_address_bound ? "The agent can be messaged" : "No agent address known"} />
+        {/if}
+        {#if row.kind === "stale"}
+          <Fact label="Last seen"><Timestamp value={row.stale.last_seen_at} /></Fact>
+          {#if row.stale.released_at}<Fact label="Ended"><Timestamp value={row.stale.released_at} /></Fact>{/if}
+        {/if}
+      </Facts>
     {/if}
-  {:else if stale}
-    <p>{stale.username} · {stale.engine ?? "Unknown engine"} · {staleLabel(stale.status)}</p>
-    <p>{stale.task ?? "No task declared"}</p>
-    <p class="break-all font-mono text-caption">{stale.worktree_path}</p>
-    <p>{stale.branch ?? "Detached"}</p>
-    <p class="text-caption text-muted-foreground">Last seen <Timestamp value={stale.last_seen_at} />{#if stale.released_at} · released <Timestamp value={stale.released_at} />{/if}</p>
-  {/if}
-</div>
+
+    {#if row && (lease || worktree)}
+      <Sheet.Footer>
+        {#if !canMutate}<ReadOnly needs="git_director.manage" class="mr-auto" />
+        {:else if lease}
+          <Button variant="outline" disabled={busy} onclick={() => onAsk(row, "deny")}>Deny</Button>
+          <!-- A request that may merge is already allowed: allowing it again changes nothing. -->
+          {#if lease.verdict === "wait"}<Button variant="outline" disabled={busy} onclick={() => onAsk(row, "allow")}>Allow anyway</Button>{/if}
+        {:else}
+          <Button variant="outline" disabled={busy} onclick={() => onAsk(row, "release")}>Release worktree</Button>
+        {/if}
+      </Sheet.Footer>
+    {/if}
+  </Sheet.Content>
+</Sheet.Root>

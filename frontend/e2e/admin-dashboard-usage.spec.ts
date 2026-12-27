@@ -62,7 +62,7 @@ async function fixtures(page: Page, accounts: ProviderAccount[], options: { wait
   };
 }
 
-const USAGE = "Quota by engine";
+const USAGE = "Usage by engine";
 const quota = (page: Page) => page.getByRole("list", { name: USAGE });
 const engineRow = (page: Page, engine: Engine) => quota(page).locator(`[data-testid=engine-quota][data-engine="${engine}"]`);
 const accountsFigure = (page: Page) => page.getByTestId("health-accounts").getByTestId("figure");
@@ -95,7 +95,7 @@ test("four engines share one quota list in light/dark desktop, tablet and mobile
     // Kimi's four windows: two bars, the monthly ones in one caption, so the row keeps its height.
     await expect(engineRow(page, "kimi").getByRole("meter")).toHaveCount(2);
     await expect(engineRow(page, "kimi").getByRole("meter", { name: "Kimi Code 5-hour" })).toHaveAttribute("aria-valuenow", "0");
-    await expect(engineRow(page, "kimi").getByTestId("extra-windows")).toHaveText("Monthly: total 24% · code 18%");
+    await expect(engineRow(page, "kimi").getByTestId("extra-windows")).toHaveText("Monthly 24% · code 18%");
     // One compact list: every meter has the same height and the page never scrolls sideways.
     const heights = await quota(page).getByRole("meter").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
     expect(new Set(heights).size).toBe(1);
@@ -117,8 +117,8 @@ test("ChatGPT renders a supplied five-hour zero reading and the engine links to 
   const row = engineRow(page, "codex");
   await expect(row.getByRole("meter", { name: "Codex 5-hour" })).toHaveAttribute("aria-valuenow", "0");
   await expect(row.getByRole("meter")).toHaveCount(2);
-  // No weekly reset is known, so the next reset is the 5-hour one, named with its account.
-  await expect(row.getByTestId("reset-account")).toHaveText("5-hour window: ChatGPT account #2");
+  // No weekly reset is known, so the next reset is the 5-hour one. With one account its name says nothing new.
+  await expect(row.getByTestId("reset-account")).toHaveText("5-hour window");
   await row.getByRole("link", { name: "Codex", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/admin\/accounts\?engine=codex$/);
@@ -176,7 +176,7 @@ test("loading shows a placeholder and an account error cannot silently switch to
   await expect(usage.getByText("Could not load provider accounts", { exact: false })).toBeVisible({ timeout: 20_000 });
   await expect(usage.getByRole("button", { name: "Retry" })).toBeVisible();
   await expect(usage.getByRole("meter")).toHaveCount(0);
-  // The fleet strip shows "—" instead of counting 0 accounts, and leaves the failure to Quota by engine.
+  // The fleet strip shows "—" instead of counting 0 accounts, and leaves the failure to Usage by engine.
   await expect(page.getByTestId("fleet-problem-accounts")).toHaveCount(0);
   await expect(accountsFigure(page)).toHaveText(/^—/);
 });
@@ -231,18 +231,15 @@ for (const engine of ENGINES) test(`disabled ${engine} is absent from every Over
   await expect(quota(page).getByTestId("engine-quota")).toHaveCount(3);
   await expect(engineRow(page, engine)).toHaveCount(0);
   await expect(accountsFigure(page)).toHaveText("3 of 3");
-  await expect(page.getByRole("link", { name: "Open Accounts", exact: true })).toHaveAttribute("href", "/admin/accounts");
-
-  const installs = page.getByTestId("engine-installs");
-  await expect(installs.getByTestId("engine-install")).toHaveCount(3);
-  await expect(installs.getByText(`${ENGINE_META[engine].label} installed`, { exact: true })).toHaveCount(0);
-  await expect(page.locator("section#engines").getByRole("link", { name: "Configure engines", exact: true })).toHaveAttribute("href", "/admin/engines");
+  await expect(page.getByRole("link", { name: "All accounts", exact: true })).toHaveAttribute("href", "/admin/accounts");
+  // What hosts have installed is a fact of the Engines page; the Overview names no engine outside Usage.
+  await expect(page.getByTestId("engine-installs")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(ENGINE_META[engine].label, { exact: true })).toHaveCount(0);
   // The credential check names the service only (D-9): no engine lines to filter.
   await expect(page.getByRole("list", { name: "Credential check by engine" })).toHaveCount(0);
   if (engine === "grok") {
-    await page.locator("section#engines").screenshot({ path: info.outputPath("disabled-grok-engines-390-light.png") });
     await page.locator("section#fleet").screenshot({ path: info.outputPath("disabled-grok-fleet-390-light.png") });
-    const a11y = await new AxeBuilder({ page }).include("section#fleet").include("section#engines").analyze();
+    const a11y = await new AxeBuilder({ page }).include("section#fleet").include("section#usage").analyze();
     await info.attach("disabled-grok-a11y", { body: JSON.stringify(a11y, null, 2), contentType: "application/json" });
     expect(a11y.violations.filter(v => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
     await info.attach("disabled-grok-fleet-accessibility", { body: await page.locator("section#fleet").ariaSnapshot(), contentType: "text/plain" });
@@ -264,7 +261,6 @@ test("late engine state filters retained Grok accounts and live re-enable restor
     await emit();
     await expect(quota(page).getByTestId("engine-quota")).toHaveCount(enabled ? 4 : 3);
     await expect(accountsFigure(page)).toHaveText(enabled ? "4 of 4" : "3 of 3");
-    await expect(page.getByTestId("engine-installs").getByTestId("engine-install")).toHaveCount(enabled ? 4 : 3);
   }
 });
 
@@ -364,17 +360,22 @@ test("a runner that cannot verify is named by its consequence, coloured by what 
 test("links from the former tabs land on their section", async ({ page }) => {
   await fixtures(page, providers(), { capabilities: ["settings.read", "auth.read_metadata", "admin.read"] });
   // The credential check is no section of its own any more: `#runner` is its Fleet figure.
-  for (const [tab, id] of [["runner", "runner"], ["engines", "engines"], ["provider", "usage"]] as const) {
+  for (const [tab, id] of [["runner", "runner"], ["provider", "usage"]] as const) {
     await page.goto(`/admin/dashboard?tab=${tab}`);
     await expect(page).toHaveURL(new RegExp(`/admin/dashboard#${id}$`));
     await expect(page.locator(`#${id}`)).toBeInViewport();
+  }
+  // What hosts have installed moved to Engines, and old links follow it there.
+  for (const old of ["/admin/dashboard?tab=engines", "/admin/dashboard#engines"]) {
+    await page.goto(old);
+    await expect(page).toHaveURL(/\/admin\/engines$/);
   }
 });
 
 test("warns while the server is close to a record limit and offers cleanup", async ({ page }) => {
   await fixtures(page, providers(), { setup: {
     checks: [{ id: "capacity", label: "Record limits", ok: false, critical: false, detail: "82 % used: 820000 of 1000000 rows" }],
-    next_actions: [{ id: "server_cleanup", complete: false, label: "Turn on automatic cleanup", href: "/admin/settings?group=retention" }],
+    next_actions: [{ id: "server_cleanup", complete: false, label: "Turn on automatic deletion", href: "/admin/settings?group=retention" }],
   } });
   await page.goto("/admin/dashboard");
   const notice = page.getByRole("region", { name: "The server is running out of room for records" });

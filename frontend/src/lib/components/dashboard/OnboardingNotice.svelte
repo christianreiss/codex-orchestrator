@@ -14,7 +14,8 @@
    * step that still has something open.
    */
   import { Button } from "#lib/components/ui/button/index.ts";
-  import Circle from "@lucide/svelte/icons/circle";
+  import { Notice } from "#lib/components/page/index.ts";
+  import ListChecks from "@lucide/svelte/icons/list-checks";
   import { resolve } from "$app/paths";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { SETUP_STEPS, createSetupWizardMutation, setupStatusQuery, stepForAction } from "#lib/api/setup.ts";
@@ -53,32 +54,14 @@
 </script>
 
 {#if visible}
-  <section class="rounded-md border border-primary/30 px-3 py-2" aria-labelledby="onboarding-title">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="min-w-0">
-        <h2 id="onboarding-title" class="text-h2">{defaultsOnly ? "Save fleet defaults" : started ? "Resume setup" : "Finish setting up"}</h2>
-        <p class="text-body-sm text-muted-foreground">
-          {defaultsOnly ? "Skills, memory, projects and secrets stay off until this is saved." : "The console works, but these are still open."}
-        </p>
-      </div>
-      <div class="flex items-center gap-2">
-        {#if !finished && !defaultsOpen}
-          <Button variant="ghost" size="sm" disabled={dismiss.isPending} onclick={() => dismiss.mutate({ dismissed: true })}>Dismiss</Button>
-        {/if}
-        {#if defaultsOnly}
-          <Button variant="outline" size="sm" href={resolve("setup?step=defaults")}>Save fleet defaults</Button>
-        {:else}
-          <Button variant="outline" size="sm" href={resumeHref}>{started ? "Resume setup" : "Open the setup wizard"}</Button>
-        {/if}
-      </div>
-    </div>
-    <ul class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-body-sm">
-      {#each shown as action (action.id)}
-        <li class="flex items-center gap-1.5">
-          <Circle class="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <a href={toAppHref(action.href)} class="underline-offset-4 hover:underline focus-visible:underline">{action.label}</a>
-        </li>
-      {/each}
+  <Notice icon={ListChecks} title={defaultsOnly ? "Save fleet defaults" : started ? "Resume setup" : "Finish setting up"} description={defaultsOnly ? "Skills, memory, projects and secrets stay off until this is saved." : "The console works, but these are still open."}>
+    {#snippet action()}
+      {#if !finished && !defaultsOpen}<Button variant="ghost" size="sm" disabled={dismiss.isPending} onclick={() => dismiss.mutate({ dismissed: true })}>Dismiss</Button>{/if}
+      {#if defaultsOnly}<Button variant="outline" size="sm" href={resolve("setup?step=defaults")}>Save fleet defaults</Button>
+      {:else}<Button variant="outline" size="sm" href={resumeHref}>{started ? "Resume setup" : "Open the setup wizard"}</Button>{/if}
+    {/snippet}
+    <ul class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-body-sm">
+      {#each shown as action (action.id)}<li><a href={toAppHref(action.href)} class="rounded-sm underline decoration-border underline-offset-4 outline-hidden hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring">{action.label}</a></li>{/each}
     </ul>
-  </section>
+  </Notice>
 {/if}

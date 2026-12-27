@@ -1,8 +1,13 @@
 <script lang="ts">
+  /** A new group or conference: what it is about and who takes part. An unconfirmed creation keeps its request and is retried as it is. */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import SearchIcon from "@lucide/svelte/icons/search";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
+  import { MoreOptions, SegmentedControl } from "#lib/components/page/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
@@ -10,6 +15,7 @@
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { api } from "#lib/api/client.ts";
   import { roomKeys, roomRoot } from "#lib/api/roomChats.ts";
+  import { focusInvalid } from "#lib/utils/first-focus.ts";
   import type { AgentAddress } from "#lib/api/agentMessaging.ts";
   let {
     open = $bindable(false),
@@ -31,6 +37,10 @@
     search = $state("");
   let busy = $state(false),
     error = $state("");
+  /** Sent without a name. */
+  let asked = $state(false);
+  let form = $state<HTMLFormElement | null>(null);
+  $effect(() => { if (!open) asked = false; });
   let pending = $state<Record<string, unknown> | null>(null);
   const candidates = $derived(
     (agents.data?.addresses ?? []).filter(
@@ -42,7 +52,8 @@
     ),
   );
   async function create() {
-    if (!title.trim() || busy) return;
+    if (busy) return;
+    if (!title.trim()) { asked = true; return focusInvalid(form); }
     pending ??= {
       client_request_id: crypto.randomUUID(),
       kind,
@@ -74,124 +85,50 @@
       busy = false;
     }
   }
+  const locked = $derived(busy || !!pending);
+  const DURATIONS = [{ value: "30", label: "30 minutes" }, { value: "60", label: "1 hour" }, { value: "180", label: "3 hours" }, { value: "360", label: "6 hours" }];
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Content class="max-h-[90dvh] overflow-y-auto">
-    <Dialog.Header
-      ><Dialog.Title>New conversation</Dialog.Title><Dialog.Description
-        >Bring agents together around a shared topic.</Dialog.Description
-      ></Dialog.Header
-    >
-    <form
-      class="space-y-4"
-      onsubmit={(e) => {
-        e.preventDefault();
-        void create();
-      }}
-    >
-      <fieldset disabled={busy || !!pending} class="space-y-4">
-        <div class="text-body-sm">
-          <label class="block" for="new-room-kind">Conversation type</label>
-          <SimpleSelect
-            id="new-room-kind"
-            class="mt-1 w-full"
-            value={kind}
-            onValueChange={(value) => (kind = value === "conference" ? "conference" : "group")}
-            options={[{ value: "group", label: "Group" }, { value: "conference", label: "Conference · you chair" }]}
-          />
-        </div>
-        <label class="block text-body-sm"
-          >{kind === "group" ? "Name" : "Topic"}<Input
-            required
-            maxlength={120}
-            class="mt-1"
-            bind:value={title}
-          /></label
-        >
-        <label class="block text-body-sm"
-          >Description<Textarea
-            maxlength={1024}
-            class="mt-1 min-h-0"
-            rows={2}
-            bind:value={description}
-          /></label
-        >
-        {#if kind === "conference"}<div class="text-body-sm">
-            <label class="block" for="new-room-duration">Duration</label>
-            <SimpleSelect
-              id="new-room-duration"
-              class="mt-1 w-full"
-              value={String(duration)}
-              onValueChange={(value) => (duration = Number(value))}
-              options={[{ value: "30", label: "30 minutes" }, { value: "60", label: "1 hour" }, { value: "180", label: "3 hours" }, { value: "360", label: "6 hours" }]}
-            />
-          </div>{/if}
-        <fieldset class="space-y-2">
-          <legend class="mb-2 text-body-sm font-medium"
-            >Participants <span class="text-muted-foreground"
-              >({members.length})</span
-            ></legend
-          >
-          <Input
-            aria-label="Find participants"
-            placeholder="Find an agent…"
-            bind:value={search}
-          />
-          {#if agents.isPending}<StateBlock
-              state="loading"
-              rows={3}
-              message="Loading agents"
-            />{:else if agents.isError}<StateBlock
-              state="error"
-              cause={agents.error}
-              message="Could not load agents."
-              onRetry={() => agents.refetch()}
-              retryLabel="Retry agents"
-            />{:else}
-            <div class="max-h-44 overflow-y-auto">
-              {#each candidates as agent (agent.id)}<label
-                  class="flex min-h-11 items-center gap-3 border-b py-2 text-body-sm"
-                  ><Checkbox
-                    checked={members.includes(agent.id)}
-                    onCheckedChange={(on) =>
-                      (members = on
-                        ? [...members, agent.id]
-                        : members.filter((id) => id !== agent.id))}
-                  /><span class="min-w-0 flex-1 break-words"
-                    >{agent.name ?? agent.alias ?? agent.address}<span
-                      class="block text-caption text-muted-foreground"
-                      >{agent.engine === "external" ? engineLabel(agent.engine) : `${engineLabel(agent.engine)} · ${agent.fqdn ?? "Host unavailable"}`}</span
-                    ></span
-                  ></label
-                >{/each}{#if !candidates.length}<p
-                  class="py-3 text-body-sm text-muted-foreground"
-                >
-                  No agents match.
-                </p>{/if}
-            </div>
-          {/if}
-        </fieldset>
+<Sheet.Root bind:open>
+  <Sheet.Content class="flex w-full flex-col sm:max-w-md">
+    <Sheet.Header><Sheet.Title>New conversation</Sheet.Title><Sheet.Description class="sr-only">Bring agents together around a shared topic.</Sheet.Description></Sheet.Header>
+    <form bind:this={form} id="new-room" class="space-y-5 pb-5" novalidate onsubmit={(e) => { e.preventDefault(); void create(); }}>
+      <div class="space-y-1.5">
+        <SegmentedControl label="Conversation type" value={kind} disabled={locked} onChange={(value) => (kind = value)} options={[{ value: "group", label: "Group" }, { value: "conference", label: "Conference" }]} />
+        <p class="text-body-sm text-muted-foreground">{kind === "group" ? "It has no end date." : "You chair it; it ends by itself."}</p>
+      </div>
+      <FormField id="new-room-title" label={kind === "group" ? "Name" : "Topic"} error={asked && !title.trim() ? (kind === "group" ? "Give the group a name." : "Say what it is about.") : undefined}>
+        {#snippet children({ describedBy, invalid })}<Input id="new-room-title" required maxlength={120} disabled={locked} aria-describedby={describedBy} aria-invalid={invalid} bind:value={title} />{/snippet}
+      </FormField>
+      {#if kind === "conference"}<FormField id="new-room-duration" label="Ends after"><SimpleSelect id="new-room-duration" class="w-40" disabled={locked} value={String(duration)} onValueChange={(value) => (duration = Number(value))} options={DURATIONS} /></FormField>{/if}
+      <fieldset disabled={locked}>
+        <legend class="text-body font-medium">Participants{#if members.length}<span class="ml-1.5 font-normal tabular-nums text-muted-foreground">{members.length}</span>{/if}</legend>
+        <div class="relative mt-1.5"><SearchIcon class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input class="pl-9" aria-label="Find participants" placeholder="Find an agent…" bind:value={search} /></div>
+        {#if agents.isPending}<StateBlock state="loading" rows={3} message="Loading agents" />
+        {:else if agents.isError}<StateBlock state="error" cause={agents.error} message="Could not load agents." onRetry={() => agents.refetch()} retryLabel="Retry agents" />
+        {:else if !candidates.length}<p class="px-2 py-3 text-body-sm text-muted-foreground">No agents match.</p>
+        {:else}
+          <ul class="-mx-2 mt-1 max-h-72 overflow-y-auto">
+            {#each candidates as agent (agent.id)}
+              <!-- On a touch screen the whole row is the target, so the box keeps its place in the line. -->
+              <li><label class="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 text-body transition-colors hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:[&>button]:-mx-3">
+                <Checkbox checked={members.includes(agent.id)} disabled={locked} onCheckedChange={(on) => (members = on ? [...members, agent.id] : members.filter((id) => id !== agent.id))} />
+                <EngineMark engine={agent.engine} />
+                <span class="min-w-0 truncate font-medium">{agent.name ?? agent.alias ?? agent.address}</span>
+                <span class="ml-auto min-w-0 truncate pl-2 text-body-sm text-muted-foreground">{agent.engine === "external" ? engineLabel(agent.engine) : (agent.fqdn ?? "Host unavailable")}</span>
+              </label></li>
+            {/each}
+          </ul>
+        {/if}
       </fieldset>
-      {#if error}<p role="alert" class="text-body-sm text-destructive">
-          {error} Your request is retained; retry to confirm its outcome.
-        </p>{/if}
-      <Dialog.Footer
-        ><Button
-          type="button"
-          variant="ghost"
-          disabled={busy}
-          onclick={() => (open = false)}>Close</Button
-        ><Button type="submit" disabled={busy || !title.trim()}
-          >{busy
-            ? "Creating…"
-            : pending
-              ? "Retry creation"
-              : kind === "group"
-                ? "Create group"
-                : "Open conference"}</Button
-        ></Dialog.Footer
-      >
+      <MoreOptions summary={description}>
+        <FormField id="new-room-description" label="Description"><Textarea id="new-room-description" maxlength={1024} rows={3} disabled={locked} bind:value={description} /></FormField>
+      </MoreOptions>
+      {#if error}<p role="alert" class="rounded-lg bg-destructive-muted px-3 py-2 text-body-sm text-destructive-muted-foreground">{error} Your request is retained; retry to confirm its outcome.</p>{/if}
     </form>
-  </Dialog.Content>
-</Dialog.Root>
+    <Sheet.Footer>
+      <Button variant="outline" disabled={busy} onclick={() => (open = false)}>Cancel</Button>
+      <Button type="submit" form="new-room" disabled={busy}>{busy ? "Creating…" : pending ? "Retry creation" : kind === "group" ? "Create group" : "Open conference"}</Button>
+    </Sheet.Footer>
+  </Sheet.Content>
+</Sheet.Root>

@@ -1,17 +1,11 @@
 /**
- * Cmd-K command registry.
+ * What the search (Ctrl K) offers, in the groups of `COMMAND_GROUPS`.
  *
- * The palette renders commands organised into the following groups, in
- * order: Recent, Hosts, Navigation, Actions, Projects, Library, People,
- * Theme & session.
- *
- * Static commands (navigation, deep links, actions, theme, sign out) are
- * declared inline below; page destinations come from `lib/nav.ts` and the
- * sections inside those pages from `DEEP_NAV`. Dynamic command sources
- * (host/project/skill/person jump-to results) are produced by
- * `buildDynamicSources()` against a svelte-query `QueryClient` so the palette
- * stays interactive while the sources resolve, and lists are cached between
- * opens.
+ * Static commands (pages, the views inside them, actions, theme) are declared
+ * here; pages come from `lib/nav.ts`, the views inside pages from `DEEP_NAV`.
+ * Hosts, projects, skills and people come from `buildDynamicSources()` against
+ * a svelte-query `QueryClient`, so the list stays usable while they load and
+ * is cached between opens.
  */
 import type { Component } from "svelte";
 import type { Capability } from "#lib/auth/capabilities.ts";
@@ -63,24 +57,35 @@ import {
 
 export const COMMAND_GROUPS = [
   "Recent",
-  "Hosts",
-  "Navigation",
   "Actions",
+  "Navigation",
+  "Hosts",
   "Projects",
   "Library",
   "People",
-  "Theme & session",
+  "Theme",
+  /** The typed text as a question: fits anything, so it always stands last. */
+  "Chatty",
 ] as const;
 export type CommandGroup = (typeof COMMAND_GROUPS)[number];
 
 export interface PaletteCommand {
   id: string;
+  /** The whole name, as a screen reader hears it: "Go to Engines / Silent start". */
   label: string;
+  /** What the row shows of it when `place` says the rest: "Silent start". Defaults to `label`. */
+  name?: string;
+  /** The page it leads into, quiet at the end of the row: "Engines". */
+  place?: string;
+  /** One short line; only what the name does not say. */
   description?: string;
+  /** The key that does the same while the search is closed. */
   hint?: string;
   group: CommandGroup;
   icon?: Component;
   keywords?: string[];
+  /** A view inside a page: offered once something is typed, so the opened list stays short. */
+  deep?: boolean;
   /** The one engine this command serves: not offered while that engine is switched off fleet-wide. */
   engine?: Engine;
   /** Capabilities the command's route needs, all of them; without them it is not offered. */
@@ -94,27 +99,6 @@ export type CommandSource = (query: string) => PaletteCommand[] | Promise<Palett
 /* -------------------------------------------------------------------------- */
 /*  Static commands                                                            */
 /* -------------------------------------------------------------------------- */
-
-function navigateCommand(
-  href: string,
-  label: string,
-  icon: Component,
-  extraKeywords: string[] = [],
-  description?: string,
-): PaletteCommand {
-  return {
-    id: `nav:${href}`,
-    label: `Go to ${label}`,
-    description,
-    group: "Navigation",
-    icon,
-    keywords: ["go", "navigate", "open", label.toLowerCase(), ...extraKeywords],
-    run() {
-      void goto(resolve(href.slice(1)));
-      commandPalette.close();
-    },
-  };
-}
 
 /** A section or filtered view inside a page, addressed by query or hash. */
 export interface DeepNavEntry {
@@ -141,50 +125,67 @@ export const DEEP_NAV: DeepNavEntry[] = [
     keywords: ["fleet instructions", "agents.md", "claude.md", "codex", "claude", "grok", "kimi", "policy"],
   },
   { href: "/library?type=memories", label: "Library / Memories", icon: Brain, description: "Shared notes agents can search and add to", keywords: ["memory", "notes"] },
-  { href: "/library?type=subagents", label: "Library / Subagents", icon: Library, description: "Claude subagents", keywords: ["agents", "claude"], engine: "claude" },
-  { href: "/library?type=commands", label: "Library / Commands", icon: Terminal, description: "Claude slash commands", keywords: ["slash", "claude"], engine: "claude" },
+  { href: "/library?type=subagents", label: "Library / Subagents", icon: Library, description: "Claude only", keywords: ["agents", "claude"], engine: "claude" },
+  { href: "/library?type=commands", label: "Library / Commands", icon: Terminal, description: "Slash commands, Claude only", keywords: ["slash", "claude"], engine: "claude" },
   { href: "/library?type=output-styles", label: "Library / Reply styles", icon: Library, description: "How Claude words its replies (output styles)", keywords: ["output styles", "claude"], engine: "claude" },
   // The one place a switched-off engine is managed, so it stays offered whatever is off.
-  { href: "/engines#engine-state", label: "Engines / On and off", icon: Server, description: "Switch engines on or off for the whole fleet", keywords: ["master switch", "suspend", "enable", "disable", "codex", "claude", "grok", "kimi"] },
-  { href: "/engines?engine=codex#codex-async-compaction", label: "Engines / Codex async compaction", icon: Wrench, description: "Experimental: prepare conversation compaction in the background (Codex 0.163.0+)", keywords: ["async compaction", "async", "compaction", "compact", "context", "codex", "experimental", "kompaktierung", "kompakt"], engine: "codex" },
-  { href: "/engines?engine=codex#cdx-silent", label: "Engines / Silence cdx output", icon: Terminal, description: "Suppress non-essential output from cdx CLI invocations across the fleet", keywords: ["silent", "quiet", "cdx", "output", "codex", "wrapper"], engine: "codex" },
-  { href: "/engines?engine=codex#codex-native-settings", label: "Engines / Codex native settings", icon: FileText, description: "Fleet-owned config.toml values for managed Codex clients", keywords: ["config.toml", "native config", "codex", "toml"], engine: "codex" },
-  { href: "/engines?engine=codex#codex-profile-settings", label: "Engines / Codex profiles", icon: FileText, description: "Named Codex config profiles (cdx <profile>)", keywords: ["profile", "profiles", "config.toml", "codex"], engine: "codex" },
-  { href: "/engines?engine=claude#claude-client", label: "Engines / Claude client settings", icon: FileText, description: "Owned Claude Code settings.json values: permissions, hooks, status line", keywords: ["settings.json", "permissions", "hooks", "status line", "claude"], engine: "claude" },
-  { href: "/engines?engine=claude#claude-native-settings", label: "Engines / Claude native settings", icon: FileText, description: "Fleet-owned native configuration for managed Claude clients", keywords: ["native config", "settings.json", "claude"], engine: "claude" },
-  { href: "/engines?engine=grok#grok-native-settings", label: "Engines / Grok native settings", icon: FileText, description: "Fleet-owned native configuration for managed Grok clients", keywords: ["native config", "grok"], engine: "grok" },
-  { href: "/engines?engine=kimi#kimi-native-settings", label: "Engines / Kimi Code native settings", icon: FileText, description: "Fleet-owned native configuration for managed Kimi Code clients", keywords: ["native config", "kimi"], engine: "kimi" },
-  { href: "/settings?group=hosts", label: "Settings / Hosts", icon: Server, description: "Fleet-wide host behavior: auto-update, DNS, access requests", keywords: ["policies", "auto-update", "insecure", "dns", "temporary access"] }, // slop-ok: search synonym for the old words
+  { href: "/engines#engine-state", label: "Engines / On and off", icon: Server, description: "For the whole fleet", keywords: ["switch engines", "master switch", "suspend", "enable", "disable", "codex", "claude", "grok", "kimi"] },
+  { href: "/engines?engine=codex#codex-async-compaction", label: "Engines / Codex async compaction", icon: Wrench, description: "Experimental: shortens long conversations in the background", keywords: ["async compaction", "async", "compaction", "compact", "context", "codex", "experimental", "kompaktierung", "kompakt"], engine: "codex" },
+  { href: "/engines?engine=codex#cdx-silent", label: "Engines / Silent start", icon: Terminal, description: "cdx shows no start screen and prints only errors", keywords: ["silent", "silence", "quiet", "cdx", "output", "codex", "wrapper", "start screen"], engine: "codex" },
+  { href: "/engines?engine=codex#codex-native-settings", label: "Engines / Codex native settings", icon: FileText, description: "config.toml values the fleet owns", keywords: ["config.toml", "native config", "codex", "toml"], engine: "codex" },
+  { href: "/engines?engine=codex#codex-profile-settings", label: "Engines / Codex profiles", icon: FileText, description: "Started with cdx <profile>", keywords: ["profile", "profiles", "config.toml", "codex"], engine: "codex" },
+  { href: "/engines?engine=claude#claude-client", label: "Engines / Claude client settings", icon: FileText, description: "Permissions, hooks, status line", keywords: ["settings.json", "permissions", "hooks", "status line", "claude"], engine: "claude" },
+  { href: "/engines?engine=claude#claude-native-settings", label: "Engines / Claude native settings", icon: FileText, description: "settings.json values the fleet owns", keywords: ["native config", "native configuration", "settings.json", "claude"], engine: "claude" },
+  { href: "/engines?engine=grok#grok-native-settings", label: "Engines / Grok native settings", icon: FileText, keywords: ["native config", "native configuration", "grok"], engine: "grok" },
+  { href: "/engines?engine=kimi#kimi-native-settings", label: "Engines / Kimi Code native settings", icon: FileText, keywords: ["native config", "native configuration", "kimi"], engine: "kimi" },
+  { href: "/settings?group=hosts", label: "Settings / Hosts", icon: Server, description: "DNS name check, new and inactive hosts", keywords: ["policies"] },
   { href: "/settings?group=agents#agent-supervisor", label: "Settings / Agent supervisor", icon: Network, description: "External recovery and missing handoffs", keywords: ["supervisor", "capacity", "hang", "handoff", "recovery"] },
-  { href: "/settings?group=agents#agent-coordination", label: "Settings / Agent coordination", icon: Network, description: "Fleet-wide project and host rooms and resource claims", keywords: ["coordination", "project rooms", "host rooms", "resource claims", "enable"] },
-  { href: "/settings?group=rollout#cxx-rollout", label: "Settings / Host agent rollout", icon: Server, description: "Stage new host-agent releases: switch, halt, resume, promote", keywords: ["rollout", "canary", "cxx", "release", "stage", "wrapper"] },
-  { href: "/settings?group=rollout#rtk", label: "Settings / Command output filtering", icon: Terminal, description: "RTK output filtering per engine", keywords: ["rtk", "output", "filter"] },
-  { href: "/settings?group=retention#retention", label: "Settings / Data retention", icon: Activity, description: "Server history, audit retention and local session cleanup", keywords: ["prune", "logs", "retention", "cleanup"] },
-  { href: "/account#security", label: "Account / Password & passkeys", icon: Lock, description: "Change your password or manage passkeys", keywords: ["password", "passkeys", "webauthn", "security"] },
-  { href: "/account#appearance", label: "Account / Appearance", icon: Palette, description: "Light, dark or system theme", keywords: ["theme", "dark", "light"] },
-  { href: "/account#devices", label: "Account / Companion devices", icon: Smartphone, description: "Pair or revoke an Android phone or KDE Plasma widget", keywords: ["android", "phone", "kde", "plasma", "widget", "companion", "pair"] },
+  { href: "/settings?group=agents#agent-coordination", label: "Settings / Agent coordination", icon: Network, description: "Project and host rooms, resource claims", keywords: ["coordination", "project rooms", "host rooms", "resource claims", "enable"] },
+  { href: "/settings?group=rollout#cxx-rollout", label: "Settings / Updates", icon: Server, description: "New host-agent versions in stages: halt, resume, release to all", keywords: ["rollout", "canary", "soak", "wave", "promote", "cxx", "release", "stage", "wrapper"] },
+  { href: "/settings?group=terminal#rtk", label: "Settings / Command output filtering", icon: Terminal, description: "Shorter output from noisy commands", keywords: ["rtk", "output", "filter"] },
+  { href: "/settings?group=terminal#speech-input", label: "Settings / Speech input", icon: Terminal, description: "Dictate to an agent in the terminal", keywords: ["voice", "dictation", "microphone"] },
+  { href: "/settings?group=retention#retention", label: "Settings / Retention", icon: Activity, description: "Server history, audit trail, session cleanup", keywords: ["prune", "logs", "retention", "cleanup"] },
+  { href: "/account#security", label: "My account / Password & passkeys", icon: Lock, keywords: ["change your password", "passkeys", "webauthn", "security"] },
+  { href: "/account#appearance", label: "My account / Appearance", icon: Palette, description: "Light, dark or system theme", keywords: ["theme", "dark", "light"] },
+  { href: "/account#devices", label: "My account / Companion devices", icon: Smartphone, description: "Pair or revoke an Android phone or KDE Plasma widget", keywords: ["android", "phone", "kde", "plasma", "widget", "companion", "pair"] },
   // Every Settings row, so a row's old or technical name (auto-update, reverse DNS) still finds it.
   ...POLICY_PALETTE_ENTRIES.map((entry) => ({ ...entry, icon: Wrench })),
 ];
 
 function buildNavigationCommands(): PaletteCommand[] {
   const cmds: PaletteCommand[] = [];
+  const open = (href: string) => () => {
+    void goto(resolve(href.slice(1)));
+    commandPalette.close();
+  };
+  const words = (label: string, keywords: string[] = []) => ["go", "navigate", "open", label.toLowerCase(), ...keywords];
   for (const n of NAV) {
-    cmds.push(navigateCommand(n.route, n.label, n.icon, n.keywords, n.description));
+    cmds.push({
+      id: `nav:${n.route}`,
+      label: `Go to ${n.label}`,
+      name: n.label,
+      place: NAV.find((item) => item.id === n.parent)?.label,
+      description: n.description,
+      group: "Navigation",
+      icon: n.icon,
+      keywords: words(n.label, n.keywords),
+      run: open(n.route),
+    });
   }
   for (const d of DEEP_NAV) {
+    const [place, name] = d.label.split(" / ");
     cmds.push({
       id: `deep:${d.href}`,
       label: `Go to ${d.label}`,
+      name,
+      place,
       description: d.description,
       group: "Navigation",
       icon: d.icon,
-      keywords: ["go", "navigate", "open", d.label.toLowerCase(), ...(d.keywords ?? [])],
+      keywords: words(d.label, d.keywords),
       engine: d.engine,
-      run() {
-        void goto(resolve(d.href.slice(1)));
-        commandPalette.close();
-      },
+      deep: true,
+      run: open(d.href),
     });
   }
   return cmds;
@@ -196,10 +197,10 @@ function buildActionCommands(): PaletteCommand[] {
       id: "action:new-host",
       capabilities: ["hosts.security_transition"],
       label: "Add host",
-      description: "Register a machine and choose its engines",
+      hint: "N",
       group: "Actions",
       icon: Plus,
-      keywords: ["host", "add", "register", "create"],
+      keywords: ["host", "add", "register a machine", "create", "new", "install"],
       run() {
         void goto(resolve("hosts?dialog=new-host"));
         if (typeof window !== "undefined") {
@@ -212,7 +213,7 @@ function buildActionCommands(): PaletteCommand[] {
       id: "action:quick-vm",
       capabilities: ["hosts.manage"],
       label: "Quick VM",
-      description: "Create a temporary host for a short-lived machine",
+      description: "A temporary host for a short-lived machine",
       group: "Actions",
       icon: Zap,
       keywords: ["vm", "quick", "temporary", "host"],
@@ -229,10 +230,10 @@ function buildActionCommands(): PaletteCommand[] {
       id: "action:new-project",
       capabilities: ["projects.manage"],
       label: "New project",
-      description: "Create a shared workspace with a board, documents and reports",
+      description: "With a board, documents and reports",
       group: "Actions",
       icon: Plus,
-      keywords: ["project", "create", "new"],
+      keywords: ["project", "create", "new", "shared workspace"],
       run() {
         void goto(resolve("projects?dialog=new"));
         commandPalette.close();
@@ -242,7 +243,7 @@ function buildActionCommands(): PaletteCommand[] {
       id: "action:provider-sign-in",
       capabilities: ["auth.login", "auth.manage"],
       label: "Sign in to a provider account",
-      description: "Add a subscription account by signing in from the console",
+      description: "Adds a subscription account",
       group: "Actions",
       icon: KeyRound,
       keywords: ["sign in", "login", "log in", "account", "provider", "add account", "claude", "codex", "chatgpt", "subscription"],
@@ -255,10 +256,10 @@ function buildActionCommands(): PaletteCommand[] {
       id: "action:new-api-key",
       capabilities: ["keys.manage"],
       label: "New API key",
-      description: "Issue a key for an inference gateway",
+      description: "For an inference gateway",
       group: "Actions",
       icon: Plus,
-      keywords: ["api", "key", "gateway", "openai", "anthropic", "claude", "grok", "kimi", "create"],
+      keywords: ["api", "key", "issue", "gateway", "openai", "anthropic", "claude", "grok", "kimi", "create"],
       run() {
         void goto(resolve("api-keys?dialog=new"));
         commandPalette.close();
@@ -292,14 +293,14 @@ function buildActionCommands(): PaletteCommand[] {
   ];
 }
 
-function buildThemeSessionCommands(): PaletteCommand[] {
+function buildThemeCommands(): PaletteCommand[] {
   return [
     {
       id: "theme:light",
-      label: "Switch to Light",
-      group: "Theme & session",
+      label: "Light theme",
+      group: "Theme",
       icon: Sun,
-      keywords: ["theme", "light", "appearance"],
+      keywords: ["switch to light", "light mode", "appearance"],
       run() {
         setTheme("light");
         commandPalette.close();
@@ -307,10 +308,10 @@ function buildThemeSessionCommands(): PaletteCommand[] {
     },
     {
       id: "theme:dark",
-      label: "Switch to Dark",
-      group: "Theme & session",
+      label: "Dark theme",
+      group: "Theme",
       icon: Moon,
-      keywords: ["theme", "dark", "appearance"],
+      keywords: ["switch to dark", "dark mode", "appearance"],
       run() {
         setTheme("dark");
         commandPalette.close();
@@ -318,10 +319,10 @@ function buildThemeSessionCommands(): PaletteCommand[] {
     },
     {
       id: "theme:system",
-      label: "Switch to System",
-      group: "Theme & session",
+      label: "System theme",
+      group: "Theme",
       icon: Monitor,
-      keywords: ["theme", "system", "auto", "appearance"],
+      keywords: ["switch to system", "auto", "appearance"],
       run() {
         setTheme("system");
         commandPalette.close();
@@ -333,17 +334,9 @@ function buildThemeSessionCommands(): PaletteCommand[] {
 export const STATIC_COMMANDS: PaletteCommand[] = [
   ...buildNavigationCommands(),
   ...buildActionCommands(),
-  ...buildThemeSessionCommands(),
+  ...buildThemeCommands(),
 ];
 
-/**
- * Build "Recent" group entries from a list of previously-invoked static
- * command ids (most recent first). Each entry is a shallow copy of the
- * matching `STATIC_COMMANDS` entry with its group overridden to "Recent"
- * and its id prefixed so cmdk doesn't see a duplicate id alongside the
- * original entry in its own group. Ids with no matching static command
- * (stale/renamed) are dropped.
- */
 /**
  * The commands to offer: drops those serving an engine that is switched off
  * fleet-wide (the "engine-state" entry has no engine and always stays).
@@ -357,6 +350,11 @@ export function forRole(commands: PaletteCommand[], can: (capability: Capability
   return commands.filter((command) => !command.capabilities || command.capabilities.every(can));
 }
 
+/**
+ * The "Recent" group from the ids of commands used before, the latest first:
+ * copies with their own id, since the original stands in its own group too.
+ * An id no static command answers to (retired, renamed) is dropped.
+ */
 export function buildRecentCommands(ids: string[]): PaletteCommand[] {
   const byId = new Map(STATIC_COMMANDS.map((cmd) => [cmd.id, cmd]));
   const recents: PaletteCommand[] = [];
@@ -386,16 +384,13 @@ function matches(haystack: Array<string | null | undefined>, q: string): boolean
 }
 
 function hostCommand(h: QuickHost): PaletteCommand {
-  const tags: string[] = [];
-  if (h.vip) tags.push("VIP");
-  if (h.secure === false) tags.push("Insecure");
-  const labelSuffix = tags.length ? ` · ${tags.join(" · ")}` : "";
   return {
     id: `host:${h.id}`,
-    label: `${h.fqdn}${labelSuffix}`,
+    label: h.fqdn,
+    description: [h.vip && "VIP host", h.secure === false && "Untrusted host"].filter(Boolean).join(" · ") || undefined,
     group: "Hosts",
     icon: Server,
-    keywords: ["host", h.fqdn.toLowerCase(), h.status ?? ""],
+    keywords: ["host", h.vip ? "VIP" : "", h.status ?? ""],
     run() {
       void goto(resolve(`hosts/${h.id}`));
       commandPalette.close();
@@ -423,7 +418,7 @@ function skillCommand(s: QuickSkill): PaletteCommand {
   return {
     id: `skill:${s.slug}`,
     label,
-    description: "Skill",
+    place: "Skills",
     group: "Library",
     icon: Library,
     keywords: ["skill", s.slug.toLowerCase(), (s.name ?? "").toLowerCase()],
@@ -435,10 +430,10 @@ function skillCommand(s: QuickSkill): PaletteCommand {
 }
 
 function userCommand(u: QuickUser): PaletteCommand {
-  const label = u.name ? `${u.name} (${u.username})` : u.username;
   return {
     id: `user:${u.id}`,
-    label,
+    label: u.name || u.username,
+    description: u.name ? u.username : undefined,
     group: "People",
     icon: UserCircle,
     keywords: ["user", u.username.toLowerCase(), (u.name ?? "").toLowerCase(), (u.email ?? "").toLowerCase()],

@@ -1,6 +1,6 @@
 import { chooseOption } from "./select-option";
 import { installOwnerUpdates } from "./owner-stream";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { Topology, TopologyAgent, TopologyCommunicator } from "../src/lib/api/topology";
 
@@ -83,6 +83,25 @@ async function open(page: Page) {
   await expect(page.locator("[data-node]")).toHaveCount(5);
 }
 
+/** Status, engine, host and grouping live behind one button; Escape closes the menu again. */
+async function inFilter(page: Page, act: (menu: Locator) => Promise<unknown>) {
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  const menu = page.locator("[data-popover-content]");
+  await expect(menu).toBeVisible();
+  await act(menu);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+}
+const outline = (menu: Locator) => menu.getByRole("checkbox", { name: "Outline agents in the same project and directory" });
+/** The rooms of hosts and projects: a menu of the toolbar, on a phone part of its one actions menu. */
+async function openGroupChats(page: Page) {
+  const wide = page.getByRole("button", { name: "Group chats", exact: true });
+  await ((await wide.isVisible()) ? wide : page.getByRole("button", { name: "Graph actions", exact: true })).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+}
+/** The page's sentence over the graph carries its counts. */
+const verdict = (page: Page) => page.locator('[data-testid="verdict"]:visible');
+
 test('the graph links to the single coordination settings home and keeps state when rooms fail', async ({ page }) => {
   const state = await fixtures(page, ['hosts.read', 'agent_portal.read', 'agent_messaging.read', 'agent_messaging.manage']);
   await page.route('**/admin/agent-messaging/scopes**', route => {
@@ -91,10 +110,12 @@ test('the graph links to the single coordination settings home and keeps state w
     return route.fulfill({ status: 500, json: { status: 'error', message: 'Room snapshot unavailable' } });
   });
   await open(page);
-  await expect(page.getByRole('status').filter({ hasText: 'Agent coordination: Enabled' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Agent coordination settings', exact: true })).toHaveAttribute('href', '/admin/settings#agent-coordination');
+  await inFilter(page, async (menu) => {
+    await expect(menu.getByRole('status').filter({ hasText: 'Agent coordination: Enabled' })).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'Agent coordination settings', exact: true })).toHaveAttribute('href', '/admin/settings#agent-coordination');
+  });
   await expect(page.getByRole('button', { name: 'Enable project rooms', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('alert')).toContainText('Project and host rooms could not be loaded', { timeout: 15000 });
+  await expect(page.getByRole('alert')).toContainText('Could not load the project and host rooms', { timeout: 15000 });
   await expect(page.locator('[data-node]')).toHaveCount(5);
   expect(state.posts).toEqual([]);
 });
@@ -103,16 +124,13 @@ test("draws the server, communicators and agents and says who carries whom", asy
   const state = await fixtures(page);
   state.topology.communicators[0].host = "web01.office.long-domain.example";
   await open(page);
-  const strip = page.locator("dl", { has: page.locator("dt", { hasText: "via a connection" }) });
-  await expect(strip).toContainText(/2\s*connections/);
-  await expect(strip).toContainText(/2\s*via a connection/);
-  await expect(strip).toContainText(/1\s*parent unknown/);
+  await expect(verdict(page)).toContainText("3 agents on 2 connections");
+  await expect(verdict(page)).toContainText("1 without a known connection");
 
   await page.locator(`[data-node="${C1}"] .hit`).click();
   await expect(page.locator(`[data-node="${C1}"] .node-label--strong`)).toHaveText("web01.office.long-domain.example");
   const details = page.getByRole("complementary", { name: "Selection details" });
   await expect(details.getByRole("heading", { name: "web01.office.long-domain.example" })).toBeVisible();
-  await details.getByText("Connected agents", { exact: true }).click();
   await expect(details.getByText("Agents on this connection (2)")).toBeVisible();
   await expect(details.getByRole("button", { name: /Raffaela/ })).toBeVisible();
   await expect(details.getByRole("button", { name: /Lisanne/ })).toHaveCount(0);
@@ -189,13 +207,16 @@ test("works from the keyboard and offers the same tree as a list", async ({ page
 
 test("has no serious accessibility violations and respects reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await fixtures(page);
+  const state = await fixtures(page);
+  state.topology.agents[0]!.presence = "working";
   await open(page);
   await page.locator(`[data-node="${C1}"] .hit`).click();
   const results = await new AxeBuilder({ page }).include("main").analyze();
   expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
-  const animated = await page.evaluate(() => [...document.querySelectorAll(".edge-flow, .pulse")].filter((el) => getComputedStyle(el).animationName !== "none").length);
-  expect(animated).toBe(0);
+  // The one thing that moves in the map is the mark of a working agent.
+  const live = page.locator(`[data-node="${A1}"] .live`);
+  await expect(live).toHaveCount(1);
+  await expect(live).toHaveCSS("animation-name", "none");
 });
 
 test("stopping the communicator process is only offered to an owner that said it can be stopped, and reported as observed", async ({ page }) => {
@@ -276,7 +297,7 @@ test("a reconnect is stated only when the owner's identity proves it", async ({ 
 });
 
 
-test("the Graph says the Chats state words in muted tones, and its strip only counts what it read (AGENTS-13..15)", async ({ page }) => {
+test("the Graph says the Chats state words in muted tones, and its sentence only counts what it read (AGENTS-13..15)", async ({ page }) => {
   const state = await fixtures(page);
   // Paused: connected without a relay. A quiet communicator and a quiet link recover by themselves.
   Object.assign(state.topology.agents[1], { presence: "idle", relay_ready: false });
@@ -287,10 +308,9 @@ test("the Graph says the Chats state words in muted tones, and its strip only co
   // A wrapper behind the rollout target updates by itself once its agents are idle.
   await page.route("**/admin/wrapper/rollout", (route) => route.fulfill({ json: { enabled: true, rollout: { status: "completed", target_version: "9.9.9", from_version: "0.9.76", admitted_host_ids: [4] } } }));
   await open(page);
-  await expect(page.getByLabel("Filter status")).toHaveText("All statuses");
-  const strip = page.locator("dl", { has: page.locator("dt", { hasText: "via a connection" }) });
-  await expect(strip).toContainText(/1\s*link quiet/);
-  await expect(strip.locator('[class*="text-success"], [class*="text-warning"]')).toHaveCount(0);
+  await inFilter(page, (menu) => expect(menu.getByRole("radio", { name: "All statuses", exact: true })).toBeChecked());
+  await expect(verdict(page)).toContainText("1 gone quiet");
+  await expect(verdict(page).locator('[class*="text-success"], [class*="text-warning"]')).toHaveCount(0);
   await page.locator(`[data-node="${C1}"] .hit`).click();
   const details = page.getByRole("complementary", { name: "Selection details" });
   await expect(details.getByText("Gone quiet", { exact: true })).not.toHaveClass(/warning/);
@@ -302,18 +322,18 @@ test("the Graph says the Chats state words in muted tones, and its strip only co
   const ready = details.getByText("Ready", { exact: true }).first();
   await expect(ready).toBeVisible();
   await expect(ready).not.toHaveClass(/success/);
-  await chooseOption(page.getByLabel("Filter status"), "Paused · can't take messages");
+  await inFilter(page, (menu) => menu.getByRole("radio", { name: "Paused · can't take messages", exact: true }).click());
   // Two communicators and the one paused agent.
   await expect(page.locator("[data-node]")).toHaveCount(3);
 });
 
-test("the Graph strip is not shown when the topology could not be read (AGENTS-15)", async ({ page }) => {
+test("the Graph counts nothing when the topology could not be read (AGENTS-15)", async ({ page }) => {
   await fixtures(page);
   await page.route("**/admin/topology", (route) => route.fulfill({ status: 500, json: { status: "error", message: "Topology unavailable" } }));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/admin/agents?view=graph");
-  await expect(page.getByText(/The topology could not be loaded/)).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator("dt", { hasText: "via a connection" })).toHaveCount(0);
+  await expect(page.getByText(/Could not load the graph/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/\d+ agents? on \d+ connections?/)).toHaveCount(0);
 });
 
 test("filters, collapses and persists preferences", async ({ page }) => {
@@ -323,15 +343,24 @@ test("filters, collapses and persists preferences", async ({ page }) => {
   await expect(page.locator(`[data-node="${A1}"]`)).toHaveCount(0);
   await page.getByRole('button', { name: 'Expand agents (2)' }).click();
   await expect(page.locator(`[data-node="${A1}"]`)).toHaveCount(1);
-  await chooseOption(page.getByLabel('Filter host'), 'app02.example');
+  await inFilter(page, (menu) => chooseOption(menu.getByRole('combobox', { name: 'Host', exact: true }), 'app02.example'));
   await expect(page.locator(`[data-node="${C1}"]`)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByLabel('Filter host')).toHaveText('app02.example');
+  await expect(page.getByRole('button', { name: 'Filter, 1 set', exact: true })).toBeVisible();
+  await inFilter(page, (menu) => expect(menu.getByRole('combobox', { name: 'Host', exact: true })).toHaveText('app02.example'));
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Exit fullscreen' })).toBeVisible();
+  // The details of a node belong to the full screen too; Escape first closes them, then leaves it.
+  await page.locator(`[data-node="${A1}"] .hit`).click();
+  await expect(page.getByRole('complementary', { name: 'Selection details' }).getByRole('heading', { name: 'Raffaela' })).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('alicia-topology.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('complementary', { name: 'Selection details' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Exit fullscreen' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Fullscreen', exact: true })).toBeVisible();
 });
 
 test("native stop keeps its target and waits for an exit receipt", async ({ page }) => {
@@ -387,6 +416,7 @@ test("embedded chat preserves drafts and spawn preselects the communicator host"
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Host', { exact: true })).toHaveText('web01.example');
+  await dialog.getByRole('button', { name: 'More options' }).click();
   await dialog.getByLabel('Title', { exact: true }).fill('Inspect host');
   await dialog.getByLabel('Instruction', { exact: true }).fill('Inspect this host');
   await page.route('**/admin/daemon-sessions', async route => {
@@ -422,6 +452,20 @@ test("mobile inspector stays within the viewport and closes without losing the g
   await expect(page.locator('[data-node]')).toHaveCount(5);
 });
 
+test("the details of a node belong to the Graph: Chats closes them and drops them from the address", async ({ page }) => {
+  await fixtures(page); await open(page);
+  await page.locator(`[data-node="${C1}"] .hit`).click();
+  const details = page.getByRole("complementary", { name: "Selection details" });
+  await expect(details).toBeVisible();
+  await expect(page).toHaveURL(/[?&]node=/);
+  const chats = page.getByRole("button", { name: "Chats", exact: true });
+  await chats.click();
+  await expect(chats).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-node]")).toHaveCount(0);
+  await expect(details).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&](node|view)=/);
+});
+
 test('groups agents by project and directory and posts an operator message to the project room', async ({ page }) => {
   await fixtures(page, ['hosts.read', 'agent_portal.read', 'agent_portal.manage', 'agent_messaging.manage', 'agent_messaging.read', 'agent_messaging.reveal_content']);
   const project = '11111111-2222-4333-8444-555555555555';
@@ -444,21 +488,23 @@ test('groups agents by project and directory and posts an operator message to th
     return route.fallback();
   });
   await open(page);
-  await chooseOption(page.getByLabel('Group clouds', { exact: true }), 'Same project + directory');
+  await inFilter(page, (menu) => outline(menu).check());
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await expect(page.locator('[data-scope]')).toHaveCount(1);
   await expect(page.locator(`[data-node="${A1}"]`)).toHaveCount(1);
-  await page.getByRole('button', { name: /^Open Shared project · \d+ agents, chat$/ }).click();
+  await openGroupChats(page);
+  await page.getByRole('menuitem', { name: /^Open Shared project · \d+ agents, chat$/ }).click();
   await page.getByLabel('Message all active members').fill('Coordinate this deployment first.');
-  await page.getByRole('button', { name: 'Send as operator' }).click();
+  await page.getByRole('region', { name: 'Shared project scope chat' }).getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Coordinate this deployment first.', { exact: true })).toBeVisible();
   expect(messages).toHaveLength(1);
-  await page.getByLabel('Group clouds', { exact: true }).click();
-  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['None', 'Same project + directory']);
-  await page.keyboard.press('Escape');
-  await chooseOption(page.getByLabel('Group clouds', { exact: true }), 'None');
+  // One grouping is offered: the outline, on or off.
+  await inFilter(page, async (menu) => {
+    await expect(menu.getByRole('checkbox')).toHaveCount(1);
+    await outline(menu).uncheck();
+  });
   await expect(page.locator('[data-scope]')).toHaveCount(0);
-  await chooseOption(page.getByLabel('Group clouds', { exact: true }), 'Same project + directory');
+  await inFilter(page, (menu) => outline(menu).check());
   await expect(page.locator('[data-scope]')).toHaveCount(1);
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
@@ -491,27 +537,35 @@ test('host group chats reach the full host room independently of filters and clo
     return route.fallback();
   });
   await open(page);
-  await expect(page.getByLabel('Group clouds')).toHaveText('None');
-  const shortcut = page.getByRole('button', { name: /^Open web01\.example · \d+ members, host chat$/ });
-  await expect(shortcut).toHaveText(/web01\.example\s*· 3/);
-  await expect(page.getByRole('button', { name: /^Open single\.example · / })).toHaveCount(0);
-  await chooseOption(page.getByRole('combobox', { name: 'Engine', exact: true }), 'Claude');
+  await inFilter(page, (menu) => expect(outline(menu)).not.toBeChecked());
+  const shortcut = page.getByRole('menuitem', { name: /^Open web01\.example · \d+ members, host chat$/ });
+  await openGroupChats(page);
+  await expect(shortcut).toHaveText(/web01\.example\s*3/);
+  await expect(page.getByRole('menuitem', { name: /^Open single\.example · / })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await inFilter(page, (menu) => chooseOption(menu.getByRole('combobox', { name: 'Engine', exact: true }), 'Claude'));
   await expect(page.locator('.node--agent')).toHaveCount(1);
   await page.getByRole('textbox', { name: 'Find a node' }).fill('Raffaela');
-  await expect(shortcut).toHaveText(/web01\.example\s*· 3/);
+  await openGroupChats(page);
+  await expect(shortcut).toHaveText(/web01\.example\s*3/);
   await shortcut.click();
   const chat = page.getByRole('region', { name: 'web01.example scope chat' });
-  await expect(chat).toContainText('host · 3 members');
+  await expect(chat).toContainText('Host room · 3 members');
+  // The search word is still on its way into the address while the message is typed. That leaves nothing, so nothing asks.
+  await page.getByRole('textbox', { name: 'Find a node' }).fill('Raffa');
   await chat.getByLabel('Message all active members').fill('Please coordinate this host.');
-  await chat.getByRole('button', { name: 'Send as operator' }).click();
+  await page.waitForTimeout(400);
+  await expect(page).toHaveURL(/[?&]q=Raffa(&|$)/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await chat.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(chat.getByText('Please coordinate this host.', { exact: true })).toBeVisible();
   expect(messages).toHaveLength(1);
   await page.screenshot({ path: test.info().outputPath('cxx-host-chat-1440.png'), fullPage: true });
   await chat.getByRole('button', { name: 'Close', exact: true }).click();
-  await chooseOption(page.getByLabel('Group clouds'), 'Same project + directory');
+  await inFilter(page, (menu) => outline(menu).check());
   await expect(page.locator('path[data-scope]')).toHaveCount(0);
-  await expect(shortcut).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  await openGroupChats(page);
   await shortcut.click();
   await expect(chat).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
@@ -521,7 +575,9 @@ test('host group chats reach the full host room independently of filters and clo
   rooms[0].title = 'web01.with-an-extraordinarily-long-name.office.example';
   await page.setViewportSize({ width: 320, height: 844 });
   await page.reload();
-  await expect(page.getByRole('button', { name: `Open ${rooms[0].title} · ${rooms[0].member_count} members, host chat` })).toBeVisible();
+  await expect(page.locator('[data-node]').first()).toBeVisible();
+  await openGroupChats(page);
+  await expect(page.getByRole('menuitem', { name: `Open ${rooms[0].title} · ${rooms[0].member_count} members, host chat` })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 
@@ -539,11 +595,13 @@ test('clouds omit singletons and avoid unrelated rendered nodes and labels acros
   await page.route('**/admin/agent-messaging/scopes**', route => route.fulfill({ json: { enabled: true, protocol: 1, rooms, claims: [] } }));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
-  await chooseOption(page.getByLabel('Group clouds', { exact: true }), 'Same project + directory');
+  await inFilter(page, (menu) => outline(menu).check());
   const cloud = page.locator('path[data-scope]').filter({ has: page.locator('title', { hasText: /^Pair ·/ }) });
   await expect(cloud).toHaveCount(1);
   await expect(page.locator('path[data-scope]').filter({ has: page.locator('title', { hasText: /^Singleton ·/ }) })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Open Singleton · \d+ agents, chat$/ })).toBeVisible();
+  await openGroupChats(page);
+  await expect(page.getByRole('menuitem', { name: /^Open Singleton · \d+ agents, chat$/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   const checkClearance = async () => {
     await expect(cloud).toHaveCount(1);
     const contacts = await cloud.evaluate((outline, memberIds) => {
@@ -564,16 +622,15 @@ test('clouds omit singletons and avoid unrelated rendered nodes and labels acros
     }, [A1, A3]);
     expect(contacts).toEqual([]);
   };
-  // A label keeps its width at every scale: the cloud is drawn around the width measured once.
-  const labelWidth = () => page.locator('text.node-label', { hasText: 'Unrelated label' }).evaluate(text => (text as SVGTextElement).getBBox().width);
+  // A name is never smaller than 12 px on screen, however small the drawing gets (VIS-2).
+  const nameSize = () => page.locator(`[data-node="${A2}"] text.node-label`).evaluate(text => parseFloat(getComputedStyle(text).fontSize) * (text as SVGTextElement).getScreenCTM()!.a);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const measured = await labelWidth();
   for (const theme of ['light', 'dark', 'system']) {
     await page.evaluate(theme => document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)), theme);
     for (const width of [1920, 1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 1000 });
       await checkClearance();
-      expect(await labelWidth()).toBeCloseTo(measured, 1);
+      expect(await nameSize()).toBeGreaterThanOrEqual(11.99);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       if (width === 1440 || width === 390) await page.screenshot({ path: test.info().outputPath(`topology-clouds-${theme}-${width}.png`), fullPage: true });
     }
@@ -582,6 +639,7 @@ test('clouds omit singletons and avoid unrelated rendered nodes and labels acros
   for (const direction of ['Zoom in', 'Zoom out']) {
     await page.getByRole('button', { name: direction, exact: true }).click();
     await checkClearance();
+    expect(await nameSize()).toBeGreaterThanOrEqual(11.99);
   }
   await page.locator('svg[aria-label="Connection topology: server, communicators and agents"]').screenshot({ path: test.info().outputPath('topology-cloud-contour-detail.png') });
   await page.locator(`[data-node="${A1}"]`).focus();
@@ -611,13 +669,14 @@ for (const grouping of ['host', 'scopes']) test(`migrates saved ${grouping} grou
   await page.route('**/admin/agent-messaging/scopes**', route => route.fulfill({ json: { enabled: true, protocol: 1, rooms, claims: [] } }));
   await page.addInitScript(grouping => localStorage.setItem('topology-view-v1', JSON.stringify({ view: 'radial', grouping })), grouping);
   await open(page);
-  await expect(page.getByLabel('Group clouds')).toHaveText('Same project + directory');
+  await inFilter(page, (menu) => expect(outline(menu)).toBeChecked());
   await expect(page.locator('path[data-scope]')).toHaveCount(1);
   expect(JSON.parse((await page.locator('path[data-scope]').getAttribute('data-scope'))!)).toEqual(['project', 4, '/srv/work']);
   state.topology.agents[1].cwd = '/srv/third-worktree';
   await page.reload();
   await expect(page.locator('[data-node]')).toHaveCount(5);
-  await expect(page.getByRole('button', { name: /^Open project · \d+ agents, chat$/ })).toBeVisible();
+  await openGroupChats(page);
+  await expect(page.getByRole('menuitem', { name: /^Open project · \d+ agents, chat$/ })).toBeVisible();
   await expect(page.locator('path[data-scope]')).toHaveCount(0);
 });
 

@@ -1,38 +1,34 @@
 <script lang="ts">
+  /** The console's search (Ctrl K, /): pages and the views inside them, actions, and the fleet's hosts, projects, skills and people. */
   import { onDestroy } from "svelte";
   import { get } from "svelte/store";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { chattyKeys, fetchChattyStatus } from "#lib/api/chatty.ts";
+  import { fade } from "svelte/transition";
+  import { computeCommandScore } from "bits-ui";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import KeyRound from "@lucide/svelte/icons/key-round";
+  import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { accountsApi, accountsKeys } from "#lib/api/accounts.ts";
+  import { chattyKeys, fetchChattyStatus } from "#lib/api/chatty.ts";
   import { displayName, loginNeedsRenewal } from "#lib/components/accounts/account-state.ts";
-  import { engineLabel } from "#lib/constants/engines.ts";
-  import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import * as Command from "#lib/components/ui/command/index.ts";
+  import ChattyMascot from "#lib/components/chatty/ChattyMascot.svelte";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
+  import { StatusDot } from "#lib/components/page/index.ts";
   import ShortcutsModal from "#lib/components/shortcuts/ShortcutsModal.svelte";
+  import * as Command from "#lib/components/ui/command/index.ts";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
+  import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import { commandPalette } from "#lib/stores/command-palette.ts";
   import { getRecentCommandIds, recordRecentCommand } from "#lib/stores/recent-commands.ts";
-  import {
-    STATIC_COMMANDS,
-    buildDynamicSources,
-    buildRecentCommands,
-    forFleet,
-    forRole,
-    groupOrder,
-    type CommandGroup,
-    type CommandSource,
-    type PaletteCommand,
-  } from "./commands";
+  import { motionMs } from "#lib/utils/motion.ts";
+  import { STATIC_COMMANDS, buildDynamicSources, buildRecentCommands, forFleet, forRole, type CommandSource, type PaletteCommand } from "./commands";
+  import { listCommands } from "./rank";
 
   // Resolve the query client synchronously during component init so its
-  // `getContext` lookup succeeds. Built dynamic sources fetch their data
-  // lazily and cache it.
+  // `getContext` lookup succeeds. The sources fetch lazily and cache.
   let sources: CommandSource[] = [];
   const fleet = useFleetEngines();
   try {
@@ -40,27 +36,28 @@
     sources = buildDynamicSources(qc);
     sources.push(async (query) => {
       const auth = get(authStore);
-      if (!auth.can('chatty.use')) return [];
-      const named = !query || ['chatty', 'assistant', 'help', 'history', 'conversations'].some(word => word.includes(query.toLowerCase()));
-      // Any other query of a few characters can become a question: it opens Chatty with the text in the composer, unsent.
+      if (!auth.can("chatty.use")) return [];
       const question = query.trim();
+      const named = !question || ["ask chatty", "assistant", "help", "history", "conversations"].some((word) => word.includes(question.toLowerCase()));
+      // Any other text of a few characters can become a question: it opens Chatty with the text in the composer, unsent.
       if (!named && question.length < 3) return [];
       const status = await qc.fetchQuery({ queryKey: [...chattyKeys.status, auth.user?.id], queryFn: fetchChattyStatus, staleTime: 30000 });
       if (!status.visible) return [];
-      if (!named) return [{ id: 'action:ask-chatty', label: `Ask Chatty: ${question}`, description: 'Opens Chatty with this question ready to send', group: 'Actions', run() {
+      const ask = (detail?: { text: string }) => () => {
         commandPalette.close();
-        window.dispatchEvent(new CustomEvent('codex:open-chatty', { detail: { text: question } }));
-      } }];
-      return [{ id: 'action:chatty', label: 'Open Chatty', description: 'Ask product questions or get help with administration (C)', group: 'Actions', run() {
-        commandPalette.close();
-        window.dispatchEvent(new CustomEvent('codex:open-chatty'));
-      } }, { id: 'nav:chatty-conversations', label: 'Chatty conversations', description: 'The full Chatty page with your past conversations', group: 'Actions', run() {
-        commandPalette.close();
-        void goto(resolve("assistant"));
-      } }];
+        window.dispatchEvent(new CustomEvent("codex:open-chatty", { detail }));
+      };
+      if (!named) return [{ id: "action:ask-chatty", label: `Ask Chatty: ${question}`, group: "Chatty", icon: ChattyMascot, run: ask({ text: question }) }];
+      return [
+        { id: "action:chatty", label: "Ask Chatty", hint: "C", group: "Actions", icon: ChattyMascot, run: ask() },
+        { id: "nav:chatty-conversations", label: "Go to Chatty conversations", name: "Chatty conversations", description: "Past conversations on a page of their own", group: "Navigation", icon: ChattyMascot, run() {
+          commandPalette.close();
+          void goto(resolve("assistant"));
+        } },
+      ];
     });
     // "Renew sign-in" for each account, opening its renewal on Accounts. With no query only the
-    // accounts whose login needs renewal are offered, so the palette does not list the whole pool.
+    // accounts whose login needs renewal are offered, so the search does not list the whole pool.
     sources.push(async (query) => {
       const auth = get(authStore);
       if (!auth.can("auth.login") || !auth.can("auth.manage") || !auth.can("auth.read_metadata")) return [];
@@ -90,181 +87,138 @@
 
   let open = $state(false);
   let query = $state("");
-  let dynamicCommands = $state<PaletteCommand[]>([]);
-  let dynamicLoading = $state(false);
-  let dynamicError = $state(false);
+  let found = $state<PaletteCommand[]>([]);
+  let searching = $state(false);
+  let failed = $state(false);
   let recentIds = $state<string[]>([]);
+  // The best match is the selected row, also when it arrives late, until the reader picks another.
+  let selected = $state("");
+  let chosen = false;
 
   // Track the latest in-flight request so out-of-order resolutions don't
   // clobber the rendered list.
   let inflightToken = 0;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const unsubscribe = commandPalette.subscribe((s) => {
     open = s.open;
     if (s.open) {
       query = "";
-      dynamicCommands = [];
+      found = [];
+      chosen = false;
       recentIds = getRecentCommandIds(get(authStore).user?.id);
     }
   });
 
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function refreshDynamic(q: string): void {
+  function refresh(q: string): void {
     if (debounceTimer) clearTimeout(debounceTimer);
     // Invalidate immediately, including the debounce interval. A slow result
     // for the previous query must never become selectable under the new one.
     const token = ++inflightToken;
-    dynamicCommands = [];
-    dynamicError = false;
-    dynamicLoading = sources.length > 0;
+    found = [];
+    failed = false;
+    searching = sources.length > 0;
     if (sources.length === 0) return;
     debounceTimer = setTimeout(() => {
-      // Resolve each source independently and merge into state as they
-      // arrive so the palette stays interactive while requests are flying.
+      // Each source adds its results as they arrive, so the list stays usable meanwhile.
       const pending: PaletteCommand[] = [];
-      Promise.allSettled(
-        sources.map(async (src) => {
-          const r = await src(q);
+      void Promise.allSettled(
+        sources.map(async (source) => {
+          const rows = await source(q);
           if (token !== inflightToken) return;
-          pending.push(...r);
-          // Stream partial results into the rendered list.
-          dynamicCommands = [...pending];
+          pending.push(...rows);
+          found = [...pending];
         }),
       ).then((results) => {
         if (token !== inflightToken) return;
-        dynamicLoading = false;
-        dynamicError = results.some((result) => result.status === "rejected");
+        searching = false;
+        failed = results.some((result) => result.status === "rejected");
       });
-    }, 150);
+    }, q ? 150 : 0);
+  }
+
+  function stop(): void {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    inflightToken++;
   }
 
   $effect(() => {
-    if (!open) {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      inflightToken++;
-      dynamicLoading = false;
-      return;
-    }
-    refreshDynamic(query);
+    if (open) refresh(query);
+    else { stop(); searching = false; }
   });
 
-  onDestroy(() => {
-    unsubscribe();
-    if (debounceTimer) clearTimeout(debounceTimer);
-    inflightToken++;
-  });
+  onDestroy(() => { unsubscribe(); stop(); });
 
-  function handleOpenChange(next: boolean): void {
-    if (next) commandPalette.open();
-    else commandPalette.close();
+  const offered = $derived(forRole(forFleet([...buildRecentCommands(recentIds), ...STATIC_COMMANDS], $fleet.isEnabled), $authStore.can));
+  const listed = $derived(listCommands(query.trim() ? offered.filter((command) => command.group !== "Recent") : offered, found, query, computeCommandScore));
+  const count = $derived(listed.reduce((sum, [, commands]) => sum + commands.length, 0));
+
+  const best = $derived(listed[0]?.[1][0]?.id ?? "");
+  $effect(() => { if (!chosen) selected = best; });
+  function select(value: string): void {
+    if (value && value !== best) chosen = true;
+    selected = value;
   }
 
-  // Dynamic commands are already filtered against `query` by their source
-  // (e.g. project/skill descriptions), which can include fields not present
-  // in `cmd.keywords`. Track their ids so the rendered `value` can force a
-  // match in cmdk's own re-filtering below, instead of silently losing
-  // results that matched on a field cmdk doesn't know about.
-  const dynamicIds = $derived(new Set(dynamicCommands.map((c) => c.id)));
+  // Only commands known here can come back as "Recent".
+  const staticIds = new Set(STATIC_COMMANDS.map((command) => command.id));
 
-  // Static (and by extension "Recent", which only ever wraps static
-  // entries) command ids, used to decide what's eligible to be recorded
-  // into recent-command history below.
-  const staticIds = new Set(STATIC_COMMANDS.map((c) => c.id));
-
-  // Merge static + dynamic commands, group, and order. "Recent" only makes
-  // sense as a jump-back-in aid on the empty-query default view — it's
-  // dropped once the user is actively searching.
-  const grouped = $derived.by(() => {
-    const recent = query === "" && recentIds.length > 0 ? buildRecentCommands(recentIds) : [];
-    const all = [...forRole(forFleet([...recent, ...STATIC_COMMANDS], $fleet.isEnabled), $authStore.can), ...dynamicCommands];
-    const map = new Map<CommandGroup, PaletteCommand[]>();
-    for (const cmd of all) {
-      const list = map.get(cmd.group) ?? [];
-      list.push(cmd);
-      map.set(cmd.group, list);
-    }
-    return [...map.entries()].sort(([a], [b]) => groupOrder(a) - groupOrder(b));
-  });
-
-  function selectCommand(cmd: PaletteCommand): void {
-    const originalId = cmd.id.startsWith("recent:") ? cmd.id.slice("recent:".length) : cmd.id;
-    if (staticIds.has(originalId)) recordRecentCommand(get(authStore).user?.id, originalId);
-    void cmd.run();
+  function runCommand(command: PaletteCommand): void {
+    const id = command.id.replace(/^recent:/, "");
+    if (staticIds.has(id)) recordRecentCommand(get(authStore).user?.id, id);
+    void command.run();
   }
 
   function onInput(event: Event): void {
+    chosen = false;
     query = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  function retry(event: MouseEvent): void {
+    (event.currentTarget as HTMLElement).closest("[role=dialog]")?.querySelector("input")?.focus();
+    refresh(query);
   }
 </script>
 
-<Dialog.Root bind:open onOpenChange={handleOpenChange}>
-  <Dialog.Content size="xl" class="top-[max(1rem,12dvh)] max-h-[calc(100dvh-2rem)] translate-y-0 gap-0 overflow-hidden p-0 sm:p-0">
-    <Dialog.Title class="sr-only">Command palette</Dialog.Title>
+<Dialog.Root bind:open onOpenChange={(next) => (next ? commandPalette.open() : commandPalette.close())}>
+  <Dialog.Content size="xl" class="top-4 translate-y-0 gap-0 overflow-hidden p-0 pointer-coarse:[&>button]:top-2.5 sm:top-[12dvh] sm:p-0">
+    <Dialog.Title class="sr-only">Search</Dialog.Title>
     <Dialog.Description class="sr-only">Search pages, hosts, projects, skills and people. Use arrow keys to choose a result and Enter to open it.</Dialog.Description>
-    <Command.Root shouldFilter={true} class="[&_[data-cmdk-input-wrapper]]:pl-4 [&_[data-cmdk-input-wrapper]]:pr-14">
-      <Command.Input
-        autofocus
-        value={query}
-        oninput={onInput}
-        placeholder="Search fleet or run a command…"
-        aria-label="Search fleet and commands"
-        class="h-16"
-      />
-      <Command.List class="max-h-[min(420px,55dvh)] overscroll-contain">
-        <Command.Empty>
-          {#if dynamicLoading}
-            <span class="text-muted-foreground">Searching the fleet…</span>
-          {:else}
-            <span class="block font-medium">No results found</span>
-            <span class="mt-1 block text-body-sm text-muted-foreground">Try a host name, project, skill, or page.</span>
-          {/if}
-        </Command.Empty>
-        {#each grouped as [group, items] (group)}
-          {#if items.length > 0}
-            <Command.Group heading={group}>
-              {#each items as cmd (cmd.id)}
-                <Command.Item
-                  value={`${cmd.id} ${cmd.label} ${cmd.description ?? ""} ${(cmd.keywords ?? []).join(" ")}${
-                    dynamicIds.has(cmd.id) ? ` ${query}` : ""
-                  }`}
-                  onSelect={() => selectCommand(cmd)}
-                  class="group min-h-12 rounded-md px-3"
-                >
-                  {#if cmd.icon}
-                    {@const Icon = cmd.icon}
-                    <span class="grid h-8 w-8 shrink-0 place-items-center rounded-md border bg-background"><Icon class="h-4 w-4 text-muted-foreground" /></span>
-                  {/if}
-                  <span class="min-w-0 flex-1">
-                    <span class="block truncate font-medium">{cmd.label}</span>
-                    {#if cmd.description}<span class="block truncate text-body-sm text-muted-foreground">{cmd.description}</span>{/if}
-                  </span>
-                  {#if cmd.hint}
-                    <kbd
-                      class="keyboard-key ml-auto"
-                    >
-                      {cmd.hint}
-                    </kbd>
-                  {/if}
-                  {#if cmd.group === "Navigation" || dynamicIds.has(cmd.id)}<ArrowUpRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />{/if}
-                </Command.Item>
-              {/each}
-            </Command.Group>
-          {/if}
+    <p class="sr-only" role="status">{searching ? "" : failed ? "Some results are missing." : query.trim() ? `${count} ${count === 1 ? "result" : "results"}` : ""}</p>
+    <Command.Root shouldFilter={false} value={selected} onValueChange={select} class="[&_[data-cmdk-input-wrapper]]:pl-4 [&_[data-cmdk-input-wrapper]]:pr-14">
+      <Command.Input autofocus value={query} oninput={onInput} placeholder="Search fleet or run a command…" aria-label="Search fleet and commands" class="h-16" />
+      <Command.List class="max-h-[min(30rem,60dvh)] overscroll-contain">
+        <Command.Empty class="px-4 py-10 text-body text-muted-foreground [overflow-wrap:anywhere]">{searching ? "Searching the fleet…" : `Nothing matches “${query.trim()}”.`}</Command.Empty>
+        {#each listed as [group, commands] (group)}
+          <!-- The typed text as a question needs no heading: its row says what it does. -->
+          <Command.Group heading={group === "Chatty" ? undefined : group} class={group === "Chatty" && listed.length > 1 ? "mt-1 border-t pt-2" : undefined}>
+            {#each commands as command (command.id)}
+              <Command.Item value={command.id} onSelect={() => runCommand(command)} class="group/row gap-3 data-[selected]:bg-accent pointer-coarse:min-h-11">
+                {#if command.engine}<EngineMark engine={command.engine} class="text-muted-foreground group-data-[selected]/row:text-primary" />
+                {:else if command.icon}{@const Icon = command.icon}<Icon class="h-4 w-4 shrink-0 text-muted-foreground group-data-[selected]/row:text-primary" aria-hidden="true" />{/if}
+                <span class="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-2.5">
+                  <span class="block truncate font-medium sm:shrink-0 sm:max-w-full">{#if command.name}<span class="sr-only">{command.label.slice(0, -command.name.length)}</span>{/if}{command.name ?? command.label}</span>
+                  {#if command.description}{" "}<span class="block min-w-0 truncate text-body-sm text-muted-foreground">{command.description}</span>{/if}
+                </span>
+                {#if command.place}<span class="shrink-0 text-body-sm text-muted-foreground" aria-hidden="true">{command.place}</span>{/if}
+                {#if command.hint}<kbd class="keyboard-key pointer-coarse:hidden">{command.hint}</kbd>{/if}
+              </Command.Item>
+            {/each}
+          </Command.Group>
         {/each}
       </Command.List>
     </Command.Root>
-    <div class="flex items-center justify-between gap-3 border-t bg-muted/40 px-4 py-2 text-caption text-muted-foreground">
-      <span role="status" class="flex min-w-0 items-center gap-2">
-        {#if dynamicLoading}<LoaderCircle class="h-3.5 w-3.5 shrink-0 animate-spin" />Searching fleet…
-        {:else if dynamicError}Some fleet results are unavailable.
-        {:else}Navigate your workspace{/if}
+    <div class={["flex min-h-9 items-center justify-between gap-3 border-t px-4 text-caption font-normal text-muted-foreground", !failed && "max-sm:hidden"]}>
+      <span class="flex min-w-0 items-center gap-2">
+        {#if failed}<StatusDot state="attention" />Some results are missing.<button type="button" class="link" onclick={retry}>Try again</button>
+        {:else if searching}<span class="flex items-center gap-2" in:fade={{ delay: motionMs(300), duration: motionMs(150) }}><LoaderCircle class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Searching</span>{/if}
       </span>
-      <span class="hidden shrink-0 items-center gap-3 sm:flex" aria-hidden="true"><span><kbd class="keyboard-key">↑ ↓</kbd> select</span><span><kbd class="keyboard-key">↵</kbd> open</span><span><kbd class="keyboard-key">Esc</kbd> close</span></span>
+      <span class="hidden shrink-0 items-center gap-4 sm:flex" aria-hidden="true">
+        <span class="flex items-center gap-1.5"><kbd class="keyboard-key">↑</kbd><kbd class="keyboard-key">↓</kbd>choose</span><span class="flex items-center gap-1.5"><kbd class="keyboard-key">↵</kbd>open</span><span class="flex items-center gap-1.5"><kbd class="keyboard-key">Esc</kbd>close</span>
+      </span>
     </div>
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Globally mounted shortcuts modal. Opens via the `codex:open-shortcuts`
-     window event, dispatched by single-key `?` and navigation help controls. -->
+<!-- Opened by `?` and the account menu through the `codex:open-shortcuts` window event. -->
 <ShortcutsModal />

@@ -1,4 +1,4 @@
-import { pick, fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
+import { fixture as adminFixture, SECTION_FIXTURES } from "./admin-fixtures";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from '@playwright/test';
 const rule = { enabled: true, retention_days: 30, max_bytes: 5 * 1024 ** 3, min_age_days: 7 };
@@ -21,52 +21,66 @@ async function fixture(page: Page, manage = true) {
       const value = req.postDataJSON(); writes.push({ engine, value }); policies[engine] = effective(value); return json(policies[engine]);
     }
     if (path === '/admin/authorization') return json({ mode: 'compatible', updated_at: null, would_deny: [] });
-    if (['auto-update', 'reverse-dns', 'api-keys-in-chat', 'insecure-approval'].includes(path.split('/').pop()!)) return json({ enabled: false });
+    if (['auto-update', 'reverse-dns', 'api-keys-in-chat'].includes(path.split('/').pop()!)) return json({ enabled: false });
     if (path === '/admin/overview') return json({ inactivity_window_days: 30 });
     return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   return { policies, writes, update: async () => { await expect.poll(() => !!emit).toBe(true); emit!(JSON.stringify({ type: 'settings.changed', payload: {}, ts: new Date().toISOString() })); } };
 }
+/** One engine's row; its name opens the editor below it. */
+function engineRule(page: Page, engine: string, label: string) {
+  const row = page.locator(`#session-housekeeping-${engine}`);
+  return { row, name: row.getByRole('button', { name: label, exact: true }), days: row.getByLabel('Keep for (days)'), save: row.getByRole('button', { name: 'Save', exact: true }) };
+}
 test('saves independent engine rules and validates minimum age', async ({ page }) => {
   const f = await fixture(page); await page.goto('/admin/settings#session-housekeeping');
-  const card = page.locator('#session-housekeeping'); await expect(card.getByLabel('Retention (days)')).toHaveValue('30');
-  await pick(page, card.getByLabel('Engine', { exact: true }), 'Grok');
-  await card.getByLabel('Retention (days)').fill('60');
-  await card.getByLabel('Budget (GiB)').fill('8');
-  await card.getByRole('button', { name: 'Save rule', exact: true }).click();
+  const grok = engineRule(page, 'grok', 'Grok'), codex = engineRule(page, 'codex', 'Codex');
+  await expect(grok.row).toContainText('After 30 days or 5 GiB');
+  await expect(grok.days).toHaveCount(0);
+  await grok.name.click(); await expect(grok.days).toHaveValue('30');
+  await grok.days.fill('60');
+  await grok.row.getByLabel('At most (GiB)').fill('8');
+  await grok.save.click();
   await expect.poll(() => f.writes.length).toBe(1);
   expect(f.writes[0]).toEqual({ engine: 'grok', value: { ...rule, retention_days: 60, max_bytes: 8 * 1024 ** 3 } });
-  await expect(card.getByText('Rule saved.')).toBeVisible();
-  await pick(page, card.getByLabel('Engine', { exact: true }), 'Codex'); await expect(card.getByLabel('Retention (days)')).toHaveValue('30');
-  await card.getByLabel('Minimum age under pressure (days)').fill('31'); await expect(card.getByRole('button', { name: 'Save rule', exact: true })).toBeDisabled();
+  await expect(grok.row.getByRole('form').getByRole('status')).toHaveText('Saved');
+  await grok.name.click(); await expect(grok.row.getByText('After 60 days or 8 GiB')).toBeVisible();
+  await codex.name.click(); await expect(codex.days).toHaveValue('30');
+  await codex.row.getByLabel('Never younger than (days)').fill('31'); await expect(codex.save).toBeDisabled();
+  await expect(codex.row.getByRole('alert')).toContainText('must not exceed “Keep for”');
 });
 test('names hosts whose cleanup has not completed for a week', async ({ page }) => {
   const f = await fixture(page);
   Object.assign(f.policies, { stalled: [{ host_id: 7, fqdn: 'one.example', engine: 'codex', reason: 'native_process_active', skipped_since: '2026-11-01T08:00:00Z' }] });
   await page.goto('/admin/settings#session-housekeeping');
   const row = page.getByRole('list', { name: 'Hosts without a completed cleanup' }).getByRole('listitem');
-  await expect(row).toContainText('one.example, Codex');
+  await expect(row).toContainText('one.example Codex');
   await expect(row).toContainText('the engine is always running there');
-  await expect(row.getByRole('link')).toHaveAttribute('href', '/admin/hosts/7?tab=operations');
+  await expect(row.getByRole('link')).toHaveAttribute('href', '/admin/hosts/7#host-housekeeping');
 });
 test('preserves drafts and blocks overwriting a remotely changed rule', async ({ page }) => {
   const f = await fixture(page); await page.goto('/admin/settings#session-housekeeping');
-  const card = page.locator('#session-housekeeping'); await expect(card.getByLabel('Retention (days)')).toHaveValue('30');
-  await card.getByLabel('Retention (days)').fill('45'); f.policies.codex = effective({ ...rule, retention_days: 60 }); await f.update();
-  await expect(card.getByText('The saved rule changed. Reload it before saving.')).toBeVisible(); await expect(card.getByLabel('Retention (days)')).toHaveValue('45');
-  await expect(card.getByRole('button', { name: 'Save rule', exact: true })).toBeDisabled();
-  await card.getByRole('button', { name: 'Reload saved rule' }).click(); await expect(card.getByLabel('Retention (days)')).toHaveValue('60'); expect(f.writes).toHaveLength(0);
+  const codex = engineRule(page, 'codex', 'Codex'); await codex.name.click(); await expect(codex.days).toHaveValue('30');
+  await codex.days.fill('45'); f.policies.codex = effective({ ...rule, retention_days: 60 }); await f.update();
+  await expect(codex.row.getByRole('alert')).toContainText('Saved values changed elsewhere. Your draft is kept'); await expect(codex.days).toHaveValue('45');
+  await expect(codex.save).toBeDisabled();
+  await codex.row.getByRole('button', { name: 'Undo changes' }).click(); await expect(codex.days).toHaveValue('60'); expect(f.writes).toHaveLength(0);
 });
 test('read-only operators cannot change housekeeping', async ({ page }) => {
   await fixture(page, false); await page.goto('/admin/settings#session-housekeeping');
-  const card = page.locator('#session-housekeeping'); await expect(card.getByLabel('Retention (days)')).toHaveValue('30'); await expect(card.getByLabel('Enable automatic housekeeping')).toBeDisabled(); await expect(card.getByRole('button', { name: 'Save rule', exact: true })).toBeDisabled();
+  const codex = engineRule(page, 'codex', 'Codex'); await codex.name.click();
+  await expect(codex.days).toHaveValue('30'); await expect(codex.days).toBeDisabled();
+  await expect(codex.row.getByRole('switch', { name: 'Delete old Codex sessions' })).toBeDisabled(); await expect(codex.save).toBeDisabled();
 });
-test('an unsaved rule cannot be dropped by switching engine', async ({ page }) => {
+test('an unsaved rule survives closing its row and work on another engine', async ({ page }) => {
   await fixture(page); await page.goto('/admin/settings#session-housekeeping');
-  const card = page.locator('#session-housekeeping'); await expect(card.getByLabel('Retention (days)')).toHaveValue('30');
-  await card.getByLabel('Retention (days)').fill('45');
-  await expect(card.getByLabel('Engine', { exact: true })).toBeDisabled();
-  await expect(card).toContainText('Save or reload this rule before switching engine.');
-  await card.getByRole('button', { name: 'Reload saved rule' }).click();
-  await expect(card.getByLabel('Engine', { exact: true })).toBeEnabled();
+  const codex = engineRule(page, 'codex', 'Codex'), claude = engineRule(page, 'claude', 'Claude');
+  await codex.name.click(); await codex.days.fill('45');
+  await codex.name.click(); await expect(codex.days).toHaveCount(0);
+  await expect(codex.row.getByText('Unsaved changes')).toBeVisible();
+  await claude.name.click(); await expect(claude.days).toHaveValue('30');
+  await expect(claude.row.getByText('Unsaved changes')).toHaveCount(0);
+  await codex.name.click(); await expect(codex.days).toHaveValue('45');
+  await codex.row.getByRole('button', { name: 'Undo changes' }).click(); await codex.name.click();
+  await expect(codex.row.getByText('After 30 days or 5 GiB')).toBeVisible();
 });

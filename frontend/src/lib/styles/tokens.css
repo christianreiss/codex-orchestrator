@@ -1,36 +1,49 @@
-/* The admin console resolves system and explicit theme preferences through ModeWatcher. */
+/* The admin console resolves system and explicit theme preferences through ModeWatcher.
+   Two layers carry every page: the canvas (navigation, window edge) and the
+   background (the panel all content sits on). Colour is spent on meaning only:
+   pine for the one action, selection and focus; amber for what needs the
+   operator; red for failure. */
 
-:root {
-  --background: 210 25% 98%;
-  --foreground: 222 47% 11%;
+/* `.light` on an element shows it in the light theme on a dark page: the previews of the theme choice. */
+:root, .light {
+  --canvas: 180 11% 94%;
+  --background: 0 0% 100%;
+  --foreground: 190 30% 10%;
   --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
+  --card-foreground: 190 30% 10%;
   --popover: 0 0% 100%;
-  --popover-foreground: 222 47% 11%;
-  --primary: 217 91% 42%;
+  --popover-foreground: 190 30% 10%;
+  --primary: 160 60% 22%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 214 25% 93%;
-  --secondary-foreground: 222 47% 11%;
-  --muted: 214 25% 94%;
-  --muted-foreground: 215 16% 36%;
-  --accent: 214 48% 93%;
-  --accent-foreground: 217 74% 30%;
-  --destructive: 0 72% 42%;
+  --secondary: 180 9% 93%;
+  --secondary-foreground: 190 30% 10%;
+  --muted: 180 12% 96%;
+  --muted-foreground: 207 11% 37%;
+  --accent: 160 32% 92%;
+  --accent-foreground: 162 60% 17%;
+  /* The filled "this needs you" mark with a number in it. A dot or a bar without words in it needs 3:1 against
+     the page and takes the deeper --attention-mark; text keeps --warning. */
+  --attention: 41 96% 60%;
+  --attention-foreground: 28 70% 12%;
+  --attention-mark: 33 95% 40%;
+  /* The dot of something that is working right now. */
+  --live: 156 64% 35%;
+  --destructive: 4 70% 42%;
   --destructive-foreground: 0 0% 100%;
-  --destructive-muted: 0 70% 95%;
-  --destructive-muted-foreground: 0 72% 32%;
-  --success: 142 71% 28%;
+  --destructive-muted: 6 76% 96%;
+  --destructive-muted-foreground: 4 72% 33%;
+  --success: 148 64% 26%;
   --success-foreground: 0 0% 100%;
-  --success-muted: 142 38% 93%;
-  --success-muted-foreground: 142 71% 22%;
-  --warning: 31 92% 32%;
+  --success-muted: 148 40% 93%;
+  --success-muted-foreground: 148 66% 20%;
+  --warning: 32 92% 31%;
   --warning-foreground: 0 0% 100%;
-  --warning-muted: 38 90% 94%;
-  --warning-muted-foreground: 31 92% 25%;
-  --info: 217 91% 42%;
+  --warning-muted: 42 92% 92%;
+  --warning-muted-foreground: 30 88% 24%;
+  --info: 214 42% 38%;
   --info-foreground: 0 0% 100%;
-  --info-muted: 214 75% 94%;
-  --info-muted-foreground: 217 74% 30%;
+  --info-muted: 208 34% 94%;
+  --info-muted-foreground: 214 46% 28%;
   /* Engine identity, the canonical set in docs/contracts/status-terms.json (Codex teal, Claude
      violet, Grok olive, Kimi magenta); each token renders to exactly the contract's hex. Each clears
      3:1 on every surface it is drawn on, CIEDE2000 >= 15 from every status colour, the quiet ink, the
@@ -43,66 +56,72 @@
   --persona-kimi: 328 76% 35%;
   /* Text on a persona fill (engine avatars, graph engine codes). */
   --persona-foreground: 0 0% 100%;
-  --border: 214 20% 85%;
-  --input: 215 20% 45%;
-  --ring: 217 91% 42%;
-  --radius: 6px;
-  --radius-sm: 4px;
-  --shadow: none;
-  --shadow-pop: 0 10px 24px hsl(222 47% 11% / 0.14);
-  --ease: ease;
-  --dur: 120ms;
-  --sidebar-bg: 222 47% 11%;
-  --sidebar-fg: 215 20% 82%;
-  --sidebar-active: 213 94% 68%;
+  --border: 190 12% 90%;
+  --input: 195 7% 53%;
+  --ring: 160 58% 30%;
+  --radius: 10px;
+  --radius-sm: 6px;
+  /* The thumb of a segmented control: lighter than its track in both themes. */
+  --raised: 0 0% 100%;
+  --shadow: 0 1px 2px hsl(190 30% 10% / 0.06);
+  --shadow-panel: 0 0 0 1px hsl(190 20% 20% / 0.05), 0 1px 3px hsl(190 30% 10% / 0.06);
+  --shadow-pop: 0 0 0 1px hsl(190 20% 20% / 0.07), 0 12px 32px -8px hsl(190 30% 10% / 0.22);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 150ms;
 }
 
 .dark {
-  --background: 222 47% 8%;
-  --foreground: 210 40% 96%;
-  --card: 222 35% 12%;
-  --card-foreground: 210 40% 96%;
-  --popover: 222 35% 12%;
-  --popover-foreground: 210 40% 96%;
-  --primary: 213 94% 68%;
-  --primary-foreground: 222 47% 9%;
-  --secondary: 222 26% 18%;
-  --secondary-foreground: 210 40% 96%;
-  --muted: 222 25% 17%;
-  --muted-foreground: 215 20% 70%;
-  --accent: 217 45% 19%;
-  --accent-foreground: 213 94% 78%;
-  --destructive: 0 76% 70%;
-  --destructive-foreground: 222 47% 9%;
-  --destructive-muted: 0 34% 17%;
-  --destructive-muted-foreground: 0 86% 78%;
-  --success: 142 62% 48%;
-  --success-foreground: 222 47% 9%;
-  --success-muted: 142 28% 16%;
-  --success-muted-foreground: 142 69% 73%;
-  --warning: 40 95% 62%;
-  --warning-foreground: 222 47% 9%;
-  --warning-muted: 36 37% 16%;
-  --warning-muted-foreground: 40 95% 72%;
-  --info: 213 94% 68%;
-  --info-foreground: 222 47% 9%;
-  --info-muted: 217 40% 18%;
-  --info-muted-foreground: 213 94% 78%;
+  --canvas: 190 16% 6%;
+  --background: 188 11% 10%;
+  --foreground: 170 14% 93%;
+  --card: 188 10% 12%;
+  --card-foreground: 170 14% 93%;
+  --popover: 188 10% 14%;
+  --popover-foreground: 170 14% 93%;
+  --primary: 158 46% 69%;
+  --primary-foreground: 164 50% 8%;
+  --secondary: 188 9% 17%;
+  --secondary-foreground: 170 14% 93%;
+  --muted: 188 10% 14%;
+  --muted-foreground: 190 8% 66%;
+  --accent: 164 24% 17%;
+  --accent-foreground: 158 48% 80%;
+  --attention: 41 92% 62%;
+  --attention-foreground: 28 70% 10%;
+  --attention-mark: 41 92% 62%;
+  --live: 154 52% 54%;
+  --destructive: 4 82% 72%;
+  --destructive-foreground: 4 60% 9%;
+  --destructive-muted: 4 34% 17%;
+  --destructive-muted-foreground: 6 86% 81%;
+  --success: 145 48% 53%;
+  --success-foreground: 150 60% 8%;
+  --success-muted: 148 28% 15%;
+  --success-muted-foreground: 146 52% 72%;
+  --warning: 40 92% 62%;
+  --warning-foreground: 28 70% 10%;
+  --warning-muted: 36 38% 15%;
+  --warning-muted-foreground: 40 92% 74%;
+  --info: 212 60% 73%;
+  --info-foreground: 214 60% 10%;
+  --info-muted: 212 24% 18%;
+  --info-muted-foreground: 210 62% 82%;
   /* Dark personas are lighter, so the text on them is the canvas ink, not white. */
   --persona-codex: 190 71% 56%;
   --persona-claude: 258 94% 72%;
   --persona-grok: 59 52% 40%;
   --persona-kimi: 308 46% 64%;
-  --persona-foreground: 222 47% 9%;
-  --border: 222 22% 24%;
-  --input: 215 20% 58%;
-  --ring: 213 94% 68%;
-  --sidebar-bg: 222 47% 6%;
-  --sidebar-fg: 215 20% 78%;
-  --sidebar-active: 213 94% 68%;
+  --persona-foreground: 190 40% 8%;
+  --border: 190 9% 20%;
+  --input: 190 7% 47%;
+  --ring: 158 46% 62%;
+  --raised: 188 8% 27%;
+  --shadow: 0 1px 2px hsl(190 40% 3% / 0.4);
+  --shadow-panel: 0 0 0 1px hsl(190 20% 80% / 0.06), 0 1px 3px hsl(190 40% 3% / 0.4);
+  --shadow-pop: 0 0 0 1px hsl(190 20% 80% / 0.09), 0 16px 40px -8px hsl(190 40% 2% / 0.7);
 }
 
 @media (prefers-contrast: more) {
-  :root { --border: 215 20% 58%; --input: 215 20% 42%; --muted-foreground: 215 16% 30%; }
-  .dark { --border: 215 20% 44%; --input: 215 20% 65%; --muted-foreground: 215 20% 78%; }
+  :root, .light { --border: 200 10% 58%; --input: 200 10% 40%; --muted-foreground: 207 16% 25%; }
+  .dark { --border: 190 8% 46%; --input: 190 7% 64%; --muted-foreground: 190 10% 78%; }
 }

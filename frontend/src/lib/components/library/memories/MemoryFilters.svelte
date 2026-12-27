@@ -1,49 +1,56 @@
 <script lang="ts">
-  /** Host, project and engine selects for the Toolbar. Flat toolbar content, no card. */
-  import FilterX from "@lucide/svelte/icons/filter-x";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import * as Select from "#lib/components/ui/select/index.ts";
+  /** Which memories to show: who finds them, one host, project or engine, and their tags. On a phone also list or map. */
+  import { MediaQuery } from "svelte/reactivity";
+  import { FilterMenu, FilterOptions, SegmentedControl } from "#lib/components/page/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { SCOPE_LABEL } from "#lib/components/memories/atlas-types.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
-  import { ALL, type MemoriesState } from "./memories-state.svelte";
+  import { cn } from "#lib/utils/cn.ts";
+  import { ALL, ALL_SCOPES, type MemoriesState } from "./memories-state.svelte";
 
   let { state }: { state: MemoriesState } = $props();
+  const phone = new MediaQuery("max-width: 639px");
+  const VIEWS = [{ value: "list", label: "List" }, { value: "map", label: "Map" }] as const;
+  const view = $derived(state.showMap ? "map" : "list");
+  const setView = (next: "list" | "map") => state.setMap(next === "map");
+
   const facets = $derived(state.facets);
+  // A chosen value stays in its list although nothing matches it any more, so it can be read and undone.
+  const withChosen = (options: { value: string; label: string }[], chosen: string) =>
+    chosen === ALL || options.some((option) => option.value === chosen) ? options : [...options, { value: chosen, label: chosen }];
+  const selects = $derived([
+    { name: "host" as const, label: "Host", all: "All hosts", value: state.hostFilter, options: facets.hosts.map((host) => ({ value: String(host.id), label: `${host.label} (${host.count})` })) },
+    { name: "project" as const, label: "Project", all: "All projects", value: state.projectFilter, options: facets.projects.map((project) => ({ value: project.slug, label: `${project.label} (${project.count})` })) },
+    { name: "engine" as const, label: "Engine", all: "All engines", value: state.engineFilter, options: state.engineFacets.map((engine) => ({ value: engine.value, label: `${engineLabel(engine.value)} (${engine.count})` })) },
+  ]);
+  const tags = $derived([
+    ...facets.tags.slice(0, 18),
+    ...state.selectedTags.filter((tag) => !facets.tags.slice(0, 18).some((known) => known.value === tag)).map((value) => ({ value, count: facets.tags.find((tag) => tag.value === value)?.count ?? 0 })),
+  ]);
 </script>
 
-<Select.Root type="single" value={state.hostFilter} onValueChange={(value) => state.setFilter("host", value || ALL)}>
-  <Select.Trigger class="w-36" aria-label="Filter by host">
-    <Select.Value placeholder="All hosts">
-      {state.hostFilter === ALL ? "All hosts" : facets.hosts.find((item) => String(item.id) === state.hostFilter)?.label ?? "Unknown host"}
-    </Select.Value>
-  </Select.Trigger>
-  <Select.Content>
-    <Select.Item value={ALL} label="All hosts">All hosts</Select.Item>
-    {#each facets.hosts as host (host.id)}<Select.Item value={String(host.id)} label={host.label}>{host.label} ({host.count})</Select.Item>{/each}
-  </Select.Content>
-</Select.Root>
-
-<Select.Root type="single" value={state.projectFilter} onValueChange={(value) => state.setFilter("project", value || ALL)}>
-  <Select.Trigger class="w-36" aria-label="Filter by project">
-    <Select.Value placeholder="All projects">
-      {state.projectFilter === ALL ? "All projects" : facets.projects.find((item) => item.slug === state.projectFilter)?.label ?? state.projectFilter}
-    </Select.Value>
-  </Select.Trigger>
-  <Select.Content>
-    <Select.Item value={ALL} label="All projects">All projects</Select.Item>
-    {#each facets.projects as project (project.slug)}<Select.Item value={project.slug} label={project.label}>{project.label} ({project.count})</Select.Item>{/each}
-  </Select.Content>
-</Select.Root>
-
-<Select.Root type="single" value={state.engineFilter} onValueChange={(value) => state.setFilter("engine", value || ALL)}>
-  <Select.Trigger class="w-32" aria-label="Filter by engine">
-    <Select.Value placeholder="All engines">{state.engineFilter === ALL ? "All engines" : engineLabel(state.engineFilter)}</Select.Value>
-  </Select.Trigger>
-  <Select.Content>
-    <Select.Item value={ALL} label="All engines">All engines</Select.Item>
-    {#each state.engineFacets as engine (engine.value)}<Select.Item value={engine.value} label={engineLabel(engine.value)}>{engineLabel(engine.value)} ({engine.count})</Select.Item>{/each}
-  </Select.Content>
-</Select.Root>
-
-{#if state.hasFilters}
-  <Button size="sm" variant="ghost" onclick={() => state.clearFilters()}><FilterX class="h-4 w-4" />Clear filters</Button>
-{/if}
+{#if !phone.current}<SegmentedControl label="Show memories as" options={VIEWS} value={view} onChange={setView} />{/if}
+<FilterMenu active={state.filterCount} onClear={() => state.clearFilters(true)}>
+  {#if phone.current}<FilterOptions label="Show memories as" options={VIEWS} value={view} onChange={setView} />{/if}
+  <FilterOptions label="Who finds them" options={ALL_SCOPES.map((scope) => ({ value: scope, label: SCOPE_LABEL[scope], amount: state.totals[scope] }))} value={state.scopes} onChange={(scope) => state.toggleScope(scope)} />
+  <div class="space-y-2">
+    {#each selects as select (select.name)}
+      <div class="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-2">
+        <span class="text-body text-muted-foreground" id="memory-filter-{select.name}">{select.label}</span>
+        <SimpleSelect class="w-full min-w-0" aria-labelledby="memory-filter-{select.name}" value={select.value} options={[{ value: ALL, label: select.all }, ...withChosen(select.options, select.value)]} onValueChange={(value) => state.setFilter(select.name, value || ALL)} />
+      </div>
+    {/each}
+  </div>
+  {#if tags.length}
+    <div role="group" aria-labelledby="memory-filter-tags">
+      <p class="section-label mb-2" id="memory-filter-tags">Tags</p>
+      <div class="flex flex-wrap gap-1.5">
+        {#each tags as tag (tag.value)}
+          {@const on = state.selectedTags.includes(tag.value)}
+          <button type="button" class={cn("inline-flex min-h-7 items-center gap-1.5 rounded-md px-2 text-body-sm outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring", on ? "bg-accent font-medium text-accent-foreground" : "bg-secondary text-muted-foreground hover:text-foreground")} aria-pressed={on} onclick={() => state.toggleTag(tag.value)}>{tag.value}<span class="tabular-nums opacity-70">{tag.count}</span></button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+  {#if state.truncatedFacetNames}<p class="text-caption text-muted-foreground">Only the 200 most used {state.truncatedFacetNames} are listed.</p>{/if}
+</FilterMenu>

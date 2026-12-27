@@ -1,62 +1,67 @@
 <script lang="ts">
-  import { formatDateTime } from "#lib/utils/format.ts";
-  import { createMutation, useQueryClient } from "@tanstack/svelte-query";
+  /**
+   * A new app key: its name and the API the app was made for. Who answers and when it expires wait under
+   * More options. Then the key itself, shown this one time with the addresses the app needs. Nothing
+   * closes while the key is being made, and a refusal keeps what was typed.
+   */
   import { untrack } from "svelte";
-  import { toast } from "svelte-sonner";
-  import KeyRound from "@lucide/svelte/icons/key-round";
-  import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { createMutation, useQueryClient } from "@tanstack/svelte-query";
+  import ChoiceList from "#lib/components/access/ChoiceList.svelte";
+  import CopyValue from "#lib/components/access/CopyValue.svelte";
+  import KeyOnceDialog from "#lib/components/access/KeyOnceDialog.svelte";
+  import SideSheet from "#lib/components/access/SideSheet.svelte";
+  import { Fact, Facts, MoreOptions } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
-  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import { keysApi, keyQueryKeys } from "#lib/api/keys.ts";
   import { apiSurfacesQuery, apiStateQuery, engineStateQuery, apiSurfacesQueryKey } from "#lib/api/settings.ts";
   import { providerKeysQuery } from "#lib/api/provider-keys.ts";
   import type { AdminApiKeyCreated, ApiKeyEngine, ApiSurfaceRow, CreateApiKeyPayload } from "#lib/api/types.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
+  import AnsweredBy from "./AnsweredBy.svelte";
   import BackendPicker from "./BackendPicker.svelte";
-  import BackendSummary from "./BackendSummary.svelte";
-  import { FORMAT_LABEL, BACKEND_LABEL, connectionUrls, curlExample, summaryContext } from "./connection";
-  import { GATEWAY_SURFACES, backendSummary, draftRoute, effectiveRoute, keyDraft, keySurface, newKeyDraft, newKeyRoute, surfaceStatus, usesSubscription, type BackendDraft, type EffectiveRoute } from "./gateway-model";
+  import { BACKEND_LABEL, connectionUrls, curlExample, summaryContext } from "./connection";
+  import { GATEWAY_SURFACES, backendSummary, draftRoute, effectiveRoute, keyApiLabel, keyDraft, keySurface, newKeyDraft, newKeyRoute, surfaceStatus, usesProvider, usesSubscription, type BackendDraft, type EffectiveRoute } from "./gateway-model";
 
-  type Props = {
-    open: boolean;
-    defaultEngine?: ApiKeyEngine;
-    onOpenChange?: (open: boolean) => void;
-  };
-  let { open = $bindable(false), defaultEngine = "openai", onOpenChange }: Props = $props();
+  type Props = { open: boolean; defaultEngine?: ApiKeyEngine; onOpenChange: (open: boolean) => void };
+  let { open, defaultEngine = "openai", onOpenChange }: Props = $props();
+
   const qc = useQueryClient();
   const surfaces = apiSurfacesQuery();
   const engines = engineStateQuery();
   const apiState = apiStateQuery();
+  const keysQuery = providerKeysQuery();
+
   let format = $state<ApiKeyEngine>("openai");
   /** What the operator picked; null until then. */
   let chosen = $state.raw<BackendDraft | null>(null);
   let name = $state("");
-  let expiresEnabled = $state(false);
+  let expires = $state(false);
   let expiresAt = $state("");
+  let more = $state(false);
+  let errors = $state<{ name?: string; expiry?: string }>({});
   // Gate dismissal synchronously, before mutation observers publish pending.
   let creating = $state(false);
-  let issued = $state<AdminApiKeyCreated | null>(null);
-  let issuedConnection = $state<{ format: ApiKeyEngine; baseUrl: string } | null>(null);
-  const selected = $derived(surfaces.data?.surfaces.find(row => row.surface === keySurface(format)));
-  const origin = $derived(typeof window === "undefined" ? "" : window.location.origin);
-  const baseUrl = $derived(selected ? `${origin}${selected.base_path}` : "");
+  let issued = $state.raw<{ key: AdminApiKeyCreated; format: ApiKeyEngine; baseUrl: string } | null>(null);
+
+  const rowOf = (engine: ApiKeyEngine) => surfaces.data?.surfaces.find((row) => row.surface === keySurface(engine));
+  const selected = $derived(rowOf(format));
   const engineRows = $derived(engines.data?.engines ?? []);
-  const keysQuery = providerKeysQuery();
   const engineEnabled = (engine: string) => engineRows.find((entry) => entry.engine === engine)?.enabled;
   const context = $derived(summaryContext(engineEnabled, keysQuery.data?.keys));
   /** Until something is picked the key follows its API, or starts on an engine that is on when nobody answers the API. */
   const draft = $derived(chosen ?? newKeyDraft(selected, context, engineRows.filter((entry) => entry.enabled).map((entry) => entry.engine)));
   /** The route this key will get: its own, or the API's. */
   const route = $derived(draftRoute(draft, selected));
+  const summary = $derived(backendSummary(route, selected, context));
   /** A picked engine must be on; following the API is only left without an answer when no engine is on. */
   const engineReady = $derived(draft.mode === "follow" || !usesSubscription(route.answer) || (route.backend !== null && engineEnabled(route.backend) === true));
-  /** Serving state of a key's route on its API (one rule with the Endpoints summary and Routing). */
-  function keyStatus(row: ApiSurfaceRow, keyRoute: EffectiveRoute) {
-    return surfaceStatus(row, { allTrafficOff: apiState.data?.disabled, engineEnabled, engineLabel: (engine) => BACKEND_LABEL[engine] }, keyRoute);
-  }
+  const statusOf = (row: ApiSurfaceRow, keyRoute: EffectiveRoute) => surfaceStatus(row, { allTrafficOff: apiState.data?.disabled, engineEnabled, engineLabel: (engine) => BACKEND_LABEL[engine] }, keyRoute);
+
   const setupError = $derived(surfaces.isError || engines.isError || apiState.isError);
   const setupReady = $derived.by(() => {
     // Read every query's data before testing readiness. Query observers track
@@ -65,188 +70,136 @@
     const stateData = apiState.data;
     return Boolean(selected && engineData && stateData && !setupError);
   });
-  const draftStatus = $derived(selected && setupReady ? keyStatus(selected, route) : null);
-  const canSubmit = $derived(Boolean(name.trim()) && setupReady && !creating && engineReady);
-  const connection = $derived(issuedConnection);
-  const urls = $derived(connection ? connectionUrls(connection.format, connection.baseUrl) : []);
-  const example = $derived(connection && issued ? curlExample(connection.format, connection.baseUrl, issued.key) : "");
-  const connectionSurface = $derived(surfaces.data?.surfaces.find(row => row.surface === (connection ? keySurface(connection.format) : "")));
-  const connectionRoute = $derived(issued ? effectiveRoute(issued.record, connectionSurface) : null);
-  const connectionOrigin = $derived(issued && keyDraft(issued.record, connectionSurface).mode !== "follow" ? "Own choice" : "Follows API");
-  const availability = $derived.by(() => {
-    if (setupError) return "Status unavailable";
-    if (!apiState.data || !connectionSurface || !engines.data || !connectionRoute) return "Checking availability…";
-    const status = keyStatus(connectionSurface, connectionRoute);
-    if (status.tone === "ok") return "Enabled";
-    return status.tone === "degraded" ? `Enabled. ${status.detail}` : status.detail;
-  });
 
-  const createMut = createMutation<AdminApiKeyCreated, Error, {
-    format: ApiKeyEngine; payload: CreateApiKeyPayload; baseUrl: string;
-  }>(() => ({
+  /** What is worth knowing before the key exists: that it cannot be used yet, or that it costs. */
+  const note = $derived.by(() => {
+    if (!selected || !setupReady) return null;
+    const status = statusOf(selected, route);
+    if (apiState.data?.disabled) return { warn: true, text: "All API traffic is off. The key works once it is back on." };
+    if (selected.disabled) return { warn: true, text: `The ${keyApiLabel(format)} API is switched off. The key works once it is on.` };
+    if (status.serving === false) return { warn: true, text: `${status.detail} Until then requests with this key fail.` };
+    if (status.tone === "degraded") return { warn: true, text: status.detail };
+    if (!chosen && draft.mode !== "follow") return { warn: false, text: `Nobody answers this API now, so ${summary.title} answers this key.` };
+    if (usesProvider(route.answer)) return { warn: false, text: route.answer === "credit-drain" ? `Spends the monthly credit of your ${selected.provider_label} keys.` : `Requests with this key are billed to your ${selected.provider_label} account.` };
+    return null;
+  });
+  const expiry = $derived(expires ? (expiresAt ? `expires ${formatDateTime(new Date(expiresAt))}` : "expires") : "never expires");
+
+  const createMut = createMutation<AdminApiKeyCreated, Error, { format: ApiKeyEngine; payload: CreateApiKeyPayload; baseUrl: string }>(() => ({
     mutationFn: ({ format, payload }) => keysApi.create(format, payload),
     onSettled: () => { creating = false; },
-    onSuccess: (data, vars) => {
-      issuedConnection = { format: vars.format, baseUrl: vars.baseUrl };
-      issued = data;
+    onSuccess: (key, vars) => {
+      issued = { key, format: vars.format, baseUrl: vars.baseUrl };
       void qc.invalidateQueries({ queryKey: keyQueryKeys.list(vars.format) });
       void qc.invalidateQueries({ queryKey: apiSurfacesQueryKey });
     },
   }));
 
   $effect(() => {
-    if (open) {
-      format = defaultEngine;
-      chosen = null;
-      name = "";
-      expiresEnabled = false;
-      expiresAt = "";
-      issued = null;
-      creating = false;
-      issuedConnection = null;
-      untrack(() => createMut.reset());
-    }
+    if (!open) return;
+    format = defaultEngine;
+    chosen = null;
+    name = "";
+    expires = false;
+    expiresAt = "";
+    more = false;
+    errors = {};
+    creating = false;
+    issued = null;
+    untrack(() => createMut.reset());
   });
 
-  function handleSubmit(event: SubmitEvent) {
-    event.preventDefault();
-    if (!canSubmit) return;
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    const date = expiresEnabled && expiresAt ? new Date(expiresAt) : null;
-    if (expiresEnabled && (!date || Number.isNaN(date.getTime()) || date.getTime() <= Date.now())) {
-      toast.error("Choose a future expiration date and time");
-      return;
-    }
+  function submit(): void {
+    if (!setupReady || !engineReady || creating || !selected) return;
+    const date = expires && expiresAt ? new Date(expiresAt) : null;
+    errors = {
+      name: name.trim() ? undefined : "Name the key, for example after the app that uses it.",
+      expiry: expires && !(date && date.getTime() > Date.now()) ? "Choose a date and time in the future." : undefined,
+    };
+    if (errors.expiry) more = true;
+    if (errors.name || errors.expiry) return;
     creating = true;
     // A key that follows the API sends no route at all.
-    createMut.mutate({ format, baseUrl, payload: { name: trimmed, ...newKeyRoute(draft), expires_at: date?.toISOString() ?? null } });
+    createMut.mutate({ format, baseUrl: `${window.location.origin}${selected.base_path}`, payload: { name: name.trim(), ...newKeyRoute(draft), expires_at: date?.toISOString() ?? null } });
   }
 
-  function chooseFormat(value: string) {
-    format = value as ApiKeyEngine;
+  function chooseFormat(value: ApiKeyEngine): void {
+    format = value;
     // Another API has another provider and another default, so only a chosen engine carries over.
     if (chosen?.mode !== "subscription") chosen = null;
   }
 
-  function handleDialogOpenChange(next: boolean) {
-    if (!next && creating) { open = true; return; }
-    open = next;
-    if (!next) { issued = null; issuedConnection = null; createMut.reset(); }
-    onOpenChange?.(next);
-  }
+  const FOR: Record<ApiKeyEngine, string> = { openai: "Most apps", claude: "Apps made for Claude", grok: "Apps made for Grok", kimi: "Apps made for Kimi" };
+
+  const record = $derived(issued?.key.record);
+  const issuedRow = $derived(issued ? rowOf(issued.format) : undefined);
+  const issuedRoute = $derived(record ? effectiveRoute(record, issuedRow) : null);
+  const issuedSummary = $derived(issuedRoute ? backendSummary(issuedRoute, issuedRow, context) : null);
+  const urls = $derived(issued ? connectionUrls(issued.format, issued.baseUrl) : []);
+  const example = $derived(issued ? curlExample(issued.format, issued.baseUrl, issued.key.key) : "");
+  /** Why the new key does not work yet; nothing while it does. */
+  const blocked = $derived.by(() => {
+    if (!issuedRow || !issuedRoute || !apiState.data) return null;
+    const status = statusOf(issuedRow, issuedRoute);
+    return status.tone === "ok" || status.tone === "unknown" ? null : status.detail;
+  });
 </script>
 
-<Dialog.Root bind:open={() => open, handleDialogOpenChange}>
-  <Dialog.Content size="wide" class="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:p-0">
-    <Dialog.Header class="shrink-0 border-b p-5 pr-14 text-left sm:p-6 sm:pr-14">
-      <Dialog.Title class="flex items-center gap-2">
-        <KeyRound class="h-5 w-5 {issued ? 'text-success' : 'text-muted-foreground'}" />
-        {issued ? "Key created" : "New API key"}
-      </Dialog.Title>
-      <Dialog.Description>
-        {#if issued}Connection details for <span class="font-medium break-all">{issued.record.name}</span>. Copy the full key now; it is shown only once.
-        {:else}The frontend is the API your application talks to. The backend is who answers its requests.{/if}
-      </Dialog.Description>
-    </Dialog.Header>
-
-    <div class="min-h-0 overflow-y-auto p-5 sm:p-6">
-      {#if issued && connection}
-        <div class="grid min-w-0 gap-6 md:grid-cols-2">
-          <section class="min-w-0 space-y-4" aria-label="Key details">
-            <div class="rounded-md border bg-muted/40 p-4">
-              <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h3 class="text-body font-semibold">API key</h3>
-                <CopyButton value={issued.key} label="Copy key" copiedLabel="Copied" size="sm" />
-              </div>
-              <code class="block break-all font-mono text-body" data-testid="issued-key">{issued.key}</code>
-              <p class="mt-3 text-caption text-muted-foreground">Save this key before closing. If you lose it, create a replacement.</p>
-            </div>
-            <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-body">
-              <dt class="text-muted-foreground">API</dt><dd>{FORMAT_LABEL[connection.format]}</dd>
-              <dt class="text-muted-foreground">Answered by</dt><dd>{#if connectionRoute}<BackendSummary summary={backendSummary(connectionRoute, connectionSurface, context)} origin={connectionOrigin} />{/if}</dd>
-              <dt class="text-muted-foreground">Expires</dt><dd>{issued.record.expires_at ? formatDateTime(issued.record.expires_at) : "Never"}</dd>
-              <dt class="text-muted-foreground">Availability</dt><dd><span role="status">{availability}</span></dd>
-            </dl>
-            <p class="text-caption text-muted-foreground">{connectionOrigin === "Own choice" ? "This key keeps its own choice when the API's changes." : "This key follows the API, also when somebody else answers it later."} Change it later in the key list, under Answered by.</p>
-          </section>
-          <section class="min-w-0 space-y-3" aria-label="Connection URLs">
-            <h3 class="text-body font-semibold">Connect your application</h3>
-            {#each urls as url (url.label)}
-              <div class="min-w-0">
-                <div class="mb-1 flex items-center justify-between gap-2">
-                  <span class="text-caption font-medium">{url.label}{url.label === "Base URL" ? " · SDK setting" : ""}</span>
-                  <CopyButton value={url.value} label="Copy" subject={url.label} copiedLabel="Copied" variant="ghost" size="sm" class="shrink-0" />
-                </div>
-                <code class="block break-all rounded-md border bg-muted/40 px-3 py-2 font-mono text-caption">{url.value}</code>
-              </div>
-            {/each}
-          </section>
-        </div>
-        <details class="mt-5 min-w-0 rounded-md border p-4">
-          <summary class="cursor-pointer text-body font-medium">Try a request with curl</summary>
-          <p class="mt-3 text-caption text-muted-foreground">Replace MODEL_ID_FROM_MODELS_URL with an ID returned by the Models URL. The base URL above is for SDK configuration; this example uses a complete request URL.</p>
-          <div class="my-2 flex justify-end"><CopyButton value={example} label="Copy curl example" size="sm" /></div>
-          <pre class="whitespace-pre-wrap break-all font-mono text-caption">{example}</pre>
-        </details>
-      {:else}
-        <form id="new-api-key" onsubmit={handleSubmit}>
-          <fieldset disabled={creating} class="grid min-w-0 gap-6 md:grid-cols-2">
-            <div class="min-w-0 space-y-5">
-              <div class="grid gap-2">
-                <Label for="key-name">Name</Label>
-                <Input id="key-name" bind:value={name} placeholder="e.g. CI runner, laptop" required autocomplete="off" />
-              </div>
-              <div class="grid gap-2">
-                <Label for="key-format">API</Label>
-                <SimpleSelect
-                  id="key-format"
-                  class="w-full"
-                  value={format}
-                  options={GATEWAY_SURFACES.map((entry) => ({ value: entry.keys, label: FORMAT_LABEL[entry.keys] }))}
-                  disabled={creating}
-                  aria-describedby="key-format-hint"
-                  onValueChange={chooseFormat}
-                />
-                <p id="key-format-hint" class="text-caption text-muted-foreground">Matches your application’s SDK and request format. Fixed once the key exists.</p>
-              </div>
-              <div class="grid gap-2">
-                <h3 class="text-body-sm font-medium">Who answers</h3>
-                <BackendPicker id="key-backend" {draft} surface={selected} allowFollow disabled={!setupReady || creating} onChange={(next) => { chosen = next; }} />
-              </div>
-            </div>
-            <div class="min-w-0 space-y-5">
-              <div class="rounded-md border bg-muted/40 p-4">
-                <h3 class="text-body font-semibold">Connection preview</h3>
-                <p class="mt-1 text-caption text-muted-foreground">Base URL for your SDK</p>
-                {#if baseUrl}<code class="mt-3 block break-all font-mono text-caption">{baseUrl}</code>{/if}
-                <div class="mt-3"><BackendSummary summary={backendSummary(route, selected, context)} origin={draft.mode === "follow" ? "Follows API" : "Own choice"} /></div>
-                <p class="mt-2 text-caption text-muted-foreground">{!setupReady ? "Loading connection settings…" : draftStatus?.tone === "ok" ? "API traffic is enabled." : draftStatus?.tone === "degraded" ? `API traffic is enabled. ${draftStatus.detail}` : apiState.data?.disabled ? "All API traffic is disabled. You can create a key now and enable traffic in the Routing tab." : selected?.disabled ? "This API is disabled. You can create a key now and enable it in the Routing tab." : `${draftStatus?.detail ?? ""} Until then this key's requests fail.`}</p>
-              </div>
-              <div class="flex items-center justify-between gap-3 rounded-md border p-3">
-                <div><Label for="key-expires-toggle">Expires</Label><p class="text-caption text-muted-foreground">Off = never expires.</p></div>
-                <Switch id="key-expires-toggle" aria-label="Set an expiration date" checked={expiresEnabled} onCheckedChange={(v) => (expiresEnabled = v)} disabled={creating} />
-              </div>
-              {#if expiresEnabled}
-                <div class="grid gap-2"><Label for="key-expires">Expiration date &amp; time</Label><Input id="key-expires" type="datetime-local" bind:value={expiresAt} required /></div>
-              {/if}
-              <p class="text-caption text-muted-foreground">The full key and copyable connection URLs appear after creation.</p>
-            </div>
-          </fieldset>
-          {#if setupError}
-            <div role="alert" class="mt-4 text-body text-destructive">Could not load connection settings. <Button type="button" variant="link" onclick={() => { void surfaces.refetch(); void engines.refetch(); void apiState.refetch(); }}>Retry</Button></div>
-          {/if}
-          {#if createMut.isError}<p role="alert" class="mt-4 text-body text-destructive">Failed to create key: {createMut.error.message}</p>{/if}
-        </form>
-      {/if}
+<SideSheet open={open && !issued} onOpenChange={(next) => { if (!next && !creating) onOpenChange(false); }} title="New app key" onsubmit={submit}>
+  <FormField id="key-name" label="Name" error={errors.name}>
+    {#snippet children(f)}<Input id="key-name" bind:value={name} placeholder="CI runner" maxlength={255} autocomplete="off" disabled={creating} aria-invalid={f.invalid} aria-describedby={f.describedBy} />{/snippet}
+  </FormField>
+  <div class="grid gap-1.5">
+    <p class="text-body font-medium" aria-hidden="true">API</p>
+    <ChoiceList label="API" columns={2} choices={GATEWAY_SURFACES.map((entry) => ({ value: entry.keys, label: entry.label, description: FOR[entry.keys] }))} value={format} onChange={chooseFormat} disabled={creating} describedBy="key-api-hint" />
+    <p id="key-api-hint" class="text-body-sm text-muted-foreground">Choose the one your app speaks. It stays with the key.</p>
+  </div>
+  <MoreOptions bind:open={more} summary={setupReady ? `${summary.title} answers, ${expiry}` : undefined}>
+    <div class="grid gap-1.5">
+      <p class="text-body font-medium" aria-hidden="true">Who answers</p>
+      <BackendPicker id="key-backend" {draft} surface={selected} allowFollow disabled={!setupReady || creating} onChange={(next) => { chosen = next; }} />
     </div>
+    <div class="flex min-h-9 items-center justify-between gap-4">
+      <Label for="key-expires-toggle">Expires</Label>
+      <Switch id="key-expires-toggle" bind:checked={expires} disabled={creating} />
+    </div>
+    {#if expires}
+      <FormField id="key-expires" label="Expires on" error={errors.expiry}>
+        {#snippet children(f)}<Input id="key-expires" type="datetime-local" bind:value={expiresAt} disabled={creating} aria-invalid={f.invalid} aria-describedby={f.describedBy} />{/snippet}
+      </FormField>
+    {/if}
+  </MoreOptions>
+  <p role="status" class={["rounded-lg px-4 py-3 text-body-sm empty:hidden", note?.warn ? "bg-warning-muted text-warning-muted-foreground" : "bg-muted"]}>{note?.text ?? ""}</p>
+  {#if setupError}
+    <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-destructive-muted px-4 py-3 text-body-sm text-destructive-muted-foreground">Could not load the APIs.<Button type="button" variant="outline" size="sm" onclick={() => { void surfaces.refetch(); void engines.refetch(); void apiState.refetch(); }}>Retry</Button></div>
+  {/if}
+  {#if createMut.isError}<p role="alert" class="rounded-lg bg-destructive-muted px-4 py-3 text-body-sm text-destructive-muted-foreground">Could not create the key: {createMut.error.message}</p>{/if}
 
-    <Dialog.Footer class="shrink-0 border-t p-5 sm:p-6">
-      {#if issued}<Button onclick={() => handleDialogOpenChange(false)}>Done</Button>
-      {:else}
-        <Button type="button" variant="outline" onclick={() => handleDialogOpenChange(false)} disabled={creating}>Cancel</Button>
-        <Button type="submit" form="new-api-key" disabled={!canSubmit}>{creating ? "Creating…" : "Create key"}</Button>
-      {/if}
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
+  {#snippet footer()}
+    <Button variant="outline" disabled={creating} onclick={() => onOpenChange(false)}>Cancel</Button>
+    <Button type="submit" disabled={creating || !setupReady || !engineReady}>{creating ? "Creating…" : "Create key"}</Button>
+  {/snippet}
+</SideSheet>
+
+<KeyOnceDialog open={open && issued !== null} title="Key created" description={`Copy the key for ${record?.name ?? "the app"} now. It is not shown again.`} value={issued?.key.key ?? ""} testId="issued-key" onClose={() => onOpenChange(false)} onClosed={() => { issued = null; createMut.reset(); }}>
+  {#if issued && record}
+    <div class="min-w-0">
+      {#if urls[0]}<CopyValue {...urls[0]} class="border-y" />{/if}
+      <Facts label="Key details">
+        {#if issuedSummary}<Fact label="Answered by"><AnsweredBy engine={issuedSummary.engine} title={issuedSummary.title} detail={[issuedSummary.engine ? "" : issuedSummary.detail, keyDraft(record, issuedRow).mode === "follow" ? "" : "Own choice"].filter(Boolean).join(" · ") || undefined} /></Fact>{/if}
+        {#if record.expires_at}<Fact label="Expires" value={formatDateTime(record.expires_at)} />{/if}
+      </Facts>
+    </div>
+    {#if blocked}<p role="status" class="rounded-lg bg-warning-muted px-4 py-3 text-body-sm text-warning-muted-foreground">{blocked}</p>{/if}
+    <MoreOptions label="More addresses and an example">
+      <div class="divide-y">{#each urls.slice(1) as url (url.label)}<CopyValue {...url} />{/each}</div>
+      <div class="min-w-0 rounded-lg bg-muted py-3 pl-4 pr-3">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <p class="text-body-sm text-muted-foreground">Try it with curl. Take a model ID from the Models URL.</p>
+          <CopyButton value={example} variant="ghost" size="icon" subject="curl example" class="shrink-0" toastMessage="curl example copied" />
+        </div>
+        <pre class="whitespace-pre-wrap break-all font-mono text-caption">{example}</pre>
+      </div>
+    </MoreOptions>
+  {/if}
+</KeyOnceDialog>

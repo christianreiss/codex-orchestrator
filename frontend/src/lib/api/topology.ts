@@ -22,7 +22,6 @@ import type * as Wire from "../../../../api/src/services/topology/types.ts";
 
 export type CommunicatorHealth = Wire.CommunicatorHealth;
 export type AssociationState = Wire.AssociationState;
-export type TopologyServer = Wire.TopologyServerNode;
 export type TopologyCommunicator = Wire.TopologyCommunicatorNode;
 export type ActionAvailability = Wire.ActionAvailability;
 export type TopologyAssociation = Wire.TopologyAssociation;

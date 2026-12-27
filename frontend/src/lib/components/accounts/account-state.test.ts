@@ -9,7 +9,7 @@ const {
   loginHealthOf, drainBadge, configuredReserve, reservePercent, usageCells, signInName, poolDetailText,
   runningDrainElsewhere, isStranded, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse, renewalState, renewalPlanned, renewsText,
-  poolResets, poolResetOrderText, untilPrecise, drainFacts, windowFull, poolAtLimit, notSwitchTargetsText,
+  poolResets, untilPrecise, drainFacts, windowFull, poolAtLimit, notSwitchTargetsText,
   atLimitWarns, atLimitText, backTime, inUseText, staleReadingText, drainRefusedMessage, silentUsageHosts, usageSilenceText, usageSilenceWarns,
 } = (await import(mod)) as typeof import("./account-state");
 
@@ -742,7 +742,6 @@ describe("pool resets", () => {
       ["Private", "weekly", "5 days"],
       ["Cod", "weekly", "7 days"],
     ]);
-    assert.equal(poolResetOrderText(pool, now), "Weekly resets: Bay in 3 days, Private in 5 days, Cod in 7 days.");
   });
 
   it("adds the next 5-hour reset where an account still has that window, and skips passed or unread windows", () => {
@@ -753,11 +752,6 @@ describe("pool resets", () => {
       account({ id: 10, label: "Paused", state: "paused", usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: 5, weekly_resets_at: "2026-12-02T00:00:00Z" } }),
     ])[0]!;
     assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window]), [["Private", "short"], ["Private", "weekly"], ["Cod", "weekly"]]);
-  });
-
-  it("says nothing without a known reset, and lists no order for a single one", () => {
-    const pool = enginePools([weekly(1, "Private", null), weekly(2, "Other", "2026-12-03T07:30:00Z")])[0]!;
-    assert.equal(poolResetOrderText(pool, now), "");
   });
 });
 

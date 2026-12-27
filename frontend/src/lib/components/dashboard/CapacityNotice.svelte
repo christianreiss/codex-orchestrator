@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
   /**
    * Shown only while the server is close to one of its record limits: past the
    * limit it refuses new records, and only the operator can make room. Reads
@@ -7,6 +6,7 @@
    */
   import { resolve } from "$app/paths";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { Notice } from "#lib/components/page/index.ts";
   import { setupStatusQuery } from "#lib/api/setup.ts";
 
   const setup = setupStatusQuery();
@@ -15,12 +15,7 @@
 </script>
 
 {#if capacity}
-  <section class="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning-muted px-3 py-2" aria-labelledby="capacity-title">
-    <WarningIcon class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-    <div class="min-w-0 flex-1">
-      <h2 id="capacity-title" class="text-h2">The server is running out of room for records</h2>
-      <p class="text-body-sm text-warning-muted-foreground">{capacity.detail}.{#if cleanupOff}{" "}Automatic cleanup of server history is off.{/if}</p>
-    </div>
-    <Button variant="outline" size="sm" href={resolve("settings?group=retention")}>{cleanupOff ? "Turn on cleanup" : "Review retention"}</Button>
-  </section>
+  <Notice tone="warning" title="The server is running out of room for records" description={`${capacity.detail}.${cleanupOff ? " Automatic cleanup of server history is off." : ""}`}>
+    {#snippet action()}<Button variant="outline" size="sm" href={resolve("settings?group=retention")}>{cleanupOff ? "Turn on cleanup" : "Review retention"}</Button>{/snippet}
+  </Notice>
 {/if}

@@ -1,13 +1,7 @@
 import { toast } from "svelte-sonner";
+import { copyTextToClipboard } from "./copy-text.ts";
 
-export async function copyTextToClipboard(value: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export { copyTextToClipboard };
 
 export async function autoCopyText(
   value: string,

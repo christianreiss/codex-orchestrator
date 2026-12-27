@@ -486,6 +486,16 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "plans.changed": [["plans"]],
 };
 
+/**
+ * A change that is audited adds a row to the activity log, and the log publishes nothing of its own:
+ * the events that come with such a change refresh an open Activity page.
+ */
+const AUDITED_EVENTS = [
+  "settings.changed", "engine.state.changed", "host.updated", "host.created", "host.deleted", "host.pruned", "accounts.updated",
+  "agents.stored", "skill.updated", "memory.changed", "apikey.updated", "provider_key.changed", "version.wrapper_rollout", "insecure.approval.changed",
+] as const;
+for (const event of AUDITED_EVENTS) DEFAULT_INVALIDATIONS[event].push(["logs", "events"]);
+
 /** WS event types whose payload contains a `slug` we use to scope invalidation. */
 const PROJECT_SCOPED_EVENTS = new Set<string>([
   "project.changed",

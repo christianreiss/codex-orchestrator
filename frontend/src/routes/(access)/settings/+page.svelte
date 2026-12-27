@@ -1,56 +1,50 @@
 <script lang="ts">
+  /**
+   * `/settings` is the index of everything that can be set; `?group=` is one group of fleet settings.
+   * Beside a group stands the settings menu, so the index itself shows none.
+   */
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { PageShell } from "#lib/components/page/index.ts";
+  import { PageShell, ReadOnly, StateBlock } from "#lib/components/page/index.ts";
+  import { sharedDenial } from "#lib/api/access-denied.ts";
+  import { apiStateQuery } from "#lib/api/settings.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import * as Tabs from "#lib/components/ui/tabs/index.ts";
-  import { SETTINGS_GROUPS, SETTINGS_GROUP_LABEL, isSettingsGroup, settingsGroupForHash, type SettingsGroup } from "#lib/components/settings/settings-anchors.ts";
+  import { SETTINGS_GROUPS, SETTINGS_GROUP_TITLE, isSettingsGroup, settingsGroupForHash, type SettingsGroup } from "#lib/components/settings/settings-anchors.ts";
+  import SettingsIndex from "#lib/components/settings/SettingsIndex.svelte";
   import HostsTab from "#lib/components/settings/tabs/HostsTab.svelte";
   import AgentsTab from "#lib/components/settings/tabs/AgentsTab.svelte";
+  import TerminalTab from "#lib/components/settings/tabs/TerminalTab.svelte";
   import RolloutTab from "#lib/components/settings/tabs/RolloutTab.svelte";
   import RetentionTab from "#lib/components/settings/tabs/RetentionTab.svelte";
   import { followHash } from "#lib/utils/follow-hash.svelte.ts";
 
   const canManage = $derived($authStore.can("settings.manage"));
+  // Every group reads with the same permission: without it the page says so once, not each row for itself (INT-7).
+  const traffic = apiStateQuery();
+  const refusal = $derived($authStore.can("settings.read") ? sharedDenial([traffic]) : { capability: "settings.read" });
+  const requested = $derived(page.url.searchParams.get("group"));
+  const current = $derived<SettingsGroup | null>(isSettingsGroup(requested) ? requested : null);
+  const VIEW = { hosts: HostsTab, agents: AgentsTab, terminal: TerminalTab, rollout: RolloutTab, retention: RetentionTab };
 
-  // One group at a time; the tab lives in the URL so a reload or shared link lands on it.
-  // Tabs mount on first visit, so only the tabs you opened fire their queries.
-  const requested = $derived(page.url.searchParams.get("group") ?? "");
-  const current = $derived<SettingsGroup>(isSettingsGroup(requested) ? requested : "hosts");
-
-  // A tab mounts on first visit and then stays, so a draft in one tab survives a look at another.
+  // A group mounts on first visit and then stays, behind the index too, so a draft in one survives a look elsewhere in Settings.
   let visited = $state<Set<SettingsGroup>>(new Set());
-  $effect(() => { if (!visited.has(current)) visited = new Set([...visited, current]); });
+  $effect(() => { if (current && !visited.has(current)) visited = new Set([...visited, current]); });
 
-  function selectGroup(group: string) {
-    if (!isSettingsGroup(group)) return;
-    void goto(`?group=${group}`, { replace: true, reset: false });
-  }
-
+  // An old bookmark names a row only (`/settings#retention`): the group that holds it opens.
   followHash(async (hash) => {
     const group = settingsGroupForHash(hash);
     if (group && group !== current) await goto(`?group=${group}${hash}`, { replace: true, reset: false });
   });
 </script>
 
-<PageShell title="Settings" description="Fleet-wide behaviour for hosts, agents, rollout and retention.">
-  {#if !canManage}
-    <p class="text-body-sm text-muted-foreground">Read only. Changing these settings requires <code class="font-mono">settings.manage</code>. Agent coordination, the supervisor and the rollout have their own permissions, shown beside each.</p>
+<PageShell title={current ? SETTINGS_GROUP_TITLE[current] : "Settings"} width={current ? "narrow" : "default"}>
+  {#if !current}<SettingsIndex />
+  {:else if refusal}<StateBlock state="denied" capability={refusal.capability} />
+  {:else if !canManage}<ReadOnly needs="settings.manage" />{/if}
+  {#if !refusal}
+    {#each SETTINGS_GROUPS as group (group)}
+      {@const View = VIEW[group]}
+      <div class="space-y-8" hidden={group !== current}>{#if visited.has(group) || group === current}<View />{/if}</div>
+    {/each}
   {/if}
-
-  <Tabs.Root value={current} onValueChange={selectGroup} class="flex flex-col gap-4">
-    <!-- At 320 px the tabs scroll inside this strip, never the page. -->
-    <div class="-m-1 max-w-full overflow-x-auto p-1">
-      <Tabs.List class="w-max justify-start" aria-label="Settings groups">
-        {#each SETTINGS_GROUPS as group (group)}
-          <Tabs.Trigger value={group} class="shrink-0">{SETTINGS_GROUP_LABEL[group]}</Tabs.Trigger>
-        {/each}
-      </Tabs.List>
-    </div>
-
-    <Tabs.Content value="hosts" class="max-w-4xl space-y-8">{#if visited.has("hosts") || current === "hosts"}<HostsTab />{/if}</Tabs.Content>
-    <Tabs.Content value="agents" class="max-w-4xl space-y-8">{#if visited.has("agents") || current === "agents"}<AgentsTab />{/if}</Tabs.Content>
-    <Tabs.Content value="rollout" class="max-w-4xl space-y-8">{#if visited.has("rollout") || current === "rollout"}<RolloutTab />{/if}</Tabs.Content>
-    <Tabs.Content value="retention" class="max-w-4xl space-y-8">{#if visited.has("retention") || current === "retention"}<RetentionTab />{/if}</Tabs.Content>
-  </Tabs.Root>
 </PageShell>

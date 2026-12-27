@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { CHATTY_RICH_EVENTS, installFixtures } from './admin-fixtures';
+import { answerDraft, CHATTY_RICH_EVENTS, installFixtures, LEAVE } from './admin-fixtures';
+import { openChatty } from './chatty-fixtures';
 
 for (const suggestion of [false, true]) {
   test(`Chatty preserves ${suggestion ? 'an unrelated composer draft after a suggestion' : 'text typed while sending'}`, async ({ page }) => {
@@ -18,7 +19,7 @@ for (const suggestion of [false, true]) {
       await route.fulfill({ json: { status: 'ok', data: { id: 'fixture-run', status: 'queued' } } });
     });
     await page.goto('/admin/hosts');
-    await page.getByRole('button', { name: 'Open Chatty' }).click();
+    await openChatty(page);
     const input = page.getByRole('textbox', { name: 'Message to Chatty' });
     await input.fill(suggestion ? 'Independent draft' : 'Submitted draft');
     if (suggestion) await page.getByRole('group', { name: 'Suggested follow-up questions' }).getByRole('button', { name: 'Ist console.example.test aktuell?' }).click();
@@ -46,7 +47,7 @@ test('AI generation locks its prompt and mode and ignores a canceled response', 
   const original = await manifest.inputValue();
   await page.getByRole('button', { name: 'AI assist', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'AI assist', exact: true });
-  const prompt = dialog.getByRole('textbox', { name: 'Skill description for the draft' });
+  const prompt = dialog.getByRole('textbox', { name: 'What agents should be able to do with it, and when' });
   await prompt.fill('Original generation prompt');
   await dialog.getByRole('button', { name: 'Generate manifest', exact: true }).click();
   await expect.poll(() => started).toBe(true);
@@ -70,16 +71,20 @@ test('project discard restores both baselines and invalidates delayed assistance
   const dialog = page.getByRole('dialog', { name: 'Project details' });
   const title = dialog.getByRole('textbox', { name: 'Title', exact: true });
   const roster = dialog.getByRole('textbox', { name: 'Roster', exact: true });
+  // The roster is read as text until somebody edits it.
+  const editRoster = dialog.getByRole('button', { name: 'Edit roster', exact: true });
   await title.fill('Discarded project title');
+  await editRoster.click();
   await roster.fill('Discarded roster');
-  page.once('dialog', decision => decision.dismiss());
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await answerDraft(page, 'Discard the changes to the project details?', 'Keep editing');
   await expect(title).toHaveValue('Discarded project title');
-  page.once('dialog', decision => decision.accept());
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await answerDraft(page, 'Discard the changes to the project details?', 'Discard');
   await expect(dialog).toBeHidden();
   await about.click();
   await expect(title).toHaveValue('Fleet console');
+  await editRoster.click();
   await expect(roster).toHaveValue('# Roster\n- @operator — owner');
   let release!: () => void;
   const response = new Promise<void>(resolve => { release = resolve; });
@@ -89,31 +94,33 @@ test('project discard restores both baselines and invalidates delayed assistance
     await response;
     await route.fulfill({ json: { status: 'ok', data: { about: { title: 'Obsolete assist title' } } } });
   });
-  await dialog.getByRole('button', { name: 'AI-Assist', exact: true }).click();
+  await dialog.getByRole('button', { name: 'AI assist', exact: true }).click();
   await expect.poll(() => started).toBe(true);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await about.click();
   release();
-  await expect(dialog.getByRole('button', { name: 'AI-Assist', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'AI assist', exact: true })).toBeEnabled();
   await expect(title).toHaveValue('Fleet console');
 });
 
 test('quota edits replace saved feedback with dirty state and guard navigation', async ({ page }) => {
   const policy = { unlimited: false, short_warn_percent: 85, long_warn_percent: 85, short_auto_resume: false, long_auto_resume: false };
   await installFixtures(page, path => path.startsWith('/admin/quota-policy/') ? { defaults: policy, override: null, effective: policy, emulation: { enabled: false, window_hours: 5, action: 'suggest_pause', auto_resume: false } } : undefined);
-  await page.goto('/admin/limits#quota-policy');
-  const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Save quota policy', exact: true }) }).first();
-  await form.getByRole('button', { name: 'Save quota policy', exact: true }).click();
-  await expect(form.getByText('Quota policy saved.', { exact: true })).toBeVisible();
-  await form.getByRole('spinbutton', { name: 'Warning threshold (%)' }).first().fill('80');
-  await expect(form.getByText('Unsaved quota policy changes.', { exact: true })).toBeVisible();
-  await expect(form.getByText('Quota policy saved.', { exact: true })).toHaveCount(0);
-  let prompted = false;
-  page.once('dialog', decision => { prompted = true; return decision.dismiss(); });
+  await page.goto('/admin/limits#quota-policy-codex');
+  const form = page.getByRole('form', { name: 'Codex quota policy', exact: true });
+  const threshold = form.getByRole('spinbutton', { name: 'Warning threshold (%)' }).first();
+  // Nothing edited: nothing to store.
+  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await threshold.fill('90');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form.getByText('Saved', { exact: true })).toBeVisible();
+  await threshold.fill('80');
+  await expect(form.getByText('Unsaved changes', { exact: true })).toBeVisible();
+  await expect(form.getByText('Saved', { exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Hosts', exact: true }).first().click();
-  await expect.poll(() => prompted).toBe(true);
+  await answerDraft(page, LEAVE, 'Keep editing');
   await expect(page).toHaveURL(/\/admin\/limits/);
-  await expect(form.getByRole('spinbutton', { name: 'Warning threshold (%)' }).first()).toHaveValue('80');
+  await expect(threshold).toHaveValue('80');
 });
 
 for (const fails of [false, true]) {
@@ -134,7 +141,7 @@ for (const fails of [false, true]) {
       await route.fulfill({ status: fails ? 500 : 200, json: fails ? { status: 'error', message: 'Reset failed' } : { status: 'ok', data: {} } });
     });
     await page.goto('/admin/hosts');
-    await page.getByRole('button', { name: 'Open Chatty' }).click();
+    await openChatty(page);
     const input = page.getByRole('textbox', { name: 'Message to Chatty' });
     await input.fill('Text before reset');
     // Deleting asks once, then runs; New chat keeps the conversation and is covered in admin-chatty.

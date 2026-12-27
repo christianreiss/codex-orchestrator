@@ -63,7 +63,7 @@ export interface ZonedFormatOptions {
   seconds?: boolean;
   /**
    * `false` leaves the zone out, for short visible words in the reader's own local time whose
-   * accessible name or title keeps the zoned form (the top bar's "Open access for all hosts until 14:30").
+   * accessible name or title keeps the zoned form (the sidebar's "Open access for all hosts until 14:30").
    */
   zone?: boolean;
 }
@@ -118,15 +118,6 @@ export function formatRange(from: DateInput, until: DateInput, options: ZonedFor
 /** Time of day with its zone, e.g. "21:18 CET", for same-day event rows. "" when missing. */
 export function formatTime(input: DateInput, options: ZonedFormatOptions = {}): string {
   return zoned(input, {}, options);
-}
-
-/** Byte size in MiB, the one unit the shared-files page uses for sizes, limits and usage. */
-export function formatMib(n: number | null | undefined): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return "0 MiB";
-  const mib = n / 1024 / 1024;
-  if (mib === 0) return "0 MiB";
-  if (mib < 0.1) return "<0.1 MiB";
-  return `${mib >= 100 ? Math.round(mib) : mib.toFixed(1)} MiB`;
 }
 
 /** Format byte size as KB/MB/GB string. */

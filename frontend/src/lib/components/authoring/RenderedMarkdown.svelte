@@ -1,26 +1,25 @@
 <script lang="ts">
   /**
-   * Read-only rendered-HTML preview of a raw markdown source string.
-   *
-   * Unlike MdPreview (which composes discrete frontmatter + body fields into
-   * the .md text that will be written to disk), this renders markdown that's
-   * already a single opaque blob in the editor — e.g. a skill manifest — so
-   * the useful "preview" is what it will look like, not what it will say.
+   * A Markdown document as it reads: a skill, a memory, the agent rules. Plain text on the page's own
+   * ground; the caller gives it a frame or a height (`scrollable`) if it needs one.
    */
   import { marked } from "marked";
   import DOMPurify from "dompurify";
+  import { prefersReducedMotion } from "svelte/motion";
   import { demoteHeadings } from "#lib/demote-headings.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { assignProvenance, type ProvenanceEntry } from "#lib/authoring/provenance.ts";
+  import { focusWhatScrolls } from "./focusWhatScrolls";
 
   type Props = {
     source: string;
     class?: string;
     ariaLabel?: string;
-    /**
-     * Blocks of this document in document order. Omit it and the component
-     * behaves exactly as it always has — the skills previews render the same
-     * bytes through the same single sanitize call.
-     */
+    /** It scrolls inside a height of its own, so the keyboard must be able to reach it. */
+    scrollable?: boolean;
+    /** The 16 px of the manual for a text that is the page itself; otherwise 14 px. */
+    reading?: boolean;
+    /** Which control wrote which part, in document order: blocks are tagged so both sides can light up. */
     provenance?: ProvenanceEntry[];
     /** Keys whose blocks should read as highlighted. */
     activeKeys?: string[];
@@ -29,8 +28,10 @@
   };
   let {
     source,
-    class: className = "",
+    class: className,
     ariaLabel = "Rendered Markdown preview",
+    scrollable = false,
+    reading = false,
     provenance,
     activeKeys = [],
     onBlockHover,
@@ -49,24 +50,25 @@
   });
 
   let container = $state<HTMLDivElement | null>(null);
+  $effect(() => { if (html && container) return focusWhatScrolls(container); });
 
-  /**
-   * Tag each rendered block with the setting that produced it.
-   *
-   * This runs *after* sanitizing rather than overriding marked's renderers, so
-   * the emitted HTML is byte-identical for every caller that passes no
-   * provenance, and nothing here depends on DOMPurify's attribute allowlist.
-   *
-   * Walking `children` means comment nodes — the `<!-- cxx:managed-* -->` block
-   * markers — are skipped for free, and list items never surface at this level.
-   */
+  /** Brings the first block a control wrote into view. */
+  export function reveal(key: string): boolean {
+    const block = container?.querySelector<HTMLElement>(`[data-provenance="${CSS.escape(key)}"]`);
+    if (!container || !block) return false;
+    const behavior = prefersReducedMotion.current ? "auto" : "smooth";
+    if (scrollable) container.scrollTo({ top: block.offsetTop - container.offsetTop - 24, behavior });
+    else block.scrollIntoView({ block: "start", behavior });
+    return true;
+  }
+
+  // Tag each rendered block with the setting that wrote it. This runs after sanitizing, so the HTML is the
+  // same with and without provenance; walking `children` skips the `<!-- cxx:managed-* -->` markers for free.
   $effect(() => {
     const el = container;
     const entries = provenance;
     const active = new Set(activeKeys);
-    // Read so the walk re-runs when the document is re-rendered: every settings
-    // change replaces this HTML, and a highlight that survived only until the
-    // next refetch would vanish mid-drag, exactly when it is being read.
+    // Read so the walk runs again after each render: every settings change replaces this HTML.
     const rendered = html;
     if (!el || entries === undefined || rendered === "") return;
 
@@ -101,13 +103,7 @@
     }
   });
 
-  /**
-   * Pointer-only, and deliberately so: these listeners are attached here rather
-   * than in the markup because the preview is a read-only document. Making its
-   * blocks focusable to carry the reverse link would add a tab stop per section
-   * to a region that is already one keyboard target, for information the
-   * settings-to-text direction already conveys.
-   */
+  // Pointer only on purpose: focusable blocks would add a tab stop per section for what the settings side already tells.
   $effect(() => {
     const el = container;
     if (!el || !onBlockHover) return;
@@ -131,12 +127,12 @@
   bind:this={container}
   role="region"
   aria-label={ariaLabel}
-  tabindex="0"
-  class={`md-prose max-h-[60vh] overflow-auto rounded-md border bg-muted/40 p-3 ${className}`}
+  tabindex={scrollable ? 0 : undefined}
+  class={cn("md-prose", !reading && "md-prose-document", scrollable && "overflow-auto outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className)}
 >
   {#if body}
     {@html html}
   {:else}
-    <p class="text-caption text-muted-foreground">Nothing to preview yet.</p>
+    <p class="text-body-sm text-muted-foreground">Nothing written yet.</p>
   {/if}
 </div>

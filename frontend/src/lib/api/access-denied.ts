@@ -35,6 +35,17 @@ export function sharedDenial(reads: readonly { isError: boolean; data: unknown; 
   return shared;
 }
 
+/**
+ * The one failure a whole page shares: every read failed for the same reason and none has data to show,
+ * as while the server restarts. The page then says it once instead of once per region (INT-7). Null for
+ * a single read, a refusal, or reads that failed for different reasons.
+ */
+export function sharedFailure(reads: readonly { isError: boolean; data: unknown; error: unknown }[]): string | null {
+  if (reads.length < 2) return null;
+  const reasons = reads.map((read) => (read.isError && read.data === undefined && !accessDenied(read.error) ? errorText(read.error) : null));
+  return reasons[0] && reasons.every((reason) => reason === reasons[0]) ? reasons[0] : null;
+}
+
 /** The sentence a denied region shows: what is missing, and who can fix it. */
 export function accessDeniedText(capability: string | null | undefined): string {
   return capability

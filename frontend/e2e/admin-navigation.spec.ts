@@ -8,7 +8,7 @@ test("a bookmarked new host opens registration and preserves host detail in hist
   await expect(host).toBeVisible();
 
   await page.goto("/admin/hosts/new");
-  const registration = page.getByRole("dialog", { name: "New host" });
+  const registration = page.getByRole("dialog", { name: "Add host" });
   await expect(registration).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/hosts\?add=1$/);
   await page.goBack();

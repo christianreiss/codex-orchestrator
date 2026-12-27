@@ -1,58 +1,107 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 
+registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
 const modulePath: string = "./git-rows.ts";
-const { buildGitRows, mergeBranches, requestOutcome, staleLabel, verdictLabel, verdictVariant } = (await import(modulePath)) as typeof import("./git-rows");
+const textModule: string = "../../verdict/verdict.ts";
+const { agentLabel, buildGitRows, decisionWords, endState, findRow, gitVerdict, mergeName, mergeState, parseGitView, plainReason, staleLabel } = (await import(modulePath)) as typeof import("./git-rows");
+const { verdictText } = (await import(textModule)) as typeof import("../../verdict/verdict");
 
+const lease = (over: Record<string, unknown> = {}) => ({ request_id: "r1", worktree_id: "w1", target_branch: "main", verdict: "wait", decided_by: "policy", reason: "Wait: another worktree holds the lease on this branch.", overlap: [], lease_expires_at: null, requested_at: "2026-01-01T10:00:00Z", ...over });
 const clone = (over: Record<string, unknown> = {}) =>
   ({
     clone_id: "c1", host_id: 1, fqdn: null, repo_root: "/srv/repo", remote_url: null, remote_key: null, last_seen_at: "2026-01-01T00:00:00Z",
-    worktrees: [{ worktree_id: "w1", worktree_path: "/srv/repo/wt", username: "dev", engine: "codex", branch: "feat/a", task: null, target_branch: "main" }],
+    worktrees: [
+      { worktree_id: "w1", worktree_path: "/srv/repo/a", username: "ada", engine: "codex", branch: "feat/a", task: null, target_branch: "main", heartbeat_at: "2026-01-01T10:00:00Z" },
+      { worktree_id: "w2", worktree_path: "/srv/repo/b", username: "grace", engine: "claude", branch: "feat/b", task: "Second", target_branch: "main", heartbeat_at: "2026-01-01T10:00:00Z" },
+    ],
     leases: [], stale: [], recent: [], ...over,
   }) as never;
+const ended = { reported_outcome: null, reported_target_head_sha: null, reason: null };
 
 describe("git merges rows", () => {
-  it("shows a waiting request as information, not a warning", () => {
-    assert.equal(verdictVariant("wait"), "info");
-    assert.equal(verdictVariant("allow"), "success");
-    assert.equal(verdictVariant("deny"), "destructive");
+  it("names whom a merge waits for: the one that may merge into the same branch", () => {
+    const repo = clone({ leases: [lease(), lease({ request_id: "r2", worktree_id: "w2", verdict: "allow" }), lease({ request_id: "r3", worktree_id: "w2", verdict: "allow", target_branch: "release" })] });
+    assert.deepEqual(mergeState(repo, lease() as never), { dot: "waiting", words: "Waits for", holder: { id: "r2", name: "feat/b" } });
+    assert.deepEqual(mergeState(repo, lease({ request_id: "r2", verdict: "allow" }) as never), { dot: "on", words: "May merge", note: "1 merge waits for it" });
+  });
+  it("calls an agent by its own name, and by its user only when the server knows no session", () => {
+    assert.equal(agentLabel({ username: "root", agent_name: "Therese" }), "Therese");
+    assert.equal(agentLabel({ username: "root" }), "root");
+    const repo = clone({ worktrees: [{ worktree_id: "w1", worktree_path: "/srv/repo/a", username: "root", agent_name: "Therese", engine: "codex", branch: "feat/a", task: null, target_branch: "main", heartbeat_at: "2026-01-01T10:00:00Z" }] });
+    assert.equal(buildGitRows([repo], "worktrees", "therese").length, 1);
+  });
+  it("gives the recorded reason when nobody holds the branch", () => {
+    assert.deepEqual(mergeState(clone({ leases: [lease()] }), lease() as never), { dot: "waiting", words: "Waits", note: "Another worktree holds the lease on this branch." });
+    assert.equal(plainReason("  "), null);
+  });
+  it("keeps an unknown decision unknown", () => {
+    assert.equal(mergeState(clone(), lease({ verdict: null }) as never).words, "Decision unknown");
+    assert.equal(decisionWords({ verdict: null, decided_by: "policy" }), "Not recorded");
+    assert.equal(decisionWords({ verdict: "deny", decided_by: "llm", model: "test-arbiter" }), "Denied by the arbiter (test-arbiter)");
   });
   it("words what the agent reported", () => {
-    const base = { verdict: "allow" as const, reported_target_head_sha: null };
-    assert.equal(requestOutcome({ ...base, reported_outcome: "merged", reported_target_head_sha: "0123456789abcdef" }), "Merged at 01234567");
-    assert.equal(requestOutcome({ ...base, reported_outcome: "aborted" }), "Aborted");
-    assert.equal(requestOutcome({ ...base, reported_outcome: null }), "Outcome not reported");
-    assert.equal(requestOutcome({ verdict: "deny", reported_outcome: null, reported_target_head_sha: null }), null);
+    assert.deepEqual(endState({ ...ended, verdict: "allow", reported_outcome: "merged", reported_target_head_sha: "0123456789abcdef" }), { words: "Merged", note: "01234567" });
+    assert.equal(endState({ ...ended, verdict: "allow", reported_outcome: "aborted" }).words, "Aborted");
+    assert.equal(endState({ ...ended, verdict: "allow" }).words, "Result not reported");
+    assert.equal(endState({ ...ended, verdict: "deny", reason: "Paths overlap" }).words, "Denied");
   });
   it("words how a request ended apart from its decision", () => {
-    const none = { reported_outcome: null, reported_target_head_sha: null };
-    assert.equal(requestOutcome({ verdict: "allow", outcome: "merged", reported_outcome: "merged", reported_target_head_sha: "0123456789abcdef" }), "Merged at 01234567");
-    assert.equal(requestOutcome({ verdict: "allow", outcome: "failed", ...none }), "Failed");
-    assert.equal(requestOutcome({ verdict: "wait", outcome: "withdrawn", ...none }), "Withdrawn");
-    assert.equal(requestOutcome({ verdict: "allow", outcome: "expired", ...none }), "Lease expired");
-    assert.equal(requestOutcome({ verdict: "deny", outcome: "denied", ...none }), "Denied");
+    assert.equal(endState({ ...ended, verdict: "allow", outcome: "failed" }).words, "Failed");
+    assert.equal(endState({ ...ended, verdict: "wait", outcome: "withdrawn" }).words, "Withdrawn");
+    assert.equal(endState({ ...ended, verdict: "allow", outcome: "expired" }).words, "Ran out of time");
+    assert.deepEqual(endState({ ...ended, verdict: "deny", outcome: "denied", reason: "Paths overlap" }), { words: "Denied", note: "Paths overlap" });
     // A request from before the decision was kept: unknown decision, but how it ended is still said.
-    assert.equal(requestOutcome({ verdict: null, outcome: "withdrawn", ...none }), "Withdrawn");
-    assert.equal(verdictLabel(null), "decision unknown");
-    assert.equal(verdictLabel("allow"), "allow");
-    assert.equal(verdictVariant(null), "secondary");
+    assert.equal(endState({ ...ended, verdict: null, outcome: "withdrawn" }).words, "Withdrawn");
   });
-  it("names the source branch and requester of a request", () => {
-    assert.deepEqual(mergeBranches(clone(), { worktree_id: "w1", target_branch: "main" }), { source: "feat/a", requester: "dev · codex" });
-    assert.deepEqual(mergeBranches(clone(), { worktree_id: "gone", target_branch: "main" }), { source: null, requester: null });
+  it("names a merge by its branches, also when the worktree is gone", () => {
+    assert.equal(mergeName(clone(), { worktree_id: "w1", target_branch: "main" }), "feat/a → main");
+    assert.equal(mergeName(clone(), { worktree_id: "gone", target_branch: "main" }), "Unknown branch → main");
+  });
+  it("puts who waits first, the longest wait on top", () => {
+    const rows = buildGitRows([clone({ leases: [lease({ request_id: "new", requested_at: "2026-01-01T12:00:00Z" }), lease({ request_id: "may", verdict: "allow", requested_at: "2026-01-01T13:00:00Z" }), lease({ request_id: "old", requested_at: "2026-01-01T09:00:00Z" })] })], "merges");
+    assert.deepEqual(rows.map((row) => row.id), ["old", "new", "may"]);
   });
   it("lists released registrations and puts History in time order across kinds", () => {
     const rows = buildGitRows(
       [clone({
-        recent: [{ request_id: "r1", worktree_id: "w1", target_branch: "main", verdict: "allow", requested_at: "2026-01-01T10:00:00Z", completed_at: "2026-01-01T10:05:00Z" }],
+        recent: [lease({ verdict: "allow", completed_at: "2026-01-01T10:05:00Z" })],
         stale: [
-          { worktree_id: "s1", worktree_path: "/a", username: "dev", status: "released", last_seen_at: "2026-01-01T09:00:00Z", released_at: "2026-01-01T11:00:00Z" },
-          { worktree_id: "s2", worktree_path: "/b", username: "dev", status: "expired", last_seen_at: "2026-01-01T08:00:00Z", released_at: "2026-01-01T07:00:00Z" },
+          { worktree_id: "s1", worktree_path: "/a", username: "ada", status: "released", last_seen_at: "2026-01-01T09:00:00Z", released_at: "2026-01-01T11:00:00Z" },
+          { worktree_id: "s2", worktree_path: "/b", username: "ada", status: "expired", last_seen_at: "2026-01-01T08:00:00Z", released_at: "2026-01-01T07:00:00Z" },
         ],
       })],
-      "history", "",
+      "history",
     );
     assert.deepEqual(rows.map((row) => row.id), ["s1", "r1", "s2"]);
     assert.equal(staleLabel("released"), "Released");
+  });
+  it("searches branch, agent, task, host and repository", () => {
+    for (const query of ["feat/b", "grace", "second", "/srv/repo"]) assert.ok(buildGitRows([clone()], "worktrees", query).some((row) => row.id === "w2"), query);
+    assert.equal(buildGitRows([clone()], "worktrees", "missing").length, 0);
+  });
+  it("follows an open entry after it ended", () => {
+    const before = { kind: "lease", id: "r1" } as const;
+    assert.equal(findRow([clone({ leases: [lease()] })], before)?.kind, "lease");
+    assert.equal(findRow([clone({ recent: [lease({ outcome: "merged" })] })], before)?.kind, "recent");
+    assert.equal(findRow([clone()], before), null);
+  });
+  it("keeps the old tab links working", () => {
+    assert.equal(parseGitView(null, "activity"), "worktrees");
+    assert.equal(parseGitView("settings", null), "merges");
+    assert.equal(parseGitView(null, "unknown"), "merges");
+  });
+});
+
+describe("git merges verdict", () => {
+  it("says who waits, who may merge and how much is going on, without raising an alarm", () => {
+    const verdict = gitVerdict([clone({ leases: [lease(), lease({ request_id: "r2", worktree_id: "w2", verdict: "allow" })] })])!;
+    assert.equal(verdictText(verdict), "1 merge waits · 1 may merge now");
+    assert.equal(verdict.lead.tone, "muted");
+  });
+  it("says that nothing waits, and nothing at all for an empty registry", () => {
+    assert.equal(verdictText(gitVerdict([clone()])!), "No merge waits");
+    assert.equal(gitVerdict([]), null);
   });
 });

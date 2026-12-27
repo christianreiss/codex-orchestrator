@@ -1,5 +1,5 @@
 /**
- * Pure rules for the provider key tabs and the source switch: the order the
+ * Pure rules for the Provider keys tab: the order the
  * next request tries keys in (credit left by soonest reset, then sticky round
  * robin, then used-up credits), a key's monthly credit bar, the failover
  * consequence of removing a key, reordering and error wording. The "Answered by" labels live
@@ -15,7 +15,7 @@ export type BadgeTone = "success" | "secondary" | "danger" | "warning" | "outlin
 export const VERIFICATION: Record<ProviderKeyVerificationState, { label: string; tone: BadgeTone }> = {
   valid: { label: "Verified", tone: "success" },
   invalid: { label: "Rejected", tone: "danger" },
-  unverified: { label: "Unchecked", tone: "outline" },
+  unverified: { label: "Not checked yet", tone: "outline" },
   error: { label: "Check failed", tone: "warning" },
 };
 
@@ -127,17 +127,17 @@ export function creditPool(keys: readonly ProviderKey[]): { keys: number; leftCe
   };
 }
 
-/** Who answers an API that drains the monthly credit now, how much is left and when it renews. */
-export function drainSummary(keys: readonly ProviderKey[], provider: Parameters<typeof apiOrder>[1] & { base_path: string | null }): string {
+/** An API that spends monthly credit only: how much of it is used, or who answers instead, in one line; `detail` says what follows from it. */
+export function drainSummary(keys: readonly ProviderKey[], provider: Parameters<typeof apiOrder>[1] & { base_path: string | null }): { text: string; detail: string } {
   const api = provider.base_path ?? "The API";
   const pool = creditPool(keys);
-  if (!pool) return `No usable key carries a monthly credit, so a subscription answers ${api}.`;
-  const [first] = apiOrder(keys, provider);
+  if (!pool) return { text: "No monthly credit: a subscription answers.", detail: `${api} spends only monthly credit, and no usable key carries one.` };
   const day = resetDay(pool.nextResetAt);
-  const renews = pool.keys === 1 ? `It renews on ${day}` : `The next renewal is on ${day}`;
-  if (!first) return `The monthly credit is used up: a subscription answers ${api} now. ${renews} (00:00 UTC); then the keys answer again.`;
-  const across = pool.keys === 1 ? "" : ` across ${pool.keys} keys`;
-  return `${formatCents(pool.leftCents)} of ${formatCents(pool.amountCents)} monthly credit left${across}. ${first.label} answers ${api} now; when the credit is used up, a subscription does. ${renews} (00:00 UTC).`;
+  if (apiOrder(keys, provider).length === 0) return { text: `Monthly credit used up: a subscription answers until ${day}.`, detail: `${api} spends only monthly credit. The next one renews on ${day}.` };
+  return {
+    text: `${formatCents(pool.amountCents - pool.leftCents)} of ${formatCents(pool.amountCents)} monthly credit used`,
+    detail: `${api} spends only the monthly credit${pool.keys === 1 ? "" : ` of ${pool.keys} keys`}. Once it is used up, a subscription answers until the next one renews on ${day}.`,
+  };
 }
 
 /** Whole dollars from $10 up, cents below: "$143", "$9.50", "$0". */
@@ -157,28 +157,22 @@ export function resetDay(iso: string): string {
 export type CreditTone = "primary" | "warning" | "destructive";
 
 /**
- * A key's monthly credit as a bar: full when nothing is spent, empty when it
- * is used up. `text` is the visible line ("$143 of $200 left · resets 12 Dec"),
- * `label` the accessible value text: the visible words, then whose figure it is. Under a tenth left is a warning; used up,
- * by the estimate or because the provider refused, is destructive and said in
- * words (VIS-4).
+ * A key's monthly credit as a bar that fills with what is used, like every other bar. `text` and
+ * `resets` are the visible words, `label` repeats them and says whose figure it is. Under a tenth left
+ * is a warning; used up, by the estimate or because the provider refused, is said in words (VIS-4).
  */
-export function creditBar(credit: ProviderKeyCredit): { percentLeft: number; tone: CreditTone; text: string; label: string; state: string } {
+export function creditBar(credit: ProviderKeyCredit): { percentUsed: number; tone: CreditTone; text: string; resets: string; label: string } {
   const amount = Math.max(1, credit.amount_cents);
   const left = credit.exhausted ? 0 : Math.max(0, Math.min(credit.remaining_cents, amount));
-  const percentLeft = Math.round((left / amount) * 100);
   const reset = resetDay(credit.next_reset_at);
-  const resets = reset ? ` · resets ${reset}` : "";
-  const state = credit.provider_refused_at ? "Used up (refused by provider)" : credit.exhausted ? "Used up" : "";
-  const tone: CreditTone = credit.exhausted ? "destructive" : left < amount / 10 ? "warning" : "primary";
-  const amountText = formatCents(credit.amount_cents);
-  const text = `${formatCents(left)} of ${amountText} left${resets}`;
+  const text = credit.provider_refused_at ? "Used up (refused by provider)" : credit.exhausted ? "Used up" : `${formatCents(credit.amount_cents - left)} of ${formatCents(credit.amount_cents)} used`;
+  const resets = reset ? `resets ${reset}` : "";
   return {
-    percentLeft,
-    tone,
+    percentUsed: Math.round((1 - left / amount) * 100),
+    tone: credit.exhausted ? "destructive" : left < amount / 10 ? "warning" : "primary",
     text,
-    label: `${state ? `${state} · ` : ""}${text}${reset ? " (00:00 UTC)" : ""}, an estimate by this server`,
-    state,
+    resets,
+    label: `${text}${resets ? ` · ${resets} (00:00 UTC)` : ""}, an estimate by this server`,
   };
 }
 
@@ -198,7 +192,7 @@ export function creditCalibrationNotes(credit: ProviderKeyCredit): string[] {
         notes.push(
           error === 0
             ? "The estimate matched the credit."
-            : `The estimate was ${Math.abs(error).toLocaleString("en-US", { maximumFractionDigits: 1 })} % ${error < 0 ? "below" : "above"} the credit.`,
+            : `The estimate was ${Math.abs(error).toLocaleString("en-US", { maximumFractionDigits: 1 })}% ${error < 0 ? "below" : "above"} the credit.`,
         );
       } else {
         notes.push("This cycle did not start at a renewal this server saw, so the gap does not measure the estimate's accuracy.");
@@ -233,68 +227,43 @@ export function removalConsequence(
   provider: Pick<ProviderKeyProvider, "label" | "base_path" | "source"> & { fallback?: string | null; current_key_id?: number | null; key_order?: readonly number[] },
 ): { text: string; lastUsable: boolean } {
   const api = provider.base_path ?? "the API";
-  if (!isUsable(key)) {
-    return { text: "It is not in the failover order now, so no request is answered differently.", lastUsable: false };
-  }
+  if (!isUsable(key)) return { text: "No request uses it now, so nothing changes for your apps.", lastUsable: false };
   const draining = drainsCredit(provider);
   if (draining && !hasCreditLeft(key)) {
-    return {
-      text: `It has no monthly credit left, so ${api} does not use it now. Only gateway keys with their own choice of provider API key can still reach it.`,
-      lastUsable: false,
-    };
+    return { text: `It has no monthly credit left, so ${api} does not use it now. App keys with their own choice may.`, lastUsable: false };
   }
   const rotation = apiOrder(siblings, provider);
-  const others = rotation.filter((entry) => entry.id !== key.id);
-  if (others.length > 0) {
-    const inUse = rotation[0]?.id === key.id;
-    return {
-      text: inUse
-        ? `It is the key in use. The next key, ${others[0]!.label}, takes over.`
-        : `It is not the key in use, so requests still go to ${others[0]!.label}; it only leaves the failover order.`,
-      lastUsable: false,
-    };
+  const [next] = rotation.filter((entry) => entry.id !== key.id);
+  if (next) {
+    return { text: rotation[0]?.id === key.id ? `It is in use now. ${next.label} takes over.` : `It is not in use now. Requests keep going to ${next.label}.`, lastUsable: false };
   }
   if (draining) {
-    return {
-      text: `It is the last ${provider.label} key with monthly credit left, so a subscription answers ${api} from now on, spending subscription quota, until a credit renews or another key with credit is added.`,
-      lastUsable: true,
-    };
+    return { text: `It is the last ${provider.label} key with monthly credit left: a subscription answers ${api} until a credit renews, and uses up its limit.`, lastUsable: true };
   }
-  const last = `It is the last usable ${provider.label} key.`;
+  const last = `It is the last usable ${provider.label} key`;
   if (provider.source !== "upstream") {
-    return {
-      text: `${last} ${api} is answered by Subscription, so only gateway keys pinned to a provider API key are affected: those pinned to Provider API key fail until another key is added, and those pinned to Provider API key, then subscription get a subscription answer instead.`,
-      lastUsable: true,
-    };
+    return { text: `${last}. A subscription answers ${api}, so only app keys with their own choice of ${provider.label} are affected: they fail, or a subscription takes over where you allowed it.`, lastUsable: true };
   }
-  if (provider.fallback === "emulated") {
-    return {
-      text: `${last} ${api} is answered by Provider API key, then subscription, so a subscription answers its requests instead, spending subscription quota, until another key is added.`,
-      lastUsable: true,
-    };
-  }
-  return {
-    text: `${last} ${api} is answered by Provider API key, so its requests fail (503) until another key is added or the API is answered by a subscription.`,
-    lastUsable: true,
-  };
+  if (provider.fallback === "emulated") return { text: `${last}: a subscription answers ${api} instead, and uses up its limit.`, lastUsable: true };
+  return { text: `${last}: requests to ${api} fail (503) until there is another one.`, lastUsable: true };
 }
 
 /**
- * Where a key is pinned to go first: "/v1 and 2 gateway keys". Null when it is
+ * Where a key is pinned to go first: "/v1 and 2 app keys". Null when it is
  * pinned nowhere (or the server predates pins).
  */
 export function pinnedWhere(key: Pick<ProviderKey, "pinned_by">, basePath: string | null): string | null {
   const parts: string[] = [];
   if (key.pinned_by?.surface) parts.push(basePath ?? "its API");
   const gateway = key.pinned_by?.gateway_keys ?? 0;
-  if (gateway > 0) parts.push(`${gateway} gateway ${gateway === 1 ? "key" : "keys"}`);
+  if (gateway > 0) parts.push(`${gateway} app ${gateway === 1 ? "key" : "keys"}`);
   return parts.length ? parts.join(" and ") : null;
 }
 
 /** The delete dialog's note on the pins a delete clears; null when there are none. */
 export function pinsClearedText(key: Pick<ProviderKey, "pinned_by">, basePath: string | null): string | null {
   const where = pinnedWhere(key, basePath);
-  return where ? `It is pinned to go first for ${where}. Deleting it clears those pins: they use any key in failover order again.` : null;
+  return where ? `It goes first for ${where}. That choice is cleared, and the usual order applies there.` : null;
 }
 
 /** The subset of `ApiError` the wording needs; duck-typed to stay import-free. */
@@ -324,17 +293,17 @@ export function keyErrorText(error: KeyError, providerLabel = "provider", engine
   if (!error) return "";
   switch (error.code) {
     case "gateway_key_not_allowed":
-      return "This is a gateway key issued by this orchestrator, not a provider API key. Paste a key from your provider account.";
+      return "This is an app key of this server, not a provider key. Paste a key from your provider account.";
     case "provider_key_duplicate":
       return `This key is already stored for ${providerLabel}.`;
     case "invalid_base_url":
       return `Base URL refused: ${error.message ?? "not an allowed address"}.`;
     case "provider_key_not_found":
-      return "This key no longer exists; it was probably deleted elsewhere. The list has been refreshed.";
+      return "This key no longer exists. The list has been refreshed.";
     case "provider_key_not_usable":
-      return "Only an active key the provider has not rejected can be the key in use. Resume or verify it first.";
+      return "Only an active key the provider accepts can go first. Resume or check it first.";
     case "provider_key_credit_ordered":
-      return "A key with a monthly credit is used in reset order, soonest reset first. Only a key without a credit can be chosen as the key in use.";
+      return "Keys with a monthly credit go by renewal date. Only a key without one can be chosen as the key in use.";
     case "provider_key_no_credit":
       return "This key has no monthly credit. Edit the key to enter one first.";
     case "credit_not_supported":
@@ -342,9 +311,9 @@ export function keyErrorText(error: KeyError, providerLabel = "provider", engine
     case "provider_key_order_mismatch":
       return "The keys changed while you were reordering. The list has been refreshed; move the key again.";
     case "engine_disabled":
-      return `${engineLabel} is switched off fleet-wide. Turn it back on under Engines to add, rotate or verify ${providerLabel} keys.`;
+      return `${engineLabel} is switched off fleet-wide. Turn it back on under Engines to add, change or check ${providerLabel} keys.`;
     case "provider_key_missing":
-      return `No usable ${providerLabel} key is stored. Add one under ${providerLabel} keys before answering with a provider API key.`;
+      return `No usable ${providerLabel} key is stored. Add one under Provider keys first.`;
     default:
       return error.message || "The request failed.";
   }

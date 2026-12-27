@@ -5,4 +5,4 @@
   let { class: className, ...rest }: Props = $props();
 </script>
 
-<div class={cn("animate-pulse rounded-md bg-muted", className)} {...rest}></div>
+<div class={cn("max-w-full animate-pulse rounded-md bg-secondary", className)} {...rest}></div>

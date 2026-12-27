@@ -1,96 +1,57 @@
 <script lang="ts">
-  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  /** How agents write commit messages, on every engine and also while Git merges is off. A choice saves at once. */
   import { toast } from "svelte-sonner";
+  import { gitCommitSettingsMutation, gitCommitSettingsQuery, type GitCommitSettings } from "#lib/api/gitDirector.ts";
+  import { rowReport, SettingsGroup, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
+  import { SimpleSelect } from "#lib/components/ui/select/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { gitCommitSettingsMutation, gitCommitSettingsQuery } from "#lib/api/gitDirector.ts";
-  import { Section } from "#lib/components/page/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
-  import SaveIndicator from "./SaveIndicator.svelte";
-  import SwitchRow from "./SwitchRow.svelte";
 
-  let previewEngine = $state("Codex");
   const query = gitCommitSettingsQuery();
-  let lastSavedAt = $state<Date | null>(null);
   const mutation = gitCommitSettingsMutation({
-    onSuccess: () => {
-      lastSavedAt = new Date();
-      toast.success("Commit preferences saved; hosts pick them up on their next sync or launch");
-    },
-    onError: (error) => toast.error(error.message),
+    onSuccess: () => toast.success("Commit messages saved; hosts pick it up on their next sync or launch"),
   });
   const data = $derived(query.data);
   const disabled = $derived(!$authStore.can("git_director.manage") || !data || mutation.isPending || query.isFetching);
-  const status = $derived(mutation.isPending ? "saving" : mutation.isError ? "error" : mutation.isSuccess ? "saved" : "idle");
-  function preview(engine: string) {
-    return "Fix stale host status"
-      + (data?.message_style === "long"
-        ? "\n\nRefresh host status after configuration changes so the dashboard shows the current state."
-        : "")
-      + (data?.ai_attribution ? `\n\nAI-Assisted-By: ${engine}` : "");
+  let changed = $state<keyof GitCommitSettings>("message_style");
+  let engine = $state("Codex");
+
+  function save(key: keyof GitCommitSettings, next: Partial<GitCommitSettings>) {
+    if (!data) return;
+    changed = key;
+    mutation.mutate({ ...data, ...next });
   }
+  /** What the row of the changed setting shows about its save. */
+  const saveOf = (key: keyof GitCommitSettings) => (changed === key ? rowReport(mutation) : {});
+  const preview = $derived(
+    "Fix stale host status"
+      + (data?.message_style === "long" ? "\n\nRefresh host status after configuration changes so the dashboard shows the current state." : "")
+      + (data?.ai_attribution ? `\n\nAI-Assisted-By: ${engine}` : ""),
+  );
 </script>
 
-<Section
-  id="git-commit-messages"
-  title="Commit messages"
-  description="How agents write commit messages. Applies to every enabled engine, independent of the Director switch."
+<SettingsGroup
+  id="git-commit-messages" title="Commit messages" rows={3}
+  loading={query.isPending && "Loading commit messages"}
+  failed={query.isError && !data && { message: `Could not load the commit message settings: ${query.error.message}`, cause: query.error, onRetry: () => void query.refetch() }}
 >
-  {#snippet actions()}
-    <SaveIndicator {status} savedAt={lastSavedAt} error={mutation.error?.message ?? query.error?.message} />
-  {/snippet}
-
-  <div class="grid gap-3 sm:grid-cols-2">
-    <div class="space-y-1">
-      <Label for="git-commit-style">Message length</Label>
-      <!-- Controlled: stays on the saved value until the server confirms a change. -->
-      <SimpleSelect
-        id="git-commit-style"
-        aria-label="Message length"
-        class="w-full"
-        value={data?.message_style ?? "short"}
-        {disabled}
-        onValueChange={(value) => { if (data) mutation.mutate({ ...data, message_style: value === "long" ? "long" : "short" }); }}
-        options={[{ value: "short", label: "Short" }, { value: "long", label: "Long" }]}
-      />
-      <p class="text-caption text-muted-foreground">Short: subject only. Long: subject, change and reason, plus relevant verification.</p>
-    </div>
-    <!-- The shared switch retains internal state; recreate it when a save
-         settles so a rejected change also returns to the saved value. -->
-    {#key `${mutation.status}:${data?.ai_attribution}`}
-      <div class="space-y-1">
-        <Label for="git-commit-attribution">AI attribution</Label>
-        <SwitchRow
-          id="git-commit-attribution"
-          label="AI Attribution"
-          description="Append an AI-Assisted-By trailer naming the engine. Git author and committer stay unchanged."
-          checked={data?.ai_attribution ?? false}
-          {disabled}
-          onCheckedChange={(ai_attribution) => {
-            if (data) mutation.mutate({ ...data, ai_attribution });
-          }}
-        />
-      </div>
-    {/key}
-  </div>
-
-  {#if data}
-    <div class="mt-4 space-y-1.5">
-      <div class="flex items-center justify-between gap-3">
-        <h3 class="text-body-sm font-medium">Preview</h3>
-        <div class="flex items-center gap-2">
-          <Label for="git-preview-engine" class="text-caption text-muted-foreground">Engine</Label>
-          <SimpleSelect id="git-preview-engine" aria-label="Engine" bind:value={previewEngine} class="h-8" options={["Codex", "Claude", "Grok", "Kimi Code"].map((engine) => ({ value: engine, label: engine }))} />
-        </div>
-      </div>
-      <pre aria-label="Commit preview" class="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 font-mono text-caption">{preview(previewEngine)}</pre>
-    </div>
-  {/if}
-
-  <details class="mt-3 text-body-sm text-muted-foreground">
-    <summary class="cursor-pointer select-none font-medium text-foreground">How this reaches agents</summary>
-    <p class="mt-2">
-      Delivered through managed AGENTS.md / CLAUDE.md on the next wrapper sync or launch.
-      Explicit operator instructions take precedence. These preferences do not authorize commits or pushes.
-    </p>
-  </details>
-</Section>
+  {#if query.isError}<div class="px-4 py-3"><StateBlock state="stale" cause={query.error} message={`Could not refresh the commit message settings: ${query.error.message}`} onRetry={() => void query.refetch()} /></div>{/if}
+  <SettingsRow label="Message length" labelFor="git-commit-style" description="Long adds the reason and what was checked" {...saveOf("message_style")}>
+    {#snippet info()}<p>Hosts get it on their next sync or launch. What an operator asks for in a task wins.</p><p>It does not allow agents to commit or push.</p>{/snippet}
+    {#snippet control()}
+      <SimpleSelect id="git-commit-style" aria-label="Message length" class="min-w-24" value={data?.message_style ?? "short"} {disabled} onValueChange={(value) => save("message_style", { message_style: value === "long" ? "long" : "short" })} options={[{ value: "short", label: "Short" }, { value: "long", label: "Long" }]} />
+    {/snippet}
+  </SettingsRow>
+  <SettingsRow label="AI attribution" labelFor="git-commit-attribution" description="Adds a line that names the engine" {...saveOf("ai_attribution")}>
+    {#snippet info()}<p>An AI-Assisted-By trailer. Author and committer stay who they are.</p>{/snippet}
+    {#snippet control()}
+      <Switch id="git-commit-attribution" aria-label="AI attribution" {disabled} bind:checked={() => data?.ai_attribution ?? false, (ai_attribution) => save("ai_attribution", { ai_attribution })} />
+    {/snippet}
+  </SettingsRow>
+  <SettingsRow label="Preview" open>
+    {#snippet control()}
+      <SimpleSelect aria-label="Engine" class="min-w-28" bind:value={engine} options={["Codex", "Claude", "Grok", "Kimi Code"].map((name) => ({ value: name, label: name }))} />
+    {/snippet}
+    <pre aria-label="Commit preview" class="whitespace-pre-wrap break-words rounded-lg bg-muted px-3 py-2.5 font-mono text-body-sm">{preview}</pre>
+  </SettingsRow>
+</SettingsGroup>

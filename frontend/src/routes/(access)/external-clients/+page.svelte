@@ -1,210 +1,141 @@
 <script lang="ts">
-  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  /** Bots and bridges outside the fleet that write with the agents: how far each is trusted, and whether it is there. */
   import { toast } from "svelte-sonner";
-  import Bot from "@lucide/svelte/icons/bot";
-  import KeyRound from "@lucide/svelte/icons/key-round";
-  import Pencil from "@lucide/svelte/icons/pencil";
-  import Power from "@lucide/svelte/icons/power";
+  import BookOpen from "@lucide/svelte/icons/book-open";
   import Plus from "@lucide/svelte/icons/plus";
-  import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { DataTable, PageShell, Toolbar } from "#lib/components/page/index.ts";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
-  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
-  import ExternalClientDialog from "#lib/components/external-clients/ExternalClientDialog.svelte";
-  import KeyRevealDialog from "#lib/components/external-clients/KeyRevealDialog.svelte";
-  import * as Table from "#lib/components/ui/table/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
+  import { resolve } from "$app/paths";
   import {
-    externalClientCreateMutation,
-    externalClientDeleteMutation,
-    externalClientRotateMutation,
-    externalClientUpdateMutation,
-    externalClientsQuery,
-    type ExternalClient,
-    type ExternalClientInput,
-    type ExternalTrust,
+    externalClientCreateMutation, externalClientDeleteMutation, externalClientRotateMutation, externalClientUpdateMutation, externalClientsQuery,
+    type ExternalClient, type ExternalClientInput,
   } from "#lib/api/externalClients.ts";
+  import CopyValue from "#lib/components/access/CopyValue.svelte";
+  import KeyOnceDialog from "#lib/components/access/KeyOnceDialog.svelte";
+  import ClientList from "#lib/components/external-clients/ClientList.svelte";
+  import ClientSheet from "#lib/components/external-clients/ClientSheet.svelte";
+  import { IconAction, PageShell, ReadOnly, StatusDot, Timestamp, Toolbar } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import type { Verdict } from "#lib/verdict/verdict.ts";
 
   const listQuery = externalClientsQuery();
   const canManage = $derived($authStore.can("external_clients.manage"));
-  const all = $derived(listQuery.data?.clients);
-
+  const clients = $derived(listQuery.data?.clients ?? []);
   const filterState = new UrlFilters({ q: "" });
-  const search = $derived(filterState.values.q);
-  let dialogOpen = $state(false);
-  let editing = $state<ExternalClient | null>(null);
-  let rotateTarget = $state<ExternalClient | null>(null);
-  let deleteTarget = $state<ExternalClient | null>(null);
-  let reveal = $state<{ name: string; key: string; rotated: boolean } | null>(null);
+  const query = $derived(filterState.values.q.trim().toLowerCase());
+  const shown = $derived(clients.filter((client) => `${client.name} ${client.description} ${client.trust}`.toLowerCase().includes(query)));
 
-  const rows = $derived(
-    all?.filter((row) => [row.name, row.description, row.trust].join(" ").toLowerCase().includes(search.trim().toLowerCase())),
-  );
-
-  /** Listening = polled within the server's presence grace (90 s). */
+  /** Listening = polled within the server's presence grace (90 s); the clock alone can end it. */
   let now = $state(Date.now());
   $effect(() => {
     const timer = setInterval(() => { now = Date.now(); }, 15_000);
     return () => clearInterval(timer);
   });
-  function listening(row: ExternalClient): boolean {
-    return row.enabled && row.last_poll_at !== null && now - Date.parse(row.last_poll_at) < 90_000;
-  }
-  /** Trust is a configured attribute, not a fault: weight, never a status hue. */
-  const trustVariant = (trust: ExternalTrust) => (trust === "operator" ? "default" : trust === "trusted" ? "secondary" : "outline");
+  const listening = (client: ExternalClient) => client.enabled && client.last_poll_at !== null && now - Date.parse(client.last_poll_at) < 90_000;
+
+  // How many there are stands at the groups; what they do not say is who is there right now.
+  const verdict = $derived.by((): Verdict | null => {
+    const on = clients.filter((client) => client.enabled);
+    const there = on.filter(listening).length;
+    return on.length > 1 ? { lead: { text: there === on.length ? `All ${there} are listening` : there ? `${there} of ${on.length} are listening` : "Nobody is listening right now", tone: "muted" }, parts: [] } : null;
+  });
+
+  let sheetOpen = $state(false);
+  let sheetError = $state<string | null>(null);
+  let editing = $state.raw<ExternalClient | null>(null);
+  const edited = $derived(clients.find((client) => client.id === editing?.id) ?? editing);
+  function openClient(client: ExternalClient | null): void { editing = client; sheetError = null; sheetOpen = true; }
+
+  /** A key that was just minted. The dialog forgets it once it has left the screen. */
+  let issued = $state.raw<{ name: string; key: string; replaced: boolean } | null>(null);
+  let issuedOpen = $state(false);
+  function showKey(name: string, key: string, replaced: boolean): void { issued = { name, key, replaced }; issuedOpen = true; }
 
   const createMutation = externalClientCreateMutation({
-    onSuccess: (data) => {
-      dialogOpen = false;
-      reveal = { name: data.client.name, key: data.key, rotated: false };
-    },
-    onError: (err) => toast.error(err.message),
+    onSuccess: ({ client, key }) => { sheetOpen = false; showKey(client.name, key, false); },
+    onError: (err) => { sheetError = `Could not create the client: ${err.message}`; },
   });
   const updateMutation = externalClientUpdateMutation({
-    onSuccess: () => {
-      dialogOpen = false;
-      toast.success("External client saved");
-    },
-    onError: (err) => toast.error(err.message),
+    onSuccess: () => { sheetOpen = false; toast.success("Client saved"); },
+    onError: (err) => { sheetError = `Could not save the client: ${err.message}`; },
   });
-  const rotateMutation = externalClientRotateMutation({
-    onSuccess: (data) => {
-      rotateTarget = null;
-      reveal = { name: data.client.name, key: data.key, rotated: true };
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  const deleteMutation = externalClientDeleteMutation({
-    onSuccess: () => {
-      deleteTarget = null;
-      toast.success("External client deleted");
-    },
-    onError: (err) => toast.error(err.message),
-  });
-
-  function openCreate() {
-    editing = null;
-    dialogOpen = true;
-  }
-  function submit(input: ExternalClientInput) {
+  function submit(input: ExternalClientInput): void {
+    sheetError = null;
     if (editing) updateMutation.mutate({ id: editing.id, patch: input });
     else createMutation.mutate(input);
   }
-  function actionsFor(row: ExternalClient): RowAction[] {
-    const reason = canManage ? undefined : "Changing external clients needs the external_clients.manage capability";
-    return [
-      { label: "Edit", icon: Pencil, onClick: () => { editing = row; dialogOpen = true; }, disabled: !canManage, reason },
-      {
-        label: row.enabled ? "Disable" : "Enable",
-        icon: Power,
-        onClick: () => updateMutation.mutate({ id: row.id, patch: { enabled: !row.enabled } }),
-        disabled: !canManage,
-        reason,
-      },
-      { label: "Replace key", icon: KeyRound, onClick: () => (rotateTarget = row), disabled: !canManage, reason },
-      { label: "Delete client", icon: Trash2, destructive: true, onClick: () => (deleteTarget = row), disabled: !canManage, reason },
-    ];
-  }
+
+  const enabledMutation = externalClientUpdateMutation({
+    onSuccess: ({ client }) => toast.success(`${client.name} is ${client.enabled ? "on" : "off"}`),
+  });
+  const refused = $derived.by(() => {
+    const asked = enabledMutation.isError ? enabledMutation.variables : undefined;
+    return asked ? { id: asked.id, text: `Could not turn the client ${asked.patch.enabled ? "on" : "off"}: ${enabledMutation.error?.message}`, onRetry: () => enabledMutation.mutate(asked) } : null;
+  });
+
+  let target = $state.raw<ExternalClient | null>(null);
+  let rotateOpen = $state(false);
+  let deleteOpen = $state(false);
+  let dialogError = $state<string | null>(null);
+  function ask(client: ExternalClient, what: "rotate" | "delete"): void { target = client; dialogError = null; if (what === "rotate") rotateOpen = true; else deleteOpen = true; }
+  const rotateMutation = externalClientRotateMutation({
+    onSuccess: ({ client, key }) => { rotateOpen = false; showKey(client.name, key, true); },
+    onError: (err) => { dialogError = `Could not replace the key: ${err.message}`; },
+  });
+  const deleteMutation = externalClientDeleteMutation({
+    onSuccess: () => { deleteOpen = false; sheetOpen = false; toast.success("Client deleted"); },
+    onError: (err) => { dialogError = `Could not delete the client: ${err.message}`; },
+  });
 </script>
 
-<PageShell
-  title="External clients"
-  description="Bots and bridges outside the fleet that take part in agent messaging. Each has its own key and a trust level agents see on every message it sends."
->
+{#snippet presence(client: ExternalClient)}
+  {#if listening(client)}<StatusDot state="on" class="mr-1.5 max-sm:hidden" />Listening
+  {:else if client.last_poll_at}Last seen <Timestamp value={client.last_poll_at} />
+  {:else}Never connected{/if}
+{/snippet}
+
+<PageShell title="External clients" description="Bots outside the fleet that write with your agents." {verdict} inlineActions>
   {#snippet actions()}
-    <Button onclick={openCreate} disabled={!canManage}><Plus class="size-4" aria-hidden="true" /> New client</Button>
+    <IconAction label="How external clients work (manual)" href={resolve("manual/external-clients")}><BookOpen aria-hidden="true" /></IconAction>
+    {#if canManage}<Button onclick={() => openClient(null)}><Plus class="h-4 w-4" aria-hidden="true" />New client</Button>{/if}
   {/snippet}
 
-  <section aria-labelledby="external-clients-heading" class="space-y-2">
-    <h2 id="external-clients-heading" class="sr-only">Configured clients</h2>
-    <Toolbar
-      bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()}
-      searchPlaceholder="Search clients"
-      count={rows && all ? (rows.length === all.length ? `${all.length} client${all.length === 1 ? "" : "s"}` : `${rows.length} of ${all.length}`) : undefined}
-    />
-    <DataTable
-      items={rows}
-      loading={listQuery.isPending}
-      error={listQuery.isError ? (listQuery.error ?? "Could not load external clients") : null}
-      onRetry={() => listQuery.refetch()}
-      key={(row) => row.id}
-      emptyTitle="No external clients"
-      emptyDescription="Create one to let a bot join agent messaging. It receives a key once; the bot polls /external/v1 with it."
-      emptyIcon={Bot}
-      filtered={search.trim() !== ""}
-      onClearFilters={() => filterState.clear()}
-      caption="External clients"
-    >
-      {#snippet emptyAction()}{#if canManage}<Button variant="outline" onclick={openCreate}><Plus class="size-4" aria-hidden="true" /> New client</Button>{/if}{/snippet}
-      {#snippet head()}
-        <Table.Head>Name</Table.Head>
-        <Table.Head>Trust</Table.Head>
-        <Table.Head>Status</Table.Head>
-        <Table.Head>Key</Table.Head>
-        <Table.Head>Last seen</Table.Head>
-        <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
-      {/snippet}
-      {#snippet row(item)}
-        <Table.Row>
-          <Table.Cell class="max-w-[22rem]">
-            <span class="block truncate font-medium">{item.name}</span>
-            <span class="block truncate text-caption text-muted-foreground">{item.description || "No description"}</span>
-            {#if item.project_repository_key}<Badge variant="outline" class="mt-1">project view</Badge>{/if}
-          </Table.Cell>
-          <Table.Cell><Badge variant={trustVariant(item.trust)}>{item.trust}</Badge></Table.Cell>
-          <Table.Cell>
-            {#if !item.enabled}<Badge variant="outline">disabled</Badge>
-            {:else if listening(item)}<Badge variant="success">listening</Badge>
-            {:else if item.last_poll_at === null}<Badge variant="outline">never connected</Badge>
-            {:else}<Badge variant="outline">not listening</Badge>{/if}
-          </Table.Cell>
-          <Table.Cell class="font-mono text-body-sm">{item.key_prefix}…</Table.Cell>
-          <Table.Cell>{#if item.last_poll_at}<Timestamp value={item.last_poll_at} />{:else}<span class="text-muted-foreground">never</span>{/if}</Table.Cell>
-          <Table.Cell><RowActions actions={actionsFor(item)} label={`Actions for ${item.name}`} /></Table.Cell>
-        </Table.Row>
-      {/snippet}
-    </DataTable>
-  </section>
-
-  <details class="text-body-sm text-muted-foreground">
-    <summary class="cursor-pointer select-none font-medium text-foreground">How external clients work</summary>
-    <p class="mt-2">
-      A client authenticates with its bearer key against <code>/external/v1</code> (long-poll inbox, send, reply, result, heartbeat, agents). Use HTTPS or a network you trust. It only gets the communication surface: no git, secrets, skills, projects or transfers.
-    </p>
-    <p class="mt-2">
-      A project view (a Git remote) lets the client list the agents working in that repository with their task titles; without one it sees only names and presence of the whole fleet. The trust level is set here and stamped by the server on every message the client sends; text in a message can never change it. It tells a receiving agent how to treat the text and grants no rights by itself. Disabling a client ends its presence at once; replacing its key stops the old one immediately.
-    </p>
-  </details>
+  {#if !canManage && !listQuery.isError}<ReadOnly needs="external_clients.manage" />{/if}
+  {#if clients.length}<Toolbar bind:search={filterState.values.q} searchPlaceholder="Search clients" count={query ? `${shown.length} of ${clients.length}` : undefined} />{/if}
+  <ClientList
+    clients={shown} loading={listQuery.isPending} error={listQuery.error} onRetry={() => void listQuery.refetch()} filtered={query !== ""} onClearFilters={() => filterState.clear()}
+    {canManage} {presence} pending={enabledMutation.isPending ? enabledMutation.variables.id : null} {refused}
+    onOpen={openClient} onEnabled={(client, enabled) => enabledMutation.mutate({ id: client.id, patch: { enabled } })} onDelete={(client) => ask(client, "delete")}
+  />
 </PageShell>
 
-<ExternalClientDialog
-  open={dialogOpen}
-  client={editing}
-  busy={createMutation.isPending || updateMutation.isPending}
-  onSubmit={submit}
-  onClose={() => (dialogOpen = false)}
+<ClientSheet
+  open={sheetOpen} onOpenChange={(next) => (sheetOpen = next)} client={editing ? edited : null} about={presence} submitting={createMutation.isPending || updateMutation.isPending} serverError={sheetError}
+  onSubmit={submit} onReplaceKey={(client) => ask(client, "rotate")} onDelete={(client) => ask(client, "delete")}
 />
-<KeyRevealDialog {reveal} onClose={() => (reveal = null)} />
-
+<KeyOnceDialog
+  open={issuedOpen} title={`${issued?.replaced ? "New key" : "Key"} for ${issued?.name ?? "the client"}`} description="It is shown only this once. Never send it in a chat message."
+  value={issued?.key ?? ""} testId="external-client-key" doneLabel="I have stored it" onClose={() => (issuedOpen = false)} onClosed={() => (issued = null)}
+>
+  <CopyValue label="Address" value={`${window.location.origin}/external/v1`} class="border-y" />
+</KeyOnceDialog>
 <ConfirmDialog
-  open={rotateTarget !== null}
-  onClose={() => (rotateTarget = null)}
-  title="Replace this key?"
-  description={rotateTarget ? `The current key of "${rotateTarget.name}" stops working at once and its connection is dropped. The new key is shown once.` : ""}
+  bind:open={rotateOpen}
+  title={`Replace the key of ${target?.name ?? "this client"}?`}
+  description="The key it has now stops working at once and its connection ends."
   confirmLabel="Replace key"
   busy={rotateMutation.isPending}
-  onConfirm={() => { if (rotateTarget) rotateMutation.mutate(rotateTarget.id); }}
+  error={dialogError}
+  onConfirm={() => { if (target) rotateMutation.mutate(target.id); }}
 />
 <ConfirmDialog
-  open={deleteTarget !== null}
-  onClose={() => (deleteTarget = null)}
-  title="Delete this client?"
-  description={deleteTarget ? `"${deleteTarget.name}" and its key are removed and its connection is dropped. Messages already delivered stay in the history.` : ""}
+  bind:open={deleteOpen}
+  title={`Delete ${target?.name ?? "this client"}?`}
+  description="Its key stops working at once. Messages already delivered stay in the history. This cannot be undone."
   confirmLabel="Delete client"
   destructive
   busy={deleteMutation.isPending}
-  onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id); }}
+  error={dialogError}
+  onConfirm={() => { if (target) deleteMutation.mutate(target.id); }}
 />

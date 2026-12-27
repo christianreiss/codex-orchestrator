@@ -56,13 +56,6 @@ export const surfaceLabel = (surface: ApiSurfaceId): string => bySurface(surface
 /** The ways an API or a key can be answered. */
 export type Answer = "emulated" | "upstream" | "upstream-fallback" | "credit-drain";
 
-export const ANSWER_LABEL: Record<Answer, string> = {
-  emulated: "Subscription",
-  upstream: "Provider API key",
-  "upstream-fallback": "Provider API key, then subscription",
-  "credit-drain": "Monthly credit, then subscription",
-};
-
 /** Providers whose keys can carry a monthly credit (the server has a price table for them). */
 export const CREDIT_PROVIDERS: readonly ProviderId[] = ["openai", "anthropic"];
 
@@ -80,11 +73,6 @@ export function answerOf(source: ApiSource | null | undefined, fallback: ApiFall
 export function routeOf(answer: Answer): { source: ApiSource; fallback: ApiFallback } {
   if (answer === "emulated") return { source: "emulated", fallback: null };
   return { source: "upstream", fallback: answer === "upstream-fallback" ? "emulated" : answer === "credit-drain" ? "credit_drain" : null };
-}
-
-/** The answer in words, for a badge or a sentence ("Provider API key, then subscription"). */
-export function answeredByLabel(source: ApiSource | null | undefined, fallback: ApiFallback | string | null | undefined): string {
-  return ANSWER_LABEL[answerOf(source, fallback)];
 }
 
 /** Whether the answer reaches a provider. */
@@ -245,6 +233,8 @@ export interface BackendSummary {
   fix: "engines" | "provider-keys" | null;
   /** Requests get no answer at all (a warning alone can also mean "not the intended one"). */
   unanswered: boolean;
+  /** Something is broken, rather than an engine the operator switched off. */
+  needsAction: boolean;
 }
 
 /** The labels and live switches a summary reads (`summaryContext` in `connection.ts`). */
@@ -283,21 +273,18 @@ export function backendSummary(
   const failing = status?.serving === false;
   const warning = failing ? `${status!.detail} Requests get no answer.` : status?.tone === "degraded" ? status.detail : null;
   if (route.answer === "emulated") {
-    return { engine: route.backend, title: engine ?? "API default", detail: engine ? "Subscription" : "", warning, fix: failing ? "engines" : null, unanswered: failing };
+    return { engine: route.backend, title: engine ?? "API default", detail: engine ? "Subscription" : "", warning, fix: failing ? "engines" : null, unanswered: failing, needsAction: status?.needsAction ?? false };
   }
   const provider = row?.provider_label ?? "Provider";
   const pinned = route.providerKeyId === null ? null : ctx.keyLabel?.(route.providerKeyId);
   return {
     engine: null,
     title: `${provider} API key`,
-    detail: [
-      route.answer === "credit-drain" ? "Monthly credit only" : "Billed",
-      ...(pinned ? [`${pinned} first`] : []),
-      ...(usesSubscription(route.answer) ? [`then ${engine ?? "a"} subscription`] : []),
-    ].join(" · "),
+    detail: `${route.answer === "credit-drain" ? "Monthly credit" : "Billed"}${usesSubscription(route.answer) ? `, then ${engine ?? "a subscription"}` : ""}${pinned ? ` · ${pinned} first` : ""}`,
     warning,
     fix: warning ? ((row?.provider_keys?.usable ?? 0) === 0 ? "provider-keys" : "engines") : null,
     unanswered: failing,
+    needsAction: status?.needsAction ?? false,
   };
 }
 
@@ -317,17 +304,16 @@ export function answerSteps(route: EffectiveRoute, row: ApiSurfaceRow | undefine
   const provider = row?.provider_label ?? "the provider";
   const engine = route.backend ? ctx.engineLabel(route.backend) : null;
   const subscription = (detail: string): AnswerStep => ({ engine: route.backend, title: engine ? `${engine} subscription` : "Subscription", detail });
-  const covered = "Covered by the subscription, but uses up its limit.";
-  if (route.answer === "emulated") return [subscription(covered)];
+  if (route.answer === "emulated") return [subscription("No bill, but it uses up the plan's limit.")];
   const pinned = route.providerKeyId === null ? null : ctx.keyLabel?.(route.providerKeyId);
   const draining = route.answer === "credit-drain";
   const key: AnswerStep = {
     engine: null,
     title: `${row?.provider_label ?? "Provider"} API key`,
-    detail: `${draining ? `Spends only the monthly credit of your ${provider} keys.` : `Every request is charged to your ${provider} account.`}${pinned ? ` Starts with the key “${pinned}”.` : ""}`,
+    detail: `${draining ? `Spends only the monthly credit of its keys.` : `Every request is charged to your ${provider} account.`}${pinned ? ` Starts with the key “${pinned}”.` : ""}`,
   };
   if (!usesSubscription(route.answer)) return [key];
-  return [key, subscription(`${draining ? "Takes over when that credit is used up, until it renews." : "Takes over when no key can answer."} ${covered}`)];
+  return [key, subscription(draining ? "Takes over while no credit is left." : "Takes over when no key can answer.")];
 }
 
 /** What "Set all to…" does to one key. */
@@ -518,9 +504,9 @@ export function routingErrorText(error: RoutingError, engineLabel = "That engine
     case "credit_not_supported":
       return "Monthly credit can be tracked for OpenAI and Anthropic keys only, so this API cannot be limited to it.";
     case "provider_key_no_credit":
-      return "No usable key of this provider carries a monthly credit. Enter it on a key under its provider tab first.";
+      return "No usable key of this provider carries a monthly credit. Enter it on the key under Provider keys first.";
     case "provider_key_not_usable":
-      return "That provider key is paused or rejected by the provider, so it cannot be pinned. Resume or verify it under its provider tab first.";
+      return "That provider key is paused or rejected by the provider, so it cannot go first. Resume or verify it under Provider keys.";
     default:
       return error.message || "The change was not saved.";
   }

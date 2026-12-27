@@ -8,8 +8,8 @@
    * Chatty's face, shared by the launcher, the panel header and the empty
    * state. The pose is a functional cue (VIS-5), never decoration: eyes and
    * mouth swap between static shapes with a cross-fade of at most 120 ms, and
-   * `thinking` keeps the 1.8 s ponder. Reduced motion removes the ponder and
-   * the fade; the shapes still change.
+   * `thinking` ponders three times for 1.8 s and then holds still. Reduced motion
+   * removes the ponder and the fade; the shapes still change.
    */
   let { size = 24, pose = "idle", thinking = false, class: className = "" }: { size?: number; pose?: MascotPose; thinking?: boolean; class?: string } = $props();
   const shown = $derived<MascotPose>(thinking ? "thinking" : pose);
@@ -53,7 +53,7 @@
   .chatty-mascot { flex-shrink: 0; color: hsl(var(--primary)); }
   .pose { opacity: 0; transition: opacity 120ms ease-out; }
   .pose.on { opacity: 1; }
-  .thinking { animation: ponder 1.8s ease-in-out infinite; transform-origin: 50% 60%; }
+  .thinking { animation: ponder 1.8s ease-in-out 3; transform-origin: 50% 60%; }
   @keyframes ponder { 50% { transform: rotate(-5deg) translateY(-2px); } }
   @media (prefers-reduced-motion: reduce) { .thinking { animation: none; } .pose { transition: none; } }
 </style>

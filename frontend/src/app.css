@@ -17,9 +17,15 @@
   --radius-sm: var(--radius-sm);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: var(--radius);
-  --radius-2xl: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
 
+  --color-canvas: hsl(var(--canvas));
+  --color-attention: hsl(var(--attention));
+  --color-attention-foreground: hsl(var(--attention-foreground));
+  --color-attention-mark: hsl(var(--attention-mark));
+  --color-live: hsl(var(--live));
+  --color-raised: hsl(var(--raised));
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
   --color-card: hsl(var(--card));
@@ -58,18 +64,11 @@
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
-  --color-sidebar: hsl(var(--sidebar-bg));
-  --color-sidebar-fg: hsl(var(--sidebar-fg));
-  --color-sidebar-active: hsl(var(--sidebar-active));
 
-  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --text-overline: 0.75rem;
-  --text-overline--line-height: 1;
-  --text-overline--letter-spacing: 0.08em;
-  --text-overline--font-weight: 600;
   --text-caption: 0.75rem;
   --text-caption--line-height: 1.4;
   --text-caption--font-weight: 500;
@@ -78,32 +77,51 @@
   --text-body: 0.875rem;
   --text-body--line-height: 1.5;
   --text-body-lg: 1rem;
-  --text-body-lg--line-height: 1.6;
+  --text-body-lg--line-height: 1.55;
+  --text-h3: 0.875rem;
+  --text-h3--line-height: 1.4;
+  --text-h3--font-weight: 600;
   --text-h2: 1rem;
-  --text-h2--line-height: 1.3;
-  --text-h2--font-weight: 600;
-  --text-h1: 1.25rem;
-  --text-h1--line-height: 1.3;
-  --text-h1--font-weight: 600;
+  --text-h2--line-height: 1.35;
+  --text-h2--font-weight: 650;
+  --text-h2--letter-spacing: -0.005em;
+  --text-title: 1.125rem;
+  --text-title--line-height: 1.35;
+  --text-title--font-weight: 650;
+  --text-title--letter-spacing: -0.01em;
+  --text-h1: 1.375rem;
+  --text-h1--line-height: 1.25;
+  --text-h1--font-weight: 650;
+  --text-h1--letter-spacing: -0.015em;
+  --text-figure: 1.625rem;
+  --text-figure--line-height: 1.15;
+  --text-figure--font-weight: 650;
+  --text-figure--letter-spacing: -0.02em;
 
   --shadow-hairline: var(--shadow);
+  --shadow-panel: var(--shadow-panel);
   --shadow-pop: var(--shadow-pop);
+  /* The soft halo of a focused field; its border carries the contrast. */
+  --shadow-focus: 0 0 0 4px hsl(var(--ring) / 0.16);
   --ease-operator: var(--ease);
-  --animate-accordion-down: accordion-down 0.2s ease-out;
-  --animate-accordion-up: accordion-up 0.2s ease-out;
-  --animate-caret-blink: caret-blink 1.25s ease-out infinite;
+  /* A page, a tab or a section that has just arrived: it settles once, then rests. */
+  --animate-arrive: arrive 0.24s var(--ease) backwards;
+  /* A value or badge that has just changed. */
+  --animate-bump: bump 0.28s var(--ease);
+  /* The tick beside a control after a save: there at once, gone by itself. */
+  --animate-saved: saved 2.4s var(--ease) forwards;
 
-  @keyframes accordion-down {
-    from { height: 0; }
-    to { height: var(--bits-accordion-content-height); }
+  @keyframes arrive {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
   }
-  @keyframes accordion-up {
-    from { height: var(--bits-accordion-content-height); }
-    to { height: 0; }
+  @keyframes saved {
+    0% { opacity: 0; scale: 0.6; }
+    12%, 75% { opacity: 1; scale: 1; }
+    100% { opacity: 0; }
   }
-  @keyframes caret-blink {
-    0%, 70%, 100% { opacity: 1; }
-    20%, 50% { opacity: 0; }
+  @keyframes bump {
+    40% { transform: scale(1.12); }
   }
 }
 
@@ -146,27 +164,27 @@
    the pointer cursor on buttons, and the 1px browser padding of table cells
    (Tailwind 4 resets every element's padding). */
 @layer base {
-  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: #e5e7eb; }
-  input::placeholder, textarea::placeholder { opacity: 1; color: #9ca3af; }
+  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: hsl(var(--border)); }
+  input::placeholder, textarea::placeholder { opacity: 1; color: hsl(var(--muted-foreground) / .85); }
   button, [role="button"] { cursor: pointer; }
   :disabled { cursor: default; }
   th, td { padding: 1px; }
 }
 
 @font-face {
-  font-family: "Inter"; /* slop-ok: @font-face of the chosen UI font (DESIGN.md §4) */
+  font-family: "Hanken Grotesk"; /* slop-ok: @font-face of the chosen UI font (DESIGN.md §4) */
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url("/admin/fonts/inter-variable-latin-ext.woff2") format("woff2-variations");
+  src: url("/admin/fonts/hanken-grotesk-variable-latin-ext.woff2") format("woff2-variations");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF;
 }
 @font-face {
-  font-family: "Inter"; /* slop-ok: @font-face of the chosen UI font (DESIGN.md §4) */
+  font-family: "Hanken Grotesk"; /* slop-ok: @font-face of the chosen UI font (DESIGN.md §4) */
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url("/admin/fonts/inter-variable-latin.woff2") format("woff2-variations");
+  src: url("/admin/fonts/hanken-grotesk-variable-latin.woff2") format("woff2-variations");
 }
 @font-face {
   font-family: "JetBrains Mono"; /* slop-ok: @font-face of the chosen mono font (DESIGN.md §4) */
@@ -187,9 +205,14 @@
 @layer base {
   * { @apply border-border; }
   html, body, #app { height: 100%; }
-  html { background: hsl(var(--background)); color-scheme: light; text-rendering: optimizeLegibility; }
+  /* Exact glyph positions and a little more room between words: without them Linux at normal density rounds every
+     letter to a pixel, and "4 hours" reads "4hours". A control does not inherit either by itself; columns of code need
+     every character equally wide. */
+  html { background: hsl(var(--canvas)); color-scheme: light; text-rendering: geometricPrecision; word-spacing: 0.04em; }
+  button, input, select, textarea { text-rendering: inherit; word-spacing: inherit; }
+  :is(pre, code, kbd, samp, .font-mono) { word-spacing: 0; }
   html.dark { color-scheme: dark; }
-  body { @apply bg-background text-foreground; min-width: 320px; overflow: hidden; font-feature-settings: "rlig" 1, "calt" 1, "ss01" 1; }
+  body { @apply bg-canvas text-foreground; min-width: 320px; overflow: hidden; caret-color: hsl(var(--primary)); font-synthesis-weight: none; }
   button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
   button, [role="button"] { touch-action: manipulation; }
   ::selection { background: hsl(var(--primary) / .18); color: hsl(var(--foreground)); }
@@ -197,45 +220,68 @@
 
 @layer components {
   .skip-link { @apply fixed left-3 top-3 z-[100] -translate-y-20 rounded-md bg-primary inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold text-primary-foreground focus:translate-y-0 focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2; }
-  .sidebar-surface {
-    --foreground: 215 20% 92%;
-    --card: 222 35% 15%;
-    --card-foreground: 215 20% 92%;
-    --muted: 222 25% 17%;
-    --muted-foreground: 215 20% 74%;
-    --border: 222 22% 26%;
-    --primary: 213 94% 72%;
-    --primary-foreground: 222 47% 9%;
-    /* The rail is dark in both themes, so its status rows and badges use the
-       dark-theme status pairs even when the page is light. */
-    --destructive: 0 76% 70%;
-    --destructive-foreground: 222 47% 9%;
-    --destructive-muted: 0 34% 17%;
-    --destructive-muted-foreground: 0 86% 78%;
-    --warning: 40 95% 62%;
-    --warning-foreground: 222 47% 9%;
-    --warning-muted: 36 37% 16%;
-    --warning-muted-foreground: 40 95% 72%;
-    --info: 213 94% 68%;
-    --info-foreground: 222 47% 9%;
-    --info-muted: 217 40% 18%;
-    --info-muted-foreground: 213 94% 78%;
-    background: hsl(var(--sidebar-bg));
-    color: hsl(var(--sidebar-fg));
-  }
+
+  /* The navigation lies on the canvas; inside it "background" is the canvas, so focus offsets and
+     solid fills match what is around them. */
+  .sidebar-surface { --background: var(--canvas); --muted: var(--secondary); --nav-row: 2rem; --nav-head: 2.25rem; --nav-gap: 0.375rem; background: hsl(var(--canvas)); }
+  /* A low window gets lower rows, so the last destinations stay in view without scrolling. */
+  @media (max-height: 56.75rem) and (pointer: fine) { .sidebar-surface { --nav-row: 1.8125rem; --nav-head: 1.75rem; --nav-gap: 0.125rem; } }
+  @media (max-height: 51.5rem) and (pointer: fine) { .sidebar-surface { --nav-row: 1.625rem; --nav-head: 1.5rem; --nav-gap: 0rem; } }
+
+  /* In the dark theme a sheet, dialog or menu is as light as --muted: a muted box on it takes the next step. */
+  .dark .bg-popover { --muted: var(--secondary); }
+
+  /* The one raised surface: every page lives on it. Below md it fills the window. */
   .app-main {
+    position: relative;
     scrollbar-gutter: stable;
-    scroll-padding-top: 1.5rem;
-    /* Keep content and focus clear of fixed bottom chrome (WCAG 2.4.11), with
-       1rem to spare: below md the MobileNav (h-16), which also holds the
-       Chatty launcher (see .mobile-tabbar below). */
-    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+    /* Clear of the page's own sticky header (PageShell) and of the phone's bar, whose height AppShell measures (WCAG 2.4.11). */
+    --bar: var(--bar-height, calc(4rem + env(safe-area-inset-bottom, 0px)));
+    scroll-padding-top: 5rem;
+    scroll-padding-bottom: calc(var(--bar) + 1rem);
     overscroll-behavior-y: contain;
     background: hsl(var(--background));
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--bar);
   }
+
+  /* A page's header stays in view. Its hairline appears once content runs under it. */
+  .page-header { position: sticky; top: 0; z-index: 30; background: hsl(var(--background)); border-bottom: 1px solid transparent; }
+  @supports (animation-timeline: scroll()) {
+    .page-header { animation: page-header-edge 1ms linear both; animation-timeline: scroll(nearest); animation-range: 0 24px; }
+  }
+  @keyframes saved-still { 0%, 99% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes live-ring { 0% { transform: scale(1); opacity: 0.5; } 45%, 100% { transform: scale(2.8); opacity: 0; } }
+  @keyframes live-rest { from { transform: scale(1); opacity: 0; } to { transform: scale(1.9); opacity: 0.28; } }
+  @keyframes page-header-edge { to { border-bottom-color: hsl(var(--border)); } }
+
   .keyboard-key { @apply inline-flex min-w-5 items-center justify-center rounded border bg-background px-1 py-0.5 font-mono text-caption leading-none text-muted-foreground; }
-  .section-label { @apply text-caption font-semibold uppercase tracking-[0.08em] text-muted-foreground; } /* slop-ok: the one shared label recipe */
+  .section-label { @apply text-caption font-semibold text-muted-foreground; }
+  /* A link inside running text. A link that stands alone (a row, a menu entry) needs no underline. */
+  .link { @apply rounded-sm font-medium text-primary underline decoration-primary/35 underline-offset-[0.2em] outline-hidden transition-colors duration-operator hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring; }
+
+  /* "This is running": a dot that sends out three soft rings when it appears and then keeps one still. Nothing loops. */
+  .live-dot { @apply relative inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-live; }
+  .live-dot::after { content: ""; @apply absolute inset-0 rounded-full bg-live; opacity: 0; animation: live-ring 3.2s var(--ease) 3, live-rest 400ms var(--ease) 9.6s forwards; }
+  @media (prefers-reduced-motion: reduce) { .live-dot::after { animation: none; transform: scale(1.9); opacity: 0.28; } }
+
+  /* Facts on one line with a dot between them. The dot belongs to the fact behind it and is cut off where a line begins with one. */
+  .fact-line { @apply flex flex-wrap overflow-x-clip; }
+  .fact-line > * { position: relative; left: -1em; padding-left: 1em; }
+  .fact-line > *::before { content: "·"; content: "·" / ""; position: absolute; left: 0.375em; font-weight: 400; color: hsl(var(--muted-foreground)); }
+
+  /* A strip that scrolls sideways fades at the edge where more follows (`use:edgeFade` sets the marks). */
+  .edge-fade[data-more-end] { mask-image: linear-gradient(to left, transparent, black 2.5rem); } /* slop-ok: a mask that hides an edge, not a coloured surface */
+  .edge-fade[data-more-start] { mask-image: linear-gradient(to right, transparent, black 2.5rem); } /* slop-ok: a mask that hides an edge, not a coloured surface */
+  .edge-fade[data-more-start][data-more-end] { mask-image: linear-gradient(to right, transparent, black 2.5rem calc(100% - 2.5rem), transparent); } /* slop-ok: a mask that hides an edge, not a coloured surface */
+
+  /* Secondary controls of a row: quiet until the row is under the pointer or holds the focus.
+     Touch screens have no hover, so there they are simply visible. */
+  .row-actions { @apply flex items-center gap-0.5 transition-opacity duration-operator; }
+  @media (hover: hover) and (pointer: fine) {
+    .row-actions { opacity: 0; }
+    :is(tr, li, [data-row]):is(:hover, :focus-within) .row-actions,
+    .row-actions:has([aria-expanded="true"], [data-state="open"]) { opacity: 1; }
+  }
 }
 
 /* Tailwind 3 emitted no cascade layers, so these rules competed with
@@ -243,46 +289,42 @@
    which matters for the selectors below that outweigh a utility on the same
    element (the tab bar list carries its own padding). */
 @layer utilities {
-  .app-main > div:has(.chat-workspace) { height: 100%; }
+  /* A page that runs to the panel's edge does not scroll itself: no room kept for a scrollbar its lines would stop at. */
+  .app-main:has(.page[data-flush]) { scrollbar-gutter: auto; }
+  /* A workspace (agent chat, Chatty) uses the panel's height; its lists scroll, the page does not. */
+  .app-main:has(.chat-workspace) .page { height: 100%; }
   /* With large text the pinned Agents workspace would leave the list and the
      composer no height: below 36rem (rem, so it grows with the text) the page
      scrolls as a document instead. */
-  .app-main > div:has(.agents-chat) { min-height: 36rem; }
-  /* Below md the Chatty launcher (52px, right .5rem) docks into the tab bar's
-     band, which leaves room for it instead of stacking it above the bar. */
-  /* px, like the launcher: in rem, 200 % text would double the gap and squeeze the tabs under 44 px. */
-  body:has(.chatty-launcher) .mobile-tabbar > ul { padding-right: 64px; }
+  .app-main:has(.agents-chat) .page { min-height: 36rem; }
 
   @media (min-width: 768px) {
-    /* Only the Chatty launcher remains (bottom 1.25rem + 52px), plus 1rem. */
-    .app-main { padding-bottom: 1.5rem; scroll-padding-bottom: 1.5rem; }
-    body:has(.chatty-launcher) .app-main { padding-bottom: 5.5rem; scroll-padding-bottom: 5.5rem; }
-    /* With a composer at the bottom the Agents chat runs to the edge and the composer makes room for the
-       launcher sideways. Without one (list only, Server stream, a viewer, the docked inspector) the
-       launcher keeps its own band, or it would sit on rows and buttons. */
-    .app-main:has(.agents-chat .chat-composer):not(:has([data-docked-inspector]:not(.hidden))),
-    body:has(.chatty-launcher) .app-main:has(.agents-chat .chat-composer):not(:has([data-docked-inspector]:not(.hidden))) { padding-bottom: 0.75rem; scroll-padding-bottom: 0.75rem; }
-    body:has(.chatty-launcher) .agents-chat .chat-composer { padding-right: 4.5rem; }
+    .app-main { --bar: 0px; scroll-padding-bottom: 1.5rem; }
   }
 
   /* The chat composers are one rounded field: attachments, text and send inside one border. */
-  .chat-field { border: 1px solid hsl(var(--input)); border-radius: 1.5rem; background: hsl(var(--background)); padding: 0.3125rem; }
+  .chat-field { border: 1px solid hsl(var(--input)); border-radius: calc(var(--radius) + 8px); background: hsl(var(--background)); padding: 0.3125rem; transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
   .chat-field:has(.chat-input:focus-visible) { border-color: hsl(var(--ring)); box-shadow: 0 0 0 1px hsl(var(--ring)); }
   .chat-input { border: 0; }
 
-  /* Below lg the agents inspector is a fixed bottom card (bottom 4.5rem, max 55dvh). */
+  /* In a settings row a select reads like every other value, words and a chevron; its field shows under the pointer. */
+  .row-control button[role="combobox"] { width: auto; min-width: 0; max-width: calc(100% + 0.5rem); margin-right: -0.5rem; padding-inline: 0.625rem 0.5rem; justify-content: flex-end; background-color: transparent; color: hsl(var(--muted-foreground)); }
+  .row-control button[role="combobox"]:not(:focus-visible, [data-state="open"]) { border-color: transparent; }
+  .row-control button[role="combobox"]:is(:hover, [data-state="open"]):not(:disabled) { background-color: hsl(var(--secondary)); color: hsl(var(--foreground)); }
+
+  /* Below lg the agents inspector is a fixed bottom card right above the bar (max 55dvh). */
   @media not all and (min-width: 1024px) {
     .app-main:has([data-docked-inspector]:not(.hidden)) {
-      scroll-padding-bottom: calc(4.5rem + 55dvh + env(safe-area-inset-bottom, 0px));
+      scroll-padding-bottom: calc(var(--bar) + 0.5rem + 55dvh);
     }
   }
 
-  * { scrollbar-width: thin; scrollbar-color: hsl(var(--muted-foreground) / .35) transparent; }
-  *::-webkit-scrollbar { width: 10px; height: 10px; }
-  *::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; background-color: hsl(var(--muted-foreground) / .32); }
+  * { scrollbar-width: thin; scrollbar-color: hsl(var(--muted-foreground) / .3) transparent; }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+    /* The tick is the only sign of a save: without motion it stands as long and goes at once. */
+    .animate-saved { animation-name: saved-still !important; animation-duration: 2.4s !important; }
   }
 }
 
@@ -290,7 +332,7 @@
    so this rule stays unlayered too. It weighs (0,2,1): above the library's
    [data-sonner-toast][data-styled] defaults and below its (0,3,0) rich
    colours, which is how the Tailwind 3 group-[.toaster]: classes resolved. */
-.toaster li.toast { @apply rounded-lg border-border bg-background text-foreground shadow-pop; }
+.toaster li.toast { @apply rounded-xl border-transparent bg-popover text-popover-foreground shadow-pop; }
 
 /* DESIGN.md: reflow must preserve content, and coarse pointers are independent of width. */
 @layer base {
@@ -301,14 +343,17 @@
      page sideways at 320 px / 200 % text (ACC-4). break-word, unlike anywhere, leaves min-content sizes alone,
      so only a word that would overflow its box changes. */
   body { overflow-wrap: break-word; }
+  /* A long text field keeps the height its class asks for (min-h-40); only one without any is raised to a target. */
+  @media (any-pointer: coarse) { textarea { min-height: 44px; } }
 }
 @layer utilities {
   .auth-scroll { scroll-padding-block: 2rem; padding-bottom: max(2rem, env(safe-area-inset-bottom)); }
+  /* A row whose name covers the whole row (after:inset-0) is the target itself; its text keeps its height. */
   @media (any-pointer: coarse) {
-    .sidebar-surface { min-width: 4rem; }
-    button, [role="button"], [role="tab"], [role="combobox"], summary,
+    button:not([class*="after:inset-0"], .md-copy), [role="button"], [role="tab"], [role="combobox"], summary,
     a.inline-flex, a.flex { min-height: 44px !important; min-width: 44px !important; }
-    input:not([type="checkbox"]):not([type="radio"]), select, textarea { min-height: 44px !important; font-size: 16px !important; }
+    input:not([type="checkbox"]):not([type="radio"]), select { min-height: 44px !important; }
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: max(16px, 1rem) !important; }
     th, td { height: 48px; }
   }
 }

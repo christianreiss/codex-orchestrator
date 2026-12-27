@@ -26,11 +26,11 @@ async function fixture(page: Page, opts: { manage?: boolean; fail?: boolean } = 
   return { settings, puts };
 }
 
-test('Chatty settings save the switch, the priority and a validated concurrency', async ({ page }) => {
+test('Chatty settings save the switch, the priority and the number of parallel requests', async ({ page }) => {
   const f = await fixture(page);
   await page.goto('/admin/settings#chatty');
   const area = page.locator('#chatty');
-  const toggle = area.getByRole('switch', { name: 'Enable Chatty' });
+  const toggle = area.getByRole('switch', { name: 'Chatty in the console' });
   await expect(toggle).toBeEnabled();
   await toggle.click();
   await expect(toggle).toBeChecked();
@@ -38,14 +38,10 @@ test('Chatty settings save the switch, the priority and a validated concurrency'
   await area.getByRole('combobox', { name: 'Automatic priority' }).click();
   await page.getByRole('option', { name: 'Claude → Grok → Codex → Kimi Code', exact: true }).click();
   await expect.poll(() => f.puts.at(-1)?.engine_order).toEqual(['claude', 'grok', 'codex', 'kimi']);
-  const parallel = area.getByLabel('Parallel Chatty requests');
-  const save = area.getByRole('button', { name: 'Save changes' });
-  await expect(save).toBeDisabled();
-  await parallel.fill('3');
-  await expect(save).toBeDisabled();
-  await expect(area).toContainText('Enter 1 or 2.');
-  await parallel.fill('2');
-  await save.click();
+  // Only 1 or 2 can be chosen, and the choice saves at once.
+  const parallel = area.getByRole('group', { name: 'Parallel Chatty requests' });
+  await expect(parallel.getByRole('button')).toHaveText(['1', '2']);
+  await parallel.getByRole('button', { name: '2' }).click();
   await expect.poll(() => f.puts.at(-1)?.concurrency).toBe(2);
 });
 
@@ -53,9 +49,9 @@ test('a failed Chatty save is visible at the control and the switch keeps the se
   await fixture(page, { fail: true });
   await page.goto('/admin/settings#chatty');
   const area = page.locator('#chatty');
-  const toggle = area.getByRole('switch', { name: 'Enable Chatty' });
+  const toggle = area.getByRole('switch', { name: 'Chatty in the console' });
   await toggle.click();
-  await expect(area).toContainText('Save failed: Chatty store unavailable');
+  await expect(area).toContainText('Not saved: Chatty store unavailable');
   await expect(toggle).not.toBeChecked();
 });
 

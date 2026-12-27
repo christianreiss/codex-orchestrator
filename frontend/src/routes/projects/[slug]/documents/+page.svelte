@@ -1,172 +1,127 @@
 <script lang="ts">
-  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
-  import type { Snapshot } from "./$types";
+  /** The notes and files agents and operators keep for this project. A row opens to read; it is changed in the same sheet. */
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { page } from "$app/state";
-  import { goto } from "$app/navigation";
-  import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import FileText from "@lucide/svelte/icons/file-text";
   import StickyNote from "@lucide/svelte/icons/sticky-note";
-  import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { DataTable, ListDetail, Toolbar } from "#lib/components/page/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
+  import { DataTable, IconAction, SegmentedControl, Timestamp, Toolbar } from "#lib/components/page/index.ts";
+  import DocumentSheet from "#lib/components/projects/DocumentSheet.svelte";
+  import ProjectAction from "#lib/components/projects/ProjectAction.svelte";
+  import ProjectAddButton from "#lib/components/projects/ProjectAddButton.svelte";
+  import { KIND_OPTIONS, documentRows, parseKind, type DocRow } from "#lib/components/projects/documents-model.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import * as Table from "#lib/components/ui/table/index.ts";
-  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
-  import RowActions from "#lib/components/data-table/RowActions.svelte";
-  import FileEditor from "#lib/components/projects/FileEditor.svelte";
-  import NoteEditor from "#lib/components/projects/NoteEditor.svelte";
-  import { KIND_OPTIONS, documentRows, parseKind, type DocRow, type KindFilter } from "#lib/components/projects/documents-model.ts";
-  import { ApiError } from "#lib/api/client.ts";
+  import { loadFailure } from "#lib/api/access-denied.ts";
   import { deleteFile, deleteNote, fetchFiles, fetchNotes, projectKeys } from "#lib/api/projects.ts";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
-  import { formatBytes } from "#lib/utils/format.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
 
   const qc = useQueryClient();
   const slug = $derived(page.params.slug ?? "");
+  const canWrite = $derived($authStore.can("projects.manage"));
 
-  // svelte-ignore state_referenced_locally
-  let kind = $state<KindFilter>(parseKind(page.url.searchParams.get("kind")));
-  const filterState = new UrlFilters({ q: "" });
-  const search = $derived(filterState.values.q);
-  $effect(() => {
-    const url = new URL(page.url.href);
-    if (kind === "all") url.searchParams.delete("kind");
-    else url.searchParams.set("kind", kind);
-    if (url.search !== page.url.search) void goto(url, { replace: true, reset: false });
-  });
+  const filterState = new UrlFilters({ q: "", kind: "" });
+  const kind = $derived(parseKind(filterState.values.kind));
+  const search = $derived(filterState.values.q.trim());
 
-  const notesQuery = createQuery(
-    () => ({ queryKey: projectKeys.notes(slug), queryFn: () => fetchNotes(slug), enabled: slug.length > 0 && kind !== "files" }),
-  );
-  const filesQuery = createQuery(
-    () => ({ queryKey: projectKeys.files(slug), queryFn: () => fetchFiles(slug), enabled: slug.length > 0 && kind !== "notes" }),
-  );
+  const notes = createQuery(() => ({ queryKey: projectKeys.notes(slug), queryFn: () => fetchNotes(slug), enabled: slug.length > 0 && kind !== "files" }));
+  const files = createQuery(() => ({ queryKey: projectKeys.files(slug), queryFn: () => fetchFiles(slug), enabled: slug.length > 0 && kind !== "notes" }));
+  const all = $derived(documentRows(notes.data?.notes ?? [], files.data?.files ?? [], kind, ""));
+  const rows = $derived(documentRows(notes.data?.notes ?? [], files.data?.files ?? [], kind, search));
+  const loading = $derived((notes.isLoading && kind !== "files") || (files.isLoading && kind !== "notes"));
+  const failure = $derived((kind !== "files" ? notes.error : null) ?? (kind !== "notes" ? files.error : null));
 
-  const notes = $derived(notesQuery.data?.notes ?? []);
-  const files = $derived(filesQuery.data?.files ?? []);
-  const rows = $derived(documentRows(notes, files, kind, search));
-  const loading = $derived((notesQuery.isLoading && kind !== "files") || (filesQuery.isLoading && kind !== "notes"));
-  const failure = $derived.by(() => {
-    const err = (notesQuery.isError && kind !== "files" ? notesQuery.error : null) ?? (filesQuery.isError && kind !== "notes" ? filesQuery.error : null);
-    return err ? (err instanceof ApiError ? err : "Could not load documents") : null;
-  });
+  let sheetOpen = $state(false);
+  let chosen = $state.raw<DocRow | "note" | "file" | null>(null);
+  /** The open document as the list has it now, so a change an agent makes meanwhile shows. */
+  const shown = $derived(chosen && typeof chosen === "object" ? (all.find((row) => row.key === (chosen as DocRow).key) ?? chosen) : chosen);
+  function open(doc: DocRow | "note" | "file") { chosen = doc; sheetOpen = true; }
 
-  // What the editor sheet is showing: an existing row, or a new note/file.
-  type Editing = { mode: "row"; row: DocRow } | { mode: "new"; kind: "note" | "file" };
-  let editing = $state<Editing | null>(null);
-  let editorOpen = $state(false);
-  const open = (next: Editing) => { editing = next; editorOpen = true; };
-  const close = () => { editorOpen = false; };
-  const editorKind = $derived(editing?.mode === "row" ? editing.row.kind : editing?.kind);
-  const editorTitle = $derived(`${editing?.mode === "new" ? "New" : "Edit"} ${editorKind === "file" ? "file" : "note"}`);
-
-  let editorDirty = $state(false);
-  let toDelete = $state<DocRow | null>(null);
+  let toDelete = $state.raw<DocRow | null>(null);
   let confirmOpen = $state(false);
-  const deleteMutation = createMutation(() => ({
-    mutationFn: (row: DocRow) => (row.kind === "note" ? deleteNote(slug, row.id) : deleteFile(slug, row.id)),
-    onSuccess: (_d, row) => { toast.success(row.kind === "note" ? "Note deleted" : "File deleted"); confirmOpen = false; toDelete = null; },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete document"),
+  function askDelete(row: DocRow) { toDelete = row; confirmOpen = true; }
+  const remove = createMutation(() => ({
+    mutationFn: (row: DocRow): Promise<unknown> => (row.kind === "note" ? deleteNote(slug, row.id) : deleteFile(slug, row.id)),
+    onSuccess: (_answer, row) => { toast.success(row.kind === "note" ? "Note deleted" : "File deleted"); confirmOpen = false; sheetOpen = false; },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: projectKeys.notes(slug) });
       void qc.invalidateQueries({ queryKey: projectKeys.files(slug) });
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
     },
   }));
-  export const snapshot: Snapshot<{ kind: typeof kind }> = {
-    capture: () => ({ kind }),
-    restore: (value) => { kind = value.kind; },
-  };
 </script>
 
-<div class="space-y-3">
-  <Toolbar bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()} searchPlaceholder="Search documents" count={`${rows.length} ${rows.length === 1 ? "document" : "documents"}`}>
-    {#snippet filters()}
-      <SegmentedControl label="Document kind" value={kind} options={KIND_OPTIONS} onChange={(next) => (kind = next)} />
-    {/snippet}
-    {#snippet actions()}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-body font-medium text-primary-foreground hover:bg-primary/90">
-          <Plus class="h-4 w-4" /> New
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="w-40">
-          <DropdownMenu.Item onclick={() => open({ mode: "new", kind: "note" })}><StickyNote class="h-4 w-4" /> New note</DropdownMenu.Item>
-          <DropdownMenu.Item onclick={() => open({ mode: "new", kind: "file" })}><FileText class="h-4 w-4" /> New file</DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    {/snippet}
-  </Toolbar>
+{#if canWrite}<ProjectAction>
+  <DropdownMenu.Root>
+    <DropdownMenu.Trigger>
+      {#snippet child({ props })}<ProjectAddButton {...props} label="New document" choices />{/snippet}
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content align="end" class="w-40">
+      <DropdownMenu.Item onclick={() => open("note")}><StickyNote aria-hidden="true" /> New note</DropdownMenu.Item>
+      <DropdownMenu.Item onclick={() => open("file")}><FileText aria-hidden="true" /> New file</DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
+</ProjectAction>{/if}
 
-  <ListDetail dirty={editorDirty} bind:open={editorOpen} title={editorTitle} description={editorKind === "file" ? "Saved by stored name: an existing name is overwritten." : "Header and body are both required."}>
-    {#snippet list()}
-      <DataTable
-        items={rows}
-        {loading}
-        onClearFilters={() => filterState.clear()}
-        error={failure}
-        onRetry={() => { if (kind !== "files") void notesQuery.refetch(); if (kind !== "notes") void filesQuery.refetch(); }}
-        key={(row) => row.key}
-        filtered={search.trim() !== ""}
-        emptyIcon={FileText}
-        emptyTitle={kind === "notes" ? "No notes yet" : kind === "files" ? "No files yet" : "No documents yet"}
-        emptyDescription="Notes and files agents and administrators keep for this project."
-        caption="Project documents"
-      >
-        {#snippet head()}
-          <Table.Head>Name</Table.Head>
-          <Table.Head class="hidden sm:table-cell">Kind</Table.Head>
-          <Table.Head class="hidden md:table-cell">Summary</Table.Head>
-          <Table.Head class="hidden text-right lg:table-cell">Size</Table.Head>
-          <Table.Head>Updated</Table.Head>
-          <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
-        {/snippet}
-        {#snippet row(item: DocRow)}
-          <Table.Row>
-            <Table.Cell class="max-w-xs">
-              <button type="button" class="flex max-w-full items-center gap-2 text-left hover:underline" onclick={() => open({ mode: "row", row: item })}>
-                {#if item.kind === "note"}<StickyNote class="h-4 w-4 shrink-0 text-muted-foreground" />{:else}<FileText class="h-4 w-4 shrink-0 text-muted-foreground" />{/if}
-                <span class="truncate {item.kind === 'file' ? 'font-mono text-body-sm' : 'font-medium'}">{item.name}</span>
-              </button>
-            </Table.Cell>
-            <Table.Cell class="hidden sm:table-cell"><Badge variant="outline">{item.kind === "note" ? "Note" : "File"}</Badge></Table.Cell>
-            <Table.Cell class="hidden max-w-sm truncate text-muted-foreground md:table-cell">{item.summary || "—"}</Table.Cell>
-            <Table.Cell class="hidden whitespace-nowrap text-right text-muted-foreground lg:table-cell">{item.kind === "file" ? formatBytes(item.file.size_bytes) : "—"}</Table.Cell>
-            <Table.Cell class="whitespace-nowrap text-muted-foreground"><Timestamp value={item.updatedAt} fallback="—" /></Table.Cell>
-            <Table.Cell class="text-right">
-              <RowActions
-                label={`Actions for ${item.name}`}
-                actions={[{ label: item.kind === "note" ? "Delete note" : "Delete file", icon: Trash2, destructive: true, onClick: () => { toDelete = item; confirmOpen = true; } }]}
-              />
-            </Table.Cell>
-          </Table.Row>
-        {/snippet}
-      </DataTable>
-    {/snippet}
-    {#snippet detail()}
-      {#key editing?.mode === "row" ? editing.row.key : `new:${editing?.mode === "new" ? editing.kind : ""}`}
-        {#if editing}
-          {#if editorKind === "file"}
-            <FileEditor bind:dirty={editorDirty} {slug} file={editing.mode === "row" && editing.row.kind === "file" ? editing.row.file : null} onDone={close} />
-          {:else}
-            <NoteEditor bind:dirty={editorDirty} {slug} note={editing.mode === "row" && editing.row.kind === "note" ? editing.row.note : null} onDone={close} />
-          {/if}
-        {/if}
-      {/key}
-    {/snippet}
-  </ListDetail>
+{#if loading || all.length > 0 || filterState.active}
+  <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search documents" count={search ? `${rows.length} of ${all.length}` : undefined}>
+    {#snippet filters()}<SegmentedControl compact label="Document kind" value={kind} options={KIND_OPTIONS} onChange={(next) => (filterState.values.kind = next === "all" ? "" : next)} />{/snippet}
+  </Toolbar>
+{/if}
+
+<!-- On a phone the table is as wide as the page, so a long name wraps and a long description is cut. -->
+<div class="max-sm:[&_table]:block max-sm:[&_tbody]:block">
+<DataTable
+  items={rows}
+  {loading}
+  error={failure ? loadFailure(failure, "Could not load documents") : null}
+  onRetry={() => { if (kind !== "files") void notes.refetch(); if (kind !== "notes") void files.refetch(); }}
+  key={(row) => row.key}
+  filtered={search !== ""}
+  onClearFilters={() => (filterState.values.q = "")}
+  emptyTitle={kind === "notes" ? "No notes yet" : kind === "files" ? "No files yet" : "No documents yet"}
+  emptyDescription="Agents and operators keep plans, notes and files for this project here."
+  caption="Project documents"
+  reflow
+>
+  {#snippet head()}
+    <Table.Head class="w-2/5">Name</Table.Head>
+    <Table.Head>About</Table.Head>
+    <Table.Head class="w-32">Changed</Table.Head>
+    <Table.Head class="w-12"><span class="sr-only">Actions</span></Table.Head>
+  {/snippet}
+  {#snippet row(item: DocRow)}
+    <Table.Row class="relative cursor-pointer" onclick={(event: MouseEvent) => { if (!(event.target as HTMLElement).closest("button")) open(item); }}>
+      <Table.Cell class="max-w-0 max-sm:max-w-none max-sm:pb-0!">
+        <span class="flex min-w-0 items-start gap-2.5">
+          {#if item.kind === "note"}<StickyNote class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" role="img" aria-label="Note" />{:else}<FileText class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" role="img" aria-label="File" />{/if}
+          <button type="button" class={cn("min-w-0 rounded-sm text-left outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-sm:[overflow-wrap:anywhere] max-sm:after:absolute max-sm:after:inset-0 sm:truncate", item.kind === "file" ? "font-mono text-body-sm font-medium" : "font-medium")} title={item.name} onclick={() => open(item)}>{item.name}</button>
+        </span>
+      </Table.Cell>
+      <Table.Cell class="max-w-0 truncate text-body-sm text-muted-foreground max-sm:hidden!" title={item.summary || undefined}>{item.summary}</Table.Cell>
+      <Table.Cell class="truncate whitespace-nowrap text-body-sm text-muted-foreground max-sm:pl-[2.375rem] max-sm:pt-0!"><Timestamp value={item.updatedAt} fallback="—" />{#if item.summary}<span class="sm:hidden">{` · ${item.summary}`}</span>{/if}</Table.Cell>
+      <Table.Cell class="py-0 max-sm:hidden!">
+        {#if canWrite}<span class="row-actions justify-end"><IconAction label="Delete {item.kind} {item.name}" size="sm" side="left" onclick={() => askDelete(item)}><Trash2 aria-hidden="true" /></IconAction></span>{/if}
+      </Table.Cell>
+    </Table.Row>
+  {/snippet}
+</DataTable>
 </div>
+
+<DocumentSheet {slug} bind:open={sheetOpen} doc={shown} {canWrite} onDelete={askDelete} />
 
 <ConfirmDialog
   bind:open={confirmOpen}
   title={toDelete?.kind === "file" ? "Delete file?" : "Delete note?"}
-  description={`This permanently removes ${toDelete?.name ?? "this document"} from the project.`}
+  description={`${toDelete?.name ?? "This document"} is removed from the project for good.`}
   confirmLabel={toDelete?.kind === "file" ? "Delete file" : "Delete note"}
   destructive
-  busy={deleteMutation.isPending}
-  onClose={() => { if (!deleteMutation.isPending) toDelete = null; }}
-  onConfirm={() => { if (toDelete) deleteMutation.mutate(toDelete); }}
+  busy={remove.isPending}
+  error={remove.isError ? remove.error.message : null}
+  onClose={() => remove.reset()}
+  onConfirm={() => { if (toDelete) remove.mutate(toDelete); }}
 />

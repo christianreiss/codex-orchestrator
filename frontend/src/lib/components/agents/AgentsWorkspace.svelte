@@ -1,4 +1,8 @@
 <script lang="ts">
+  /**
+   * The Agents workspace: the list and, beside it from lg, the open conversation; on a phone one of both
+   * (AGT-10). The selection, the filters and Recent live in the URL, so Back and reload keep them.
+   */
   import type { Engine } from "../../constants/engines";
   import StateBlock from "#lib/components/page/StateBlock.svelte";
   import { createInfiniteQuery } from '@tanstack/svelte-query';
@@ -7,27 +11,30 @@
   import NewRoom from '#lib/components/portal/NewRoom.svelte';
   import MessageSearch from '#lib/components/portal/MessageSearch.svelte';
   import ServerStream from './ServerStream.svelte';
-  import { parseKind, roomFilterOf, showsRooms, type KindFilter } from '#lib/agents/kind-filter.ts';
+  import { parseKind, roomFilterOf, showsAgents, type KindFilter } from '#lib/agents/kind-filter.ts';
   import { roomOptions, emptyRoomDraft, type RoomDraft } from '#lib/api/roomChats.ts';
   import DraftGuard from "#lib/components/page/DraftGuard.svelte";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import { MediaQuery } from "svelte/reactivity";
   import { readListCollapsed, writeListCollapsed } from "#lib/agents/list-collapsed.ts";
-  import BotIcon from "@lucide/svelte/icons/bot";
+  import HistoryIcon from "@lucide/svelte/icons/history";
   import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { EmptyState } from "#lib/components/ui/empty-state/index.ts";
   import { matchingAgents } from "#lib/agents/directory.ts";
   import { errorText } from "#lib/api/access-denied.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { formatTime } from "#lib/utils/format.ts";
-  import { wsStatus } from "#lib/stores/ws-status.ts";
+  import { shownUrl } from "#lib/utils/url-filters.svelte.ts";
+  import { GRACE_MS, updatesMissing, wsStatus } from "#lib/stores/ws-status.ts";
+  import { showUpdatesMissing } from "#lib/components/page/shown-failures.svelte.ts";
   import AgentDirectory from "./AgentDirectory.svelte";
   import type { ListFilter } from "./inbox-text";
   import type { ListFacts } from "./agents-verdict";
   import { countNeedsOperator, needsOperatorListed, needsPaneText, type SendIssue } from "#lib/agents/inbox.ts";
+  import { liveness } from "#lib/agents/liveness.ts";
   import DirectConversation from "./DirectConversation.svelte";
   import type { ConversationHost } from "./conversation-host.svelte";
 
@@ -36,7 +43,7 @@
     facts?: ListFacts | null;
     /** The page's conversation host; its selection is this page's URL (`?session=`, `?remote=`). */
     host: ConversationHost;
-    /** Directory filters, owned by the Agents page toolbar. */
+    /** The list's search and engine, kept by the page: the Graph uses the same ones. */
     search?: string;
     engine?: "all" | Engine;
     /** Show this agent's connection in the shared inspector. */
@@ -57,22 +64,22 @@
   }
   const conversationState = $derived(host.conversation);
   const canManage = $derived(host.canManage);
-  // Current/Recent is a filter on the list, kept in the URL (INT-1, NAV-4).
+  // Whether Recent is open at the end of the list, kept in the URL (INT-1).
   const list = $derived<ListFilter>(page.url.searchParams.get('list') === 'recent' ? 'recent' : 'current');
   async function setList(value: ListFilter) {
-    const url = new URL(page.url.href);
+    const url = shownUrl();
     if (value === 'recent') url.searchParams.set('list', 'recent'); else url.searchParams.delete('list');
     await goto(url, { reset: false });
   }
   // The kind filter (All · Agents · Groups · Projects · Server) is a filter on the one list, kept in the URL too.
   const kind = $derived<KindFilter>(parseKind(page.url.searchParams.get('kind')));
   async function setKind(value: KindFilter) {
-    const url = new URL(page.url.href);
+    const url = shownUrl();
     if (value === 'all') url.searchParams.delete('kind'); else url.searchParams.set('kind', value);
     await goto(url, { reset: false });
   }
   const canReadRooms = $derived($authStore.can('agent_messaging.read'));
-  // Current reads the server's live view (rooms with an online member); Recent its history view.
+  // The list reads the server's live view (rooms with an online member); Recent, once open, its history view.
   const liveRooms = createInfiniteQuery(()=>roomOptions(canReadRooms, 'live'));
   const historyRooms = createInfiniteQuery(()=>roomOptions(canReadRooms && list === 'recent', 'history'));
   // Groups and Projects page their own rooms (the server filters before paging, so a page is never empty
@@ -96,18 +103,18 @@
   // The read-only Server stream is the pane of the Server kind (`?stream=server`).
   const streamOpen = $derived(page.url.searchParams.get('stream') === 'server');
   async function selectStream(open: boolean) {
-    const url = new URL(page.url.href);
+    const url = shownUrl();
     for (const name of ['room', 'session', 'remote']) url.searchParams.delete(name);
     if (open) url.searchParams.set('stream', 'server'); else url.searchParams.delete('stream');
     await goto(url, { reset: false });
     if (!open) await tick().then(() => (document.getElementById('server-stream-row') ?? document.getElementById('shared-room-heading'))?.focus({ preventScroll: true }));
   }
   $effect(()=>{if(selectedRoom&&!roomDrafts[selectedRoom])roomDrafts[selectedRoom]=emptyRoomDraft();});
-  let newRoomOpen = $state(false), messageSearchOpen = $state(false);
+  let newRoomOpen = $state(false), messageSearchOpen = $state(false), messageQuery = $state('');
   let roomDrafts = $state<Record<string,RoomDraft>>({});
   async function selectRoom(id: string | null) {
     const previousRoom = selectedRoom;
-    const url = new URL(page.url.href); url.searchParams.delete('session'); url.searchParams.delete('remote'); url.searchParams.delete('stream');
+    const url = shownUrl(); url.searchParams.delete('session'); url.searchParams.delete('remote'); url.searchParams.delete('stream');
     if(id) url.searchParams.set('room',id); else url.searchParams.delete('room');
     await goto(url,{ reset: false });
     if(!id) await tick().then(()=>(document.getElementById(`room-${previousRoom}`) ?? document.getElementById('shared-room-heading'))?.focus({preventScroll:true}));
@@ -115,11 +122,20 @@
   let detailHeading = $state<HTMLHeadingElement | null>(null);
   const rows = $derived(host.join.rows);
   const enabled = $derived(host.enabled);
-  const stale = $derived(Boolean(sessions.data) && $wsStatus !== "open");
   // The selection is the URL (NAV-4): nothing here writes it from an effect.
   const selected = $derived(host.selected);
   // Staleness informs, it never blocks sending (INT-6): the server answers with a delivery or a refusal.
   const dataTime = $derived(sessions.dataUpdatedAt ? formatTime(sessions.dataUpdatedAt) : "");
+  // The open conversation has a feed of its own. A quick reconnect settles within the grace period and moves nothing.
+  const feedDown = $derived(Boolean(selected) && host.feedState === "reconnecting");
+  let feedLost = $state(false);
+  $effect(() => {
+    if (!feedDown) { feedLost = false; return; }
+    const timer = setTimeout(() => (feedLost = true), GRACE_MS);
+    return () => clearTimeout(timer);
+  });
+  const staleness = $derived(sessions.isError ? "Couldn't refresh" : sessions.data && $updatesMissing && $wsStatus === "disabled" ? "Updates paused" : (sessions.data && $updatesMissing) || feedLost ? "Reconnecting" : null);
+  $effect(() => { if (staleness) return untrack(showUpdatesMissing); });
   // This browser's last send per conversation, when it did not go through: refused for good, or its response was lost (AGENTS-07).
   const sendIssues = $derived(Object.fromEntries(Object.entries(conversationState.local).flatMap(([id, line]): [string, SendIssue][] =>
     line?.kind === "not_sent" ? [[id, "not_sent"]] : line?.kind === "unconfirmed" ? [[id, "not_confirmed"]] : [])));
@@ -138,7 +154,7 @@
     // Every selection is a history entry, so Back and reload keep it (NAV-4).
     const { key, value } = linkFor(id);
     if (page.url.searchParams.get(key) !== value) {
-      const url = new URL(page.url.href);
+      const url = shownUrl();
       for (const name of ['room', 'session', 'remote', 'stream']) url.searchParams.delete(name);
       url.searchParams.set(key, value);
       await goto(url, { reset: false });
@@ -151,7 +167,7 @@
   async function closeDetail() {
     const id = selected?.id ?? null;
     if (page.url.searchParams.has('session') || page.url.searchParams.has('remote')) {
-      const url = new URL(page.url.href); url.searchParams.delete('session'); url.searchParams.delete('remote');
+      const url = shownUrl(); url.searchParams.delete('session'); url.searchParams.delete('remote');
       await goto(url, { reset: false });
     }
     await tick();
@@ -159,10 +175,13 @@
   }
   // The badge's rule over the server's rows (AGENTS-05): nothing while agent sessions are off.
   const needCount = $derived(enabled ? countNeedsOperator(sessions.data?.sessions ?? []) : 0);
-  // The ones the list shows under its search and engine filter. Unfiltered, the pane never blames a filter
+  // The ones the list shows under its filters. Unfiltered, the pane never blames a filter
   // (an earlier run folded into its daemon conversation is counted by the badge but not listed apart).
   const narrowed = $derived(Boolean(search.trim()) || engine !== "all");
-  const shownNeeds = $derived(!enabled ? 0 : narrowed ? matchingAgents(rows, search, engine).filter(needsOperatorListed).length : needCount);
+  const shownNeeds = $derived(!enabled || !showsAgents(kind) ? 0 : narrowed ? matchingAgents(rows, search, engine).filter(needsOperatorListed).length : needCount);
+
+  /** Nobody to talk to: the list says so, so the pane beside it does not ask to choose somebody. */
+  const nobody = $derived(!needCount && !roomData?.rooms.some((room) => (room.online_count ?? 0) > 0) && !rows.some((row) => ["live", "sleeping"].includes(liveness(row, host.link(row)))));
 
   /*
    * AGT-10, from lg (1024 px): when the page opens with nothing selected, the first Needs-you
@@ -177,41 +196,49 @@
     if (SELECTION.some((key) => page.url.searchParams.has(key))) return;
     if (!window.matchMedia('(min-width: 1024px)').matches) return;
     const { key, value } = linkFor(id);
-    const url = new URL(page.url.href);
+    const url = shownUrl();
     url.searchParams.set(key, value);
     void goto(url, { replace: true, reset: false });
   }
   // A first read with nothing waiting settles it too, so a question arriving later never pulls the view.
   $effect(() => { if (sessions.data && needCount === 0) autoOpenSettled = true; });
   $effect(() => { if (SELECTION.some((key) => page.url.searchParams.has(key))) autoOpenSettled = true; });
+
+  /** The page's own gutter, for what stands above the two columns. */
+  const GUTTER = "px-[min(1rem,5vw)] md:px-6 lg:px-8";
+  const COLUMNS = "lg:grid-cols-[clamp(min(20rem,45%),26vw,26rem)_minmax(0,1fr)]";
 </script>
 <DraftGuard preserveOnSamePath dirty={conversationState.dirty || Object.values(roomDrafts).some((draft) => draft.text.trim().length > 0 || draft.uploads.length > 0)} />
 
 {#if sessions.isPending && !sessions.data && !roomData?.enabled}
-  <div role="status" aria-label="Loading conversations" class="space-y-2 lg:w-80">
-    {#each Array(5) as _, i (i)}<div class="flex items-center gap-3"><Skeleton class="h-9 w-9 rounded-full" /><Skeleton class="h-9 flex-1 rounded-md" /></div>{/each}
+  <div class="grid min-h-0 flex-1 {COLUMNS}">
+    <div role="status" aria-label="Loading conversations" class="min-w-0 space-y-1 px-[min(1rem,5vw)] pt-4 md:px-6 lg:border-r lg:pl-8 lg:pr-5">
+      <Skeleton class="mb-5 h-9 w-full rounded-md" />
+      {#each ["w-32", "w-24", "w-40", "w-28", "w-36"] as width (width)}<div class="flex h-14 items-center gap-3"><Skeleton class="h-9 w-9 shrink-0 rounded-full" /><div class="min-w-0 flex-1 space-y-2"><Skeleton class="h-3 {width}" /><Skeleton class="h-3 w-4/5" /></div></div>{/each}
+    </div>
   </div>
 {:else if sessions.isError && !sessions.data && !roomData?.enabled}
   <!-- INT-7: a 403 renders as "No access" naming the capability, without a Retry that cannot succeed (AGENTS-16). -->
-  <StateBlock state="error" cause={sessions.error} message={`Conversations could not be loaded: ${errorText(sessions.error) ?? "the server is unreachable."}`} onRetry={() => host.refresh()} busy={sessions.isFetching} />
+  <div class="{GUTTER} py-5"><StateBlock state="error" cause={sessions.error} message={`Could not load the conversations: ${errorText(sessions.error) ?? "the server is unreachable."}`} onRetry={() => host.refresh()} busy={sessions.isFetching} /></div>
 {:else}
-  {#if sessions.isError || stale || (selected && host.feedState === "reconnecting")}
-    <!-- One fixed strip, not a list item (INT-6): what is shown, and from when. Sending stays available. -->
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/30 bg-warning-muted px-4 py-2 text-body-sm text-warning-muted-foreground" data-staleness>
-      <p class="min-w-0 font-medium">{sessions.isError ? "Couldn't refresh" : "Reconnecting"}{dataTime ? ` · showing data from ${dataTime}` : ""}</p>
-      <Button variant="outline" size="sm" onclick={() => host.refresh()} disabled={sessions.isFetching}>Retry</Button>
+  {#if staleness}
+    <!-- One quiet strip (INT-6): what is shown, and from when. It heals by itself, and sending stays available. -->
+    <div class="flex shrink-0 flex-wrap items-center gap-x-3 border-b bg-muted py-1 text-body-sm text-muted-foreground {GUTTER}" data-staleness>
+      <HistoryIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
+      <p class="min-w-0">{staleness}{dataTime ? ` · showing data from ${dataTime}` : ""}</p>
+      <Button variant="ghost" size="sm" class="-ml-1.5 text-foreground" onclick={() => host.refresh()} disabled={sessions.isFetching}>{staleness === "Updates paused" ? "Refresh" : "Retry"}</Button>
     </div>
   {/if}
   {#if !enabled && !roomData?.enabled}
     <StateBlock state="disabled" message="Agent sessions are off" description="Turn on Agent sessions in Settings → Agents." action={canManage ? sessionSettings : undefined} />
   {:else if rows.length === 0 && !$authStore.can("agent_messaging.read")}
-    <EmptyState icon={BotIcon} title="No conversations yet" description="A conversation appears when an agent registers its session. Agents that cannot reach the server appear after reconnecting." />
+    <StateBlock state="empty" message="No conversations yet" description="One appears as soon as an agent starts." />
   {:else}
     {#if !enabled}
-      <!-- Rooms stay on while agent sessions are off: say so once, above the list (AGENTS-05e, AGENTS-18). -->
-      <p class="mb-2 text-body-sm text-muted-foreground" data-sessions-off>Agent sessions are off. Turn on Agent sessions in Settings → Agents.{#if canManage}{" "}{@render sessionSettings()}{/if}</p>
+      <!-- Rooms stay on while agent sessions are off: said once, above the list (AGENTS-05e, AGENTS-18). -->
+      <p class="shrink-0 border-b bg-muted py-2 text-body-sm text-muted-foreground {GUTTER}" data-sessions-off>Agent sessions are off. Turn on Agent sessions in Settings → Agents.{#if canManage}{" "}{@render sessionSettings()}{/if}</p>
     {/if}
-    <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-xl bg-card ring-1 ring-border {rail ? 'lg:grid-cols-[5rem_minmax(0,1fr)]' : 'lg:grid-cols-[clamp(min(20rem,45%),26vw,26rem)_minmax(0,1fr)]'}">
+    <div class={cn("grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] transition-[grid-template-columns] duration-200 ease-operator", rail ? "lg:grid-cols-[5rem_minmax(0,1fr)]" : COLUMNS)}>
       <AgentDirectory
         {rail}
         ontoggle={toggleList}
@@ -243,8 +270,8 @@
         onselectclient={selectClient}
         onselectroom={selectRoom}
         onretryrooms={() => { void kindRooms.refetch(); if (list === 'recent') void kindHistory.refetch(); }}
-        onmorerooms={() => list === 'recent' ? kindHistory.fetchNextPage() : kindRooms.fetchNextPage()}
-        onsearchmessages={() => messageSearchOpen = true}
+        onmorerooms={(from) => (from === 'recent' ? kindHistory : kindRooms).fetchNextPage()}
+        onsearchmessages={(text) => { messageQuery = text; messageSearchOpen = true; }}
         onnewroom={() => newRoomOpen = true}
         onautoopen={autoOpen}
         {onstart}
@@ -261,7 +288,6 @@
             daemon={host.link(host.shown)}
             canRemoteManage={host.canRemoteManage}
             now={host.now}
-            timings={host.timings}
             {enabled}
             feedState={host.feedState}
             conversation={conversationState}
@@ -271,18 +297,19 @@
             onclose={closeDetail}
           />
         {:else if host.missing}
-          <div class="grid flex-1 place-content-center p-8 text-center" role="status"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">This conversation is no longer listed</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">It ended and its retention passed, or the link is wrong.</p><Button class="mx-auto mt-4" variant="outline" size="sm" onclick={closeDetail}>Back to the list</Button></div>
+          <div class="grid flex-1 place-content-center" role="status"><StateBlock state="empty" message="This conversation is no longer listed" description="It ended a while ago, or the link is wrong." action={backToList} /></div>
         {:else if host.selectedId}
           <div class="flex-1 p-8"><StateBlock state="loading" rows={3} message="Loading conversation" /></div>
         {:else}
-          <div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Choose a conversation</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">{needsPaneText(needCount, shownNeeds, list) || "Pick one from the list to read or write."}</p></div>
+          <div class="grid flex-1 place-content-center"><StateBlock state="empty" message={nobody ? "Conversations open here" : "Choose a conversation"} description={shownNeeds >= needCount ? needsPaneText(needCount) || undefined : undefined} /></div>
         {/if}
       </section>
     </div>
   {/if}
 {/if}
 
-{#snippet sessionSettings()}<a class="text-body-sm text-primary underline" href={resolve("settings#agent-sessions")}>Agent session settings</a>{/snippet}
+{#snippet sessionSettings()}<a class="link" href={resolve("settings#agent-sessions")}>Agent session settings</a>{/snippet}
+{#snippet backToList()}<Button variant="outline" onclick={closeDetail}>Back to the list</Button>{/snippet}
 
-{#if $authStore.can('agent_messaging.reveal_content')}<MessageSearch bind:open={messageSearchOpen} onroom={id=>selectRoom(id)} onclient={id=>selectClient(id)}/>{/if}
+{#if $authStore.can('agent_messaging.reveal_content')}<MessageSearch bind:open={messageSearchOpen} query={messageQuery} onroom={id=>selectRoom(id)} onclient={id=>selectClient(id)}/>{/if}
 {#if $authStore.can('agent_messaging.manage')}<NewRoom bind:open={newRoomOpen} oncreated={id=>selectRoom(id)}/>{/if}

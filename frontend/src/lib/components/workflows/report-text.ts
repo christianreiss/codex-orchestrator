@@ -13,7 +13,7 @@ export function reportText(run: WorkflowRun, issues: unknown[] = run.open_items 
   const evaluation = run.evaluation?.draft ?? run.evaluation;
   const checks = run.criteria?.map(check => `${statusLabel(check.status)}: ${run.document?.goal.success_criteria.find(c => c.id === check.id)?.text ?? check.id}${check.reason ? `\n${check.reason}` : ""}`).join("\n\n");
   return [run.title, `Run: ${statusLabel(run.status)} · Outcome: ${statusLabel(run.outcome)}`, `Updated: ${run.updated_at}`, "Result", run.summary || "No result summary recorded.",
-    ...(issues.length ? ["Open work", valueText(issues)] : []), ...(checks ? ["Acceptance checks", checks] : []),
+    ...(issues.length ? ["Still open", valueText(issues)] : []), ...(checks ? ["Acceptance checks", checks] : []),
     ...(Object.keys(facts).length ? ["Handover", valueText(facts)] : []),
     ...(evaluation ? ["Evaluation", `Status: ${statusLabel(run.evaluation?.status)}${evaluation.decision ? ` · ${statusLabel(String(evaluation.decision))}` : ""}`, typeof evaluation.reason === "string" ? evaluation.reason : "", ...(run.evaluation?.applied_version ? [`Published workflow version: ${run.evaluation.applied_version}`] : [])] : []),
     `Full report and evidence: ${run.report_url}`].filter(Boolean).join("\n\n");

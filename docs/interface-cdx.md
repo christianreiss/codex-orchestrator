@@ -143,7 +143,7 @@ Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
 The console Agents page and Android use the existing session/receiver contracts and `cxx portal` commands;
-operator access requires a dashboard account or its paired device. Session
+operator access requires a console account or its paired device. Session
 settings and remote-session controls are available in the console Agents page.
 
 ## BrowserOS availability
@@ -189,7 +189,7 @@ hang or capacity failure keep their own recovery classification.
 
 ## Fleet commit preferences
 
-Managed AGENTS.md carries the fleet's short/long commit preference and AI attribution setting from the Git Director page, independently of Director, MCP and Skills activation. Defaults: a subject-only message and no automatic AI markers/co-authors. Long adds change/reason and relevant verification; attribution adds one `AI-Assisted-By: Codex` trailer after a blank line, also in short mode. Git author/committer and commit/push authorization remain unchanged; explicit operator instructions take precedence. The next content sync/launch refreshes the document hash; active sessions may retain previous guidance, and explicit blank generation mode suppresses managed rules. API contract: [Fleet commit preferences](interface-api.md#fleet-commit-preferences).
+Managed AGENTS.md carries the fleet's short/long commit preference and AI attribution setting from the Git merges page, independently of Director, MCP and Skills activation. Defaults: a subject-only message and no automatic AI markers/co-authors. Long adds change/reason and relevant verification; attribution adds one `AI-Assisted-By: Codex` trailer after a blank line, also in short mode. Git author/committer and commit/push authorization remain unchanged; explicit operator instructions take precedence. The next content sync/launch refreshes the document hash; active sessions may retain previous guidance, and explicit blank generation mode suppresses managed rules. API contract: [Fleet commit preferences](interface-api.md#fleet-commit-preferences).
 
 ## Native names in Android
 
@@ -1311,7 +1311,7 @@ recursive peer cron. A failed engine tick does not prevent the other ticks.
 
 ## Fleet engine suspension
 
-An engine switched off fleet-wide (Admin → Engines → Engine master switches; server contract in
+An engine switched off fleet-wide (the switch at the top of its tab on the Engines page; server contract in
 [interface-api.md → Engine master switches](interface-api.md#engine-master-switches)) is
 *suspended*, never removed:
 
@@ -2211,7 +2211,7 @@ the model's tool permissions; no remote permission approval capability is advert
 Authenticated peer requests are handled within existing authorization; factual
 claims and supplied artifacts still require evidence.
 
-Inspect generation, native ID, heartbeat and per-source transport health in Clients
+Inspect generation, native ID, heartbeat and per-source transport health in **Agent info**
 or run `cxx agent doctor --json` (also exposed through `cdx` / `clx`).
 Reconnect receiver invalidates the current generation and asks the connected adapter
 to reconnect silently; stale heartbeats cannot revive it. Explicit portal leave keeps
@@ -2297,7 +2297,7 @@ the quota warnings also weigh the rest of the pool (see *Pools on the card,
 `status` and `doctor`* below). The startup account label identifies the
 selection. A missing compatible account fails with an engine-specific error;
 Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude.
-Manage pools through **Fleet → Accounts**; assignments are automatic. A host
+Manage pools on the console's **Accounts** page; assignments are automatic. A host
 upload never enrolls a new identity: a secure host gets 409
 `account_enroll_required` and an insecure one 403
 `account_enroll_insecure_host`, and `/sync/bootstrap` serves the launch its
@@ -2551,7 +2551,7 @@ by restart*), so the differences are:
 
 ### Console sign-in (server-side, no wrapper change)
 
-Accounts → "Sign in here" adds or renews a Codex account without a host: the
+**Accounts → Add account → Sign in here** adds or renews a Codex account without a host: the
 `auth-login` sidecar runs the runner image's pinned `codex login
 --device-auth -c cli_auth_credentials_store="file"` in a throwaway
 `CODEX_HOME`, the console shows `https://auth.openai.com/codex/device` and the
@@ -3267,7 +3267,7 @@ reflection does not authorize fixes or deployments. The manifest is published vi
 reaches a host with its next instructions sync. This is agent guidance,
 not a runtime completion hook or a background schedule.
 
-The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it under Feedback in the WebUI (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
+The independent central inbox provides `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim` and `feedback_update` across Codex, Claude, Grok and Kimi. The fleet switch `feedback_enabled` defaults off, hides tools during discovery and blocks calls while disabled. Enable it on the console's **Feedback** page (`/admin/feedback/state`); managed AGENTS.md/CLAUDE.md/Grok AGENTS.md/Kimi AGENTS.md dynamically gain the workflow on the next sync only when usable managed MCP configuration exists. Disabling removes that section on sync without changing canonical authored rules or deleting reports.
 
 Claims are exclusive, token-fenced and renewable for 30 minutes. Updates check the item version and append history. Resolved requires a fix reference and verification evidence; deployment is recorded separately. Host/engine attribution is authenticated; optional agent UUIDs are descriptive. Admin routes use `feedback.read`/`feedback.manage`. No agent is started and no merge or deployment is implied. See [MCP workflow](MCP.md#orchestrator-feedback-workflow) for request/response contracts.
 
@@ -4025,7 +4025,7 @@ and hash together.
 
 ### Async compaction (experimental, default off)
 
-Engines → Codex exposes an **Async compaction** switch that saves immediately
+**Engines → Codex → Codex options** has an **Async compaction** switch that saves immediately
 through the existing config preview/store endpoints and revision guard. The
 fleet renders **no implicit value**: Codex rust-v0.163.0 registers
 `async_compaction` as `Stage::UnderDevelopment` with `default_enabled: false`
@@ -4182,12 +4182,12 @@ See [Communicator ownership and rollout](communicator.md#central-sync-ownership)
 
 ## Native process stop
 
-Managed native launches expose a launch-scoped stop capability only after their owned child starts. Live Topology can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. A server without the endpoint answers 404, which turns the polling off. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
+Managed native launches expose a launch-scoped stop capability only after their owned child starts. The console (**Stop agent…** in a conversation, **Stop the process…** in the graph) can request TERM followed by KILL after five seconds. The wrapper signals only its own child or owned process group, never an inherited terminal process group, and reports exit only after Wait. The same channel works during a model turn. A server without the endpoint answers 404, which turns the polling off. See [native control endpoints](interface-api.md#live-topology-endpoints) for identity, recovery and receipt semantics.
 
 
 ## Current model policy
 
-Engines → **Current models → Only current models** is an independent switch for
+**Engines → Only current models** is an independent switch for
 each engine, off by default. It keeps the highest numeric version of each family
 in the maintained fleet catalog. Codex Sol, Astra, Luna and Terra remain separate;
 Claude Fable, Opus, Sonnet and Haiku remain separate; Grok standard and Build Fast
@@ -4291,7 +4291,7 @@ existing Watchdog recovery for the same native transcript on persistent hosts,
 with bounded retries and no fresh-session fallback. Native subagent restoration
 depends on the native parent's resume implementation; no independent helpers are
 spawned. See [API
-contract](interface-api.md#account-quota-warnings-and-reset-recovery-cxx-09112).
+contract](interface-api.md#account-quota-warnings-and-reset-recovery).
 
 ## Workflow clarification
 
@@ -4573,7 +4573,7 @@ within the existing shutdown budget; native execution and other writes are not r
 
 ## Optional emulated short quota
 
-Providers → Usage limits offers an engine-specific emulation switch, 5h/8h fixed
+**Settings → Usage limits** offers an engine-specific emulation switch, 5h/8h fixed
 windows, pause/continue advice or hard stop, and a separate server-resume switch.
 Both switches default off. The budget is the proportional share of weekly allowance
 per provider account across hosts, only when native short quota is absent. No

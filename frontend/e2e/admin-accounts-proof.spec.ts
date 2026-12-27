@@ -57,7 +57,20 @@ async function fixtures(page: Page, opts: { verify?: (id: number) => Promise<{ s
   return writes;
 }
 
-const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
+const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name });
+/** One part of a row's second line: the sign-in that needs somebody, what runs on it, a sign-in that settles by itself. */
+const statePart = (page: Page, name: RegExp, part: "sign-in" | "usage" | "login" | "idle") => rowOf(page, name).getByTestId("account-status").locator(`[data-part=${part}]`);
+/** Opens an account's sheet from its row (closing the one before it) and returns it. */
+async function details(page: Page, label: string) {
+  const sheet = page.getByTestId("account-detail");
+  if (await sheet.count()) {
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+  }
+  await page.getByTestId("account-row").getByRole("button", { name: label, exact: true }).click();
+  await expect(sheet.getByRole("heading", { name: label, exact: true })).toBeVisible();
+  return sheet;
+}
 async function openActions(page: Page, label: string) {
   await rowOf(page, new RegExp(`^${label}`)).getByRole("button", { name: `Actions for ${label}` }).click();
 }
@@ -103,31 +116,24 @@ for (const [code, words] of [
   });
 }
 
-test("only a proven login is green, and the detail row names the proof or its gap", async ({ page }) => {
+test("only a proven login says nothing, and the account's sheet names the proof or its gap", async ({ page }) => {
   await fixtures(page);
   await page.goto("/admin/accounts?open=claude");
-  // Two-part status: the login badge reads "OK" (named "Sign-in OK" for assistive tech); an idle account has no usage part.
-  await expect(rowOf(page, /^Claude Alpha/).getByTestId("account-status").getByRole("button", { name: "Sign-in OK: Claude Alpha" })).toHaveText(/^(Sign-in\s*)?OK$/);
-  const gamma = rowOf(page, /^Claude Gamma/);
-  await expect(gamma.getByTestId("account-status")).toContainText("Sign-in not recently checked");
-  await expect(gamma.getByTestId("account-status").getByRole("button", { name: /^Sign-in OK/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Details for Claude Gamma", exact: true }).click();
-  // The gap is a short fact, its reason on demand; the sentence of a login that is not OK stays visible.
-  await expect(page.getByTestId("account-proof")).toHaveText(/^Switch target\s*Not proven\s*$/);
-  await expect(page.getByTestId("account-login-detail")).toContainText("Not proven right now: its last check is older than 30 minutes.");
-  await page.getByTestId("account-proof").getByRole("button").focus();
-  await expect(page.getByRole("tooltip")).toHaveText("Not proven: its last check is older than 30 minutes. Nothing is moved onto it until a check proves it.");
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Details for Claude Alpha", exact: true }).click();
-  // A proven login is two facts in its Login line and no sentence: that is the tooltip of the row's OK.
-  const proven = page.getByTestId("account-login-detail").filter({ hasText: "Proven" }).filter({ hasNotText: "Not proven" });
-  await expect(proven).toHaveText(/^OK\s*Switch target\s*Proven\s*Last checked .+ ago\s*$/);
-  await rowOf(page, /^Claude Alpha/).getByRole("button", { name: "Sign-in OK: Claude Alpha" }).focus();
-  await expect(page.getByRole("tooltip").filter({ hasText: "Proven to work; running sessions may move here." })).toBeVisible();
-  await expect(page.getByTestId("account-proof")).toHaveCount(1);
-  // D-10: a stale check heals by itself (the policy re-proves it): the summary keeps the plain count, no warning.
-  await expect(page.getByTestId("summary-logins")).toContainText("3 of 3 OK");
-  await expect(page.getByTestId("summary-logins").locator(".text-warning")).toHaveCount(0);
+  // Normal is quiet: a proven sign-in is not mentioned; one that is not proven never looks the same.
+  await expect(rowOf(page, /^Claude Alpha/).getByTestId("account-status")).toHaveText(/^\s*Idle\s*$/);
+  // D-10: a stale check heals by itself (the policy re-proves it): plain words, no warning, nothing on the tab.
+  await expect(statePart(page, /^Claude Gamma/, "login")).toHaveText("Sign-in not recently checked");
+  await expect(statePart(page, /^Claude Gamma/, "login")).toHaveAttribute("data-tone", "muted");
+  await expect(page.getByTestId("account-row").locator("[data-tone=warning], [data-tone=danger]")).toHaveCount(0);
+  await expect(page.getByTestId("engine-tab-state").filter({ hasText: "needs you" })).toHaveCount(0);
+  // The gap and its reason are written out in the sheet.
+  const gamma = await details(page, "Claude Gamma");
+  await expect(gamma.getByTestId("account-proof")).toHaveText(/^Switch target\s*Not now\s*Not proven: its last check is older than 30 minutes\. Nothing is moved onto it until a check proves it\.\s*$/);
+  await expect(gamma.getByTestId("account-login-detail")).toContainText("Not proven right now: its last check is older than 30 minutes.");
+  // A proven sign-in is two short facts and no sentence.
+  const alpha = await details(page, "Claude Alpha");
+  await expect(alpha.getByTestId("account-login-detail")).toHaveText(/^Sign-in\s*OK\s*Last checked .+ ago\s*$/);
+  await expect(alpha.getByTestId("account-proof")).toHaveText(/^Switch target\s*Yes, proven\s*$/);
 });
 
 test("an expired login whose renewal failed is the one not-checked warning, with Verify as its action (D-10, 2026-12-15)", async ({ page }) => {
@@ -144,14 +150,19 @@ test("an expired login whose renewal failed is the one not-checked warning, with
     ],
   });
   await page.goto("/admin/accounts?open=claude");
-  const summary = page.getByTestId("summary-logins");
-  await expect(summary.locator(".text-warning")).toHaveText("1 not usable as a switch target: Private");
-  await expect(rowOf(page, /^Private/).getByTestId("account-status")).toContainText("Sign-in not checked");
-  await page.getByRole("button", { name: "Details for Private", exact: true }).click();
-  await expect(page.getByTestId("account-login-detail")).toContainText("The server could not renew it: the credential check could not run, 3 times in a row.");
-  await expect(page.getByTestId("account-login-detail")).toContainText("Verify in its actions proves it now.");
+  await expect(statePart(page, /^Private/, "sign-in")).toHaveText("Sign-in not checked");
+  await expect(statePart(page, /^Private/, "sign-in")).toHaveAttribute("data-tone", "warning");
+  // The one warning on the page, with its one button.
+  await expect(page.getByTestId("account-row").locator("[data-tone=warning], [data-tone=danger]")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Verify the sign-in of / })).toHaveCount(1);
+  await expect(rowOf(page, /^Private/).getByRole("button", { name: "Verify the sign-in of Private" })).toBeVisible();
+  const problem = (await details(page, "Private")).getByTestId("account-problem");
+  await expect(problem).toContainText("The server could not renew it: the credential check could not run, 3 times in a row.");
+  await expect(problem.getByRole("button", { name: "Verify", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   // Not verified yet waits for the worker's first check: plain words, no warning.
-  await expect(rowOf(page, /^Claude Gamma/).getByTestId("account-status")).toContainText("Not verified yet");
+  await expect(statePart(page, /^Claude Gamma/, "login")).toHaveText("Not verified yet");
+  await expect(statePart(page, /^Claude Gamma/, "login")).toHaveAttribute("data-tone", "muted");
 });
 
 test("the only room left on an unproven sign-in warns on its row, with Verify beside it, until it is proven (2026-12-15)", async ({ page }) => {
@@ -169,10 +180,10 @@ test("the only room left on an unproven sign-in warns on its row, with Verify be
     ],
   });
   await page.goto("/admin/accounts?open=claude");
-  await expect(page.getByTestId("summary-logins").locator(".text-warning")).toHaveText("1 not usable as a switch target: ICS");
   const row = rowOf(page, /^ICS/);
-  await expect(row.getByTestId("account-status")).toContainText("Sign-in not checked");
-  await expect(row.getByTestId("account-status").locator(".text-warning, [class*=warning]").first()).toBeVisible();
+  await expect(statePart(page, /^ICS/, "sign-in")).toHaveText("Sign-in not checked");
+  await expect(statePart(page, /^ICS/, "sign-in")).toHaveAttribute("data-tone", "warning");
+  await expect(statePart(page, /^ICS/, "sign-in").locator("svg")).toHaveCount(1);
   await row.getByRole("button", { name: "Verify the sign-in of ICS" }).click();
   await expect.poll(() => writes.some((w) => w.method === "POST" && w.path === "/admin/accounts/9/verify")).toBe(true);
   // The full accounts carry no such button or warning.
@@ -197,11 +208,10 @@ test("a planned renewal reads Renews at its local time, neutral, and the header 
   const status = rowOf(page, /^Buffies/).getByTestId("account-status");
   await expect(status).toContainText(`Renews at ${clock}`);
   await expect(status).not.toContainText("Sign-in not checked");
-  await expect(status.locator("[class*=warning]")).toHaveCount(0);
-  await expect(page.getByTestId("summary-logins").locator(".text-warning")).toHaveCount(0);
-  await expect(page.getByTestId("summary-logins")).not.toContainText("not usable");
-  await page.getByRole("button", { name: "Details for Buffies", exact: true }).click();
-  const login = page.getByTestId("account-login-detail");
+  await expect(page.getByTestId("account-row").locator("[data-tone=warning], [data-tone=danger]")).toHaveCount(0);
+  await expect(rowOf(page, /^Buffies/).getByRole("button", { name: /^Verify/ })).toHaveCount(0);
+  await expect(page.getByTestId("engine-tab-state").filter({ hasText: "needs you" })).toHaveCount(0);
+  const login = (await details(page, "Buffies")).getByTestId("account-login-detail");
   await expect(login).toContainText("The server renews it once no host can still be renewing the same sign-in");
   await expect(login).not.toContainText("Verify in its actions");
 });
@@ -217,20 +227,18 @@ test("an unchecked login with sessions on it reads Sign-in in use, neutral, and 
     ],
   });
   await page.goto("/admin/accounts?open=claude");
-  const status = rowOf(page, /^Private/).getByTestId("account-status");
-  await expect(status).toContainText("Sign-in in use");
-  await expect(rowOf(page, /^Private/).getByTestId("account-usage-state")).toHaveText("In use · 1 session");
-  await expect(status).not.toContainText("Sign-in not checked");
-  await expect(page.getByTestId("summary-logins")).not.toContainText("not checked");
-  await page.getByRole("button", { name: "Details for Private", exact: true }).click();
-  const login = page.getByTestId("account-login-detail");
+  // "In use" says it already; only the sheet names the sign-in.
+  await expect(rowOf(page, /^Private/).getByTestId("account-status")).toHaveText(/^\s*In use · 1 session\s*$/);
+  await expect(page.getByTestId("account-row").locator("[data-tone=warning], [data-tone=danger]")).toHaveCount(0);
+  const sheet = await details(page, "Private");
+  const login = sheet.getByTestId("account-login-detail");
   await expect(login).toContainText("Sign-in in use");
   await expect(login).toContainText(/Its access token expires in \d+ min; the host using it renews it and uploads the new one\./);
-  await expect(page.getByTestId("account-proof")).toHaveText(/^Switch target\s*Not proven\s*$/);
-  await page.getByTestId("account-proof").getByRole("button").focus();
-  await expect(page.getByRole("tooltip")).toContainText("Not proven: its access token has expired or expires within 15 minutes.");
+  await expect(sheet.getByTestId("account-proof")).toContainText("Not now");
+  await expect(sheet.getByTestId("account-proof")).toContainText("Not proven: its access token has expired or expires within 15 minutes.");
   // Where the sessions run is said once, in the Now line.
-  await expect(page.getByTestId("account-detail").getByText(/1 session on/)).toHaveCount(1);
+  await expect(sheet.getByTestId("account-sessions").getByRole("link")).toHaveCount(1);
+  await expect(sheet.getByText(/1 session/)).toHaveCount(1);
 });
 
 test("scopes say who asked, when a move is stuck or withdrawn, and a refused switch says why in the dialog", async ({ page }) => {
@@ -250,14 +258,14 @@ test("scopes say who asked, when a move is stuck or withdrawn, and a refused swi
     switchAnswer: { status: 409, body: { code: "account_switch_target_unproven", message: "The target account's login is not proven to work right now; nothing moved", proof_gap: "check_stale", live_check: "rejected" } },
   });
   await page.goto("/admin/accounts");
-  const row = (host: string) => page.getByRole("row", { name: new RegExp(host.replace(".", "\\.")) });
-  await expect(row("dead.test")).toContainText("Requested by the policy, because its account cannot carry on");
+  const row = (host: string) => page.getByTestId("scope").filter({ hasText: host });
+  await expect(row("dead.test")).toContainText("To Claude Beta, requested by the server, because its account cannot carry on");
   await expect(row("stuck.test").getByTestId("scope-attention")).toContainText("Stuck: no proven account");
   await expect(row("stuck.test").getByTestId("scope-attention")).toContainText("Claude Alpha cannot carry on (it needs a new sign-in), and no other account's sign-in is proven");
   await expect(row("withdrawn.test").getByTestId("scope-withdrawal")).toContainText("Switch to Claude Gamma withdrawn: its sign-in is not proven right now (its last check is older than 30 minutes).");
   await expect(row("rolled.test").getByTestId("scope-bound-reason")).toHaveText("Moved back: the account it had moved to was rejected right after the move. Before: Claude Beta.");
 
-  await row("withdrawn.test").getByRole("button", { name: "Switch to…" }).click();
+  await row("withdrawn.test").getByRole("button", { name: "Switch withdrawn.test to another account" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "New account" }).click();
   await page.getByRole("option", { name: "Claude Gamma, sign-in checked first" }).click();

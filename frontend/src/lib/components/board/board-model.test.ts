@@ -36,6 +36,8 @@ describe("card tile words (C1)", () => {
   it("says Waiting for you only to a recipient, and a muted count to everyone else", () => {
     assert.equal(model.waitingWords({ ...base(), asking: false, waiting_for: [me] }, me), null);
     assert.deepEqual(model.waitingWords({ ...base(), asking: true, waiting_for: ["agent:a", me] }, me), { text: "Waiting for you", mine: true });
+    assert.deepEqual(model.waitingWords({ ...base(), asking: true, waiting_for: [me] }, me, [], 2), { text: "2 questions wait for you", mine: true });
+    assert.deepEqual(model.waitingWords({ ...base(), asking: true, waiting_for: ["agent:a"] }, me, [{ id: "agent:a", name: "Vivien" }], 2), { text: "Waiting for Vivien", mine: false });
     assert.deepEqual(model.waitingWords({ ...base(), asking: true, waiting_for: ["agent:a", "agent:b"] }, me), { text: "Waiting for 2", mine: false });
     assert.deepEqual(model.waitingWords({ ...base(), asking: true, waiting_for: ["agent:a"] }, me, [{ id: "agent:a", name: "Vivien" }]), { text: "Waiting for Vivien", mine: false });
   });
@@ -65,9 +67,51 @@ describe("card tile words (C1)", () => {
     assert.deepEqual(grouped.questions.map((entry) => entry.id), ["b"]);
     assert.deepEqual([...grouped.lanes].map(([key, list]) => [key, list.map((entry) => entry.id)]), [["coding", ["a"]], ["review", []]]);
   });
+
+  it("leads the Questions lane with what waits for the operator", () => {
+    const asking = (id: string, waiting_for: string[]) => ({ ...base(), id, asking: true, waiting_for });
+    const grouped = model.groupCards([{ key: "coding" }], [asking("other", ["agent:a"]), asking("mine", ["agent:a", "admin:1"])], "admin:1");
+    assert.deepEqual(grouped.questions.map((entry) => entry.id), ["mine", "other"]);
+  });
 });
 
-describe("badges and the board's one warning", () => {
+describe("a card's next step", () => {
+  const columns = [
+    { key: "backlog", kind: "intake", next: "coding" },
+    { key: "planning", kind: "work", next: null },
+    { key: "coding", kind: "work", next: null },
+    { key: "done", kind: "terminal", next: null },
+    { key: "blocked", kind: "blocked", next: null },
+  ];
+  const move = (to: string, rule = "move", reopens = false) => ({ to, rule, reopens });
+  const all = columns.map((column) => move(column.key));
+
+  it("is the lane the board names as next, else the lane that follows", () => {
+    assert.equal(model.nextStep(columns, "backlog", all)?.to, "coding");
+    assert.equal(model.nextStep(columns, "planning", all)?.to, "coding");
+    assert.equal(model.nextStep(columns, "planning", [move("backlog")]), null);
+  });
+
+  it("is none for a finished or a blocked card, and never the blocked lane", () => {
+    assert.equal(model.nextStep(columns, "done", all), null);
+    assert.equal(model.nextStep(columns, "blocked", all), null);
+    assert.equal(model.nextStep([columns[2]!, columns[4]!], "coding", all), null);
+  });
+
+  it("is a rule that goes on, not one that opens the card again", () => {
+    assert.equal(model.nextStep(columns, "done", [move("backlog", "reject", true), move("qa", "start_qa")])?.rule, "start_qa");
+  });
+});
+
+describe("a card's history", () => {
+  it("names the lane a card moved to and keeps an unknown event's own name", () => {
+    assert.equal(model.eventWords({ type: "card.moved", data: { to: "coding" } }, [{ key: "coding", title: "Coding" }]), "moved the card to Coding");
+    assert.equal(model.eventWords({ type: "claim.expired", data: {} }, []), "lost the card: the lease lapsed");
+    assert.equal(model.eventWords({ type: "card.folded", data: {} }, []), "card.folded");
+  });
+});
+
+describe("badges", () => {
   it("shows a count only above zero and never one for a failed or pending read (NAV-4)", () => {
     // Questions waiting for an answer and decision points assigned: both wait for the operator.
     assert.equal(model.waitingBadge({ counts: { open_for_me: 2, waiting_for_you: 3 } }, false), 3);
@@ -75,12 +119,10 @@ describe("badges and the board's one warning", () => {
     assert.equal(model.waitingBadge(undefined, false), undefined);
     assert.equal(model.waitingBadge({ counts: { open_for_me: 3 } }, true), undefined);
   });
-
-  it("says the Needs-you strip only when a card waits for the operator", () => {
-    assert.equal(model.needsYouStrip([]), null);
-    assert.equal(model.needsYouStrip(undefined), null);
-    assert.equal(model.needsYouStrip([4]), "1 card waits for your answer");
-    assert.equal(model.needsYouStrip([4, 9]), "2 cards wait for your answer");
+  it("splits the Board tab's number over the cards, a decision as one of them", () => {
+    const at = (number: number) => ({ card: { number } });
+    assert.deepEqual([...model.waitingPerCard({ open_for_me: [at(31), at(38), { card: null }], decisions_for_me: [at(31)] })], [[31, 2], [38, 1]]);
+    assert.equal(model.waitingPerCard(undefined).size, 0);
   });
 });
 
@@ -111,15 +153,14 @@ describe("refusals beside their control (INT-5)", () => {
 });
 
 describe("questions", () => {
-  it("offers one to three choices as buttons unless the answer is text only (AGT-4)", () => {
-    const choices = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
-    assert.deepEqual(model.inlineChoices({ answer_mode: "choice", choices }), choices);
-    assert.deepEqual(model.inlineChoices({ answer_mode: "text", choices }), []);
-    assert.deepEqual(model.inlineChoices({ answer_mode: "choice_or_text", choices: [...choices, ...choices] }), []);
+  it("offers every choice, however many, unless the answer is text only", () => {
+    const choices = ["a", "b", "c", "d", "e"].map((id) => ({ id, label: id }));
+    assert.deepEqual(model.answerChoices({ answer_mode: "choice", choices }), choices);
+    assert.deepEqual(model.answerChoices({ answer_mode: "choice_or_text", choices: choices.slice(0, 1) }), choices.slice(0, 1));
+    assert.deepEqual(model.answerChoices({ answer_mode: "text", choices }), []);
   });
 
-  it("words recipient states and names console principals", () => {
-    assert.deepEqual(["pending", "answered", "closed"].map(model.recipientWord), ["Pending", "Answered", "Closed"]);
+  it("names console principals", () => {
     assert.equal(model.consolePrincipal({ id: 7 }), "admin:7");
     assert.equal(model.consolePrincipal(null), null);
     assert.equal(model.principalName("agent:0123456789ab", []), "Agent 01234567");

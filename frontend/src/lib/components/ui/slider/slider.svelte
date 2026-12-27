@@ -47,7 +47,7 @@
   onValueChange={(next) => onValueChange(Number(next))}
   class={cn("relative flex w-full touch-none select-none items-center py-2", className)}
 >
-  <span class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-muted">
+  <span class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-secondary">
     <SliderPrimitive.Range class="absolute h-full bg-primary" />
   </span>
   {#each ticks as tick (tick)}
@@ -59,6 +59,6 @@
   <SliderPrimitive.Thumb
     index={0}
     aria-label={ariaLabel}
-    class="relative block size-4 rounded-full border border-primary/50 bg-background shadow-none ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 pointer-coarse:size-11 pointer-coarse:border-transparent pointer-coarse:bg-transparent pointer-coarse:after:absolute pointer-coarse:after:inset-[13px] pointer-coarse:after:rounded-full pointer-coarse:after:border pointer-coarse:after:border-primary/50 pointer-coarse:after:bg-background pointer-coarse:after:content-['']"
+    class="relative block size-4 rounded-full border-2 border-primary bg-background shadow-hairline ring-offset-background transition-[box-shadow,transform] hover:scale-110 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 pointer-coarse:size-11 pointer-coarse:border-transparent pointer-coarse:bg-transparent pointer-coarse:shadow-none pointer-coarse:after:absolute pointer-coarse:after:inset-[13px] pointer-coarse:after:rounded-full pointer-coarse:after:border-2 pointer-coarse:after:border-primary pointer-coarse:after:bg-background pointer-coarse:after:content-['']"
   />
 </SliderPrimitive.Root>

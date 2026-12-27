@@ -91,7 +91,7 @@ async function advance(mock: Mock, emit: (type: string, payload?: unknown) => Pr
   await emit("accounts.login.updated", { attempt_id: next.attempt_id, account_id: next.account_id, state: next.state });
 }
 
-const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
+const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name });
 async function axe(page: Page) {
   const { default: AxeBuilder } = await import("@axe-core/playwright");
   expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
@@ -171,6 +171,8 @@ for (const view of [{ theme: "light", width: 1440 }, { theme: "dark", width: 320
     await page.goto("/admin/accounts");
     await page.getByRole("button", { name: "Add account", exact: true }).click();
     const dialog = page.getByRole("dialog");
+    // The name is optional: without one the list shows the e-mail.
+    await dialog.getByRole("button", { name: "More options" }).click();
     await dialog.getByRole("textbox", { name: "Account name" }).fill("Night shift");
     await expect(dialog.getByRole("tab", { name: "Sign in here" })).toHaveAttribute("aria-selected", "true");
     await dialog.getByRole("button", { name: "Sign in to ChatGPT" }).click();

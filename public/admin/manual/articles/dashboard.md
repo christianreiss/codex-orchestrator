@@ -1,140 +1,135 @@
 ---
-title: Dashboard
-summary: The Overview page: Needs you, quota by engine with its pace picture, the Fleet figures with the credential check, and engine installs, plus refresh recovery.
+title: Overview
+summary: What needs you, how much quota each engine has left, who is working now and how the fleet stands, with the credential check and what to do when something does not load.
 section: Admin workspace
 order: 110
-sources: api/src/routes/admin/overview/index.ts, api/src/routes/admin/setup/index.ts, api/src/services/setup-status.ts, api/src/services/setup-wizard.ts, api/src/services/chatgpt-usage.ts, api/src/services/dashboard-stats.ts, api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts, api/src/db/schema.ts, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts, frontend/src/lib/components/dashboard/OnboardingNotice.svelte, frontend/src/lib/api/setup.ts, frontend/src/lib/components/dashboard/FleetStrip.svelte, frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts, frontend/src/lib/components/accounts/account-state.ts, api/src/services/account-switch.ts, frontend/src/lib/components/dashboard/EngineInstalls.svelte, frontend/src/lib/components/dashboard/RunnerStatus.svelte, frontend/src/lib/components/accounts/PaceSparkline.svelte, frontend/src/lib/components/page/StackBar.svelte, frontend/src/lib/nav.ts, frontend/src/lib/api/overview.ts, frontend/src/lib/api/runner.ts
+sources: api/src/routes/admin/overview/index.ts, api/src/routes/admin/setup/index.ts, api/src/services/setup-status.ts, api/src/services/setup-wizard.ts, api/src/services/chatgpt-usage.ts, api/src/services/dashboard-stats.ts, api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts, api/src/db/schema.ts, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts, frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts, frontend/src/lib/components/accounts/account-state.ts, api/src/services/account-switch.ts, frontend/src/lib/components/accounts/PaceSparkline.svelte, frontend/src/lib/components/dashboard/WorkingNow.svelte, frontend/src/lib/components/dashboard/FleetStrip.svelte, frontend/src/lib/components/dashboard/FleetRow.svelte, frontend/src/lib/components/dashboard/RunnerStatus.svelte, frontend/src/lib/components/dashboard/OnboardingNotice.svelte, frontend/src/lib/components/dashboard/CapacityNotice.svelte, frontend/src/lib/components/settings/EngineVersionSection.svelte, frontend/src/lib/nav.ts, frontend/src/lib/api/overview.ts, frontend/src/lib/api/runner.ts, frontend/src/lib/api/setup.ts
 ---
 
-# Dashboard
+The **Overview** (`/dashboard`) is the page to open first. The sentence under the title says how things stand. Below it come what needs you, how much quota each engine has left, who is working now and how the fleet is doing. Every part opens the page that owns it.
 
-The **Overview** page (`/dashboard`, the first entry of the sidebar) is one page without tabs, read top to bottom: **Needs you** (what waits on you), **Quota by engine** (how much quota each engine has left and whether the pace fits), **Fleet** (hosts, agents, accounts and the credential check as key figures), then **Engine installs** as reference. The sentence under the title says only what needs you and how quota stands; hosts and agents are counted once, in Fleet. Every part links to the page that owns it; per-account detail lives on [Accounts](accounts). The header actions are **Refresh**, which reloads everything the page shows, and **Add host**. Host credential and version problems are not repeated here; they live on [Hosts](/admin/manual/hosts).
-
-Links from before the redesign still work: `?tab=runner` scrolls to the credential check in Fleet, `?tab=engines` to Engine installs and `?tab=provider` to Quota by engine.
+The page keeps itself up to date. Only while live updates are missing does it show a round arrow: it reads everything again and tells you when that was last done. As long as there is no host, **Add host** opens the form on [Hosts](hosts); you see it if your role may add hosts.
 
 ## Needs you
 
-**Needs you** sits above everything else and lists, in this order, at most eight things waiting on you, each with a count and a link to the page that owns it: hosts waiting for an answer to an access request (opens the access box on Hosts; when it is the only one, the row itself offers **Allow for 8 hours** and **Deny access**, which asks first with the same words), agents that need you (Agents; a question, a blocker or a notice; when one agent asks a short question with up to three choices, the row offers them as buttons), work waiting for a fresh-start approval (Messaging, filtered to that work; its native transcript is gone and only an operator can release it), a credential check that is configured but cannot run, which blocks storing new credentials (the credential check in Fleet below; one that is not configured is how the installation is set up and is not listed), accounts whose sign-in needs attention (Accounts, on the tab of the first engine listed; a sign-in is needed or it failed; an account being removed is not counted), Claude banked resets the server advises using now or in their window (Accounts; a reset that would only expire is not listed, because one the pool does not need lapses without harm), stopped sessions you can resume (Accounts), and wake-ups stuck until you act (Wake-ups; stopped after repeated failed recoveries, or blocked by their own host or session at every due time). Fresh-start approvals and stuck wake-ups are listed only when you may release them (`agent_messaging.manage`). Something you may see but not act on is no call to action: it is a plain grey line under the list instead ("1 agent is waiting for an operator"), without a colour, a mark or a count, and the verdict does not count it. The same goes for the Agents badge in the sidebar and the access alert, which only an operator who can answer sees. Each count uses the same rule as the page it links to; accounts and the runner count only switched-on engines, as their pages do. A row needs the read capability of its page; without it the row is left out rather than shown as zero. When nothing is pending the section says so in one line. When a signal cannot be read, the section names it and offers **Retry** instead of calling the fleet calm. Version drift and stale credentials are not listed; they live on [Hosts](/admin/manual/hosts). An account near quota is not listed either: it waits on its reset, and **Quota by engine** below and [Accounts](/admin/manual/accounts) show it. Neither is an account that got its quota back before its scheduled reset; Accounts marks that "reset early" for a day. Unclaimed feedback reports are on the top bar and under Activity › Feedback. Open access is not listed: it closes by itself, and Hosts shows it as plain status. When every read of the page fails, the Overview says so once, names the cause and offers one **Retry** for all of it.
+One row for each kind of thing that waits for you, in this order:
+
+| What waits | Where you deal with it |
+|---|---|
+| Hosts asking for access | the access requests on [Hosts](hosts) |
+| Agents with a question, a blocker or a notice | [Agents](agent-portal) |
+| Project questions and decisions for you | [Projects](projects) → Questions |
+| Work that lost its transcript and needs your approval for a fresh start | [Messaging](agent-messaging), filtered to that work |
+| A credential check that is set up but cannot run | *Credential check*, further down |
+| Account sign-ins that ran out or failed | [Accounts](accounts); a single one opens its renewal |
+| Claude banked resets worth using now, or in their window | Accounts, Claude |
+| Sessions that stopped at a usage limit and wait for a resume | Accounts, stopped sessions |
+| Wake-ups that stay stuck until you act | Wake-ups |
+
+To act you need `hosts.activate_insecure` for access requests, `agent_portal.manage` for agents, `projects.participate` for project questions, `settings.manage` for the credential check, `auth.login` for sign-ins and banked resets, and `agent_messaging.manage` for the rest.
+
+A wake-up is stuck when it was stopped after repeated failed recoveries, or when its own host or session blocks it at every due time.
+
+Two kinds can be answered in the row itself:
+
+- **One access request**: **Allow for 8 hours**, or **Deny access**, which asks first.
+- **One agent with a short question and up to three choices**: the choices are buttons. This also needs the permission to read conversations (`agent_portal.reveal_transcript`).
+
+What you may see but not act on stands under the list in grey, for example "1 agent is waiting for an operator". It is not counted. A kind the server refuses to show you is named as well.
+
+These are not listed, because they do not wait for a person: an account near its quota, a banked reset that would only expire, open access (it closes by itself), old versions and missing credentials on a host, and feedback reports nobody has taken yet.
+
+When nothing waits the page says so. If an engine uses its quota too fast, the line names it and points to **Usage**.
+
+## Usage
+
+One row for each engine that is switched on. All accounts of an engine count as one pool, as on [Accounts](accounts). Click the row to open them.
+
+- **5-hour** and **Weekly**: how much is used, as the mean of the usable accounts. Grok may have a *Monthly* figure or a *Billing period* instead; Kimi Code's monthly windows stand below its weekly one. "avg of 1 of 2" means that one account has not reported. It is left out, not counted as unused.
+- **Next reset**: when an account of the engine gets quota back first, and which one.
+- **Pace**: whether the pool lasts at the present speed. *Room to spare*, *On course* and *Tight* are information. *Too hot* means it runs dry within 24 hours or before the next weekly reset; the row then says what to do. Click it for the full forecast.
+
+A bar changes colour only when you have to act before the reset: no account has room left, or the engine runs out first. **Near quota** in grey means that the engine is nearly full but gets its quota back in time.
+
+A row without figures says why: *No usable account*, *Quota not reported*, *No quota windows reported* or *No reading yet*. "Last known, read …" marks an old reading. A sign-in problem stands under the engine's name.
+
+If every engine is switched off, one notice replaces the rows; **Configure engines** opens [Engines](settings).
+
+## Working now
+
+The live agents in the middle of a turn, the longest running first, at most six. Click one to open its conversation. Agents that wait for you stand under *Needs you* instead. The list is there only while agent sessions are switched on.
 
 ## Fleet
 
-One row of four key figures, after quota, each answering one question in ink and linking to its owner; what needs you is said once, above, in the verdict and Needs you. A figure you lack the read capability for is left out; one still loading shows a placeholder, one that failed shows “—” with one line naming it and **Retry** (never 0), and one whose refresh failed keeps its last value with a note.
+- **Hosts online**: hosts connected right now, of all registered ones.
+- **Online agents working**: agents in a turn, of all that are online. While agent sessions are off, the row links to the setting.
+- **Accounts usable**: accounts of the engines that are switched on.
+- **Credential check**: see below.
 
-- **Hosts online**: online hosts of all registered ones ("13 of 142"), with a thin bar under it split into online, offline and not installed yet, the counts in words beside it. With no host registered it says so.
-- **Live agents working**: live agent sessions working a turn now, of all live ones ("2 of 12"), with a bar split into working, need you and idle. "Need you" uses the Needs you rule for live agents (a sleeping agent that needs you is listed in Needs you only) and takes the warning colour only if you may answer agents; otherwise it reads "waiting for an operator" in plain words. With no live agent it says *None live*; with agent sessions switched off it says so and links to the setting.
-- **Accounts usable**: usable accounts of switched-on engines (*stored accounts* while the engine state is still unknown).
-- **Credential check** (`#runner`): whether the check service runs, in one word, never an engine count: *Ready*, *Not configured* (no runner URL is set; a warning, because credentials already checked keep serving) or *Unavailable* (the runner is configured but cannot run; a failure). *No status reported* means the server sent no runner state at all. While it cannot verify, a line under the word adds "New credentials cannot be stored; credentials already checked keep serving" and the server's reason; when it is configured but cannot run, Needs you lists it once. The colour is shown only to an operator who may fix it (`settings.manage`). Each engine's result, the Claude sign-in expiry and **Check {engine} now** are on [Accounts](accounts), where a failing sign-in can be renewed; an engine whose check fails shows up in Needs you as that account's sign-in, never as a second row. The round arrow beside the word checks every switched-on engine, one after the other, and reports each result as a message; it needs the `auth.manage` capability and is disabled until the runner is ready. Codex calls `POST /admin/runner/run`, Claude `POST /admin/runner/run-claude`, Grok `POST /admin/runner/run-grok` and Kimi Code `POST /admin/runner/run-kimi`. If status cannot refresh, the last state stays with "Last known" and **Retry runner state**.
+A figure your role may not read is left out. A figure that could not be read shows "—", never 0.
 
-A figure is never coloured, except the credential check's word and the agents' "need you" part as above. `?tab=runner` lands on Fleet when you may not read the credential check.
+### Credential check
 
-## Active Clients
+The credential check is the service that tests a provider sign-in before the server stores it.
 
-The **Agents** page (`/agents`, previously Active Clients; its Chats / Remote sessions / Graph switch also covers the old Topology page) is its own destination under *Operate*; the full reference — presence states, its agent-session switch, roles, and the wrapper side — is in [Agents and agent sessions](/admin/manual/agent-portal). In short: open its Chats view for the session directory across Codex, Claude, Grok, and Kimi Code. The
-summary counts distinguish online clients, outstanding attention, offline
-clients, and recently ended history. Search by host, user, task, branch, or
-working directory, then filter by engine and state. Selecting a client opens
-its work details, heartbeat and relay timestamps, and permitted timeline.
+| It says | Meaning |
+|---|---|
+| **Ready** | New sign-ins are tested and stored. |
+| **Not configured** | No check service is set up (`AUTH_RUNNER_URL`). Sign-ins that were tested keep serving, but new ones cannot be stored. |
+| **Unavailable** | A service is set up but cannot run. The server's reason stands below. This is also listed under *Needs you*. |
+| **No status reported** | The server sent no state at all. |
 
-**Online** means the wrapper recently contacted the server. **Listening** means
-its instruction relay is open; **Working** means it accepted an instruction.
-**Not listening** means the local CLI is running with its remote relay closed;
-run `#afk` in that local session before sending portal input. Offline means current work is unconfirmed, not
-that the local engine has necessarily stopped. Revoked or expired credentials
-and disabled engines also make a client unavailable.
+The round arrow beside the word tests every switched-on engine, one after the other, and reports each result. It needs `auth.manage` and works only while the check is ready. The result of each account is on [Accounts](accounts), where you also renew a sign-in that failed.
 
-Status checks run every 15 seconds and use the server's clock. During an outage,
-the last known clients and per-session drafts stay visible, with a retry action;
-refresh status before sending. Reconnected timelines catch up automatically and
-preserve your position when you are reading older messages. The detail pane
-shows whether its timeline stream is live or reconnecting. A send that cannot
-be confirmed keeps its draft and original question; retry confirms that same
-request rather than creating a duplicate. Only the current question has active
-answer buttons. On a phone, **Clients** returns from the detail pane to the directory.
+## Notices
 
-A prominent **Needs you** banner above the composer shows current attention and
-unanswered questions, with reply controls while the client can receive them.
-It disappears when the authoritative client snapshot confirms there is no
-outstanding notice or question. Resolving a notice does not answer a question.
-Historical attention and resolution events remain stored but no longer appear
-as status strips in the conversation.
+- **Finish setting up**, later **Resume setup**: the setup wizard is not finished. The notice lists the open steps, and its button opens the first one. **Dismiss** hides it for good.
+- **Save fleet defaults**: no default model has been saved yet. Skills, memories, projects and secrets stay off on the hosts until you do, so this notice cannot be dismissed.
+- **The server is running out of room for records**: past its limit the server refuses new records. The button opens [Settings → Retention](settings), where you switch on or shorten the clean-up.
 
-Sending and closing require the appropriate admin capability. **Ask to close**
-needs a reachable relay; **Force close** ends the recorded session even when its
-client is offline, but does not kill a remote native process. Completed history
-remains readable until the configured retention period expires.
+While setup is unfinished and no host is registered yet, the console also opens `/setup` by itself, once per browser session.
 
-## Data sources
+## When something does not load
 
-- **Overview** — `GET /admin/overview` (registered in `api/src/routes/admin/overview/index.ts`, alongside `/admin/logs`, `/admin/runner/*`, and `/admin/toasts` — other admin route groups such as hosts, settings, config, auth, and users are registered from sibling files under `api/src/routes/admin/`) returns host totals, versions, quota settings, and the cached ChatGPT summary.
-- **Quota by engine** — reads `GET /admin/accounts` (grouped per engine in the browser) and `GET /admin/accounts/pace`. The fleet band reads `GET /admin/hosts`, `GET /admin/insecure-approvals/pending`, `GET /admin/agent-sessions`, `GET /admin/accounts` and `GET /admin/runner`, the same queries their owning pages run. `ChatGptUsageService` (`api/src/services/chatgpt-usage.ts`) reads canonical Codex auth and stores the ChatGPT quota snapshots behind those windows.
-- **Claude usage** — Claude Code's statusline supplies new usage while the client runs. Hosts push it through `POST /claude/usage/report`, and no admin endpoint exposes the raw snapshot; the Overview no longer renders a separate Claude usage card.
+- A part that fails says so and has its own **Retry**. It keeps the last values it had.
+- If nothing can be read, the page shows one message with the reason and one **Retry** for everything.
+- If a pace cannot be read, the usage figures still stand.
 
-## Overview endpoint
+## Looking for something that used to be here?
 
-`GET /admin/overview` returns: host count (`totals.hosts`), the reported-install buckets under `version_distribution.install`, `last_refresh`, `avg_refresh_age_days`, version summaries for the codex, claude, grok and kimi engines, a `chatgpt_usage` snapshot and `chatgpt_usage_summary`, and a full set of settings flags (quota thresholds, theme, retention policy, client version lock, and others).
+- Which versions your hosts have installed: **Settings → Engines**, under *Version*.
+- When a Claude sign-in runs out: on [Accounts](accounts), beside the account.
+- Who changed what: [Activity](logs).
 
-## Setup resume card
+Old links still work: `?tab=runner` goes to the credential check, `?tab=provider` to Usage and `?tab=engines` to Engines.
 
-`OnboardingNotice` sits on the Overview page right below Needs you, above the fleet band, while first-run setup is unfinished. It reads `GET /admin/setup/status` (via `setupStatusQuery()`, polled every 30 s) and renders when **both** of these hold:
+## Endpoints behind this page
 
-- the wizard is neither completed nor dismissed (`wizard.completed_at` and `wizard.dismissed_at` are both null), **and**
-- at least one `next_actions` entry is still incomplete.
+- `GET /admin/overview`: totals, versions, quota settings and the ChatGPT quota summary
+- `GET /admin/accounts` and `GET /admin/accounts/pace`: usage, sign-ins and pace
+- `GET /admin/hosts`, `GET /admin/insecure-approvals/pending` and `GET /admin/agent-sessions`: the fleet and what waits
+- `GET /admin/runner`: the credential check; it is started with `POST /admin/runner/run` (Codex), `POST /admin/runner/run-claude`, `POST /admin/runner/run-grok` and `POST /admin/runner/run-kimi`
+- `GET /admin/setup/status` and `POST /admin/setup/wizard`: the setup notice
 
-It also renders whenever the `fleet_defaults` action is open, even after the wizard was dismissed or completed. Each open action links to its `href`. The notice titles itself *Resume setup* once `wizard.last_step` exists (*Finish setting up* before that); its button (**Resume setup**, or **Open the setup wizard** before the wizard was started) opens the first incomplete step. `next_actions` include `fleet_defaults` while no Codex `client_config_documents` row exists, so the notice cannot disappear with MCP still off. Separately, the layout sends a signed-in admin to `/setup` once per browser session while the same two conditions hold. **Dismiss** (shown only while the wizard is unfinished) posts `{dismissed: true}` to `POST /admin/setup/wizard` and hides the notice for good, unless `fleet_defaults` is still open — half the wizard is opt-ins, and declining every optional module is a finished answer, not an unfinished checklist.
-
-Note that `setup_complete` on the same response is only `criticalComplete && ownerCreated`, so it is true from step two of nine; it is not what this notice keys on.
-
-## Engine installs
-
-**Engine installs** has one figure per switched-on engine: the hosts with it installed, `N of M hosts (pct%)` from `version_distribution.engine_counts` (a multi-engine host counts once in each engine); a response without it falls back to `both + codex_only` for Codex and `both + claude_only` for Claude, and a missing figure reads *No data* rather than an invented zero. Under it, **Latest** is the latest upstream release (Codex from GitHub releases, Claude Code and Grok Build from npm; the Grok package is `@xai-official/grok`) from 1-hour-cached upstream lookups refreshed as a side effect of loading `/admin/overview`. Their age is said once under the figures ("Releases checked 12 min ago", the oldest of `versions.cdx_version_checked_at` / `versions.claude_version_checked_at` / `versions.grok_version_checked_at` for the shown engines); a figure whose lookup is failing adds "stale, checked …". It is **not** the installed version. Which engines are switched on is set on Engines; **Configure engines** opens it. Concrete installed client versions come from the host-reported `version_distribution`; policy aliases such as `latest` are never presented as installed versions.
-
-The counts describe installation coverage, not host health, successful authentication, or current connectivity.
-
-## Quota by engine
-
-One block per switched-on engine, each engine's accounts judged as one pool the way Accounts judges them (**Open Accounts** lists every account; the engine name opens its tab). An engine without accounts says so and links to add one. Each block has the engine with its accounts, sessions and logins, then a row of key figures (5-hour, Weekly, Next reset, Pace) and, beside them, a small picture of the pace forecast: the pool's average use over the chart's span, measured as a solid line and forecast as a dashed one, the stretches with no quota left shaded, and a line at now. The picture opens the full chart on Accounts; it is left out quietly when the chart cannot load, because the figures carry the answer.
-
-- **Logins**: "2 of 2 OK" in plain text while the logins are fine; a badge only for a problem ("1 login needs attention", "No usable account", or "1 not usable as a switch target" for an idle account whose access token expired, which links to its Accounts tab where **Verify** proves it). A sign-in that is only not checked yet stays in the plain count, because the server checks it by itself.
-- **5-hour** and **Weekly**: the percentage with a small bar under it, the mean of the usable accounts that report the window, with "avg of N" (or "avg of 1 of 2" when one account has no reading: an unmeasured account is not 0%). The line in a bar marks how far the window has run. Bars stay blue unless you have to act before the reset: they take warning colours only when no account of the engine has room left (**At limit**, or **No account has room** for a pool) or when the forecast says the engine runs out before the reset (**Runs out before the reset**: no account has headroom and the pace is *Too hot*). An engine near quota that lasts until the reset says **Near quota** in plain grey words, and its pace explains it once: *Resets before it runs out*. Near quota is never a **Needs you** row. Grok's billing period sits in the long column with its word (Weekly, Monthly or Billing period); Kimi Code's monthly windows are one caption under the weekly bar ("Monthly: total 24% · code 18%"). A reading that is the last known one says how old it is. An engine with no bar says why: *No usable account*, *Quota not reported*, *No quota windows reported* or *No reading yet*.
-- **Next reset**: when an account of the engine gets quota back first, in compact words ("in 2 d 13 h"), and which account; the weekly (or billing-period) reset first, else the 5-hour one. Every enabled account counts, also one that waits for a sign-in. Kimi Code's reset comes from its pool window and is not named.
-- **Pace**: the server's verdict as a word (*Room to spare*, *On course*, *Tight*, *Too hot*, *Usage unavailable*; only *Too hot*, dry within 24 hours or before the next weekly reset, is a warning, with what to do under it) with the rest of its headline ("dry in 2 d 17 h"), linking to the engine's pace panel on Accounts, which has the full sentence and the per-account breakdown. An engine the server does not pace shows a dash. Pace loads on its own: a failure says so with **Retry** and never hides the bars, and a failed refresh keeps the last verdicts under a quiet grey note with **Retry quota pace** (not an alert: the next refresh repairs it). Pace is never counted in Needs you.
-
-Per-account plans, usage, reading ages, pace marks and the points that would expire unused are on [Accounts](accounts). Usage is scored as in the distribution policy: the higher of the short and weekly window, a window whose reset has passed counts as no reading, a PayG/unlimited account counts as unused and an account blocked by an emulated budget as full.
-
-What chatgpt.com returns is not fixed: on 2026-07-11 it dropped the normal lane's 5-hour window and moved the weekly one into `primary_window`, leaving `secondary_window` null. That is why nothing here is keyed to a slot's usual meaning; a window is labelled from its own `limit_seconds`, and one of unknown length reads "Short window". Claude windows come from the latest host report (run `clx` to produce new reports).
-
-## Refresh
-
-**Refresh** in the page header reloads the fleet snapshot, provider accounts, runner state, engine switches, hosts, agent sessions and quota pace together. There are no per-card refresh buttons any more, and no global dashboard refresh shortcut.
-
-Failed first loads show an error and a retry control rather than a successful zero reading. Failed background refreshes retain the last received overview, accounts, or runner snapshot with a warning. Use the affected part's retry control (for example **Retry**, **Retry quota pace** or **Retry runner state**) to recover. With every engine switched off, the page shows one *All engines are disabled fleet-wide* notice with **Configure engines** instead of the quota and install sections.
-
-## Host management
-
-**Add host** in the Overview header opens the Add host form on the Hosts page (`/hosts`; the former *Register host* wording is gone and `/hosts/new` redirects to the form). The audit trail is under **Activity** (`/activity`). **Quick VM** is available on Hosts, beside Add host, and through the command palette; it creates an untrusted `tmp-*` host (one that gets credentials only while its access is open) via `POST /admin/hosts/quick-register`.
+`setup_complete` in the setup status only says that the critical checks pass and an owner exists. It is true from the second of nine steps on, so do not read it as "the wizard is finished".
 
 ## Source references
 
 - api/src/routes/admin/overview/index.ts (`/admin/overview`, `/admin/logs`, `/admin/runner/*`, `/admin/toasts`)
 - api/src/services/chatgpt-usage.ts (quota fetch and cache)
 - api/src/services/dashboard-stats.ts (recent/latest `logs` rows)
-- api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts (`/admin/runner*` over the account pool: `resolvePooledCanonicalPayload`)
+- api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts (`/admin/runner*` over the account pool)
+- api/src/services/setup-status.ts, api/src/services/setup-wizard.ts (checks, next actions, progress)
+- api/src/services/account-switch.ts (`poolPosition`: the pool score shared with live switching)
 - api/src/db/schema.ts (`chatgpt_usage_snapshots`, `logs`)
-- frontend/src/routes/dashboard/+page.svelte (Overview layout and legacy `?tab=` links)
-- frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts (Needs you list and its rules)
-- frontend/src/lib/components/dashboard/OnboardingNotice.svelte (setup resume notice)
-- frontend/src/lib/api/setup.ts (`setupStatusQuery`, wizard mutation, `invalidateSetup`)
-- api/src/services/setup-status.ts, api/src/services/setup-wizard.ts (checks, next actions, progress blob)
-- frontend/src/lib/components/dashboard/FleetStrip.svelte, frontend/src/lib/components/page/StackBar.svelte (Fleet figures and their bars)
-- frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts (Quota by engine: `poolQuotaRows`, windows, resets, logins, pace headline)
-- frontend/src/lib/components/accounts/account-state.ts (`enginePools`, `poolResets`, `nearQuotaCounted`: the pool-aware near-quota rule)
-- api/src/services/account-switch.ts (`poolPosition`: the pool score shared with live switching and `GET /admin/accounts`)
+- frontend/src/routes/dashboard/+page.svelte (page layout and old `?tab=` links)
+- frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts (*Needs you* and its rules)
+- frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts (*Usage*)
+- frontend/src/lib/components/accounts/account-state.ts (`enginePools`: the pool and its near-quota rule)
 - frontend/src/lib/components/accounts/PaceSparkline.svelte (the small pace picture)
-- frontend/src/lib/components/dashboard/EngineInstalls.svelte (Engine installs)
-- frontend/src/lib/components/dashboard/RunnerStatus.svelte (the credential check figure and its run button)
-- frontend/src/lib/nav.ts (Overview entry in the sidebar)
-- frontend/src/lib/api/overview.ts, frontend/src/lib/api/runner.ts (query/mutation builders + response shapes)
-
-## Claude login expiry
-
-The Claude sign-in expiry is on [Accounts](accounts), beside each Claude account; the Overview does not repeat it.
+- frontend/src/lib/components/dashboard/WorkingNow.svelte (*Working now*)
+- frontend/src/lib/components/dashboard/FleetStrip.svelte, frontend/src/lib/components/dashboard/FleetRow.svelte (*Fleet*)
+- frontend/src/lib/components/dashboard/RunnerStatus.svelte (*Credential check*)
+- frontend/src/lib/components/dashboard/OnboardingNotice.svelte, frontend/src/lib/components/dashboard/CapacityNotice.svelte (notices)
+- frontend/src/lib/components/settings/EngineVersionSection.svelte (installed versions, on Engines)
+- frontend/src/lib/api/overview.ts, frontend/src/lib/api/runner.ts, frontend/src/lib/api/setup.ts (queries and mutations)

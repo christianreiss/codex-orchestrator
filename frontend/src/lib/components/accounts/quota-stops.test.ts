@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { QuotaStop } from "../../api/quota-stops";
 
 const mod: string = "./quota-stops.ts";
-const { quotaStopStateText, quotaStopWindowText, quotaStopResumePlan } = (await import(mod)) as typeof import("./quota-stops");
+const { quotaStopLastError, quotaStopLimit, quotaStopWindowText, quotaStopResumePlan } = (await import(mod)) as typeof import("./quota-stops");
 
 const stop = (patch: Partial<QuotaStop> = {}): QuotaStop => ({
   id: "s1", state: "open", version: 1, engine: "claude", host: { id: 1, fqdn: "h.example" }, agent: { address: "agent:x", launch_name: null },
@@ -13,17 +13,16 @@ const stop = (patch: Partial<QuotaStop> = {}): QuotaStop => ({
 });
 
 describe("quota stops in words", () => {
-  it("names every state, and a failed resume's reason", () => {
-    assert.equal(quotaStopStateText(stop()), "Stopped");
-    assert.match(quotaStopStateText(stop({ last_error: "quota_policy_disabled" })), /quota policy disabled/);
-    assert.match(quotaStopStateText(stop({ last_error: "quota_continue_superseded" })), /a new turn started first/);
-    assert.match(quotaStopStateText(stop({ state: "recovering", resume_mode: "resume" })), /Resuming/);
-    assert.equal(quotaStopStateText(stop({ state: "dismissed" })), "Marked handled");
-    assert.equal(quotaStopStateText(stop({ state: "superseded" })), "Went on without a resume");
+  it("says why the last resume ended, in words where the code reads poorly", () => {
+    assert.equal(quotaStopLastError(stop()), "");
+    assert.equal(quotaStopLastError(stop({ last_error: "quota_policy_disabled" })), "The last resume ended: quota policy disabled.");
+    assert.match(quotaStopLastError(stop({ last_error: "quota_continue_superseded" })), /a new turn started first/);
   });
-  it("names the window and the proof", () => {
-    assert.equal(quotaStopWindowText(stop()), "5-hour limit, refused by the provider");
-    assert.equal(quotaStopWindowText(stop({ window: "long", proof: "reading" })), "Weekly limit, reading at 100%");
+  it("names the window, the account and the proof", () => {
+    assert.equal(quotaStopLimit(stop()), "the 5-hour limit of alpha");
+    assert.equal(quotaStopLimit(stop({ window: "long", account: null })), "the weekly limit");
+    assert.equal(quotaStopWindowText(stop()), "5-hour limit: the provider refused a turn");
+    assert.equal(quotaStopWindowText(stop({ window: "long", proof: "reading" })), "weekly limit: the reading was at 100%");
   });
   it("tells a remote resume from a command to run by hand", () => {
     assert.equal(quotaStopResumePlan(stop()).remote, true);

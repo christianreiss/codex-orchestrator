@@ -922,10 +922,15 @@ describe.skipIf(!handle)('git director against a real database', () => {
     expect(listed).toHaveLength(1);
     const now = new Date().toISOString();
     const helpers = svc as unknown as Record<string, (db: TestDb, id: string, now: string) => Promise<unknown>>;
-    expect(listed[0]!['worktrees']).toEqual(await helpers['worktreeWire']!(owner.db, clone, now));
+    // The console's rows add the launch name of the agent; everything else is what agents are told.
+    const withoutName = (rows: unknown) => (rows as Array<Record<string, unknown>>).map(({ agent_name, ...row }) => {
+      expect(agent_name).toEqual(expect.any(String));
+      return row;
+    });
+    expect(withoutName(listed[0]!['worktrees'])).toEqual(await helpers['worktreeWire']!(owner.db, clone, now));
     const leasesById = (rows: unknown) => [...(rows as Array<Record<string, unknown>>)].sort((a, b) => String(a['request_id']).localeCompare(String(b['request_id'])));
     expect(leasesById(listed[0]!['leases'])).toEqual(leasesById(await helpers['leaseWire']!(owner.db, clone, now)));
-    expect(listed[0]!['stale']).toEqual(await helpers['adminStaleWire']!(owner.db, clone, now));
+    expect(withoutName(listed[0]!['stale'])).toEqual(await helpers['adminStaleWire']!(owner.db, clone, now));
     // Only decisions that are over, newest first, one page of them (the working set bounds older history).
     const recentRows = listed[0]!['recent'] as Array<Record<string, unknown>>;
     expect(recentRows.length).toBeGreaterThan(20);

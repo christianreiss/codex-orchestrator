@@ -1,14 +1,20 @@
 <script lang="ts">
+  /**
+   * One direct conversation: its header, the timeline, what the agent waits for, and the composer. Who may send
+   * what comes from the gate; drafts, uploads and unsent messages live in the workspace's conversation state.
+   */
   import { tick, untrack } from "svelte";
   import ChatUploads from "#lib/components/portal/ChatUploads.svelte";
   import Composer from "#lib/components/portal/Composer.svelte";
+  import ReplyTarget from "#lib/components/portal/ReplyTarget.svelte";
   import Timeline from "#lib/components/portal/Timeline.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { visibleTimeline, eventText } from "#lib/portal/grouping.ts";
   import type { ClientFeedState } from "#lib/portal/client-events.ts";
-  import type { PresenceTimings, TimelineSource } from "#lib/portal/types.ts";
+  import type { TimelineSource } from "#lib/portal/types.ts";
   import { acknowledgeImportantMutation, dismissAttentionMutation, resolveNoticeMutation, sessionEventsQuery, withdrawMessageMutation, type AgentSessionRow } from "#lib/api/agentSessions.ts";
   import { topologyQuery } from "#lib/api/topology.ts";
   import { requestCloseOf, type StopTarget } from "#lib/api/agent-stop.ts";
@@ -27,9 +33,8 @@
   type Props = {
     /** The selected direct session. */
     agent: AgentSessionRow;
-    /** Server-corrected clock in ms and the presence thresholds. */
+    /** Server-corrected clock in ms. */
     now: number;
-    timings: PresenceTimings;
     /** Agent sessions module switch. */
     enabled: boolean;
     /** Live timeline feed, owned by the workspace. */
@@ -46,11 +51,12 @@
     onselect: (id: string) => void;
     /** Back to the list below lg. */
     onclose: () => void;
+    /** Beside the Graph: a close button of this name instead of the way back. */
+    closeLabel?: string;
   };
   let {
     agent,
     now,
-    timings,
     enabled,
     feedState,
     conversation,
@@ -60,6 +66,7 @@
     oninspect,
     onselect,
     onclose,
+    closeLabel,
   }: Props = $props();
 
   const canManage = $derived($authStore.can("agent_portal.manage"));
@@ -128,8 +135,7 @@
         : prompt ? (gate.canAnswerText ? "" : gate.answerReason)
           : gate.composerReason,
   );
-  const buttonsOnly = $derived(prompt?.answer_mode === "buttons");
-  const placeholder = $derived(buttonsOnly ? "Choose an answer above" : prompt ? "Your answer" : agent.close?.state === "pending" ? "Closing — say something if you need to stop it" : `Message ${name}…`);
+  const placeholder = $derived(prompt && prompt.answer_mode !== "buttons" ? "Your answer" : agent.close?.state === "pending" ? "Closing — say something if you need to stop it" : `Message ${name}…`);
 
   /**
    * The daemon resume ladder (Android §1.6) for the newest own message the
@@ -161,7 +167,7 @@
   // message's state, the local send state and new messages. Nothing else in
   // this conversation is a live region.
   const announcement = $derived([
-    canReadTranscript && events.isError ? (events.data ? "Timeline refresh failed. Showing saved messages." : "Timeline could not be loaded.") : "",
+    canReadTranscript && events.isError ? (events.data ? "Could not refresh the conversation. Showing the last messages." : "Could not load the conversation.") : "",
     localText ? `Your message: ${localText}` : latestDelivery ? `Your latest message: ${latestDelivery}` : "",
     conversation.missed ? `${conversation.missed} new messages` : "",
   ].filter(Boolean).join(". "));
@@ -178,29 +184,26 @@
 
 <div id="client-detail" class="flex min-h-0 flex-1 flex-col">
   <p class="sr-only" aria-live="polite" aria-atomic="true" data-conversation-live>{announcement}</p>
-  <ConversationHeader {agent} {name} stateCode={gate.state} word={header.word} tone={header.tone} presence={gate.presence} bind:heading {onclose}
+  <ConversationHeader {agent} {name} stateCode={gate.state} word={header.word} tone={header.tone} presence={gate.presence} bind:heading {onclose} {closeLabel}
     oninspect={standIn ? undefined : oninspect}
     oninfo={() => (infoOpen = true)}
     onstop={canStop ? () => (stopOpen = true) : undefined} />
   {#if agent.reboot}
-    <div class="border-b bg-muted/20 px-4 py-2 text-caption">
+    <p class="flex flex-wrap items-center gap-x-2 border-b px-4 py-2 text-body-sm text-muted-foreground lg:px-5">
       Planned reboot · {agent.reboot.state.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}
-      {#if agent.reboot.new_session_id && agent.reboot.new_session_id !== agent.id}
-        <button type="button" class="ml-2 min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => onselect(agent.reboot!.new_session_id!)}>Open resumed session</button>
-      {:else if agent.reboot.old_session_id !== agent.id}
-        <button type="button" class="ml-2 min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => onselect(agent.reboot!.old_session_id)}>Open previous session</button>
-      {/if}
-    </div>
+      {#if agent.reboot.new_session_id && agent.reboot.new_session_id !== agent.id}<button type="button" class="link min-h-6" onclick={() => onselect(agent.reboot!.new_session_id!)}>Open resumed session</button>
+      {:else if agent.reboot.old_session_id !== agent.id}<button type="button" class="link min-h-6" onclick={() => onselect(agent.reboot!.old_session_id)}>Open previous session</button>{/if}
+    </p>
   {/if}
   {#if standIn && daemon}
     {@const status = remoteState(daemon.remote.status)}
-    <div class="grid flex-1 place-content-center px-6 text-center" data-daemon-status={daemon.remote.status}><h3 class="text-body-sm font-medium">{status.label}</h3><p class="mx-auto mt-1 max-w-prose text-caption text-muted-foreground">{daemon.continuable ? "Its conversation is no longer listed. Continue to start it again from its native transcript." : status.detail}</p></div>
+    <div class="grid flex-1 place-content-center px-6 text-center" data-daemon-status={daemon.remote.status}><h3>{status.label}</h3><p class="mx-auto mt-1 max-w-prose text-body text-muted-foreground">{daemon.continuable ? "Its conversation is no longer listed. Continue to start it again from its native transcript." : status.detail}</p></div>
   {:else if !canReadTranscript}
-    <div class="grid flex-1 place-content-center px-6 text-center"><h3 class="text-body-sm font-medium">Timeline hidden</h3><p class="mt-1 max-w-prose text-caption text-muted-foreground">Your account can view agent status. Reading messages requires transcript access.</p></div>
+    <div class="grid flex-1 place-content-center px-6 text-center"><h3>Timeline hidden</h3><p class="mt-1 max-w-prose text-body text-muted-foreground">Reading messages needs transcript access.</p></div>
   {:else}
-    {#if events.isError}<div class="flex items-center justify-between gap-2 border-b border-warning/20 bg-warning-muted px-4 py-1.5 text-caption"><span>{events.data ? "Timeline refresh failed. Showing saved messages." : "Timeline could not be loaded."}</span><Button variant="ghost" size="sm" onclick={() => events.refetch()} disabled={events.isFetching}>Retry timeline</Button></div>{/if}
-    {#if events.isPending && !events.data}<div class="flex-1 space-y-2 p-4" aria-busy="true" aria-label="Loading timeline">{#each Array(4) as _, i (i)}<Skeleton class="h-9 w-2/3 rounded-md {i % 2 ? 'ml-auto' : ''}" />{/each}</div>
-    {:else if events.data}{#key agent.id}<Timeline portal={timelineSource} {agent} {deliveries} {ladder}
+    {#if events.isError}<p class="flex flex-wrap items-center gap-x-3 border-b bg-muted px-4 py-1 text-body-sm text-muted-foreground lg:px-5">{events.data ? "Could not refresh the conversation. Showing the last messages." : "Could not load the conversation."}<Button variant="ghost" size="sm" class="-ml-1.5 text-foreground" onclick={() => events.refetch()} disabled={events.isFetching}>Retry timeline</Button></p>{/if}
+    {#if events.isPending && !events.data}<div class="flex-1 px-[min(1rem,5vw)] pt-8 sm:px-6" aria-busy="true" aria-label="Loading timeline"><div class="mx-auto max-w-[75ch] space-y-6 text-body-lg">{#each ["w-2/3", "ml-auto w-1/3", "w-3/4", "ml-auto w-2/5"] as width (width)}<Skeleton class="h-11 rounded-2xl {width}" />{/each}</div></div>
+    {:else if events.data}{#key agent.id}<Timeline portal={timelineSource} {agent} {deliveries} {ladder} working={gate.state === "working"}
       onwithdraw={canManage ? withdrawMessage : undefined}
       onresolvenotice={canManage ? markNoticeResolved : undefined}
       onacknowledge={canManage ? acknowledge : undefined}
@@ -210,45 +213,56 @@
   <DecisionBar {agent} canAnswer={gate.canAnswer} canType={gate.canAnswerText} answerReason={gate.answerReason} canAct={canManage && canReadTranscript && enabled} busy={conversation.sending}
     onchoice={(value) => { heading?.focus({ preventScroll: true }); void submit(value, true); }} ontype={focusComposer} ondismiss={canManage ? dismissApproval : undefined} plan={daemon?.plan && canRemoteManage && canReadTranscript ? approvePlan : undefined} />
   {#if canReadTranscript && canManage}
-    {#if local && local.kind !== "sending"}
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-1.5 text-caption {local.kind === 'not_sent' ? 'bg-destructive-muted text-destructive-muted-foreground' : local.kind === 'unconfirmed' ? 'bg-warning-muted text-warning-muted-foreground' : 'text-muted-foreground'}" data-local-send={local.kind}>
-        {#if local.kind === "not_sent"}
-          <span class="font-medium">{local.text}{local.choice ? ` · “${local.choice}”` : ""}</span>
-          {#if local.choice}<button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" disabled={conversation.sending} onclick={() => void submit(local.choice!, true)}>Try again</button>
-          {:else}<button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={focusComposer}>Edit</button>{/if}
-          <button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => conversation.discard(agent.id)}>Discard</button>
-        {:else if local.kind === "unconfirmed"}
-          <span class="font-medium">Not confirmed · {local.choice ? `sending “${local.choice}” again` : "sending the same text again"} retries the same request</span>
-          {#if local.choice}<button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" disabled={conversation.sending} onclick={() => void submit(local.choice!, true)}>Try again</button>{/if}
-          <button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => conversation.discard(agent.id)}>Discard</button>
-        {:else if local.kind === "discarded"}
-          <span class="font-medium">Discarded{local.unconfirmed ? " · it may still have been delivered" : ""}</span>
-          <button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => { conversation.undoDiscard(agent.id); focusComposer(); }}>Undo</button>
-        {/if}
-      </div>
-    {/if}
-    {#if conversation.replyTargets[agent.id]}{@const original = timelineSource.timeline.find(e => e.cursor === conversation.replyTargets[agent.id])}<p class="border-t px-4 py-1 text-caption">Replying to {original?.type === "user_message" ? "You" : agent.launch_name || "Agent"}<span class="block line-clamp-2 break-words">{original ? eventText(original) : "Earlier message"}</span> <button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => conversation.setReplyTarget(agent.id, undefined)}>Cancel reply</button></p>{/if}
-    {#snippet attachmentPicker()}
-      {#key agent.id}
-        <ChatUploads session={agent.id} items={conversation.uploads[agent.id] ?? []}
-          onitems={(id, items) => conversation.setUploads(id, items)} disabled={conversation.sending || Boolean(resumes)} />
-      {/key}
-    {/snippet}
-    <Composer attachments={attachmentPicker} hasAttachments={Boolean(conversation.uploads[agent.id]?.length)} sending={conversation.sending} {draft}
-      blockedReason={composerReason} readOnly={agent.read_only && !resumes} {placeholder}
-      hint={resumes && gate.composerHint ? `${gate.composerHint} · text only` : gate.composerHint}
-      sendLabel={gate.sendability === "restarts" ? "Continue" : "Send"}
-      ondraft={(text) => conversation.setDraft(agent.id, text)} onsend={submit} bind:input={composerInput} />
+    <div class="shrink-0 px-[min(1rem,5vw)] pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-2 sm:px-6"><div class="mx-auto max-w-[75ch]">
+      {#if local && local.kind !== "sending"}
+        <div class="flex flex-wrap items-center gap-x-1 pb-1.5 text-body-sm" data-local-send={local.kind}>
+          {#if local.kind !== "discarded"}<WarningIcon class="h-4 w-4 shrink-0 {local.kind === 'not_sent' ? 'text-destructive' : 'text-warning'}" aria-hidden="true" />{/if}
+          {#if local.kind === "not_sent"}
+            <span class="mr-1.5 font-medium text-destructive">{local.text}{local.choice ? ` · “${local.choice}”` : ""}</span>
+            {#if local.choice}{@render again(local.choice)}
+            {:else}<Button variant="ghost" size="sm" onclick={focusComposer}>Edit</Button>{/if}
+            {@render discard()}
+          {:else if local.kind === "unconfirmed"}
+            <span class="mr-1.5 font-medium text-warning">Not confirmed · {local.choice ? `sending “${local.choice}” again` : "sending the same text again"} retries the same request</span>
+            {#if local.choice}{@render again(local.choice)}{/if}
+            {@render discard()}
+          {:else if local.kind === "discarded"}
+            <span class="mr-1.5 text-muted-foreground">Discarded{local.unconfirmed ? " · it may still have been delivered" : ""}</span>
+            <Button variant="ghost" size="sm" onclick={() => { conversation.undoDiscard(agent.id); focusComposer(); }}>Undo</Button>
+          {/if}
+        </div>
+      {/if}
+      <Composer {attachments} context={conversation.replyTargets[agent.id] ? replying : undefined} hasAttachments={Boolean(conversation.uploads[agent.id]?.length)} sending={conversation.sending} {draft}
+        blockedReason={composerReason} readOnly={agent.read_only && !resumes} {placeholder}
+        hint={resumes && gate.composerHint ? `${gate.composerHint} · text only` : gate.composerHint}
+        sendLabel={gate.sendability === "restarts" ? "Continue" : "Send"}
+        ondraft={(text) => conversation.setDraft(agent.id, text)} onsend={submit} bind:input={composerInput} />
+    </div></div>
   {/if}
 </div>
 
+{#snippet again(choice: string)}<Button variant="ghost" size="sm" disabled={conversation.sending} onclick={() => void submit(choice, true)}>Try again</Button>{/snippet}
+{#snippet discard()}<Button variant="ghost" size="sm" onclick={() => conversation.discard(agent.id)}>Discard</Button>{/snippet}
+
+{#snippet attachments()}
+  {#key agent.id}
+    <ChatUploads session={agent.id} items={conversation.uploads[agent.id] ?? []}
+      onitems={(id, items) => conversation.setUploads(id, items)} disabled={conversation.sending || Boolean(resumes)} />
+  {/key}
+{/snippet}
+
+{#snippet replying()}
+  {@const original = timelineSource.timeline.find((event) => event.cursor === conversation.replyTargets[agent.id])}
+  <ReplyTarget name={original?.type === "user_message" ? "You" : agent.launch_name || "Agent"} text={original ? eventText(original) : "Earlier message"} oncancel={() => conversation.setReplyTarget(agent.id, undefined)} />
+{/snippet}
+
 {#snippet approvePlan()}
-  <div class="flex w-full flex-col gap-1 sm:w-auto">
-    <Button class="min-h-9 pointer-coarse:min-h-11" disabled={Boolean(approveReason) || approval?.state === "pending" || conversation.sending}
+  <div class="flex flex-col gap-1">
+    <Button class="pointer-coarse:min-h-11" disabled={Boolean(approveReason) || approval?.state === "pending" || conversation.sending}
       onclick={() => daemon && void conversation.approvePlan(agent, daemon)}>{approval?.state === "pending" ? "Approving…" : "Approve plan"}</Button>
-    {#if approval?.state === "failed"}<p class="text-caption text-destructive">{approval.message}</p>{/if}
+    {#if approval?.state === "failed"}<p class="text-body-sm text-destructive">{approval.message}</p>{/if}
   </div>
 {/snippet}
 
-<AgentInfoSheet {agent} bind:open={infoOpen} {name} {now} detail={stateDetail(agent, gate)} ended={gate.state === "ended"} {feedState} {canManage} {canReadTranscript} {enabled} {daemon} {canRemoteManage} {oninspect} />
+<AgentInfoSheet {agent} bind:open={infoOpen} {name} {now} detail={stateDetail(agent, gate)} {feedState} {canManage} {canReadTranscript} {enabled} {daemon} {canRemoteManage} {oninspect} />
 <StopAgentDialog agent={standIn ? null : stopTarget} remote={remoteStop} bind:open={stopOpen} />

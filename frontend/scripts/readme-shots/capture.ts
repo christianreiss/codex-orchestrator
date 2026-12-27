@@ -1,16 +1,20 @@
 /**
  * Regenerates the README screenshots in docs/img/.
  *
- *   npm run shots:readme                 # every shot except those on hold
+ *   npm run shots:readme                          # every shot except those on hold
  *   npm run shots:readme -- hosts active-clients  # only the named shots
+ *
+ * Options: --origin URL takes a console that is already served (a finished build)
+ * instead of starting Vite; --out DIR writes a trial run to DIR and leaves
+ * docs/img and the website alone.
  *
  * Each PNG is reduced to a 256-colour palette by compress.py (Python 3 with
  * Pillow and libimagequant; without them the lossless PNG is kept), and the
  * Agents shot also refreshes the website's example view.
  *
- * The console runs from a dedicated local Vite server against the demo fleet in
- * fixtures.ts, so no orchestrator, database or real data is involved. Each
- * page is captured, then composited into a window frame.
+ * The console runs against the demo fleet in fixtures.ts, so no orchestrator,
+ * database or real data is involved. Each page is captured, then composited into
+ * a window frame.
  *
  * The terminal shots render the four persona ANSI fixtures: the real
  * terminalui.PrintBootScreen output for a demo ScreenInput, captured under a
@@ -19,8 +23,8 @@
  */
 import { createServer, type ViteDevServer } from "vite";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { ownerStream } from "../../e2e/owner-stream.ts";
@@ -29,8 +33,20 @@ import { adminFixture, boardOpFixture, DEMO_TIME } from "./fixtures.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = resolve(HERE, "../..");
-const OUT = resolve(FRONTEND, "../docs/img");
 const SCALE = 1.5;
+
+/** Everything on the command line that is no option names a shot. */
+const names = process.argv.slice(2);
+function option(name: string): string | undefined {
+  const at = names.indexOf(`--${name}`);
+  if (at < 0) return undefined;
+  const [, value] = names.splice(at, 2);
+  if (!value) throw new Error(`--${name} needs a value`);
+  return value;
+}
+const ORIGIN = option("origin")?.replace(/\/$/, "");
+const TRIAL = option("out");
+const OUT = resolve(TRIAL ?? resolve(FRONTEND, "../docs/img"));
 
 type Scheme = "light" | "dark";
 
@@ -40,7 +56,10 @@ interface Shot {
   /** Admin route under /admin. */
   path?: string;
   scheme?: Scheme;
+  /** The window. A page that scrolls gets its height from `show` instead. */
   viewport?: { width: number; height: number };
+  /** What a scrolling page shows: all of it, or the part from and up to a section. */
+  show?: { from?: string; until?: string };
   /** Terminal persona instead of a browser page. */
   terminal?: "cdx" | "clx" | "cgx" | "ckx";
   /** Android frames (companion-<name>.png from mobile/android/tools/screens) shown side by side. */
@@ -54,59 +73,74 @@ interface Shot {
   prepare?: (page: Page) => Promise<void>;
 }
 
-/** Fit the selected project's relationships into the visible map. */
-async function focusAtlas(page: Page) {
-  await page.getByRole("region", { name: "Relationship map" }).scrollIntoViewIfNeeded();
-  await page.locator(".svelte-flow__controls-fitview").click();
-  // One step back keeps the map's legend clear of the first node.
-  await page.locator(".svelte-flow__controls-zoomout").click();
-  await page.waitForTimeout(600);
+/**
+ * Give the window the height of what it shows, so that no row is cut in half when a page
+ * grows or shrinks. The navigation always fits.
+ */
+async function fitWindow(page: Page, show: NonNullable<Shot["show"]>) {
+  const { width } = page.viewportSize()!;
+  // In a low window the page and the navigation both scroll, so each tells its full height.
+  await page.setViewportSize({ width, height: 400 });
+  const { start, height } = await page.evaluate(({ from, until }) => {
+    const main = document.querySelector("main")!;
+    const nav = document.querySelector('nav[aria-label="Primary navigation"]')!;
+    const top = (name: string) => {
+      const heading = [...main.querySelectorAll("h2, h3")].find((item) => item.textContent!.trim() === name);
+      if (!heading) throw new Error(`The page has no section "${name}"`);
+      return heading.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+    };
+    const start = from ? top(from) - main.querySelector("header")!.offsetHeight - 20 : 0;
+    const end = until ? top(until) - 16 : main.scrollHeight;
+    const around = window.innerHeight - main.clientHeight;
+    return { start, height: Math.max(end - start + around, window.innerHeight + nav.scrollHeight - nav.clientHeight) };
+  }, show);
+  // Even, so that 1.5 times the height is whole pixels.
+  await page.setViewportSize({ width, height: 2 * Math.ceil(height / 2) });
+  await page.locator("main").evaluate((main, start) => { main.scrollTop = start; }, start);
 }
 
 const SHOTS: Shot[] = [
-  { name: "overview", title: "Overview", path: "/dashboard", scheme: "dark", viewport: { width: 1440, height: 1200 }, accessRequest: true },
-  { name: "overview-light", title: "Overview", path: "/dashboard", viewport: { width: 1440, height: 1200 }, accessRequest: true },
+  { name: "overview", title: "Overview", path: "/dashboard", scheme: "dark", show: {}, accessRequest: true },
+  { name: "overview-light", title: "Overview", path: "/dashboard", show: {}, accessRequest: true },
   { name: "cdx-launch", title: "~ — cdx", terminal: "cdx" },
   { name: "clx-launch", title: "~ — clx", terminal: "clx" },
   { name: "cgx-launch", title: "~ — cgx", terminal: "cgx" },
   { name: "ckx-launch", title: "~ — ckx", terminal: "ckx" },
-  { name: "hosts", title: "Hosts", path: "/hosts", accessRequest: true },
+  { name: "hosts", title: "Hosts", path: "/hosts", show: {}, accessRequest: true },
   { name: "android-companion", title: "Android companion", android: ["inbox-approval-inline", "quotas-normal"] },
-  { name: "host-detail", title: "Hosts · lab-01.example.net", path: "/hosts/8", accessRequest: true },
+  { name: "host-detail", title: "Hosts · lab-01.example.net", path: "/hosts/8", show: {}, accessRequest: true },
   { name: "active-clients", title: "Agents", path: "/agents?session=33333333-3333-4333-8333-333333333333", viewport: { width: 1440, height: 1050 }, website: "website/assets/sessions.webp", prepare: async (page) => {
-    await page.locator("#client-33333333-3333-4333-8333-333333333333").waitFor();
+    await page.getByRole("region", { name: "Conversation view" }).getByRole("button", { name: "Wait for 18:00" }).waitFor();
   } },
-  { name: "agent-graph", title: "Agents · Connections", path: "/agents?view=graph", viewport: { width: 1440, height: 1050 } },
-  { name: "accounts", title: "Accounts · Claude", path: "/accounts?engine=claude", viewport: { width: 1440, height: 1240 }, prepare: async (page) => {
-    await page.getByTestId("pace-forecast-toggle").first().click();
-    await page.getByTestId("pace-chart-plot").waitFor();
+  { name: "agent-graph", title: "Agents · Graph", path: "/agents?view=graph", viewport: { width: 1440, height: 1050 } },
+  { name: "accounts", title: "Accounts · Claude", path: "/accounts?engine=claude", show: { until: "How work is shared" }, prepare: async (page) => {
+    await page.getByRole("slider", { name: "Claude quota chart: time" }).waitFor();
   } },
-  { name: "account-rollover", title: "Accounts · Running sessions and distribution policy", path: "/accounts?engine=claude", prepare: async (page) => {
-    await page.getByRole("button", { name: "Change policy" }).click();
-    await page.getByText("To Reviews", { exact: true }).waitFor();
-    await page.getByRole("heading", { name: "Where Claude sessions run" }).evaluate((heading) => {
-      window.scrollTo(0, 0);
-      const main = heading.closest("main")!;
-      main.scrollTop += heading.getBoundingClientRect().top - main.getBoundingClientRect().top - 16;
-    });
+  { name: "account-rollover", title: "Accounts · How work is shared", path: "/accounts?engine=claude", show: { from: "How work is shared" }, prepare: async (page) => {
+    await page.getByRole("list", { name: "Where Claude sessions run" }).getByText("To Reviews").waitFor();
   } },
-  { name: "workflow-run", title: "Workflows · Release verification", path: `/workflows/runs/${RUN_ID}`, prepare: async (page) => {
-    await page.getByRole("heading", { name: "Release 42 verification" }).waitFor();
-    await page.getByText("Run details", { exact: true }).click();
-    await page.getByText("Passed checks (1)", { exact: true }).click();
+  { name: "workflow-run", title: "Workflows · Release 2.4 verification", path: `/workflows/runs/${RUN_ID}`, show: {}, prepare: async (page) => {
+    await page.getByRole("heading", { name: "Release 2.4 verification" }).waitFor();
   } },
-  { name: "wake-cron", title: "Wake-ups", path: "/schedules" },
-  { name: "remote-sessions", title: "Agents · Remote session", path: "/agents?remote=bbbbbbb1-1111-4111-8111-111111111111", prepare: async (page) => {
-    await page.locator("#client-44444444-4444-4444-8444-444444444444").waitFor();
+  { name: "wake-cron", title: "Wake-ups", path: "/schedules", show: {} },
+  { name: "remote-sessions", title: "Agents · Start agent", path: "/agents", prepare: async (page) => {
+    await page.getByRole("button", { name: "Start agent" }).click();
+    const sheet = page.getByRole("dialog", { name: "Start agent" });
+    await sheet.getByLabel("Instruction").fill("Go through the refunds pull request.\n\nLook at duplicate delivery, expired keys and partial refunds, and put every finding on the project board.");
+    await sheet.getByRole("button", { name: /^More options/ }).click();
+    await sheet.getByRole("checkbox", { name: "Plan first, then wait for my approval" }).check();
   } },
-  { name: "memory-atlas", title: "Memories · Checkout v2", path: "/library?type=memories&view=map&project=checkout-v2&layers=tags", viewport: { width: 1440, height: 1160 }, prepare: focusAtlas },
-  { name: "project-board", title: "Projects / checkout-v2", path: "/projects/checkout-v2/board", viewport: { width: 2100, height: 1000 } },
-  { name: "git-director", title: "Git merges · Worktrees", path: "/git-director?view=worktrees" },
-  { name: "git-director-merges", title: "Git Director · Merge requests", path: "/git-director?view=merges", prepare: async (page) => {
-    await page.getByRole("button", { name: /wait main Both touch/ }).click();
+  { name: "memory-atlas", title: "Library · Memories", path: "/library?type=memories&view=map&layers=tags", viewport: { width: 1440, height: 900 }, prepare: async (page) => {
+    await page.getByRole("region", { name: "Memory map" }).waitFor();
   } },
-  { name: "fleet-instructions", title: "Agent rules", path: "/library/agent-rules" },
-  { name: "api-access", title: "API keys", path: "/api-keys" },
+  { name: "project-board", title: "Projects · Checkout v2", path: "/projects/checkout-v2/board", viewport: { width: 2040, height: 900 } },
+  { name: "git-director", title: "Git merges · Worktrees", path: "/git-director?view=worktrees", show: {} },
+  { name: "git-director-merges", title: "Git merges · A merge that waits", path: "/git-director", prepare: async (page) => {
+    await page.getByRole("button", { name: "test/refund-contracts → main" }).click();
+    await page.getByRole("dialog", { name: "test/refund-contracts → main" }).waitFor();
+  } },
+  { name: "fleet-instructions", title: "Library · Agent rules", path: "/library/agent-rules", viewport: { width: 1440, height: 904 } },
+  { name: "api-access", title: "Settings · API keys", path: "/api-keys", show: {} },
 ];
 
 /* ---------- API stubs ---------- */
@@ -155,7 +189,10 @@ async function stub(page: Page, unmocked: Set<string>, shared: Set<string>, shot
 
 /* ---------- capture ---------- */
 
-async function capturePage(browser: Browser, shot: Shot, origin: string): Promise<Buffer> {
+/** A page's picture and the size of its window. */
+interface Capture { png: Buffer; width: number; height: number }
+
+async function capturePage(browser: Browser, shot: Shot, origin: string): Promise<Capture> {
   const viewport = shot.viewport ?? { width: 1440, height: 900 };
   const context = await browser.newContext({ viewport, deviceScaleFactor: SCALE, colorScheme: shot.scheme ?? "light", reducedMotion: "reduce", locale: "en-GB", timezoneId: "Europe/Berlin" });
   const page = await context.newPage();
@@ -178,6 +215,11 @@ async function capturePage(browser: Browser, shot: Shot, origin: string): Promis
     await asking.waitFor({ state: "hidden" });
   }
   await shot.prepare?.(page);
+  if (shot.show) {
+    await fitWindow(page, shot.show);
+    // Charts and pinned bars draw once more for the new height.
+    await page.waitForTimeout(300);
+  }
   if (unmocked.size) throw new Error(`Unmocked API calls: ${[...unmocked].join(", ")}`);
   if (shared.size) console.log(`  ${shot.name}: e2e fixtures served ${[...shared].sort().join(", ")}`);
   await page.evaluate((localOrigin) => {
@@ -189,9 +231,10 @@ async function capturePage(browser: Browser, shot: Shot, origin: string): Promis
   // Toasts and the dev-server overlay are noise in a product shot.
   await page.addStyleTag({ content: "[data-sonner-toaster], vite-error-overlay { display: none !important; }" });
   const png = await page.screenshot();
+  const size = page.viewportSize()!;
   if (errors.length) throw new Error(`${shot.name}: page errors\n    ${errors.join("\n    ")}`);
   await context.close();
-  return png;
+  return { png, ...size };
 }
 
 /* ---------- terminal ---------- */
@@ -253,11 +296,11 @@ ${ansiToHtml(ansi)}
 /* ---------- frame ---------- */
 
 const fontFace = (family: string, file: string) =>
-  `@font-face{font-family:"${family}";font-weight:100 900;src:url(data:font/woff2;base64,${readFileSync(resolve(FRONTEND, "node_modules", file)).toString("base64")}) format("woff2");}`;
+  `@font-face{font-family:"${family}";font-weight:100 900;src:url(data:font/woff2;base64,${readFileSync(resolve(FRONTEND, "static/fonts", file)).toString("base64")}) format("woff2");}`;
 
 const FONTS =
-  fontFace("Inter", "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") +
-  fontFace("JetBrains Mono", "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2");
+  fontFace("Hanken Grotesk", "hanken-grotesk-variable-latin.woff2") +
+  fontFace("JetBrains Mono", "jetbrains-mono-variable-latin.woff2");
 
 function frameHtml(shot: Shot, inner: string, width: number, height: number): string {
   const dark = shot.scheme === "dark" || Boolean(shot.terminal);
@@ -265,33 +308,26 @@ function frameHtml(shot: Shot, inner: string, width: number, height: number): st
 ${FONTS}
 *{box-sizing:border-box;margin:0}
 html,body{width:${width}px;height:${height}px}
-body{font-family:Inter,sans-serif;display:grid;place-items:center;overflow:hidden;
-  background:
-    radial-gradient(60% 70% at 12% 8%, rgba(99,102,241,.55), transparent 60%),
-    radial-gradient(55% 60% at 92% 95%, rgba(236,72,153,.35), transparent 60%),
-    radial-gradient(40% 50% at 85% 10%, rgba(34,211,238,.25), transparent 60%),
-    #0b0d1a;}
-body::before{content:"";position:fixed;inset:0;opacity:.35;
-  background-image:radial-gradient(rgba(255,255,255,.18) 1px, transparent 1px);background-size:22px 22px;
-  mask-image:radial-gradient(70% 70% at 50% 50%, transparent 40%, #000 100%)}
+/* The console's own canvas and ink (src/lib/styles/tokens.css): the picture shows the product, not a backdrop. */
+body{font-family:"Hanken Grotesk",sans-serif;display:grid;place-items:center;overflow:hidden;background:${dark ? "hsl(190 16% 6%)" : "hsl(180 11% 90%)"}}
 .window{position:relative;border-radius:14px;overflow:hidden;
-  background:${dark ? "#0f1220" : "#f6f7fb"};
-  box-shadow:0 40px 80px -20px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,${dark ? ".10" : ".35"});}
+  background:${dark ? "hsl(190 16% 6%)" : "hsl(180 11% 94%)"};
+  box-shadow:0 0 0 1px ${dark ? "hsl(190 20% 80% / .12)" : "hsl(190 20% 20% / .10)"},0 24px 60px -24px hsl(190 40% 6% / ${dark ? ".8" : ".35"});}
 .bar{height:40px;display:flex;align-items:center;gap:8px;padding:0 16px;
-  background:${dark ? "#161a2c" : "#e9ebf3"};border-bottom:1px solid ${dark ? "rgba(255,255,255,.06)" : "rgba(15,23,42,.08)"}}
-.dot{width:12px;height:12px;border-radius:50%}
-.title{flex:1;text-align:center;margin-right:52px;font-size:13px;font-weight:500;color:${dark ? "#a5abc3" : "#5b6280"}}
+  background:${dark ? "hsl(188 11% 12%)" : "hsl(180 11% 97%)"};border-bottom:1px solid ${dark ? "hsl(190 20% 80% / .10)" : "hsl(190 20% 20% / .10)"}}
+.dot{width:12px;height:12px;border-radius:50%;background:${dark ? "hsl(188 8% 30%)" : "hsl(180 8% 80%)"}}
+.title{flex:1;text-align:center;margin-right:52px;font-size:13px;font-weight:500;color:${dark ? "hsl(185 8% 68%)" : "hsl(190 10% 36%)"}}
 .window img{display:block}
 .phones{position:relative;display:flex;gap:56px}
-.phone{display:block;border-radius:36px;border:10px solid #05060c;box-shadow:0 40px 80px -20px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.12)}
-.terminal{padding:28px 34px 34px;background:#0c0f1b}
-pre{font-family:"JetBrains Mono",monospace;font-size:16px;line-height:1.5;color:#e4e7f2;font-variant-ligatures:none}
+.phone{display:block;border-radius:36px;border:10px solid hsl(190 16% 6%);box-shadow:0 0 0 1px hsl(190 20% 20% / .2),0 24px 60px -24px hsl(190 40% 6% / .5)}
+.terminal{padding:28px 34px 34px;background:hsl(188 11% 10%)}
+pre{font-family:"JetBrains Mono",monospace;font-size:16px;line-height:1.5;color:hsl(180 10% 92%);font-variant-ligatures:none}
 .cell{display:inline-block;width:1ch;text-align:center;overflow:visible;white-space:pre}
 .tall{transform:scaleY(1.25)}
 .prompt{color:#34d399;font-weight:700}.path{color:#60a5fa}.dollar{color:#8b90a5}.dim{color:#8b90a5}
 </style></head><body>
 ${shot.android ? inner : `<div class="window">
-<div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="title">${escapeHtml(shot.title)}</span></div>
+<div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">${escapeHtml(shot.title)}</span></div>
 ${inner}
 </div>`}</body></html>`;
 }
@@ -303,7 +339,7 @@ function androidHtml(frames: string[]): string {
     `<img class="phone" src="data:image/png;base64,${readFileSync(resolve(dir, `companion-${name}.png`)).toString("base64")}" width="405" height="900">`).join("")}</div>`;
 }
 
-async function compose(browser: Browser, shot: Shot, raw: Buffer | null): Promise<void> {
+async function compose(browser: Browser, shot: Shot, raw: Capture | null): Promise<void> {
   let width = 1600;
   let height = 1040;
   let inner: string;
@@ -311,13 +347,14 @@ async function compose(browser: Browser, shot: Shot, raw: Buffer | null): Promis
     width = 1100;
     inner = androidHtml(shot.android);
   } else if (shot.terminal) {
-    height = 820;
+    // One canvas for all four cards, a little larger than the tallest: they stand in pairs at half the page's width.
+    width = 1060;
+    height = 780;
     inner = terminalHtml(shot.terminal);
   } else {
-    const viewport = shot.viewport ?? { width: 1440, height: 900 };
-    width = viewport.width + 160;
-    height = viewport.height + 140;
-    inner = `<img src="data:image/png;base64,${raw!.toString("base64")}" width="${viewport.width}" height="${viewport.height}">`;
+    width = raw!.width + 160;
+    height = raw!.height + 140;
+    inner = `<img src="data:image/png;base64,${raw!.png.toString("base64")}" width="${raw!.width}" height="${raw!.height}">`;
   }
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: SCALE });
   const page = await context.newPage();
@@ -326,15 +363,15 @@ async function compose(browser: Browser, shot: Shot, raw: Buffer | null): Promis
   const file = resolve(OUT, `${shot.name}.png`);
   writeFileSync(file, await page.screenshot());
   await context.close();
-  const website = shot.website ? resolve(FRONTEND, "..", shot.website) : null;
+  const website = shot.website ? (TRIAL ? resolve(OUT, basename(shot.website)) : resolve(FRONTEND, "..", shot.website)) : null;
   const shrink = spawnSync("python3", ["-I", resolve(HERE, "compress.py"), file, ...(website ? ["--webp", website] : [])], { stdio: "inherit" });
   if (shrink.status !== 0) console.warn(`  ${shot.name}: compress.py exited ${shrink.status}; kept the lossless PNG`);
-  console.log(`  wrote docs/img/${shot.name}.png${website ? ` and ${shot.website}` : ""}`);
+  console.log(`  wrote ${file}${website ? ` and ${website}` : ""}`);
 }
 
 /* ---------- main ---------- */
 
-const only = new Set(process.argv.slice(2));
+const only = new Set(names);
 // Android frames come from the emulator run (docs/android-design.md › Review); without them the shot is skipped.
 for (const shot of SHOTS) if (shot.android && !process.env.ANDROID_FRAMES) shot.hold = "set ANDROID_FRAMES to a directory of companion-*.png frames from tools/screens/capture-all.sh";
 const selected = SHOTS.filter((shot) => (only.size === 0 && !shot.hold) || (only.has(shot.name) && !(shot.android && !process.env.ANDROID_FRAMES)));
@@ -349,18 +386,33 @@ let origin = "";
 let browser: Browser | null = null;
 try {
   if (needsAdmin) {
-    server = await createServer({ root: FRONTEND, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
-    await server.listen();
-    const address = server.httpServer?.address();
-    if (!address || typeof address === "string") throw new Error("Local console has no TCP port");
-    origin = `http://127.0.0.1:${address.port}`;
+    if (ORIGIN) {
+      // The console is served already; Vite only loads the e2e fixtures.
+      origin = ORIGIN;
+      server = await createServer({ root: FRONTEND, configFile: false, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+    } else {
+      server = await createServer({ root: FRONTEND, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+      await server.listen();
+      const address = server.httpServer?.address();
+      if (!address || typeof address === "string") throw new Error("Local console has no TCP port");
+      origin = `http://127.0.0.1:${address.port}`;
+    }
     e2eFixture = ((await server.ssrLoadModule("/e2e/admin-fixtures.ts")) as { fixture: typeof e2eFixture }).fixture;
   }
   browser = await chromium.launch();
+  mkdirSync(OUT, { recursive: true });
+  // One broken page does not hide the others: finish the run, then name every failure.
+  const failed: string[] = [];
   for (const shot of selected) {
-    const raw = shot.terminal || shot.android ? null : await capturePage(browser, shot, origin);
-    await compose(browser, shot, raw);
+    try {
+      const raw = shot.terminal || shot.android ? null : await capturePage(browser, shot, origin);
+      await compose(browser, shot, raw);
+    } catch (error) {
+      failed.push(`${shot.name}: ${(error as Error).message}`);
+      console.error(`  FAILED ${shot.name}`);
+    }
   }
+  if (failed.length) throw new Error(`${failed.length} of ${selected.length} screenshots failed\n${failed.join("\n")}`);
 } finally {
   await browser?.close();
   await server?.close();

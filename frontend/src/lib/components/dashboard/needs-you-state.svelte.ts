@@ -45,7 +45,7 @@ export function createNeedsYou(): NeedsYouReads {
   // Board questions can only be addressed to someone who may take part (N5).
   const canAnswer = $derived(auth.can("projects.read") && auth.can("projects.participate"));
 
-  // Same keys as the rail alert, top bar, Agents, Accounts and Runner views.
+  // Same keys as the sidebar, Agents, Accounts and the background checks.
   const approvals = insecureApprovalsPendingQuery();
   const accounts = accountsQuery();
   const runner = createRunnerStateQuery();

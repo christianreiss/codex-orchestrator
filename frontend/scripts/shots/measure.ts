@@ -57,7 +57,7 @@ export async function measurePage(page: Page, route: string, width: number, text
     if (want.rows) {
       const selector = location.pathname.endsWith("/agents")
         ? 'section[aria-label="Conversation list"] li'
-        : 'tr[data-host-id], ul[aria-label="Hosts"] > li, li[data-host-id]';
+        : '[data-host-id]';
       const rows = [...document.querySelectorAll(selector)].filter(visible);
       const first = rows[0]?.getBoundingClientRect();
       out.firstRow = {
@@ -119,12 +119,17 @@ export async function measurePage(page: Page, route: string, width: number, text
         if (r.width <= 1 && r.height <= 1) continue; // sr-only
         if (style.clip === "rect(0px, 0px, 0px, 0px)" || style.pointerEvents === "none") continue;
         checked++;
-        if (r.width >= min && r.height >= min) continue;
+        // A name that covers its row (`after:absolute after:inset-0`) is as large a target as the row.
+        const cover = getComputedStyle(el, "::after");
+        const covers = cover.content !== "none" && cover.position === "absolute" && cover.pointerEvents !== "none";
+        const wide = Math.max(r.width, covers ? parseFloat(cover.width) || 0 : 0);
+        const high = Math.max(r.height, covers ? parseFloat(cover.height) || 0 : 0);
+        if (wide >= min && high >= min) continue;
         const text = (el.getAttribute("aria-label") || (el as HTMLElement).innerText || el.getAttribute("title") || el.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim();
         const landmark = el.closest("[aria-label], [role=dialog], nav, header, main, aside, section, form");
         const inline = el.tagName === "A" && style.display === "inline" && !!el.parentElement && (el.parentElement.textContent ?? "").trim().length > (el.textContent ?? "").trim().length;
         small.push({
-          x: round(r.x), y: round(r.y + window.scrollY), width: round(r.width), height: round(r.height),
+          x: round(r.x), y: round(r.y + window.scrollY), width: round(wide), height: round(high),
           tag: el.tagName.toLowerCase(), role: el.getAttribute("role"), name: text.slice(0, 48),
           where: landmark ? `${landmark.tagName.toLowerCase()}${landmark.getAttribute("aria-label") ? `[${landmark.getAttribute("aria-label")}]` : ""}` : "body",
           inline, inViewport: r.top < height && r.bottom > 0,

@@ -1,77 +1,89 @@
 /**
- * Markdown typography for the admin manual, knowledge views and agent messages.
- *
- * `.md-prose pre { position: relative }` plus the top padding exists so a copy
- * button can be overlaid in the corner without reflowing the code.
+ * Rendered Markdown on the console's type scale: the manual, documents and agent messages.
+ * Headings and spacing follow the text size (em), so one rule set serves the 16 px manual,
+ * a 14 px document (`md-prose-document`) and a chat message (`md-prose-tight`).
  */
 
-.md-prose { color: hsl(var(--foreground)); line-height: 1.6; font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
-.md-prose h1 { margin: 2rem 0 1rem; font-size: 1.5rem; font-weight: 700; scroll-margin-top: 1.5rem; }
-.md-prose h2 { margin: 1.75rem 0 .75rem; font-size: 1.25rem; font-weight: 700; scroll-margin-top: 1.5rem; }
-.md-prose h3 { margin: 1.5rem 0 .5rem; font-size: 1.1rem; font-weight: 600; scroll-margin-top: 1.5rem; }
-.md-prose h4 { margin: 1.25rem 0 .5rem; font-size: 1rem; font-weight: 600; }
-.md-prose p { margin: .75rem 0; }
-.md-prose a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
-.md-prose a.anchor { color: transparent; text-decoration: none; }
-.md-prose strong { color: hsl(var(--foreground)); font-weight: 600; }
-.md-prose ul { list-style: disc; padding-left: 1.5rem; margin: .75rem 0; }
-.md-prose ol { list-style: decimal; padding-left: 1.5rem; margin: .75rem 0; }
-.md-prose li { margin: .25rem 0; }
-.md-prose blockquote { margin: 1rem 0; padding: .5rem 1rem; border-left: 3px solid hsl(var(--border)); color: hsl(var(--muted-foreground)); background: hsl(var(--muted) / .4); } /* slop-ok: conventional quotation rule, not an accent stripe */
-.md-prose code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85em; padding: .15em .35em; background: hsl(var(--muted)); border-radius: 3px; } /* slop-ok: prose CSS outside Tailwind repeats the font-mono stack */
-.md-prose pre { position: relative; margin: 1rem 0; padding: 2.25rem 1rem 1rem; overflow-x: auto; background: hsl(var(--muted)); border: 1px solid hsl(var(--border)); border-radius: 4px; font-size: .85rem; }
-.md-prose pre code { background: transparent; padding: 0; }
-.md-prose table { display: block; overflow-x: auto; max-width: 100%; width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .9rem; }
-.md-prose th, .md-prose td { border: 1px solid hsl(var(--border)); padding: .5rem .75rem; text-align: left; }
-.md-prose th { background: hsl(var(--muted)); font-weight: 600; }
-.md-prose hr { margin: 2rem 0; border: 0; border-top: 1px solid hsl(var(--border)); }
-.md-prose img { max-width: 100%; height: auto; border-radius: 4px; }
+.md-prose { color: hsl(var(--foreground)); font-size: 1rem; line-height: 1.65; min-width: 0; overflow-wrap: anywhere; }
+.md-prose :is(h1, h2, h3, h4) { scroll-margin-top: calc(var(--page-top, 0px) + 1.25rem); text-wrap: balance; }
+.md-prose :is(h1, h2[data-source-heading="1"]) { margin: 1.75em 0 .6em; font-size: 1.375em; font-weight: 650; line-height: 1.25; letter-spacing: -.015em; }
+.md-prose h2:not([data-source-heading]) { margin: 2em 0 .6em; font-size: 1.125em; font-weight: 650; line-height: 1.35; letter-spacing: -.005em; }
+.md-prose h3 { margin: 1.75em 0 .4em; font-size: 1em; font-weight: 600; line-height: 1.4; }
+.md-prose h4 { margin: 1.5em 0 .3em; font-size: .9375em; font-weight: 600; }
+.md-prose p { margin: .8em 0; }
+.md-prose a { color: hsl(var(--primary)); text-decoration: underline; text-decoration-color: hsl(var(--primary) / .35); text-underline-offset: .2em; transition: text-decoration-color var(--dur) var(--ease); }
+.md-prose a:hover { text-decoration-color: currentColor; }
+/* The link to a heading itself: a quiet # in the margin while the heading is pointed at or the link has the focus. */
+.md-prose a.anchor { position: absolute; margin-left: -1em; color: hsl(var(--muted-foreground)); font-weight: 400; text-decoration: none; opacity: 0; transition: opacity var(--dur) var(--ease); }
+.md-prose a.anchor::before { content: "#"; }
+.md-prose :is(h2, h3, h4):hover > a.anchor, .md-prose a.anchor:focus-visible { opacity: 1; }
+/* Without a pointer that hovers nobody would ever see it: no invisible target under a finger. */
+@media (pointer: coarse) { .md-prose a.anchor { display: none; } }
+.md-prose strong { font-weight: 600; }
+.md-prose ul { list-style: disc; padding-left: 1.35em; margin: .8em 0; }
+.md-prose ol { list-style: decimal; padding-left: 1.5em; margin: .8em 0; }
+.md-prose li { margin: .35em 0; }
+.md-prose li::marker { color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
+.md-prose li > :is(ul, ol) { margin: .35em 0; }
+.md-prose blockquote { margin: 1em 0; padding-left: 1em; border-left: 2px solid hsl(var(--border)); color: hsl(var(--muted-foreground)); }
+.md-prose code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .875em; padding: .1em .35em; background: hsl(var(--secondary)); border-radius: 4px; } /* slop-ok: prose CSS outside Tailwind repeats the font-mono stack */
+.md-prose pre { position: relative; margin: 1.1em 0; padding: .9em 1.1em; overflow-x: auto; background: hsl(var(--muted)); border-radius: 8px; font-size: .875em; line-height: 1.6; }
+.md-prose pre code { background: transparent; padding: 0; font-size: .9375em; }
+.md-prose table { display: block; overflow-x: auto; max-width: 100%; border-collapse: collapse; margin: 1.1em 0; font-size: .875em; line-height: 1.5; }
+.md-prose :is(th, td) { padding: .55em 1.25em .55em 0; border-bottom: 1px solid hsl(var(--border)); text-align: left; vertical-align: top; overflow-wrap: break-word; } /* words stay whole; a wide table scrolls in its own box */
+.md-prose th { color: hsl(var(--muted-foreground)); font-weight: 500; }
+.md-prose hr { margin: 2em 0; border: 0; border-top: 1px solid hsl(var(--border)); }
+.md-prose img { max-width: 100%; height: auto; border-radius: 8px; }
+
+.md-prose.md-prose > :first-child { margin-top: 0; }
+.md-prose.md-prose > :last-child { margin-bottom: 0; }
+
+/* The copy button in the corner of a code block (`attachCopyButtons`): on hover and focus, always there on a touch screen. */
+.md-prose .md-copy { position: absolute; top: .375rem; right: .375rem; min-height: 1.75rem; padding: 0 .625rem; border-radius: 6px; background: hsl(var(--background)); box-shadow: var(--shadow-panel); color: hsl(var(--muted-foreground)); font-family: inherit; font-size: .75rem; font-weight: 500; line-height: 1; transition: opacity var(--dur) var(--ease), color var(--dur) var(--ease); }
+.md-prose .md-copy:hover { color: hsl(var(--foreground)); }
+.md-prose .md-copy:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+/* Touch: it stays as small as its word; the finger gets the room around it. */
+@media (any-pointer: coarse) { .md-prose .md-copy::after { content: ""; position: absolute; inset: -.375rem -.5rem -.625rem; } }
+/* Without a mouse the button is always there, so it gets a line of its own instead of the end of the first one. */
+@media not all and (hover: hover) and (pointer: fine) { .md-prose pre[data-copy] { padding-top: 2.625rem; } }
+@media (hover: hover) and (pointer: fine) {
+  .md-prose .md-copy { opacity: 0; }
+  .md-prose pre:is(:hover, :focus-within) .md-copy { opacity: 1; }
+}
+
+/* A document that is scanned rather than read front to back: agent rules, skills, memories. */
+.md-prose-document { font-size: .875rem; line-height: 1.6; }
+
+/* A message is not a document: its headings stay near the text size and it adds no air of its own. */
+.md-prose-tight { line-height: 1.6; }
+.md-prose-tight.md-prose-tight :is(h1, h2, h3, h4) { margin: 1em 0 .35em; font-size: 1em; letter-spacing: 0; }
+.md-prose-tight :is(p, ul, ol) { margin: .4em 0; }
+.md-prose-tight pre { margin: .6em 0; }
 
 /**
- * Chat-bubble variant: a message is not a document, so headings must not open
- * with 2rem of air and the block must not add margin at its own edges.
+ * Setting and text, for the agent rules: a block carries `data-provenance`, the control that wrote it.
+ * Pointing at either side washes the other in the selection colour; nothing is ever dimmed, because
+ * the rest is just as much part of the document. The wash is drawn behind the block and reaches half
+ * way to its neighbours, so one control's blocks read as one area.
  */
-.md-prose-tight { font-size: 1rem; line-height: 1.6; }
-.md-prose-tight > :first-child { margin-top: 0; }
-.md-prose-tight > :last-child { margin-bottom: 0; }
-.md-prose-tight h1,
-.md-prose-tight h2,
-.md-prose-tight h3,
-.md-prose-tight h4 { margin: 1rem 0 .35rem; font-size: 1rem; }
-.md-prose-tight p { margin: .4rem 0; }
-.md-prose-tight ul, .md-prose-tight ol { margin: .4rem 0; }
-.md-prose-tight pre { margin: .6rem 0; }
-
-/**
- * Setting ↔ text provenance, for the fleet policy editor.
- *
- * Blocks carry `data-provenance` naming the control that produced them.
- * Highlighting is additive only — nothing is ever dimmed — because dulling the
- * separators or the policy title would imply they are not part of the document.
- *
- * The marker is a left border plus a very light wash rather than a filled
- * background: text keeps its own contrast ratio, which a saturated highlight
- * behind body copy would not.
- */
-.md-prose [data-provenance] { border-left: 3px solid transparent; margin-left: -.75rem; padding-left: .5rem; transition: background-color .12s ease, border-color .12s ease; } /* slop-ok: provenance marker revealed on hover/selection */
-.md-prose [data-provenance-active] { border-left-color: hsl(var(--primary)); background: hsl(var(--primary) / .07); }
-.md-prose [data-provenance]:hover { border-left-color: hsl(var(--primary) / .45); }
-
-/**
- * The reverse link. Blocks are siblings, so exactly one chip shows at a time:
- * the one on the element actually under the pointer.
- */
+.md-prose [data-provenance] { position: relative; }
+.md-prose [data-provenance]:not(pre)::before { content: ""; position: absolute; z-index: -1; inset: -.4em -.75rem; background: hsl(var(--accent)); opacity: 0; transition: opacity var(--dur) var(--ease); }
+.md-prose [data-provenance-active]:not(pre)::before { opacity: 1; }
+.md-prose:has([data-provenance]) { isolation: isolate; }
 .md-prose [data-provenance]:hover::after {
-  content: "from: " attr(data-provenance-label);
-  float: right;
-  margin: -.15rem 0 0 .5rem;
-  padding: .1rem .4rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 4px;
-  background: hsl(var(--background));
-  color: hsl(var(--muted-foreground));
-  font-size: .7rem;
+  content: attr(data-provenance-label);
+  position: absolute;
+  z-index: 1;
+  top: -.35em;
+  right: 0;
+  padding: .15em .6em;
+  border-radius: 6px;
+  background: hsl(var(--foreground));
+  color: hsl(var(--background));
+  font-size: .75rem;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.5;
+  letter-spacing: 0;
   white-space: nowrap;
+  pointer-events: none;
 }

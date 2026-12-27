@@ -13,6 +13,8 @@ const CLIENT_STUB = "stub:api-client";
 const queryStubSource = `
 /** Every key handed to invalidateQueries, in call order; shared with the test. */
 export const invalidations = [];
+/** Every value put into the cache, with its key. */
+export const stored = [];
 
 export function createQuery(options) {
   return options();
@@ -24,6 +26,9 @@ export function useQueryClient() {
   return {
     invalidateQueries(filters) {
       invalidations.push(filters.queryKey);
+    },
+    setQueryData(queryKey, update) {
+      stored.push([queryKey, update({ enabled: false, kept: true })]);
     },
   };
 }
@@ -87,6 +92,7 @@ interface BuiltQuery {
 /** What the stubbed `createMutation` hands back in place of a store. */
 interface BuiltMutation {
   mutationFn: (variables: unknown) => Promise<unknown>;
+  onSuccess?: (...args: unknown[]) => void;
   onSettled?: (...args: unknown[]) => void;
 }
 
@@ -97,7 +103,7 @@ const clientModule: string = CLIENT_STUB;
 const { calls } = (await import(clientModule)) as { calls: RecordedCall[] };
 
 const queryModule: string = QUERY_STUB;
-const { invalidations } = (await import(queryModule)) as { invalidations: unknown[][] };
+const { invalidations, stored } = (await import(queryModule)) as { invalidations: unknown[][]; stored: unknown[][] };
 
 const settingsModule: string = "./settings.ts";
 const settings = (await import(settingsModule)) as typeof import("./settings");
@@ -133,7 +139,6 @@ const KEYS = {
   modelTiers: ["settings", "model-tiers"],
   subagentModelSelection: ["settings", "subagent-model-selection"],
   cdxSilent: ["settings", "cdx-silent"],
-  insecureApproval: ["settings", "insecure-approval"],
   quotaMode: ["settings", "quota-mode"],
   authorization: ["settings", "authorization"],
 } as const;
@@ -298,13 +303,6 @@ const QUERY_CASES: QueryCase[] = [
     queryKey: KEYS.subagentModelSelection,
     method: "GET",
     path: "/admin/subagent-model-selection",
-  },
-  {
-    name: "insecureApprovalQuery",
-    build: () => asQuery(settings.insecureApprovalQuery()),
-    queryKey: KEYS.insecureApproval,
-    method: "GET",
-    path: "/admin/insecure-approval",
   },
   {
     name: "quotaModeQuery",
@@ -537,13 +535,6 @@ const MUTATION_CASES: MutationCase[] = [
     invalidates: [KEYS.subagentModelSelection],
   },
   {
-    name: "insecureApprovalMutation",
-    build: (opts) => asMutation(settings.insecureApprovalMutation(opts)),
-    variables: true,
-    request: { method: "POST", path: "/admin/insecure-approval", body: { enabled: true } },
-    invalidates: [KEYS.insecureApproval],
-  },
-  {
     name: "quotaModeMutation",
     build: (opts) => asMutation(settings.quotaModeMutation(opts)),
     variables: { hard_fail: true, limit_percent: 90 },
@@ -622,6 +613,14 @@ describe("mutation builders", () => {
   }
 });
 
+describe("an on/off setting", () => {
+  it("moves with the server's answer, not only with the read that follows", () => {
+    stored.length = 0;
+    asMutation(settings.autoUpdateMutation({})).onSuccess?.({ enabled: true }, true, undefined);
+    assert.deepEqual(stored, [[["settings", "auto-update"], { enabled: true, kept: true }]]);
+  });
+});
+
 describe("module surface", () => {
   /** Every runtime export, so a new pair cannot slip past the tables above. */
   const EXPECTED_EXPORTS = [
@@ -679,9 +678,7 @@ describe("module surface", () => {
     "hostOverridesQueryKey",
     "hostSpawnMutation",
     "hostSpawnQuery",
-    "insecureApprovalMutation",
-    "insecureApprovalQuery",
-    "insecureApprovalQueryKey",
+    "hostSpawnQueryKey",
     "modelDefaultsMutation",
     "modelDefaultsQuery",
     "modelDefaultsQueryKey",

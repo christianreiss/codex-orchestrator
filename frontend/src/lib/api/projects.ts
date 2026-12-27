@@ -322,6 +322,8 @@ export interface SlopFinding {
   remedy: string;
   acceptance: string;
   alternative?: string;
+  /** The reason in an inline `slop-ok: <reason>` comment; such a finding is not counted as open. */
+  suppression?: string | null;
 }
 
 export interface SlopJobDetail {

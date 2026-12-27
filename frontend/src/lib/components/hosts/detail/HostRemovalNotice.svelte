@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * When the pruner removes this host by itself (D-7): one muted line under the status strip, no
-   * icon and no warning tone (C1), and "Keep host" for a temporary host. Not part of "Needs
-   * attention" or the verdict sentence: the removal is the consequence, not a call to action.
+   * icon and no warning tone (C1), and "Keep host" for a temporary host. Not part of what needs
+   * you: the removal is the consequence, not a call to action.
    */
   import { useQueryClient } from "@tanstack/svelte-query";
   import Timestamp from "#lib/components/page/Timestamp.svelte";

@@ -3,10 +3,14 @@ import { describe, it } from "node:test";
 import {
   IncompleteAnswerError,
   expectCommunicatorApi,
+  expectCompanionDevices,
+  expectConnections,
+  expectConnectorConfig,
   expectDaemonHosts,
   expectMessages,
   expectModelDefaults,
   expectModelTiers,
+  expectSearchPage,
   expectServerRetention,
   expectSpeechInput,
   expectTopology,
@@ -26,6 +30,10 @@ const complete = {
   daemonHosts: { hosts: [] },
   modelDefaults: { engine: "codex", model: "m", reasoning_effort: null, catalog: [] },
   messages: { messages: [] },
+  searchPage: { results: [], next_cursor: null, truncated: false, scanned: 0 },
+  companionDevices: { devices: [], push_configured: true },
+  connectorConfig: { ready: true, policy: { enabled: true, providers: {}, ceiling: { categories: {} } }, hosts: [], projects: [], catalog: [] },
+  connections: { connections: [] },
 };
 const checks = {
   topology: expectTopology,
@@ -36,6 +44,10 @@ const checks = {
   daemonHosts: expectDaemonHosts,
   modelDefaults: expectModelDefaults,
   messages: expectMessages,
+  searchPage: expectSearchPage,
+  companionDevices: expectCompanionDevices,
+  connectorConfig: expectConnectorConfig,
+  connections: expectConnections,
 } as const;
 // The fields each section dereferences; a nested path removes the leaf only.
 const required: Record<keyof typeof checks, string[]> = {
@@ -47,6 +59,10 @@ const required: Record<keyof typeof checks, string[]> = {
   daemonHosts: ["hosts"],
   modelDefaults: ["catalog"],
   messages: ["messages"],
+  searchPage: ["results"],
+  companionDevices: ["devices"],
+  connectorConfig: ["policy", "policy.providers", "policy.ceiling", "policy.ceiling.categories", "hosts", "projects", "catalog"],
+  connections: ["connections"],
 };
 
 function without(value: unknown, path: string): unknown {

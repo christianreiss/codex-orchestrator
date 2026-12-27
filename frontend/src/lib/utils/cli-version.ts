@@ -25,10 +25,3 @@ export function withCliFloor(
     return { ...option, minimum, disabled: !supportsCli(observed, minimum) };
   });
 }
-
-/** Names the blocked models with their minimum; null when none is blocked. */
-export function blockedModelsNote(options: readonly FlooredOption[], cli: string): string | null {
-  const blocked = options.filter((option) => option.disabled);
-  if (blocked.length === 0) return null;
-  return `Needs a newer ${cli} than this host reports: ${blocked.map((option) => `${option.label} (${option.minimum})`).join(", ")}.`;
-}

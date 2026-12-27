@@ -178,7 +178,7 @@ export const VARIANTS: Variant[] = [
   { id: "passkey", only: ["/admin/login"], signedOut: true, respond: loginReady(["passkey", "password"]), act: async (page) => {
     await page.locator("#username").fill("ada");
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await page.getByRole("button", { name: /Authenticate with passkey/ }).waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: /Sign in with passkey/ }).waitFor({ timeout: 5000 });
   } },
   { id: "wrong-password", only: ["/admin/login"], signedOut: true,
     respond: loginReady(["password"], (path, method) => (path === "/admin/auth/login" && method === "POST" ? { status: 401, body: { status: "error", message: "Invalid username or password." } } : undefined)),
@@ -227,7 +227,7 @@ export const VARIANTS: Variant[] = [
 
   // Project board (card #3): the card sheet with a question for you, and the list view.
   { id: "card-sheet", only: ["/admin/projects/checkout-v2/board"], url: "/admin/projects/checkout-v2/board?card=3",
-    reached: (page) => page.getByRole("dialog").getByText("Needs you").isVisible() },
+    reached: (page) => page.getByRole("dialog").getByText("Waiting for you").isVisible() },
   { id: "list", only: ["/admin/projects/checkout-v2/board"], url: "/admin/projects/checkout-v2/board?view=list",
     reached: (page) => page.getByRole("table", { name: "Cards by lane" }).isVisible() },
 
@@ -246,25 +246,25 @@ export const VARIANTS: Variant[] = [
       : undefined),
     reached: async (page) => (await page.locator('[data-testid="summary-credential-check"][data-state="Failed"]').count()) > 0 },
 
-  // Open access for all hosts: the top bar's neutral chip with the contract's sentence (C-12), and
-  // the hosts that inherit it.
+  // Open access for all hosts: one quiet line for the whole console, at the foot of the sidebar or above
+  // the phone's tabs, with the contract's sentence as its title (C-12), and the hosts that inherit it.
   { id: "fleet-open", only: ["/admin/hosts", "/admin/activity"],
     respond: (path, _method, _search, base) => (path === "/admin/hosts/insecure"
       ? { body: { ...(base() as Record<string, unknown>), fleet_window: { open: true, until: ahead(3 * 3600), opened_at: ago(600) } } }
       : undefined),
-    reached: (page) => page.getByRole("banner").getByRole("link", { name: /Open access for all hosts until / }).isVisible() },
+    reached: (page) => page.getByTestId("shell-fleet-access").filter({ visible: true }).first().isVisible() },
 
   // Overlays that have no route of their own, in their main states.
-  { id: "add-host-sheet", only: ["/admin/hosts"], url: "/admin/hosts?add=1", reached: dialogShown("New host") },
+  { id: "add-host-sheet", only: ["/admin/hosts"], url: "/admin/hosts?add=1", reached: dialogShown("Add host") },
   { id: "add-host-registered", only: ["/admin/hosts"], url: "/admin/hosts?add=1",
     respond: (path, method) => (method === "POST" && path === "/admin/hosts/register"
       ? { body: { host: { id: 9, fqdn: "demo-01.example.net" }, installer: installer("demo-01.example.net") } } : undefined),
     act: async (page) => {
       await page.locator("#new-fqdn").fill("demo-01.example.net");
-      await page.getByRole("button", { name: "Register host" }).click();
-      await page.getByText("Run the installer", { exact: false }).first().waitFor({ timeout: 5000 });
+      await page.getByRole("dialog").getByRole("button", { name: "Add host", exact: true }).click();
+      await page.getByRole("dialog").filter({ hasText: "Host added" }).first().waitFor({ timeout: 5000 });
     },
-    reached: dialogShown("Host registered") },
+    reached: dialogShown("Host added") },
   { id: "install-dialog", only: ["/admin/hosts/1"],
     respond: (path, method, _search, base) => {
       if (method !== "POST" || path !== "/admin/hosts/1/installer") return undefined;
@@ -272,8 +272,13 @@ export const VARIANTS: Variant[] = [
       return { body: { host: detail.host, installer: installer("build-01.example.net") } };
     },
     act: async (page) => {
-      // Not installed yet: Needs attention holds the one install action; a seen host has Reinstall… (P2-2).
-      await page.getByRole("button", { name: /^(Show install command|Reinstall…)/ }).first().click();
+      // Not installed yet: the line at the top holds the one install action; a host seen before has it in the More menu.
+      const direct = page.getByRole("button", { name: /^Show install command/ }).filter({ visible: true }).first();
+      if (await direct.count()) await direct.click();
+      else {
+        await page.getByRole("button", { name: /^More/ }).filter({ visible: true }).first().click();
+        await page.getByRole("menuitem", { name: /install/i }).first().click();
+      }
       await page.getByRole("dialog").waitFor({ timeout: 5000 });
       await page.waitForTimeout(400);
     },
@@ -309,7 +314,7 @@ export const VARIANTS: Variant[] = [
     },
     reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
   { id: "mobile-menu", only: ["/admin/dashboard"], maxWidth: 767,
-    act: async (page) => { await page.getByRole("button", { name: /Open navigation menu/ }).click(); await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); },
+    act: async (page) => { await page.getByRole("button", { name: /^More: open navigation menu/ }).click(); await page.getByRole("dialog").first().waitFor({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); },
     reached: async (page) => (await page.getByRole("dialog").count()) > 0 },
 
   // Host detail with the host gone quiet. The console reads contact from `last_contact_at` and

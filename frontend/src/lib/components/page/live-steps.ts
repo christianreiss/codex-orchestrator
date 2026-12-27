@@ -15,6 +15,8 @@ export interface LiveStep {
   detail?: string | null;
   /** When the step was reached, as reported by the server. */
   at?: string | null;
+  /** The active step is for a person to do: its mark rests in amber instead of spinning. */
+  waiting?: boolean;
 }
 
 /** The word each state is announced and read with; the visible glyph is never the only cue. */
@@ -25,6 +27,9 @@ export const STEP_WORDS: Readonly<Record<StepState, string>> = Object.freeze({
   failed: "failed",
   skipped: "skipped",
 });
+
+/** How a step reads: its state, or that it waits for the operator. */
+export const stepWords = (step: Pick<LiveStep, "state" | "waiting">): string => (step.state === "active" && step.waiting ? "waiting for you" : STEP_WORDS[step.state]);
 
 /** A step that is reached once the server records a time for it. */
 export interface Milestone {
@@ -57,5 +62,5 @@ export function stepAnnouncement(previous: readonly LiveStep[] | null, next: rea
   if (!previous) return "";
   const before = new Map(previous.map((s) => [s.id, s.state]));
   const moved = next.filter((s) => before.get(s.id) !== s.state);
-  return moved.map((s) => `${s.label}: ${STEP_WORDS[s.state]}.`).join(" ");
+  return moved.map((s) => `${s.label}: ${stepWords(s)}.`).join(" ");
 }

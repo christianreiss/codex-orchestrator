@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 import AxeBuilder from '@axe-core/playwright';
 
-type State = { enabled: boolean; writes: boolean[]; fail: 'none' | 'rejected' | 'persisted'; readFails: boolean; hold?: Promise<void> };
+type State = { enabled: boolean; writes: boolean[]; reads: number; fail: 'none' | 'rejected' | 'persisted'; readFails: boolean; hold?: Promise<void> };
 async function fixture(page: Page, state: State, manage = true, read = true) {
   await page.route('**/admin/**', async route => {
     const request = route.request();
@@ -19,14 +19,17 @@ async function fixture(page: Page, state: State, manage = true, read = true) {
         await state.hold;
         if (state.fail !== 'rejected') state.enabled = enabled;
         if (state.fail !== 'none') return json({ status: 'error', message: 'Save response unavailable' }, 500);
-      } else if (state.readFails) return json({ status: 'error', message: 'State unavailable' }, 503);
+      } else {
+        state.reads += 1;
+        if (state.readFails) return json({ status: 'error', message: 'State unavailable' }, 503);
+      }
       return json({ enabled: state.enabled, protocol: 1, shell_enforcement: false });
     }
     if (path === '/admin/overview') return json({ inactivity_window_days: 30 });
     return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
 }
-function state(): State { return { enabled: false, writes: [], fail: 'none', readFails: false }; }
+function state(): State { return { enabled: false, writes: [], reads: 0, fail: 'none', readFails: false }; }
 function section(page: Page) { return page.locator('#agent-coordination'); }
 
 test('coordination has one discoverable editable home, immediate confirmation and reload persistence', async ({ page }) => {
@@ -35,21 +38,22 @@ test('coordination has one discoverable editable home, immediate confirmation an
   shared.hold = new Promise<void>(resolve => { release = resolve; });
   await fixture(page, shared);
   await page.goto('/admin/settings#agent-coordination');
-  const area = section(page), toggle = area.getByRole('switch', { name: 'Enable agent coordination' });
-  await expect(area.getByRole('heading', { name: 'Agent coordination', exact: true })).toBeVisible();
+  const area = section(page), toggle = area.getByRole('switch', { name: 'Agent coordination' });
+  await expect(area.getByText('Agent coordination', { exact: true })).toBeVisible();
   await expect(toggle).toBeEnabled();
   await toggle.click();
-  await expect(area).toContainText('Saving… Waiting for server confirmation.');
+  await expect(area.getByRole('status')).toHaveText('Saving Agent coordination');
   await expect(toggle).toBeDisabled();
   await expect(toggle).not.toBeChecked();
-  await expect(area).not.toContainText('Effective state');
   release();
-  await expect(area).toContainText('Saved. Confirmed by the server.');
+  await expect(area.getByRole('status')).toHaveText('Saved: Agent coordination');
+  // The tick shows without motion too (this browser asks for reduced motion), and goes by itself.
+  await expect(area.locator('.animate-saved')).toHaveCSS('opacity', '1');
+  await expect(area.locator('.animate-saved')).toHaveCSS('opacity', '0');
   await expect(toggle).toBeChecked();
   expect(shared.writes).toEqual([true]);
   await page.reload();
   await expect(toggle).toBeChecked();
-  await expect(area).not.toContainText('Effective state');
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder('Search fleet or run a command…').fill('resource claims');
   await expect(page.getByRole('option', { name: /Settings \/ Agent coordination/ })).toBeVisible();
@@ -58,42 +62,46 @@ test('coordination has one discoverable editable home, immediate confirmation an
 test('a failed response after persistence reconciles without a repeat write', async ({ page }) => {
   const shared = state(); shared.fail = 'persisted';
   await fixture(page, shared); await page.goto('/admin/settings#agent-coordination');
-  const area = section(page), toggle = area.getByRole('switch', { name: 'Enable agent coordination' });
+  const area = section(page), toggle = area.getByRole('switch', { name: 'Agent coordination' });
   await expect(toggle).toBeEnabled(); await toggle.click();
-  await expect(area).toContainText('fresh server read confirmed the requested state');
-  await expect(area).toContainText('Saved. Confirmed by the server.');
+  await expect(area.getByRole('alert')).toHaveCount(0);
+  // One failure is said once: no page-wide notice beside the row's own words.
+  await page.waitForTimeout(300); await expect(page.locator('[data-mutation-fallback]')).toHaveCount(0);
+  await expect(area.getByRole('status')).toHaveText('Saved: Agent coordination');
   await expect(toggle).toBeChecked(); expect(shared.writes).toEqual([true]);
 });
 
-test('rejected saves retain the request and check state before retrying', async ({ page }) => {
+test('a rejected save says so, leaves the switch usable, and Try again checks the state before it writes', async ({ page }) => {
   const shared = state(); shared.fail = 'rejected';
   await fixture(page, shared); await page.goto('/admin/settings#agent-coordination');
-  const area = section(page), toggle = area.getByRole('switch', { name: 'Enable agent coordination' });
+  const area = section(page), toggle = area.getByRole('switch', { name: 'Agent coordination' });
   await expect(toggle).toBeEnabled(); await toggle.click();
-  await expect(area.getByRole('alert')).toContainText('Save response unavailable');
-  await expect(area).toContainText('Requested state: Enabled');
-  await expect(area).not.toContainText('Effective state');
+  await expect(area.getByRole('alert')).toContainText('Not saved: Save response unavailable');
+  await page.waitForTimeout(300); await expect(page.locator('[data-mutation-fallback]')).toHaveCount(0);
   await expect(toggle).not.toBeChecked();
-  await expect(toggle).toBeDisabled();
+  await expect(toggle).toBeEnabled();
   shared.fail = 'none';
-  await area.getByRole('button', { name: 'Check state and retry' }).click();
-  await expect(area).toContainText('Saved. Confirmed by the server.');
+  await area.getByRole('button', { name: 'Try again' }).click();
+  await expect(area.getByRole('status')).toHaveText('Saved: Agent coordination');
+  await expect(area.getByRole('alert')).toHaveCount(0);
   await expect(toggle).toBeChecked(); expect(shared.writes).toEqual([true, true]);
 });
 
 test('failed reconciliation never repeats a possibly accepted write', async ({ page }) => {
   const shared = state(); shared.fail = 'persisted';
   await fixture(page, shared); await page.goto('/admin/settings#agent-coordination');
-  const area = section(page), toggle = area.getByRole('switch', { name: 'Enable agent coordination' });
+  const area = section(page), toggle = area.getByRole('switch', { name: 'Agent coordination' });
   await expect(toggle).toBeEnabled(); shared.readFails = true; await toggle.click();
-  await expect(area).toContainText('Current server state is unconfirmed.');
-  await expect(area).toContainText('displayed state is stale');
-  await area.getByRole('button', { name: 'Check state and retry' }).click();
-  await expect(area).toContainText('Current server state is unconfirmed.');
+  await expect(area.getByRole('alert')).toContainText('The server may have saved the change.');
+  await expect(toggle).toBeDisabled();
+  const reads = shared.reads;
+  await area.getByRole('button', { name: 'Check again' }).click();
+  await expect.poll(() => shared.reads).toBeGreaterThan(reads);
+  await expect(area.getByRole('alert')).toContainText('The server may have saved the change.');
   expect(shared.writes).toEqual([true]);
   shared.readFails = false;
-  await area.getByRole('button', { name: 'Check state and retry' }).click();
-  await expect(toggle).toBeChecked(); await expect(area).toContainText('Saved. Confirmed by the server.');
+  await area.getByRole('button', { name: 'Check again' }).click();
+  await expect(toggle).toBeChecked(); await expect(area.getByRole('status')).toHaveText('Saved: Agent coordination');
   expect(shared.writes).toEqual([true]);
 });
 
@@ -101,12 +109,14 @@ test('initial loading failures offer a safe read retry and permission denial nev
   const shared = state(); shared.readFails = true;
   await fixture(page, shared); await page.goto('/admin/settings#agent-coordination');
   const area = section(page);
-  await expect(area).toContainText('Could not load agent coordination.');
+  await expect(area.getByRole('alert')).toContainText('Could not load this setting: State unavailable');
+  await expect(area).toContainText('Not available');
   await expect(area.getByRole('switch')).toHaveCount(0);
-  shared.readFails = false; await area.getByRole('button', { name: 'Retry', exact: true }).click();
+  shared.readFails = false; await area.getByRole('button', { name: 'Retry loading', exact: true }).click();
   await expect(area.getByRole('switch')).toBeEnabled();
   await fixture(page, shared, false, false); await page.reload();
-  await expect(area).toContainText('Viewing this setting requires');
+  await expect(area).toContainText('No access');
+  await expect(area).toContainText('Seeing this needs agent_messaging.read.');
   await expect(area.getByRole('switch')).toHaveCount(0); expect(shared.writes).toEqual([]);
 });
 
@@ -116,9 +126,9 @@ for (const width of [320, 390, 768, 1440, 1920]) for (const theme of ['light', '
   const shared = state(); shared.enabled = true;
   await fixture(page, shared, false); await page.goto('/admin/settings#agent-coordination');
   await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*dark).*$/);
-  const area = section(page), toggle = area.getByRole('switch', { name: 'Enable agent coordination' });
+  const area = section(page), toggle = area.getByRole('switch', { name: 'Agent coordination' });
   await expect(toggle).toBeChecked(); await expect(toggle).toBeDisabled();
-  await expect(area).toContainText('Changes require');
+  await expect(area).toContainText('Changes need agent_messaging.manage.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const results = await new AxeBuilder({ page }).include('#agent-coordination').analyze();
   expect(results.violations).toEqual([]);
@@ -133,13 +143,13 @@ test.describe('touch and system appearance', () => {
     const shared = state(); await fixture(page, shared);
     await page.goto('/admin/settings#agent-coordination');
     await expect(page.locator('html')).toHaveClass(/dark/);
-    const area = section(page), toggle = area.getByRole('switch', { name: 'Enable agent coordination' });
+    const area = section(page), toggle = area.getByRole('switch', { name: 'Agent coordination' });
     await expect(toggle).toBeEnabled();
     const bounds = await toggle.boundingBox();
     expect(bounds!.height).toBeGreaterThanOrEqual(44);
     expect(bounds!.width).toBeGreaterThanOrEqual(44);
     await toggle.focus(); await page.keyboard.press('Space');
-    await expect(area).toContainText('Saved. Confirmed by the server.');
+    await expect(area.getByRole('status')).toHaveText('Saved: Agent coordination');
     await expect(toggle).toBeChecked(); expect(shared.writes).toEqual([true]);
   });
 });
@@ -157,7 +167,7 @@ test('the switch keeps keyboard focus after a confirmed save', async ({ page }) 
     return json(SECTION_FIXTURES.has(path) ? adminFixture(path) : {});
   });
   await page.goto('/admin/settings#agent-coordination');
-  const toggle = page.locator('#agent-coordination').getByRole('switch', { name: 'Enable agent coordination' });
+  const toggle = page.locator('#agent-coordination').getByRole('switch', { name: 'Agent coordination' });
   await expect(toggle).toBeEnabled();
   await toggle.focus(); await page.keyboard.press('Space');
   await expect(toggle).toBeChecked();

@@ -17,7 +17,6 @@
   import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
-  import { Figure } from "#lib/components/page/index.ts";
   import { accessDenied } from "#lib/api/access-denied.ts";
   import { InfoIcon } from "#lib/verdict/tone-icons.ts";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
@@ -31,6 +30,7 @@
     type RunnerStatus,
   } from "#lib/api/runner.ts";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
+  import FleetRow from "./FleetRow.svelte";
   import { runnerHealth } from "./runner-state";
   import { NEEDS_YOU_ACTION } from "./needs-you";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
@@ -83,44 +83,44 @@
   const figState = $derived(runner ? "ok" : runnerQuery.isError ? (accessDenied(runnerQuery.error) ? "denied" : "error") : runnerQuery.isPending ? "pending" : "ok");
 </script>
 
-<Figure id="runner" label="Credential check" testId="health-runner" state={figState}>
-    {#if figState === "pending"}
-      <span role="status" aria-label="Loading credential check"><Skeleton class="h-6 w-16" /></span>
-    {:else if figState === "error"}
-      <span class="text-muted-foreground" data-testid="figure">—<span class="sr-only"> (could not load)</span></span>
-    {:else if figState === "denied"}
-      <span class="text-body font-medium" data-testid="state-word">No access</span>
-    {:else}
-      <a href={noEngines ? resolve("engines") : resolve("accounts")} class={cn("rounded text-body font-medium underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center", tone)} data-testid="state-word">{WORD[health]}</a>
+<FleetRow id="runner" label="Credential check" testId="health-runner" state={figState}>
+  {#if figState === "pending"}
+    <span role="status" aria-label="Loading credential check"><Skeleton class="h-4 w-14" /></span>
+  {:else if figState === "error"}
+    <span class="text-muted-foreground" data-testid="figure">—<span class="sr-only"> (could not load)</span></span>
+  {:else if figState === "denied"}
+    <span class="font-normal text-muted-foreground" data-testid="state-word">No access</span>
+  {:else}
+    <a href={noEngines ? resolve("engines") : resolve("accounts")} class={cn("rounded-sm underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-end", health === "ready" && "font-normal", tone)} data-testid="state-word">{WORD[health]}</a>
+  {/if}
+  {#snippet action()}
+    {#if runner && !noEngines}
+      <Button variant="ghost" size="icon" class="-my-1 -mr-2 h-7 w-7 text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11" onclick={runAll}
+        disabled={!!offReason || busy} aria-disabled={!!offReason || busy}
+        title={offReason ?? "Check every engine's credential with its provider"}
+        aria-label={busy ? "Checking credentials" : "Run credential check for every engine"}>
+        <RefreshCw class={cn("h-3.5 w-3.5", busy && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
+      </Button>
     {/if}
-    {#snippet action()}
-      {#if runner && !noEngines}
-        <Button variant="ghost" size="icon" class="h-7 w-7 text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11" onclick={runAll}
-          disabled={!!offReason || busy} aria-disabled={!!offReason || busy}
-          title={offReason ?? "Checks each switched-on engine's credential with the provider, one after the other"}
-          aria-label={busy ? "Checking credentials" : "Run credential check for every engine"}>
-          <RefreshCw class={cn("h-4 w-4", busy && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
-        </Button>
-      {/if}
-    {/snippet}
-    {#snippet extra()}
-      {#if figState === "error"}
-        <dd class="flex max-w-sm flex-wrap items-center gap-2 text-caption text-warning" role="alert" data-testid="runner-error">
-          Could not load runner state: {runnerQuery.error?.message || "the server returned no reason"}
-          <Button size="sm" variant="outline" onclick={() => runnerQuery.refetch()} disabled={runnerQuery.isFetching}>Retry</Button>
-        </dd>
-      {:else if runner && health !== "ready"}
-        <!-- Both block storing new credentials: the consequence stays visible beside the word (ACC-1). -->
-        <dd class="max-w-sm break-words text-caption text-muted-foreground" data-testid="runner-detail">
-          New credentials cannot be stored; credentials already checked keep serving.{#if runner.detail}{" "}{runner.detail.replace(/[.\s]+$/, "")}.{/if}
-        </dd>
-      {/if}
-      {#if runner && runnerQuery.isError}
-        <dd class="flex flex-wrap items-center gap-2 text-caption text-muted-foreground" role="status" data-testid="runner-stale">
-          <InfoIcon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" data-glyph="info" />
-          Last known; the credential check did not refresh.
-          <Button size="sm" variant="outline" onclick={() => runnerQuery.refetch()} disabled={runnerQuery.isFetching}>Retry runner state</Button>
-        </dd>
-      {/if}
-    {/snippet}
-</Figure>
+  {/snippet}
+  {#snippet extra()}
+    {#if figState === "error"}
+      <dd class="w-full flex flex-wrap items-center gap-2 pt-1 text-caption text-warning" role="alert" data-testid="runner-error">
+        Could not load runner state: {runnerQuery.error?.message || "the server returned no reason"}
+        <Button size="sm" variant="outline" onclick={() => runnerQuery.refetch()} disabled={runnerQuery.isFetching}>Retry</Button>
+      </dd>
+    {:else if runner && health !== "ready"}
+      <!-- Both block storing new credentials: the consequence stays visible under the word (ACC-1). -->
+      <dd class="w-full break-words pt-1 text-caption text-muted-foreground" data-testid="runner-detail">
+        New credentials cannot be stored; credentials already checked keep serving.{#if runner.detail}{" "}{runner.detail.replace(/[.\s]+$/, "")}.{/if}
+      </dd>
+    {/if}
+    {#if runner && runnerQuery.isError}
+      <dd class="w-full flex flex-wrap items-center gap-2 pt-1 text-caption text-muted-foreground" role="status" data-testid="runner-stale">
+        <InfoIcon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" data-glyph="info" />
+        Last known; the credential check did not refresh.
+        <Button size="sm" variant="outline" onclick={() => runnerQuery.refetch()} disabled={runnerQuery.isFetching}>Retry runner state</Button>
+      </dd>
+    {/if}
+  {/snippet}
+</FleetRow>

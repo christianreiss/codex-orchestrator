@@ -20,72 +20,68 @@ const ctx = (overrides: Partial<EngineSwitchContext> = {}): EngineSwitchContext 
 });
 
 describe("engineSwitchConfirmCopy", () => {
-  it("styles only the disable direction as destructive", () => {
+  it("styles only the way off as destructive", () => {
     assert.equal(engineSwitchConfirmCopy(true, ctx()).destructive, false);
     assert.equal(engineSwitchConfirmCopy(false, ctx()).destructive, true);
-    assert.equal(engineSwitchConfirmCopy(true, ctx()).title, "Enable Grok for the fleet");
-    assert.equal(engineSwitchConfirmCopy(false, ctx()).title, "Disable Grok for the fleet");
-    assert.equal(engineSwitchConfirmCopy(false, ctx()).confirmLabel, "Disable Grok");
-    assert.equal(engineSwitchConfirmCopy(true, ctx()).confirmLabel, "Enable Grok");
+    assert.equal(engineSwitchConfirmCopy(true, ctx()).title, "Turn on Grok for the fleet?");
+    assert.equal(engineSwitchConfirmCopy(false, ctx()).title, "Turn off Grok for the fleet?");
+    assert.equal(engineSwitchConfirmCopy(false, ctx()).confirmLabel, "Turn off Grok");
+    assert.equal(engineSwitchConfirmCopy(true, ctx()).confirmLabel, "Turn on Grok");
   });
 
-  it("counts the active hosts that carry the engine, and drops the number rather than guess", () => {
-    const text = (activeHosts: number | null) => engineSwitchConfirmCopy(false, ctx({ activeHosts })).consequences[0]!;
-    assert.match(text(4), /the 4 active hosts that carry Grok/);
-    assert.match(text(1), /the 1 active host that carries Grok/);
-    const unknown = text(null);
-    assert.match(unknown, /every active host that carries Grok/);
-    assert.doesNotMatch(unknown, /null/);
-    // Enabling agrees its verb with the subject.
-    assert.match(engineSwitchConfirmCopy(true, ctx({ activeHosts: 4 })).consequences[0]!, /^The 4 active hosts that carry Grok resume cgx/);
-    assert.match(engineSwitchConfirmCopy(true, ctx({ activeHosts: 1 })).consequences[0]!, /^The 1 active host that carries Grok resumes cgx/);
-    assert.match(engineSwitchConfirmCopy(true, ctx({ activeHosts: null })).consequences[0]!, /^Every active host that carries Grok resumes cgx/);
+  it("counts the active hosts that have the engine, and drops the number rather than guess", () => {
+    for (const enabling of [true, false]) {
+      const text = (activeHosts: number | null) => engineSwitchConfirmCopy(enabling, ctx({ activeHosts })).consequences[0]!;
+      assert.match(text(4), /^4 active hosts: cgx /);
+      assert.match(text(1), /^1 active host: cgx /);
+      assert.match(text(null), /^Every active host with Grok: cgx /);
+      assert.doesNotMatch(text(null), /null/);
+    }
   });
 
-  it("says disabling suspends hosts without killing running sessions or deleting anything", () => {
+  it("says turning off suspends hosts without ending running sessions or deleting anything", () => {
     const copy = engineSwitchConfirmCopy(false, ctx());
     const text = [copy.description, ...copy.consequences].join("\n");
-    assert.match(text, /cgx refuses to launch/);
-    assert.match(text, /not killed/);
-    assert.match(text, /no new account lease/);
-    assert.match(text, /Nothing is uninstalled and no credentials are deleted/);
-    assert.match(text, /stops token refresh, verification and quota polling/);
-    assert.match(text, /configuration stay editable/);
+    assert.match(text, /cgx no longer starts, syncs, updates or gets messages/);
+    assert.match(text, /Running sessions go on with the account they have; no new one starts/);
+    assert.match(text, /Nothing is uninstalled and no sign-in is deleted/);
+    assert.match(text, /accounts are no longer renewed/);
+    assert.match(text, /stops checking its accounts and refuses new sign-ins and installers/);
+    assert.match(text, /settings stay editable/);
   });
 
-  it("warns about re-seeding after a long pause in both directions", () => {
-    assert.match(engineSwitchConfirmCopy(false, ctx()).consequences.join("\n"), /re-seeded/);
-    assert.match(engineSwitchConfirmCopy(true, ctx()).consequences.join("\n"), /re-seeded/);
+  it("warns about a new sign-in after a long pause in both directions", () => {
+    assert.match(engineSwitchConfirmCopy(false, ctx()).consequences.join("\n"), /after a long pause they may need a new sign-in/);
+    assert.match(engineSwitchConfirmCopy(true, ctx()).consequences.join("\n"), /After a long pause, check Accounts first/);
   });
 
-  it("tells the operator enabling resumes on next launch or within 15 minutes", () => {
+  it("tells the operator turning on works at the next start or within 15 minutes", () => {
     const copy = engineSwitchConfirmCopy(true, ctx());
-    assert.match(copy.consequences.join("\n"), /next launch, or within 15 minutes/);
+    assert.match(copy.consequences.join("\n"), /next start, or within 15 minutes/);
     assert.match(copy.description, /without a reinstall/);
   });
 
-  it("names the exposed APIs routed to the engine, and says so when there are none", () => {
-    const one = engineSwitchConfirmCopy(false, ctx({ routedApis: ["/grok/v1"] })).consequences.join("\n");
-    assert.match(one, /Unassigned keys on \/grok\/v1 answer 503 while the default engine is Grok/);
-    const two = engineSwitchConfirmCopy(false, ctx({ routedApis: ["/v1", "/grok/v1"] })).consequences.join("\n");
-    assert.match(two, /Unassigned keys on \/v1 and \/grok\/v1 answer 503 while the default engine is Grok/);
-    const none = engineSwitchConfirmCopy(false, ctx({ routedApis: [] })).consequences.join("\n");
-    assert.match(none, /No endpoint default uses Grok/);
-    assert.match(none, /Keys assigned to Grok still answer 503/);
-    assert.match(engineSwitchConfirmCopy(true, ctx({ routedApis: ["/grok/v1"] })).consequences.join("\n"), /Unassigned keys on \/grok\/v1 can answer again/);
-    // Unknown (surfaces still loading): never claim there are none.
-    const unknown = engineSwitchConfirmCopy(false, ctx({ routedApis: null })).consequences.join("\n");
-    assert.match(unknown, /Keys assigned to Grok, and unassigned keys whose endpoint default is Grok, answer 503/);
-    assert.doesNotMatch(unknown, /No exposed API/);
+  it("names the APIs the engine answers by default, and says so when there are none", () => {
+    const keys = (enabling: boolean, routedApis: string[] | null) => engineSwitchConfirmCopy(enabling, ctx({ routedApis })).consequences.find((line) => line.startsWith("API keys"));
+    assert.equal(keys(false, ["/grok/v1"]), "API keys assigned to Grok get error 503, as do unassigned ones on /grok/v1.");
+    assert.equal(keys(false, ["/v1", "/grok/v1"]), "API keys assigned to Grok get error 503, as do unassigned ones on /v1 and /grok/v1.");
+    assert.equal(keys(false, []), "API keys assigned to Grok get error 503; no API uses it by default.");
+    assert.equal(keys(true, ["/grok/v1"]), "API keys assigned to Grok work again, as do unassigned ones on /grok/v1.");
+    // Unknown (still loading): never claim there are none.
+    assert.equal(keys(false, null), "API keys that Grok answers, assigned to it or by default, get error 503.");
   });
 
-  it("escalates only when turning off the last enabled engine", () => {
+  it("warns only when turning off the last engine that is on", () => {
     assert.equal(engineSwitchConfirmCopy(false, ctx()).warning, null);
     const last = engineSwitchConfirmCopy(false, ctx({ lastEnabled: true }));
-    assert.match(last.warning ?? "", /last enabled engine/);
-    assert.match(last.warning ?? "", /admin console keeps working/);
+    assert.match(last.warning ?? "", /last engine that is on/);
+    assert.match(last.warning ?? "", /this console keeps working/);
     assert.equal(last.confirmLabel, "Turn off every engine");
-    // The flag is meaningless when enabling.
+    // The flag means nothing when turning on.
     assert.equal(engineSwitchConfirmCopy(true, ctx({ lastEnabled: true })).warning, null);
+  });
+
+  it("keeps every sentence short enough for one line of the dialog", () => {
+    for (const enabling of [true, false]) for (const line of engineSwitchConfirmCopy(enabling, ctx({ routedApis: ["/grok/v1"] })).consequences) assert.ok(line.length <= 84, `${line.length}: ${line}`);
   });
 });

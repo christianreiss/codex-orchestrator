@@ -309,9 +309,6 @@ export function planQuery(filters: Record<string, unknown>): string {
   return params.size ? `?${params}` : "";
 }
 
-/** Only these list parameters exist server-side (`adminListQuery`, strict); page-only state never goes out. */
-export const LIST_PARAMS = ["project", "state", "attention", "q", "cursor", "limit", "archived"] as const;
-
 export const plansApi = {
   state: () => api.get<PlanModuleState>(`/admin/plans/state`),
   setEnabled: (enabled: boolean) => api.put<PlanModuleState>(`/admin/plans/state`, { enabled }),

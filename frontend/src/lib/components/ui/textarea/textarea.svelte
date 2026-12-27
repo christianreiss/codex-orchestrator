@@ -8,7 +8,7 @@
 
 <textarea
   class={cn(
-    "flex min-h-[80px] w-full rounded-md border border-input bg-card px-3 py-2 text-base leading-relaxed ring-offset-background transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-muted-foreground/75 hover:border-foreground/20 focus-visible:border-ring focus-visible:bg-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+    "flex min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-body leading-relaxed transition-[border-color,box-shadow] duration-operator placeholder:text-muted-foreground/85 hover:border-foreground/40 focus-visible:border-ring focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:shadow-focus aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50",
     className,
   )}
   bind:value

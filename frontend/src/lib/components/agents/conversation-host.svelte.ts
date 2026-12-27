@@ -40,7 +40,6 @@ export class ConversationHost {
   canRemoteManage = $derived(this.#auth.current.can("agent_messaging.manage"));
   readonly daemonHosts = hostDaemonsQuery(() => this.canRemoteManage);
   enabled = $derived(this.sessions.data?.enabled ?? true);
-  timings = $derived(this.sessions.data?.timings ?? {});
   /** Server-corrected clock in ms. */
   now = $derived(clientClock(this.sessions.data, this.sessions.dataUpdatedAt, this.clock));
   join = $derived(joinDaemon(this.sessions.data?.sessions ?? [], this.canRemoteManage ? (this.daemonHosts.data?.hosts ?? null) : null));

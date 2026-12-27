@@ -1850,7 +1850,14 @@ export class GitDirectorService {
     await this.sweepForRead(now);
     const snapshot = this.snapshot(db);
     const clones = snapshot.table('gitClones').all().filter(row => !row.archivedAt).sort((a,b)=>b.lastSeenAt.localeCompare(a.lastSeenAt));
-    return Promise.all(clones.map(async clone => ({...this.cloneWire(clone,null), fqdn:snapshot.hosts.get(clone.hostId)?.fqdn??null, worktrees:await this.worktreeWire(db,clone.id), leases:await this.leaseWire(db,clone.id,now), stale:await this.adminStaleWire(db,clone.id), recent:await this.recentWire(db,clone.id)})));
+    // The name of the agent that registered a worktree: on one host every agent usually runs as the
+    // same OS user, so `username` alone does not tell them apart.
+    const named = (rows: Array<Record<string, unknown>>) => rows.map((row) => {
+      const sessionId = snapshot.table('gitWorktrees').get(String(row['worktree_id']))?.agentSessionId;
+      const name = sessionId ? snapshot.table('agentSessions').get(sessionId)?.launchName : null;
+      return name ? { ...row, agent_name: name } : row;
+    });
+    return Promise.all(clones.map(async clone => ({...this.cloneWire(clone,null), fqdn:snapshot.hosts.get(clone.hostId)?.fqdn??null, worktrees:named(await this.worktreeWire(db,clone.id)), leases:await this.leaseWire(db,clone.id,now), stale:named(await this.adminStaleWire(db,clone.id)), recent:await this.recentWire(db,clone.id)})));
   }
 
   /**

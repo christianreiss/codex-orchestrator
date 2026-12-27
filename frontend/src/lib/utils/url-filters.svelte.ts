@@ -11,7 +11,16 @@
 import { untrack } from "svelte";
 import { beforeNavigate, goto } from "$app/navigation";
 import { page } from "$app/state";
+import { writeAddress } from "./discard.svelte.ts";
 import { filtersActive, filtersKey, readFilters, writeFilters, type FilterValues } from "./url-filters";
+
+/**
+ * The address as the bar shows it. `page.url` is what the router committed last: it is older while a filter is
+ * typed, and after Back to an entry whose last change was not committed yet (a link was clicked while it was,
+ * and then the router asks no `beforeNavigate`). Whoever changes one parameter of the address starts from this.
+ */
+export const shownUrl = () => untrack(() => new URL((page.shallow?.url.pathname === page.url.pathname ? page.shallow : page).url.href));
+const address = () => shownUrl().searchParams;
 
 export class UrlFilters<T extends FilterValues> {
   values: T = $state({} as T);
@@ -23,14 +32,15 @@ export class UrlFilters<T extends FilterValues> {
 
   constructor(defaults: T, debounceMs = 200) {
     this.#defaults = defaults;
-    this.values = readFilters(new URLSearchParams(untrack(() => page.url.search)), defaults);
+    this.values = readFilters(address(), defaults);
     this.#synced = filtersKey(this.values, defaults);
 
     beforeNavigate((navigation) => {
       if (navigation.shallow && navigation.type === "goto") return;
       if (navigation.type === "popstate" || navigation.willUnload || !navigation.to) return;
-      const current = new URL(page.url.href);
-      if (navigation.to.url.pathname === current.pathname) return;
+      const current = shownUrl();
+      // A link to another view of this page (NAV-4) is a page change too: the pending write would overtake it.
+      if (navigation.to.url.pathname === current.pathname && navigation.type !== "link") return;
       const next = writeFilters(current, this.values, defaults);
       if (next.search === current.search && !this.#needsCommit) return;
       // A shallow replaceState changes the address bar but keeps SvelteKit's
@@ -39,7 +49,7 @@ export class UrlFilters<T extends FilterValues> {
       navigation.cancel();
       clearTimeout(this.#timer);
       const destination = navigation.to.url;
-      void goto(next, { replace: true, reset: false })
+      void writeAddress(next)
         .then(() => { this.#needsCommit = false; return goto(destination); });
     });
 
@@ -52,7 +62,7 @@ export class UrlFilters<T extends FilterValues> {
       const snapshot = { ...this.values };
       const key = filtersKey(snapshot, defaults);
       untrack(() => {
-        const current = new URL(page.url.href);
+        const current = shownUrl();
         const next = writeFilters(current, snapshot, defaults);
         if (differs(current, key)) {
           // Reload and copying the address must see edits before the debounce.
@@ -63,11 +73,11 @@ export class UrlFilters<T extends FilterValues> {
         }
       });
       this.#timer = setTimeout(() => {
-        const current = untrack(() => new URL(page.url.href));
+        const current = shownUrl();
         this.#synced = filtersKey(snapshot, defaults);
         const next = writeFilters(current, snapshot, defaults);
         if (differs(current, key) || this.#needsCommit) {
-          void goto(next, { replace: true, reset: false }).then(() => {
+          void writeAddress(next).then(() => {
             if (filtersKey(this.values, defaults) === key) this.#needsCommit = false;
           });
         }
@@ -76,7 +86,8 @@ export class UrlFilters<T extends FilterValues> {
     });
 
     $effect(() => {
-      const fromUrl = readFilters(new URLSearchParams(page.url.search), defaults);
+      void page.url;
+      const fromUrl = readFilters(address(), defaults);
       untrack(() => {
         const key = filtersKey(fromUrl, defaults);
         if (key === this.#synced) return;

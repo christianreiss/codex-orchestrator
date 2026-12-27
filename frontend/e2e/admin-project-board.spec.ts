@@ -38,11 +38,12 @@ async function refuse(page: Page, op: string, status: number, body: Record<strin
 
 const sheet = (page: Page) => page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: /Rotate the staging signing keys/ }) });
 
-test("lanes, the Questions lane and the one warning: only what waits for you", async ({ page }) => {
+test("lanes, the Questions lane and what waits for you, said where it is", async ({ page }) => {
   await serve(page);
   await page.goto(BOARD);
-  const strip = page.getByRole("region", { name: "Needs you" });
-  await expect(strip).toContainText("1 card waits for your answer");
+  // The count stands on the Board tab; the page does not say it a second time.
+  await expect(page.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: /^Board/ })).toHaveAccessibleName(/questions? waits? for your answer/);
+  await expect(page.getByRole("region", { name: "Waiting for you" })).toHaveCount(0);
   // Cards with an open question sit in the Questions lane and keep their real lane word.
   const questions = page.locator('[data-lane="questions"]');
   await expect(questions.getByRole("heading", { name: "Questions", exact: true })).toBeVisible();
@@ -58,8 +59,9 @@ test("lanes, the Questions lane and the one warning: only what waits for you", a
   await expect(page.locator('[data-lane="coding"]')).toContainText("Over limit");
   // A free card says nothing about its holder: being free is the normal case (C1).
   await expect(page.locator('[data-lane="backlog"] [data-card="1"]')).not.toContainText("Free");
-  // Show narrows the board to the cards waiting for the operator.
-  await strip.getByRole("button", { name: "Show" }).click();
+  // The filter narrows the board to the cards waiting for the operator.
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Waiting for me" }).click();
   await expect(page).toHaveURL(/waiting=me/);
 });
 
@@ -89,7 +91,10 @@ test("edit saves only changed fields with the revision read, and a conflict offe
   });
   await page.goto(`${BOARD}?card=3`);
   const card = sheet(page);
-  await expect(card.getByText(/Revision 4/)).toBeVisible();
+  await card.getByRole("button", { name: "Technical details" }).click();
+  await expect(card.getByRole("term").filter({ hasText: /^Revision$/ }).locator("xpath=following-sibling::dd")).toHaveText("4");
+  // A text is prose until somebody edits it, right where it stands.
+  await card.getByRole("button", { name: "Edit Goal (target state)" }).click();
   await card.getByLabel("Goal (target state)").fill("New keys everywhere; old keys revoked.");
   await card.getByRole("button", { name: "Save card" }).click();
   await expect(card.getByText(/Changed by Vivien at/)).toBeVisible();
@@ -108,11 +113,19 @@ test("Move to… moves the card without dragging, and nothing moves on the selec
   const posted = await serve(page);
   await page.goto(`${BOARD}?card=3`);
   const card = sheet(page);
-  await pick(page, card.getByRole("combobox", { name: "Move to…" }), "Review");
+  // Opening the menu and walking through it moves nothing; choosing does.
+  await card.getByRole("button", { name: "Move to…" }).click();
+  await expect(page.getByRole("menuitem", { name: "Verifying" })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
   expect(writes(posted, "board_card_transition")).toHaveLength(0);
-  await card.getByRole("button", { name: "Move", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Verifying" }).click();
   await expect.poll(() => writes(posted, "board_card_transition").length).toBe(1);
-  expect(writes(posted, "board_card_transition")[0]!.body).toMatchObject({ card: "a0000000-0000-4000-8000-000000000003", expected_revision: 4, to: "review" });
+  expect(writes(posted, "board_card_transition")[0]!.body).toMatchObject({ card: "a0000000-0000-4000-8000-000000000003", expected_revision: 4, to: "verifying" });
+  // The lane's next step is a button of its own.
+  await card.getByRole("button", { name: "Move to Review", exact: true }).click();
+  await expect.poll(() => writes(posted, "board_card_transition").length).toBe(2);
+  expect(writes(posted, "board_card_transition")[1]!.body).toMatchObject({ card: "a0000000-0000-4000-8000-000000000003", expected_revision: 4, to: "review" });
 });
 
 test("a refused move opens the transition dialog with the error summary and the field to fill", async ({ page }) => {
@@ -124,11 +137,11 @@ test("a refused move opens the transition dialog with the error summary and the 
   });
   await page.goto(`${BOARD}?card=3`);
   const card = sheet(page);
-  await pick(page, card.getByRole("combobox", { name: "Move to…" }), "Done");
-  await card.getByRole("button", { name: "Move", exact: true }).click();
+  await card.getByRole("button", { name: "Move to…" }).click();
+  await page.getByRole("menuitem", { name: "Done", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /Move: #3/ });
-  await expect(dialog.getByText("This step still needs:")).toBeVisible();
   await expect(dialog.getByText("Solution is missing. Say what was done.").first()).toBeVisible();
+  await expect(dialog.getByLabel("Solution (what was done)")).toHaveAccessibleDescription(/Solution is missing\. Say what was done\./);
   await dialog.getByLabel("Solution (what was done)").fill("Rotated on staging-01 and -02.");
   await dialog.getByRole("button", { name: "Move" }).click();
   await expect.poll(() => writes(posted, "board_card_transition").length).toBe(1);
@@ -140,7 +153,7 @@ test("an answer goes out with its choice; a new question names its recipients", 
   const posted = await serve(page);
   await page.goto(`${BOARD}?card=3`);
   const card = sheet(page);
-  const needs = card.getByRole("region", { name: "Needs you" });
+  const needs = card.getByRole("region", { name: "Waiting for you" });
   await expect(needs.getByText(/Rotating the staging keys restarts/)).toBeVisible();
   await expect(needs.getByText("Recommended: Rotate now")).toBeVisible();
   await needs.getByRole("button", { name: "Rotate now" }).click();
@@ -179,8 +192,8 @@ test("the Questions page answers, and Mark read marks exactly the answers shown"
   const posted = await serve(page);
   await page.goto("/admin/project-questions");
   await expect(page.getByRole("heading", { level: 1, name: "Questions" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Waiting for your answer · 1/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /New answers · 1/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Waiting for your answer 1$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^New answers 1$/ })).toBeVisible();
   // Reading the inbox marks nothing.
   expect(writes(posted, "inbox_mark_read")).toHaveLength(0);
   await page.getByRole("button", { name: "Mark answer read" }).click();
@@ -204,11 +217,15 @@ test("a phone opens the list, one lane at a time on the board, and the sheet's a
   await page.goto(BOARD);
   await expect(page.getByRole("table", { name: "Cards by lane" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Board lanes" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("radio", { name: "Board, one lane at a time" }).click();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("combobox", { name: "Lane" })).toBeVisible();
   await expect(page.locator('[data-lane="questions"] [data-card="3"]')).toBeVisible();
-  await pick(page, page.getByRole("combobox", { name: "Lane" }), /^Coding · 1$/);
+  // The card that asks stands under Questions, but it is still one of Coding's two.
+  await pick(page, page.getByRole("combobox", { name: "Lane" }), /^Coding · 2$/);
   await expect(page.locator('[data-lane="coding"] [data-card="2"]')).toBeVisible();
+  await expect(page.locator('[data-lane="coding"]')).toContainText("1 more in Questions");
 });
 
 test("320 px with 200 % text: the board, the list and the card sheet never scroll sideways", async ({ page }) => {
@@ -244,6 +261,7 @@ test("an import preview and the import run as live steps, one per project", asyn
   await page.goto(BOARD);
   await page.getByRole("button", { name: "Board settings" }).click();
   const settings = page.getByRole("dialog", { name: "Board settings" });
+  await settings.getByRole("button", { name: "Import from the previous board", exact: true }).click();
   await settings.getByRole("button", { name: "Preview" }).click();
   const steps = settings.getByRole("list", { name: "Preview progress" });
   await expect(steps.getByRole("listitem")).toHaveCount(1);
@@ -279,7 +297,7 @@ test("an evidence board: a release asks for its parameters, and a rule missing t
   await page.goto(`${BOARD}?card=3`);
   const card = sheet(page);
   await expect(card.getByText("Version 1 of this card")).toBeVisible();
-  await expect(card.getByText(/Mark done: Set card_type\./)).toBeVisible();
+  await expect(card.getByText("Mark done is not possible yet: The type is missing.")).toBeVisible();
   await card.getByRole("button", { name: "Release to test" }).click();
   const dialog = page.getByRole("dialog", { name: /Release to test: #3/ });
   await expect(dialog.getByText("The change is live in production; a commit is not enough.")).toBeVisible();
@@ -290,7 +308,8 @@ test("an evidence board: a release asks for its parameters, and a rule missing t
   expect(writes(posted, "board_card_transition")[0]!.body).toMatchObject({ to: "to_test", params: { production_confirmed: true, release_version: "1.0.1" } });
   // The dialog fades out after the move; a scan taken mid-fade reads blended colours as a contrast failure.
   await expect(dialog).toBeHidden();
-  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
+  // The page header's hairline follows the scroll position, not the clock, so it never ends.
+  await page.waitForFunction(() => document.getAnimations().every((animation) => !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running"));
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((violation) => violation.id)).toEqual([]);
 });
@@ -303,15 +322,21 @@ test("Axe finds nothing in the board's dialogs: settings, New card and the trans
   };
   await page.goto(BOARD);
   await page.getByRole("button", { name: "Board settings" }).click();
-  await expect(page.getByRole("dialog", { name: "Board settings" })).toBeVisible();
+  const settings = page.getByRole("dialog", { name: "Board settings" });
+  await expect(settings).toBeVisible();
   await scan("board settings");
+  // Every row opens its own editor: the scan covers the fields too.
+  for (const row of ["Title", "Labels", "Lease lifetime", "Exports", "Coding"]) await settings.getByRole("button", { name: row, exact: true }).click();
+  await settings.getByRole("form", { name: "Lane Coding" }).getByRole("button", { name: /^More options/ }).click();
+  await scan("board settings, editors open");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "New card" }).click();
   await expect(page.getByRole("dialog", { name: "New card" })).toBeVisible();
   await scan("new card");
   await page.keyboard.press("Escape");
   await page.goto(`${BOARD}?card=3`);
-  await sheet(page).getByRole("button", { name: "Correct lane…" }).click();
+  await sheet(page).getByRole("button", { name: "Move to…" }).click();
+  await page.getByRole("menuitem", { name: "Correct lane…" }).click();
   await expect(page.getByRole("dialog", { name: /Correct the lane of #3/ })).toBeVisible();
   await scan("transition dialog");
 });
@@ -319,8 +344,9 @@ test("Axe finds nothing in the board's dialogs: settings, New card and the trans
 test("a follow-up asks named people again in the same thread", async ({ page }) => {
   const posted = await serve(page);
   await page.goto("/admin/project-questions");
-  const asked = page.getByRole("region", { name: /Question from Console Operator|Question from You/ }).first();
-  await asked.getByRole("button", { name: "Follow up…" }).click();
+  const asked = page.getByRole("region", { name: /You asked/ }).first();
+  await asked.getByRole("button", { name: "Actions for this question" }).click();
+  await page.getByRole("menuitem", { name: "Follow up…" }).click();
   await asked.getByRole("checkbox", { name: "Kasimir" }).check();
   await asked.getByLabel("Follow-up").fill("Kasimir, does the runbook name the DNS owner?");
   await asked.getByRole("button", { name: "Send follow-up" }).click();

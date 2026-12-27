@@ -328,8 +328,8 @@ recursive peer jobs; a failed tick does not suppress the other engine.
 
 ### Engines switched off fleet-wide
 
-An engine switched off under **Engines → Engine master switches** is
-*suspended* on every host, not removed. Its signed config still arrives, now
+An engine switched off under **Settings → Engines** is *suspended* on every
+host, not removed. Its signed config still arrives, now
 listing it in `host.fleet_disabled_engines`; the coordinator keeps that config
 and the `cdx`/`clx`/`cgx` alias but skips the engine's maintenance tick (no CLI
 update, no managed sync) and runs no receiver for it. Launching it prints
@@ -436,7 +436,7 @@ client an agent calls from inside a session: `status`, `notify --summary`,
 `resolve --summary` (withdraw a mistaken or resolved *Needs you* notice while
 keeping the timeline, relay, and any open question), `say --text`,
 `ask --question [--options 'one|two']`, `wait [--seconds]`, `accept`, and
-`leave`. See [Agents and agent sessions](/admin/manual/agent-portal).
+`leave`. See [Agents](/admin/manual/agent-portal).
 
 Two host-local escape hatches need no server:
 
@@ -594,7 +594,7 @@ When an interactive `cdx`, `clx`, `cgx` or `ckx` start finds its account pool
 under pressure, the wrapper compares the other engines enabled on that host.
 It recommends the eligible provider with the lowest quota pressure. Enter keeps
 the requested engine. Configure the thresholds and daily choices in
-**Engines → Usage limits**.
+**Settings → Usage limits**.
 
 | Provider | This start | Remember today |
 | --- | --- | --- |
@@ -635,9 +635,9 @@ The Agents page shows the handoff and links both launches.
 
 ## Conversation activity
 
-Chat lists and headers show Working, Idle, Waiting for you or Unknown. This includes work started in the terminal. Connection readiness separately says whether the session can receive messages. Offline and Ended retain their meaning; Idle does not mean a task succeeded.
+A wrapper reports whether its session is in a turn, also for work that was started in the terminal. Codex and Grok expose this themselves. Claude reports it through lifecycle hooks; such a report expires after 45 seconds without new evidence, because an interruption cannot always be observed. A missing or expired report does not mean that the engine has stopped, and an agent that is ready has not necessarily succeeded. An approval the engine asks for in its own terminal still has to be given there.
 
-Unknown means that a current native observation is unavailable or expired, not that the engine has stopped. Codex and Grok expose native status; Claude uses lifecycle hooks, which expire after 45 seconds without new evidence because interruptions are not always observable. Approval waits still require the native approval flow; the status badge does not approve anything.
+The words the console shows for an agent's state are explained in [Agents](agent-portal).
 
 ## Kimi Code
 

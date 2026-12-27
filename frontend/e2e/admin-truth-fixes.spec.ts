@@ -41,7 +41,7 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   // Said once: the status pill and Last contact carry it, not a third "Offline, last contact" line (FR-31).
   await expect(row("gone.example.test")).not.toContainText("Offline, last contact");
   await expect(row("gone.example.test")).toContainText("3 hours ago");
-  // C1: Online is the normal state, plain words; Offline resolves itself, a muted pill without a warning or danger tone.
+  // C1: Online is the normal state and Offline resolves itself: plain words, no pill, no warning or danger tone.
   await expect(row("online.example.test").locator('[data-tone="plain"]')).toHaveText("Online");
   await expect(row("gone.example.test").locator('[data-tone="muted"]')).toHaveText("Offline");
   await expect(page.locator("tbody").locator(".bg-success-muted, .bg-destructive-muted")).toHaveCount(0);
@@ -53,19 +53,19 @@ test("Hosts: a never-contacted host is Not installed yet and does not count as n
   expect(order).toEqual(["3", "2", "1"]);
   const chips = page.getByRole("group", { name: "Show hosts" });
   // Offline means seen before and gone now (D-24). The never-installed host needs an operator (its
-  // install command) and is found by the Needs attention filter; the seen-and-gone host repairs itself.
-  await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("3");
+  // install command) and is found by the Needs you filter; the seen-and-gone host repairs itself.
+  await expect(chips.getByRole("button", { name: /^All/ })).toContainText("3");
   await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("1");
-  await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("1");
+  await expect(chips.getByRole("button", { name: /^Needs you/ })).toContainText("1");
   await chips.getByRole("button", { name: /^Offline/ }).click();
   await expect(row("gone.example.test")).toBeVisible();
   await expect(row("fresh.example.test")).toHaveCount(0);
-  await chips.getByRole("button", { name: /^Needs attention/ }).click();
+  await chips.getByRole("button", { name: /^Needs you/ }).click();
   await expect(row("fresh.example.test")).toBeVisible();
   await expect(row("gone.example.test")).toHaveCount(0);
-  await chips.getByRole("button", { name: /^All hosts/ }).click();
-  await expect(row("fresh.example.test")).toContainText("Run the install command on the machine");
-  await expect(row("fresh.example.test").getByRole("button", { name: /^Show install command/ })).toBeVisible();
+  await chips.getByRole("button", { name: /^All/ }).click();
+  // Its one action stands beside the words; what it does is its tooltip.
+  await expect(row("fresh.example.test").getByRole("button", { name: "Show install command: fresh.example.test" })).toHaveAttribute("title", "Gets a fresh install command to run on the host.");
 });
 
 test("Hosts: a host that ran before contact times were kept is Offline, last contact Unknown, not Not installed yet", async ({ page }) => {
@@ -92,23 +92,24 @@ test("Hosts: an offline host, an open window and a version-drifted host are not 
   await hostsPage(page, (route) => route.fulfill({ json: { status: "ok", data: { hosts: list } } }));
   const row = (name: string) => page.getByRole("row", { name: new RegExp(name) });
   const chips = page.getByRole("group", { name: "Show hosts" });
-  await expect(chips.getByRole("button", { name: /^All hosts/ })).toContainText("4");
-  await expect(chips.getByRole("button", { name: /^Needs attention/ })).toContainText("0");
+  await expect(chips.getByRole("button", { name: /^All/ })).toContainText("4");
+  await expect(chips.getByRole("button", { name: /^Needs you/ })).toContainText("0");
   await expect(chips.getByRole("button", { name: /^Offline/ })).toContainText("1");
   // Calm: the lead is not drawn (2026-12-16); the sentence opens with its first fact.
   await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
-  await expect(page.getByTestId("verdict")).not.toContainText("Nothing needs attention");
+  await expect(page.getByTestId("verdict")).not.toContainText("Nothing needs you");
   for (const name of ["gone", "window", "drift"]) {
     await expect(row(`${name}.example.test`)).not.toContainText("Offline, last contact");
     await expect(row(`${name}.example.test`)).not.toContainText("Access is open");
     await expect(row(`${name}.example.test`).getByRole("button", { name: /^(Review request|Show install command)/ })).toHaveCount(0);
   }
-  // Version drift reads as a plain engine name; the detail stays in the label and title.
+  // Version drift reads as the plain engine logo; the detail stays in the label and title.
   const engine = row("drift.example.test").getByRole("img", { name: /^Codex:/ });
-  await expect(engine).toHaveText("Codex");
+  await expect(engine).toHaveText("");
   await expect(engine).toHaveAttribute("title", /CLI not at target version/);
   await expect(engine).not.toHaveClass(/border|bg-/);
-  await expect(engine.locator("span")).toHaveCount(0);
+  const ink = (name: string) => row(name).getByRole("img", { name: /^Codex:/ }).evaluate((element) => getComputedStyle(element).color);
+  expect(await ink("drift.example.test")).toBe(await ink("online.example.test"));
 });
 
 test("Hosts at 390 px: open access is muted words with its end time on a line of its own, and an offline hostname keeps one line (C-6, C-13)", async ({ page }) => {
@@ -116,7 +117,7 @@ test("Hosts at 390 px: open access is muted words with its end time on a line of
   const until = new Date(Date.now() + 5 * 3_600_000).toISOString();
   const list = [host(5, "build-07.example.org", { presence: "offline", last_contact_at: iso(3 * 3_600_000), secure: false, insecure_enabled_until: until })];
   await hostsPage(page, (route) => route.fulfill({ json: { status: "ok", data: { hosts: list } } }));
-  const card = page.locator('li[data-host-id="5"]');
+  const card = page.locator('[data-host-id="5"]');
   await expect(card).toContainText("Offline");
   const open = card.getByTestId("host-open-access");
   // The contract's words with the end time (access.open, as on Android); the countdown is the title (C-13).
@@ -133,14 +134,18 @@ test("Hosts at 390 px: open access is muted words with its end time on a line of
   expect((await name.boundingBox())!.height).toBeLessThan(34);
 });
 
-test("Hosts: a failed load shows Not available in the filter chips, never 0", async ({ page }) => {
+test("Hosts: a failed load counts nothing: no filter above it, and one that is set says Not available, never 0", async ({ page }) => {
   await hostsPage(page, (route) => route.fulfill({ status: 500, json: { status: "error", message: "Database unavailable" } }));
   await expect(page.getByText("Could not load hosts", { exact: false })).toBeVisible();
   // One cause, said once: the alert names it, no amber verdict sentence repeats it (P1-9).
   await expect(page.getByTestId("verdict-lead")).toHaveCount(0);
   await expect(page.getByText("Could not check hosts")).toHaveCount(0);
   const chips = page.getByRole("group", { name: "Show hosts" });
-  for (const name of [/^All hosts/, /^Online/, /^Offline/, /^Needs attention/]) {
+  await expect(chips).toHaveCount(0);
+  // A view from the address stays, so it can be taken back.
+  await page.goto("/admin/hosts?q=forge");
+  await expect(page.getByText("Could not load hosts", { exact: false })).toBeVisible();
+  for (const name of [/^All/, /^Online/, /^Offline/, /^Needs you/]) {
     const chip = chips.getByRole("button", { name });
     await expect(chip.getByRole("img", { name: "Not available" })).toBeVisible();
     await expect(chip).not.toContainText("0");
@@ -202,8 +207,7 @@ test("Overview: a 403 reads No access once per cell, with no Retry and no link t
   }
   const usage = page.locator("section#usage");
   await expect(usage.getByRole("heading", { name: "No access", exact: true })).toHaveCount(1);
-  await expect(usage.getByRole("link", { name: "Open Accounts" })).toHaveCount(0);
-  await expect(page.locator("section#engines")).not.toContainText("Engine coverage is unavailable");
+  await expect(usage.getByRole("link", { name: "All accounts" })).toHaveCount(0);
   // Needs you names the refused reads as no access and offers no Retry for them.
   const needs = page.getByTestId("needs-you-denied");
   await expect(needs).toContainText("No access to");
@@ -212,24 +216,29 @@ test("Overview: a 403 reads No access once per cell, with no Retry and no link t
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
 });
 
-test("Accounts: the reflowed scope row keeps the Pending switch label", async ({ page }) => {
+test("Accounts: on a phone a pending switch reads in words, and a host without one says nothing of it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   const at = iso(10 * 60_000);
   const quiet = { pausable: true, blocked_by: [], round: null, last: null, retry_at: null };
   const scope = { host_id: 1, host_fqdn: "quiet.test", scope_id: "scope-1", account_id: 1, account_label: "Claude Alpha", binding_generation: 3, sessions: 2, bound_at: at,
     bound_reason: "policy", previous_account_id: null, account_switch: null, pause: quiet, attention: null, last_withdrawal: null };
   await installFixtures(page, (path) => {
-    if (path === "/admin/accounts/scopes") return [scope] as unknown as Record<string, unknown>;
+    if (path === "/admin/accounts/scopes") return [scope, { ...scope, host_id: 2, host_fqdn: "moving.test", scope_id: "scope-2",
+      account_switch: { account_id: 2, account_label: "Claude Beta", binding_generation: 3, reason: "admin", requested_at: at } }] as unknown as Record<string, unknown>;
     if (path === "/admin/accounts") return { accounts: [{ id: 1, engine: "claude", label: "Claude Alpha", state: "enabled", verification_state: "verified", verification_reason: null, verification_checked_at: at, generation: 1, sessions: [],
       usage: { supported: true, stale: false, fetched_at: at, short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: null } }] };
     return undefined;
   });
   await page.goto("/admin/accounts?engine=claude");
-  const row = page.getByRole("row", { name: /quiet\.test/ });
-  await expect(row.getByTestId("scope-switch-label")).toBeVisible();
-  await expect(row).toContainText("Pending switch: None");
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(row.getByTestId("scope-switch-label")).toBeHidden();
+  const row = (host: string) => page.getByTestId("scope").filter({ hasText: host });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(row("moving.test")).toContainText(/To Claude Beta, requested by an admin .+ ago, not applied yet/);
+    await expect(row("moving.test").getByTestId("scope-switch")).toBeVisible();
+    await expect(row("quiet.test")).toBeVisible();
+    await expect(row("quiet.test").getByTestId("scope-switch")).toHaveCount(0);
+    await expect(row("quiet.test")).not.toContainText(/switch/i);
+  }
 });
 
 async function setupAt(page: Page, step: string) {
@@ -247,9 +256,9 @@ async function setupAt(page: Page, step: string) {
 test("Setup credentials: one description, a visible-label hint, plain badge and a subscription default", async ({ page }) => {
   await setupAt(page, "auth");
   const main = page.locator("main");
-  await expect(main.getByRole("heading", { name: "Provider credentials", exact: true })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Add your engines' credentials", exact: true })).toBeVisible();
   // The step description and the intro say different things, not the same sentence twice.
-  expect(await main.getByText("One credential per engine", { exact: false }).count()).toBe(1);
+  expect(await main.getByText("One per engine", { exact: false }).count()).toBe(1);
   // The hint names no button the user cannot see yet.
   await expect(main).not.toContainText("press Save and continue");
   // FR-24's wording; "Not added yet" also covered stored credentials that were pending or failed (SETUP-06).
@@ -293,8 +302,9 @@ test("Hosts: No credentials yet counts fleet-on engines only; search finds the i
   await expect(row("claude-missing.example.test")).toBeVisible();
   await expect(row("grok-off.example.test")).toHaveCount(0);
   await expect(row("ready.example.test")).toHaveCount(0);
-  await page.getByRole("button", { name: /^More filters/ }).first().click();
-  await expect(page.getByRole("menu").getByText("No credentials yet", { exact: true })).toBeVisible();
+  // The button says that something narrows the list, and the choice behind it is ticked.
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  await expect(page.getByRole("group", { name: "Only hosts that are" }).getByRole("checkbox", { name: "No credentials yet" })).toBeChecked();
   await page.keyboard.press("Escape");
 
   for (const version of ["1.4.0", "1.3.0"]) {

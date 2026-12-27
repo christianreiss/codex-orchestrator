@@ -69,7 +69,6 @@ test("trusting a host asks once; taking trust away is one click", async ({ page 
     if (path === "/admin/hosts/1/detail") return { ...detail, host: { ...detail.host, secure } };
   });
   await page.goto("/admin/hosts/1");
-  await page.getByTestId("host-settings").locator(":scope > summary").click();
   const trusted = page.getByRole("switch", { name: "Trusted host", exact: true });
   await expect(trusted).not.toBeChecked();
   await trusted.click();
@@ -96,6 +95,46 @@ test("role checks back to compatible is one click", async ({ page }) => {
   await expect.poll(() => writes.filter((w) => w.path === "/admin/authorization").map((w) => w.body)).toEqual([{ mode: "compatible" }]);
 });
 
+test("checking DNS names asks once, because it can lock hosts out; off is one click", async ({ page }) => {
+  let enabled = false, fail = true;
+  const writes: unknown[] = [];
+  await installFixtures(page);
+  await page.route("**/admin/reverse-dns", (route) => {
+    if (route.request().method() === "POST") {
+      if (fail) return route.fulfill({ status: 503, json: { status: "error", message: "Save unavailable" } });
+      const body = route.request().postDataJSON() as { enabled: boolean };
+      writes.push(body);
+      enabled = body.enabled;
+    }
+    return route.fulfill({ json: { status: "ok", data: { enabled } } });
+  });
+  await page.goto("/admin/settings#reverse-dns");
+  const names = page.getByRole("switch", { name: "DNS name check", exact: true });
+  const ask = page.getByRole("dialog", { name: "Check the DNS name of every host?" });
+  await expect(names).not.toBeChecked();
+  await names.press("Space");
+  await expect(ask).toContainText("That can lock out hosts that work today. Hosts with open access are not checked.");
+  await ask.getByRole("button", { name: "Cancel" }).press("Enter");
+  await expect(ask).toHaveCount(0);
+  // Cancelled: the switch shows what is stored, and the keyboard is back on it.
+  await expect(names).not.toBeChecked();
+  await expect(names).toBeFocused();
+  expect(writes).toEqual([]);
+  await names.press("Space");
+  await ask.getByRole("button", { name: "Turn on the check" }).click();
+  await expect(ask).toContainText("Could not turn on the check: Save unavailable");
+  await expect(names).not.toBeChecked();
+  fail = false;
+  await ask.getByRole("button", { name: "Turn on the check" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(names).toBeChecked();
+  await expect(names).toBeFocused();
+  await names.click();
+  await expect(names).not.toBeChecked();
+  await expect(ask).toHaveCount(0);
+  expect(writes).toEqual([{ enabled: true }, { enabled: false }]);
+});
+
 test("raising an external client to operator asks once; lowering it saves directly", async ({ page }) => {
   const client = (trust: string) => ({ id: "a", name: "bot-a", description: "", trust, enabled: true, key_prefix: "ka", project_repository_key: null, address: null, last_poll_at: null, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z" });
   let trust = "trusted";
@@ -109,25 +148,23 @@ test("raising an external client to operator asks once; lowering it saves direct
     return route.fulfill({ json: { status: "ok", data: { client: client(trust) } } });
   });
   await page.goto("/admin/external-clients");
-  const edit = async () => {
-    await page.getByRole("button", { name: "Actions for bot-a" }).click();
-    await page.getByRole("menuitem", { name: "Edit" }).click();
-  };
+  const edit = () => page.getByRole("button", { name: "bot-a", exact: true }).click();
+  const choose = (level: string) => page.getByRole("radiogroup", { name: "Trust", exact: true }).getByRole("radio", { name: level, exact: true }).click();
   await edit();
-  await pick(page, page.getByLabel("Trust level"), "operator");
-  await page.getByRole("button", { name: "Save client" }).click();
+  await choose("Operator");
+  await page.getByRole("button", { name: "Save changes" }).click();
   const ask = page.getByRole("dialog", { name: "Give bot-a operator trust?" });
   await expect(ask).toContainText("like instructions from their own human user");
   await ask.getByRole("button", { name: "Cancel" }).click();
   expect(patches).toEqual([]);
-  await page.getByRole("button", { name: "Save client" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await ask.getByRole("button", { name: "Give operator trust" }).click();
   await expect.poll(() => patches).toEqual(["operator"]);
 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await edit();
-  await pick(page, page.getByLabel("Trust level"), "peer");
-  await page.getByRole("button", { name: "Save client" }).click();
+  await choose("Peer");
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(ask).toHaveCount(0);
   await expect.poll(() => patches).toEqual(["operator", "peer"]);
 });
@@ -145,16 +182,23 @@ test("turning the secrets store off asks once; on is one click", async ({ page }
   });
   await page.goto("/admin/secrets");
   const store = page.getByRole("switch", { name: "Fleet secrets store" });
+  // The switch sits behind the page's options; a dialog closes them again.
+  const showSwitch = async () => { if (!(await store.isVisible())) await page.getByRole("button", { name: "Secrets options", exact: true }).click(); };
+  await showSwitch();
   await expect(store).toBeChecked();
   await store.click();
   const ask = page.getByRole("dialog", { name: "Turn off the secrets store?" });
   await expect(ask).toContainText("agent work that needs a stored credential fails");
   await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  await showSwitch();
   await expect(store).toBeChecked();
   expect(writes).toEqual([]);
   await store.click();
   await ask.getByRole("button", { name: "Turn off secrets store" }).click();
   await expect.poll(() => writes).toEqual([{ enabled: false }]);
+  await expect(ask).toHaveCount(0);
+  await showSwitch();
   await expect(store).not.toBeChecked();
   await store.click();
   await expect(ask).toHaveCount(0);

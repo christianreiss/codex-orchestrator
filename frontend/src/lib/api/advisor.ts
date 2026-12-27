@@ -123,34 +123,6 @@ export function advisorCloseMutation(opts: Omit<CreateMutationOptions<AdvisorSes
   }));
 }
 
-/** Words for an availability or guidance reason; the code stays visible beside them. */
-export const ADVISOR_REASON_WORDS: Record<string, string> = {
-  ok: "Ready",
-  advisor_host_missing: "The advisor container is not set up",
-  agent_messaging_disabled: "Agent messaging is switched off",
-  advisor_daemon_disabled: "The advisor daemon is switched off",
-  advisor_daemon_unhealthy: "The advisor daemon is unhealthy",
-  advisor_daemon_offline: "The advisor daemon has been offline for more than 6 hours",
-  advisor_engine_unavailable: "No engine is active on the advisor",
-  advisor_model_unavailable: "No allowed model is left for the advisor",
-};
-
-export const advisorReason = (reason: string) => ADVISOR_REASON_WORDS[reason] ?? reason;
-
-export const ADVISOR_STATUS_WORDS: Record<AdvisorStatus, string> = {
-  starting: "Starting",
-  open: "Open",
-  failed: "Failed",
-  closed: "Closed",
-};
-
-export const ADVISOR_TURN_WORDS: Record<AdvisorTurnStatus, string> = {
-  pending: "Waiting for the answer",
-  completed: "Answered",
-  failed: "Failed",
-  abandoned: "Never answered",
-};
-
 export function durationWords(seconds: number | null): string {
   if (seconds === null) return "—";
   if (seconds < 60) return `${seconds}s`;

@@ -1,43 +1,40 @@
 <script lang="ts">
-  /** Searchable picker for the agent a wake-up is addressed to. */
-  import * as Popover from "#lib/components/ui/popover/index.ts";
-  import * as Command from "#lib/components/ui/command/index.ts";
-  import type { AgentAddress } from "#lib/api/agentMessaging.ts";
-  import { engineLabel } from "#lib/constants/engines.ts";
-  import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
+  /** Picks one agent from the directory, with a search over name, alias, user and host. */
   import Check from "@lucide/svelte/icons/check";
+  import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
+  import type { AgentAddress } from "#lib/api/agentMessaging.ts";
+  import EngineMark from "#lib/components/engines/EngineMark.svelte";
+  import * as Command from "#lib/components/ui/command/index.ts";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { engineLabel } from "#lib/constants/engines.ts";
 
-  let { value = $bindable(""), agents }: { value: string; agents: AgentAddress[] } = $props();
+  /** `by`: which of the agent's identifiers `value` holds. */
+  type Props = { value: string; agents: AgentAddress[]; by?: "address" | "id"; id?: string; label?: string; placeholder?: string; describedBy?: string; invalid?: boolean };
+  let { value = $bindable(""), agents, by = "address", id, label = "Target agent", placeholder = "Choose an agent", describedBy, invalid }: Props = $props();
   let open = $state(false);
-  const selected = $derived(agents.find((agent) => agent.address === value));
-  const label = (agent: AgentAddress) => agent.name || agent.alias || agent.username;
+  const selected = $derived(agents.find((agent) => agent[by] === value));
+  const nameOf = (agent: AgentAddress) => agent.name || agent.alias || agent.username;
 </script>
 
+{#snippet agentLine(agent: AgentAddress)}
+  <EngineMark engine={agent.engine} labelled class="text-muted-foreground" />
+  <span class="min-w-0 flex-1 truncate"><span class="font-medium">{nameOf(agent)}</span> <span class="text-body-sm text-muted-foreground">{agent.fqdn ?? "host unknown"}</span></span>
+{/snippet}
+
 <Popover.Root bind:open>
-  <Popover.Trigger
-    aria-label="Target agent"
-    role="combobox"
-    aria-expanded={open}
-    class="flex min-h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-1 text-left text-body-sm"
-  >
-    <span class="min-w-0">
-      <span class="block truncate">{selected ? label(selected) : value || "Choose an agent"}</span>
-      {#if selected}<span class="block truncate text-caption text-muted-foreground">{engineLabel(selected.engine)} · {selected.fqdn ?? "Unknown host"}</span>{/if}
-    </span>
-    <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+  <Popover.Trigger {id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid} role="combobox" aria-expanded={open} class="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-card px-3 text-left aria-invalid:border-destructive text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11">
+    {#if selected}{@render agentLine(selected)}{:else}<span class={["min-w-0 flex-1 truncate", value ? "font-mono text-body-sm" : "text-muted-foreground"]}>{value || placeholder}</span>{/if}
+    <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
   </Popover.Trigger>
   <Popover.Content class="flex w-[var(--bits-popover-anchor-width)] max-w-[calc(100vw-3rem)] flex-col overflow-hidden p-0">
     <Command.Root class="min-h-0 flex-1">
-      <Command.Input placeholder="Search name, alias or host…" aria-label="Search agents" />
+      <Command.Input placeholder="Name or host" aria-label="Search agents" />
       <Command.List class="min-h-0 max-h-64 flex-1 overflow-y-auto p-1">
         <Command.Empty>No matching agents.</Command.Empty>
         {#each agents as agent (agent.address)}
-          <Command.Item value={agent.address} keywords={[label(agent), agent.alias ?? "", agent.username, agent.fqdn ?? "", engineLabel(agent.engine)]} onSelect={() => { value = agent.address; open = false; }}>
-            <span class="min-w-0 flex-1">
-              <span class="block truncate font-medium">{label(agent)}</span>
-              <span class="block truncate text-caption text-muted-foreground">{engineLabel(agent.engine)} · {agent.fqdn ?? "Unknown host"}</span>
-            </span>
-            {#if value === agent.address}<Check class="h-4 w-4" />{/if}
+          <Command.Item value={agent.address} keywords={[nameOf(agent), agent.alias ?? "", agent.username, agent.fqdn ?? "", engineLabel(agent.engine)]} onSelect={() => { value = agent[by]; open = false; }}>
+            {@render agentLine(agent)}
+            {#if value === agent[by]}<Check class="h-4 w-4 shrink-0" aria-hidden="true" />{/if}
           </Command.Item>
         {/each}
       </Command.List>

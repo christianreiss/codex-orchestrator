@@ -1,190 +1,140 @@
 <script lang="ts">
-  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
+  /** Shared files: what agents handed each other, from whom, how big, and when it is gone. */
+  import { MediaQuery } from "svelte/reactivity";
   import { toast } from "svelte-sonner";
-  import Download from "@lucide/svelte/icons/download";
-  import Trash2 from "@lucide/svelte/icons/trash-2";
-  import Copy from "@lucide/svelte/icons/copy";
-  import FileUp from "@lucide/svelte/icons/file-up";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { DataTable, PageShell, StateBlock, Toolbar } from "#lib/components/page/index.ts";
-  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import TransferLimitsSection from "#lib/components/transfers/TransferLimitsSection.svelte";
+  import Settings2 from "@lucide/svelte/icons/settings-2";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import { FilterMenu, FilterOptions, IconAction, Notice, PageShell, rowReport, SegmentedControl, StateBlock, Toolbar } from "#lib/components/page/index.ts";
+  import ModuleOptions from "#lib/components/settings/ModuleOptions.svelte";
   import TransferAuditSheet from "#lib/components/transfers/TransferAuditSheet.svelte";
-  import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
-  import * as Table from "#lib/components/ui/table/index.ts";
-  import SegmentedControl from "#lib/components/page/SegmentedControl.svelte";
-  import { deleteBlock, downloadBlock, ttlWords } from "#lib/components/transfers/ttl.ts";
-  import { formatMib } from "#lib/utils/format.ts";
-  import {
-    transferDeleteMutation,
-    transferDownloadMutation,
-    transferListQuery,
-    transferStateMutation,
-    transferStateQuery,
-    transferStatusLabel,
-    type TransferRow,
-  } from "#lib/api/transfers.ts";
+  import TransferLimitsSection from "#lib/components/transfers/TransferLimitsSection.svelte";
+  import TransferTable from "#lib/components/transfers/TransferTable.svelte";
+  import { deleteBlock, downloadBlock, poolUse } from "#lib/components/transfers/transfer-words.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { transferDeleteMutation, transferDownloadMutation, transferListQuery, transferStateMutation, transferStateQuery, type TransferRow } from "#lib/api/transfers.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
 
+  const filterState = new UrlFilters({ q: "", show: "" });
+  const phone = new MediaQuery("max-width: 639px");
   const stateQuery = transferStateQuery();
-  // Held files by default; "All" adds expired and deleted ones, the trail the delete dialog promises.
-  let scope = $state<"held" | "all">("held");
-  const listQuery = transferListQuery(() => scope === "all");
-
+  // Files that are still there by default; "All" adds expired and deleted ones with their history.
+  const listQuery = transferListQuery(() => filterState.values.show === "all");
   // `moduleState`, not `state`: a local of that name shadows the `$state` rune.
   const moduleState = $derived(stateQuery.data);
+  const off = $derived(moduleState?.enabled === false);
   const canManage = $derived($authStore.can("transfers.manage"));
   const canDownload = $derived($authStore.can("transfers.download"));
-
-  const filterState = new UrlFilters({ q: "" });
-  const search = $derived(filterState.values.q);
-  let auditRow = $state<TransferRow | null>(null);
-  let deleteTarget = $state<TransferRow | null>(null);
+  const pool = $derived(moduleState && !stateQuery.isError && moduleState.live_count > 0 ? poolUse(moduleState) : null);
 
   const all = $derived(listQuery.data?.transfers);
-  const rows = $derived(all?.filter((row) => [row.name, row.mime_type, row.uploaded_by].join(" ").toLowerCase().includes(search.trim().toLowerCase())));
+  const needle = $derived(filterState.values.q.trim().toLowerCase());
+  const rows = $derived(all?.filter((row) => [row.name, row.mime_type, row.uploaded_by, row.uploaded_from, row.description, row.id].join(" ").toLowerCase().includes(needle)));
+  /** No file, or no list: nothing to search or to narrow (INT-7). */
+  const nothing = $derived(!filterState.active && !all?.length && !listQuery.isPending);
+  const views = [{ value: "", label: "Available" }, { value: "all", label: "All", hint: "With expired and deleted files" }];
 
-  const stateMutation = transferStateMutation({
-    onSuccess: (data) =>
-      toast.success(data.enabled ? "Shared files enabled; hosts pick up the new instructions on their next launch" : "Shared files disabled; held files keep expiring on schedule"),
-    onError: (err) => toast.error(err.message),
-  });
-  const downloadMutation = transferDownloadMutation({ onError: (err) => toast.error(err.message) });
-  const deleteMutation = transferDeleteMutation({
-    onSuccess: () => {
-      toast.success("File deleted; its trail is kept");
-      deleteTarget = null;
-    },
-    onError: (err) => toast.error(err.message),
-  });
+  let detailOpen = $state(false);
+  let picked = $state<TransferRow | null>(null);
+  // The open sheet follows the live list; a file that left it keeps its last state.
+  const selected = $derived(picked && (all?.find((row) => row.id === picked!.id) ?? picked));
 
-  async function copyId(id: string) {
-    try {
-      await navigator.clipboard.writeText(id);
-      toast.success("File id copied");
-    } catch {
-      toast.error("Could not copy to the clipboard");
-    }
+  const optionsLinked = $derived(page.url.hash === "#transfer-limits");
+  let optionsOpen = $state(false);
+  function closeOptions() {
+    optionsOpen = false;
+    if (!optionsLinked) return;
+    const url = new URL(location.href);
+    url.hash = "";
+    void goto(url, { replace: true, reset: false });
   }
 
-  function actionsFor(row: TransferRow): RowAction[] {
-    const live = row.status === "live";
-    return [
-      {
-        label: "Download",
-        icon: Download,
-        onClick: () => downloadMutation.mutate(row),
-        disabled: !canDownload || !live,
-        reason: !canDownload ? "Reading a file back needs the transfers.download capability" : downloadBlock(row.status),
-      },
-      { label: "Copy id", icon: Copy, onClick: () => void copyId(row.id) },
-      {
-        label: "Delete file",
-        icon: Trash2,
-        destructive: true,
-        onClick: () => (deleteTarget = row),
-        disabled: !canManage || !live,
-        reason: canManage ? deleteBlock(row.status) : "Deleting a file needs the transfers.manage capability",
-      },
-    ];
-  }
+  const toggle = transferStateMutation({
+    onSuccess: (data) => toast.success(data.enabled ? "Shared files enabled; hosts pick it up on their next launch" : "Shared files disabled; files that are here still go at their time"),
+  });
+  const download = transferDownloadMutation();
+  const failure = (row: TransferRow) => (download.error && download.variables?.id === row.id ? `Could not download: ${download.error.message}` : null);
+  let deleteTarget = $state<TransferRow | null>(null);
+  let deleteOpen = $state(false);
+  const remove = transferDeleteMutation({ onSuccess: () => { toast.success("File deleted; its history is kept"); deleteOpen = false; } });
+  function askDelete(row: TransferRow) { remove.reset(); deleteTarget = row; deleteOpen = true; }
 
+  const downloadBlocked = (row: TransferRow) => (canDownload ? downloadBlock(row.status) : "Needs the transfers.download permission");
+  const deleteBlocked = (row: TransferRow) => (canManage ? deleteBlock(row.status) : "Needs the transfers.manage permission");
+  async function copyId(row: TransferRow) {
+    try { await navigator.clipboard.writeText(row.id); toast.success("File id copied"); }
+    catch { toast.error("Could not copy to the clipboard"); }
+  }
 </script>
 
-<PageShell
-  title="Shared files"
-  description="A fleet-wide pool of files agents hand each other. Every upload has a deadline; the bytes are swept off disk when it passes (file transfer)."
-  toggle={{
-    label: "Enable shared files",
-    checked: moduleState?.enabled ?? false,
-    disabled: !canManage || !moduleState || stateQuery.isError || stateQuery.isPending || stateMutation.isPending,
-    onChange: (next) => stateMutation.mutate(next),
-  }}
->
-  {#if stateQuery.isError}<StateBlock state={stateQuery.data ? "stale" : "error"} cause={stateQuery.error} message={`Shared files state unavailable: ${stateQuery.error.message}.`} description={stateQuery.data ? "Previously loaded values may be stale." : undefined} onRetry={() => stateQuery.refetch()} retryLabel="Retry shared files state" />{/if}
-  {#if stateMutation.isError}<p role="alert" class="text-body-sm text-destructive">{stateMutation.error.message}</p>{/if}
-  <section aria-labelledby="held-files-heading" class="space-y-2">
-    <h2 id="held-files-heading" class="sr-only">Held files</h2>
-    <Toolbar bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()} searchPlaceholder="Search held files" count={rows && all ? (rows.length === all.length ? `${all.length} file${all.length === 1 ? "" : "s"}` : `${rows.length} of ${all.length}`) : undefined}>
-      {#snippet filters()}
-        <SegmentedControl
-          label="Files shown"
-          value={scope}
-          options={[{ value: "held", label: "Held" }, { value: "all", label: "All", hint: "Includes expired and deleted files" }]}
-          onChange={(value) => (scope = value === "all" ? "all" : "held")}
-        />
-      {/snippet}
-    </Toolbar>
-    <DataTable
-      items={rows}
-      loading={listQuery.isPending}
-      error={listQuery.isError ? (listQuery.error ?? "Could not load files") : null}
-      onRetry={() => listQuery.refetch()}
-      key={(row) => row.id}
-      emptyTitle="Nothing in the pool"
-      emptyDescription={!moduleState || stateQuery.isError ? "No files are listed. The shared files module state is unavailable." : moduleState.enabled ? "No agent has uploaded a file yet. Uploads appear here until their TTL runs out." : "Shared files are switched off, so agents cannot upload anything."}
-      emptyIcon={FileUp}
-      filtered={search.trim() !== ""}
-      onClearFilters={() => filterState.clear()}
-      caption="Held files"
-    >
-      {#snippet head()}
-        <Table.Head>Name</Table.Head>
-        <Table.Head class="text-right">Size</Table.Head>
-        <Table.Head>Uploaded by</Table.Head>
-        <Table.Head class="text-right">Fetches</Table.Head>
-        <Table.Head>Expires</Table.Head>
-        <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
-      {/snippet}
-      {#snippet row(item)}
-        <Table.Row class="cursor-pointer" onclick={() => (auditRow = item)}>
-          <Table.Cell class="max-w-[22rem]">
-            <button type="button" class="block max-w-full truncate text-left font-medium underline-offset-4 hover:underline" onclick={(event) => { event.stopPropagation(); auditRow = item; }}>{item.name}</button>
-            <span class="block truncate text-caption text-muted-foreground">{item.mime_type ?? "unknown type"}{item.status !== "live" ? ` · ${transferStatusLabel(item.status)}` : ""}</span>
-          </Table.Cell>
-          <Table.Cell class="whitespace-nowrap text-right">
-            {formatMib(item.size_bytes)}
-            {#if item.status === "uploading" && item.expected_size_bytes != null}<span class="text-muted-foreground">/ {formatMib(item.expected_size_bytes)}</span>{/if}
-          </Table.Cell>
-          <Table.Cell class="max-w-[12rem] truncate">{item.uploaded_by ?? "—"}</Table.Cell>
-          <Table.Cell class="text-right">{item.download_count}</Table.Cell>
-          <Table.Cell>
-            <Timestamp value={item.expires_at} />
-            {#if item.ttl_clamped}<span class="block text-caption text-muted-foreground">shortened from {ttlWords(item.requested_ttl_seconds)}</span>{/if}
-          </Table.Cell>
-          <Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
-            <RowActions actions={actionsFor(item)} label={`Actions for ${item.name}`} />
-          </Table.Cell>
-        </Table.Row>
-      {/snippet}
-    </DataTable>
-  </section>
+{#snippet usage()}
+  {#if pool && moduleState}
+    {#if pool.alarm}<span class="font-medium text-warning"><WarningIcon class="mb-0.5 mr-1 inline-block h-[1em] w-[1em]" aria-hidden="true" />{pool.alarm}</span>
+    {:else}<span class="font-medium">{moduleState.live_count} {moduleState.live_count === 1 ? "file" : "files"}</span>{/if}
+    <span aria-hidden="true">·</span>
+    <span class="inline-flex items-center gap-2">
+      {#if pool.percent !== null}<span class="h-1.5 w-20 overflow-hidden rounded-full bg-secondary" aria-hidden="true"><span class={["block h-full min-w-1 rounded-full", pool.alarm ? "bg-attention-mark" : "bg-primary"]} style:width="{pool.percent}%"></span></span>{/if}
+      {pool.words}
+    </span>
+  {/if}
+{/snippet}
 
-  <TransferLimitsSection {moduleState} {canManage} loadError={stateQuery.isError ? stateQuery.error : null} onRetry={() => void stateQuery.refetch()} />
+<PageShell title="Shared files" status={pool ? usage : undefined} width="wide" inlineActions>
+  {#snippet actions()}<IconAction label="Shared files options" onclick={() => (optionsOpen = true)}><Settings2 aria-hidden="true" /></IconAction>{/snippet}
 
-  <details class="text-body-sm text-muted-foreground">
-    <summary class="cursor-pointer select-none font-medium text-foreground">How shared files work</summary>
-    <p class="mt-2">
-      Enabling adds a File Transfer section to every active host's AGENTS.md / CLAUDE.md, replacing the whole file on their next wrapper launch. Disabling stops the wrapper commands and <code>transfer_*</code> tools from serving; held files are retained and still expire on their own deadlines.
-    </p>
-    <p class="mt-2">
-      The pool has no addressing: any agent that knows an id can fetch that file, and nothing tells a peer an upload happened. That is why every fetch is recorded: open a row to see who took a copy. The uploader shown on each row is asserted by the calling agent, not verified by the fleet.
-    </p>
-  </details>
+  {#if stateQuery.isError && !listQuery.isError}<StateBlock state={moduleState ? "stale" : "error"} cause={stateQuery.error} message={`Could not check the pool: ${stateQuery.error.message}`} onRetry={() => void stateQuery.refetch()} retryLabel="Retry shared files state" />{/if}
+  {#if off}
+    <Notice title="Shared files are off" description="Agents can't share or fetch files. Those that are here still go at their time.">
+      {#snippet action()}{#if canManage}<Button variant="outline" size="sm" disabled={toggle.isPending} onclick={() => toggle.mutate(true)}>Turn on</Button>{/if}{/snippet}
+    </Notice>
+  {/if}
+
+  {#if !nothing}<Toolbar bind:search={filterState.values.q} searchPlaceholder="Search files or agents" count={needle && rows && all ? `${rows.length} of ${all.length}` : undefined}>
+    {#snippet filters()}
+      {#if phone.current}<FilterMenu active={filterState.values.show ? 1 : 0} onClear={() => (filterState.values.show = "")}><FilterOptions label="Show" options={views} value={filterState.values.show} onChange={(value) => (filterState.values.show = value)} /></FilterMenu>
+      {:else}<SegmentedControl label="Files shown" options={views} value={filterState.values.show} onChange={(value) => (filterState.values.show = value)} />{/if}
+    {/snippet}
+  </Toolbar>{/if}
+
+  <TransferTable
+    {rows} loading={listQuery.isPending} error={listQuery.error ?? null} filtered={needle !== ""}
+    emptyDescription={off ? "Agents can't share any while this is off." : "What agents hand each other appears here until its time is up."}
+    onRetry={() => { void listQuery.refetch(); if (stateQuery.isError) void stateQuery.refetch(); }} onClear={() => (filterState.values.q = "")}
+    onOpen={(row) => { picked = row; detailOpen = true; }} onDownload={(row) => download.mutate(row)} onCopy={(row) => void copyId(row)} onDelete={askDelete} {downloadBlocked} {deleteBlocked} {failure}
+    onHistory={filterState.values.show === "all" ? undefined : () => (filterState.values.show = "all")}
+  />
 </PageShell>
 
-{#key auditRow?.id}
-  <TransferAuditSheet row={auditRow} onOpenChange={(open) => { if (!open) auditRow = null; }} />
-{/key}
+<TransferAuditSheet
+  open={detailOpen} row={selected} onClose={() => (detailOpen = false)} busy={download.isPending} failure={selected && failure(selected)}
+  onDownload={selected && !downloadBlocked(selected) ? () => download.mutate(selected) : undefined}
+  onDelete={selected && !deleteBlocked(selected) ? () => askDelete(selected) : undefined}
+/>
+
+<ModuleOptions
+  title="Shared files" label="Enable shared files" description="Agents hand each other files that go away by themselves"
+  open={optionsOpen || optionsLinked} onClose={closeOptions}
+  enabled={stateQuery.isError ? undefined : moduleState?.enabled} report={rowReport(toggle)} needs={!canManage && "transfers.manage"} onToggle={(enabled) => toggle.mutate(enabled)}
+>
+  {#snippet info()}
+    <p>Any agent that knows a file's id can fetch it, and nobody is told. Each file's history shows who did.</p>
+    <p>Off: agents can't share or fetch. Files that are here still go at their time.</p>
+    <p>Hosts pick it up on their next launch.</p>
+  {/snippet}
+  <TransferLimitsSection {moduleState} {canManage} loadError={stateQuery.error} onRetry={() => void stateQuery.refetch()} />
+</ModuleOptions>
 
 <ConfirmDialog
-  open={deleteTarget !== null}
-  onClose={() => (deleteTarget = null)}
+  open={deleteOpen}
+  onClose={() => (deleteOpen = false)}
   title="Delete this file?"
-  description={deleteTarget ? `The bytes of "${deleteTarget.name}" go immediately, before its deadline. Its record and fetch history are kept. Any agent still waiting on the id will get a not-found.` : ""}
+  description={deleteTarget ? `${deleteTarget.name} is gone at once. An agent that still waits for it finds nothing. Its history stays.` : ""}
   confirmLabel="Delete file"
   destructive
-  busy={deleteMutation.isPending}
-  error={deleteMutation.error?.message}
-  onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id); }}
+  busy={remove.isPending}
+  error={remove.error?.message}
+  onConfirm={() => { if (deleteTarget) remove.mutate(deleteTarget.id); }}
 />

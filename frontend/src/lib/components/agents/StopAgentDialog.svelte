@@ -18,10 +18,8 @@
   import { actionReason } from "#lib/topology/model.ts";
 
   /**
-   * The one stop dialog. The caller names the agent (and, for a host-daemon
-   * session with no registered agent, `remote`); the mechanism follows from
-   * that. The dialog is the confirmation: nothing runs until the primary
-   * button is pressed, and a remote stop has no other path.
+   * The one stop dialog. The caller names the agent (and `remote` for a host-daemon session with no registered
+   * agent); how it can be stopped follows from that. Nothing runs until the primary button is pressed.
    */
   type Props = { agent: StopTarget | null; remote?: RemoteTarget | null; open: boolean };
   let { agent, remote = null, open = $bindable() }: Props = $props();
@@ -125,28 +123,31 @@
     </Dialog.Header>
 
     {#if phase === "confirm" || phase === "pending" || phase === "error"}
-      <ul class="space-y-1 text-body-sm text-muted-foreground">
-        {#each copy.effects as effect (effect)}<li>• {effect}</li>{/each}
+      <ul class="space-y-1.5 text-body text-muted-foreground">
+        {#each copy.effects as effect (effect)}<li>{effect}</li>{/each}
       </ul>
     {/if}
 
     <div aria-live="polite" class="min-h-0">
       {#if phase === "pending"}
-        <p class="flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" /> {copy.pending}</p>
+        <p class="flex items-center gap-2 text-body text-muted-foreground"><LoaderIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> {copy.pending}</p>
       {:else if phase === "result" && outcome}
-        <div class="rounded-md border p-3 text-body-sm {outcome.tone === 'warning' ? 'border-warning/30 bg-warning-muted text-warning-muted-foreground' : 'border-success/30 bg-success-muted text-success-muted-foreground'}">
-          <p class="flex items-center gap-2 font-medium">{#if outcome.tone === "warning"}<WarningIcon class="h-4 w-4" />{:else}<CheckIcon class="h-4 w-4" />{/if} {outcome.title}</p>
-          {#each outcome.lines as line (line)}<p class="mt-1">{line}</p>{/each}
-          {#if watchReceipt !== null && !(outcome.tone === "success" && outcome.title === "Process exited")}
-            <Button class="mt-2" variant="outline" size="sm" disabled={receipt.isFetching} onclick={() => void receipt.refetch()}>{receipt.isFetching ? "Checking…" : "Check receipt again"}</Button>
-          {/if}
+        <div class="flex gap-3 rounded-lg p-3 text-body {outcome.tone === 'warning' ? 'bg-warning-muted text-warning-muted-foreground' : 'bg-muted'}">
+          {#if outcome.tone === "warning"}<WarningIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{:else}<CheckIcon class="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />{/if}
+          <div class="min-w-0">
+            <p class="font-medium">{outcome.title}</p>
+            {#each outcome.lines as line (line)}<p class="mt-0.5 break-words text-body-sm {outcome.tone === 'warning' ? '' : 'text-muted-foreground'}">{line}</p>{/each}
+            {#if watchReceipt !== null && !(outcome.tone === "success" && outcome.title === "Process exited")}
+              <Button class="mt-2" variant="outline" size="sm" disabled={receipt.isFetching} onclick={() => void receipt.refetch()}>{receipt.isFetching ? "Checking…" : "Check receipt again"}</Button>
+            {/if}
+          </div>
         </div>
       {/if}
     </div>
     {#if phase === "error" && failure}
-      <div role="alert" class="rounded-md border border-destructive/30 bg-destructive-muted p-3 text-body-sm text-destructive-muted-foreground">
-        <p class="flex items-center gap-2 font-medium">{#if failure.uncertain}<WarningIcon class="h-4 w-4" />{:else}<DangerIcon class="h-4 w-4" />{/if} {failure.uncertain ? "Outcome not confirmed" : "Could not complete"}</p>
-        <p class="mt-1">{failure.message}</p>
+      <div role="alert" class="flex gap-3 rounded-lg bg-destructive-muted p-3 text-body text-destructive-muted-foreground">
+        {#if failure.uncertain}<WarningIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{:else}<DangerIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{/if}
+        <div class="min-w-0"><p class="font-medium">{failure.uncertain ? "Outcome not confirmed" : "Could not complete"}</p><p class="mt-0.5 break-words text-body-sm">{failure.message}</p></div>
       </div>
     {/if}
 
@@ -165,9 +166,9 @@
 
     <!-- After the footer: the record-only action is never the first control after Cancel and Stop. -->
     {#if canForce && phase !== "result" && !(closeBlocked && offlineAgent)}
-      <div class="border-t pt-3">
-        <Button variant="ghost" size="sm" disabled={phase === "pending"} onclick={() => void run("force")}>Force end (record only)</Button>
-        <p class="mt-1 text-caption text-muted-foreground">Marks the session as ended on the server without contacting the agent or stopping its process. Use it for a session that is gone but still listed.</p>
+      <div class="-mx-5 -mb-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-5 py-3 sm:-mx-6 sm:-mb-6 sm:px-6">
+        <p class="min-w-0 flex-1 basis-48 text-body-sm text-muted-foreground">Gone, but still listed? Mark the session as ended here; its process is not touched.</p>
+        <Button variant="ghost" size="sm" class="-mr-2" disabled={phase === "pending"} onclick={() => void run("force")}>Force end (record only)</Button>
       </div>
     {/if}
   </Dialog.Content>

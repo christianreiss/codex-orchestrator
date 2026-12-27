@@ -1,62 +1,74 @@
 <script lang="ts">
   /**
-   * The one-time first-owner claim. `POST /admin/setup/owner` issues the
-   * session cookie inline, so the wizard continues straight into the
-   * admin-gated steps without a login round-trip.
-   *
-   * Validates the 12-character floor client-side. That floor is fixed in the
-   * API and has no env knob, so telling the operator before the round-trip is
-   * strictly better than letting the server reject it.
+   * The one-time claim of the server. `POST /admin/setup/owner` signs the new owner in, so the wizard
+   * goes straight on. Every rule is checked here first, at its field; the server's refusal stands in the footer.
    */
+  import { tick } from "svelte";
   import { z } from "zod";
+  import PasswordFields from "#lib/components/access/PasswordFields.svelte";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
-  import FormField from "#lib/components/ui/form-field/FormField.svelte";
   import { api, ApiError } from "#lib/api/client.ts";
-  import { authActions } from "#lib/stores/auth.ts";
+  import { passwordSchema } from "#lib/constants/password.ts";
+  import { authActions, authStore } from "#lib/stores/auth.ts";
 
   type Props = {
     ownerCreated: boolean;
     onCreated: () => void;
-    /** Lets Enter run the same path the wizard footer does, advance included. */
+    /** Enter in a field runs the same path as the footer's button. */
     onSubmitRequested: () => void | Promise<void>;
   };
   let { ownerCreated, onCreated, onSubmitRequested }: Props = $props();
 
   const schema = z.object({
-    name: z.string().min(1, "Name is required"),
+    name: z.string().trim().min(1, "Enter your name."),
     username: z
       .string()
-      .min(3, "At least 3 characters")
-      .regex(/^[a-z0-9._-]+$/, "Lowercase letters, digits, dot, underscore and dash only"),
-    email: z.string().email("Enter a valid email address"),
-    password: z.string().min(12, "At least 12 characters"),
+      .trim()
+      .min(3, "At least 3 characters.")
+      .regex(/^[a-z0-9._-]+$/, "Lowercase letters, digits, dot, underscore and dash only."),
+    email: z.string().trim().email("Enter a valid email address."),
+    password: passwordSchema,
   });
+  type Field = "name" | "username" | "email" | "password" | "confirm";
+  const FIELDS: Record<Field, string> = { name: "owner-name", username: "owner-username", email: "owner-email", password: "owner-password", confirm: "owner-password-confirm" };
 
   let name = $state("");
   let username = $state("");
+  /** The username follows the name until somebody types one. */
+  let usernameTouched = $state(false);
   let email = $state("");
   let password = $state("");
   let confirm = $state("");
-  let errors = $state<Record<string, string>>({});
+  let errors = $state<Partial<Record<Field, string>>>({});
   let submitting = $state(false);
   let failure = $state<string | null>(null);
 
+  $effect(() => {
+    if (!usernameTouched) username = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.|\.$/g, "");
+  });
+
+  export function isBusy(): boolean {
+    return submitting;
+  }
+  export function problem(): string | null {
+    return failure;
+  }
+
   export async function submit(): Promise<boolean> {
     if (ownerCreated) return true;
-    errors = {};
     failure = null;
-
     const parsed = schema.safeParse({ name, username, email, password });
-    if (!parsed.success) {
-      for (const issue of parsed.error.issues) errors[issue.path.join(".") || "_"] = issue.message;
+    const found: Partial<Record<Field, string>> = {};
+    if (!parsed.success) for (const issue of parsed.error.issues) found[issue.path[0] as Field] ??= issue.message;
+    if (password !== confirm) found.confirm = "Passwords do not match.";
+    errors = found;
+    const wrong = (Object.keys(FIELDS) as Field[]).find((field) => found[field]);
+    if (!parsed.success || wrong) {
+      await tick();
+      if (wrong) document.getElementById(FIELDS[wrong])?.focus();
       return false;
     }
-    if (password !== confirm) {
-      errors.confirm = "Passwords do not match";
-      return false;
-    }
-
     submitting = true;
     try {
       await api.post("/admin/setup/owner", parsed.data);
@@ -64,7 +76,7 @@
       onCreated();
       return true;
     } catch (err) {
-      failure = err instanceof ApiError ? err.message : "Owner creation failed";
+      failure = err instanceof ApiError ? err.message : "The owner could not be created.";
       return false;
     } finally {
       submitting = false;
@@ -73,95 +85,20 @@
 </script>
 
 {#if ownerCreated}
-  <Alert>
-    <AlertTitle>Owner already exists</AlertTitle>
-    <AlertDescription>
-      This installation has been claimed. Continue to configure the fleet.
-    </AlertDescription>
-  </Alert>
+  <p class="text-body">You are signed in as {$authStore.user?.name ?? $authStore.user?.username ?? "its owner"}.</p>
 {:else}
-  <div class="space-y-4">
-    <Alert variant="warning">
-      <AlertTitle>Only one person can do this</AlertTitle>
-      <AlertDescription>
-        Until an owner exists, anyone who can open this page can become the owner. Create
-        your account now, and keep the console off the public internet until you have.
-      </AlertDescription>
-    </Alert>
-
-    {#if failure}
-      <Alert variant="destructive">
-        <AlertTitle>Could not create the owner</AlertTitle>
-        <AlertDescription>{failure}</AlertDescription>
-      </Alert>
-    {/if}
-
-    {#if Object.keys(errors).length}
-      <div role="alert" class="rounded-md border border-destructive p-3 text-body-sm">
-        <p class="font-medium">Correct the following fields:</p>
-        <ul class="list-disc pl-5">{#each Object.entries(errors) as [field, message]}<li><a class="underline" href={`#owner-${field}`} onclick={(e) => { e.preventDefault(); document.getElementById(`owner-${field}`)?.focus(); }}>{field}: {message}</a></li>{/each}</ul>
-      </div>
-    {/if}
-    <div class="grid gap-4 sm:grid-cols-2">
-      <FormField id="owner-name" label="Full name" error={errors.name} required>
-        <Input id="owner-name" bind:value={name} aria-describedby={errors.name ? "owner-name-error" : undefined} aria-invalid={errors.name ? "true" : undefined} />
-      </FormField>
-      <FormField id="owner-username" label="Username" error={errors.username} required>
-        <Input
-          id="owner-username"
-          bind:value={username}
-          autocomplete="username"
-          aria-describedby={errors.username ? "owner-username-error" : undefined} aria-invalid={errors.username ? "true" : undefined}
-        />
-      </FormField>
-      <FormField id="owner-email" label="Email" error={errors.email} required>
-        <Input
-          id="owner-email"
-          type="email"
-          bind:value={email}
-          autocomplete="email"
-          aria-describedby={errors.email ? "owner-email-error" : undefined} aria-invalid={errors.email ? "true" : undefined}
-        />
-      </FormField>
-      <div class="hidden sm:block"></div>
-      <FormField
-        id="owner-password"
-        label="Password"
-        hint="Minimum 12 characters."
-        error={errors.password}
-        required
-      >
-        <Input
-          id="owner-password"
-          type="password"
-          bind:value={password}
-          autocomplete="new-password"
-          aria-describedby={errors.password ? "owner-password-error" : "owner-password-hint"}
-          aria-invalid={errors.password ? "true" : undefined}
-        />
-      </FormField>
-      <FormField id="owner-confirm" label="Confirm password" error={errors.confirm} required>
-        <Input
-          id="owner-confirm"
-          type="password"
-          bind:value={confirm}
-          autocomplete="new-password"
-          aria-describedby={errors.confirm ? "owner-confirm-error" : undefined} aria-invalid={errors.confirm ? "true" : undefined}
-          onkeydown={(event: KeyboardEvent) => {
-            if (event.key === "Enter") void onSubmitRequested();
-          }}
-        />
-      </FormField>
-    </div>
-
-    <!--
-      No submit button here on purpose. The wizard footer's Create owner button
-      calls the same `submit()` and then advances; a second button that only
-      did half of that left the owner created and the operator still staring at
-      the form.
-    -->
-    <p class="text-body-sm text-muted-foreground">
-      Press Enter or use <strong>Create owner</strong> below.
-    </p>
-  </div>
+  <form class="grid items-start gap-4 sm:grid-cols-2" novalidate onsubmit={(event) => { event.preventDefault(); void onSubmitRequested(); }}>
+    <FormField id="owner-name" label="Full name" error={errors.name}>
+      {#snippet children(f)}<Input id="owner-name" data-first bind:value={name} autocomplete="name" aria-describedby={f.describedBy} aria-invalid={f.invalid} />{/snippet}
+    </FormField>
+    <FormField id="owner-username" label="Username" error={errors.username}>
+      {#snippet children(f)}<Input id="owner-username" bind:value={username} oninput={() => (usernameTouched = true)} autocomplete="username" autocapitalize="none" spellcheck={false} aria-describedby={f.describedBy} aria-invalid={f.invalid} />{/snippet}
+    </FormField>
+    <FormField id="owner-email" label="Email" error={errors.email} class="sm:col-span-2">
+      {#snippet children(f)}<Input id="owner-email" type="email" bind:value={email} autocomplete="email" aria-describedby={f.describedBy} aria-invalid={f.invalid} />{/snippet}
+    </FormField>
+    <PasswordFields id="owner-password" bind:password bind:confirm {errors} disabled={submitting} />
+    <!-- Enter submits from every field; the visible button is the wizard's own. -->
+    <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Create owner</button>
+  </form>
 {/if}

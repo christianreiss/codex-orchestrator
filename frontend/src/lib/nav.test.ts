@@ -14,7 +14,7 @@ registerHooks({
 });
 
 const navModule: string = "./nav.ts";
-const { HUBS, MOBILE_NAV_OVERFLOW, MOBILE_NAV_PRIMARY, NAV, NAV_FOOTER, NAV_SECTIONS, getBreadcrumbs, isActive } =
+const { MOBILE_NAV_PRIMARY, NAV, RAIL, SETTINGS_SECTIONS, areaFor, getBreadcrumbs, inSettings, isActive, isRailActive, isSettingsEntryActive, navItem, railMark } =
   (await import(navModule)) as typeof import("./nav");
 
 function item(id: string): NavItem {
@@ -24,42 +24,37 @@ function item(id: string): NavItem {
 }
 
 describe("route registry", () => {
-  it("groups the planned operator tasks into nine rail hubs", () => {
-    assert.deepEqual(NAV_SECTIONS.map((section) => section.label), ["Operate", "Configure"]);
-    assert.deepEqual(NAV_SECTIONS.flatMap((section) => section.hubs).map((hub) => hub.id), [
-      "overview", "hosts", "agents", "projects", "coordination", "activity", "providers", "library", "access",
+  it("lists every destination of the sidebar under its plain name, in one level", () => {
+    assert.deepEqual(RAIL.map((group) => [group.label, group.items.map((entry) => entry.id)]), [
+      [undefined, ["overview", "agents", "projects", "hosts", "provider-accounts"]],
+      ["Automation", ["workflows", "plans", "schedules"]],
+      ["Between agents", ["agent-messaging", "git-director", "transfers", "advisor"]],
+      ["Knowledge", ["library", "secrets"]],
+      ["System", ["activity", "reports", "settings"]],
     ]);
-    assert.deepEqual(HUBS.map((hub) => [hub.id, hub.items.map((entry) => entry.id)]), [
-      ["overview", ["overview"]],
-      ["hosts", ["hosts"]],
-      ["agents", ["agents"]],
-      ["projects", ["projects", "project-questions", "project-changelog"]],
-      ["coordination", ["agent-messaging", "schedules", "git-director", "transfers", "advisor", "workflows", "plans"]],
-      ["activity", ["activity", "reports"]],
-      ["providers", ["provider-accounts", "engines", "limits"]],
-      ["library", ["library"]],
-      ["access", ["people", "api-keys", "connectors", "external-clients", "secrets", "settings"]],
-    ]);
-    assert.deepEqual(NAV_FOOTER.map((entry) => entry.id), ["manual", "account"]);
   });
 
-  it("owns every page in exactly one hub or the footer, with a unique id and route", () => {
-    const hubbed = HUBS.flatMap((hub) => hub.items);
-    assert.equal(new Set(hubbed).size, hubbed.length, "a page appears in two hubs");
-    assert.deepEqual(
-      [...hubbed, ...NAV_FOOTER].map((entry) => entry.id).sort(),
-      NAV.map((entry) => entry.id).sort(),
-    );
-    assert.equal(new Set(NAV.map((entry) => entry.id)).size, NAV.length);
-    assert.equal(new Set(NAV.map((entry) => entry.route)).size, NAV.length);
-    for (const hub of HUBS) {
-      assert.ok(hub.items.length > 0, `${hub.id} has no pages`);
-      assert.equal(hub.route, hub.items[0]?.route, `${hub.id} should link to its first page`);
-    }
+  it("puts everything that is set into the settings menu, one entry per page or group", () => {
+    assert.deepEqual(SETTINGS_SECTIONS.map((section) => [section.label, section.entries.map((entry) => entry.href)]), [
+      ["Fleet", ["/settings?group=hosts", "/settings?group=agents", "/engines", "/limits", "/settings?group=terminal", "/settings?group=rollout", "/settings?group=retention"]],
+      ["Access", ["/people", "/api-keys", "/connectors", "/external-clients"]],
+      ["You", ["/account"]],
+    ]);
+    const listed = SETTINGS_SECTIONS.flatMap((section) => section.entries).flatMap((entry) => (entry.item ? [entry.item.id] : []));
+    assert.deepEqual(listed.sort(), NAV.filter((entry) => entry.parent === "settings").map((entry) => entry.id).sort());
+    for (const entry of SETTINGS_SECTIONS.flatMap((section) => section.entries)) assert.ok(entry.description, `${entry.id} has no line for the index`);
+  });
+
+  it("gives every page exactly one place, a unique id and a unique route", () => {
     for (const entry of NAV) {
+      assert.equal([entry.rail, entry.parent, entry.help].filter(Boolean).length, 1, `${entry.id} needs exactly one place`);
+      if (entry.parent) assert.ok(item(entry.parent).rail, `${entry.id} belongs to a page that is not in the sidebar`);
       assert.ok(entry.keywords.length > 0, `${entry.id} has no command-palette keywords`);
       assert.ok(entry.description.length > 0, `${entry.id} has no description`);
+      assert.ok(entry.description.length <= 60, `${entry.id}: a description is one short line (${entry.description.length} characters)`);
     }
+    assert.equal(new Set(NAV.map((entry) => entry.id)).size, NAV.length);
+    assert.equal(new Set(NAV.map((entry) => entry.route)).size, NAV.length);
   });
 
   it("keeps the retired Quick Settings page out of the registry", () => {
@@ -77,33 +72,56 @@ describe("route registry", () => {
     assert.equal(isActive(item("engines"), "/engines#claude-client"), false);
     assert.equal(isActive(item("account"), "/account"), true);
     assert.equal(isActive(item("account"), "/accounting"), false);
+    // The provider accounts and the operator's own account are two pages.
+    assert.equal(isActive(item("account"), "/accounts"), false);
   });
 
-  it("lights the rail hub for any page it owns, including detail routes", () => {
-    const hubIdFor = (path: string) => HUBS.find((hub) => isActive(hub, path))?.id;
-    assert.equal(hubIdFor("/agents"), "agents");
-    assert.equal(hubIdFor("/people"), "access");
-    assert.equal(hubIdFor("/api-keys"), "access");
-    assert.equal(hubIdFor("/secrets"), "access");
-    assert.equal(hubIdFor("/settings"), "access");
-    assert.equal(hubIdFor("/connectors"), "access");
-    assert.equal(hubIdFor("/external-clients"), "access");
-    assert.equal(hubIdFor("/activity"), "activity");
-    assert.equal(hubIdFor("/reports"), "activity");
-    assert.equal(hubIdFor("/library/skills/deploy-bot"), "library");
-    assert.equal(hubIdFor("/engines"), "providers");
-    assert.equal(hubIdFor("/hosts/42"), "hosts");
-    assert.equal(hubIdFor("/account"), undefined);
-    assert.equal(isActive(HUBS.find((hub) => hub.id === "coordination")!, "/git-director"), true);
-    assert.equal(isActive(HUBS.find((hub) => hub.id === "coordination")!, "/git-directorx"), false);
+  it("lights exactly one sidebar entry for any page, the one it belongs to", () => {
+    const lit = (path: string) => RAIL.flatMap((group) => group.items).filter((entry) => isRailActive(entry, path)).map((entry) => entry.id);
+    for (const [path, id] of [
+      ["/agents", "agents"], ["/hosts/42", "hosts"], ["/accounts", "provider-accounts"], ["/secrets", "secrets"],
+      ["/projects/fleet/board", "projects"], ["/project-questions", "projects"], ["/project-changelog", "projects"],
+      ["/library/skills/deploy-bot", "library"], ["/git-director", "git-director"], ["/activity", "activity"], ["/reports", "reports"],
+      ["/settings", "settings"], ["/people", "settings"], ["/api-keys", "settings"], ["/connectors", "settings"],
+      ["/external-clients", "settings"], ["/engines", "settings"], ["/limits", "settings"], ["/account", "settings"],
+    ] as const) assert.deepEqual(lit(path), [id], path);
+    assert.deepEqual(lit("/manual"), []);
+    assert.deepEqual(lit("/git-directorx"), []);
+  });
+
+  it("calls an entry the current page only where its own link leads", () => {
+    assert.equal(railMark(item("hosts"), "/hosts/42", null), "page");
+    assert.equal(railMark(item("hosts"), "/agents", null), undefined);
+    assert.equal(railMark(item("settings"), "/settings", null), "page");
+    // The settings menu marks the group and the page; the sidebar entry only holds them.
+    assert.equal(railMark(item("settings"), "/settings", "rollout"), "true");
+    assert.equal(railMark(item("settings"), "/people", null), "true");
+    assert.equal(railMark(item("projects"), "/project-questions", null), "true");
+  });
+
+  it("knows where the settings menu stands and which entry it lights", () => {
+    for (const path of ["/settings", "/engines", "/limits", "/people", "/account"]) assert.equal(inSettings(path), true, path);
+    for (const path of ["/hosts", "/accounts", "/secrets", "/manual"]) assert.equal(inSettings(path), false, path);
+    const lit = (path: string, group: string | null) => SETTINGS_SECTIONS.flatMap((section) => section.entries).filter((entry) => isSettingsEntryActive(entry, path, group)).map((entry) => entry.id);
+    assert.deepEqual(lit("/settings", "agents"), ["settings-agents"]);
+    assert.deepEqual(lit("/settings", null), []);
+    assert.deepEqual(lit("/settings", "nope"), []);
+    assert.deepEqual(lit("/limits", null), ["limits"]);
+  });
+
+  it("gives an area with several pages a tab row and leaves single pages without one", () => {
+    const tabs = (path: string) => areaFor(path).map((entry) => entry.label);
+    assert.deepEqual(tabs("/projects"), ["Projects", "Questions", "Changelog"]);
+    assert.deepEqual(tabs("/project-questions"), ["Projects", "Questions", "Changelog"]);
+    assert.deepEqual(tabs("/projects/fleet/board"), [], "a project has its own tabs");
+    assert.deepEqual(tabs("/hosts"), []);
+    assert.deepEqual(tabs("/settings"), []);
+    assert.deepEqual(tabs("/engines"), []);
   });
 
   it("keeps exactly four frequent destinations in the mobile bar", () => {
-    assert.deepEqual(MOBILE_NAV_PRIMARY.map((entry) => entry.id), ["overview", "hosts", "projects", "agents"]);
-    assert.deepEqual(
-      [...MOBILE_NAV_PRIMARY, ...MOBILE_NAV_OVERFLOW].map((entry) => entry.id).sort(),
-      HUBS.map((entry) => entry.id).sort(),
-    );
+    assert.deepEqual(MOBILE_NAV_PRIMARY.map((entry) => entry.id), ["overview", "agents", "projects", "hosts"]);
+    assert.throws(() => navItem("nope"));
   });
 });
 
@@ -125,17 +143,14 @@ describe("labels say what the page is", () => {
     }
   });
 
-  it("gives every page of a multi-page hub its own icon, distinct from the hub's", () => {
-    for (const hub of HUBS.filter((candidate) => candidate.items.length > 1)) {
-      const icons = hub.items.map((entry) => entry.icon);
-      assert.equal(new Set(icons).size, icons.length, `${hub.id} repeats an icon among its pages`);
-      assert.ok(!icons.includes(hub.icon), `${hub.id} reuses its own icon for a page`);
+  it("gives every sidebar entry and every settings entry its own icon", () => {
+    for (const icons of [RAIL.flatMap((group) => group.items).map((entry) => entry.icon), SETTINGS_SECTIONS.flatMap((section) => section.entries).map((entry) => entry.icon)]) {
+      assert.equal(new Set(icons).size, icons.length, "an icon is used twice in one list");
     }
   });
 
   it("describes the Overview as the place for what needs the operator", () => {
     assert.match(item("overview").description, /needs you/i);
-    assert.match(HUBS.find((hub) => hub.id === "overview")!.description, /needs you/i);
   });
 });
 
@@ -143,11 +158,13 @@ describe("location text", () => {
   const trail = (...at: Parameters<typeof getBreadcrumbs>) => getBreadcrumbs(...at).map((crumb) => crumb.label).join(" / ");
 
   it("uses direct task labels and preserves useful detail breadcrumbs", () => {
-    assert.equal(trail("/engines"), "Engines");
-    assert.equal(trail("/people"), "People");
-    assert.equal(trail("/api-keys"), "API keys");
+    assert.equal(trail("/engines"), "Settings / Engines");
+    assert.equal(trail("/people"), "Settings / People");
+    assert.equal(trail("/api-keys"), "Settings / API keys");
+    assert.equal(trail("/settings"), "Settings");
+    assert.deepEqual(getBreadcrumbs("/settings", "Retention"), [{ label: "Settings", route: "/settings" }, { label: "Retention" }]);
     assert.equal(trail("/library/skills/deploy-bot"), "Library / Skills / Deploy bot");
-    assert.equal(trail("/library/agent-rules"), "Library / Agent rules");
+    assert.equal(trail("/library/agent-rules"), "Library");
     assert.equal(trail("/library/output-styles/concise"), "Library / Reply styles / Concise");
     assert.equal(trail("/projects/fleet/board"), "Projects / Fleet / Board");
     assert.equal(trail("/projects/fleet/slop"), "Projects / Fleet / Design review");
@@ -184,7 +201,6 @@ describe("navigation targets", () => {
   });
 });
 
-it("keeps workflows within Coordination and names deep report locations", () => {
+it("names deep report locations", () => {
   assert.deepEqual(getBreadcrumbs("/workflows/runs/run-id"), [{label:"Workflows",route:"/workflows"},{label:"Runs",route:"/workflows/runs"},{label:"Run report"}]);
-  assert.equal(NAV.find(item=>item.id==="workflows")?.group,"coordination");
 });

@@ -78,9 +78,9 @@ test("the header says one state word with the running time, and infrastructure m
   await open(page);
   await expect(detail(page).locator("[data-agent-state]")).toHaveText(/^Working 2m \d+s$/);
   await expect(detail(page)).not.toContainText(/relay|heartbeat|#afk/i);
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Agent info" }).click();
+  await page.getByRole("button", { name: "Agent info", exact: true }).click();
   const info = page.getByRole("dialog", { name: "Agent info" });
+  await info.getByRole("button", { name: "Technical details" }).click();
   await expect(info).toContainText("Relay");
   await expect(info).toContainText(ID);
 });
@@ -147,9 +147,9 @@ test("an open supervision notice offers Mark resolved, which posts the resolve r
 });
 
 // 2026-12-15: an important message stayed red for good. It now asks once:
-// red until "Got it", then an ordinary message with a muted marker, also
+// amber until "Got it", then an ordinary message with a muted marker, also
 // after a reload. Opening and reading the conversation acknowledges nothing.
-test("an important message stays red until Got it, then reads as an ordinary message after a reload", async ({ page }) => {
+test("an important message stays amber until Got it, then reads as an ordinary message after a reload", async ({ page }) => {
   const state = await fixtures(page);
   const important = { cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "Release notes are ready: read them before you deploy.", important: true }, created_at: ago(60_000) };
   const plain = { cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "Routine progress update." }, created_at: ago(50_000) };
@@ -168,7 +168,7 @@ test("an important message stays red until Got it, then reads as an ordinary mes
   await open(page);
   const message = page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" });
   await expect(message).toContainText("Release notes are ready");
-  await expect(message).toHaveClass(/border-destructive/);
+  await expect(message).toHaveClass(/bg-warning-muted/);
   await expect(page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Routine progress" }).getByRole("button", { name: "Got it" })).toHaveCount(0);
   await expect(new AxeBuilder({ page }).include("#client-detail").analyze().then((r) => r.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")))).resolves.toEqual([]);
   expect(state.posts.filter((post) => post.path === path)).toHaveLength(0);
@@ -183,14 +183,14 @@ test("an important message stays red until Got it, then reads as an ordinary mes
   await expect.poll(() => state.posts.find((post) => post.path === path)?.body).toEqual({ event_cursor: important.cursor });
   const settled = page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Release notes are ready" });
   await expect(settled).toBeVisible();
-  await expect(settled).not.toHaveClass(/border-destructive/);
+  await expect(settled).not.toHaveClass(/bg-warning-muted/);
   await expect(settled.getByText("Important", { exact: true })).toBeVisible();
   await expect(settled.getByRole("button", { name: "Got it" })).toHaveCount(0);
   await expect(page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" })).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Dora", level: 2 })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Release notes are ready" })).not.toHaveClass(/border-destructive/);
+  await expect(page.getByRole("article", { name: "Message from Dora" }).filter({ hasText: "Release notes are ready" })).not.toHaveClass(/bg-warning-muted/);
   await expect(page.getByRole("article", { name: "Important message from Dora" }).filter({ hasText: "Release notes" })).toHaveCount(0);
   expect(state.posts.filter((post) => post.path === path)).toHaveLength(1);
 });
@@ -260,7 +260,6 @@ test("a busy agent takes messages, but its question waits until it is ready", as
   await expect(bar.getByRole("button", { name: "Merge" })).toBeDisabled();
   await expect(bar).toContainText("typed text goes through now");
   // Typed text is taken: the server holds it and delivers it as the answer to the open question.
-  await expect(bar.getByRole("button", { name: "Type answer" })).toBeEnabled();
   await page.getByLabel("Message this agent").fill("Merge after lunch");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => state.posts.some((post) => post.path.endsWith("/messages") && post.body.content === "Merge after lunch")).toBe(true);
@@ -273,7 +272,7 @@ test("a busy agent takes messages, but its question waits until it is ready", as
 });
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`the decision bar uses the attention tone, clamps a long question and offers Type answer (${scheme})`, async ({ page }, info) => {
+  test(`the decision bar uses the attention tone, clamps a long question and points at the text field (${scheme})`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: scheme });
     const state = await fixtures(page);
@@ -282,14 +281,16 @@ for (const scheme of ["light", "dark"] as const) {
     state.events = [own("Earlier note", "m1", delivery("replied", { replied_at: ago(2_000) }))];
     await open(page);
     const bar = page.getByRole("region", { name: "Question", exact: true });
-    await expect(bar).toHaveClass(/bg-warning-muted/);
+    // Amber is the mark, not the card: the question itself reads in the text ink.
+    await expect(bar.locator('[data-status="attention"]')).toBeVisible();
     await expect(bar).not.toContainText("Your answer");
     await bar.getByRole("button", { name: "Show the whole question" }).click();
     await expect(bar.getByRole("button", { name: "Show less" })).toBeVisible();
     const deploy = bar.getByRole("button", { name: "Deploy" });
     expect((await deploy.boundingBox())!.height).toBeGreaterThanOrEqual(36);
-    await bar.getByRole("button", { name: "Type answer" }).click();
-    await expect(page.getByLabel("Message this agent")).toBeFocused();
+    // Only answers are buttons; the field below takes a typed one.
+    await expect(bar).toContainText("Or type your own answer below.");
+    await expect(bar.getByRole("button")).toHaveText(["Show less", "Deploy", "Wait"]);
     await expect(page.getByLabel("Message this agent")).toHaveAttribute("placeholder", "Your answer");
     await deploy.click();
     await expect.poll(() => state.posts.some((post) => post.path.endsWith("/prompts/q2/answer") && post.body.answer === "deploy" && post.body.version === 4)).toBe(true);
@@ -412,6 +413,21 @@ test("a long timeline and a long list scroll inside themselves, never the page",
   expect(await overflow(page)).toEqual({ main: 0, document: 0 });
 });
 
+test("a table wider than a phone scrolls in its own box, also with the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await fixtures(page);
+  const text = "| State | Contract test | Provider answer | Ledger entry | Owner |\n|---|---|---|---|---|\n| requested | refund.requested.spec | 202 Accepted | reserved | payments |";
+  state.events = [{ cursor: ++cursor, session_id: ID, type: "assistant_message", source: "engine", payload: { text }, created_at: ago(5_000) }];
+  await open(page);
+  const table = page.getByRole("article").locator("table");
+  await expect(table).toHaveAttribute("tabindex", "0");
+  await table.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => table.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  const timeline = page.getByRole("region", { name: "Session timeline" });
+  expect(await timeline.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+});
+
 test("Enter sends the message and Shift+Enter adds a line", async ({ page }) => {
   const state = await fixtures(page);
   await open(page);
@@ -466,20 +482,4 @@ test("the conversation list folds to icons, keeps the choice after a reload and 
   expect((await new AxeBuilder({ page }).include("#conversation-list-items").analyze()).violations).toEqual([]);
   await list.getByRole("button", { name: "Expand conversation list" }).click();
   await expect.poll(width).toBeGreaterThan(300);
-});
-
-test("the chat runs to the bottom edge only where a composer makes room for the launcher", async ({ page }) => {
-  await page.setViewportSize({ width: 768, height: 900 });
-  await fixtures(page);
-  const bottom = () => page.locator("main.app-main").evaluate((main) => parseFloat(getComputedStyle(main).paddingBottom));
-  // The launcher itself is stood in: the rule keys on its class.
-  const launcher = () => page.evaluate(() => { const stub = document.createElement("div"); stub.className = "chatty-launcher"; document.body.append(stub); });
-  await page.goto("/admin/agents");
-  await expect(page.getByRole("region", { name: "Conversation list" })).toBeVisible({ timeout: 15_000 });
-  await launcher();
-  expect(await bottom()).toBeGreaterThan(80);
-  await open(page);
-  await launcher();
-  await expect(page.locator("#portal-composer")).toBeVisible();
-  expect(await bottom()).toBe(12);
 });

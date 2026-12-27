@@ -15,10 +15,9 @@ function block(anchor: string, from = 0): Tokens {
   const open = css.indexOf("{", start); const close = css.indexOf("}", open);
   return Object.fromEntries([...css.slice(open + 1, close).matchAll(/--([\w-]+):\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
 }
-const light = block(":root {");
+const light = block(":root, .light {");
 const darkBlock = block(".dark {");
 const dark = { ...light, ...darkBlock };
-const sidebar = { ...dark, ...block(".sidebar-surface {") };
 function rgb(value: string): [number, number, number] {
   const match = /^(\d+)\s+(\d+)%\s+(\d+)%$/.exec(value); assert.ok(match, `invalid HSL token ${value}`);
   const [h, s, l] = [Number(match[1]), Number(match[2]) / 100, Number(match[3]) / 100];
@@ -112,7 +111,7 @@ function cvdDeltaE(a: string, b: string): { value: number; kind: Deficiency } {
  * other personas (gate 15); the worst simulated deficiency against warning and danger (gate 8) and
  * against the other personas (gate 6).
  */
-const GROK_MARGINS = { light: { contrast: 3.9, normal: 19.7, cvdStatus: 14.5, cvdPersonas: 14.8 }, dark: { contrast: 4.8, normal: 20.9, cvdStatus: 10.1, cvdPersonas: 18.8 } };
+const GROK_MARGINS = { light: { contrast: 4, normal: 19.9, cvdStatus: 14.2, cvdPersonas: 14.8 }, dark: { contrast: 4.6, normal: 20.3, cvdStatus: 10.9, cvdPersonas: 18.8 } };
 describe("colour arithmetic shared with the Android and terminal palette tests", () => {
   it("matches Sharma, Wu and Dalal's CIEDE2000 test pairs 1, 2, 7 and 11", () => {
     const pairs: Array<[Lab, Lab, number]> = [
@@ -142,12 +141,12 @@ describe("neutral theme contrast", () => {
         assert.ok(contrast(tokens[`${status}-muted-foreground`]!, tokens[`${status}-muted`]!) >= 4.5,
           `${name}: ${status} toast text on its muted surface`);
       }
-      for (const surface of ["background", "card", "popover", "sidebar-bg"]) {
-        for (const opacity of [.8, .9]) {
-          assert.ok(contrast(tokens["destructive-foreground"]!, tokens.destructive!, opacity, tokens[surface]!) >= 4.5,
-            `${name}: destructive hover at ${opacity} on ${surface}`);
+      for (const surface of ["background", "card", "popover"]) {
+        for (const fill of ["primary", "destructive"]) {
+          assert.ok(contrast(tokens[`${fill}-foreground`]!, tokens[fill]!, .9, tokens[surface]!) >= 4.5, `${name}: ${fill} button under the pointer on ${surface}`);
         }
       }
+      assert.ok(contrast(tokens["attention-foreground"]!, tokens.attention!) >= 7, `${name}: the count that needs you`);
     });
   }
   it("does not ship branded palette selectors or decorative serif faces", () => {
@@ -170,7 +169,7 @@ describe("neutral theme contrast", () => {
   const quietInks = (mode: string, tokens: Tokens) => {
     const quiet = [["muted-foreground", tokens["muted-foreground"]!]] as Array<[string, string]>;
     // The increased-contrast quiet ink is a quiet ink too (and TopologyGraph's unknown-engine colour).
-    const more = block(mode === "light" ? ":root {" : ".dark {", css.indexOf("@media (prefers-contrast: more)"));
+    const more = block(mode === "light" ? ":root, .light {" : ".dark {", css.indexOf("@media (prefers-contrast: more)"));
     if (more["muted-foreground"]) quiet.push(["muted-foreground (more contrast)", more["muted-foreground"]]);
     return quiet;
   };
@@ -224,7 +223,7 @@ describe("neutral theme contrast", () => {
     }
   });
   it("records the margins of the chosen Grok pair (#78775E light, #9B9931 dark)", () => {
-    // Computed 2026-12-14 with this file's arithmetic (light re-picked for the success floor, review 2
+    // Computed 2026-12-27 for the console's new palette with this file's arithmetic (light re-picked for the success floor, review 2
     // P1-11); a later token change that eats a margin fails here.
     const grok = { light: light["persona-grok"]!, dark: dark["persona-grok"]! };
     const margins = Object.fromEntries(Object.entries(grok).map(([mode, value]) => {
@@ -250,9 +249,9 @@ describe("neutral theme contrast", () => {
       }
     }
   });
-  // Memory Atlas category hues are flat hexes shared by both themes; each edge,
-  // border and minimap mark must clear the 3:1 graphical-object floor everywhere.
-  it("keeps every graph palette hue visible on light and dark surfaces", () => {
+  // The pace chart's hues are flat hexes shared by both themes; each line must clear
+  // the 3:1 graphical-object floor on every surface.
+  it("keeps every chart hue visible on light and dark surfaces", () => {
     const palette = readFileSync(resolve(ROOT, "frontend/src/lib/constants/graph-palette.ts"), "utf8");
     const hexes = [...palette.matchAll(/^(?:export )?const (\w+) = "(#[0-9a-f]{6})"/gim)].map((match) => [match[1]!, match[2]!] as const);
     assert.ok(hexes.length >= 6, "graph palette hues not found");
@@ -264,23 +263,25 @@ describe("neutral theme contrast", () => {
       }
     }
   });
-  it("keeps navigation labels readable on its dark rail in every mode", () => {
-    assert.ok(contrast(sidebar["muted-foreground"]!, sidebar["sidebar-bg"]!) >= 4.5, "sidebar muted label contrast");
-    assert.ok(contrast(sidebar["sidebar-fg"]!, sidebar.card!) >= 4.5, "sidebar account contrast");
-    // The rail stays dark on a light page: its own tokens must not inherit the
-    // light theme's pale status surfaces.
-    const railBlock = block(".sidebar-surface {");
+  it("keeps the navigation readable on the canvas it lies on", () => {
     for (const [mode, tokens] of Object.entries({ light, dark })) {
-      const rail = { ...tokens, ...railBlock };
-      const bg = rail["sidebar-bg"]!;
       for (const label of ["muted-foreground", "foreground"]) {
-        assert.ok(contrast(rail[label]!, bg) >= 4.5, `${mode} rail: ${label}`);
-        assert.ok(contrast(rail[label]!, rail.muted!) >= 4.5, `${mode} rail: ${label} on a hovered row`);
+        assert.ok(contrast(tokens[label]!, tokens.canvas!) >= 4.5, `${mode}: ${label} on the canvas`);
+        assert.ok(contrast(tokens[label]!, tokens.secondary!) >= 4.5, `${mode}: ${label} on a row under the pointer`);
       }
-      assert.ok(contrast(rail.primary!, rail.primary!, .15, bg) >= 4.5, `${mode} rail: current page on its tint`);
-      for (const status of ["info", "warning", "destructive"]) {
-        assert.ok(contrast(rail[`${status}-muted-foreground`]!, rail[`${status}-muted`]!) >= 4.5, `${mode} rail: ${status} row text`);
-        assert.ok(contrast(rail[`${status}-foreground`]!, rail[status]!) >= 4.5, `${mode} rail: ${status} count badge`);
+      assert.ok(contrast(tokens["accent-foreground"]!, tokens.accent!) >= 4.5, `${mode}: the selected entry`);
+      assert.ok(contrast(tokens.primary!, tokens.card!) >= 4.5, `${mode}: the current page's icon`);
+      assert.ok(contrast(tokens.live!, tokens.card!) >= 3, `${mode}: the working dot`);
+    }
+  });
+  // A dot is all that marks a row for somebody who scans the list: it needs the floor of a graphical object on
+  // every surface a row can lie on, also under the pointer and while it is chosen.
+  it("keeps the dots of a list visible on every surface", () => {
+    for (const [mode, tokens] of Object.entries({ light, dark })) {
+      for (const mark of ["attention-mark", "input", "live", "destructive"]) {
+        for (const surface of ["background", "canvas", "card", "popover", "secondary", "muted", "accent"]) {
+          assert.ok(contrast(tokens[mark]!, tokens[surface]!) >= 3, `${mode}: ${mark} on ${surface} is ${contrast(tokens[mark]!, tokens[surface]!).toFixed(2)}`);
+        }
       }
     }
   });

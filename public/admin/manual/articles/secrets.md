@@ -2,29 +2,42 @@
 title: Secrets
 section: Admin workspace
 order: 210
-summary: The fleet credential store: module switch, metadata table, audited reveal, host ownership, and the secret_* MCP tools.
+summary: The fleet credential store: its switch, the list, revealing and revoking a value, who may change what, and the secret_* tools agents use.
 tags: [secrets, credentials, mcp]
-sources: api/src/routes/admin/secrets/index.ts, api/src/services/secrets.ts, api/src/services/mcp-tools.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(access)/secrets/+page.svelte, frontend/src/lib/components/secrets/SecretsSection.svelte, frontend/src/lib/components/secrets/SecretsList.svelte, frontend/src/lib/components/secrets/NewSecretDialog.svelte, frontend/src/lib/api/secrets.ts, frontend/src/lib/ws/events.ts
+sources: api/src/routes/admin/secrets/index.ts, api/src/services/secrets.ts, api/src/services/mcp-tools.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(access)/secrets/+page.svelte, frontend/src/lib/components/secrets/SecretsTable.svelte, frontend/src/lib/components/secrets/SecretSheet.svelte, frontend/src/lib/api/secrets.ts, frontend/src/lib/ws/events.ts
 ---
 
-**Secrets** (`/secrets`, a tab of **Access & Settings** next to People and API keys) is the fleet credential store: API tokens, database passwords, service accounts — working credentials that agents fetch over MCP instead of finding in env files, config files, or shell history. Values are encrypted at rest with the same keyring as canonical auth, and nothing on this page shows one without an explicit, audited reveal.
+**Secrets** (`/secrets`, in the *Knowledge* group) is the fleet's credential store: API tokens, database passwords, service accounts. Agents fetch them over MCP instead of finding them in env files, config files or shell history. Values are encrypted with the same keyring as the provider sign-ins, and the page shows one only after somebody asked for it, which is logged.
 
-## The module switch
+## The switch
 
-The **Store enabled** switch in the Secrets section header (`GET`/`POST /admin/secrets/state`, `secrets.manage`) turns the store on in one click; turning it off asks once, because `secret_get` then refuses every host at once. A note under the list says when the store is off or on but empty. While the module is on, hosts with MCP enabled receive the Secrets guidance in their managed `AGENTS.md` / `CLAUDE.md` and the five `secret_*` tools answer; while it is off, `secret_list` still responds so an agent can tell that the store is unavailable rather than empty.
+The settings icon in the title row opens **Secrets options** with the switch **Fleet secrets store** (`GET`/`POST /admin/secrets/state`, `secrets.manage`). One click turns the store on. Turning it off asks first, because every host is refused at once; what is stored stays. While it is off the page says so on top and offers **Turn on**.
 
-## The table
+While the store is on, hosts with MCP get the Secrets guidance in their managed `AGENTS.md` / `CLAUDE.md`, and the five `secret_*` tools answer. While it is off, `secret_list` still answers, so an agent can tell "off" from "empty".
 
-`GET /admin/secrets` (`secrets.read_metadata`, held by every role; `?include_deleted=1` adds retired rows) lists each secret's slug, description, tags and owner (the table's **Secret**, **Used for**, **Managed by**, and **Rotated** columns). Every working credential is available to Codex, Claude, Grok and Kimi Code. The owner shows as **Operator** for a secret created here (`source_host_id` is null — agents cannot rotate or delete it) or **Host #N** for one an agent stored through `secret_store` from that host. Values are never in the listing.
+## The list
 
-Controls, and the capability each needs:
+The list (`GET /admin/secrets`, `secrets.read_metadata`, every role; `?include_deleted=1` adds revoked ones) shows for each secret its name and slug, its purpose, who manages it and when its value last changed. The search also looks through the purpose and the tags. Every secret is there for all four engines.
 
-- **New secret** (`POST /admin/secrets`, `secrets.manage`) — slug (at most 96 characters), value, description, and tags (at most 32). Credentials are shared across all engines.
-- **Edit** (`PATCH /admin/secrets/{id}`, `secrets.manage`) — metadata and value; the body is strict and the slug is immutable.
-- **Reveal** (`POST /admin/secrets/{id}/reveal`, `secrets.reveal`) — returns the plaintext once. It is a `POST` rather than a `GET` on purpose, so a browser cannot prefetch, cache, or replay it, and it writes a `secret.revealed` audit event that is deliberately **not** broadcast: a human reading a credential is an audit fact, not a reason to nudge any UI into refetching.
-- **Revoke** (the row action that calls `DELETE /admin/secrets/{id}`, `secrets.manage`), after a confirmation.
+**Managed by** says who may change it from outside this page: **Operator** means it was created here, so agents can only read it; **A host** means an agent stored it with `secret_store`, and agents on that host may rotate or retire it.
 
-`secrets.reveal` and `secrets.manage` are owner/admin only; a fleet operator sees metadata and nothing else.
+## Adding and changing one
+
+**New secret** (`POST /admin/secrets`, `secrets.manage`) opens a sheet:
+
+- **Name**, and the **Slug** agents ask for it by. The slug follows the name until you write your own (at most 96 characters) and cannot be changed later.
+- **Value**.
+- **Purpose**: agents decide by this line whether it is the one they need.
+- **More options → Tags**, at most 32.
+
+A row opens the same sheet for an existing secret (`PATCH /admin/secrets/{id}`). Leave **Value** empty to keep the stored one; a new value replaces it, and agents get it on their next read.
+
+## Revealing and revoking
+
+- **Reveal** (the eye in the row, or **Reveal value** in the sheet; `POST /admin/secrets/{id}/reveal`, `secrets.reveal`) shows the value in a dialog that stays until you close it. It is a `POST` on purpose, so that a browser can neither prefetch nor cache it, and it writes the audit event `secret.revealed`. That event is not broadcast to other open consoles.
+- **Revoke** (the bin in the row, or in the sheet; `DELETE /admin/secrets/{id}`, `secrets.manage`) asks you to type the slug. The value is gone and agents are refused from their next read on. What an agent has already read stays in its transcript. The slug may be used again later.
+
+`secrets.reveal` and `secrets.manage` belong to owner and admin. Everybody else sees names and purposes and nothing more.
 
 ## How agents use it
 
@@ -40,9 +53,8 @@ The MCP tools are `secret_list` (no arguments; its `status` and `capabilities` r
 - api/src/services/secrets.ts (encrypted storage, host ownership)
 - api/src/services/mcp-tools.ts (`secret_list`, `secret_search`, `secret_get`, `secret_store`, `secret_delete`)
 - api/src/security/capabilities.ts, api/src/security/route-capabilities.ts (`secrets.read_metadata` / `secrets.reveal` / `secrets.manage`)
-- frontend/src/routes/(access)/secrets/+page.svelte (the Secrets page)
-- frontend/src/lib/components/secrets/SecretsSection.svelte (module switch, notes)
-- frontend/src/lib/components/secrets/SecretsList.svelte, frontend/src/lib/components/secrets/NewSecretDialog.svelte (rows, reveal, edit, revoke, creation form)
+- frontend/src/routes/(access)/secrets/+page.svelte (the page: switch, search, reveal and revoke dialogs)
+- frontend/src/lib/components/secrets/SecretsTable.svelte, frontend/src/lib/components/secrets/SecretSheet.svelte (the list, and the sheet that adds or changes one)
 - frontend/src/lib/api/secrets.ts (queries, owner labelling, tool-name hints)
 - frontend/src/lib/ws/events.ts (`secret.*` invalidations; `secret.revealed` intentionally absent)
 

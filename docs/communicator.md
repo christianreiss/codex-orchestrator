@@ -1146,18 +1146,14 @@ for the API process. This deployment uses one API instance; its connection view
 and invalidation bus are process-local. Restart recovery re-fetches authoritative
 content and reuses the existing durable message queues.
 
-## Live topology and control
+## Graph of connections and control
 
-The console's **Live Topology** page (`GET /admin/topology`) draws the server, the
+**Agents → Graph** in the console (`GET /admin/topology`) draws the server, the
 communicators connected to it and the agent sessions each one carries. The view is
 the connection set of the API process that answers, never a fleet-wide inference.
-Communicator labels show the full FQDN, without a username prefix or hostname
-shortening, and retain any runtime suffix used to distinguish connections.
-The ring and connection line of a communicator show its health.
-
-Connection lines keep their screen width while zooming: 4 px from server to
-communicator, 3 px to carried agents and 2.5 px to direct agents. Selecting a path
-adds 1 px of emphasis; status colors and dashed patterns distinguish link states.
+A communicator is labeled with its host's name and any runtime suffix used to
+distinguish connections. Dashed lines are quiet connections, dotted lines agents
+whose host is unknown.
 
 A session is shown under a communicator only on evidence: the API answered a
 `/host/agent-sessions/<id>/…` request for it (or its registration) below status 400
@@ -1172,21 +1168,15 @@ server directly. After a communicator reconnects, its sessions are re-attributed
 each next sends a qualifying request. An idle or offline session has no guaranteed
 15-second re-attribution deadline.
 
-Clouds are presentation only and require the same project and exact working
-directory on the same machine. Host membership alone never creates a cloud;
-separate worktrees stay separate even in the same project. Legacy Host or Project
-+ Host preferences migrate to Same project + directory. Project chats keep their
-full room membership; singleton directory groups have no outline. Multi-agent
-contours avoid unrelated node bodies, measured SVG labels and independent groups. They are
-hidden during node motion and recalculated after positions and font metrics settle.
-An obstacle can separate an outline into several pieces. If no outline can retain
-every member with clearance, or the sampling budget is exceeded, omit it and show
-an explanation; group chats and the equivalent list remain available.
+Outlines are presentation only and require at least two agents in the same project
+and exact working directory on the same machine. Host membership alone never
+creates one; separate worktrees stay separate even in the same project. When a
+group has no room for a clean outline, the legend says so; group chats and the
+list stay available.
 
-The graph separately offers **Host chats** for host rooms with more than one
-member. Opening one reuses the scope conversation and sends to the complete host
-room across projects/directories, not the filtered graph subset. The shortcuts
-remain available with clouds set to None and do not generate host envelopes.
+**Group chats** opens the room of everyone on a host or on a project (host rooms
+with more than one member). A message goes to the complete room across projects and
+directories, not to the filtered part of the graph.
 
 `POST /admin/communicators/{id}/disconnect` closes exactly one connection (WebSocket
 close code 4001) and answers `closed` once the socket's close handler has run, or
@@ -1208,7 +1198,7 @@ gone). One `client_message_id` runs once even when two requests arrive together;
 receives the first's outcome with `replayed: true`. A surviving client restarts a new owner, which
 describes itself with a different pid and `instance_id`.
 
-The page links a disconnected connection to a later one only on that identity: `same_process`
+The details of a disconnected connection link to a later one only on that identity: `same_process`
 (the same `instance_id` dialled again) or `same_runtime` (a different process announcing the
 same `runtime_id`, with the same host and OS user). A connection from the same host and user
 without a matching identity is listed as an unverified candidate, never as a successor,
@@ -1240,7 +1230,7 @@ through its normal signed-binary path. The client states its own level with
 `X-Cxx-Api: <integer>` on every wrapper and communicator request and as
 `api_version` in the `hello` frame. The server keeps these in process memory (per
 host and per live connection) so `GET /admin/communicator/api-version` and
-Settings > Host agent rollout can show how many hosts are below the minimum and below
+**Settings → Updates** can show how many hosts are below the minimum and below
 the current level. This applies identically to the Codex, Claude, Grok and Kimi
 personas, since they share one binary. An operator can raise the minimum without a
 deploy (`POST /admin/communicator/api-version`, `1 <= min_api <= api_version`);
@@ -1484,9 +1474,7 @@ The signed config's target version does not stand in for the running version.
 Older clients without the header retain the stored-version behavior; old and
 non-release callers still fail the existing communicator version gate.
 
-## Topology workspace and native stops
-
-The topology inspector opens technical fields on demand. Chat and Spawn reuse the Clients workspace; filters and collapsing change only presentation and never infer a parent. Color represents connection health.
+## Native stops
 
 Native-session process stop is a separate session-bridge protocol, not a communicator terminate frame. It binds to the wrapper's random process instance and the session binding generation and uses the negotiated state stream independently of model turns (only captured legacy processes retain polling during drain). Only the process-owning supervisor signals the native child (TERM, then KILL after five seconds). A communicator restart cannot retarget a stop. The wrapper's exit receipt is distinct from a transport close or a server-side record close. See the API contract for receipt and recovery semantics.
 

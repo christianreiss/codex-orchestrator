@@ -1,75 +1,81 @@
 <script lang="ts">
   /**
-   * One card on the board: number, title (two lines; the sheet has the rest),
-   * the prio word only when it is not normal, labels as neutral badges, the due
-   * date muted even when past, the holder line only while someone holds the card (a free card is the normal case, so it says nothing, C1), the question
-   * marker and an unmet dependency. Only "Waiting for you" carries the warning
-   * glyph and tone (C1); everything else is plain or muted words.
-   *
-   * The title is the card's link (opens the card sheet); dragging is offered
-   * only for fine pointers, with the sheet's Move as the equivalent path.
+   * One card as a raised sheet: its title first, then quietly its number, lane and labels, who holds it
+   * and when it is due. "Waiting for you" is its only amber (C1, BRD-1); a free card says nothing about
+   * a holder. The whole tile opens the card. A fine pointer can lift it; the sheet's Move is the equal path.
    */
-  import { WarningIcon } from "#lib/verdict/tone-icons.ts";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
-  import { holderWords, prioWord, waitingWords, waitsOnWords } from "./board-model";
+  import { StatusDot, Timestamp } from "#lib/components/page/index.ts";
   import type { BoardMember, CardSummary } from "#lib/api/board.ts";
+  import { cn } from "#lib/utils/cn.ts";
   import { formatTime } from "#lib/utils/format.ts";
+  import BoardPerson from "./BoardPerson.svelte";
+  import { holderWords, prioWord, waitingWords, waitsOnWords } from "./board-model.ts";
 
   type Props = {
     card: CardSummary;
     href: string;
     me: string | null;
     members: readonly BoardMember[] | undefined;
-    /** Show the real lane word (in the Questions lane, a card keeps its lane). */
+    /** How many of its questions wait for the operator, once the inbox is read. */
+    questions?: number;
+    /** Say the lane too: in the Questions lane a card keeps its own (BRD-2). */
     showLane?: boolean;
     draggable?: boolean;
+    /** This card is being dragged: its place stays, faded. */
+    lifted?: boolean;
     onOpen: (card: CardSummary) => void;
     onDragStart?: (card: CardSummary, event: DragEvent) => void;
+    onDragEnd?: () => void;
   };
-  let { card, href, me, members, showLane = false, draggable = false, onOpen, onDragStart }: Props = $props();
+  let { card, href, me, members, questions, showLane = false, draggable = false, lifted = false, onOpen, onDragStart, onDragEnd }: Props = $props();
 
-  const waiting = $derived(waitingWords(card, me, members));
+  const waiting = $derived(waitingWords(card, me, members, questions));
   const holder = $derived(holderWords(card.lease, members, me));
+  const holderLine = $derived([holder.text, card.lease?.role, holder.lapsesAt && `Lapses ${formatTime(holder.lapsesAt, { zone: false })}`].filter(Boolean).join(" · "));
   const prio = $derived(prioWord(card.prio));
   const waitsOn = $derived(waitsOnWords(card));
-  const headingId = $derived(`card-tile-${card.id}`);
-  // One string, so the separators keep their spaces (Svelte trims the edges of a block's text).
-  const holderSuffix = $derived(`${card.lease?.role ? ` · ${card.lease.role}` : ""}${holder.lapsesAt ? ` · Lapses ${formatTime(holder.lapsesAt)}` : ""}`);
+  const facts = $derived([showLane && card.column_title, ...card.labels].filter(Boolean));
+  const overdue = $derived(!!card.due_at && Date.parse(card.due_at) < Date.now());
+
+  /** The browser's drag picture is a copy of the tile, slightly turned, as if picked up. */
+  function start(event: DragEvent) {
+    const tile = event.currentTarget as HTMLElement;
+    const box = tile.getBoundingClientRect();
+    const copy = tile.cloneNode(true) as HTMLElement;
+    copy.classList.add("shadow-pop");
+    Object.assign(copy.style, { position: "fixed", top: "0", left: "-200vw", width: `${box.width}px`, rotate: "1.5deg" });
+    document.body.append(copy);
+    event.dataTransfer?.setDragImage(copy, event.clientX - box.left, event.clientY - box.top);
+    setTimeout(() => copy.remove());
+    onDragStart?.(card, event);
+  }
 </script>
 
 <article
-  class="min-w-0 space-y-1 rounded-md border border-border bg-card p-3 text-body-sm"
-  aria-labelledby={headingId}
+  class={cn("relative flex min-w-0 flex-col gap-1.5 rounded-lg bg-card px-3 py-2.5 text-body-sm text-muted-foreground shadow-hairline transition-[box-shadow,opacity,background-color] duration-operator", draggable ? "cursor-grab hover:shadow-pop active:cursor-grabbing" : "hover:bg-muted", lifted && "opacity-40")}
   draggable={draggable ? "true" : undefined}
-  ondragstart={(event) => onDragStart?.(card, event)}
+  ondragstart={start}
+  ondragend={onDragEnd}
   data-card={card.number}
 >
-  <h4 id={headingId} class="min-w-0 text-body font-medium">
+  <h4 class="min-w-0 text-body font-medium text-foreground">
+    <span class="sr-only">#{card.number}</span>
     <a
       {href}
-      class="line-clamp-2 break-words hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      draggable="false"
+      class="line-clamp-3 rounded-lg outline-hidden [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
       onclick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); onOpen(card); } }}
-    ><span class="text-muted-foreground tabular-nums">#{card.number}</span> {card.title}</a>
+    >{card.title}</a>
   </h4>
-  {#if showLane && card.column_title}<p class="text-muted-foreground">{card.column_title}</p>{/if}
-  {#if waiting}
-    {#if waiting.mine}
-      <p class="flex items-center gap-1 font-medium text-warning-muted-foreground"><WarningIcon class="h-4 w-4 shrink-0" aria-hidden="true" />{waiting.text}</p>
-    {:else}
-      <p class="text-muted-foreground">{waiting.text}</p>
-    {/if}
-  {/if}
-  {#if prio || card.labels.length || card.due_at}
-    <div class="flex flex-wrap items-center gap-1.5">
-      {#if prio}<span>{prio}</span>{/if}
-      {#each card.labels as label (label)}<Badge variant="outline">{label}</Badge>{/each}
-      {#if card.due_at}<span class="text-muted-foreground">Due <Timestamp value={card.due_at} compact /></span>{/if}
+  <p class="min-w-0 break-words"><span class="tabular-nums" aria-hidden="true">#{card.number}</span>{#if prio}{" · "}<span class={card.prio === "urgent" ? "font-medium text-foreground" : undefined}>{prio}</span>{/if}{#each facts as fact (fact)}{" · "}{fact}{/each}</p>
+  {#if waiting?.mine}<p class="flex items-center gap-1.5 font-medium text-warning"><StatusDot state="attention" />{waiting.text}</p>
+  {:else if waiting}<p>{waiting.text}</p>{/if}
+  {#if waitsOn}<p>{waitsOn}</p>{/if}
+  {#if card.blocked_reason}<p class="break-words">Blocked: {card.blocked_reason}</p>{/if}
+  {#if !holder.free || card.due_at}
+    <div class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+      {#if !holder.free}<div class="flex min-w-0 items-center gap-1.5"><BoardPerson id={card.lease?.holder_id ?? null} {members} /><span class="min-w-0 text-foreground">{holderLine}</span></div>{/if}
+      {#if card.due_at}<span class={cn("ml-auto whitespace-nowrap", holder.free && "ml-0", overdue && "font-medium text-foreground")}>Due <Timestamp value={card.due_at} compact /></span>{/if}
     </div>
   {/if}
-  {#if !holder.free}
-    <p class="text-muted-foreground"><span class="text-foreground">{holder.text}</span>{holderSuffix}</p>
-  {/if}
-  {#if waitsOn}<p class="text-muted-foreground">{waitsOn}</p>{/if}
-  {#if card.blocked_reason}<p class="break-words text-muted-foreground">Blocked: {card.blocked_reason}</p>{/if}
 </article>

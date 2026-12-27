@@ -7,12 +7,12 @@ import type { RoomListFilter } from "#lib/api/roomChats.ts";
 
 export type KindFilter = "all" | "agents" | "groups" | "projects" | "server";
 
-export const KIND_OPTIONS: readonly { value: KindFilter; label: string; hint: string }[] = [
-  { value: "all", label: "All", hint: "Agents, groups and projects" },
-  { value: "agents", label: "Agents", hint: "Direct conversations with single agents" },
-  { value: "groups", label: "Groups", hint: "Agent groups, including the announcement group All" },
-  { value: "projects", label: "Projects", hint: "Project and host rooms, conferences and shared rooms" },
-  { value: "server", label: "Server", hint: "Messages the server sent to agents, read only" },
+export const KIND_OPTIONS: readonly { value: KindFilter; label: string; /** What the word does not say. */ hint?: string }[] = [
+  { value: "all", label: "All" },
+  { value: "agents", label: "Agents" },
+  { value: "groups", label: "Groups", hint: "Made by agents" },
+  { value: "projects", label: "Projects", hint: "Hosts, conferences, your groups" },
+  { value: "server", label: "Server", hint: "Read only" },
 ];
 
 /** The URL value; anything unknown reads as All. */

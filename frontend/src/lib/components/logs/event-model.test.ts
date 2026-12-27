@@ -15,18 +15,33 @@ describe("url parsing", () => {
 });
 
 describe("paging", () => {
-  it("clamps the page and counts at least one", () => {
-    const items = Array.from({ length: 120 }, (_, i) => i);
+  it("counts at least one page", () => {
     assert.equal(model.pageCountFor(0), 1);
     assert.equal(model.pageCountFor(120), 3);
-    assert.equal(model.paginate(items, 3).length, 20);
-    assert.equal(model.paginate(items, 99).length, 20);
-    assert.equal(model.paginate(items, 0).length, 50);
   });
+});
 
-  it("stringifies and truncates details", () => {
-    assert.equal(model.detailsToString('{"a":1}'), '{"a":1}');
-    assert.equal(model.detailsToString(null), "");
-    assert.equal(model.truncate("abcdef", 4), "abc…");
+const row = (id: number, created_at: string | null) => ({ id, host_id: null, action: "x", created_at });
+
+describe("days", () => {
+  const now = new Date(2026, 10, 30, 9, 0);
+  it("groups by the reader's calendar day", () => {
+    const rows = [row(5, new Date(2026, 10, 30, 0, 1).toISOString()), row(4, new Date(2026, 10, 29, 23, 59).toISOString()), row(3, new Date(2026, 10, 29, 1, 0).toISOString()),
+      row(2, new Date(2026, 10, 12, 8, 0).toISOString()), row(1, new Date(2025, 11, 31, 8, 0).toISOString()), row(0, null)];
+    const days = model.byDay(rows, now, "en-GB");
+    assert.deepEqual(days.map((day) => [day.label, day.rows.length]), [["Today", 1], ["Yesterday", 2], ["Thursday 12 November", 1], ["Wednesday, 31 December 2025", 1], ["Unknown time", 1]]);
+  });
+});
+
+describe("arrivals", () => {
+  const rows = (...ids: number[]) => ids.map((id) => row(id, null));
+  it("counts what is new on top of the first page", () => {
+    assert.equal(model.arrivals({ rows: rows(3, 2, 1), total: 3 }, { rows: rows(5, 4, 3, 2, 1), total: 5 }, 1), 2);
+    assert.equal(model.arrivals({ rows: rows(3, 2, 1), total: 3 }, { rows: rows(3, 2, 1), total: 3 }, 1), 0);
+    // Old entries left the log at the same time: the total alone would hide the new one.
+    assert.equal(model.arrivals({ rows: rows(3, 2, 1), total: 9 }, { rows: rows(4, 3, 2), total: 9 }, 1), 1);
+  });
+  it("goes by the total on a later page, whose rows only moved down", () => {
+    assert.equal(model.arrivals({ rows: rows(3, 2), total: 60 }, { rows: rows(4, 3), total: 61 }, 2), 1);
   });
 });

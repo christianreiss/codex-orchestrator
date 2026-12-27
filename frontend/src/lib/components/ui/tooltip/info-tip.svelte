@@ -43,7 +43,7 @@
       {@render children()}
     </TooltipPrimitive.Trigger>
     <TooltipPrimitive.Portal>
-      <Content {side} class={cn("max-w-xs text-body-sm", contentClass)}>{@render content()}</Content>
+      <Content {side} class={cn("max-w-xs rounded-lg bg-popover px-3 py-2.5 font-normal text-popover-foreground", contentClass)}>{@render content()}</Content>
     </TooltipPrimitive.Portal>
   </TooltipPrimitive.Root>
 </TooltipPrimitive.Provider>

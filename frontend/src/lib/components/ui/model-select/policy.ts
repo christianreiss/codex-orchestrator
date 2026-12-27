@@ -32,5 +32,5 @@ export function filterModelOptions<T extends ModelOption>(options: T[], policy?:
  * (`gated_fallback` of the model defaults). `name` turns a model id into its label.
  */
 export function gatedFallbackText(fallback: { stored: string; rendered: string }, name: (id: string) => string = (id) => id): string {
-  return `The stored default ${name(fallback.stored)} is currently rendered as ${name(fallback.rendered)}: no CVP-verified Claude account is enabled. Mark an enabled Claude account as CVP-verified under Accounts to serve it again.`;
+  return `Hosts get ${name(fallback.rendered)} instead of ${name(fallback.stored)}: no enabled Claude account is marked as CVP-verified.`;
 }

@@ -83,8 +83,8 @@ host/engine policy and binding gates apply as for ordinary message retrieval.
 Handle a digest with `agent_listen`, without sending an acknowledgement reply.
 Completing its presentation marks members `digested` with `presented_at`; it
 never sets their `completed_at`, claims them as work, or asserts they were read.
-A substantive answer may refer to an original message. The dashboard links the
-digest and its retained originals; reveals remain explicit, permission-gated and
+A substantive answer may refer to an original message. **Messaging → Deliveries** links the
+digest and its retained originals; reading their text is permission-gated and
 audited.
 
 With the capability active, `agent_listen` returns `automatic`, `held_work` and

@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 // See format.test.ts: the variable hides the ".ts" extension from TypeScript.
 const cliVersionModule: string = "./cli-version.ts";
-const { supportsCli, withCliFloor, blockedModelsNote } = (await import(cliVersionModule)) as typeof import("./cli-version");
+const { supportsCli, withCliFloor } = (await import(cliVersionModule)) as typeof import("./cli-version");
 
 describe("supportsCli", () => {
   it("compares each part as a number", () => {
@@ -36,13 +36,8 @@ describe("blocked models", () => {
   const options = [{ label: "Sol", value: "sol" }, { label: "Terra", value: "terra" }, { label: "Luna", value: "luna" }, { label: "Astra", value: "astra" }];
   const at = (version: string | null) => withCliFloor(options, version, (model) => floors[model]);
 
-  it("names only the models this version cannot run, each with its own floor", () => {
-    assert.equal(blockedModelsNote(at("0.159.0"), "Codex CLI"), "Needs a newer Codex CLI than this host reports: Sol (0.166.0), Astra (0.177.1).");
-    assert.equal(blockedModelsNote(at("0.170.0"), "Codex CLI"), "Needs a newer Codex CLI than this host reports: Astra (0.177.1).");
-    assert.equal(blockedModelsNote(at("0.177.1"), "Codex CLI"), null);
-  });
-
-  it("disables exactly the models it names", () => {
+  it("disables only the models this version cannot run, each by its own floor", () => {
+    assert.deepEqual(at("0.159.0").filter((option) => option.disabled).map((option) => option.value), ["sol", "astra"]);
     assert.deepEqual(at("0.170.0").filter((option) => option.disabled).map((option) => option.value), ["astra"]);
     assert.deepEqual(at(null).filter((option) => option.disabled).map((option) => option.value), ["sol", "terra", "astra"]);
   });

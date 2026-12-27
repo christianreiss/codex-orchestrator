@@ -56,13 +56,17 @@ export function engineWindows(
   };
 }
 
-/** "Monthly: total 18% · code 16%": the windows beyond the two columns, in one line. */
+/** "Monthly 18% · code 16%": the windows beyond the two columns, short enough for one line of a column. */
 export function extraWindowsText(extra: readonly EngineWindow[]): string {
-  // Kimi's two monthly windows share their first word: "Monthly: total 18% · code 16%".
+  // Kimi's two monthly windows, "Monthly total" and "Monthly code", share their first word; the total goes by it alone.
   const words = extra.map((row) => row.short.split(" "));
   const shared = words.length > 1 && words.every((parts) => parts.length > 1 && parts[0] === words[0]![0]) ? words[0]![0]! : "";
-  const parts = extra.map((row, index) => `${shared ? words[index]!.slice(1).join(" ") : row.short} ${Math.round(row.value)}%`);
-  return shared ? `${shared}: ${parts.join(" · ")}` : parts.join(" · ");
+  const nameOf = (row: EngineWindow, index: number): string => {
+    if (!shared) return row.short;
+    const rest = words[index]!.slice(1).join(" ");
+    return index > 0 ? rest : rest === "total" ? shared : `${shared} ${rest}`;
+  };
+  return extra.map((row, index) => `${nameOf(row, index)} ${Math.round(row.value)}%`).join(" · ");
 }
 
 /** How a pool mean is read: "avg of 3", "avg of 2 of 3" (one usable account without a reading), or "" for one account. */
@@ -155,7 +159,8 @@ export function paceDetail(pace: Pick<EnginePace, "text"> & { verdict?: EnginePa
   const headline = pace.text?.headline?.trim() ?? "";
   if (!headline || headline === verdictLabel) return "";
   const prefix = `${verdictLabel}:`;
-  return headline.startsWith(prefix) ? headline.slice(prefix.length).trim() : headline;
+  // "52 points expire unused" would break in the narrow column; "52 points unused" says the same.
+  return (headline.startsWith(prefix) ? headline.slice(prefix.length).trim() : headline).replace(/ expire unused$/, " unused");
 }
 
 /* ---------- fleet tier ---------- */
@@ -211,7 +216,7 @@ export function hostBreakdown(kinds: readonly string[]): { total: number; online
 /**
  * Live agents as the Agents list counts them, split for the status bar: waiting for the operator
  * (the Needs-you rule, `needsOperatorListed`, first: an agent mid-turn that waits on an approval
- * waits on the operator), working a turn now, and idle. The three add up to `live`. A sleeping
+ * waits on the operator), working a turn now, and ready. The three add up to `live`. A sleeping
  * agent that needs you is in Needs you but not here: the bar counts live agents only.
  */
 export function agentBreakdown(sessions: readonly AgentSessionRow[], now = Date.now()): { live: number; working: number; segments: StatusSegment[] } {
@@ -223,8 +228,8 @@ export function agentBreakdown(sessions: readonly AgentSessionRow[], now = Date.
     working: working.length,
     segments: [
       { id: "working", label: "working", count: working.length, tone: "primary" },
-      { id: "needs-you", label: "need you", count: waiting.length, tone: "warning" },
-      { id: "idle", label: "idle", count: live.length - working.length - waiting.length, tone: "faint" },
+      { id: "needs-you", label: waiting.length === 1 ? "needs you" : "need you", count: waiting.length, tone: "warning" },
+      { id: "ready", label: "ready", count: live.length - working.length - waiting.length, tone: "faint" },
     ],
   };
 }

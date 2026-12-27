@@ -11,13 +11,18 @@ test('speech defaults and native limitations', async ({ page }) => {
     if(path === '/admin/speech-input') body={engines:Object.fromEntries(['codex','claude','grok','kimi'].map(e=>[e,{enabled:true,global:true,override:null,supported:e!=='kimi',control:e==='claude'?'native':e==='grok'?'shortcut':'unavailable'}]))};
     return route.fulfill({json:body});
   });
-  await page.goto('/admin/settings?group=rollout#speech-input');
+  await page.goto('/admin/settings?group=terminal#speech-input');
   const area=page.locator('#speech-input');
-  await expect(area).toContainText('Global default');
-  await expect(area).toContainText('Not supported by Kimi Code.');
-  await expect(area).toContainText('Cannot be set centrally in this CLI version.');
-  await expect(area).toContainText('Applies to Claude and Grok.');
-  // Only the rows something reads keep a control: Global, Claude and Grok.
+  const row=(name:string)=>area.locator('[data-row]').filter({hasText:name});
+  await expect(area.getByRole('combobox',{name:'Every engine'})).toHaveText('On');
+  await expect(area.getByRole('combobox',{name:'Claude'})).toHaveText('Default (on)');
+  await expect(area.getByRole('combobox',{name:'Grok'})).toHaveText('Default (on)');
+  // Only the rows something reads keep a control; the others say why there is none.
   await expect(area.getByRole('combobox')).toHaveCount(3);
-  for(const width of [1440,390]) { await page.setViewportSize({width,height:1000}); await area.screenshot({path:`test-results/speech-${width}.png`}); }
+  await expect(row('Kimi')).toContainText('Not supported');
+  await expect(row('Codex')).toContainText('Set in the client');
+  for(const width of [1440,390]) {
+    await page.setViewportSize({width,height:1000}); await area.screenshot({path:`test-results/speech-${width}.png`});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
 });

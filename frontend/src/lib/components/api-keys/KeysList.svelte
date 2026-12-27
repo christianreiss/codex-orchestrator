@@ -1,324 +1,238 @@
 <script lang="ts">
-  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
-  import Timestamp from "#lib/components/page/Timestamp.svelte";
   /**
-   * One list of every gateway key, with an API filter in place of four tabs.
-   * Keys stay namespaced per API on the server (`/admin/{openai|claude|grok|kimi}/keys`),
-   * so this merges the four queries and routes each mutation by the row's API.
+   * Every app key in one list: its name, the API it talks to, who answers and when it was last used. Keys
+   * that get no answer come first with their way out, keys that are off last. The server keeps the keys
+   * per API, so the four lists are merged here and every change goes to its own.
    */
-  import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import Plus from "@lucide/svelte/icons/plus";
+  import Power from "@lucide/svelte/icons/power";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import KeyRound from "@lucide/svelte/icons/key-round";
-  import Pencil from "@lucide/svelte/icons/pencil";
-  import Replace from "@lucide/svelte/icons/replace";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Switch } from "#lib/components/ui/switch/index.ts";
-  import { Badge } from "#lib/components/ui/badge/index.ts";
+  import SortableHead from "#lib/components/data-table/SortableHead.svelte";
+  import { DataTable, FilterMenu, FilterOptions, IconAction, RowFailure, Timestamp, Toolbar } from "#lib/components/page/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import * as Table from "#lib/components/ui/table/index.ts";
-  import { Toolbar, DataTable } from "#lib/components/page/index.ts";
-  import SortableHead from "#lib/components/data-table/SortableHead.svelte";
-  import RowActions from "#lib/components/data-table/RowActions.svelte";
-  import { keysApi, keyQueryKeys, engineLabel, isActive } from "#lib/api/keys.ts";
-  import type { AdminApiKey, ApiKeyEngine } from "#lib/api/types.ts";
-  import { providerKeysQuery } from "#lib/api/provider-keys.ts";
-  import BackendCell from "./BackendCell.svelte";
-  import BackendSheet from "./BackendSheet.svelte";
-  import SetAllBackendsSheet from "./SetAllBackendsSheet.svelte";
-  import { cn } from "#lib/utils/cn.ts";
-  import { summaryContext } from "./connection";
-  import EndpointSummary from "./EndpointSummary.svelte";
-  import { GATEWAY_SURFACES, backendSummary, effectiveRoute, engineDraft, keyApiLabel, keyDraft, keySurface, type BackendDraft } from "./gateway-model";
-  import { authStore } from "#lib/stores/auth.ts";
-  import { missingCapabilityReason } from "#lib/auth/capabilities.ts";
   import { loadFailure } from "#lib/api/access-denied.ts";
-  import { apiSurfacesQuery, apiSurfacesQueryKey } from "#lib/api/settings.ts";
+  import { isActive, keyQueryKeys, keysApi } from "#lib/api/keys.ts";
+  import { apiSurfacesQuery } from "#lib/api/settings.ts";
+  import type { AdminApiKey, ApiKeyEngine } from "#lib/api/types.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { relativeTime } from "#lib/utils/format.ts";
+  import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import { plural, type Verdict, type VerdictPart } from "#lib/verdict/verdict.ts";
+  import AnsweredBy from "./AnsweredBy.svelte";
+  import BackendSheet from "./BackendSheet.svelte";
+  import BackendWarning from "./BackendWarning.svelte";
+  import SetAllBackendsSheet from "./SetAllBackendsSheet.svelte";
+  import { summaryContext } from "./connection";
+  import { GATEWAY_SURFACES, backendSummary, effectiveRoute, engineDraft, keyApiLabel, keyDraft, keySurface, type BackendDraft } from "./gateway-model";
 
-  type Vendor = ApiKeyEngine | "all";
   type KeyRow = AdminApiKey & { format: ApiKeyEngine };
-  type Props = { vendor: Vendor; onCreate: () => void };
-  let { vendor = $bindable("all"), onCreate }: Props = $props();
-
-  const VENDORS: Array<{ value: Vendor; label: string }> = [
-    { value: "all", label: "All" },
-    ...GATEWAY_SURFACES.map((entry) => ({ value: entry.keys, label: entry.label })),
-  ];
+  type Props = {
+    /** "Set all to…" is open; its button is in the page's header. */
+    setAllOpen: boolean;
+    /** Why "Set all to…" cannot be used now; null when it can. */
+    setAllReason?: string | null;
+    /** The page's one line about the keys; null while they load and when there are none. */
+    verdict?: Verdict | null;
+  };
+  let { setAllOpen = $bindable(false), setAllReason = $bindable(null), verdict = $bindable(null) }: Props = $props();
 
   const qc = useQueryClient();
-  const openaiQuery = createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list("openai"), queryFn: () => keysApi.list("openai") }));
-  const claudeQuery = createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list("claude"), queryFn: () => keysApi.list("claude") }));
-  const grokQuery = createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list("grok"), queryFn: () => keysApi.list("grok") }));
-  const kimiQuery = createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list("kimi"), queryFn: () => keysApi.list("kimi") }));
-
-  let revokeOpen = $state(false);
-  let revokeTarget = $state<KeyRow | null>(null);
-  let editOpen = $state(false);
-  let editTarget = $state<KeyRow | null>(null);
-  let editDraft = $state.raw<BackendDraft | null>(null);
-  let setAllOpen = $state(false);
-  function edit(record: KeyRow, draft: BackendDraft | null = null) {
-    editTarget = record;
-    editDraft = draft;
-    editOpen = true;
-  }
-  // Editing a key is `keys.manage`; without it the action is disabled and says why.
-  const canManage = $derived($authStore.can("keys.manage"));
-  const filterState = new UrlFilters({ q: "" });
-  const search = $derived(filterState.values.q);
-  let sortKey = $state<"name" | "last_used">("name");
-  let sortDir = $state<"asc" | "desc">("asc");
-
-  const sources = $derived([
-    { engine: "openai" as const, q: openaiQuery },
-    { engine: "claude" as const, q: claudeQuery },
-    { engine: "grok" as const, q: grokQuery },
-    { engine: "kimi" as const, q: kimiQuery },
-  ]);
-  const scoped = $derived(sources.filter((entry) => vendor === "all" || entry.engine === vendor));
-  const loading = $derived(scoped.some((entry) => entry.q.isLoading));
-  const failure = $derived(scoped.find((entry) => entry.q.isError));
-  const error = $derived(failure ? loadFailure(failure.q.error, `Failed to load ${engineLabel(failure.engine)} keys`) : null);
-  const everyKey = $derived<KeyRow[]>(scoped.flatMap((entry) => (entry.q.data ?? []).map((record) => ({ ...record, format: entry.engine }))));
-  // Unlike other lists (INT-1), a key whose engine is switched off stays listed: this is where it is moved to another one (EX-4).
-  const fleet = useFleetEngines();
+  const listOf = (engine: ApiKeyEngine) => createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list(engine), queryFn: () => keysApi.list(engine) }));
+  const sources = GATEWAY_SURFACES.map((entry) => ({ engine: entry.keys, query: listOf(entry.keys) }));
   const surfaces = apiSurfacesQuery();
-  const surfaceOf = (record: KeyRow) => surfaces.data?.surfaces.find((row) => row.surface === keySurface(record.format));
-  const keysQuery = providerKeysQuery();
-  const summaryOf = (record: KeyRow) => backendSummary(effectiveRoute(record, surfaceOf(record)), surfaceOf(record), summaryContext($fleet.isEnabled, keysQuery.data?.keys));
+  const fleet = useFleetEngines();
+  const canManage = $derived($authStore.can("keys.manage"));
 
-  const q = $derived(search.trim().toLowerCase());
-  const rows = $derived.by(() => {
-    const filtered = q ? everyKey.filter((r) => r.name?.toLowerCase().includes(q) || r.key_prefix?.toLowerCase().includes(q)) : everyKey;
-    const dir = sortDir === "asc" ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      const cmp = sortKey === "name"
-        ? (a.name ?? "").localeCompare(b.name ?? "")
-        : (a.last_used_at ?? "").localeCompare(b.last_used_at ?? "");
-      return (cmp || (a.name ?? "").localeCompare(b.name ?? "") || a.id - b.id) * dir;
-    });
+  const filterState = new UrlFilters({ q: "", api: "" });
+  const q = $derived(filterState.values.q.trim().toLowerCase());
+  const api = $derived(GATEWAY_SURFACES.find((entry) => entry.keys === filterState.values.api) ?? null);
+
+  const scoped = $derived(sources.filter((entry) => !api || entry.engine === api.keys));
+  const loading = $derived(scoped.some((entry) => entry.query.isLoading));
+  const failure = $derived(scoped.find((entry) => entry.query.isError));
+  const error = $derived(failure ? loadFailure(failure.query.error, `Could not load the app keys of the ${keyApiLabel(failure.engine)} API`) : null);
+  const everyKey = $derived<KeyRow[]>(sources.flatMap((entry) => (entry.query.data ?? []).map((record) => ({ ...record, format: entry.engine }))));
+
+  // A key whose engine is switched off stays listed: this is where it moves to another one (EX-4).
+  const surfaceOf = (key: KeyRow) => surfaces.data?.surfaces.find((row) => row.surface === keySurface(key.format));
+  // The sheet names the provider key a route starts with; the list leaves it out.
+  const context = $derived(summaryContext($fleet.isEnabled, undefined));
+  const summaryOf = (key: KeyRow) => backendSummary(effectiveRoute(key, surfaceOf(key)), surfaceOf(key), context);
+  const own = (key: KeyRow) => keyDraft(key, surfaceOf(key)).mode !== "follow";
+  /** The usual is quiet: a subscription's logo says enough, and following the API is the rule. */
+  const answerDetail = (key: KeyRow) => { const summary = summaryOf(key); return [summary.engine ? "" : summary.detail, own(key) ? "Own choice" : ""].filter(Boolean).join(" · ") || undefined; };
+
+  const DAY = 86_400_000;
+  const expires = (key: KeyRow) => (key.expires_at ? Date.parse(key.expires_at) : Number.POSITIVE_INFINITY);
+  const expired = (key: KeyRow) => expires(key) < Date.now();
+  const works = (key: KeyRow) => isActive(key) && !expired(key);
+  /** Only the exception gets a word beside the name. */
+  const word = (key: KeyRow) => (expired(key) ? "Expired" : works(key) && expires(key) < Date.now() + 14 * DAY ? `Expires ${relativeTime(new Date(expires(key)))}` : null);
+
+  const GROUPS = { waiting: "Needs you", working: "Working", off: "Off" } as const;
+  type Group = keyof typeof GROUPS;
+  const groupOf = (key: KeyRow): Group => (!works(key) ? "off" : summaryOf(key).warning ? "waiting" : "working");
+  const RANK: Record<Group, number> = { waiting: 0, working: 1, off: 2 };
+
+  let sort = $state<{ key: "name" | "last_used"; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
+  const sortBy = (key: "name" | "last_used") => { sort = { key, dir: sort.key === key && sort.dir === "asc" ? "desc" : "asc" }; };
+  const byName = (a: KeyRow, b: KeyRow) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id;
+  const rows = $derived(everyKey
+    .filter((key) => (!api || key.format === api.keys) && (!q || [key.name, key.key_prefix].some((text) => text?.toLowerCase().includes(q))))
+    .sort((a, b) => RANK[groupOf(a)] - RANK[groupOf(b)] || (sort.key === "name" ? byName(a, b) : (a.last_used_at ?? "").localeCompare(b.last_used_at ?? "")) * (sort.dir === "asc" ? 1 : -1) || byName(a, b)));
+  const grouped = $derived(new Set(rows.map(groupOf)).size > 1 || rows.some((key) => groupOf(key) === "waiting"));
+
+  $effect(() => {
+    if (!everyKey.length || !surfaces.data || sources.some((entry) => !entry.query.data)) { verdict = null; return; }
+    const count = (group: Group) => everyKey.filter((key) => groupOf(key) === group).length;
+    const [waits, working, off] = [count("waiting"), count("working"), count("off")];
+    const parts: VerdictPart[] = [
+      ...(waits ? [{ text: plural(waits, "app key needs you", "app keys need you"), tone: "warning" as const }] : []),
+      ...(working || !waits ? [{ text: plural(working, "app key works", "app keys work"), tone: "muted" as const }] : []),
+      ...(off ? [{ text: `${off} off`, tone: "muted" as const }] : []),
+    ];
+    verdict = { lead: parts[0]!, parts: parts.slice(1) };
   });
-
-  // "Set all to…" works on the keys the list shows, so its scope names the filter and the search.
-  const totalKeys = $derived(sources.reduce((sum, entry) => sum + (entry.q.data?.length ?? 0), 0));
+  $effect(() => { setAllReason = loading || error || !surfaces.data ? "The keys and their APIs are not loaded." : rows.length === 0 ? "No key is listed." : null; });
+  /** "Set all to…" works on the listed keys, so its scope names the filter and the search. */
   const setAllScope = $derived.by(() => {
-    const filters = [...(vendor === "all" ? [] : [`API: ${vendorLabel(vendor)}`]), ...(q ? [`search: “${search.trim()}”`] : [])];
-    if (filters.length) return `${rows.length} of ${totalKeys} keys (${filters.join(", ")})`;
+    const filters = [...(api ? [`API: ${api.label}`] : []), ...(q ? [`search: “${filterState.values.q.trim()}”`] : [])];
+    if (filters.length) return `${rows.length} of ${everyKey.length} keys (${filters.join(", ")})`;
     return rows.length === 1 ? "The only key" : `All ${rows.length} keys`;
   });
-  const setAllReason = $derived(
-    !canManage ? missingCapabilityReason("keys.manage")
-      : loading || error || !surfaces.data ? "The keys and their APIs are not loaded."
-      : rows.length === 0 ? "No key is listed." : null,
-  );
 
-  function onSort(key: "name" | "last_used") {
-    if (sortKey === key) sortDir = sortDir === "asc" ? "desc" : "asc";
-    else { sortKey = key; sortDir = "asc"; }
-  }
+  let editOpen = $state(false);
+  let editing = $state<{ format: ApiKeyEngine; id: number } | null>(null);
+  let editDraft = $state.raw<BackendDraft | null>(null);
+  const edited = $derived(everyKey.find((key) => key.format === editing?.format && key.id === editing?.id) ?? null);
+  function edit(key: KeyRow, draft: BackendDraft | null = null): void { editing = { format: key.format, id: key.id }; editDraft = draft; editOpen = true; }
 
-  const toggleMutation = createMutation<unknown, Error, { engine: ApiKeyEngine; id: number; active: boolean }, { previousActive?: number | boolean }>(() => ({
+  type Target = { engine: ApiKeyEngine; id: number };
+  const toggleMutation = createMutation<unknown, Error, Target & { active: boolean }, { previous?: number | boolean }>(() => ({
+    meta: { inlineError: true },
     mutationFn: ({ engine, id, active }) => keysApi.toggle(engine, id, active),
     onMutate: async ({ engine, id, active }) => {
       const listKey = keyQueryKeys.list(engine);
       await qc.cancelQueries({ queryKey: listKey });
-      const previousActive = qc.getQueryData<AdminApiKey[]>(listKey)?.find((k) => k.id === id)?.is_active;
-      qc.setQueryData<AdminApiKey[]>(listKey, (current) => current?.map((k) => (k.id === id ? { ...k, is_active: active ? 1 : 0 } : k)));
-      return { previousActive };
+      const previous = qc.getQueryData<AdminApiKey[]>(listKey)?.find((key) => key.id === id)?.is_active;
+      qc.setQueryData<AdminApiKey[]>(listKey, (current) => current?.map((key) => (key.id === id ? { ...key, is_active: active ? 1 : 0 } : key)));
+      return { previous };
     },
-    onError: (err, vars, ctx) => {
+    onError: (_err, { engine, id }, context) => {
       // Patch only the row that failed so a concurrent change to another row survives.
-      qc.setQueryData<AdminApiKey[]>(keyQueryKeys.list(vars.engine), (current) =>
-        current?.map((k) => (k.id === vars.id && ctx?.previousActive !== undefined ? { ...k, is_active: ctx.previousActive } : k)),
-      );
-      toast.error(`Failed to ${vars.active ? "enable" : "disable"} key`, { description: err.message });
+      qc.setQueryData<AdminApiKey[]>(keyQueryKeys.list(engine), (current) => current?.map((key) => (key.id === id && context?.previous !== undefined ? { ...key, is_active: context.previous } : key)));
     },
-    onSuccess: (_data, vars) => toast.success(vars.active ? "Key enabled" : "Key disabled"),
-    onSettled: (_d, _e, vars) => void qc.invalidateQueries({ queryKey: keyQueryKeys.list(vars.engine) }),
+    onSuccess: (_data, { active }) => toast.success(active ? "Key turned on" : "Key turned off"),
+    onSettled: (_data, _error, { engine }) => void qc.invalidateQueries({ queryKey: keyQueryKeys.list(engine) }),
   }));
+  const setActive = (key: KeyRow, active: boolean) => toggleMutation.mutate({ engine: key.format, id: key.id, active });
+  /** The switch the server refused, said in the key's row. */
+  const refused = (key: KeyRow) => { const asked = toggleMutation.isError ? toggleMutation.variables : undefined; return asked?.id === key.id && asked.engine === key.format ? asked : null; };
 
-  const deleteMutation = createMutation<unknown, Error, { engine: ApiKeyEngine; id: number }, { previousRecord?: AdminApiKey; previousIndex?: number }>(() => ({
+  let revokeOpen = $state(false);
+  let revoking = $state<KeyRow | null>(null);
+  let revokeError = $state<string | null>(null);
+  function askRevoke(key: KeyRow): void { revoking = key; revokeError = null; revokeOpen = true; }
+  const revokeMutation = createMutation<unknown, Error, Target>(() => ({
     mutationFn: ({ engine, id }) => keysApi.remove(engine, id),
-    onMutate: async ({ engine, id }) => {
-      const listKey = keyQueryKeys.list(engine);
-      await qc.cancelQueries({ queryKey: listKey });
-      const previous = qc.getQueryData<AdminApiKey[]>(listKey);
-      const previousIndex = previous?.findIndex((k) => k.id === id);
-      const previousRecord = previousIndex !== undefined && previousIndex >= 0 ? previous?.[previousIndex] : undefined;
-      qc.setQueryData<AdminApiKey[]>(listKey, (current) => current?.filter((k) => k.id !== id));
-      return { previousRecord, previousIndex };
-    },
-    onError: (err, vars, ctx) => {
-      // Re-insert only the row that failed to delete.
-      const record = ctx?.previousRecord;
-      if (record) {
-        qc.setQueryData<AdminApiKey[]>(keyQueryKeys.list(vars.engine), (current) => {
-          if (!current || current.some((k) => k.id === record.id)) return current;
-          const next = current.slice();
-          next.splice(Math.min(ctx?.previousIndex ?? current.length, current.length), 0, record);
-          return next;
-        });
-      }
-      toast.error("Failed to revoke key", { description: err.message });
-    },
-    onSuccess: () => {
+    onSuccess: (_data, { engine, id }) => {
+      qc.setQueryData<AdminApiKey[]>(keyQueryKeys.list(engine), (current) => current?.filter((key) => key.id !== id));
       toast.success("Key revoked");
       revokeOpen = false;
-      revokeTarget = null;
+      editOpen = false;
     },
-    onSettled: (_d, _e, vars) => void qc.invalidateQueries({ queryKey: keyQueryKeys.list(vars.engine) }),
+    onError: (err) => { revokeError = `Could not revoke the key: ${err.message}`; },
+    onSettled: (_data, _error, { engine }) => void qc.invalidateQueries({ queryKey: keyQueryKeys.list(engine) }),
   }));
-
-  function formatExpires(s: string | null | undefined): string {
-    const d = s ? new Date(s) : null;
-    if (!d || Number.isNaN(d.getTime())) return s ?? "Never";
-    return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-  }
-
-  const vendorLabel = (v: Vendor) => (v === "all" ? "All" : keyApiLabel(v));
 </script>
 
-<div class="space-y-3">
-  <Toolbar
-    bind:search={filterState.values.q} filtersActive={filterState.active} onClearFilters={() => filterState.clear()}
-    searchPlaceholder="Search keys by name or prefix"
-    count={q ? `${rows.length} of ${everyKey.length}` : `${everyKey.length} ${everyKey.length === 1 ? "key" : "keys"}`}
-  >
+{#snippet name(key: KeyRow, cover: boolean)}
+  <span class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+    {#if canManage}<button type="button" class={cn("min-h-6 min-w-0 rounded-sm text-left text-body font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring", cover && "after:absolute after:inset-0 focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring")} onclick={() => edit(key)}>{key.name}</button>
+    {:else}<span class="min-w-0 text-body font-medium [overflow-wrap:anywhere]">{key.name}</span>{/if}
+    {#if word(key)}<span class="text-body-sm text-muted-foreground">{word(key)}</span>{/if}
+  </span>
+{/snippet}
+{#snippet refusal(key: KeyRow)}{@const asked = refused(key)}{#if asked}<RowFailure class="relative z-10 mt-1" text={`Could not turn the key ${asked.active ? "on" : "off"}: ${toggleMutation.error?.message}`} onRetry={() => toggleMutation.mutate(asked)} />{/if}{/snippet}
+{#snippet lastUsed(key: KeyRow)}{#if key.last_used_at}<Timestamp value={key.last_used_at} />{:else}Never used{/if}{/snippet}
+
+{#snippet wayOut(key: KeyRow, space: string)}<BackendWarning class={space} target={key.name} summary={summaryOf(key)} surface={surfaceOf(key)} alternative={$fleet.enabled[0]} onAnswerWith={canManage ? (engine) => edit(key, engineDraft(engine)) : undefined} />{/snippet}
+
+{#if everyKey.length}
+  <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search app keys" count={q || api ? `${rows.length} of ${everyKey.length}` : undefined}>
     {#snippet filters()}
-      <div role="group" aria-label="Filter keys by API" class="inline-flex max-w-full flex-wrap rounded-md border p-0.5">
-        {#each VENDORS as option (option.value)}
-          <button
-            type="button"
-            aria-pressed={vendor === option.value}
-            class={cn(
-              "h-8 rounded-md px-2.5 text-caption transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-              vendor === option.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-            )}
-            onclick={() => (vendor = option.value)}
-          >{option.label}</button>
-        {/each}
-      </div>
-    {/snippet}
-    {#snippet actions()}
-      <EndpointSummary onSelect={(next) => (vendor = next)} />
-      <Button variant="outline" onclick={() => (setAllOpen = true)} disabled={Boolean(setAllReason)} title={setAllReason ?? undefined}><Replace class="h-4 w-4" />Set all to…</Button>
-      <Button onclick={onCreate} disabled={!canManage} title={canManage ? undefined : missingCapabilityReason("keys.manage")}><Plus class="h-4 w-4" />New key</Button>
+      <FilterMenu active={api ? 1 : 0} onClear={() => (filterState.values.api = "")}>
+        <FilterOptions label="API" options={[{ value: "", label: "Any" }, ...GATEWAY_SURFACES.map((entry) => ({ value: entry.keys as string, label: entry.label, amount: everyKey.filter((key) => key.format === entry.keys).length }))]} value={api?.keys ?? ""} onChange={(next) => (filterState.values.api = next)} />
+      </FilterMenu>
     {/snippet}
   </Toolbar>
+{/if}
 
-
-  <DataTable
-    items={rows}
-    {loading}
-    {error}
-    onRetry={() => { void openaiQuery.refetch(); void claudeQuery.refetch(); void grokQuery.refetch(); void kimiQuery.refetch(); }}
-    key={(r) => `${r.format}:${r.id}`}
-    filtered={q !== ""}
-    onClearFilters={() => filterState.clear()}
-    emptyIcon={KeyRound}
-    emptyTitle={vendor === "all" ? "No API keys yet" : `No ${vendorLabel(vendor)} keys yet`}
-    emptyDescription="Issue a key for each application that calls the fleet API."
-    caption="API keys"
-    reflow
-  >
-    {#snippet emptyAction()}<Button variant="outline" onclick={onCreate} disabled={!canManage} title={canManage ? undefined : missingCapabilityReason("keys.manage")}><Plus class="h-4 w-4" />New key</Button>{/snippet}
-    {#snippet head()}
-      <SortableHead label="Name" active={sortKey === "name"} dir={sortDir} onclick={() => onSort("name")} />
-      <Table.Head>API</Table.Head>
-      <Table.Head>Answered by</Table.Head>
-      <Table.Head>Active</Table.Head>
-      <SortableHead label="Last used" active={sortKey === "last_used"} dir={sortDir} onclick={() => onSort("last_used")} class="hidden md:table-cell" />
-      <Table.Head class="hidden lg:table-cell">Expires</Table.Head>
-      <Table.Head class="w-12"><span class="sr-only">Actions</span></Table.Head>
-    {/snippet}
-    {#snippet row(record)}
-      {@const active = isActive(record)}
-      {@const expired = record.expires_at ? new Date(record.expires_at).getTime() < Date.now() : false}
-      <Table.Row>
-        <Table.Cell>
-          <div class="font-medium">{record.name}</div>
-          <code class="font-mono text-caption text-muted-foreground">{record.key_prefix}</code>
+<DataTable
+  items={rows} {loading} {error}
+  onRetry={() => { for (const entry of sources) void entry.query.refetch(); }}
+  key={(key) => `${key.format}:${key.id}`}
+  group={grouped ? (key) => ({ id: groupOf(key), label: GROUPS[groupOf(key)] }) : undefined}
+  columns={canManage ? 5 : 4}
+  filtered={q !== "" || api !== null}
+  onClearFilters={() => filterState.clear()}
+  emptyTitle="No app keys yet"
+  emptyDescription="An app needs one to use AI through this server."
+  caption="App keys"
+>
+  {#snippet head()}
+    <SortableHead label="Name" active={sort.key === "name"} dir={sort.dir} onclick={() => sortBy("name")} />
+    <Table.Head>API</Table.Head>
+    <Table.Head>Answered by</Table.Head>
+    <SortableHead label="Last used" active={sort.key === "last_used"} dir={sort.dir} onclick={() => sortBy("last_used")} />
+    {#if canManage}<Table.Head class="w-20"><span class="sr-only">Actions</span></Table.Head>{/if}
+  {/snippet}
+  {#snippet row(key)}
+    {@const summary = summaryOf(key)}
+    {@const off = groupOf(key) === "off"}
+    <Table.Row class={canManage ? "cursor-pointer" : undefined} onclick={(event: MouseEvent) => { if (canManage && !(event.target as HTMLElement).closest("a,button")) edit(key); }}>
+      <Table.Cell class="whitespace-normal py-2">{@render name(key, false)}<code class="block font-mono text-caption text-muted-foreground">{key.key_prefix}…</code>{@render refusal(key)}</Table.Cell>
+      <Table.Cell class={cn("whitespace-nowrap", off && "text-muted-foreground")}>{keyApiLabel(key.format)}</Table.Cell>
+      <Table.Cell id={`key-backend-${key.format}-${key.id}`} class={cn("max-w-sm whitespace-normal", off && "text-muted-foreground")}>
+        <AnsweredBy engine={summary.engine} title={summary.title} detail={answerDetail(key)} />
+        {#if !off}{@render wayOut(key, "mt-1 pl-6")}{/if}
+      </Table.Cell>
+      <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground">{@render lastUsed(key)}</Table.Cell>
+      {#if canManage}
+        <Table.Cell class="py-0">
+          <span class="row-actions justify-end">
+            {#if !expired(key)}<IconAction size="sm" label={`Turn ${isActive(key) ? "off" : "on"} ${key.name}`} disabled={toggleMutation.isPending} onclick={() => setActive(key, !isActive(key))}><Power aria-hidden="true" /></IconAction>{/if}
+            <IconAction size="sm" label={`Revoke ${key.name}`} onclick={() => askRevoke(key)}><Trash2 aria-hidden="true" /></IconAction>
+          </span>
         </Table.Cell>
-        <Table.Cell class="text-body-sm">
-          <p class="text-caption text-muted-foreground sm:hidden">API</p>
-          <div>{vendorLabel(record.format)}</div>
-          <code class="font-mono text-caption text-muted-foreground">{surfaceOf(record)?.base_path}</code>
-        </Table.Cell>
-        <Table.Cell class="text-body-sm">
-          <p class="text-caption text-muted-foreground sm:hidden">Answered by</p>
-          <BackendCell
-            id={`key-backend-${record.format}-${record.id}`}
-            target={record.name}
-            summary={summaryOf(record)}
-            origin={keyDraft(record, surfaceOf(record)).mode === "follow" ? "Follows API" : "Own choice"}
-            surface={surfaceOf(record)}
-            disabledReason={canManage ? null : missingCapabilityReason("keys.manage")}
-            onEdit={() => edit(record)}
-            alternative={$fleet.enabled[0]}
-            onAnswerWith={(engine) => edit(record, engineDraft(engine))}
-          />
-        </Table.Cell>
-        <Table.Cell>
-          <span class="mr-2 align-middle text-caption text-muted-foreground sm:hidden" aria-hidden="true">Active</span>
-          <Switch
-            checked={active && !expired}
-            disabled={toggleMutation.isPending || !canManage || expired}
-            title={!canManage ? missingCapabilityReason("keys.manage") : expired ? "Expired keys no longer authenticate." : undefined}
-            aria-label={`Active: ${record.name}`}
-            onCheckedChange={(next) => toggleMutation.mutate({ engine: record.format, id: Number(record.id), active: next })}
-          />
-        </Table.Cell>
-        <Table.Cell class="hidden text-body-sm max-sm:hidden! md:table-cell">
-          {#if record.last_used_at}
-            <span title={record.last_used_at}><Timestamp value={record.last_used_at} /></span>
-          {:else}
-            <span class="text-muted-foreground">Never</span>
-          {/if}
-          <div class="text-caption text-muted-foreground">{record.use_count.toLocaleString()} {record.use_count === 1 ? "use" : "uses"}</div>
-        </Table.Cell>
-        <Table.Cell class="hidden text-body-sm max-sm:hidden! lg:table-cell">
-          {#if expired}
-            <Badge variant="destructive">Expired</Badge>
-          {:else if record.expires_at}
-            <span title={record.expires_at}>{formatExpires(record.expires_at)}</span>
-          {:else}
-            <span class="text-muted-foreground">Never</span>
-          {/if}
-        </Table.Cell>
-        <Table.Cell class="text-right max-sm:absolute max-sm:right-1 max-sm:top-1">
-          <RowActions
-            label={`Actions for ${record.name}`}
-            actions={[
-              {
-                label: "Edit key…",
-                icon: Pencil,
-                disabled: !canManage,
-                reason: canManage ? undefined : missingCapabilityReason("keys.manage"),
-                onClick: () => edit(record),
-              },
-              { label: "Revoke key", icon: Trash2, destructive: true, disabled: !canManage, reason: canManage ? undefined : missingCapabilityReason("keys.manage"), onClick: () => { revokeTarget = record; revokeOpen = true; } },
-            ]}
-          />
-        </Table.Cell>
-      </Table.Row>
-    {/snippet}
-  </DataTable>
-</div>
+      {/if}
+    </Table.Row>
+  {/snippet}
+  {#snippet phone(key)}
+    {@const summary = summaryOf(key)}
+    {@render name(key, true)}
+    <p class="text-body-sm text-muted-foreground">{keyApiLabel(key.format)}{#if summary.title !== keyApiLabel(key.format)}{" · "}{summary.title}{/if} · {@render lastUsed(key)}</p>
+    {#if groupOf(key) === "waiting"}{@render wayOut(key, "mt-1")}{/if}
+    {@render refusal(key)}
+  {/snippet}
+</DataTable>
 
 <ConfirmDialog
   bind:open={revokeOpen}
-  title="Revoke API key?"
-  description={`${revokeTarget?.name || revokeTarget?.key_prefix || "This key"} will stop working immediately for every client that uses it. This cannot be undone.`}
+  title={`Revoke ${revoking?.name ?? "this key"}?`}
+  description="Every app that uses this key loses access at once. This cannot be undone."
   confirmLabel="Revoke key"
+  busyLabel="Revoking…"
   destructive
-  busy={deleteMutation.isPending}
-  onConfirm={() => { if (revokeTarget) deleteMutation.mutate({ engine: revokeTarget.format, id: Number(revokeTarget.id) }); }}
-  onClose={() => (revokeTarget = null)}
+  busy={revokeMutation.isPending}
+  error={revokeError}
+  onConfirm={() => { if (revoking) revokeMutation.mutate({ engine: revoking.format, id: revoking.id }); }}
 />
-
 {#if canManage}
-  <BackendSheet bind:open={editOpen} record={editTarget} surface={editTarget ? surfaceOf(editTarget) : undefined} initialDraft={editDraft} />
+  <BackendSheet bind:open={editOpen} record={edited} surface={edited ? surfaceOf(edited) : undefined} initialDraft={editDraft} onRevoke={askRevoke} />
   <SetAllBackendsSheet bind:open={setAllOpen} keys={rows} scope={setAllScope} {surfaceOf} />
 {/if}

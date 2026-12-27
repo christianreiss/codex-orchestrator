@@ -7,6 +7,6 @@
 </script>
 
 <DialogPrimitive.Title
-  class={cn("text-h2", className)}
+  class={cn("text-title", className)}
   {...rest}
 />

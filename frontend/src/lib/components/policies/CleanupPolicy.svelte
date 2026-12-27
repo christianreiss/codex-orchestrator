@@ -1,36 +1,33 @@
 <script lang="ts">
-  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
-  import StateBlock from "#lib/components/page/StateBlock.svelte";
+  import { DraftGuard, EditorForm, notSaved, SettingsRow } from "#lib/components/page/index.ts";
   import { untrack } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api } from "#lib/api/client.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import PolicyRow from "./PolicyRow.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { inactivityShortens } from "./shortening.ts";
+  import { policyTerm } from "./policy-terms.ts";
 
   type Values = { inactivity_window_days?: number };
   const kind = "prune-policy";
-  const fields = [{ key: "inactivity_window_days" as const, label: "Inactivity window" }];
+  const field = "inactivity_window_days" as const;
   const qc = useQueryClient();
   // settings.changed invalidates the existing settings query root.
   const queryKey = ["settings", kind];
   const query = createQuery<Values>(() => ({ queryKey, queryFn: () => api.get<Values>("/admin/prune-policy") }));
-  let draft = $state<Record<string, number | undefined>>({});
+  let draft = $state<number | undefined>(undefined);
+  let open = $state(false);
   let baseline = $state<string | null>(null);
-  const extract = (data: Values) => Object.fromEntries(fields.map((field) => [field.key, data[field.key]]));
-  const signature = (data: Values) => JSON.stringify(extract(data));
-  const dirty = $derived(baseline !== null && JSON.stringify(draft) !== baseline);
-  const conflict = $derived(dirty && !!query.data && signature(query.data) !== baseline);
+  const signature = (days: number | null | undefined) => JSON.stringify(days ?? null);
+  const dirty = $derived(baseline !== null && signature(draft) !== baseline);
+  const conflict = $derived(dirty && !!query.data && signature(query.data[field]) !== baseline);
   // An untouched field (including a value the server did not report) shows no error.
-  const errors = $derived(Object.fromEntries(fields.map(({ key }) => [key,
-    !dirty ? "" : !Number.isInteger(draft[key]) || Number(draft[key]) < 0 || Number(draft[key]) > 60
-      ? `Enter a whole number from 0 to 60.` : ""
-  ])));
-  const valid = $derived(Object.values(errors).every((error) => !error));
-  function adopt(data: Values) { draft = extract(data); baseline = signature(data); }
+  const invalid = $derived(dirty && (!Number.isInteger(draft) || Number(draft) < 0 || Number(draft) > 60));
+  const stored = $derived(query.data?.[field]);
+  const value = $derived(query.isPending ? "Loading…" : stored == null ? "Not available" : stored === 0 ? "Never" : `After ${stored} ${stored === 1 ? "day" : "days"}`);
+  function adopt(data: Values) { draft = data[field]; baseline = signature(data[field]); }
   $effect(() => {
     const data = query.data;
     if (data) untrack(() => { if (baseline === null || !dirty) adopt(data); });
@@ -40,7 +37,7 @@
     void qc.invalidateQueries({ queryKey: ["overview"] });
   }
   const saveMutation = createMutation<Values, Error, Values>(() => ({
-    mutationFn: (value) => api.post<Values>(`/admin/${kind}`, { inactivity_days: value.inactivity_window_days }),
+    mutationFn: (value) => api.post<Values>(`/admin/${kind}`, { inactivity_days: value[field] }),
     onSuccess: (data) => { adopt(data); accept(data); },
     onSettled: () => { void qc.invalidateQueries({ queryKey }); },
   }));
@@ -57,9 +54,9 @@
   let previewing = $state(false);
   let previewError = $state<string | null>(null);
   async function save() {
-    if (disabled || !valid || !dirty || conflict) return;
-    const next = Number(draft.inactivity_window_days);
-    if (!inactivityShortens(query.data?.inactivity_window_days ?? 0, next)) return void saveMutation.mutate({ ...query.data, ...draft });
+    if (disabled || invalid || !dirty || conflict) return;
+    const next = Number(draft);
+    if (!inactivityShortens(stored ?? 0, next)) return void saveMutation.mutate({ ...query.data, [field]: next });
     previewError = null;
     previewing = true;
     try {
@@ -75,50 +72,34 @@
     }
   }
   async function confirmShorter(): Promise<void> {
-    await saveMutation.mutateAsync({ ...query.data, ...draft });
+    await saveMutation.mutateAsync({ ...query.data, [field]: Number(draft) });
     askOpen = false;
   }
   const removeCount = $derived(ask?.preview.would_remove ?? 0);
 </script>
 <DraftGuard {dirty} preserveOnSamePath />
-<PolicyRow
-  id={kind}
-  label="Remove inactive hosts"
-  help="Hosts that have not checked in within this many days are removed; 0 turns it off."
-  details="Set 0 to disable inactivity pruning. Temporary-host expiry and removal of hosts never provisioned within 30 minutes are separate lifecycle rules and still apply. Removed hosts must be registered again to return to the fleet."
+<SettingsRow
+  id={kind} label="Removal of inactive hosts" description="Hosts that have not checked in for this long leave the fleet."
+  {value} {dirty} bind:open
+  error={query.isError ? `Could not load this rule: ${query.error.message}` : null} onRetry={() => void query.refetch()} retryLabel="Retry inactive host rule"
 >
-  {#if query.isPending}<StateBlock state="loading" rows={2} message="Loading the inactive host rule" />
-  {:else if query.isError}<StateBlock state="error" cause={query.error} message={`Could not load the inactive host rule: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry inactive host rule" />
-  {:else}
-    <form onsubmit={(event) => { event.preventDefault(); save(); }} class="mt-3 space-y-3">
-      <div class="max-w-48">
-        {#each fields as field}
-          <div class="space-y-1">
-            <label class="text-body-sm font-medium" for={`${kind}-${field.key}`}>{field.label} (days)</label>
-            <Input class="max-w-xs" id={`${kind}-${field.key}`} type="number" min={0} max={60} step={1}
-              bind:value={draft[field.key]} {disabled} aria-invalid={!!errors[field.key]}
-              aria-describedby={`${kind}-${field.key}-hint`} oninput={() => saveMutation.reset()} />
-            <p id={`${kind}-${field.key}-hint`} class={errors[field.key] ? "text-caption text-destructive" : "text-caption text-muted-foreground"}>
-              {errors[field.key] || "0–60 days. 0 disables it."}
-            </p>
-          </div>
-        {/each}
-      </div>
+  {#snippet info()}
+    <p>A removed host must be registered again to come back.</p>
+    <p>Temporary hosts still end at their own time, and a host that was never set up still goes after 30 minutes.</p>
+    <p class="text-muted-foreground">Also called {policyTerm(kind)}.</p>
+  {/snippet}
+  {#if query.data}
+    <EditorForm
+      label="Inactive host rule" onSave={() => void save()} onReset={reset} {dirty} valid={!invalid} {conflict} disabled={disabled || previewing}
+      pending={saveMutation.isPending} saved={saveMutation.isSuccess} error={askOpen ? null : saveMutation.error} saveLabel={previewing ? "Counting hosts…" : "Save"}
+    >
+      <FormField id="{kind}-days" label="Days without contact" hint="0 to 60. 0 keeps every host." error={invalid ? "Enter a whole number from 0 to 60." : undefined}>
+        {#snippet children(f)}<Input class="w-28" id="{kind}-days" type="number" min={0} max={60} step={1} bind:value={draft} {disabled} aria-invalid={f.invalid} aria-describedby={f.describedBy} oninput={() => saveMutation.reset()} />{/snippet}
+      </FormField>
       {#if previewError}<p role="alert" class="text-body-sm text-destructive">{previewError}</p>{/if}
-      {#if conflict}<p role="alert" class="rounded-md border border-warning/40 bg-warning/10 p-3 text-body-sm">Saved values changed elsewhere. Your draft is preserved. Reset to load the latest values before editing again.</p>{/if}
-      <div class="flex flex-wrap items-center gap-2">
-        <Button size="sm" type="submit" disabled={disabled || previewing || !dirty || !valid || conflict}>{previewing ? "Counting hosts…" : "Save changes"}</Button>
-        <Button size="sm" variant="outline" type="button" onclick={reset} disabled={busy || !dirty}>Reset</Button>
-        <p role="status" class="text-body-sm text-muted-foreground">
-          {#if saveMutation.isPending}Saving…
-          {:else if saveMutation.isError}<span class="text-destructive">Save failed: {saveMutation.error.message}</span>
-          {:else if dirty}Unsaved changes
-          {:else}{#if saveMutation.isSuccess}Saved · {/if}Current: {query.data.inactivity_window_days == null ? "not reported" : query.data.inactivity_window_days === 0 ? "inactivity pruning disabled" : `remove after ${query.data.inactivity_window_days} ${query.data.inactivity_window_days === 1 ? "day" : "days"}`}{/if}
-        </p>
-      </div>
-    </form>
+    </EditorForm>
   {/if}
-</PolicyRow>
+</SettingsRow>
 
 <ConfirmDialog
   bind:open={askOpen}
@@ -130,7 +111,7 @@
   busyLabel="Saving…"
   destructive={removeCount > 0}
   busy={saveMutation.isPending}
-  error={saveMutation.isError ? `Save failed: ${saveMutation.error.message}` : null}
+  error={saveMutation.isError ? notSaved(saveMutation.error) : null}
   onConfirm={confirmShorter}
 >
   {#if ask && ask.preview.hosts.length > 0}

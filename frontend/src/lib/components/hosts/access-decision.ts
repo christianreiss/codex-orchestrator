@@ -68,15 +68,3 @@ export function remainingFraction(expiresMs: number | null, spanMs: number, now:
   if (expiresMs === null || spanMs <= 0) return 1;
   return Math.min(1, Math.max(0, (expiresMs - now) / spanMs));
 }
-
-/**
- * The dialog's sentence about unanswered requests: the wait in minutes when every listed request
- * waits the same, otherwise the countdown each row shows.
- */
-export function unansweredSentence(spansMs: readonly number[]): string {
-  const minutes = [...new Set(spansMs.map((ms) => Math.round(ms / 60_000)))];
-  if (minutes.length === 1 && minutes[0]! > 0) {
-    return `Requests nobody answers are denied after ${minutes[0] === 1 ? "1 minute" : `${minutes[0]} minutes`}.`;
-  }
-  return "Requests nobody answers are denied when their countdown runs out.";
-}

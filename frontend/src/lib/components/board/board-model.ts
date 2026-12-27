@@ -90,7 +90,7 @@ export function principalName(id: string | null | undefined, members: readonly M
   const [kind, rest = ""] = id.split(":");
   if (kind === "agent") return `Agent ${rest.slice(0, 8)}`;
   if (kind === "admin") return `Console user ${rest}`;
-  if (kind === "legacy") return "Earlier board";
+  if (kind === "legacy") return "Previous board";
   return id;
 }
 
@@ -101,14 +101,15 @@ export function prioWord(prio: string): string | null {
   return prio === "urgent" ? "Urgent" : prio === "someday" ? "Someday" : null;
 }
 
-/** The questions marker: warning words only for the signed-in recipient (C1). */
+/** The questions marker: warning words only for the signed-in recipient (C1). `count`: how many of the card's questions wait for them, once the inbox is read. */
 export function waitingWords(
   card: Pick<CardLike, "asking" | "waiting_for">,
   me: string | null,
   members?: readonly MemberLike[],
+  count = 1,
 ): { text: string; mine: boolean } | null {
   if (!card.asking || !card.waiting_for.length) return null;
-  if (me && card.waiting_for.includes(me)) return { text: "Waiting for you", mine: true };
+  if (me && card.waiting_for.includes(me)) return { text: count > 1 ? `${count} questions wait for you` : "Waiting for you", mine: true };
   const n = card.waiting_for.length;
   return { text: n === 1 ? `Waiting for ${principalName(card.waiting_for[0], members)}` : `Waiting for ${n}`, mine: false };
 }
@@ -140,23 +141,70 @@ export function wipWords(column: ColumnLike): { text: string; over: boolean } | 
 
 // ─────────────────────────── grouping ─────────────────────────────
 
-export const QUESTIONS_LANE = "questions";
-
 /**
  * The lanes as the board and the list show them: the derived Questions lane
- * first (its cards keep their real lane), then every lane in board order.
+ * first (its cards keep their real lane; what waits for `me` leads it), then
+ * every lane in board order.
  */
-export function groupCards<C extends CardLike>(columns: readonly { key: string }[], cards: readonly C[]): { questions: C[]; lanes: Map<string, C[]> } {
+export function groupCards<C extends CardLike>(columns: readonly { key: string }[], cards: readonly C[], me: string | null = null): { questions: C[]; lanes: Map<string, C[]> } {
   const lanes = new Map<string, C[]>(columns.map((column) => [column.key, [] as C[]]));
-  const questions: C[] = [];
+  const mine: C[] = [];
+  const others: C[] = [];
   for (const card of cards) {
-    if (card.asking) questions.push(card);
+    if (card.asking) (me && card.waiting_for.includes(me) ? mine : others).push(card);
     else lanes.get(card.column ?? "")?.push(card);
   }
-  return { questions, lanes };
+  return { questions: [...mine, ...others], lanes };
+}
+
+// ─────────────────────────── moves and history ─────────────────────────────
+
+interface StepLike {
+  to: string;
+  reopens: boolean;
+}
+
+/**
+ * The one move offered as a button: the step the lane names as its next, else the first that goes on
+ * (an evidence board's rule that does not reopen the card; a free board's following lane). A finished or
+ * blocked card has none. Every other move sits in the menu.
+ */
+export function nextStep<A extends StepLike & { rule: string }>(columns: readonly { key: string; kind: string; next: string | null }[], lane: string | null, possible: readonly A[]): A | null {
+  const at = columns.findIndex((column) => column.key === lane);
+  const here = columns[at];
+  const named = here?.next ? possible.find((action) => action.to === here.next) : undefined;
+  if (named) return named;
+  const ruled = possible.find((action) => action.rule !== "move" && !action.reopens);
+  if (ruled) return ruled;
+  if (!here || here.kind === "terminal" || here.kind === "blocked") return null;
+  const following = columns[at + 1];
+  return (following && following.kind !== "blocked" && possible.find((action) => action.to === following.key)) || null;
+}
+
+const EVENT_WORDS: Record<string, string> = {
+  "card.created": "created the card", "card.updated": "changed the card", "card.moved": "moved the card", "card.reordered": "reordered the card",
+  "card.archived": "archived the card", "card.restored": "restored the card", "card.imported": "imported the card",
+  "claim.acquired": "took the card", "claim.released": "gave the card back", "claim.expired": "lost the card: the lease lapsed", "claim.taken_over": "took the card over",
+  "evidence.added": "recorded a check or a decision", "comment.added": "commented", "comment.edited": "edited a comment",
+  "question.created": "asked a question", "question.answered": "answered a question", "question.replied": "replied to a question", "question.followup": "asked again",
+  "question.message_edited": "edited an answer", "question.closed": "closed a question", "question.answer_handling_recorded": "worked on an answer", "question.answer_decision_recorded": "decided a point",
+};
+
+/** What an entry of the card's history says after the name of who did it. An event this console does not know keeps its own name. */
+export function eventWords(event: { type: string; data: Record<string, unknown> }, columns: readonly { key: string; title: string }[]): string {
+  if (event.type === "card.moved" && typeof event.data.to === "string") return `moved the card to ${columns.find((column) => column.key === event.data.to)?.title ?? event.data.to}`;
+  return EVENT_WORDS[event.type] ?? event.type;
 }
 
 // ─────────────────────────── calls to action ─────────────────────────────
+
+/** Per card, how many questions and decisions wait for the signed-in operator: the Board tab's number, card by card (BRD-1). */
+export function waitingPerCard(inbox: { open_for_me?: InboxRef[]; decisions_for_me?: InboxRef[] } | undefined): ReadonlyMap<number, number> {
+  const counts = new Map<number, number>();
+  for (const { card } of [...(inbox?.open_for_me ?? []), ...(inbox?.decisions_for_me ?? [])]) if (card) counts.set(card.number, (counts.get(card.number) ?? 0) + 1);
+  return counts;
+}
+type InboxRef = { card: { number: number } | null };
 
 /**
  * The count a Board tab or Projects rail badge shows: questions and decision
@@ -167,13 +215,6 @@ export function waitingBadge(inbox: { counts?: { waiting_for_you?: number; open_
   if (failed || !inbox?.counts) return undefined;
   const n = inbox.counts.waiting_for_you ?? inbox.counts.open_for_me ?? 0;
   return n > 0 ? n : undefined;
-}
-
-/** "2 cards wait for your answer": the board's one warning, only above zero. */
-export function needsYouStrip(waitingForMe: readonly number[] | undefined): string | null {
-  const n = waitingForMe?.length ?? 0;
-  if (!n) return null;
-  return n === 1 ? "1 card waits for your answer" : `${n} cards wait for your answer`;
 }
 
 // ─────────────────────────── refusals ─────────────────────────────
@@ -230,15 +271,9 @@ export function refusalSentence(error: ErrorLike | null, names?: (id: string) =>
 
 // ─────────────────────────── questions ─────────────────────────────
 
-/** Choices shown as buttons: one to three, and the question allows a choice (AGT-4). */
-export function inlineChoices<C>(question: { answer_mode: string; choices: readonly C[] }): readonly C[] {
-  if (question.answer_mode === "text") return [];
-  return question.choices.length >= 1 && question.choices.length <= 3 ? question.choices : [];
-}
-
-/** Per-recipient state words: Pending, Answered, Closed. */
-export function recipientWord(status: string): string {
-  return status === "pending" ? "Pending" : status === "answered" ? "Answered" : "Closed";
+/** The choices a question can be answered with: every one of them, and none where it wants words. */
+export function answerChoices<C>(question: { answer_mode: string; choices: readonly C[] }): readonly C[] {
+  return question.answer_mode === "text" ? [] : question.choices;
 }
 
 /** The draft key of a reply composer, per question and signed-in principal. */
@@ -263,7 +298,6 @@ export const CARD_FIELDS = [
   { key: "fixed_in", label: "Fixed in", type: "text", max: 100 },
   { key: "manual_note", label: "Manual note", type: "markdown", max: 8_000 },
 ] as const;
-export type CardFieldKey = (typeof CARD_FIELDS)[number]["key"];
 
 /** The card types of the board (`constants.ts` CARD_TYPE_LABELS); "" sends null. */
 export const CARD_TYPE_OPTIONS = [

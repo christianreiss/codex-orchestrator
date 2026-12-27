@@ -1,19 +1,20 @@
 <script lang="ts">
   /**
-   * One "AI assist" entry point for skills. Two modes, each with its own
-   * endpoint and its own apply semantics (they are not interchangeable):
-   * "Draft" writes a full manifest from a description and replaces the editor
-   * contents; "Ask" answers a question about the current manifest and may
-   * offer a replacement manifest to apply.
+   * Help with a skill, in two ways that end differently: a draft from a description replaces the text in
+   * the editor; a question gets an answer, and the text it may come with is only used on request.
    */
   import { createMutation } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import { skillsApi } from "#lib/api/skills.ts";
   import { ApiError } from "#lib/api/client.ts";
+  import RenderedMarkdown from "#lib/components/authoring/RenderedMarkdown.svelte";
+  import { SegmentedControl } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { ReadonlyCodeBlock } from "#lib/components/ui/code-block/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import { cn } from "#lib/utils/cn.ts";
+  import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { focusInvalid } from "#lib/utils/first-focus.ts";
 
   type SkillDraft = { slug: string; manifest: string; displayName: string; description: string };
   type Props = {
@@ -28,7 +29,9 @@
   let mode = $state<"draft" | "ask">("draft");
   let prompt = $state("");
   let question = $state("");
-  let reply = $state<string | null>(null);
+  let reply = $state<{ text: string; manifest: string | null } | null>(null);
+  /** Sent with nothing written: the field says so. */
+  let asked = $state(false);
   let requestGeneration = 0;
   let assistError = $state<string | null>(null);
   const skillSnapshot = () => JSON.stringify(skill);
@@ -41,10 +44,10 @@
     onSuccess: (result, request) => {
       if (!isCurrent(request)) return;
       onDraft(result);
-      toast.success("Manifest generated");
+      toast.success("The draft is in the editor");
       close();
     },
-    onError: (err: unknown, request) => { if (isCurrent(request)) assistError = err instanceof ApiError ? err.message : "Failed to generate manifest"; },
+    onError: (err: unknown, request) => { if (isCurrent(request)) assistError = err instanceof ApiError ? err.message : "The draft could not be written"; },
   }));
 
   const ask = createMutation(() => ({
@@ -56,91 +59,67 @@
       }),
     onSuccess: (result, request) => {
       if (!isCurrent(request)) return;
-      reply = result.assistant_message?.content ?? result.manifest ?? "(no reply)";
+      reply = { text: result.assistant_message?.content ?? (result.manifest ? "" : "No answer came back."), manifest: result.manifest ?? null };
     },
-    onError: (err: unknown, request) => { if (isCurrent(request)) assistError = err instanceof ApiError ? err.message : "Failed to fetch assistant reply"; },
+    onError: (err: unknown, request) => { if (isCurrent(request)) assistError = err instanceof ApiError ? err.message : "The question could not be answered"; },
   }));
 
   function close() {
     requestGeneration++;
     open = false;
     prompt = question = "";
-    reply = null; assistError = null;
+    reply = null; assistError = null; asked = false;
+  }
+
+  function send(event: SubmitEvent) {
+    event.preventDefault();
+    const text = mode === "draft" ? prompt : question;
+    asked = !text.trim();
+    if (asked) { void focusInvalid(event.currentTarget as HTMLFormElement); return; }
+    (mode === "draft" ? draft : ask).mutate(request(text));
   }
 
   function applyManifest() {
-    const manifest = ask.data?.manifest;
     if (!ask.variables || !isCurrent(ask.variables)) { assistError = "The skill changed since this reply. Ask again before replacing the current draft."; return; }
-    if (!manifest) return void toast.error("Assistant did not return a manifest");
-    onApplyManifest(manifest);
-    toast.success("Manifest replaced from assistant");
+    if (!reply?.manifest) return;
+    onApplyManifest(reply.manifest);
+    toast.success("The suggestion is in the editor");
     close();
   }
 
-  const modes = [
-    { id: "draft", label: "Draft from a description" },
-    { id: "ask", label: "Ask about this skill" },
-  ] as const;
+  const busy = $derived(draft.isPending || ask.isPending);
 </script>
 
 <Dialog.Root bind:open onOpenChange={(next) => { if (!next) close(); }}>
   <Dialog.Content size="xl">
-    <Dialog.Header>
-      <Dialog.Title>AI assist</Dialog.Title>
-      <Dialog.Description>
-        {mode === "draft"
-          ? "Describe what this skill should do. The runner drafts a full manifest and replaces the editor contents."
-          : "Ask for suggestions about the current manifest. The reply appears below; you choose whether to apply it."}
-      </Dialog.Description>
-    </Dialog.Header>
-
-    <div class="inline-flex w-fit rounded-md border p-0.5" role="group" aria-label="AI assist mode">
-      {#each modes as option (option.id)}
-        <button
-          type="button"
-          aria-pressed={mode === option.id}
-          disabled={draft.isPending || ask.isPending}
-          onclick={() => (mode = option.id)}
-          class={cn(
-            "h-8 rounded-md px-3 text-body-sm transition-colors",
-            mode === option.id ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {option.label}
-        </button>
-      {/each}
-    </div>
-
+    <Dialog.Header><Dialog.Title>AI assist</Dialog.Title></Dialog.Header>
+    <SegmentedControl label="What to do" options={[{ value: "draft", label: "Draft from a description" }, { value: "ask", label: "Ask about this skill" }]} value={mode} disabled={busy} onChange={(next) => { mode = next; asked = false; }} />
     {#if assistError}<p role="alert" class="text-body-sm text-destructive">{assistError}</p>{/if}
+    <form class="space-y-4" novalidate onsubmit={send}>
     {#if mode === "draft"}
-      <Textarea class="min-h-36" aria-label="Skill description for the draft" placeholder="e.g. coordinate multi-step refactors on PHP repositories…" bind:value={prompt} disabled={draft.isPending || ask.isPending} />
+      <FormField id="assist-draft" label="What agents should be able to do with it, and when" hint="The draft replaces the text in the editor. Nothing is saved yet." error={asked && !prompt.trim() ? "Describe the skill." : undefined}>
+        {#snippet children(field)}<Textarea id="assist-draft" class="min-h-36 text-body" bind:value={prompt} disabled={busy} aria-describedby={field.describedBy} aria-invalid={field.invalid} />{/snippet}
+      </FormField>
       <Dialog.Footer>
         <Button variant="outline" onclick={close}>Cancel</Button>
-        <Button disabled={draft.isPending || !prompt.trim()} onclick={() => draft.mutate(request(prompt))}>
-          {draft.isPending ? "Generating…" : "Generate manifest"}
-        </Button>
+        <Button type="submit" disabled={busy}>{draft.isPending ? "Generating…" : "Generate manifest"}</Button>
       </Dialog.Footer>
     {:else}
-      <div class="space-y-3">
-        <Textarea rows={3} aria-label="Question about the skill" placeholder="e.g. tighten the When-to-use section…" bind:value={question} disabled={draft.isPending || ask.isPending} />
-        <Button size="sm" disabled={ask.isPending || !question.trim()} onclick={() => ask.mutate(request(question))}>
-          {ask.isPending ? "Thinking…" : "Ask"}
-        </Button>
-        {#if reply}
-          <div class="rounded-md border bg-muted/50 p-3">
-            <h4 class="section-label mb-2">Assistant reply</h4>
-            <pre class="max-h-[40vh] overflow-y-auto whitespace-pre-wrap font-mono text-body-sm">{reply}</pre>
-            {#if ask.data?.manifest}
-              <div class="mt-2 flex justify-end">
-                <Button size="sm" variant="outline" onclick={applyManifest}>Apply manifest</Button>
-              </div>
-            {/if}
-          </div>
-        {/if}
-      </div>
+      <FormField id="assist-question" label="Question" error={asked && !question.trim() ? "Write a question." : undefined}>
+        {#snippet children(field)}<Textarea id="assist-question" rows={3} class="text-body" placeholder="Is it clear when to use it?" bind:value={question} disabled={busy} aria-describedby={field.describedBy} aria-invalid={field.invalid} />{/snippet}
+      </FormField>
+      {#if reply}
+        <section class="min-w-0 space-y-3" aria-label="Answer">
+          {#if reply.text}<RenderedMarkdown source={reply.text} ariaLabel="Answer text" scrollable class="max-h-[40vh]" />{/if}
+          {#if reply.manifest}<ReadonlyCodeBlock label="Suggested manifest" value={reply.manifest} rows={8} class="[&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:whitespace-pre-wrap" />{/if}
+        </section>
+      {/if}
       <Dialog.Footer>
         <Button variant="outline" onclick={close}>Close</Button>
+        {#if reply?.manifest}<Button variant="outline" onclick={applyManifest}>Use the suggestion</Button>{/if}
+        <Button type="submit" disabled={busy}>{ask.isPending ? "Thinking…" : "Ask"}</Button>
       </Dialog.Footer>
     {/if}
+    </form>
   </Dialog.Content>
 </Dialog.Root>

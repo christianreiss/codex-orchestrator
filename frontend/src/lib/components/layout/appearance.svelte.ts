@@ -6,7 +6,7 @@ import { setTheme, themeStore, type ThemeChoice } from "#lib/stores/theme.ts";
 
 /**
  * The quick light/dark/system switch of the shell. `AppShell` creates one
- * instance: the account menu changes the theme, and the top bar keeps a failed
+ * instance: the sidebar and the phone menu change the theme, and the shell keeps a failed
  * save visible after the menu and its toast are gone (INT-5). The change is
  * applied optimistically and rolled back when the server refuses it.
  */

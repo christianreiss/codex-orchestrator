@@ -6,6 +6,7 @@
    */
   import type { Snippet } from "svelte";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
 
   type Props = {
     open: boolean;
@@ -18,10 +19,16 @@
     dirty?: boolean;
   };
   let { open = $bindable(), title, description, list, detail, footer, onClose, dirty = false }: Props = $props();
+
+  async function setOpen(next: boolean): Promise<void> {
+    if (!next && dirty && !(await askDiscard("Discard your changes?"))) return;
+    open = next;
+    if (!next) onClose?.();
+  }
 </script>
 
 {@render list()}
-<Sheet.Root bind:open={() => open, (next) => { if (!next && dirty && !window.confirm("Discard unsaved changes?")) return; open = next; if (!next) onClose?.(); }}>
+<Sheet.Root bind:open={() => open, setOpen}>
   <Sheet.Content side="right" class="flex w-full flex-col gap-4 sm:max-w-xl">
     <Sheet.Header>
       <Sheet.Title>{title}</Sheet.Title>

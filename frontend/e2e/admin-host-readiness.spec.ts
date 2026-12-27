@@ -56,68 +56,57 @@ test('a four-engine desktop row keeps its host name readable next to engine warn
   await expect(page.getByRole('button', { name: 'Copy FQDN ' + host.fqdn })).toBeVisible();
 });
 
-test('mobile sort labels stay inside their keyboard-operable buttons at 320px', async ({ page }) => {
+test('on a phone the order sits in the Filter menu: inside the screen at 320px and usable by keyboard', async ({ page }) => {
   const shared = state();
   await page.setViewportSize({ width: 320, height: 850 });
   await fixture(page, shared);
   await page.goto('/admin/hosts');
-  // Phones keep search, filters and sort behind one control; the list starts grouped by state.
-  await page.getByRole('button', { name: 'Search and filter hosts' }).click();
-  const sort = page.getByRole('group', { name: 'Sort hosts' });
-  const name = sort.getByRole('button', { name: 'Name', exact: true });
-  const lastContact = sort.getByRole('button', { name: 'Last contact' });
-  await expect(sort.getByRole('button', { name: 'By state' })).toHaveAttribute('aria-pressed', 'true');
-
-  const buttons = sort.getByRole('button');
-  async function expectLabelsInsideButtons() {
-    const overflowing = await buttons.evaluateAll(elements => elements.filter(button => {
-      const box = button.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(button);
-      return [...range.getClientRects()].some(text =>
-        text.top < box.top || text.bottom > box.bottom || text.left < box.left || text.right > box.right);
-    }).map(button => button.textContent?.trim()));
-    expect(overflowing).toEqual([]);
-  }
-  await expectLabelsInsideButtons();
-  await name.focus();
-  await page.keyboard.press('Tab');
-  await expect(lastContact).toBeFocused();
-  await page.keyboard.press('Space');
-  await expect(lastContact).toHaveAttribute('aria-pressed', 'true');
-  await expectLabelsInsideButtons();
-  await name.focus();
-  await page.keyboard.press('Enter');
-  // Sorting by name twice reverses the actual card order.
-  const expected = shared.rows.map(host => host.fqdn).sort();
+  // One line above the list: the search and one button that holds the rest.
+  await expect(page.getByRole('textbox', { name: 'Search hosts' })).toBeVisible();
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  const order = page.getByRole('radiogroup', { name: 'Order' });
+  await expect(order.getByRole('radio')).toHaveCount(3);
+  await expect(order.getByRole('radio', { name: 'By state' })).toBeChecked();
+  const outside = await order.locator('label').evaluateAll(rows => rows.filter(row => {
+    const range = document.createRange();
+    range.selectNodeContents(row);
+    return [...range.getClientRects()].some(text => text.left < 0 || text.right > window.innerWidth);
+  }).map(row => row.textContent?.trim()));
+  expect(outside).toEqual([]);
+  await order.getByRole('radio', { name: 'By state' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(order.getByRole('radio', { name: 'Name' })).toBeChecked();
   const hostLinks = page.getByRole('list', { name: 'Hosts' }).getByRole('link');
-  await expect(hostLinks).toHaveText(expected);
-  await page.keyboard.press('Enter');
-  await expect(hostLinks).toHaveText(expected.reverse());
+  await expect(hostLinks).toHaveText(shared.rows.map(host => host.fqdn).sort());
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused();
 });
 
-// Under 640 px the hosts list renders one card per host instead of table rows.
+// Under 640 px the hosts list is a list with one host a row instead of a table.
 function row(page: Page, fqdn: string) { return page.getByRole((page.viewportSize()?.width ?? 1280) < 640 ? 'listitem' : 'row').filter({ has: page.getByText(fqdn, { exact: true }) }); }
-for (const width of [390, 1440]) test(`engines are plain names that carry readiness in their label (${width}px)`, async ({ page }) => {
+for (const width of [390, 1440]) test(`engines are their own logos, and the label carries the readiness (${width}px)`, async ({ page }) => {
   const shared = state(); await page.setViewportSize({ width, height: 900 }); await fixture(page, shared); await page.goto('/admin/hosts?sort=status');
   await expect(row(page, 'secure.test')).toBeVisible({ timeout: 15000 });
-  if (width < 640) await page.getByRole('button', { name: 'Search and filter hosts' }).click();
+  // The state is no order of its own: the list starts grouped by it.
   await expect(page.getByRole('button', { name: 'Status', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Name', exact: true })).toContainText('Name');
+  if (width >= 640) await expect(page.getByRole('columnheader', { name: 'Name' }).getByRole('button')).toBeVisible();
   await expect(row(page, 'secure.test').getByRole('img', { name: /^Codex: ready/ })).toHaveAttribute('data-state', 'ready');
   await expect(row(page, 'secure.test').getByRole('img', { name: /^Claude: auth missing/ })).toHaveAttribute('data-state', 'attention');
   await expect(row(page, 'secure.test').getByRole('img', { name: /^Grok: wrapper not at target/ })).toHaveAttribute('data-state', 'attention');
   await expect(row(page, 'insecure.test').getByRole('img', { name: /^Claude: ready/ })).toHaveAttribute('data-state', 'ready');
   await expect(row(page, 'insecure.test').getByRole('img', { name: /^Grok: CLI version or target unknown/ })).toHaveAttribute('data-state', 'attention');
   await expect(row(page, 'unassigned.test').getByRole('img', { name: /^Claude:/ })).toHaveCount(0);
-  await expect(row(page, 'unassigned.test').getByRole('img', { name: /^Codex: ready/ })).toContainText('Codex');
+  await expect(row(page, 'unassigned.test').getByRole('img')).toHaveCount(1);
   await expect(row(page, 'legacy.test').getByRole('img', { name: /^Codex: status unknown/ })).toHaveAttribute('data-state', 'attention');
   const dot = row(page, 'secure.test').getByRole('img', { name: /^Codex: ready/ });
   await expect(dot).toHaveAttribute('title', /CLI 1.2.3 \/ target 1.2.3 · cxx 0.9.40 \/ target 0.9.40/);
-  // Plain names: no dot, no chip, no text about drift or credentials.
-  await expect(dot).toHaveText('Codex');
-  await expect(dot.locator('span')).toHaveCount(0);
-  await expect(row(page, 'secure.test').getByRole('img', { name: /^Grok: wrapper not at target/ })).toHaveText('Grok');
+  // Logos only: no dot, no chip, no words or colour about drift or credentials.
+  const grok = row(page, 'secure.test').getByRole('img', { name: /^Grok: wrapper not at target/ });
+  for (const mark of [dot, grok]) {
+    await expect(mark.locator('> *')).toHaveCount(1);
+    await expect(mark).toHaveText('');
+  }
+  expect(await grok.evaluate(el => getComputedStyle(el).color)).toBe(await dot.evaluate(el => getComputedStyle(el).color));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   await page.screenshot({ path: `test-results/host-readiness-${width}.png`, fullPage: true });

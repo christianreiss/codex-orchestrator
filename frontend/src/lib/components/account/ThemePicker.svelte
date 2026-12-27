@@ -1,76 +1,50 @@
 <script lang="ts">
-  /** The only place with every theme option; the desktop account menu keeps a quick light/dark/system switch. */
-  import { toast } from "svelte-sonner";
+  /** How the console looks. This device changes at once; the server keeps the choice for the account. */
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { mode } from "mode-watcher";
-  import { Label } from "#lib/components/ui/label/index.ts";
-  import { RadioGroup, RadioGroupItem } from "#lib/components/ui/radio-group/index.ts";
-  import { ApiError } from "#lib/api/client.ts";
+  import { RowFailure, SettingsGroup, notSaved } from "#lib/components/page/index.ts";
+  import * as RadioGroup from "#lib/components/ui/radio-group/index.ts";
   import { accountKeys, getTheme, setTheme as persistTheme } from "#lib/api/account.ts";
   import { normalizeThemeChoice, setTheme as setLocalTheme, themeStore, type ThemeChoice } from "#lib/stores/theme.ts";
-  import Sun from "@lucide/svelte/icons/sun";
-  import Moon from "@lucide/svelte/icons/moon";
-  import Monitor from "@lucide/svelte/icons/monitor";
+  import { slideIndicator } from "#lib/utils/slide-indicator.ts";
+
+  const OPTIONS: readonly { value: ThemeChoice; label: string }[] = [
+    { value: "system", label: "System" },
+    { value: "light", label: "Light" },
+    { value: "dark", label: "Dark" },
+  ];
 
   const qc = useQueryClient();
-  const themeQuery = createQuery(() => ({ queryKey: accountKeys.theme, queryFn: () => getTheme() }));
-  const selected = $derived($themeStore);
-  let seeded = $state(false);
+  const theme = createQuery(() => ({ queryKey: accountKeys.theme, queryFn: () => getTheme() }));
+  // The account's answer wins once; after that the choice made here does.
+  let seeded = false;
   $effect(() => {
-    const next = normalizeThemeChoice(themeQuery.data?.theme);
-    if (next && !seeded) {
-      setLocalTheme(next);
-      seeded = true;
-    }
+    const stored = normalizeThemeChoice(theme.data?.theme);
+    if (stored && !seeded) { setLocalTheme(stored); seeded = true; }
   });
-  const mutation = createMutation(() => ({
-    mutationFn: (value: ThemeChoice) => persistTheme(value === "system" ? "auto" : value),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: accountKeys.theme });
-      toast.success("Appearance saved");
-    },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save appearance."),
+  // The choices stay open while one is saved, so the keyboard keeps its place; saves run in order and the last one wins.
+  const save = createMutation<unknown, Error, ThemeChoice>(() => ({
+    scope: { id: "account-theme" },
+    mutationFn: (value) => persistTheme(value === "system" ? "auto" : value),
+    onSuccess: () => qc.invalidateQueries({ queryKey: accountKeys.theme }),
   }));
-  function choose(value: string) {
-    if (value !== "light" && value !== "dark" && value !== "system") return;
-    setLocalTheme(value);
-    mutation.mutate(value);
-  }
-  const options: Array<{ value: ThemeChoice; label: string; description: string; icon: typeof Sun }> = [
-    { value: "system", label: "System", description: "Follow the operating system setting.", icon: Monitor },
-    { value: "light", label: "Light", description: "Light console surface.", icon: Sun },
-    { value: "dark", label: "Dark", description: "Dark console surface.", icon: Moon },
-  ];
-  const resolved = $derived(mode.current ?? null);
+  function choose(value: ThemeChoice): void { setLocalTheme(value); save.mutate(value); }
+  let mark = $state<HTMLElement>();
 </script>
 
-{#if themeQuery.isError}
-  <p class="text-body-sm text-destructive" role="alert">
-    {themeQuery.error instanceof Error ? themeQuery.error.message : "Failed to load appearance preference."}
-  </p>
-{:else}
-  <RadioGroup value={selected} onValueChange={choose} disabled={themeQuery.isLoading || mutation.isPending} class="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="Theme">
-    {#each options as option (option.value)}
-      {@const Icon = option.icon}
-      <Label for={`theme-${option.value}`} class="flex min-h-16 cursor-pointer items-center gap-3 rounded-md border p-3 hover:bg-muted/50 has-[[data-state=checked]]:border-primary">
-        <RadioGroupItem id={`theme-${option.value}`} value={option.value} />
-        <Icon class="h-4 w-4 text-muted-foreground" />
-        <span>
-          <span class="block text-body font-medium">{option.label}</span>
-          <span class="block text-body-sm font-normal text-muted-foreground">{option.description}</span>
-        </span>
-      </Label>
-    {/each}
-  </RadioGroup>
-  <p class="mt-3 text-body-sm text-muted-foreground" role="status">
-    {#if themeQuery.isPending}Loading appearance…
-    {:else if mutation.isPending}Saving appearance…
-    {:else if mutation.isError}Preview applied on this device; account preference was not confirmed.
-    {:else if mutation.isSuccess}Appearance saved to your account.
-    {:else}Changes save immediately to your account.{/if}
-    {#if resolved} Rendering in <span class="font-medium text-foreground">{resolved}</span> mode.{/if}
-  </p>
-  {#if mutation.isError}
-    <p class="mt-2 text-body-sm text-destructive" role="alert">{mutation.error instanceof Error ? mutation.error.message : "Could not save appearance."} Select an option to try again.</p>
-  {/if}
-{/if}
+<SettingsGroup id="appearance" title="Appearance" loading={theme.isPending && "Loading your appearance"} rows={1} failed={theme.isError && !theme.data && { message: `Could not load your appearance: ${theme.error.message}.`, cause: theme.error, onRetry: () => void theme.refetch() }}>
+  <div class="flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+    <h3 class="text-body font-medium">Theme</h3>
+    <div class="relative isolate max-w-full rounded-lg bg-secondary p-0.5" use:slideIndicator={{ active: 'label:has([data-state="checked"])', mark }}>
+      <span bind:this={mark} class="pointer-events-none absolute left-0 top-0 -z-10 rounded-md bg-raised opacity-0 shadow-hairline transition-[transform,width,height,opacity] duration-200 ease-operator" aria-hidden="true"></span>
+      <RadioGroup.Root class="flex flex-wrap gap-0.5" value={$themeStore} onValueChange={(next) => choose(next as ThemeChoice)} aria-label="Theme">
+        {#each OPTIONS as option (option.value)}
+          <label for="theme-{option.value}" class="relative flex min-h-8 cursor-pointer items-center rounded-md px-3 text-body-sm font-medium text-muted-foreground transition-colors duration-operator hover:text-foreground has-[[data-state=checked]]:text-foreground has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring pointer-coarse:min-h-11">
+            <RadioGroup.Item id="theme-{option.value}" value={option.value} class="absolute inset-0 h-auto w-auto opacity-0" />{option.label}
+          </label>
+        {/each}
+      </RadioGroup.Root>
+    </div>
+    {#if save.isError}<RowFailure class="basis-full" text={`Only this device shows it. ${notSaved(save.error)}`} onRetry={() => choose(save.variables)} />
+    {:else}<p role="status" class="sr-only">{save.isPending ? "Saving your appearance" : save.isSuccess ? "Appearance saved" : ""}</p>{/if}
+  </div>
+</SettingsGroup>

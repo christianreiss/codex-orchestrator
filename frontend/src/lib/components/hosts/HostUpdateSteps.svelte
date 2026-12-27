@@ -18,7 +18,7 @@
   {#if kind === "done"}
     {#if !compact}
       <p class="text-body-sm text-muted-foreground" data-testid="host-update-done">
-        {cxxUpdateDoneText(update)}{#if update.reached.swapped} · <Timestamp value={update.reached.swapped} />{/if}
+        {cxxUpdateDoneText(update)}{#if update.reached.swapped}{" · "}<Timestamp value={update.reached.swapped} />{/if}
       </p>
     {/if}
   {:else}
