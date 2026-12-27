@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -124,7 +126,8 @@ class QuotasUiTest {
         scenario!!.onActivity { activity ->
             activity.setContent {
                 OrchestratorTheme {
-                    CompositionLocalProvider(LocalWindowClass provides WindowClass.Medium) {
+                    // Normal text: with large text a tab has the logo over the name and is as wide as that.
+                    CompositionLocalProvider(LocalWindowClass provides WindowClass.Medium, LocalDensity provides Density(LocalDensity.current.density, 1f)) {
                         Box(Modifier.safeDrawingPadding().width(280.dp)) { EngineTabs(engines, 0, rememberPagerState { engines.size }, picked::set) }
                     }
                 }
