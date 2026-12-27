@@ -36,7 +36,7 @@ class UpgradeUiTest {
         Assert.assertEquals(server.url, (stored as StoredConnection.Paired).connection.server)
         Assert.assertEquals(server.deviceId, stored.connection.deviceId)
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntil(20_000) { compose.onAllNodesWithTag("screen-inbox").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("screen-overview").fetchSemanticsNodes().isNotEmpty() }
             Assert.assertTrue(compose.onAllNodesWithTag("pairing-welcome").fetchSemanticsNodes().isEmpty())
             Assert.assertTrue("the upgraded app called /me with the old token", server.requests("GET", "/me").isNotEmpty())
             compose.screenshot("upgrade-from-0102")

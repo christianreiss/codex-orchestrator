@@ -38,7 +38,7 @@ class ShellStateTest {
         assertEquals(ShellPhase.Starting("fleet.example", LinkBannerState.Connecting), shellPhase(true, "fleet.example", null, SessionHealth.Unknown, LinkState.Idle, null, null))
         assertEquals(ShellPhase.Starting("fleet.example", LinkBannerState.Offline), shellPhase(true, "fleet.example", null, SessionHealth.Unknown, LinkState.Offline, null, null))
         val ready = shellPhase(true, "fleet.example", me, SessionHealth.Ok, LinkState.Live(1), 1, null) as ShellPhase.Ready
-        assertEquals(listOf(Destination.Inbox, Destination.Hosts), ready.destinations)
+        assertEquals(listOf(Destination.Overview, Destination.Inbox, Destination.Hosts, Destination.Settings), ready.destinations)
         assertNull(ready.banner)
     }
 

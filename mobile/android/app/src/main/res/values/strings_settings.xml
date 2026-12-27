@@ -2,12 +2,10 @@
     <string name="settings_title">Settings</string>
     <string name="settings_title_attention">Settings · notifications are blocked</string>
 
-    <string name="settings_section_server">Server &amp; device</string>
-    <string name="settings_signed_in_as">Signed in as %1$s</string>
     <string name="settings_this_device">This device</string>
-    <string name="settings_device_expires">Pairing valid until %1$s</string>
+    <string name="settings_device_expires">Pairing valid until</string>
     <string name="settings_server_version">Server version</string>
-    <string name="settings_permissions">This device may</string>
+    <string name="settings_permissions">Permissions</string>
     <string name="permission_see_agents">See agents</string>
     <string name="permission_read_conversations">Read chats</string>
     <string name="permission_manage_agents">Start and answer agents</string>
@@ -22,18 +20,18 @@
 
     <string name="settings_section_notifications">Notifications</string>
     <string name="settings_notifications_master">Notifications from this server</string>
-    <string name="settings_notifications_on">On: questions, replies and approvals</string>
-    <string name="settings_notifications_off">Off: nothing is sent to this device</string>
+    <string name="settings_notifications_on">Questions, replies and approvals</string>
+    <string name="settings_notifications_off">Nothing is sent to this device</string>
     <string name="settings_notifications_failed">Could not change notifications. Try again.</string>
     <string name="settings_notifications_phone">On this device</string>
-    <string name="settings_notifications_healthy">Notifications are allowed</string>
+    <string name="settings_notifications_healthy">Allowed</string>
     <string name="settings_notifications_blocked">Notifications are blocked</string>
     <string name="settings_notifications_some_off">Some notification types are turned off</string>
     <string name="settings_push_failed">Push registration failed; will retry</string>
     <string name="settings_push_registering">Registering for push…</string>
     <string name="settings_notifications_allow">Allow notifications</string>
-    <string name="settings_channels">Channel settings</string>
-    <string name="settings_channels_body">Sound, vibration and lock screen per notification type</string>
+    <string name="settings_channels">Sound and lock screen</string>
+    <string name="settings_channels_body">For each type of notification</string>
 
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
@@ -42,8 +40,6 @@
     <string name="settings_theme_dark">Dark</string>
 
     <string name="settings_section_dictation">Dictation</string>
-    <string name="settings_dictation">Voice dictation</string>
-    <string name="settings_dictation_body">Speech is transcribed by the speech service your server names.</string>
     <string name="settings_dictation_not_configured">Not set up on this server</string>
     <string name="settings_dictation_available">Available on this network</string>
     <string name="settings_dictation_home_only">Home network or VPN only</string>
@@ -51,9 +47,7 @@
     <string name="settings_dictation_unknown">Not checked yet</string>
     <string name="settings_dictation_test">Test</string>
 
-    <string name="settings_section_feedback">Help</string>
     <string name="settings_feedback">Report a problem</string>
-    <string name="settings_feedback_body">Report a bug, send an idea or other feedback</string>
     <string name="settings_feedback_no_permission">This device may not send reports</string>
     <string name="settings_feedback_server_old">This server does not accept reports from the app yet</string>
     <string name="settings_feedback_sent">Report sent. Thank you.</string>
@@ -67,13 +61,12 @@
     <string name="feedback_privacy">The report goes to your Orchestrator only, under your name.</string>
     <string name="feedback_send">Send</string>
 
-    <string name="settings_section_about">About</string>
-    <string name="settings_version">Version %1$s</string>
     <string name="settings_licences">Open-source licences</string>
-    <string name="settings_licences_body">Inter typeface, Lobe Icons</string>
 
     <string name="settings_sign_out">Sign out</string>
-    <string name="settings_sign_out_hint">Removes the pairing and everything stored on this device</string>
     <string name="settings_sign_out_title">Sign out of this server?</string>
     <string name="settings_sign_out_body">The pairing with %1$s and everything stored on this device are removed now. Unsent messages are lost. To use the app again, pair it with a new code.</string>
+    <string name="settings_device_name">Name</string>
+    <string name="settings_app_version">App version</string>
+    <string name="settings_section_help">Help and about</string>
 </resources>

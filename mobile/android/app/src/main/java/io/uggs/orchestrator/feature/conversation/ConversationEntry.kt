@@ -1,27 +1,22 @@
 package io.uggs.orchestrator.feature.conversation
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.alpha
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
-import io.uggs.orchestrator.ui.theme.AppShape
-import io.uggs.orchestrator.ui.theme.MaxWidth
-import io.uggs.orchestrator.ui.components.contentWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +36,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -52,34 +50,48 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.OrchestratorApp
 import io.uggs.orchestrator.app.SessionGraph
+import io.uggs.orchestrator.core.model.NeedsKind
 import io.uggs.orchestrator.core.model.RoomPushMode
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.ui.components.AppIcons
+import io.uggs.orchestrator.ui.components.AppMenu
 import io.uggs.orchestrator.ui.components.AppScaffold
 import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.components.EmptyState
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.ErrorState
-import io.uggs.orchestrator.ui.components.HostChip
 import io.uggs.orchestrator.ui.components.Layout
+import io.uggs.orchestrator.ui.components.MenuHeading
 import io.uggs.orchestrator.ui.components.PresenceAvatar
 import io.uggs.orchestrator.ui.components.RoomAvatar
+import io.uggs.orchestrator.ui.components.RowDivider
 import io.uggs.orchestrator.ui.components.StateAction
 import io.uggs.orchestrator.ui.components.StatusTone
+import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.contentWidth
+import io.uggs.orchestrator.ui.components.roomIcon
+import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.rememberHaptics
+import io.uggs.orchestrator.ui.theme.tabular
 import kotlinx.coroutines.delay
 
 /**
@@ -122,6 +134,7 @@ internal fun rememberNow(active: Boolean): Long {
 
 private enum class Sheet { None, Info, Members, Attach }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inPane: Boolean, modifier: Modifier) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -156,32 +169,28 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
     val media = rememberComposerMedia(vm)
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
 
-    // Room for a title that wraps to two lines and the status line under it (FR-32); at large text the strip holds both.
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val barHeight: Dp? = if (Layout.largeText) null else with(density) {
-        (MaterialTheme.typography.titleMedium.lineHeight.toDp() * 2 + MaterialTheme.typography.bodySmall.lineHeight.toDp() + Space.s2).coerceAtLeast(64.dp)
-    }
+    // The keyboard leaves little room at large text: while it is up, the strip under the bar gives its place to the chat, the question and the field.
+    val typing = WindowInsets.isImeVisible
+    val openInfo = { sheet = if (room) Sheet.Members else Sheet.Info }
     AppScaffold(
         title = title,
         modifier = modifier.testTag("screen-conversation"),
         onBack = if (inPane) null else nav::back,
-        showSettings = false,
         showBanner = !inPane,
-        titleContent = {
-            HeaderTitle(ui, title, onClick = { sheet = if (room) Sheet.Members else Sheet.Info })
-        },
-        barHeight = barHeight,
+        titleContent = { HeaderTitle(ui, title, wide = inPane, onClick = openInfo) },
+        barHeight = if (Layout.largeText) null else 60.dp,
         actions = {
-            if (!Layout.largeText && !room) header.host?.let { HostChip(it, Modifier.padding(end = Space.s1)) }
-            Box {
-                IconButton({ menu = true }, Modifier.testTag("conversation-menu")) { Icon(AppIcons.More, stringResource(R.string.chat_more)) }
-                OverflowMenu(ui, menu, onDismiss = { menu = false }, vm = vm,
-                    openInfo = { sheet = if (room) Sheet.Members else Sheet.Info })
+            IconButton(openInfo, Modifier.testTag("conversation-info")) {
+                Icon(if (room) AppIcons.People else AppIcons.About, stringResource(if (room) R.string.chat_show_members else R.string.chat_agent_info), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (hasMenu(ui)) Box {
+                IconButton({ menu = true }, Modifier.testTag("conversation-menu")) { Icon(AppIcons.More, stringResource(R.string.chat_more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                OverflowMenu(ui, menu, onDismiss = { menu = false }, vm = vm, nav = nav)
             }
         },
     ) { padding ->
-        // At large text the title, status line and host leave the app bar (it has one line of room there).
-        if (Layout.largeText) HeaderStrip(ui, title)
+        // At large text the bar has one line of room: the state and the host stand under it.
+        if (Layout.largeText && !typing) HeaderStrip(ui, title)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val body = ui.body) {
                 BodyState.Loading -> ConversationSkeleton()
@@ -200,15 +209,15 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
         if (ui.body == BodyState.Ready || ui.body == BodyState.Loading || ui.body is BodyState.Failed) {
             StaleStrip(ui, onRetry = vm::refresh)
             ComposerFirst(
-                decision = ui.decision?.let { decision -> { DecisionBar(decision, vm, ui.composer.answering, focus) } },
+                decision = ui.decision?.let { decision -> { DecisionBar(decision, vm) } },
                 composer = { Composer(ui, vm, media, focus, onAttach = { sheet = Sheet.Attach }, Modifier.padding(bottom = padding.calculateBottomPadding())) },
             )
         } else Box(Modifier.padding(bottom = padding.calculateBottomPadding()))
     }
 
     when (sheet) {
-        Sheet.Info -> AgentInfoSheet(header, nav, onDismiss = { sheet = Sheet.None }, onCopied = { /* the sheet confirms in place */ })
-        Sheet.Members -> MembersSheet(header, nav, onDismiss = { sheet = Sheet.None }, onEnd = { sheet = Sheet.None; vm.askEndConference() })
+        Sheet.Info -> AgentInfoSheet(ui, title, nav, onDismiss = { sheet = Sheet.None })
+        Sheet.Members -> MembersSheet(header, title, nav, onDismiss = { sheet = Sheet.None }, onEnd = { sheet = Sheet.None; vm.askEndConference() })
         Sheet.Attach -> AttachSheet(onDismiss = { sheet = Sheet.None }, media)
         Sheet.None -> Unit
     }
@@ -270,84 +279,131 @@ private fun headerTitle(ui: ConversationUi): String {
     }
 }
 
-/** The status line: "Working 2m 10s", "Ready", …; rooms "3 of 4 online · 1 working". */
+/** A part of the head's second line in the ink of its state. [stable] has no ticking seconds (TalkBack). */
+internal data class HeadState(val text: String, val stable: String, val color: Color, val strong: Boolean = true)
+
+/** What the agent does, and what it waits for: "Working 2m 11s · Question". That a waiting agent is ready goes without saying. */
 @Composable
-private fun statusLine(ui: ConversationUi, now: Long): String? {
+internal fun headStates(ui: ConversationUi): List<HeadState> {
+    val need = ui.header.needs?.let { kind ->
+        val word = stringResource(if (kind == NeedsKind.Question) R.string.inbox_kind_question else R.string.inbox_kind_attention)
+        HeadState(word, word, StatusTone.Attention.colors().foreground)
+    }
+    val state = when {
+        need != null && ui.header.status == HeaderStatus.Ready -> null
+        // The card of the question says that its buttons wait; here one word leaves room for the question.
+        need != null && ui.header.status == HeaderStatus.Busy -> stringResource(R.string.inbox_word_busy).let { HeadState(it, it, MaterialTheme.colorScheme.onSurface) }
+        else -> headState(ui)
+    }
+    return listOfNotNull(state, need)
+}
+
+@Composable
+private fun headState(ui: ConversationUi): HeadState? {
     val header = ui.header
-    // A closed room says so; live presence above "This room is closed" would contradict it.
-    if (header.room != null && header.room.status != "open") return stringResource(R.string.chat_status_room_closed)
-    header.roomCounts?.let { counts ->
-        return if (counts.working > 0) stringResource(R.string.chat_room_counts_working, counts.online, counts.total,
-            androidx.compose.ui.res.pluralStringResource(R.plurals.chat_room_working, counts.working, counts.working))
-        else stringResource(R.string.chat_room_counts, counts.online, counts.total)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    header.room?.let { room ->
+        // A closed room says so; live presence above "This room is closed" would contradict it.
+        val text = if (room.status != "open") stringResource(R.string.chat_status_room_closed) else header.roomCounts?.let { counts ->
+            if (counts.working > 0) stringResource(R.string.chat_room_counts_working, counts.online, counts.total,
+                androidx.compose.ui.res.pluralStringResource(R.plurals.chat_room_working, counts.working, counts.working))
+            else stringResource(R.string.chat_room_counts, counts.online, counts.total)
+        } ?: return null
+        val line = roomKindText(room.kind)?.takeIf { (header.roomCounts?.working ?: 0) == 0 }?.let { "$it · $text" } ?: text
+        return HeadState(line, line, muted, strong = false)
     }
-    return when (val status = header.status ?: return null) {
-        is HeaderStatus.Working -> status.since?.let { ((now - it) / 1000).takeIf { s -> s >= 0 } }
-            ?.let { stringResource(R.string.chat_status_working, durationText(it)) } ?: stringResource(R.string.chat_status_working_plain)
-        HeaderStatus.Ready -> stringResource(R.string.chat_status_ready)
-        HeaderStatus.Busy -> stringResource(R.string.chat_status_busy)
-        HeaderStatus.Sleeping -> stringResource(R.string.chat_status_sleeping)
-        is HeaderStatus.Offline -> status.lastSeen?.let { stringResource(R.string.chat_status_offline_seen, clockText(it)) } ?: stringResource(R.string.chat_status_offline)
-        HeaderStatus.Ended -> stringResource(R.string.chat_status_ended)
+    val status = header.status ?: return null
+    val now = rememberNow(status is HeaderStatus.Working)
+    val ink = MaterialTheme.colorScheme.onSurface
+    fun plain(word: String, color: Color = muted, strong: Boolean = false) = HeadState(word, word, color, strong)
+    return when (status) {
+        is HeaderStatus.Working -> {
+            val word = stringResource(R.string.chat_status_working_plain)
+            val since = status.since?.let { ((now - it) / 1000).takeIf { s -> s >= 0 } }
+            HeadState(since?.let { stringResource(R.string.chat_status_working, durationText(it)) } ?: word, word, StatusTone.Working.colors().foreground)
+        }
+        HeaderStatus.Ready -> plain(stringResource(R.string.chat_status_ready), ink, strong = true)
+        HeaderStatus.Busy -> plain(stringResource(R.string.chat_status_busy), ink, strong = true)
+        HeaderStatus.Sleeping -> plain(stringResource(R.string.chat_status_sleeping))
+        is HeaderStatus.Offline -> plain(status.lastSeen?.let { stringResource(R.string.chat_status_offline_seen, momentText(it)) } ?: stringResource(R.string.chat_status_offline))
+        HeaderStatus.Ended -> plain(stringResource(R.string.chat_status_ended))
     }
 }
 
-/** The stable status word for TalkBack (no ticking seconds). */
+/** What sort of room it is; a plain room says nothing about itself. */
 @Composable
-private fun statusWord(ui: ConversationUi): String? = when (ui.header.status) {
-    is HeaderStatus.Working -> stringResource(R.string.chat_status_working_plain)
-    else -> statusLine(ui, 0)
+private fun roomKindText(kind: String?): String? = when (kind) {
+    "group" -> stringResource(R.string.chat_kind_group)
+    "host" -> stringResource(R.string.chat_kind_host)
+    "project" -> stringResource(R.string.chat_kind_project)
+    else -> null
+}
+
+/** "Working 2m 11s · build-02"; with room for it, also what the agent works on. */
+@Composable
+private fun StateLine(ui: ConversationUi, modifier: Modifier = Modifier, maxLines: Int = 1, task: Boolean = false) {
+    val states = headStates(ui)
+    val rest = listOfNotNull(ui.header.host.takeIf { ui.target is ConversationTarget.Direct }, ui.header.task.takeIf { task })
+    if (states.isEmpty() && rest.isEmpty()) return
+    Text(
+        buildAnnotatedString {
+            states.forEachIndexed { index, state ->
+                if (index > 0) append(" · ")
+                withStyle(SpanStyle(color = state.color, fontWeight = if (state.strong) FontWeight.Medium else null)) { append(state.text) }
+            }
+            rest.forEachIndexed { index, part -> if (index > 0 || states.isNotEmpty()) append(" · "); append(part) }
+        },
+        modifier.testTag("conversation-status"), maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodySmall.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
-private fun HeaderTitle(ui: ConversationUi, title: String, onClick: () -> Unit) {
+private fun HeaderTitle(ui: ConversationUi, title: String, wide: Boolean, onClick: () -> Unit) {
     val header = ui.header
     val room = ui.target is ConversationTarget.Room
-    val now = rememberNow(header.status is HeaderStatus.Working)
-    val status = statusLine(ui, now)
-    val word = statusWord(ui)
     val label = stringResource(if (room) R.string.chat_show_members else R.string.chat_agent_info)
-    val description = listOfNotNull(title, word, header.host).joinToString(", ")
+    val description = (listOf(title) + headStates(ui).map { it.stable } + listOfNotNull(header.host)).joinToString(", ")
     Row(
-        Modifier.clickable(onClickLabel = label, role = Role.Button, onClick = onClick).heightIn(min = Size.TouchMin)
+        Modifier.clip(AppShape.Chip).clickable(onClickLabel = label, role = Role.Button, onClick = onClick).heightIn(min = Size.TouchMin)
             .testTag("conversation-header").clearAndSetSemantics { contentDescription = description; heading() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s3),
     ) {
         if (room) {
             val counts = header.roomCounts
-            RoomAvatar(counts?.online ?: 0, counts?.total ?: 0, (counts?.working ?: 0) > 0, size = Size.AvatarBar)
-        } else PresenceAvatar(Engine.of(header.engine), header.presence, size = Size.AvatarBar)
-        // The title wraps to two lines (FR-32); at large text it is shown whole in the strip under the bar instead.
-        if (!Layout.largeText) Column(Modifier.weight(1f, fill = false)) {
-            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            if (status != null)
-                Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            RoomAvatar(counts?.online ?: 0, (counts?.working ?: 0) > 0, size = Size.AvatarBar, icon = roomIcon(header.room?.kind))
+        } else PresenceAvatar(Engine.of(header.engine), header.presence, size = Size.AvatarBar, attention = header.needs != null)
+        Column(Modifier.weight(1f, fill = false).padding(end = Space.s2)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            if (!Layout.largeText) StateLine(ui, task = wide)
         }
     }
 }
 
-/** Large text: the whole title and the status under the app bar, stacked. */
+/** Large text: the state and the host under the app bar, where they have the whole width; a room shows its whole name there too. */
 @Composable
 private fun HeaderStrip(ui: ConversationUi, title: String) {
-    val now = rememberNow(ui.header.status is HeaderStatus.Working)
-    val status = statusLine(ui, now)
     Surface(color = MaterialTheme.colorScheme.surface) {
-        // The title is read whole (up to four lines); the host is in the agent info sheet, not a chip here (FR-32).
         Column(Modifier.fillMaxWidth().padding(horizontal = Layout.gutter, vertical = Space.s1).clearAndSetSemantics {},
             verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Text(title, Modifier.testTag("conversation-title"), maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (ui.target is ConversationTarget.Room) Text(title, Modifier.testTag("conversation-title"), maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            StateLine(ui, maxLines = 2)
         }
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    RowDivider()
+}
+
+/** Without a single entry the head keeps the info button alone. */
+private fun hasMenu(ui: ConversationUi): Boolean = when (ui.target) {
+    is ConversationTarget.Direct -> (ui.header.canFollow && ui.header.followed != null) || ui.header.agent?.hostId != null || ui.header.canStop
+    is ConversationTarget.Room -> ui.header.pushModes || ui.header.canEndConference
 }
 
 @Composable
-private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () -> Unit, vm: ConversationViewModel, openInfo: () -> Unit) {
+private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () -> Unit, vm: ConversationViewModel, nav: AppNavigator) {
     val header = ui.header
-    DropdownMenu(expanded, onDismiss) {
+    AppMenu(expanded, onDismiss) {
         when (ui.target) {
             is ConversationTarget.Direct -> {
                 val followed = header.followed
@@ -359,8 +415,10 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
                     onClick = { onDismiss(); vm.setFollow(!followed) },
                     modifier = Modifier.testTag("menu-follow").semantics { toggleableState = ToggleableState(followed); role = Role.Switch },
                 )
-                DropdownMenuItem(text = { Text(stringResource(R.string.chat_agent_info)) }, leadingIcon = { Icon(AppIcons.About, null) },
-                    onClick = { onDismiss(); openInfo() }, modifier = Modifier.testTag("menu-info"))
+                header.agent?.hostId?.let { hostId ->
+                    DropdownMenuItem(text = { Text(stringResource(R.string.chat_open_host)) }, leadingIcon = { Icon(AppIcons.Hosts, null) },
+                        onClick = { onDismiss(); nav.openHost(hostId.toString()) }, modifier = Modifier.testTag("menu-host"))
+                }
                 if (header.canStop) DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_stop), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Icon(AppIcons.Stop, null, tint = MaterialTheme.colorScheme.error) },
@@ -369,8 +427,7 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
             }
             is ConversationTarget.Room -> {
                 if (header.pushModes) {
-                    Text(stringResource(R.string.chat_push_title), Modifier.padding(horizontal = Space.s4, vertical = Space.s2).semantics { heading() },
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    MenuHeading(stringResource(R.string.chat_push_title))
                     listOf(RoomPushMode.Follow to R.string.inbox_mode_follow, RoomPushMode.Default to R.string.inbox_mode_default, RoomPushMode.Mute to R.string.inbox_mode_mute)
                         .forEach { (mode, label) ->
                             DropdownMenuItem(
@@ -381,10 +438,8 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
                                 modifier = Modifier.testTag("menu-push-${mode.wire}").semantics { role = Role.RadioButton; selected = header.pushMode == mode },
                             )
                         }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (header.canEndConference) RowDivider(Modifier.padding(vertical = Space.s1))
                 }
-                DropdownMenuItem(text = { Text(stringResource(R.string.chat_members)) }, leadingIcon = { Icon(AppIcons.Room, null) },
-                    onClick = { onDismiss(); openInfo() }, modifier = Modifier.testTag("menu-members"))
                 if (header.canEndConference) DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_end_conference), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Icon(AppIcons.Stop, null, tint = MaterialTheme.colorScheme.error) },
@@ -403,7 +458,7 @@ private fun ConversationSkeleton() {
             androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "alpha").value
     } else 1f
     val loading = stringResource(R.string.loading)
-    val fill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val fill = MaterialTheme.colorScheme.surfaceContainer
     val line: @Composable (Float) -> Unit = { width ->
         Box(Modifier.fillMaxWidth(width).height(Space.s4).background(fill, AppShape.Chip))
     }

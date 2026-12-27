@@ -24,8 +24,8 @@
     <string name="chat_stop_body">The agent stops now. The chat stays readable.</string>
     <string name="chat_stop_confirm">Stop agent</string>
     <string name="chat_stop_failed">Couldn\'t stop the agent. Try again.</string>
-    <string name="chat_members">Members</string>
-    <string name="chat_show_members">Show members</string>
+    <string name="chat_members">Participants</string>
+    <string name="chat_show_members">Show participants</string>
     <string name="chat_end_conference">Close room</string>
     <string name="chat_end_title">Close this room?</string>
     <string name="chat_end_body">Nobody can send to the room any more. Its history stays readable.</string>
@@ -34,7 +34,7 @@
     <string name="chat_open_host">Open host</string>
     <string name="chat_info_engine">Engine</string>
     <string name="chat_info_host">Host</string>
-    <string name="chat_info_folder">Folder</string>
+    <string name="chat_info_folder">Directory</string>
     <string name="chat_info_session">Session ID</string>
     <string name="chat_copy_session">Copy session ID</string>
     <string name="chat_member_working">Working</string>
@@ -82,8 +82,7 @@
     <string name="chat_life_resolved_detail">Attention resolved: %1$s</string>
     <string name="chat_participants_changed">Participants changed</string>
     <string name="chat_update">Update</string>
-    <string name="chat_question_earlier">Earlier question</string>
-    <string name="chat_working_line">%1$s is working · %2$s</string>
+    <string name="chat_question_earlier">Question</string>
     <string name="chat_working_line_plain">%1$s is working</string>
     <string name="chat_working_agent">The agent</string>
     <string name="chat_severity_important">Important</string>
@@ -143,9 +142,7 @@
     <string name="chat_rs_expired">Expired</string>
     <string name="chat_rs_failed">Failed</string>
     <string name="chat_decision_heading">Question</string>
-    <string name="chat_type_answer">Type answer</string>
     <string name="chat_your_answer">Your answer</string>
-    <string name="chat_cancel_answer">Cancel answer</string>
     <string name="chat_approve_plan">Approve plan</string>
     <string name="chat_plan_waiting">Plan in progress · approve when the agent is ready</string>
     <string name="chat_show_question">Show the whole question</string>
@@ -177,13 +174,12 @@
     <string name="chat_attach_too_many">Too many attachments for one message</string>
     <string name="chat_attach_total">The attachments are too large together</string>
     <string name="chat_attach_unreadable">Couldn\'t read that file</string>
-    <string name="chat_to_room">To: Room</string>
+    <string name="chat_to_room">To: Room · no reply</string>
     <string name="chat_to_everyone">To: Everyone</string>
     <string name="chat_to_member">To: %1$s</string>
-    <string name="chat_to_members">To: %1$d members</string>
+    <string name="chat_to_members">To: %1$d agents</string>
     <string name="chat_choose_recipients">Choose who to ask</string>
-    <string name="chat_recipients_room">Room · share, no answer needed</string>
-    <string name="chat_recipients_everyone">Everyone · ask every member</string>
+    <string name="chat_recipients_everyone">Everyone</string>
     <string name="chat_recipients_nobody_online">Nobody you ask is online right now</string>
     <string name="chat_to_now">%1$s · now</string>
     <string name="chat_deliver_now">Deliver during the current turn</string>
@@ -245,4 +241,24 @@
         <item quantity="one">%d working</item>
         <item quantity="other">%d working</item>
     </plurals>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_kind_group">Group</string>
+    <string name="chat_kind_host">Host room</string>
+    <string name="chat_kind_project">Project room</string>
+    <string name="chat_info_state">State</string>
+    <string name="chat_info_task">Task</string>
+    <string name="chat_info_last">Last activity</string>
+    <string name="chat_info_user_on_host">%1$s on %2$s</string>
+    <string name="chat_info_technical">Technical details</string>
+    <string name="chat_answer_or_type">Or type your own answer below.</string>
+    <string name="chat_answer_below">Type your answer below.</string>
+    <string name="chat_write_room">Write to the room…</string>
+    <string name="chat_message_to">Message %1$s…</string>
+    <string name="chat_to_choose">To: Choose agents</string>
+    <string name="chat_recipients_title">Who should answer?</string>
+    <string name="chat_recipients_some">Choose agents</string>
+    <string name="chat_recipients_nobody">Post without requesting replies</string>
+    <string name="chat_recipients_choose">Choose at least one agent.</string>
+    <string name="chat_choices_wait_typed">The buttons wait until the agent is ready. What you type goes out now.</string>
+    <string name="chat_choices_wait">You can answer as soon as the agent is ready.</string>
 </resources>

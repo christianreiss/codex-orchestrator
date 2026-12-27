@@ -63,8 +63,10 @@ class HostStatusTest {
             host("""{"id":1,"fqdn":"zeta","status":"ready"}"""), host("""{"id":2,"fqdn":"alpha","status":"busy"}"""),
             host("""{"id":3,"fqdn":"beta","status":"offline","last_seen_at":"2026-10-26T08:00:00Z"}"""), host("""{"id":4,"fqdn":"alpha2","status":"ready"}"""),
         )
-        assertEquals(listOf("alpha2", "zeta", "alpha", "beta"), hosts.sortedWith(hostOrder).map { it.fqdn })
-        assertEquals(mapOf(HostStatusCode.Ready to 2, HostStatusCode.Busy to 1, HostStatusCode.Offline to 1), hostSummary(hosts))
+        // Offline first, then the hosts that are there by name, whatever each is doing.
+        assertEquals(listOf("beta", "alpha", "alpha2", "zeta"), hostsInOrder(hosts, emptySet()).map { it.fqdn })
+        // A waiting request leads, and its group comes before the other.
+        assertEquals(listOf("zeta", "alpha", "alpha2", "beta"), hostsInOrder(hosts, setOf(1L)).map { it.fqdn })
         // Calls to action only (operator rule C1): offline is plain status; a waiting request or a host never contacted counts.
         assertFalse(needsAttention(hosts[2], waitingRequest = false))
         assertFalse(needsAttention(hosts[0], waitingRequest = false))

@@ -1,5 +1,10 @@
+<!-- The mark of the console (frontend/static/favicon.svg). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-<group android:scaleX="1.2" android:scaleY="1.2" android:translateX="25.2" android:translateY="25.2">
-<path android:fillColor="#000000" android:fillType="evenOdd" android:pathData="M8,4h32a4,4 0,0 1,4 4v26a4,4 0,0 1,-4 4H24L12,46v-8H8a4,4 0,0 1,-4 -4V8a4,4 0,0 1,4 -4zM12,14h24v4H12zM12,23h17v4H12z"/>
+<group android:scaleX="2.3" android:scaleY="2.3" android:translateX="17.028" android:translateY="17.200">
+<path android:strokeColor="#000000" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9,16h4.25c2.9,0 3.55,-6 6.5,-6H23"/>
+<path android:strokeColor="#000000" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M13.25,16c2.9,0 3.55,6 6.5,6H23"/>
+<path android:fillColor="#000000" android:pathData="M9,12.8L12.2,16L9,19.2L5.8,16Z"/>
+<path android:fillColor="#000000" android:pathData="M21.65,10a2.35,2.35 0,1 1,4.7 0a2.35,2.35 0,1 1,-4.7 0Z"/>
+<path android:fillColor="#000000" android:pathData="M21.65,22a2.35,2.35 0,1 1,4.7 0a2.35,2.35 0,1 1,-4.7 0Z"/>
 </group>
 </vector>

@@ -111,26 +111,29 @@ class RoomConversationUiTest {
     }
 
     @Test fun askChosenMembersNamesThemAndWarnsWhenNobodyIsOnline() {
-        // A long name: the chip must leave the message field most of the row.
+        // A long name: the chip must leave the message field its room.
         room.getJSONArray("members").getJSONObject(2).put("name", "Kira, release captain for the arm64 and x86 builds")
         open()
         compose.onNodeWithTag("recipients-chip").performClick()
-        compose.waitForTag("recipients-member-addr-kira")
+        compose.waitForTag("recipients-some")
         // The drawn radio buttons and checkboxes have no callback of their own: each row carries its role and state.
         compose.onNodeWithTag("recipients-share").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertIsSelected()
         compose.onNodeWithTag("recipients-all").assertIsNotSelected()
-        compose.onNodeWithTag("recipients-member-addr-kira").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).assertIsOff()
         compose.screenshot("room-recipients")
+        // "Choose agents" opens the list and asks for a choice before anything can be sent.
+        compose.onNodeWithTag("recipients-some").performClick()
+        compose.waitForTag("recipients-member-addr-kira")
+        compose.waitForTag("recipients-choose")
+        compose.onNodeWithTag("recipients-member-addr-kira").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).assertIsOff()
+        compose.screenshot("room-recipients-choose")
         compose.onNodeWithTag("recipients-member-addr-kira").performClick()
         compose.waitForTag("recipients-warning")
         compose.onNodeWithTag("recipients-member-addr-kira").assertIsOn()
         compose.onNodeWithTag("recipients-share").assertIsNotSelected()
-        // Beside the field the chip takes at most a third of the row; at large text it has its own line.
+        // The chip stands in the row below the message, so a long name never takes room from the field.
         val chip = compose.onNodeWithTag("recipients-chip").fetchSemanticsNode().boundsInRoot
         val field = compose.onNodeWithTag("composer-field").fetchSemanticsNode().boundsInRoot
-        val row = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot.width
-        if (chip.bottom > field.top && chip.top < field.bottom)
-            Assert.assertTrue("the recipients chip is ${chip.width} px of a $row px composer", chip.width <= row / 3 + 1)
+        Assert.assertTrue("the recipients chip (${chip.top}) starts below the field (${field.bottom})", chip.top >= field.bottom - 1f)
         compose.onNodeWithText(string(R.string.chat_recipients_nobody_online)).assertExists()
         compose.screenshot("room-recipients-offline")
         // The member list is a multi-select: it stays open until dismissed.

@@ -159,6 +159,8 @@
     "since": "{{-2h}}",
     "with_room": 1,
     "counted": 2,
+    "dry_from": "{{+1d9h}}",
+    "paced_accounts": 2,
     "computed_at": "{{-1m}}"
    },
    "stops_open": 0,

@@ -1,0 +1,6 @@
+Codex icon path: OpenAI, Simple Icons 14.0.0 (icons/openai.svg).
+Source: https://github.com/simple-icons/simple-icons
+Brand marks belong to their respective owners.
+
+Simple Icons is released under CC0 1.0 Universal (Public Domain Dedication):
+https://creativecommons.org/publicdomain/zero/1.0/legalcode

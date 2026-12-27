@@ -17,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -101,11 +100,11 @@ fun LinkBanner(state: LinkBannerState?, onRetry: () -> Unit, modifier: Modifier 
         val shown = state ?: return@AnimatedVisibility
         val look = shown.look()
         val colors = look.tone.colors()
-        Surface(Modifier.fillMaxWidth().testTag("link-banner").semantics { liveRegion = LiveRegionMode.Polite }, color = if (look.tone == StatusTone.Neutral) MaterialTheme.colorScheme.surfaceContainerHigh else colors.container, contentColor = if (look.tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else colors.onContainer) {
+        Surface(Modifier.fillMaxWidth().testTag("link-banner").semantics { liveRegion = LiveRegionMode.Polite }, color = colors.container, contentColor = colors.onContainer) {
             // Large text: the action goes under the sentence, which then keeps the full width (at 2.0x it was
             // squeezed into five lines beside Retry).
             val stacked = Layout.largeText
-            Column(Modifier.padding(start = Space.s4, end = Space.s2)) {
+            Column(Modifier.padding(start = Layout.gutter, end = Space.s2)) {
                 Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                     if (look.progress) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else if (look.icon != null) Icon(look.icon, null, Modifier.size(Size.IconSmall))
@@ -120,5 +119,5 @@ fun LinkBanner(state: LinkBannerState?, onRetry: () -> Unit, modifier: Modifier 
 
 @Composable
 private fun RetryButton(onRetry: () -> Unit, modifier: Modifier = Modifier, label: Int = R.string.action_retry) {
-    TextButton(onRetry, modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(label), maxLines = 1, softWrap = false) }
+    QuietButton(onRetry, modifier) { Text(stringResource(label), maxLines = 1, softWrap = false) }
 }

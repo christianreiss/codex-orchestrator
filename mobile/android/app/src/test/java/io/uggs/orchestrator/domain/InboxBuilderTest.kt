@@ -161,8 +161,8 @@ class InboxBuilderTest {
             """{"id":"sleepy","daemon_session":true,"remote_status":"waiting","presence":"listening","relay_ready":true,"liveness":"sleeping"}""",
             """{"id":"question","relay_ready":true,"presence":"listening","pending_prompt":{"id":"p","question":"Deploy?","created_at":"${at(now - 5000)}"}}""",
         )
-        val sections = model.sections.mapValues { (_, rows) -> rows.map { it.agent.id }.toSet() }
-        assertEquals(mapOf(ChatSection.Working to setOf("work"), ChatSection.Ready to setOf("ready", "busy", "sleepy")), sections)
+        val sections = model.sections.mapValues { (_, rows) -> rows.map { it.key }.toSet() }
+        assertEquals(mapOf(ChatSection.Working to setOf("agent:work"), ChatSection.Ready to setOf("agent:ready", "agent:busy", "agent:sleepy")), sections)
         assertEquals(listOf("agent:question"), needIds(model))
         assertEquals("a sleeping agent is Ready, as in the console: nothing is Recent", listOf(ChatSection.Working, ChatSection.Ready), sections.keys.toList())
         assertEquals(5, model.agents.size)
@@ -228,8 +228,8 @@ class InboxBuilderTest {
             """{"id":"paused-blocker","liveness":"live","presence":"listening","relay_ready":false,"needs_operator":{"kind":"blocker","since":"${at(now)}","severity":"blocker"}}""",
         )
         assertEquals(setOf("agent:ready", "agent:busy-text", "agent:paused-blocker"), needIds(model).toSet())
-        val quiet = model.sections.values.flatten().map { it.agent.id }.toSet()
-        assertEquals(setOf("busy-buttons", "paused"), quiet)
+        val quiet = model.sections.values.flatten().map { it.key }.toSet()
+        assertEquals(setOf("agent:busy-buttons", "agent:paused"), quiet)
     }
 
     @Test fun aReadImportantNoticeDoesNotKeepALiveAgentInNeedsYouAfterRefresh() {

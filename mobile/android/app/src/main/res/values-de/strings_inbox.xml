@@ -1,18 +1,33 @@
 <resources>
-    <string name="inbox_tab_agents">Agenten</string>
     <string name="inbox_section_needs_you">Braucht dich</string>
     <string name="inbox_section_working">Arbeitet</string>
     <string name="inbox_section_ready">Bereit</string>
     <string name="inbox_section_recent">Zuletzt</string>
-    <string name="inbox_tab_rooms">Räume</string>
-    <string name="inbox_nothing_needs_you">Nichts braucht dich</string>
     <string name="inbox_no_rooms">Keine Räume mit Agenten online</string>
     <string name="inbox_no_agents_title">Kein Agent ist online</string>
-    <string name="inbox_no_agents_body">Frühere Chats findest du unter Suche › Zuletzt.</string>
-    <string name="inbox_open_recent">Letzte Chats</string>
     <string name="inbox_start_agent">Agent starten</string>
     <string name="inbox_start_pending">Unbestätigten Start anzeigen</string>
     <string name="inbox_portal_disabled">Agent-Chats sind auf dem Server abgeschaltet.</string>
+
+    <!-- Search and filter above the list, Recent at its end -->
+    <string name="inbox_filter">Chats filtern</string>
+    <string name="inbox_filter_show">Anzeigen</string>
+    <string name="inbox_filter_all">Alle</string>
+    <string name="inbox_filter_agents">Agenten</string>
+    <string name="inbox_filter_rooms">Räume</string>
+    <string name="inbox_filter_engine">Engine</string>
+    <string name="inbox_filter_all_engines">Alle Engines</string>
+    <string name="inbox_filter_remove">%1$s, Filter entfernen</string>
+    <string name="inbox_filter_clear">Filter aufheben</string>
+    <string name="inbox_no_match">Keine passenden Chats</string>
+    <string name="inbox_search_messages">Nachrichten nach „%1$s“ durchsuchen</string>
+    <string name="inbox_recent_empty">Hier steht noch nichts.</string>
+    <string name="inbox_recent_open">Aufgeklappt</string>
+    <string name="inbox_recent_closed">Zugeklappt</string>
+    <plurals name="inbox_hidden_needs">
+        <item quantity="one">%d ausgeblendeter Chat braucht dich</item>
+        <item quantity="other">%d ausgeblendete Chats brauchen dich</item>
+    </plurals>
 
     <string name="inbox_error_agents">Agenten konnten nicht geladen werden</string>
     <string name="inbox_error_rooms">Räume konnten nicht geladen werden</string>
@@ -22,6 +37,7 @@
     <string name="inbox_approval_title">%1$s bittet um Zugriff</string>
     <string name="inbox_approval_from">Von %1$s</string>
     <string name="inbox_approval_expires">Läuft in %1$s ab</string>
+    <string name="inbox_approval_from_until">Von %1$s · läuft in %2$s ab</string>
     <string name="inbox_approval_unknown_host">Ein Host</string>
     <string name="inbox_approval_other">Andere Dauer …</string>
     <string name="inbox_approval_failed">Nicht gesendet. Versuch es erneut; deine Antwort wird nicht doppelt gesendet.</string>
@@ -55,10 +71,11 @@
     <string name="inbox_sign_in_body">Agenten können dieses Konto erst nach einer neuen Anmeldung nutzen.</string>
 
     <string name="inbox_state_working">Arbeitet</string>
-    <string name="inbox_state_working_for">Arbeitet %1$s</string>
     <string name="inbox_state_ready">Bereit</string>
     <string name="inbox_state_busy">Beschäftigt · Nachrichten warten</string>
     <string name="inbox_state_sleeping">Schläft · wacht bei Nachricht auf</string>
+    <string name="inbox_word_busy">Beschäftigt</string>
+    <string name="inbox_word_sleeping">Schläft</string>
     <string name="inbox_state_offline">Offline</string>
     <string name="inbox_state_ended">Beendet</string>
     <string name="inbox_you">Du: %1$s</string>
@@ -116,7 +133,7 @@
     <string name="inbox_quick_open_host">Host öffnen</string>
     <string name="inbox_quick_stop">Agent stoppen</string>
     <string name="inbox_stop_title">Diesen Agenten stoppen?</string>
-    <string name="inbox_stop_body">%1$s auf %2$s endet sofort. Der Verlauf bleibt unter Suche › Zuletzt lesbar.</string>
+    <string name="inbox_stop_body">%1$s auf %2$s endet sofort. Der Verlauf bleibt unter Agenten › Zuletzt lesbar.</string>
     <string name="inbox_stop_confirm">Agent stoppen</string>
 
     <string name="inbox_problem_offline">Noch nicht gesendet · die Antwort geht raus, sobald der Server erreichbar ist.</string>

@@ -5,9 +5,9 @@
     <string name="pair_enter_code">Kopplungstext einfügen</string>
     <string name="pair_scan_prompt">Scanne den Kopplungscode aus der Orchestrator-Konsole</string>
     <string name="pair_where">Wo bekomme ich den Code?</string>
-    <string name="pair_where_body">Öffne die Orchestrator-Konsole im Browser und gehe zu Account › Companion devices › Pair companion device. Dort steht ein QR-Code, und Copy pairing code kopiert dieselbe Kopplung als Text. Jeder Code gilt einmal und läuft nach wenigen Minuten ab.</string>
+    <string name="pair_where_body">Öffne die Orchestrator-Konsole im Browser und gehe zu My account › Companion devices › Pair companion device. Dort steht ein QR-Code, und Copy pairing code kopiert dieselbe Kopplung als Text. Jeder Code gilt einmal und läuft nach wenigen Minuten ab.</string>
     <string name="pair_notice_revoked">Der Server hat dieses Gerät abgemeldet. Kopple es erneut, um weiterzumachen.</string>
-    <string name="pair_notice_revoke_not_delivered">Auf diesem Gerät abgemeldet. Das Zertifikat des Servers konnte nicht geprüft werden, deshalb hat die App die Abmeldung nicht dorthin geschickt und dieses Gerät ist dort eventuell noch eingetragen. Entferne es in der Konsole unter Account › Companion devices.</string>
+    <string name="pair_notice_revoke_not_delivered">Auf diesem Gerät abgemeldet. Das Zertifikat des Servers konnte nicht geprüft werden, deshalb hat die App die Abmeldung nicht dorthin geschickt und dieses Gerät ist dort eventuell noch eingetragen. Entferne es in der Konsole unter My account › Companion devices.</string>
     <string name="pair_notice_unreadable">Die gespeicherte Kopplung konnte auf diesem Gerät nicht gelesen werden. Kopple es erneut, um weiterzumachen.</string>
 
     <string name="pair_code_title">Kopplungstext einfügen</string>
@@ -33,7 +33,7 @@
     <string name="pair_trust_save_failed">Die Auswahl konnte nicht gespeichert werden. Versuch es erneut.</string>
     <string name="pair_error_refused">Der Server hat die Kopplung abgelehnt. Erstelle in der Konsole einen neuen Code.</string>
     <string name="pair_new_scan">Neuen Code scannen</string>
-    <string name="pair_new_code_where">Hol dir in der Konsole einen neuen Code: Account › Companion devices › Pair companion device.</string>
+    <string name="pair_new_code_where">Hol dir in der Konsole einen neuen Code: My account › Companion devices › Pair companion device.</string>
     <string name="pair_error_failed">Die Kopplung hat nicht geklappt. Versuche es erneut.</string>
 
     <string name="pair_notifications_title">Bleib auf dem Laufenden</string>

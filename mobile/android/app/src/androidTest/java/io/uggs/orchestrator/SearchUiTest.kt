@@ -75,15 +75,27 @@ class SearchUiTest {
     private fun start(query: String? = null) {
         server.seedPairing()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        // The agent's row is the sign the list has loaded. An access request answered on its row is tall enough
-        // to push it below the fold at large text on a phone, where the lazy list does not compose it, so scroll.
+        openAgents()
+        compose.waitUntil(10_000) { server.liveOpen() }
+        openSearch(query)
+    }
+
+    /** The agents list, loaded. The agent's row may lie below the fold at large text, where the lazy list does not compose it. */
+    private fun openAgents() {
+        compose.waitForTag("nav-inbox", 20_000)
+        compose.onNodeWithTag("nav-inbox").performClick()
         compose.waitForTag("inbox-list", 20_000)
         compose.waitUntil(20_000) { runCatching { compose.onNodeWithTag("inbox-list").performScrollToKey("agent:$session") }.isSuccess }
         compose.waitForTag("agent:$session", 5_000)
-        compose.waitUntil(10_000) { server.liveOpen() }
-        compose.onNodeWithTag("inbox-search").performClick()
+    }
+
+    /** The words typed over the list go along to the message search; without [query] its field is emptied there (Recent). */
+    private fun openSearch(query: String?) {
+        compose.onNodeWithTag("inbox-search").performTextReplacement(query ?: "zz")
+        compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("inbox-list").performScrollToKey("search-messages") }.isSuccess }
+        compose.onNodeWithTag("search-messages").performClick()
         compose.waitForTag("search-field")
-        if (query != null) compose.onNodeWithTag("search-field").performTextReplacement(query)
+        if (query == null) compose.onNodeWithTag("search-field").performTextReplacement("")
     }
     private fun waitFor(tag: String, timeout: Long = 10_000) = compose.waitForTag(tag, timeout)
 
@@ -157,7 +169,8 @@ class SearchUiTest {
         waitFor("screen-conversation")
         back()
         waitFor("search-field")
-        compose.onNodeWithTag("search-field").assertTextContains(" Database ")
+        // The words went along without the spaces around them.
+        compose.onNodeWithTag("search-field").assertTextContains("Database")
         waitFor("search-agent:history-agent")
         compose.onNodeWithTag("search-clear").performClick()
         waitFor("search-recent")
@@ -177,8 +190,8 @@ class SearchUiTest {
         waitFor("search-recent")
         Assert.assertEquals("searching reads no transcript", readsBeforeSearch, transcriptReads())
         back()
-        waitFor("inbox-tab-agents")
-        compose.onNodeWithTag("inbox-tab-agents").performClick()
+        waitFor("inbox-search")
+        compose.onNodeWithTag("inbox-search").performTextReplacement("")
         waitForChoice("choice:$session:staging")
         Assert.assertEquals("search does not acknowledge", ledger, unread())
         if (!compose.exists("pane-list")) Assert.assertEquals(0, transcriptReads())
@@ -230,13 +243,9 @@ class SearchUiTest {
     @Test fun recentThatCannotBeReadOffersRetry() {
         server.seedPairing()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        // The agent's row is the sign the list has loaded. An access request answered on its row is tall enough
-        // to push it below the fold at large text on a phone, where the lazy list does not compose it, so scroll.
-        compose.waitForTag("inbox-list", 20_000)
-        compose.waitUntil(20_000) { runCatching { compose.onNodeWithTag("inbox-list").performScrollToKey("agent:$session") }.isSuccess }
-        compose.waitForTag("agent:$session", 5_000)
+        openAgents()
         server.respond("GET", "/rooms") { CompanionTestServer.error(500, "internal") }
-        compose.onNodeWithTag("inbox-search").performClick()
+        openSearch(null)
         waitFor("search-recent-error", 20_000)
         hideKeyboard()
         compose.screenshot("search-recent-error")
@@ -334,10 +343,25 @@ class SearchUiTest {
         waitFor("search-hit:0", 15_000)
     }
 
+    /** Without message search on the server the list itself still finds every chat, also the ended ones, and offers nothing it cannot do. */
     @Test fun serversWithoutMessageSearchStillMatchConversations() {
         fleet.install("search/me-no-search.json")
-        start("Database")
-        waitFor("search-agent:history-agent")
+        server.seedPairing()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        openAgents()
+        compose.onNodeWithTag("inbox-search").performTextReplacement("Database")
+        compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("inbox-list").performScrollToKey("agent:history-agent") }.isSuccess }
+        Assert.assertFalse("no row that leads nowhere", compose.exists("search-messages"))
+        Assert.assertTrue(server.requests("GET", "/search").isEmpty())
+        compose.screenshot("search-list-only")
+    }
+
+    /** A link still opens the page there: it finds chats and says what it cannot search. */
+    @Test fun aSearchLinkWithoutMessageSearchFindsChatsAndSaysSo() {
+        fleet.install("search/me-no-search.json")
+        server.seedPairing()
+        scenario = ActivityScenario.launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("orchestrator://search?q=Database")).setClass(context, MainActivity::class.java))
+        waitFor("search-agent:history-agent", 20_000)
         waitFor("search-unavailable")
         Assert.assertTrue(server.requests("GET", "/search").isEmpty())
         hideKeyboard()

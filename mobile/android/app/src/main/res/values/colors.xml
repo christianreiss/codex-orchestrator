@@ -1,5 +1,5 @@
 <resources>
-    <!-- Splash and launcher (they keep values-night). Same values as Palette.Light surface / primary. -->
-    <color name="splash_background">#FBFBFE</color>
-    <color name="launcher_background">#0A54CD</color>
+    <!-- The splash (its night value in values-night) is the surface of Palette; brand is the ground of the launcher icon and the colour of notifications. -->
+    <color name="splash_background">#FFFFFF</color>
+    <color name="brand">#165A43</color>
 </resources>

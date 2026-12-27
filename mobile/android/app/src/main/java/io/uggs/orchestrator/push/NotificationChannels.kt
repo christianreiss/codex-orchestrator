@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import androidx.annotation.DrawableRes
+import androidx.core.app.NotificationCompat
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.store.KeyValueStore
 import io.uggs.orchestrator.core.store.PrefsStore
@@ -37,6 +38,10 @@ object NotificationChannels {
         QUOTA -> R.drawable.ic_notification_gauge
         else -> R.drawable.ic_notification_app
     }
+
+    /** Every notification starts here: its channel's icon and the app's pine. Android adapts the colour to the shade. */
+    fun builder(context: Context, channel: String): NotificationCompat.Builder =
+        NotificationCompat.Builder(context, channel).setSmallIcon(icon(channel)).setColor(context.getColor(R.color.brand))
 
     /** Creates the channels (names follow the locale; user settings are kept) and runs the one-time migration. */
     fun ensure(context: Context, flags: KeyValueStore = PrefsStore(context, FLAGS)) {

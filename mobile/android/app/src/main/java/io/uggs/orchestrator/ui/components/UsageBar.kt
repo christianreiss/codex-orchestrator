@@ -2,14 +2,14 @@ package io.uggs.orchestrator.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,17 +17,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size as GeoSize
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.isSpecified
-import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.Size
@@ -38,45 +39,67 @@ import io.uggs.orchestrator.ui.theme.tabular
 enum class UsageLevel { Ok, Warning, Danger, Unknown }
 
 @Composable
-private fun UsageLevel.fill(accent: Color): Color = when (this) {
-    UsageLevel.Ok -> accent.takeOrElse { MaterialTheme.colorScheme.primary }
-    UsageLevel.Warning -> AppTheme.status.warning
+private fun UsageLevel.fill(): Color = when (this) {
+    UsageLevel.Ok -> MaterialTheme.colorScheme.primary
+    UsageLevel.Warning -> AppTheme.status.attentionMark
     UsageLevel.Danger -> AppTheme.status.error
     UsageLevel.Unknown -> Color.Transparent
 }
 
+/** A non-zero reading always shows a sliver, so 1 % is not mistaken for "no reading". */
+const val BAR_MIN_FRACTION = 0.015f
+
+/** The filled part of a bar for a reading. Pure, for the unit test. */
+fun barFill(fraction: Float?): Float {
+    val f = fraction?.coerceIn(0f, 1f) ?: return 0f
+    return if (f > 0f) f.coerceAtLeast(BAR_MIN_FRACTION) else 0f
+}
+
 /**
- * An 8 dp usage bar. [fraction] null = no reading: an outlined, empty track, so it never reads as 0 %. The
- * track is `outlineVariant`, one step darker than the row, so the bar keeps its scale. [muted] draws an old
- * (stale) reading in a faded fill. The fill animates with `animateFloatAsState` (static when animations are
- * off, because Compose scales finite animations).
+ * How full a limit is: a thin bar in the action colour, amber or red only when the level has a consequence. [fraction] null =
+ * no reading: a dashed, empty track, so it never reads as 0 %. [elapsed] draws the tick of the time passed in the period: used
+ * less than that, and it lasts. [muted] draws an old reading faded. The picture is decorative: [UsageMeter] speaks for it.
  */
 @Composable
-fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, muted: Boolean = false, accent: Color = Color.Unspecified) {
-    val target = fraction?.coerceIn(0f, 1f) ?: 0f
-    val animated by animateFloatAsState(target, tween(Motion.BAR_MS, easing = Motion.EmphasizedDecelerate), label = "usage")
-    // The engine colour reaches 3:1 on `surfaceContainerHighest` in both themes (ContrastTest), not on `outlineVariant`.
-    val track = if (accent.isSpecified) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.outlineVariant
-    val bar = modifier.fillMaxWidth().height(Size.UsageBar).clip(AppShape.Pill)
-    if (fraction == null) {
-        Box(bar.border(1.dp, track, AppShape.Pill))
-        return
-    }
-    Box(bar.background(track)) {
-        if (level != UsageLevel.Unknown) {
-            val fill = level.fill(accent).let { if (muted) it.copy(alpha = 0.45f) else it }
-            // A non-zero reading always shows a sliver, so 1 % is not mistaken for "no reading".
-            Box(Modifier.fillMaxHeight().fillMaxWidth(if (target > 0f) animated.coerceAtLeast(0.015f) else 0f).clip(AppShape.Pill).background(fill))
+fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, muted: Boolean = false, elapsed: Float? = null) {
+    val fill by animateFloatAsState(barFill(fraction), tween(Motion.BAR_MS, easing = Motion.EmphasizedDecelerate), label = "usage")
+    val colors = MaterialTheme.colorScheme
+    val track = colors.onSurfaceVariant.copy(alpha = 0.16f)
+    val dash = colors.outline
+    val color = level.fill().let { if (muted) it.copy(alpha = 0.45f) else it }
+    val tick = colors.onSurface
+    val ground = AppTheme.status.card
+    Canvas(modifier.fillMaxWidth().height(Size.UsageBar + TICK_REACH * 2)) {
+        val reach = TICK_REACH.toPx()
+        val thick = size.height - reach * 2
+        val round = CornerRadius(thick / 2)
+        if (fraction == null) {
+            val line = 1.dp.toPx()
+            drawRoundRect(dash, Offset(line / 2, reach + line / 2), GeoSize(size.width - line, thick - line), round, style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
+            return@Canvas
+        }
+        drawRoundRect(track, Offset(0f, reach), GeoSize(size.width, thick), round)
+        if (fill > 0f) drawRoundRect(color, Offset(0f, reach), GeoSize((size.width * fill).coerceAtLeast(thick), thick), round)
+        val width = 2.dp.toPx()
+        if (elapsed != null && size.width > width) {
+            val gap = 1.dp.toPx()
+            val x = (size.width * elapsed.coerceIn(0f, 1f)).coerceIn(width / 2, size.width - width / 2)
+            // The ring in the ground's colour keeps the tick readable on the fill as well as on the track.
+            drawRoundRect(ground, Offset(x - width / 2 - gap, 0f), GeoSize(width + gap * 2, size.height), CornerRadius(width))
+            drawRoundRect(tick, Offset(x - width / 2, 0f), GeoSize(width, size.height), CornerRadius(width / 2))
         }
     }
 }
 
+/** How far the tick stands out of the bar on both sides. */
+private val TICK_REACH = 3.dp
+
 /**
- * One labelled window ("5h · 42 % · in 1 h 20 m"): label left, percentage (titleSmall, tabular) and reset
- * right, the bar below. [resetBelow] moves the reset under the bar (large font scales), so the label is never
- * cut to "5 S…". [muted] fades an old reading. [description] is the spoken sentence; the visuals are cleared
- * from semantics.
+ * One window of a limit ("5-hour 42 %      resets in 1 h 20 m"): its name and the number that matters in front, when it comes
+ * back at the other end, the bar below. What does not fit beside the percentage goes below it (large text). [description] is
+ * the spoken sentence; the visuals are cleared from semantics.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UsageMeter(
     label: String,
@@ -87,27 +110,27 @@ fun UsageMeter(
     reset: String? = null,
     description: String = listOfNotNull(label, percent, reset).joinToString(", "),
     muted: Boolean = false,
-    resetBelow: Boolean = false,
-    accent: Color = Color.Unspecified,
+    elapsed: Float? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier.clearAndSetSemantics {
             contentDescription = description
             if (fraction != null) progressBarRangeInfo = ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
         },
-        verticalArrangement = Arrangement.spacedBy(Space.s1),
+        verticalArrangement = Arrangement.spacedBy(Space.half),
     ) {
-        val percentColor = when {
-            muted -> MaterialTheme.colorScheme.onSurfaceVariant
-            level == UsageLevel.Danger -> AppTheme.status.error
-            else -> MaterialTheme.colorScheme.onSurface
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
+            // The inset keeps the two apart where they just fit on one line; below it, the reset goes to the next.
+            Row(Modifier.alignByBaseline().padding(end = Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Text(label, Modifier.alignByBaseline(), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    percent, Modifier.alignByBaseline(), style = MaterialTheme.typography.titleSmall.tabular, maxLines = 1,
+                    color = when { muted -> colors.onSurfaceVariant; level == UsageLevel.Danger -> AppTheme.status.error; else -> colors.onSurface },
+                )
+            }
+            if (reset != null) Text(reset, Modifier.alignByBaseline(), style = MaterialTheme.typography.labelMedium.tabular, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (reset != null && !resetBelow) Text(reset, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            Text(percent, style = MaterialTheme.typography.titleSmall.tabular, color = percentColor)
-        }
-        UsageBar(fraction, level, muted = muted, accent = accent)
-        if (reset != null && resetBelow) Text(reset, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        UsageBar(fraction, level, muted = muted, elapsed = elapsed)
     }
 }

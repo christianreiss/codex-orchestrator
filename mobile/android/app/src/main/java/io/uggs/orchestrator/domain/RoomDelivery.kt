@@ -103,11 +103,10 @@ sealed interface RoomRecipients {
     data object AskAll : RoomRecipients
     data class Members(val ids: Set<String>) : RoomRecipients
 
-    /** Toggling a member chip: the last removed member falls back to sharing. */
+    /** Checking or unchecking one agent. With the last one gone nobody is chosen, and the field asks to choose somebody. */
     fun toggle(id: String): RoomRecipients {
         val current = (this as? Members)?.ids.orEmpty()
-        val next = if (id in current) current - id else current + id
-        return if (next.isEmpty()) Share else Members(next)
+        return Members(if (id in current) current - id else current + id)
     }
 }
 

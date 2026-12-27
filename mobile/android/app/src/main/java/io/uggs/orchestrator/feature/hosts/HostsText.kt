@@ -2,65 +2,38 @@ package io.uggs.orchestrator.feature.hosts
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.HostStatusCode
 import io.uggs.orchestrator.core.network.AppError
 import io.uggs.orchestrator.core.time.RelativeTime
-import io.uggs.orchestrator.domain.AgentState
-import io.uggs.orchestrator.domain.AgentTitle
+import io.uggs.orchestrator.domain.HostGroup
 import io.uggs.orchestrator.domain.HostReason
-import io.uggs.orchestrator.ui.components.AppIcons
-import io.uggs.orchestrator.ui.components.StatusTone
+import io.uggs.orchestrator.ui.components.DotState
 import java.text.DateFormat
 import java.util.Date
 
-/* Words, tones and glyphs of the Hosts screen (every status = glyph + word + colour). */
+/* Words, dots and tones of Hosts: every state is a word; the dot repeats it. */
 
+/** Whether a host is there: Online, Offline, or not installed yet (`host_state` in docs/contracts/status-terms.json). */
 @Composable @ReadOnlyComposable
-fun hostStatusLabel(status: HostStatusCode): String = stringResource(when (status) {
-    HostStatusCode.Ready -> R.string.hosts_status_ready
-    HostStatusCode.Busy -> R.string.hosts_status_busy
-    HostStatusCode.SettingUp -> R.string.hosts_status_setting_up
-    HostStatusCode.Offline -> R.string.hosts_status_offline
-    HostStatusCode.Problem -> R.string.hosts_status_problem
-    HostStatusCode.NoRemoteStart -> R.string.hosts_status_no_remote_start
-    HostStatusCode.Unknown -> R.string.hosts_status_unknown
+fun hostWord(row: HostRowModel): String = stringResource(when {
+    row.notInstalled -> R.string.hosts_status_not_installed
+    row.group == HostGroup.Offline -> R.string.hosts_status_offline
+    else -> R.string.hosts_status_online
 })
 
-fun hostStatusTone(status: HostStatusCode): StatusTone = when (status) {
-    // Ready and Busy are plain words (operator rule C1): nothing for the operator to do, so no colour and no tick.
-    HostStatusCode.Ready -> StatusTone.Neutral
-    HostStatusCode.Busy -> StatusTone.Neutral
-    // Setting up ends by itself (operator rule C1): plain words.
-    HostStatusCode.SettingUp -> StatusTone.Neutral
-    // Offline is plain status (operator rule C1): the host comes back on its next run; it is never red and never counted.
-    HostStatusCode.Offline -> StatusTone.Neutral
-    HostStatusCode.Problem -> StatusTone.Error
-    HostStatusCode.NoRemoteStart, HostStatusCode.Unknown -> StatusTone.Neutral
+/**
+ * The dot of a host: amber waits for the operator, red is broken, green is there, hollow is gone. Offline is plain status
+ * (operator rule C1): the host comes back on its next run, so it is never red and never counted.
+ */
+fun hostDot(row: HostRowModel): DotState = when {
+    row.needsYou -> DotState.Attention
+    row.status == HostStatusCode.Problem -> DotState.Failed
+    row.group == HostGroup.Offline -> DotState.Off
+    else -> DotState.On
 }
-
-fun hostStatusIcon(status: HostStatusCode): ImageVector? = when (status) {
-    HostStatusCode.Ready -> null
-    HostStatusCode.Busy -> AppIcons.Clock
-    HostStatusCode.SettingUp -> AppIcons.Refresh
-    HostStatusCode.Offline -> AppIcons.Offline
-    HostStatusCode.Problem -> AppIcons.Error
-    HostStatusCode.NoRemoteStart -> AppIcons.Terminal
-    HostStatusCode.Unknown -> AppIcons.Info
-}
-
-/** The row's status word: "Not installed yet" for a host never contacted (console `not-installed`), else the status. */
-@Composable @ReadOnlyComposable
-fun hostRowStatusLabel(row: HostRowModel): String =
-    if (row.notInstalled) stringResource(R.string.hosts_status_not_installed) else hostStatusLabel(row.status)
-
-/** "Not installed yet" takes the warning tone, as `host_state.not_installed` in docs/contracts/status-terms.json: running the install command is the operator's call to action. */
-fun hostRowStatusTone(row: HostRowModel): StatusTone = if (row.notInstalled) StatusTone.Warning else hostStatusTone(row.status)
-
-fun hostRowStatusIcon(row: HostRowModel): ImageVector? = if (row.notInstalled) AppIcons.Terminal else hostStatusIcon(row.status)
 
 @Composable @ReadOnlyComposable
 fun hostReasonText(reason: HostReason): String = stringResource(when (reason) {
@@ -94,14 +67,10 @@ fun hostRepairText(reason: HostReason): String = stringResource(when (reason) {
     HostReason.Unknown -> R.string.hosts_repair_unknown
 })
 
-fun hostReasonTone(reason: HostReason): StatusTone = when (reason) {
-    HostReason.AccessBlocked, HostReason.MessagingDisabled, HostReason.UserMismatch, HostReason.DaemonError, HostReason.NoEngine -> StatusTone.Error
-    HostReason.HeartbeatExpired, HostReason.Reconnecting -> StatusTone.Idle
-    // Installing settles by itself (operator rule C1).
-    HostReason.Installing -> StatusTone.Neutral
-    HostReason.EnginesPartial, HostReason.WindowClosed -> StatusTone.Warning
-    // Busy ends when the running work does (operator rule C1).
-    HostReason.Busy, HostReason.Unknown -> StatusTone.Neutral
+/** Broken until somebody repairs it. Every other reason settles by itself or with the next run (operator rule C1). */
+fun needsRepair(reason: HostReason): Boolean = when (reason) {
+    HostReason.AccessBlocked, HostReason.MessagingDisabled, HostReason.UserMismatch, HostReason.DaemonError, HostReason.NoEngine -> true
+    else -> false
 }
 
 /** "14:20" in the device's short time format. */
@@ -144,26 +113,3 @@ fun hostsErrorText(error: AppError): String = stringResource(when {
     (error.httpStatus ?: 0) >= 500 -> R.string.hosts_error_server
     else -> R.string.hosts_error_other
 })
-
-@Composable @ReadOnlyComposable
-fun agentStateText(state: AgentState): String = stringResource(when (state) {
-    AgentState.Working -> R.string.hosts_agent_working
-    AgentState.Ready -> R.string.hosts_agent_ready
-    AgentState.Busy -> R.string.hosts_agent_busy
-    AgentState.Sleeping -> R.string.hosts_agent_sleeping
-    AgentState.Offline -> R.string.hosts_agent_offline
-    AgentState.Ended -> R.string.hosts_agent_ended
-})
-
-fun agentStateTone(state: AgentState): StatusTone = when (state) {
-    AgentState.Working -> StatusTone.Working
-    AgentState.Ready, AgentState.Busy -> StatusTone.Neutral
-    AgentState.Sleeping, AgentState.Offline, AgentState.Ended -> StatusTone.Idle
-}
-
-@Composable @ReadOnlyComposable
-fun agentTitleText(title: AgentTitle): String = when (title) {
-    is AgentTitle.Named -> title.text
-    is AgentTitle.Session -> stringResource(R.string.hosts_agent_session, title.shortId)
-    AgentTitle.Unnamed -> stringResource(R.string.hosts_agent_unnamed)
-}

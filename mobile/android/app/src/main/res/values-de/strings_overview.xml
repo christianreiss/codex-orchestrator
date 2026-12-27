@@ -1,0 +1,80 @@
+<resources>
+    <plurals name="overview_waiting">
+        <item quantity="one">%d Sache braucht dich</item>
+        <item quantity="other">%d Sachen brauchen dich</item>
+    </plurals>
+    <string name="overview_calm">Gerade braucht dich nichts</string>
+    <string name="overview_checking">Prüft, was dich braucht…</string>
+    <string name="overview_asks">%1$s fragt</string>
+    <string name="overview_plan">%1$s möchte dein OK für einen Plan</string>
+    <string name="overview_blocked">%1$s ist blockiert</string>
+    <string name="overview_attention">%1$s braucht dich</string>
+
+    <string name="overview_usage">Verbrauch</string>
+    <string name="overview_all_accounts">Alle Konten</string>
+    <plurals name="overview_accounts">
+        <item quantity="one">%d Konto</item>
+        <item quantity="other">%d Konten</item>
+    </plurals>
+    <string name="overview_no_accounts">Keine Konten</string>
+    <string name="overview_next_reset">Nächster Reset</string>
+    <string name="overview_pace">Tempo</string>
+    <string name="overview_only">nur %1$s</string>
+    <string name="overview_short_window">5-Stunden-Fenster</string>
+    <string name="overview_estimated">geschätzt</string>
+    <string name="overview_not_reported">Nicht gemeldet</string>
+    <string name="overview_average">Schnitt aus %1$d</string>
+    <string name="overview_average_partly">Schnitt aus %1$d von %2$d</string>
+    <string name="overview_one_read">1 von %1$d Konten gelesen</string>
+    <string name="overview_highest">höchster Wert %1$s (%2$s)</string>
+    <string name="overview_window">%1$s %2$s</string>
+    <string name="overview_pool_full_in">alle Konten voll in %1$s</string>
+    <string name="overview_pool_full_now">alle Konten jetzt voll</string>
+    <string name="overview_full_in">voll in %1$s</string>
+    <string name="overview_full_now">jetzt voll</string>
+    <string name="overview_pool_unused">%1$s eines Kontos verfallen ungenutzt</string>
+    <string name="overview_unused">%1$s verfallen ungenutzt</string>
+    <string name="overview_resets_first">der Reset kommt vorher</string>
+    <string name="overview_no_room">Kein Konto hat noch Platz</string>
+    <string name="overview_at_limit">Am Limit</string>
+    <string name="overview_runs_out">Reicht nicht bis zum Reset</string>
+    <string name="overview_none_unsupported">Kontingent nicht gemeldet</string>
+    <string name="overview_none_since_reset">Seit dem Reset nicht gelesen</string>
+    <string name="overview_none_yet">Noch kein Wert</string>
+    <string name="overview_stale">Zuletzt bekannt, vor %1$s gelesen</string>
+    <string name="overview_legend">Vergangene Zeit im Zeitraum</string>
+    <string name="overview_usage_failed">Verbrauch konnte nicht geladen werden</string>
+
+    <string name="overview_working_now">Arbeitet gerade</string>
+    <string name="overview_all_agents">Alle Agenten</string>
+    <string name="overview_nobody_works">Gerade arbeitet kein Agent.</string>
+    <plurals name="overview_more">
+        <item quantity="one">%d weiterer</item>
+        <item quantity="other">%d weitere</item>
+    </plurals>
+
+    <string name="overview_glance">Auf einen Blick</string>
+    <string name="overview_of">%1$d von %2$d</string>
+    <string name="overview_hosts">Hosts online</string>
+    <string name="overview_agents">Arbeitende Agenten</string>
+    <string name="overview_agents_plain">Agenten</string>
+    <string name="overview_none_online">Keiner online</string>
+    <string name="overview_accounts_usable">Nutzbare Konten</string>
+    <plurals name="overview_offline">
+        <item quantity="one">%d offline</item>
+        <item quantity="other">%d offline</item>
+    </plurals>
+    <plurals name="overview_not_installed">
+        <item quantity="one">%d noch nicht installiert</item>
+        <item quantity="other">%d noch nicht installiert</item>
+    </plurals>
+    <plurals name="overview_need_you">
+        <item quantity="one">%d braucht dich</item>
+        <item quantity="other">%d brauchen dich</item>
+    </plurals>
+    <plurals name="overview_ready">
+        <item quantity="one">%d bereit</item>
+        <item quantity="other">%d bereit</item>
+    </plurals>
+    <string name="overview_hosts_failed">Hosts konnten nicht geladen werden</string>
+</resources>

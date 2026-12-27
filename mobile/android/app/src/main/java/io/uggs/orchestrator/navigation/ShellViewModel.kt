@@ -2,12 +2,14 @@ package io.uggs.orchestrator.navigation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.feature.hosts.hostsBadge
 import io.uggs.orchestrator.feature.inbox.inboxBadge
 import io.uggs.orchestrator.feature.quotas.quotasBadge
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -30,11 +32,18 @@ class ShellViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initial())
 
+    /** Android holds this app's notifications back: Settings says so on its tab. The activity reports it on every resume. */
+    private val notificationsBlocked = MutableStateFlow(false)
+    fun setNotificationsBlocked(blocked: Boolean) { notificationsBlocked.value = blocked }
+
     /** Badges per destination, each from its feature's provider. */
     val badges: StateFlow<Map<Destination, NavBadge>> = graph.session.flatMapLatest { session ->
         if (session == null) flowOf(emptyMap())
-        else combine(inboxBadge(session), quotasBadge(session), hostsBadge(session)) { inbox, quotas, hosts ->
-            mapOf(Destination.Inbox to inbox, Destination.Quotas to quotas, Destination.Hosts to hosts)
+        else combine(inboxBadge(session), quotasBadge(session), hostsBadge(session), notificationsBlocked) { inbox, quotas, hosts, blocked ->
+            mapOf(
+                Destination.Inbox to inbox, Destination.Quotas to quotas, Destination.Hosts to hosts,
+                Destination.Settings to if (blocked) NavBadge.Alert(R.string.settings_title_attention) else NavBadge.None,
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 

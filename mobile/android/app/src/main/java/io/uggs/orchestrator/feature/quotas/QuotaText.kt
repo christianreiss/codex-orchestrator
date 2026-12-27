@@ -11,7 +11,6 @@ import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.Account
 import io.uggs.orchestrator.core.model.LoginCode
 import io.uggs.orchestrator.core.model.PaceVerdict
-import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.core.model.UsageCode
 import io.uggs.orchestrator.core.time.RelativeTime
 import io.uggs.orchestrator.domain.AgeUnit
@@ -19,6 +18,7 @@ import io.uggs.orchestrator.domain.QuotaTone
 import io.uggs.orchestrator.domain.ReadingAgeValue
 import io.uggs.orchestrator.domain.WindowLabel
 import io.uggs.orchestrator.domain.accountName
+import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.StatusTone
 import java.time.Instant
 import java.time.ZoneId
@@ -30,6 +30,9 @@ import java.util.Locale
  * Server codes → words (EN in values/, DE in values-de/). Every code has a label; `QuotaTextTest` enumerates
  * the code enums against both XML files. An unknown code reads "Unknown", never as a problem.
  */
+
+/** The engine's product name ("Kimi Code"); an engine this app does not know keeps the server's id. */
+fun engineName(engine: String): String = Engine.of(engine).label.ifEmpty { engine }
 
 @StringRes fun loginLabel(code: LoginCode): Int = when (code) {
     LoginCode.Removing -> R.string.quotas_login_removing
@@ -61,7 +64,7 @@ import java.util.Locale
     LoginCode.Unknown -> null
 }
 
-/** The plain usage word (row chips add the time: "Cooldown · back 16:40"). */
+/** The plain usage word; a row adds the time ("At limit · back 16:40"). */
 @StringRes fun usageLabel(code: UsageCode): Int = when (code) {
     UsageCode.Active -> R.string.quotas_usage_active
     UsageCode.CooldownRefused, UsageCode.CooldownCeiling -> R.string.quotas_usage_cooldown
@@ -83,22 +86,6 @@ import java.util.Locale
     UsageCode.DrainQueued -> R.string.quotas_usage_detail_drain_queued
     UsageCode.DrainDone -> R.string.quotas_usage_detail_drain_done
     UsageCode.Unknown -> null
-}
-
-/** A pool badge word: a plain string or a plural with the server's `count`. */
-sealed interface PoolText {
-    data class Plain(@param:StringRes val res: Int) : PoolText
-    data class Counted(@param:PluralsRes val res: Int) : PoolText
-}
-
-fun poolLabel(code: PoolCode): PoolText = when (code) {
-    PoolCode.Ok -> PoolText.Plain(R.string.quotas_pool_ok)
-    PoolCode.NearQuota -> PoolText.Plain(R.string.quotas_pool_near_quota)
-    PoolCode.PoolNearQuota -> PoolText.Plain(R.string.quotas_pool_pool_near_quota)
-    PoolCode.NoUsable -> PoolText.Plain(R.string.quotas_pool_no_usable)
-    PoolCode.LoginsAttention -> PoolText.Counted(R.plurals.quotas_pool_logins_attention)
-    PoolCode.LoginsUnchecked -> PoolText.Counted(R.plurals.quotas_pool_logins_unchecked)
-    PoolCode.Unknown -> PoolText.Plain(R.string.quotas_unknown)
 }
 
 @StringRes fun paceLabel(verdict: PaceVerdict): Int = when (verdict) {
@@ -190,12 +177,6 @@ fun ageText(age: ReadingAgeValue): String = when (age.unit) {
 }
 
 @Composable @ReadOnlyComposable
-fun poolText(code: PoolCode, count: Int): String = when (val text = poolLabel(code)) {
-    is PoolText.Plain -> stringResource(text.res)
-    is PoolText.Counted -> pluralStringResource(text.res, count.coerceAtLeast(1), count.coerceAtLeast(1))
-}
-
-@Composable @ReadOnlyComposable
 private fun locale(): Locale = LocalConfiguration.current.locales[0]
 
 /** Device-local clock times; the zone is the phone's. */
@@ -217,10 +198,10 @@ object QuotaTimes {
 
     private const val SIX_DAYS_MS = 6L * 24 * 60 * 60 * 1000
 
-    /** "Today 16:40" is just "16:40"; another day gets its weekday. */
+    /** "Today 16:40" is just "16:40"; another day gets its weekday, one beyond the week its date. */
     fun whenText(epochMs: Long, now: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String {
         val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
-        return if (day == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) time(epochMs, locale, zone) else weekdayTime(epochMs, locale, zone)
+        return if (day == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) time(epochMs, locale, zone) else resetAt(epochMs, now, locale, zone)
     }
 
     /** The full date and time for the detail sheet ("4 Dec 2026, 11:00"). */
@@ -233,5 +214,4 @@ object QuotaTimes {
 
 @Composable @ReadOnlyComposable fun clockText(epochMs: Long): String = QuotaTimes.time(epochMs, locale())
 @Composable @ReadOnlyComposable fun whenText(epochMs: Long, now: Long): String = QuotaTimes.whenText(epochMs, now, locale())
-@Composable @ReadOnlyComposable fun resetAtText(epochMs: Long, now: Long): String = QuotaTimes.resetAt(epochMs, now, locale())
 @Composable @ReadOnlyComposable fun fullTimeText(epochMs: Long): String = QuotaTimes.full(epochMs, locale())

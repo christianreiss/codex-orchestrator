@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.Locale
 
 /**
  * Saves the screen as `/data/local/tmp/companion-<name><suffix>.png` (pull with adb). The instrumentation
@@ -60,7 +61,8 @@ fun ComposeTestRule.touchTargets(): Pair<Int, List<String>> {
     }.getOrDefault(emptyList())
     val onScreen = nodes.filter { node ->
         val clipped = node.boundsInRoot
-        !clipped.isEmpty && clipped.width >= node.size.width - 1f && clipped.height >= node.size.height - 1f
+        // A list keeps a row it scrolled away, with the bounds it had when it last showed.
+        node.layoutInfo.isPlaced && !clipped.isEmpty && clipped.width >= node.size.width - 1f && clipped.height >= node.size.height - 1f
     }
     val min = MIN_TOUCH_DP * density
     fun target(r: Rect): Rect {
@@ -88,7 +90,7 @@ fun ComposeTestRule.touchTargets(): Pair<Int, List<String>> {
         val crowd = onScreen.firstOrNull { other ->
             other.id != node.id && !related(node, other) && !other.boundsInRoot.covers(node.boundsInRoot) && own.intersect(other.boundsInRoot).let { it.width > density / 2 && it.height > density / 2 }
         } ?: return@mapNotNull null
-        "${label(node)} ${"%.1f".format(node.size.width / density)} x ${"%.1f".format(node.size.height / density)} dp, crowded by ${label(crowd)}"
+        "%s %.1f x %.1f dp, crowded by %s".format(Locale.ROOT, label(node), node.size.width / density, node.size.height / density, label(crowd))
     }
 }
 

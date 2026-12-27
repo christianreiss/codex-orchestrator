@@ -1,10 +1,10 @@
 package io.uggs.orchestrator.navigation
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -63,9 +62,8 @@ private fun RootContent(app: AppGraph, link: DeepLink?, onLinkHandled: () -> Uni
     val pairing = rememberPairingViewModel(app)
     val pairingState by pairing.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var notificationsBlocked by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) {
-        notificationsBlocked = !NotificationManagerCompat.from(context).areNotificationsEnabled()
+    LifecycleResumeEffect(shell) {
+        shell.setNotificationsBlocked(!NotificationManagerCompat.from(context).areNotificationsEnabled())
         onPauseOrDispose { }
     }
 
@@ -99,7 +97,7 @@ private fun RootContent(app: AppGraph, link: DeepLink?, onLinkHandled: () -> Uni
                 is ShellPhase.ServerTooOld -> ServerUpdateScreen(p.server, shell::retry, shell::signOut)
                 is ShellPhase.Ready -> {
                     val session = shell.session
-                    if (session != null) AppShell(app, session, p.me, p.destinations, badges, p.banner, notificationsBlocked, onBannerAction, link, onLinkHandled)
+                    if (session != null) AppShell(app, session, p.me, p.destinations, badges, p.banner, onBannerAction, link, onLinkHandled)
                 }
                 is ShellPhase.Unpaired -> Unit
             }

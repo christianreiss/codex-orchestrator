@@ -10,7 +10,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -34,6 +33,7 @@ import io.uggs.orchestrator.core.model.Room
 import io.uggs.orchestrator.core.model.RoomPushMode
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppSheet
+import io.uggs.orchestrator.ui.components.RowDivider
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 
@@ -63,15 +63,15 @@ fun InboxQuickSheet(
     AppSheet(onDismiss, Modifier.testTag("sheet-inbox-quick")) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Text(
-                title, Modifier.padding(horizontal = Space.s6, vertical = Space.s2).semantics { heading() },
+                title, Modifier.padding(horizontal = Space.s4, vertical = Space.s2).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
-            SheetAction(AppIcons.Inbox, stringResource(R.string.inbox_open), "quick-open", onOpen)
+            SheetAction(AppIcons.Chat, stringResource(R.string.inbox_open), "quick-open", onOpen)
             val unread = when (target) { is QuickTarget.Agent -> target.unread; is QuickTarget.RoomTarget -> target.unread }
             if (unread > 0) SheetAction(AppIcons.DoubleCheck, stringResource(R.string.inbox_quick_mark_read), "quick-mark-read", onMarkRead)
             when (target) {
                 is QuickTarget.Agent -> {
-                    HorizontalDivider(Modifier.padding(vertical = Space.s1), color = MaterialTheme.colorScheme.outlineVariant)
+                    RowDivider(Modifier.padding(vertical = Space.s1))
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.inbox_quick_follow)) },
                         supportingContent = { Text(stringResource(R.string.inbox_quick_follow_body)) },
@@ -82,15 +82,15 @@ fun InboxQuickSheet(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                     if (target.agent.hostId != null && canOpenHost) {
-                        HorizontalDivider(Modifier.padding(vertical = Space.s1), color = MaterialTheme.colorScheme.outlineVariant)
+                        RowDivider(Modifier.padding(vertical = Space.s1))
                         SheetAction(AppIcons.Hosts, stringResource(R.string.inbox_quick_open_host), "quick-open-host", onOpenHost)
                     }
                     if (target.canStop) SheetAction(AppIcons.Stop, stringResource(R.string.inbox_quick_stop), "quick-stop", onStop, destructive = true)
                 }
                 is QuickTarget.RoomTarget -> if (target.modesSupported) {
-                    HorizontalDivider(Modifier.padding(vertical = Space.s1), color = MaterialTheme.colorScheme.outlineVariant)
+                    RowDivider(Modifier.padding(vertical = Space.s1))
                     Text(
-                        stringResource(R.string.inbox_quick_notifications), Modifier.padding(horizontal = Space.s6, vertical = Space.s2),
+                        stringResource(R.string.inbox_quick_notifications), Modifier.padding(horizontal = Space.s4, vertical = Space.s2),
                         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Column(Modifier.selectableGroup()) {

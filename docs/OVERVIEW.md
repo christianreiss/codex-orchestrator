@@ -1241,12 +1241,14 @@ QR/exchange request payloads stay compatible.
 
 ## Android companion
 
-Android 1.0.0 is built on Companion API 2 (`/me.companion_api >= 2`; older servers
-get "Server update needed"). Three tabs: **Inbox** (what needs you, then working and
-ready agents and live rooms; only agents that can take a message now), **Quotas**
-(every Codex, Claude, Grok and Kimi account from `/companion/v1/accounts`, with the
-console's codes; needs `admin.read` + `auth.read_metadata`) and **Hosts** (health,
-access windows, starting agents). Every own message shows the server-derived
+The app (1.1.0) is built on Companion API 2 (`/me.companion_api >= 2`; older servers
+get "Server update needed") and has the console's pages, in the console's order and look:
+**Overview** (what needs you with its answers, usage per engine, who works now, the
+counts), **Agents** (agents and rooms in one list with search and filter, and the chats),
+**Accounts** (every Codex, Claude, Grok and Kimi account from `/companion/v1/accounts` by
+engine, with the console's codes; needs `admin.read` + `auth.read_metadata`), **Hosts**
+(state, access windows, the agents of a host) and **Settings**. Projects, workflows and
+administration are on the console only. Every own message shows the server-derived
 delivery state, and notifications use four channels. Pairing uses a QR code from
 My account → Companion devices and revocable device credentials bound to existing
 administrator permissions; FCM delivers notifications. Starts and later native

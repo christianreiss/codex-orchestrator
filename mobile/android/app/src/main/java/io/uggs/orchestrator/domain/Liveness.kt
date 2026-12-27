@@ -155,6 +155,12 @@ fun sendability(agent: AgentSession): Sendability = when (liveness(agent)) {
     }
 }
 
+/**
+ * The agent takes an answer to its question now, or wakes for it. A busy one takes neither a button nor the answer call
+ * (`agent_relay_not_ready`); a typed message waits on the server and is handed over as the answer.
+ */
+fun takesAnswer(agent: AgentSession): Boolean = sendability(agent).let { it == Sendability.Now || it == Sendability.Wakes }
+
 /** The one-word state the conversation header and inbox rows show. */
 enum class AgentState { Working, Ready, Busy, Sleeping, Offline, Ended }
 

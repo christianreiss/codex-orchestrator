@@ -81,25 +81,34 @@ fun notInstalled(host: Host): Boolean =
         (host.installed?.not() ?: host.lastSeenAt.isNullOrBlank())
 
 /**
- * "Needs attention" on the Hosts screen holds calls to action only (operator rule C1, console `hostAttention`): an
- * access request from the host waiting for an answer, or a host not installed yet. Offline, a closed access window or
- * a daemon problem repair themselves on the host's next run and show in the row's status instead.
+ * What needs the operator on Hosts is a call to action only (operator rule C1, console `hostAttention`): an access
+ * request from the host waiting for an answer, or a host not installed yet. Offline, a closed access window or a daemon
+ * problem repair themselves on the host's next run and show in the row's words instead.
  */
 fun needsAttention(host: Host, waitingRequest: Boolean): Boolean = waitingRequest || notInstalled(host)
 
-/** Ready, then busy, then the rest; alphabetical by FQDN within each group. */
-val hostOrder: Comparator<Host> = compareBy<Host>({
-    when (hostStatus(it)) { HostStatusCode.Ready -> 0; HostStatusCode.Busy -> 1; else -> 2 }
-}, { it.fqdn.orEmpty().lowercase() }, { it.hostId })
+/**
+ * The groups of the Hosts list (console `host-groups.ts`): Offline, then Online. A host not installed yet has no
+ * connection, so it stands under Offline.
+ */
+enum class HostGroup { Offline, Online }
 
-/** The summary line ("6 ready · 1 busy · 1 offline"): counts per status, zero counts left out. */
-fun hostSummary(hosts: List<Host>): Map<HostStatusCode, Int> = hosts.groupingBy(::hostStatus).eachCount()
+fun hostGroup(host: Host): HostGroup = if (hostStatus(host) == HostStatusCode.Offline) HostGroup.Offline else HostGroup.Online
 
-/** Needs attention: hosts waiting for an access decision first, then those not installed yet; alphabetical by FQDN within each. */
-fun attentionOrder(waiting: Set<Long>): Comparator<Host> =
-    compareBy<Host>({ if (it.hostId in waiting) 0 else 1 }, { it.fqdn.orEmpty().lowercase() }, { it.hostId })
+/**
+ * Every host, group by group. Inside a group a host with a waiting access request stands first ([waiting]; a request
+ * expires), then one to install, then the rest by name; the group that holds a request comes before the other.
+ */
+fun hostsInOrder(hosts: List<Host>, waiting: Set<Long>): List<Host> {
+    val urgent = hosts.filter { it.hostId in waiting }.mapTo(mutableSetOf(), ::hostGroup)
+    return hosts.sortedWith(compareBy(
+        { hostGroup(it) !in urgent }, { hostGroup(it) },
+        { when { it.hostId in waiting -> 0; notInstalled(it) -> 1; else -> 2 } },
+        { it.fqdn.orEmpty().lowercase() }, { it.hostId },
+    ))
+}
 
-/** The Hosts badge: the hosts in "Needs attention", by the same rule ([waiting]: hosts with a live access request). */
+/** The Hosts badge: the hosts that need the operator ([waiting]: hosts with a live access request). */
 fun hostsNeedingYou(hosts: List<Host>, waiting: Set<Long>): Int = hosts.count { needsAttention(it, it.hostId in waiting) }
 
 /**

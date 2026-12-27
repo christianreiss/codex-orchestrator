@@ -6,7 +6,7 @@
   "created_at": "{{ago:7200}}",
   "last_activity_at": "{{ago:300}}",
   "read_at": "{{ago:3600}}",
-  "member_count": 4,
+  "member_count": 3,
   "online_count": 2,
   "members": [
     {"id": "addr-liliana", "name": "Liliana", "engine": "claude", "session_id": "sess-liliana", "chat_capable": true, "reachable": true},

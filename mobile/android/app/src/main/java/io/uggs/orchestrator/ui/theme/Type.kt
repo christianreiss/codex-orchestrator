@@ -10,54 +10,69 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import io.uggs.orchestrator.R
 
 @OptIn(ExperimentalTextApi::class)
-private fun inter(weight: Int) = Font(
-    R.font.inter,
-    FontWeight(weight),
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+private fun variable(file: Int, weight: Int) = Font(file, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+/** Hanken Grotesk (variable, OFL): the console's typeface. One file, five instanced weights. */
+val HankenGrotesk = FontFamily(listOf(400, 500, 600, 650, 700).map { variable(R.font.hanken_grotesk, it) })
+
+/** JetBrains Mono (variable, OFL): identifiers, commands and code only. */
+val JetBrainsMono = FontFamily(listOf(400, 500, 700).map { variable(R.font.jetbrains_mono, it) })
+
+/** The weight of page and section titles: a touch under bold, as on the console. */
+val TitleWeight = FontWeight(650)
+
+/** Numbers that line up (percentages, timers, counts). Hanken's digits all have one width; the name states the intent. */
+val TextStyle.tabular: TextStyle get() = this
+
+/** Code and identifiers. JetBrains Mono draws larger letters than Hanken, so it is set a little smaller beside it. */
+val TextStyle.monospace: TextStyle get() = copy(
+    fontFamily = JetBrainsMono,
+    fontSize = if (fontSize.isSpecified) fontSize * MONO_SCALE else fontSize,
+    letterSpacing = 0.sp,
+    hyphens = Hyphens.None,
 )
+private const val MONO_SCALE = 0.9f
 
-/** Inter (variable, OFL; `res/font/inter.ttf`). One file, four instanced weights. */
-val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
-
-/** Numbers that line up (quota percentages, timers, counts): Inter's tabular figures. */
-val TextStyle.tabular: TextStyle get() = copy(fontFeatureSettings = "tnum")
-
-/** Code and identifiers: the system monospace. */
-val TextStyle.monospace: TextStyle get() = copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = null)
-
-private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
-    fontFamily = Inter,
+private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0, hyphens: Hyphens, lineBreak: LineBreak = LineBreak.Paragraph) = TextStyle(
+    fontFamily = HankenGrotesk,
     fontWeight = weight,
     fontSize = size.sp,
     lineHeight = line.sp,
-    letterSpacing = if (tracking == 0.0) 0.sp else tracking.sp,
-    // Long German words break with a hyphen at large text instead of mid-word without one (button labels never wrap).
-    hyphens = Hyphens.Auto,
-    lineBreak = LineBreak.Paragraph,
+    letterSpacing = if (tracking == 0.0) 0.sp else tracking.em,
+    hyphens = hyphens,
+    lineBreak = lineBreak,
 )
 
 /**
- * The type scale. The floor is 12 sp: `labelSmall` is 12 sp too, so nothing renders at 11.
- * Inter is slightly wide; a small negative tracking on the large sizes keeps titles compact.
+ * The type scale. Hanken's lower case is a tenth smaller than most system fonts at the same size, so the reading
+ * sizes sit one step above Material's defaults. The floor is 12 sp.
+ *
+ * [hyphens]: at normal text no word takes a hyphen ("Orchestra-tor", "every-thing"); at large text a long German word
+ * needs one, or it would break mid-word without it.
  */
-val AppTypography = Typography(
-    displaySmall = style(36, 44, FontWeight.SemiBold).copy(letterSpacing = (-0.02).em),
-    headlineMedium = style(28, 36, FontWeight.SemiBold).copy(letterSpacing = (-0.015).em),
-    headlineSmall = style(24, 32, FontWeight.SemiBold).copy(letterSpacing = (-0.01).em),
-    titleLarge = style(22, 28, FontWeight.SemiBold).copy(letterSpacing = (-0.01).em),
-    titleMedium = style(16, 22, FontWeight.SemiBold),
-    titleSmall = style(14, 20, FontWeight.SemiBold),
-    bodyLarge = style(16, 24, FontWeight.Normal),
-    bodyMedium = style(14, 20, FontWeight.Normal),
-    bodySmall = style(13, 18, FontWeight.Normal),
-    labelLarge = style(14, 20, FontWeight.Medium),
-    labelMedium = style(12, 16, FontWeight.Medium),
-    labelSmall = style(12, 16, FontWeight.Medium),
+private fun typography(hyphens: Hyphens) = Typography(
+    displaySmall = style(34, 40, TitleWeight, -0.02, hyphens, LineBreak.Heading),
+    headlineMedium = style(28, 34, TitleWeight, -0.015, hyphens, LineBreak.Heading),
+    headlineSmall = style(24, 30, TitleWeight, -0.012, hyphens, LineBreak.Heading),
+    titleLarge = style(22, 28, TitleWeight, -0.01, hyphens),
+    titleMedium = style(17, 22, FontWeight.SemiBold, hyphens = hyphens),
+    titleSmall = style(15, 20, FontWeight.SemiBold, hyphens = hyphens),
+    bodyLarge = style(17, 25, FontWeight.Normal, hyphens = hyphens),
+    bodyMedium = style(15, 21, FontWeight.Normal, hyphens = hyphens),
+    bodySmall = style(14, 19, FontWeight.Normal, hyphens = hyphens),
+    labelLarge = style(15, 20, FontWeight.SemiBold, hyphens = hyphens),
+    labelMedium = style(13, 17, FontWeight.Medium, hyphens = hyphens),
+    labelSmall = style(12, 16, FontWeight.Medium, hyphens = hyphens),
 )
 
-/** Section headers: labelMedium with +0.5 tracking, sentence case (never all-caps). */
-val Typography.sectionHeader: TextStyle get() = labelMedium.copy(letterSpacing = 0.5.sp)
+val AppTypography = typography(Hyphens.None)
+/** The same scale for font scale ≥ 1.3. */
+val LargeTextTypography = typography(Hyphens.Auto)
+
+/** The head of a group of rows ("Working 4"): quiet, sentence case. */
+val Typography.sectionHeader: TextStyle get() = labelMedium.copy(fontWeight = FontWeight.SemiBold)

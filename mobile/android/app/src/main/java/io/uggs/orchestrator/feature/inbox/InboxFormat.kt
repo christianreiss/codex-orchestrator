@@ -40,6 +40,11 @@ fun agentTitleText(agent: AgentSession): String = when (val title = agentTitle(a
 /** The launch name in front of the task, drawn at full strength while the task is muted (R1-47); null without one. */
 fun agentTitleLead(agent: AgentSession): String? = (agentTitle(agent) as? AgentTitle.Named)?.lead
 
+/** The name a row leads with: the launch name alone, as on the console; without one the whole title. */
+@Composable
+@ReadOnlyComposable
+fun agentNameText(agent: AgentSession): String = agentTitleLead(agent) ?: agentTitleText(agent)
+
 @Composable
 @ReadOnlyComposable
 fun stateWord(state: AgentState): String = stringResource(when (state) {

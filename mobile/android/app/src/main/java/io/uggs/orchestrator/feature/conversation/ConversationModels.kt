@@ -2,6 +2,7 @@ package io.uggs.orchestrator.feature.conversation
 
 import androidx.compose.runtime.Immutable
 import io.uggs.orchestrator.core.model.AgentSession
+import io.uggs.orchestrator.core.model.NeedsKind
 import io.uggs.orchestrator.core.model.PromptChoice
 import io.uggs.orchestrator.core.model.Room
 import io.uggs.orchestrator.core.model.RoomPushMode
@@ -18,6 +19,7 @@ import io.uggs.orchestrator.domain.timeline.MessageKey
 import io.uggs.orchestrator.domain.timeline.ReplyPreview
 import io.uggs.orchestrator.domain.timeline.StatusLine
 import io.uggs.orchestrator.ui.components.Presence
+import java.time.Instant
 import java.time.LocalDate
 
 /** What the conversation shows: a direct (Portal) chat or a room. */
@@ -75,12 +77,16 @@ sealed interface BodyState {
 
 @Immutable
 data class ConversationHeader(
-    /** Null: no name (the screen says "Session <short id>" or "Unnamed session"). */
+    /** Null: no name (the screen says "Session <short id>" or "Unnamed session"). A direct chat is headed by the agent's name alone. */
     val title: String? = null,
+    /** What the agent works on ("Ship the release"): beside the host where there is room, always in the agent info. */
+    val task: String? = null,
     val shortId: String? = null,
     val engine: String? = null,
     val presence: Presence? = null,
     val status: HeaderStatus? = null,
+    /** The agent waits for the operator: a question or something else; it takes the place of the state. */
+    val needs: NeedsKind? = null,
     val host: String? = null,
     val agent: AgentSession? = null,
     val room: Room? = null,
@@ -113,6 +119,8 @@ sealed interface ConversationRow {
     val key: String
 
     data class Day(val date: LocalDate, override val key: String) : ConversationRow
+    /** The clock time after a longer pause in a direct chat. */
+    data class Pause(val time: Instant, override val key: String) : ConversationRow
     data class UnreadDivider(override val key: String = "unread-divider") : ConversationRow
     data class Bubble(
         val message: ChatMessage,
@@ -121,6 +129,8 @@ sealed interface ConversationRow {
         val endsGroup: Boolean,
         /** Room author name shown at the start of a group from another member. */
         val author: String?,
+        /** The author's engine, for the avatar at the start of a group; null for a person. */
+        val engine: String?,
         val quote: ReplyPreview?,
         val delivery: DeliveryUi?,
         override val key: String,
@@ -128,8 +138,8 @@ sealed interface ConversationRow {
     data class Run(val lines: List<StatusLine>, val summary: RunSummary, override val key: String) : ConversationRow
     data class Lifecycle(val line: StatusLine, override val key: String) : ConversationRow
     data class Question(val question: EarlierQuestion, override val key: String) : ConversationRow
-    /** "<name> is working · 1m 20s" at the end, instead of bouncing dots. */
-    data class Working(val names: List<String>, val since: Long?, override val key: String = "working") : ConversationRow
+    /** Rooms: "<name> is working" at the end, instead of bouncing dots. A direct chat says it in its head. */
+    data class Working(val names: List<String>, override val key: String = "working") : ConversationRow
 }
 
 /** The delivery line under an own message. */
@@ -154,8 +164,12 @@ data class DecisionUi(
     val promptId: String,
     val question: String,
     val choices: List<PromptChoice>,
-    /** "Type answer" is offered (answer mode `text` or `both`, or no choices at all). */
+    /** The field takes the answer (answer mode `text` or `both`, or no choices at all). */
     val typed: Boolean,
+    /** The agent takes a button now. While it is busy the buttons wait; words go out and reach it as the answer. */
+    val ready: Boolean = true,
+    /** Since when the question stands (epoch ms); null when the server does not say. */
+    val askedAt: Long? = null,
     val busy: Boolean = false,
     /** Plan sessions: "Approve plan" in the same bar. */
     val plan: PlanState = PlanState.Hidden,
@@ -169,8 +183,10 @@ data class ComposerUi(
     /** Quote-reply target (long-press › Reply). */
     val replyTo: MessageKey? = null,
     val replyPreview: ReplyPreview? = null,
-    /** "Type answer": the next send answers the open question. */
+    /** A question that takes typed answers is open: the next send answers it. */
     val answering: Boolean = false,
+    /** Who the field writes to ("Message Dora…"); null in a room and without a name. */
+    val name: String? = null,
     val block: ComposerBlock? = null,
     val uploads: List<Upload> = emptyList(),
     /** Rooms: who the message asks. */
@@ -184,7 +200,9 @@ data class ComposerUi(
 ) {
     /** Uploads still running or failed hold the send. */
     val uploadsReady: Boolean get() = uploads.all { it.state == io.uggs.orchestrator.data.attachments.UploadState.Ready }
-    val canSend: Boolean get() = block == null && (text.isNotBlank() || uploads.isNotEmpty()) && uploadsReady
+    /** "Choose agents" is on and nobody is chosen yet. */
+    val nobodyChosen: Boolean get() = (recipients as? RoomRecipients.Members)?.ids?.isEmpty() == true
+    val canSend: Boolean get() = block == null && (text.isNotBlank() || uploads.isNotEmpty()) && uploadsReady && !nobodyChosen
 }
 
 @Immutable

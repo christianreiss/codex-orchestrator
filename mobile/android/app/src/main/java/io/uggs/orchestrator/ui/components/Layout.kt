@@ -1,8 +1,5 @@
 package io.uggs.orchestrator.ui.components
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -19,7 +16,7 @@ import io.uggs.orchestrator.ui.theme.Gutter
 
 /**
  * Window classes: Compact < 600 dp (bottom bar, single pane), Medium 600–839 dp (rail, single
- * pane centred), Expanded ≥ 840 dp (rail, list + detail panes; Quotas two columns).
+ * pane centred), Expanded ≥ 840 dp (rail; Overview in two columns, lists beside what they open).
  */
 enum class WindowClass {
     Compact, Medium, Expanded;
@@ -52,14 +49,6 @@ object Layout {
 /** Fills the width but never grows past [max]; centred. For forms (640), the chat timeline (760) and lists (960). */
 fun Modifier.contentWidth(max: Dp): Modifier =
     this.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = max).fillMaxWidth()
-
-/** A full-size box that centres a width-limited child. */
-@Composable
-fun CenteredContent(max: Dp, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.fillMaxWidth().widthIn(max = max), content = content)
-    }
-}
 
 /**
  * [sp] that follows the font scale only up to [cap]: for text on fixed-size chrome (navigation labels and

@@ -91,7 +91,7 @@ class RoomDeliveryTest {
         var to: RoomRecipients = RoomRecipients.Share
         to = to.toggle("a"); assertEquals(RoomRecipients.Members(setOf("a")), to)
         to = to.toggle("b"); assertEquals(RoomRecipients.Members(setOf("a", "b")), to)
-        to = to.toggle("a").toggle("b"); assertEquals("the last removed member falls back to sharing", RoomRecipients.Share, to)
+        to = to.toggle("a").toggle("b"); assertEquals("without the last one nobody is chosen", RoomRecipients.Members(emptySet()), to)
         assertEquals(RoomRecipients.Members(setOf("a")), RoomRecipients.AskAll.toggle("a"))
         val members = listOf(RoomMember(id = "a", reachable = true, chatCapable = true), RoomMember(id = "b", reachable = false, chatCapable = true),
             RoomMember(id = "c", reachable = true, chatCapable = false))

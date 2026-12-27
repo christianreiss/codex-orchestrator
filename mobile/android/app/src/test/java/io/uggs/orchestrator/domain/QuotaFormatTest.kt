@@ -41,31 +41,6 @@ class QuotaFormatTest {
         assertEquals(WindowLabel.Current, windowLabel(window("""{"kind":"new_kind"}""")))
     }
 
-    @Test fun resetsAreRelative() {
-        val reset = resetIn(window("""{"resets_at":"2026-10-26T09:20:00Z"}"""), now)!!
-        assertFalse(reset.past); assertEquals(1L, reset.hours); assertEquals(20L, reset.minutes); assertFalse(reset.beyondADay)
-        assertTrue(resetIn(window("""{"resets_at":"2026-10-28T09:20:00Z"}"""), now)!!.beyondADay)
-        assertNull(resetIn(window("""{}"""), now))
-    }
-
-    @Test fun summaryCountsEnginesNeedingAttention() {
-        val snapshot = AppJson.decodeFromString(AccountsSnapshot.serializer(), """{"engines":[
-            {"engine":"codex","pool":{"code":"ok"},"pace":{"verdict":"on_course"}},
-            {"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}},
-            {"engine":"grok","pool":{"code":"no_usable"}},
-            {"engine":"kimi","pool":{"code":"something_new"}}]}""")
-        val summary = quotaSummary(snapshot)
-        // Only grok (no usable account) needs the operator; claude's hot pace is plain information (C1); kimi's
-        // unknown pool code is neutral.
-        assertEquals(listOf("grok"), summary.needsYou)
-        // Too hot carries an action, so it is attention (warning tone), not a plain notice (D-17).
-        assertEquals(emptyList<String>(), summary.notices)
-        assertEquals(listOf("claude"), summary.hotEngines)
-        assertEquals(listOf("grok", "claude"), summary.attention)
-        assertEquals("grok", summary.firstProblemEngine)
-        assertTrue(quotaSummary(AccountsSnapshot()).allOk)
-    }
-
     @Test fun rowWindowsAreShortThenLong() {
         val snapshot = AppJson.decodeFromString(AccountsSnapshot.serializer(), """{"engines":[{"engine":"claude","accounts":[{"id":1,
             "windows":[{"slot":"long","kind":"weekly"},{"slot":"extra","kind":"month_total"},{"slot":"short","kind":"five_hour"}]}]}]}""")
@@ -89,30 +64,11 @@ class QuotaFormatTest {
         assertEquals(QuotaAlert.None, quotaAlert(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"accounts":[{"id":1,"login":{"code":"ok"},"usage":{"code":"cooldown_refused"}}]}]}""")))
     }
 
-    @Test fun noUsableIsRedAndAnUnknownPoolCodeStaysQuiet() {
-        // The most severe pool state is red on the chip, as on the summary strip and the badge.
-        assertEquals(QuotaTone.Danger, poolTone(io.uggs.orchestrator.core.model.PoolCode.NoUsable))
+    @Test fun anUnknownPoolCodeStaysQuiet() {
         // A pool code this app does not know is neutral and raises nothing by itself.
         val unknown = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"brand_new_state"},"pace":{"verdict":"room"}}]}""")
         assertFalse(engineNeedsYou(unknown.engines.single()))
-        assertFalse(engineNotice(unknown.engines.single()))
         assertEquals(QuotaAlert.None, quotaAlert(unknown))
-        assertTrue(quotaSummary(unknown).allOk)
-    }
-
-    @Test fun summaryStripAndBadgeAgree() {
-        // A server "warning" alone names nothing the operator can do: plain strip, no badge.
-        val serverOnly = snapshot("""{"attention":{"level":"warning","count":1},"engines":[{"engine":"codex","pool":{"code":"ok"}}]}""")
-        assertTrue(quotaSummary(serverOnly).allOk)
-        assertEquals(QuotaAlert.None, summaryAlert(serverOnly))
-        assertEquals(QuotaAlert.Danger, summaryAlert(snapshot("""{"attention":{"level":"critical"},"engines":[]}""")))
-        // A login that needs a sign-in under an OK pool names its engine and is red.
-        val signIn = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"accounts":[{"id":1,"login":{"code":"rejected","sign_in":true}}]}]}""")
-        assertTrue(engineNeedsYou(signIn.engines.single()))
-        assertEquals(QuotaAlert.Danger, summaryAlert(signIn))
-        // The strip and the badge agree on every fixture shape.
-        listOf(serverOnly, signIn, snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}}]}"""), AccountsSnapshot())
-            .forEach { assertEquals(quotaAlert(it), summaryAlert(it)) }
     }
 
     @Test fun accountNameNeverPrintsARawId() {
@@ -132,9 +88,11 @@ class QuotaFormatTest {
         assertNull(roomNow(snapshot("""{"engines":[{"engine":"claude","pace":null}]}""").engines.single()))
     }
 
-    @Test fun resetsReadRelativeWithinADayAbsoluteBeyondAndPassedAfter() {
-        assertTrue(resetDisplay(window("""{"used_percent":3,"resets_at":"2026-10-26T09:20:00Z"}"""), now) is ResetDisplay.In)
-        assertEquals(ResetDisplay.At(Instant.parse("2026-10-28T09:20:00Z").toEpochMilli()), resetDisplay(window("""{"resets_at":"2026-10-28T09:20:00Z"}"""), now))
+    @Test fun resetsReadRelativeAndPassedAfter() {
+        val soon = (resetDisplay(window("""{"used_percent":3,"resets_at":"2026-10-26T09:20:00Z"}"""), now) as ResetDisplay.In).time
+        assertEquals(listOf(0L, 1L, 20L), listOf(soon.days, soon.hours, soon.minutes))
+        val later = (resetDisplay(window("""{"resets_at":"2026-10-28T09:20:00Z"}"""), now) as ResetDisplay.In).time
+        assertEquals(listOf(2L, 1L), listOf(later.days, later.hours))
         assertEquals(ResetDisplay.Passed, resetDisplay(window("""{"resets_at":"2026-10-26T07:00:00Z"}"""), now))
         assertEquals(ResetDisplay.Passed, resetDisplay(window("""{"reset_passed":true}"""), now))
         assertNull(resetDisplay(window("""{}"""), now))
@@ -149,9 +107,7 @@ class QuotaFormatTest {
 
     @Test fun unknownCodesReadNeutralNeverAsAProblem() {
         val accounts = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"brand_new"},"accounts":[{"id":1,"login":{"code":"brand_new"},"usage":{"code":"brand_new"}}]}]}""").engines.single()
-        assertEquals(QuotaTone.Neutral, poolTone(accounts.pool!!.code))
         assertEquals(QuotaTone.Neutral, loginTone(accounts.accounts.single().login))
-        assertEquals(QuotaTone.Neutral, usageTone(accounts.accounts.single().usage!!.code))
         assertEquals(QuotaTone.Danger, loginTone(snapshot("""{"engines":[{"engine":"c","accounts":[{"id":1,"login":{"code":"failed"}}]}]}""").engines.single().accounts.single().login))
     }
 
@@ -174,37 +130,6 @@ class QuotaFormatTest {
         assertEquals(5L, findAccount(data, null, "5")!!.second.id)
         assertNull(findAccount(data, "codex", "5"))
         assertNull(findAccount(data, "claude", "x"))
-    }
-
-    /** D-17: Too hot is the one warning pace; Tight resolves by itself and stays plain words. */
-    @Test fun tooHotIsTheWarningPaceAndTightIsPlain() {
-        assertEquals(QuotaTone.Warning, paceTone(io.uggs.orchestrator.core.model.PaceVerdict.TooHot))
-        assertEquals(QuotaTone.Neutral, paceTone(io.uggs.orchestrator.core.model.PaceVerdict.Tight))
-        val tight = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"tight","action":"Run about 1 fewer agent."}}]}""")
-        val pace = tight.engines.single().pace!!
-        assertEquals(io.uggs.orchestrator.core.model.PaceVerdict.Tight, pace.verdict)
-        assertEquals("Run about 1 fewer agent.", pace.action)
-        assertEquals(emptyList<String>(), quotaSummary(tight).hotEngines)
-        assertEquals(emptyList<String>(), quotaSummary(tight).notices)
-    }
-
-    @Test fun aTooHotPaceCountsAsAttentionAndTightDoesNot() {
-        val hot = quotaSummary(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}},{"engine":"codex","pool":{"code":"ok"},"pace":{"verdict":"tight"}}]}"""))
-        assertEquals(listOf("claude"), hot.attention)
-        assertEquals("claude", hot.firstProblemEngine)
-        assertTrue(hot.needsYou.isEmpty())
-        assertEquals(false, hot.allOk)
-        // The red badge is for sign-ins and no usable account only: a pace never raises it.
-        assertEquals(QuotaAlert.None, quotaAlert(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}}]}""")))
-        assertTrue(quotaSummary(snapshot("""{"engines":[{"engine":"codex","pool":{"code":"ok"},"pace":{"verdict":"tight"}}]}""")).allOk)
-        // An engine that needs a sign-in and runs hot is named once.
-        val both = quotaSummary(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"no_usable"},"pace":{"verdict":"too_hot"}}]}"""))
-        assertEquals(listOf("claude"), both.attention)
-    }
-
-    @Test fun aCooldownIsPlainInformation() {
-        assertEquals(QuotaTone.Neutral, usageTone(io.uggs.orchestrator.core.model.UsageCode.CooldownRefused))
-        assertEquals(QuotaTone.Neutral, usageTone(io.uggs.orchestrator.core.model.UsageCode.CooldownCeiling))
     }
 
     @Test fun barsTakeWarningOrDangerOnlyWhenNoAccountOfTheEngineHasRoom() {

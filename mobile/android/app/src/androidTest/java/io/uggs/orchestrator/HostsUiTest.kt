@@ -2,11 +2,14 @@ package io.uggs.orchestrator
 
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -17,14 +20,20 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.uggs.orchestrator.app.MainActivity
 import io.uggs.orchestrator.harness.CompanionTestServer
+import io.uggs.orchestrator.harness.DisplayRule
 import io.uggs.orchestrator.harness.Fixtures
 import io.uggs.orchestrator.harness.screenshot
 import io.uggs.orchestrator.harness.waitForTag
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,9 +43,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.Instant
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
 
 /**
  * A scripted fleet for Hosts, Start and Approvals: the S8 fleet view (`hosts/fleet.json`), the default
@@ -109,7 +115,7 @@ internal class HostsFleet(private val server: CompanionTestServer) {
 }
 
 internal fun ComposeTestRule.has(tag: String) = onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-/** The muted "Open access · until …" words of a host row (inside the row's merged node, so the unmerged tree). */
+/** The muted "Open access until …" words of a host row (inside the row's merged node, so the unmerged tree). */
 internal fun ComposeTestRule.hasOpenAccess(hostId: Long) = onAllNodes(hasTestTag("access-open:$hostId"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 internal fun ComposeTestRule.waitGone(tag: String, timeout: Long = 10_000) = waitUntil(timeout) { !has(tag) }
 internal fun ComposeTestRule.selected(tag: String) = onAllNodes(hasTestTag(tag) and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).fetchSemanticsNodes().isNotEmpty()
@@ -121,9 +127,9 @@ internal fun ComposeTestRule.showInHosts(tag: String) {
 }
 
 /**
- * Hosts (AN4): fleet health with the hosts without a daemon, open access as muted words on the row with End and
- * Extend in the host detail, the fleet window behind a confirmation, offline and failure states. Carries the 0.x host-window
- * cases of CompanionUiTest under their names; runs on the tablet and, via capture.sh, in phone windows.
+ * Hosts: the list in its groups with search, filter and order, the page of a host, open access as muted words on the row
+ * with End and Extend on the page, the window of all hosts behind a confirmation, offline and failure states. Carries the
+ * 0.x host-window cases of CompanionUiTest under their names; runs on the tablet and, via capture.sh, in phone windows.
  */
 @RunWith(AndroidJUnit4::class)
 class HostsUiTest {
@@ -140,6 +146,10 @@ class HostsUiTest {
 
     @After fun close() { scenario?.close() }
 
+    private fun plural(id: Int, count: Int) = context.resources.getQuantityString(id, count, count)
+
+    private fun back() = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+
     private fun openHosts() {
         server.seedPairing()
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -149,55 +159,167 @@ class HostsUiTest {
         compose.waitForTag("hosts-list")
     }
 
-    // ---- New in 1.0 ----
+    private fun inHost(id: Long, text: String) = hasText(text, substring = true) and hasAnyAncestor(hasTestTag("host:$id"))
+    private fun rowSays(id: Long, text: String) = compose.onAllNodes(inHost(id, text), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-    @Test fun fleetViewListsHostsWithoutDaemon() {
+    /** The hosts of the list in their order, as far as they are on screen. */
+    private fun shown(): List<Long> = compose.onAllNodes(SemanticsMatcher("host row") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("host:") == true })
+        .fetchSemanticsNodes().sortedBy { it.positionInRoot.y }.map { it.config[SemanticsProperties.TestTag].removePrefix("host:").toLong() }
+
+    private fun choose(item: String) {
+        compose.onNodeWithTag("hosts-search-filter").performClick()
+        compose.waitForTag(item)
+        compose.onNodeWithTag(item).performClick()
+        compose.waitGone(item)
+    }
+
+    /** Opens the page of [id] (its own page on phones, the right pane on tablets). */
+    private fun openDetail(id: Long) {
+        compose.showInHosts("host:$id")
+        compose.onNodeWithTag("host:$id").performClick()
+        compose.waitForTag("host-detail")
+    }
+
+    // ---- The list ----
+
+    @Test fun whatNeedsYouStandsFirstInItsGroup() {
         fleet.request = true
         openHosts()
         compose.waitForTag("hosts-summary")
-        compose.screenshot("hosts-overview")
-        // "Needs attention" holds calls to action only (operator rule C1): edge's waiting access request first, then new01,
-        // never contacted, with its next step (the order is HostsModelTest's). db01 is offline: plain status, in the hosts below.
-        compose.showInHosts("host:11")
-        compose.showInHosts("host:13")
-        compose.onNode(hasText(context.getString(R.string.hosts_status_not_installed), substring = true) and hasAnyAncestor(hasTestTag("host:13")), useUnmergedTree = true).assertExists()
-        compose.onNode(hasText(context.getString(R.string.hosts_install_next), substring = true) and hasAnyAncestor(hasTestTag("host:13")), useUnmergedTree = true).assertExists()
-        compose.showInHosts("host:9")
-        // The badge counts exactly the two calls to action.
+        // edge asks for access and new01 waits for its install: the sentence, the badge and the rows say the same two.
+        compose.onNode(hasTestTag("hosts-summary") and hasText(plural(R.plurals.hosts_need_you, 2), substring = true)).assertExists()
+        compose.onNode(hasTestTag("hosts-summary") and hasText(context.getString(R.string.hosts_count_offline, 1, 7), substring = true)).assertExists()
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasTestTag("nav-badge-count") and hasAnyAncestor(hasTestTag("nav-hosts")) and hasContentDescription("2"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
-        // legacy has no daemon: listed with "No remote start", no Start button, no dead button either.
-        compose.showInHosts("host:10")
-        compose.onNode(hasText(context.getString(R.string.hosts_reason_no_daemon), substring = true) and hasAnyAncestor(hasTestTag("host:10")), useUnmergedTree = true).assertExists()
-        Assert.assertFalse(compose.has("start-host:10"))
-        // Ready hosts offer Start; a busy one does not.
-        compose.showInHosts("start-host:7")
-        Assert.assertFalse(compose.has("start-host:8"))
-        compose.showInHosts("access-requested:11")
-        compose.screenshot("hosts-list-end")
-        // The detail explains a problem with its repair line.
+        // The group with the request comes first and the request leads it, with its button.
+        compose.waitUntil(10_000) { shown().first() == 11L }
+        Assert.assertTrue(rowSays(11, context.getString(R.string.hosts_request_waiting)))
+        compose.onNodeWithTag("access-requested:11").assertIsDisplayed()
+        compose.screenshot("hosts-overview")
+        // A host never installed stands under Offline before the one that is only gone.
         compose.showInHosts("host:9")
-        compose.onNodeWithTag("host:9").performClick()
-        compose.waitForTag("host-detail")
-        compose.waitForTag("host-reason:heartbeat_expired")
-        compose.screenshot("hosts-detail-offline")
+        Assert.assertTrue(rowSays(13, context.getString(R.string.hosts_status_not_installed)))
+        Assert.assertTrue(rowSays(13, context.getString(R.string.hosts_install_next)))
+        Assert.assertTrue(shown().let { it.indexOf(13) < it.indexOf(9) })
+        compose.screenshot("hosts-list-end")
+        compose.showInHosts("access-requested:11")
+        compose.onNodeWithTag("access-requested:11").performClick()
+        compose.waitForTag("sheet-approval")
     }
 
-    @Test fun hostDetailShowsCapacityAgentsAndActions() {
-        fleet.agents += InboxFleet.agentJson("host-agent", "Carolina", "Deploy check", "web01.example.org", "/srv/www", "Watching the rollout.").put("host_id", 7)
-            .put("daemon_session", true)
+    @Test fun offlineHostsLeadTheCalmList() {
         openHosts()
-        compose.showInHosts("host:7")
-        compose.onNodeWithTag("host:7").performClick()
-        compose.waitForTag("host-detail")
+        // Nothing asks: new01 (to install) and db01 (gone) under Offline, then the five that are there.
+        compose.waitUntil(10_000) { shown().take(2) == listOf(13L, 9L) }
+        compose.screenshot("hosts-normal")
+        // A normal host says when it was last there and nothing else; without the daemon it is no different.
+        compose.showInHosts("host:10")
+        Assert.assertTrue(rowSays(10, context.getString(R.string.hosts_ago_now)))
+        Assert.assertFalse(rowSays(10, context.getString(R.string.hosts_reason_no_daemon)))
+    }
+
+    /** Unfolded, a host is chosen beside the list; folded again its page stays open, with the list and its search below it. */
+    @Test fun aHostChosenBesideTheListStaysOpenInANarrowWindow() {
+        val window = DisplayRule.currentWindow()
+        try {
+            DisplayRule.restoreWindow(DisplayRule.Window("2560x1600", "320"))
+            openHosts()
+            compose.waitForTag("host-detail-empty")
+            compose.onNodeWithTag("hosts-search").performTextInput("web")
+            compose.waitUntil(10_000) { shown() == listOf(7L) }
+            openDetail(7)
+            DisplayRule.restoreWindow(DisplayRule.Window("1080x2400", "420"))
+            compose.waitGone("hosts-list")
+            compose.waitForTag("host-detail")
+            back()
+            compose.waitForTag("hosts-list")
+            compose.onNodeWithTag("hosts-search").assert(hasText("web"))
+            Assert.assertEquals(listOf(7L), shown())
+        } finally { DisplayRule.restoreWindow(window) }
+    }
+
+    @Test fun searchFilterAndOrderNarrowTheList() {
+        openHosts()
+        compose.onNodeWithTag("hosts-search").performTextInput("web")
+        compose.waitUntil(10_000) { shown() == listOf(7L) }
+        compose.onNodeWithTag("hosts-search-clear").performClick()
+        // An engine finds the hosts that run it.
+        compose.onNodeWithTag("hosts-search").performTextInput("kimi")
+        compose.waitUntil(10_000) { shown() == listOf(12L) }
+        compose.onNodeWithTag("hosts-search").performTextReplacement("nothing like it")
+        compose.waitForTag("hosts-no-match")
+        compose.screenshot("hosts-no-match")
+        compose.onNodeWithText(context.getString(R.string.inbox_filter_clear)).performClick()
+        compose.waitUntil(10_000) { shown().size > 2 }
+        // The menu counts what each choice would show; a chip takes the choice back.
+        compose.onNodeWithTag("hosts-search-filter").performClick()
+        compose.waitForTag("filter-show:offline")
+        compose.onNode(hasTestTag("filter-show:offline") and hasText("1")).assertExists()
+        compose.onNode(hasTestTag("filter-show:needsyou") and hasText("1")).assertExists()
+        compose.screenshot("hosts-filter")
+        compose.onNodeWithTag("filter-show:offline").performClick()
+        compose.waitUntil(10_000) { shown() == listOf(9L) }
+        compose.screenshot("hosts-filtered")
+        compose.onNodeWithTag("narrowed-show").performClick()
+        compose.waitUntil(10_000) { shown().size > 2 }
+        // By name there are no groups.
+        choose("sort:name")
+        compose.waitUntil(10_000) { shown().take(3) == listOf(12L, 9L, 11L) }
+    }
+
+    // ---- The page of a host ----
+
+    @Test fun aHostHasItsOwnPageAndBackLeadsToTheList() {
+        fleet.agents += InboxFleet.agentJson("host-agent", "Carolina", "Deploy check", "web01.example.org", "/srv/www", "Watching the rollout.").put("host_id", 7)
+            .put("daemon_session", true).put("remote_status", "running")
+        openHosts()
+        openDetail(7)
         compose.waitForTag("host-agent:host-agent")
-        compose.onNodeWithTag("host-detail-console").performScrollTo()
-        compose.onNodeWithTag("host-detail-start").assertIsEnabled()
+        compose.onNodeWithTag("host-detail-status").assert(hasText(context.getString(R.string.hosts_status_online), substring = true))
+        compose.onNodeWithTag("host-detail-capacity", useUnmergedTree = true).performScrollTo().assert(hasText(context.getString(R.string.hosts_slots, 2, 4)))
+        compose.onNodeWithTag("host-detail-start").performScrollTo()
         compose.screenshot("hosts-detail-ready")
         compose.onNodeWithTag("host-detail-start").performClick()
         compose.waitForTag("sheet-start")
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("start-host") and hasText("web01", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        back()
+        compose.waitGone("sheet-start")
+        if (compose.has("screen-hosts")) return
+        // On a phone the page lies above the list: back and its own tab both lead there.
+        compose.onNodeWithTag("back").performClick()
+        compose.waitForTag("hosts-list")
+        openDetail(7)
+        compose.waitGone("screen-hosts")
+        compose.onNodeWithTag("nav-hosts").performClick()
+        compose.waitForTag("hosts-list")
+        compose.waitGone("host-detail")
+    }
+
+    @Test fun aHostThatIsGoneSaysWhatToCheck() {
+        openHosts()
+        openDetail(9)
+        compose.waitForTag("host-reason:heartbeat_expired")
+        Assert.assertFalse("a host without contact has no free places to report", compose.onAllNodes(hasTestTag("host-detail-capacity"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        Assert.assertFalse(compose.has("host-detail-start"))
+        compose.screenshot("hosts-detail-offline")
+    }
+
+    @Test fun aHostNotInstalledYetSaysTheNextStep() {
+        openHosts()
+        openDetail(13)
+        compose.waitForTag("host-install")
+        compose.screenshot("hosts-detail-install")
+    }
+
+    @Test fun aRequestIsAnsweredFromThePageOfItsHost() {
+        fleet.request = true
+        openHosts()
+        openDetail(11)
+        compose.waitForTag("detail-review-request")
+        compose.screenshot("hosts-detail-request")
+        compose.onNodeWithTag("detail-review-request").performClick()
+        compose.waitForTag("sheet-approval")
     }
 
     @Test fun failedStopStaysAtItsAgent() {
@@ -205,31 +327,25 @@ class HostsUiTest {
             .put("daemon_session", true).put("remote_status", "running")
         server.respond("POST", "/daemon-sessions/host-agent/stop") { CompanionTestServer.error(500, "internal") }
         openHosts()
-        compose.showInHosts("host:7")
-        compose.onNodeWithTag("host:7").performClick()
+        openDetail(7)
+        compose.waitForTag("host-agent-menu:host-agent")
+        compose.onNodeWithTag("host-agent-menu:host-agent").performClick()
         compose.waitForTag("stop-agent:host-agent")
-        compose.onNodeWithTag("stop-agent:host-agent").performScrollTo().performClick()
-        // Phones show the detail in a sheet, itself a dialog: the confirm button is the one without the row tag.
-        compose.onNode(hasText(context.getString(R.string.hosts_stop)) and hasAnyAncestor(isDialog()) and !hasTestTag("stop-agent:host-agent")).performClick()
-        compose.waitForTag("stop-error:host-agent")
+        compose.onNodeWithTag("stop-agent:host-agent").performClick()
+        compose.waitForTag("confirm-dialog-confirm")
+        compose.onNode(hasText("Carolina", substring = true) and hasAnyAncestor(isDialog())).assertExists()
+        compose.onNodeWithTag("confirm-dialog-confirm").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("stop-error:host-agent"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText(context.getString(R.string.hosts_stop_failed, context.getString(R.string.hosts_error_server))), useUnmergedTree = true).assertExists()
         Assert.assertEquals(1, server.requests("POST", "/daemon-sessions/host-agent/stop").size)
-        compose.onNodeWithTag("stop-error:host-agent", useUnmergedTree = true).performScrollTo()
         compose.screenshot("hosts-stop-failed")
     }
 
     // ---- Carried from 0.x CompanionUiTest ----
 
-    /** Opens the detail of [id] (a sheet on phones, the right pane on tablets): End and Extend live there, not in the list. */
-    private fun openDetail(id: Long) {
-        compose.showInHosts("host:$id")
-        compose.onNodeWithTag("host:$id").performClick()
-        compose.waitForTag("host-detail")
-    }
-
     @Test fun activeHostWindowIsMutedWordsInTheListAndClosesFromTheDetail() {
         openHosts()
-        // Open access is no section and no chip: the host row says it in muted words (slop review A-3, D-R3).
+        // Open access is no section and no chip: the host row says it in muted words.
         compose.showInHosts("host:7")
         Assert.assertFalse("no counted Open access section", compose.has("fleet-window"))
         Assert.assertTrue(compose.hasOpenAccess(7))
@@ -237,6 +353,7 @@ class HostsUiTest {
         openDetail(7)
         compose.waitForTag("detail-end-window")
         compose.onNodeWithText(context.getString(R.string.hosts_window_domain, "*.example.org")).assertExists()
+        compose.onNodeWithTag("detail-end-window").performScrollTo()
         compose.screenshot("hosts-open-access")
         compose.onNodeWithTag("detail-end-window").performClick()
         compose.waitGone("detail-end-window")
@@ -330,7 +447,7 @@ class HostsUiTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText(context.getString(R.string.hosts_window_offline))).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("detail-end-window").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("detail-extend-window").assertIsNotEnabled()
-        Assert.assertFalse("Start waits for the link", compose.has("start-host:7"))
+        Assert.assertFalse("Start waits for the link", compose.has("host-detail-start"))
         compose.screenshot("hosts-offline")
         server.liveBlocked.set(false)
     }

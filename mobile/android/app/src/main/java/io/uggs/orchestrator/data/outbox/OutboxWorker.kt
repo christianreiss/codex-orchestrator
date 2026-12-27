@@ -40,8 +40,7 @@ class OutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     /** Android < 12 runs expedited work as a foreground service, which needs a (silent) notification. */
     override suspend fun getForegroundInfo(): ForegroundInfo {
         NotificationChannels.ensure(applicationContext)
-        val notification = NotificationCompat.Builder(applicationContext, NotificationChannels.BACKGROUND)
-            .setSmallIcon(NotificationChannels.icon(NotificationChannels.BACKGROUND))
+        val notification = NotificationChannels.builder(applicationContext, NotificationChannels.BACKGROUND)
             .setContentTitle(applicationContext.getString(R.string.push_outbox_sending))
             .setSilent(true).setOngoing(true).setPriority(NotificationCompat.PRIORITY_MIN)
             .build()

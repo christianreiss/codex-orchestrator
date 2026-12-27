@@ -218,11 +218,11 @@ class TranscriptRepository(
         return result
     }
 
-    /** Answers [prompt]; [choiceValue] is the chosen value of a choice prompt (S2 `choices`). */
-    suspend fun answer(session: String, prompt: PendingPrompt, answer: String, choiceValue: String? = null, attachments: List<String> = emptyList()): OutboxResult? {
+    /** Answers [prompt]; [choiceValue] is the chosen value of a choice prompt (S2 `choices`), [replyTo] the message a typed answer quotes. */
+    suspend fun answer(session: String, prompt: PendingPrompt, answer: String, choiceValue: String? = null, attachments: List<String> = emptyList(), replyTo: Long? = null): OutboxResult? {
         if (Capability.PORTAL_MANAGE !in capabilities || prompt.id.isBlank()) return null
         val path = Endpoints.answer(session, prompt.id)
-        val meta = metadata(attachments, null, choiceValue)
+        val meta = metadata(attachments, replyTo, choiceValue)
         val body = { id: String ->
             buildJsonObject { put("client_message_id", id); put("answer", answer); meta?.let { put("metadata", it) }; prompt.version?.takeIf { it > 0 }?.let { put("version", it) } }
         }
@@ -257,10 +257,16 @@ class TranscriptRepository(
     suspend fun discard(entryId: String, restoreDraft: Boolean = false): OutboxEntry? {
         val entry = outbox.snapshot.value.entries.firstOrNull { it.id == entryId && !it.room } ?: return null
         val dropped = outbox.discard(entry.id) ?: return null
-        if (!restoreDraft || dropped.op != OutboxOps.SEND) return dropped
+        if (!restoreDraft) return dropped
         val body = runCatching { AppJson.parseToJsonElement(dropped.body) as? JsonObject }.getOrNull() ?: return dropped
-        if (outbox.draft(dropped.conversation)?.text.isNullOrBlank())
-            outbox.setDraft(dropped.conversation, body.str("content").orEmpty(), body.obj("metadata")?.long("reply_to")?.toString())
+        val meta = body.obj("metadata")
+        val text = when {
+            dropped.op == OutboxOps.SEND -> body.str("content").orEmpty()
+            // A typed answer is edited like a message; a chosen button has no words to edit.
+            dropped.op == OutboxOps.ANSWER && meta?.str("choice_value") == null -> body.str("answer").orEmpty()
+            else -> return dropped
+        }
+        if (outbox.draft(dropped.conversation)?.text.isNullOrBlank()) outbox.setDraft(dropped.conversation, text, meta?.long("reply_to")?.toString())
         return dropped
     }
 

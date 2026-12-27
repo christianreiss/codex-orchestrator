@@ -13,26 +13,32 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import io.uggs.orchestrator.ui.components.LARGE_TEXT_SCALE
 
 /** The operator's theme choice (Settings › Appearance); System by default. */
 enum class Appearance { System, Light, Dark }
 
-/** Status roles: the only source of state colour (glyph + word + colour, never colour alone). */
+/** The colours Material has no role for. State colour comes only from here (a word or a shape always says the same). */
 @Immutable
 data class StatusColors(
     val ok: Color, val okContainer: Color, val onOkContainer: Color,
     val attention: Color, val attentionContainer: Color, val onAttentionContainer: Color,
-    val warning: Color, val warningContainer: Color, val onWarningContainer: Color,
+    /** The filled "needs you" mark with a number in it, and the same amber as a bare dot. */
+    val attentionFill: Color, val onAttentionFill: Color, val attentionMark: Color,
     val error: Color, val errorContainer: Color, val onErrorContainer: Color,
     val idle: Color,
-    /** Working = primary (the pulsing ring). */
-    val working: Color,
+    /** The dot of something that is there or working. */
+    val live: Color,
+    /** What navigation lies on, and the space around the panels of a wide window. */
+    val canvas: Color,
+    /** A sheet of rows on the page ([io.uggs.orchestrator.ui.components.Panel]), a button with an edge, the thumb of a segmented control. */
+    val card: Color, val control: Color, val raised: Color,
+    /** The edge of a button. */
+    val buttonEdge: Color,
 )
-
-@Immutable
-data class EngineColors(val codex: Color, val claude: Color, val grok: Color, val kimi: Color, val unknown: Color)
 
 private fun c(argb: Long) = Color(argb)
 
@@ -59,27 +65,22 @@ fun PaletteScheme.toColorScheme(dark: Boolean): ColorScheme {
 fun PaletteScheme.toStatusColors() = StatusColors(
     c(ok), c(okContainer), c(onOkContainer),
     c(attention), c(attentionContainer), c(onAttentionContainer),
-    c(warning), c(warningContainer), c(onWarningContainer),
+    c(attentionFill), c(onAttentionFill), c(attentionMark),
     c(error), c(errorContainer), c(onErrorContainer),
-    c(idle), c(primary),
+    c(idle), c(live), c(canvas), c(card), c(control), c(raised), c(buttonEdge),
 )
 
 private val LightScheme = Palette.Light.toColorScheme(dark = false)
 private val DarkScheme = Palette.Dark.toColorScheme(dark = true)
 private val LightStatus = Palette.Light.toStatusColors()
 private val DarkStatus = Palette.Dark.toStatusColors()
-private fun Palette.Personas.toColors(unknown: Long) = EngineColors(c(codex), c(claude), c(grok), c(kimi), c(unknown))
-private val LightEngines = Palette.Engine.LIGHT.toColors(Palette.Light.outline)
-private val DarkEngines = Palette.Engine.DARK.toColors(Palette.Dark.outline)
 
 val LocalStatusColors = staticCompositionLocalOf { LightStatus }
-val LocalEngineColors = staticCompositionLocalOf { LightEngines }
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
 /** Accessors for the app's own tokens next to `MaterialTheme`. */
 object AppTheme {
     val status: StatusColors @Composable @ReadOnlyComposable get() = LocalStatusColors.current
-    val engines: EngineColors @Composable @ReadOnlyComposable get() = LocalEngineColors.current
     val isDark: Boolean @Composable @ReadOnlyComposable get() = LocalDarkTheme.current
 }
 
@@ -91,8 +92,8 @@ fun Appearance.isDark(): Boolean = when (this) {
 }
 
 /**
- * The app theme: the own brand scheme with every M3 role filled, no dynamic colour, Inter
- * type, the shape scale. Also sets the status/navigation bar icon contrast for the chosen theme.
+ * The app theme: the console's colours on every Material role, no dynamic colour, Hanken Grotesk, the shape scale.
+ * Also sets the status/navigation bar icon contrast for the chosen theme.
  */
 @Composable
 fun OrchestratorTheme(appearance: Appearance = Appearance.System, content: @Composable () -> Unit) {
@@ -109,9 +110,9 @@ fun OrchestratorTheme(appearance: Appearance = Appearance.System, content: @Comp
     }
     CompositionLocalProvider(
         LocalStatusColors provides if (dark) DarkStatus else LightStatus,
-        LocalEngineColors provides if (dark) DarkEngines else LightEngines,
         LocalDarkTheme provides dark,
     ) {
-        MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, typography = AppTypography, shapes = AppShapes, content = content)
+        val typography = if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) LargeTextTypography else AppTypography
+        MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, typography = typography, shapes = AppShapes, content = content)
     }
 }

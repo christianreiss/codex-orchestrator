@@ -20,6 +20,7 @@ import io.uggs.orchestrator.app.MainActivity
 import io.uggs.orchestrator.harness.CompanionTestServer
 import io.uggs.orchestrator.harness.DisplayRule
 import io.uggs.orchestrator.harness.screenshot
+import io.uggs.orchestrator.harness.waitForStillLayout
 import io.uggs.orchestrator.harness.waitForTag
 import org.json.JSONObject
 import org.junit.After
@@ -51,17 +52,30 @@ class StartUiTest {
 
     private fun starts() = server.requests("POST", "/daemon-sessions").map { JSONObject(it.body) }
 
-    /** Opens Hosts and the start sheet of [host] from its row. */
+    /** Opens the page of [host] and its start sheet. */
     private fun startFrom(host: Long) {
         server.seedPairing()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForTag("nav-hosts", 20_000)
         compose.waitUntil(10_000) { server.liveOpen() }
         compose.onNodeWithTag("nav-hosts").performClick()
-        compose.showInHosts("start-host:$host")
-        compose.onNodeWithTag("start-host:$host").performClick()
+        compose.showInHosts("host:$host")
+        compose.onNodeWithTag("host:$host").performClick()
+        compose.waitForTag("host-detail-start")
+        compose.onNodeWithTag("host-detail-start").performScrollTo().performClick()
         compose.waitForTag("sheet-start")
         compose.waitForTag("start-task")
+    }
+
+    private fun engineIs(label: String) = compose.onAllNodes(hasTestTag("start-engine") and hasText(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    /** The directory and "Plan first" wait behind "More options". The keyboard of the field before may still be moving the sheet. */
+    private fun openOptions() {
+        compose.waitForStillLayout()
+        compose.onNodeWithTag("start-options").performScrollTo()
+        compose.waitForStillLayout()
+        compose.onNodeWithTag("start-options").performClick()
+        compose.waitForTag("start-cwd")
     }
 
     /** Waits for the first start request; on timeout the screen is saved as `companion-failure-start-request.png`. */
@@ -75,15 +89,14 @@ class StartUiTest {
     }
 
     /**
-     * Taps Start. The soft keyboard may still be opening and shrink the sheet between scroll and tap; a tap that
+     * Taps Start. The soft keyboard may still be opening and move the buttons before the tap lands; a tap that
      * landed on the keyboard sent nothing and left the button enabled, so it is repeated (a sent start disables it).
      */
     private fun confirm() {
         val before = starts().size
         repeat(3) {
-            compose.onNodeWithTag("start-confirm").performScrollTo()
             compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("start-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("start-confirm").performScrollTo().performClick()
+            compose.onNodeWithTag("start-confirm").performClick()
             val sent = runCatching { compose.waitUntil(3_000) { starts().size > before || !compose.has("start-confirm") ||
                 compose.onAllNodes(hasTestTag("start-confirm") and isEnabled()).fetchSemanticsNodes().isEmpty() } }.isSuccess
             if (sent) return
@@ -95,12 +108,15 @@ class StartUiTest {
     @Test fun startsContactOnReachableHostAndOpensQueuedConversation() {
         startFrom(7)
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("start-host") and hasText("web01", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        Assert.assertTrue("the host's first ready engine is chosen", compose.selected("start-engine:claude"))
-        Assert.assertTrue("claude on web01 offers plan mode", compose.has("start-plan"))
-        // Both rules show at rest, without focusing a field.
+        Assert.assertTrue("the host's first ready engine is chosen", engineIs("Claude"))
+        // What an empty field means shows at rest, without focusing it.
         compose.onNode(hasText(context.getString(R.string.start_task_hint)), useUnmergedTree = true).assertExists()
-        Assert.assertTrue(compose.onAllNodes(hasTestTag("start-cwd-hint"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        Assert.assertTrue("hosts that cannot start an agent are counted, not listed", compose.onAllNodes(hasTestTag("start-hosts-missing"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         compose.screenshot("start-sheet")
+        openOptions()
+        Assert.assertTrue("claude on web01 offers plan mode", compose.has("start-plan"))
+        Assert.assertTrue(compose.onAllNodes(hasTestTag("start-cwd-hint"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        compose.screenshot("start-sheet-options")
         compose.onNode(hasTestTag("start-confirm") and hasText(context.getString(R.string.start_confirm))).assertExists()
         confirm()
         waitForStart()
@@ -119,9 +135,14 @@ class StartUiTest {
         // The inbox shows its start button only beside a non-empty list.
         fleet.agents += InboxFleet.agentJson("listed-agent", "Carolina", "Inbox row", "web01.example.org")
         startFrom(12)
+        compose.onNodeWithTag("start-engine").performClick()
+        compose.waitForTag("start-engine:codex")
+        compose.screenshot("start-sheet-engines")
         compose.onNodeWithTag("start-engine:codex").performClick()
-        compose.onNodeWithTag("start-cwd").performTextInput("/srv/app/")
+        compose.waitUntil(5_000) { engineIs("Codex") }
         compose.onNodeWithTag("start-task").performTextInput("Inspect the daemon logs")
+        openOptions()
+        compose.onNodeWithTag("start-cwd").performScrollTo().performTextInput("/srv/app/")
         Assert.assertFalse("codex has no plan mode", compose.has("start-plan"))
         compose.screenshot("start-sheet-filled")
         confirm()
@@ -141,11 +162,28 @@ class StartUiTest {
         compose.onNodeWithTag("start-agent").performClick()
         compose.waitForTag("sheet-start")
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("start-host") and hasText("build02", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        Assert.assertTrue(compose.selected("start-engine:codex"))
+        compose.waitUntil(5_000) { engineIs("Codex") }
+        openOptions()
         compose.onNode(hasTestTag("recent-folder:0") and hasText("/srv/app", substring = true)).assertExists()
         compose.screenshot("start-sheet-remembered")
-        compose.onNodeWithTag("recent-folder:0").performClick()
+        compose.onNodeWithTag("recent-folder:0").performScrollTo().performClick()
         compose.onNode(hasTestTag("start-cwd") and hasText("/srv/app")).assertExists()
+    }
+
+    /** As on the console: closing the sheet, on purpose or by a tap beside it, does not cost the instruction. */
+    @Test fun aWrittenInstructionSurvivesClosingTheSheet() {
+        startFrom(7)
+        compose.onNodeWithTag("start-task").performTextInput("Inspect the daemon logs")
+        compose.waitForStillLayout()
+        compose.onNodeWithTag("start-cancel").performClick()
+        compose.waitGone("sheet-start")
+        compose.onNodeWithTag("host-detail-start").performScrollTo().performClick()
+        compose.waitForTag("start-task")
+        compose.onNode(hasTestTag("start-task") and hasText("Inspect the daemon logs")).assertExists()
+        confirm()
+        waitForStart()
+        Assert.assertEquals("Inspect the daemon logs", starts().single().getString("task"))
+        compose.waitForTag("screen-conversation")
     }
 
     // ---- New in 1.0 ----
@@ -197,9 +235,7 @@ class StartUiTest {
         compose.waitForIdle()
         Thread.sleep(600)
         val keyboard = imeTop() ?: error("the keyboard is not shown")
-        // The user scrolls the sheet until Start shows above the keyboard, then taps it with a finger.
-        compose.onNodeWithTag("start-confirm").performScrollTo()
-        compose.waitForIdle()
+        // Start stands still above the keyboard; the user taps it with a finger.
         compose.onNodeWithTag("start-confirm").assertIsDisplayed()
         Assert.assertTrue("Start ends above the keyboard", compose.onNodeWithTag("start-confirm").fetchSemanticsNode().boundsInWindow.bottom <= keyboard + 1)
         // A tap that lands while the keyboard is still moving misses the button; a user taps again, so does the test.
@@ -207,7 +243,6 @@ class StartUiTest {
         var sent = false
         repeat(3) {
             if (!sent) {
-                compose.onNodeWithTag("start-confirm").performScrollTo()
                 compose.waitForIdle()
                 realTap("start-confirm")
                 sent = runCatching { compose.waitUntil(4_000) { starts().isNotEmpty() } }.isSuccess
@@ -215,10 +250,10 @@ class StartUiTest {
         }
         Assert.assertTrue("a real tap on the visible Start sent the start", sent)
         compose.waitForTag("start-error")
-        // The reason must come into view by itself (the keyboard closes and the sheet re-lays out meanwhile).
+        // The whole reason must come into view by itself (the keyboard closes and the sheet re-lays out meanwhile).
         // waitUntil lets the composition clock run, as it does for a person looking at the screen.
         val shown = runCatching {
-            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("start-error")).fetchSemanticsNodes().firstOrNull()?.let { it.boundsInWindow.height > 0f } == true }
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("start-error")).fetchSemanticsNodes().firstOrNull()?.let { it.size.height > 0 && it.boundsInWindow.height >= it.size.height - 1 } == true }
         }.isSuccess
         // The keyboard may close with the tap; then the whole window is free.
         val after = imeTop() ?: scenario!!.let { var h = Int.MAX_VALUE; it.onActivity { a -> h = a.window.decorView.height }; h }

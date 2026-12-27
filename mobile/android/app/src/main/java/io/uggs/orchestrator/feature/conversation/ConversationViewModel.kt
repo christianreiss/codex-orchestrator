@@ -14,36 +14,41 @@ import io.uggs.orchestrator.core.model.str
 import io.uggs.orchestrator.core.model.text
 import io.uggs.orchestrator.core.network.ApiResult
 import io.uggs.orchestrator.core.network.AppError
+import io.uggs.orchestrator.core.network.Endpoints
+import io.uggs.orchestrator.core.network.FailureKind
 import io.uggs.orchestrator.core.network.Idempotency
 import io.uggs.orchestrator.core.time.Clock
+import io.uggs.orchestrator.core.time.epochMillis
 import io.uggs.orchestrator.data.LoadStatus
 import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.data.Resource
 import io.uggs.orchestrator.data.UnreadLedger
 import io.uggs.orchestrator.data.attachments.Upload
+import io.uggs.orchestrator.data.dictation.AudioRecorder
 import io.uggs.orchestrator.data.dictation.DictationAvailability
 import io.uggs.orchestrator.data.dictation.DictationClip
-import io.uggs.orchestrator.data.dictation.AudioRecorder
 import io.uggs.orchestrator.data.dictation.DictationRepository
 import io.uggs.orchestrator.data.dictation.DictationResult
 import io.uggs.orchestrator.data.dictation.appendDictation
+import io.uggs.orchestrator.data.outbox.OutboxOps
+import io.uggs.orchestrator.data.outbox.OutboxResult
 import io.uggs.orchestrator.data.outbox.OutboxSnapshot
 import io.uggs.orchestrator.data.rooms.RoomTimeline
 import io.uggs.orchestrator.data.transcript.Transcript
 import io.uggs.orchestrator.domain.AgentTitle
 import io.uggs.orchestrator.domain.MemberPresence
-import io.uggs.orchestrator.feature.inbox.presenceOf
 import io.uggs.orchestrator.domain.PlanApprovals
 import io.uggs.orchestrator.domain.PlanBanner
 import io.uggs.orchestrator.domain.RoomRecipients
+import io.uggs.orchestrator.domain.TITLE_SEPARATOR
 import io.uggs.orchestrator.domain.agentHost
 import io.uggs.orchestrator.domain.agentState
 import io.uggs.orchestrator.domain.agentTitle
 import io.uggs.orchestrator.domain.canStopSession
-import io.uggs.orchestrator.domain.compactSummary
 import io.uggs.orchestrator.domain.forMembers
 import io.uggs.orchestrator.domain.hostShortName
 import io.uggs.orchestrator.domain.mergeDelivery
+import io.uggs.orchestrator.domain.needsOperator
 import io.uggs.orchestrator.domain.planBanner
 import io.uggs.orchestrator.domain.planPromptId
 import io.uggs.orchestrator.domain.receiptIndex
@@ -52,6 +57,7 @@ import io.uggs.orchestrator.domain.roomMemberPresence
 import io.uggs.orchestrator.domain.roomPersonName
 import io.uggs.orchestrator.domain.roomSeenThrough
 import io.uggs.orchestrator.domain.serverDelivery
+import io.uggs.orchestrator.domain.takesAnswer
 import io.uggs.orchestrator.domain.timeline.MessageKey
 import io.uggs.orchestrator.domain.timeline.ReplyAuthor
 import io.uggs.orchestrator.domain.timeline.ReplyContent
@@ -61,7 +67,9 @@ import io.uggs.orchestrator.domain.timeline.buildTimeline
 import io.uggs.orchestrator.domain.timeline.portalTimelineEntries
 import io.uggs.orchestrator.domain.timeline.replyPreview
 import io.uggs.orchestrator.domain.timeline.roomTimelineEntries
-import io.uggs.orchestrator.ui.components.Presence
+import io.uggs.orchestrator.feature.inbox.presenceOf
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -80,14 +88,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-import java.io.File
-import java.util.UUID
 
 /** What the operator changed locally and the server has not reflected yet, plus running actions. */
 private data class LocalState(
     val text: String = "",
     val replyTo: MessageKey? = null,
-    val answering: Boolean = false,
     val recipients: RoomRecipients = RoomRecipients.Share,
     /** Rooms: "Deliver during the current turn", kept for this room until changed. */
     val immediate: Boolean = false,
@@ -127,6 +132,12 @@ private data class Sources(
     val working: Set<String> = emptySet(),
     val availability: DictationAvailability = DictationAvailability.Unknown,
 )
+
+/** Of [prompts], those whose latest answer was refused for good. */
+internal fun refusedAnswers(session: String, prompts: Set<String>, outbox: OutboxSnapshot): Set<String> = prompts.filterTo(mutableSetOf()) { id ->
+    val path = Endpoints.answer(session, id)
+    outbox.entries(session).lastOrNull { it.op == OutboxOps.ANSWER && it.path == path }?.failed == true
+}
 
 /**
  * One conversation, direct or room (one component, two adapters). The model opens the transcript
@@ -187,10 +198,8 @@ class ConversationViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversationUi(target))
 
     init {
-        local.update { it.copy(text = session.outbox.draft(target.key)?.text.orEmpty(), clips = dictation.pendingClips()) }
-        session.outbox.draft(target.key)?.replyTo?.let { reply ->
-            local.update { it.copy(replyTo = if (target is ConversationTarget.Room) MessageKey.RoomEvent(reply) else reply.toLongOrNull()?.let { c -> MessageKey.PortalEvent(c) }) }
-        }
+        local.update { it.copy(clips = dictation.pendingClips()) }
+        takeDraft()
         when (target) {
             is ConversationTarget.Direct -> {
                 openedReadCursor = maxOf(ledger.readCursor(target.sessionId), session.agents.agent(target.sessionId)?.readCursor ?: 0)
@@ -216,6 +225,10 @@ class ConversationViewModel(
                 }
             }
         }
+        // An answer refused for good leaves the question open: its card comes back, beside the words that were not sent.
+        if (target is ConversationTarget.Direct) viewModelScope.launch {
+            session.outbox.snapshot.collect { outbox -> local.update { it.copy(answered = it.answered - refusedAnswers(target.sessionId, it.answered, outbox)) } }
+        }
         // Drafts persist as the operator types (debounced by the outbox writer).
         viewModelScope.launch {
             local.map { it.text to it.replyTo }.distinctUntilChanged().collect { (text, reply) ->
@@ -224,6 +237,13 @@ class ConversationViewModel(
                     session.outbox.setDraft(target.key, text, replyId)
             }
         }
+    }
+
+    /** The stored draft into the field, with the message it answers. */
+    private fun takeDraft() {
+        val draft = session.outbox.draft(target.key) ?: return
+        val reply = draft.replyTo?.let { id -> if (target is ConversationTarget.Room) MessageKey.RoomEvent(id) else id.toLongOrNull()?.let { MessageKey.PortalEvent(it) } }
+        local.update { it.copy(text = draft.text, replyTo = reply) }
     }
 
     // ---- Building the screen ----
@@ -244,12 +264,13 @@ class ConversationViewModel(
         val transcript = s.transcript.data
         val events = transcript?.events.orEmpty()
         val localEvents = session.transcripts.localEvents(id, events, s.outbox)
-        val name = agent?.let { displayName(agentTitle(it)) }
-        // Quotes and the working line name the speaker, not the task: the launch name alone when there is one.
-        val speaker = compactSummary(agent?.launchName) ?: name
+        // The chat, its quotes and its field name the speaker, not the task: the launch name alone when there is one.
+        val title = agent?.let { agentTitle(it) as? AgentTitle.Named }
+        val speaker = title?.lead ?: title?.text
+        val task = title?.lead?.let { title.text.removePrefix(it).removePrefix(TITLE_SEPARATOR).takeIf(String::isNotBlank) }
         val canWrite = Capability.PORTAL_MANAGE in caps
         val prompt = agent?.pendingPrompt?.takeIf { it.id.isNotBlank() && it.id !in l.answered }
-        val items = buildTimeline(portalTimelineEntries(events + localEvents, agent?.notices.orEmpty(), prompt))
+        val items = buildTimeline(portalTimelineEntries(events + localEvents, agent?.notices.orEmpty(), prompt), pauses = true)
 
         val receipts = receiptIndex(events)
         val byCursor = events.associateBy { it.cursor }
@@ -259,6 +280,7 @@ class ConversationViewModel(
         val newestReply = events.filter { it.type == "assistant_message" }.maxOfOrNull { it.cursor }
         for (item in items) rows += when (item) {
             is TimelineItem.Day -> ConversationRow.Day(item.date, item.key)
+            is TimelineItem.Pause -> ConversationRow.Pause(item.time, item.key)
             is TimelineItem.StatusRun -> ConversationRow.Run(item.lines, runSummary(item.lines), item.key)
             is TimelineItem.Lifecycle -> ConversationRow.Lifecycle(item.line, item.key)
             is TimelineItem.Decision -> ConversationRow.Question(item.question, item.key)
@@ -278,14 +300,12 @@ class ConversationViewModel(
                     } else merged?.let { ShownDelivery(it) }
                     shown?.let {
                         DeliveryUi.Direct(it, showsWord(it, isLatest), deliveryActions(it, localEntry?.id, message.messageId, canWrite),
-                            localEntry?.id, message.messageId, name, busy = message.messageId in l.withdrawing)
+                            localEntry?.id, message.messageId, speaker, busy = message.messageId in l.withdrawing)
                     }
                 }
-                ConversationRow.Bubble(message, item.own, item.startsGroup, item.endsGroup, null, quote, delivery, item.key)
+                ConversationRow.Bubble(message, item.own, item.startsGroup, item.endsGroup, null, agent?.engine, quote, delivery, item.key)
             }
         }
-        if (agent != null && agentState(agent, now) == io.uggs.orchestrator.domain.AgentState.Working) rows += ConversationRow.Working(listOf(speaker ?: ""), io.uggs.orchestrator.domain.workingSince(agent))
-
         // The divider is fixed at the first build with content, so it does not move while reading.
         if (!dividerFixed && events.isNotEmpty() && transcript?.fromCache == false) {
             dividerFixed = true
@@ -305,20 +325,26 @@ class ConversationViewModel(
             else -> BodyState.Loading
         }
         val banner = planBanner(agent, caps, fresh, busy = l.planBusy)
+        val block = directComposerBlock(agent, caps)
         val decision = prompt?.let { p ->
             val choices = p.choices.ifEmpty { p.options.map { PromptChoice(it, it) } }
             DecisionUi(p.id, p.question?.takeIf { it.isNotBlank() } ?: "", choices,
-                typed = choices.isEmpty() || p.answerMode == null || p.answerMode == "text" || p.answerMode == "both",
+                typed = block == null && (choices.isEmpty() || p.answerMode == null || p.answerMode == "text" || p.answerMode == "both"),
+                ready = canWrite && takesAnswer(agent),
+                askedAt = epochMillis(p.createdAt),
                 busy = l.answerBusy,
                 plan = planState(banner, l))
         } ?: if (banner != PlanBanner.HIDDEN) DecisionUi("", "", emptyList(), typed = false, plan = planState(banner, l)) else null
 
         val header = ConversationHeader(
-            title = name,
+            title = speaker,
+            task = task,
             shortId = (agent?.let(::agentTitle) as? AgentTitle.Session)?.shortId,
             engine = agent?.engine,
             presence = agent?.let { presenceOf(agentState(it, now)) },
             status = agent?.let { headerStatus(it, now) },
+            // Answered here: the head drops the question at once, as the card does, although the snapshot still lists it.
+            needs = agent?.takeUnless { it.pendingPrompt?.id in l.answered }?.let(::needsOperator)?.kind,
             host = hostShortName(agentHost(agent)),
             agent = agent,
             followed = l.followOverride ?: s.me?.follows?.contains(id),
@@ -328,8 +354,8 @@ class ConversationViewModel(
         val replyPreview = (l.replyTo as? MessageKey.PortalEvent)?.let { replyPreview(events, it.cursor, speaker ?: "") }
         val composer = ComposerUi(
             text = l.text, replyTo = l.replyTo, replyPreview = replyPreview,
-            answering = l.answering && decision?.typed == true && decision.promptId.isNotBlank(),
-            block = directComposerBlock(agent, caps), uploads = s.uploads,
+            answering = decision?.typed == true && decision.promptId.isNotBlank(), name = speaker,
+            block = block, uploads = s.uploads,
             dictation = DictationUi(s.availability, l.dictation, l.recordingSince, l.clips),
         )
         val newestKey = withDivider.lastOrNull { it is ConversationRow.Bubble && !it.own }?.key
@@ -364,6 +390,7 @@ class ConversationViewModel(
         val rows = mutableListOf<ConversationRow>()
         for (item in items) rows += when (item) {
             is TimelineItem.Day -> ConversationRow.Day(item.date, item.key)
+            is TimelineItem.Pause -> ConversationRow.Pause(item.time, item.key)
             is TimelineItem.StatusRun -> ConversationRow.Run(item.lines, runSummary(item.lines), item.key)
             is TimelineItem.Lifecycle -> ConversationRow.Lifecycle(item.line, item.key)
             is TimelineItem.Decision -> ConversationRow.Question(item.question, item.key)
@@ -372,6 +399,7 @@ class ConversationViewModel(
                 val quote = (message.replyTo as? MessageKey.RoomEvent)?.let { roomQuote(byId[it.id], it.id) }
                 val author = if (item.own || !item.startsGroup) null else
                     roomActorMember(message.author.id)?.let { names[it] } ?: message.author.name?.takeIf { it.isNotBlank() && it != "null" }
+                val engine = roomActorMember(message.author.id)?.let { id -> members.firstOrNull { it.id == id }?.engine }
                 val latest = item.key == latestOwn
                 val delivery = if (!item.own) null else {
                     val localEntry = message.localId?.let { entriesById[it] }
@@ -386,11 +414,11 @@ class ConversationViewModel(
                         event?.let { roomAsk(it, all, members, s.working) }?.let { DeliveryUi.RoomAskUi(it, latest) }
                     }
                 }
-                ConversationRow.Bubble(message, item.own, item.startsGroup, item.endsGroup, author, quote, delivery, item.key)
+                ConversationRow.Bubble(message, item.own, item.startsGroup, item.endsGroup, author, engine, quote, delivery, item.key)
             }
         }
         val workingNames = members.filter { it.id in s.working }.map { roomPersonName(it) ?: "" }
-        if (workingNames.isNotEmpty()) rows += ConversationRow.Working(workingNames, null)
+        if (workingNames.isNotEmpty()) rows += ConversationRow.Working(workingNames)
 
         if (!dividerFixed && events.isNotEmpty() && tl?.fromCache == false) {
             dividerFixed = true
@@ -469,8 +497,6 @@ class ConversationViewModel(
         return rows.toMutableList().apply { add(index, ConversationRow.UnreadDivider()) }
     }
 
-    private fun displayName(title: AgentTitle): String? = (title as? AgentTitle.Named)?.text
-
     // ---- Reading ----
 
     /** The screen is on screen ([shown]) or left: the server suppresses pushes for it while shown (renewed, it expires after 45 s). */
@@ -531,11 +557,10 @@ class ConversationViewModel(
 
     fun setText(text: String) = local.update { it.copy(text = text) }
     fun replyTo(key: MessageKey?) = local.update { it.copy(replyTo = key) }
-    fun answerByTyping(on: Boolean) = local.update { it.copy(answering = on) }
     fun setRecipients(recipients: RoomRecipients) = local.update { it.copy(recipients = recipients) }
     fun setImmediate(on: Boolean) = local.update { it.copy(immediate = on) }
 
-    /** Sends the composer (or answers the open question while "Type answer" is on). True when something went out. */
+    /** Sends the composer; while a question takes typed answers, the text answers it. True when something went out. */
     fun send(): Boolean {
         val state = ui.value
         val composer = state.composer
@@ -545,7 +570,7 @@ class ConversationViewModel(
         val reply = local.value.replyTo
         val answering = composer.answering
         val decision = state.decision
-        local.update { it.copy(text = "", replyTo = null, answering = false) }
+        local.update { it.copy(text = "", replyTo = null) }
         // The ids are frozen into the message body now; the local copies are no longer needed.
         val files = composer.uploads.map { it.file }
         session.attachments.drop(target.key, ids)
@@ -553,11 +578,14 @@ class ConversationViewModel(
         viewModelScope.launch {
             when (target) {
                 is ConversationTarget.Direct -> {
-                    val prompt = session.agents.agent(target.sessionId)?.pendingPrompt
-                    if (answering && decision != null && prompt != null && prompt.id == decision.promptId) {
+                    val agent = session.agents.agent(target.sessionId)
+                    val prompt = agent?.pendingPrompt
+                    val quoted = (reply as? MessageKey.PortalEvent)?.cursor
+                    // Words to a busy agent go as a message (see [takesAnswer]); files alone answer nothing.
+                    if (answering && text.isNotEmpty() && decision != null && prompt != null && prompt.id == decision.promptId && takesAnswer(agent)) {
                         local.update { it.copy(answered = it.answered + prompt.id) }
-                        session.transcripts.answer(target.sessionId, prompt, text, null, ids)
-                    } else session.transcripts.send(target.sessionId, text, ids, (reply as? MessageKey.PortalEvent)?.cursor)
+                        session.transcripts.answer(target.sessionId, prompt, text, null, ids, quoted)
+                    } else session.transcripts.send(target.sessionId, text, ids, quoted)
                     session.outbox.setDraft(target.key, local.value.text, null)
                 }
                 is ConversationTarget.Room -> session.rooms.send(target.roomId, text, ids, local.value.recipients, (reply as? MessageKey.RoomEvent)?.id, local.value.immediate)
@@ -574,7 +602,8 @@ class ConversationViewModel(
         local.update { it.copy(answerBusy = true) }
         viewModelScope.launch {
             val result = session.transcripts.answer(id, prompt, choice.label, if (prompt.choices.isNotEmpty()) choice.value else null)
-            local.update { it.copy(answerBusy = false, answered = if (result != null) it.answered + prompt.id else it.answered) }
+            val refused = result == null || (result is OutboxResult.Rejected && result.kind == FailureKind.Definitive)
+            local.update { it.copy(answerBusy = false, answered = if (refused) it.answered else it.answered + prompt.id) }
             if (result == null) effects.trySend(ConversationEffect.Problem(ConversationProblem.Answer))
         }
     }
@@ -649,7 +678,7 @@ class ConversationViewModel(
         viewModelScope.launch {
             val result = session.transcripts.withdraw(id, messageId)
             local.update { it.copy(withdrawing = it.withdrawing - messageId) }
-            if (result !is io.uggs.orchestrator.data.outbox.OutboxResult.Accepted) effects.trySend(ConversationEffect.Problem(ConversationProblem.Withdraw))
+            if (result !is OutboxResult.Accepted) effects.trySend(ConversationEffect.Problem(ConversationProblem.Withdraw))
         }
     }
 
@@ -669,9 +698,7 @@ class ConversationViewModel(
                 is ConversationTarget.Direct -> session.transcripts.discard(localId, restoreDraft = edit)
                 is ConversationTarget.Room -> session.rooms.discard(localId, restoreDraft = edit)
             }
-            if (edit) session.outbox.draft(target.key)?.let { draft ->
-                if (local.value.text.isBlank()) local.update { it.copy(text = draft.text) }
-            }
+            if (edit && local.value.text.isBlank()) takeDraft()
         }
     }
 

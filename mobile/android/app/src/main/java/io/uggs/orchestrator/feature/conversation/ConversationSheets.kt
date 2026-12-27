@@ -3,6 +3,7 @@ package io.uggs.orchestrator.feature.conversation
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,27 +11,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,108 +43,127 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.OrchestratorApp
 import io.uggs.orchestrator.core.network.ApiResult
+import io.uggs.orchestrator.core.time.parseInstant
 import io.uggs.orchestrator.domain.MemberPresence
+import io.uggs.orchestrator.feature.conversation.markdown.COPIED_MS
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppSheet
+import io.uggs.orchestrator.ui.components.Disclosure
 import io.uggs.orchestrator.ui.components.Engine
-import io.uggs.orchestrator.ui.components.PresenceAvatar
+import io.uggs.orchestrator.ui.components.Fact
+import io.uggs.orchestrator.ui.components.FactList
+import io.uggs.orchestrator.ui.components.FactValue
 import io.uggs.orchestrator.ui.components.Presence
-import io.uggs.orchestrator.ui.components.outlinedButtonBorder
+import io.uggs.orchestrator.ui.components.PresenceAvatar
+import io.uggs.orchestrator.ui.components.SecondaryButton
+import io.uggs.orchestrator.ui.components.SheetTitle
 import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.monospace
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
-/** Agent info: engine, host, folder, session id (copy), "Open host". */
+/** What the agent is, as the console lists it. The session id is for a bug report, so it waits behind "Technical details". */
 @Composable
-internal fun AgentInfoSheet(header: ConversationHeader, nav: AppNavigator, onDismiss: () -> Unit, onCopied: () -> Unit) {
+internal fun AgentInfoSheet(ui: ConversationUi, title: String, nav: AppNavigator, onDismiss: () -> Unit) {
+    val header = ui.header
     val agent = header.agent
+    AppSheet(onDismiss, Modifier.testTag("agent-info")) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SheetTitle(title, onDismiss, subtitle = stringResource(R.string.chat_agent_info))
+            Column(Modifier.padding(horizontal = Space.s6).padding(top = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                FactList {
+                    headStates(ui).takeIf { it.isNotEmpty() }?.let { states -> Fact(stringResource(R.string.chat_info_state)) { FactValue(states.joinToString(" · ") { it.text }) } }
+                    agent?.engine?.let { Fact(stringResource(R.string.chat_info_engine)) { FactValue(Engine.of(it).label) } }
+                    (agent?.host?.takeIf { it.isNotBlank() } ?: agent?.fqdn ?: header.host)?.let { host ->
+                        Fact(stringResource(R.string.chat_info_host)) {
+                            val user = agent?.username?.takeIf { it.isNotBlank() }
+                            FactValue(if (user == null) host else stringResource(R.string.chat_info_user_on_host, user, host))
+                        }
+                    }
+                    header.task?.let { Fact(stringResource(R.string.chat_info_task)) { FactValue(it) } }
+                    agent?.cwd?.takeIf { it.isNotBlank() }?.let { Fact(stringResource(R.string.chat_info_folder)) { Text(it, style = MaterialTheme.typography.bodySmall.monospace) } }
+                    parseInstant(agent?.lastEventAt)?.let { at ->
+                        Fact(stringResource(R.string.chat_info_last)) { FactValue(momentText(at)) }
+                    }
+                }
+                (agent?.upstreamSessionId?.takeIf { it.isNotBlank() } ?: agent?.id)?.let { TechnicalDetails(it) }
+                agent?.hostId?.let { hostId ->
+                    SecondaryButton({ onDismiss(); nav.openHost(hostId.toString()) }, Modifier.testTag("open-host")) { Text(stringResource(R.string.chat_open_host)) }
+                }
+            }
+            Spacer(Modifier.height(Space.s2))
+        }
+    }
+}
+
+@Composable
+private fun TechnicalDetails(sessionId: String) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(io.uggs.orchestrator.feature.conversation.markdown.COPIED_MS); copied = false } }
-    AppSheet(onDismiss, Modifier.testTag("agent-info")) {
-        Column(Modifier.padding(horizontal = Space.s6), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            Text(stringResource(R.string.chat_agent_info), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            agent?.engine?.let { InfoField(stringResource(R.string.chat_info_engine), Engine.of(it).label) }
-            header.host?.let { InfoField(stringResource(R.string.chat_info_host), agent?.host?.takeIf { h -> h.isNotBlank() } ?: agent?.fqdn ?: it) }
-            agent?.cwd?.takeIf { it.isNotBlank() }?.let { InfoField(stringResource(R.string.chat_info_folder), it, mono = true) }
-            val sessionId = agent?.upstreamSessionId?.takeIf { it.isNotBlank() } ?: agent?.id
-            sessionId?.let { id ->
-                InfoField(stringResource(R.string.chat_info_session), id, mono = true)
-                OutlinedButton(
-                    onClick = {
-                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("session", id))) }
-                        copied = true; onCopied()
-                    },
-                    modifier = Modifier.heightIn(min = Size.TouchMin).testTag("copy-session"),
-                    border = outlinedButtonBorder(),
-                ) {
-                    Icon(AppIcons.Copy, null, Modifier.padding(end = Space.s1).size(Size.IconSmall))
-                    Text(stringResource(if (copied) R.string.chat_copied else R.string.chat_copy_session))
-                }
-            }
-            agent?.hostId?.let { hostId ->
-                TextButton({ onDismiss(); nav.openHost(hostId.toString()) }, Modifier.heightIn(min = Size.TouchMin).testTag("open-host")) {
-                    Text(stringResource(R.string.chat_open_host))
-                }
+    LaunchedEffect(copied) { if (copied) { delay(COPIED_MS); copied = false } }
+    Column {
+        Disclosure(stringResource(R.string.chat_info_technical), open, { open = !open }, Modifier.testTag("info-technical"))
+        if (open) Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            FactList { Fact(stringResource(R.string.chat_info_session)) { Text(sessionId, style = MaterialTheme.typography.bodySmall.monospace) } }
+            SecondaryButton({ scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("session", sessionId))) }; copied = true }, Modifier.testTag("copy-session")) {
+                Icon(AppIcons.Copy, null, Modifier.padding(end = Space.s1).size(Size.IconSmall))
+                Text(stringResource(if (copied) R.string.chat_copied else R.string.chat_copy_session))
             }
         }
-        Spacer(Modifier.height(Space.s2))
     }
 }
 
+/** Who is in the room and what they do now; a tap opens that agent's own chat. */
 @Composable
-private fun InfoField(label: String, value: String, mono: Boolean = false) {
-    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = if (mono) MaterialTheme.typography.bodyMedium.monospace else MaterialTheme.typography.bodyLarge)
-    }
-}
-
-/** The members sheet: presence word per member, "Open chat" (the whole row), End conference. */
-@Composable
-internal fun MembersSheet(header: ConversationHeader, nav: AppNavigator, onDismiss: () -> Unit, onEnd: () -> Unit) {
+internal fun MembersSheet(header: ConversationHeader, title: String, nav: AppNavigator, onDismiss: () -> Unit, onEnd: () -> Unit) {
     AppSheet(onDismiss, Modifier.testTag("members-sheet")) {
-        Text(stringResource(R.string.chat_members), Modifier.padding(horizontal = Space.s6, vertical = Space.s2).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge)
-        val open = stringResource(R.string.chat_open_chat)
-        header.members.forEach { member ->
-            val name = member.name ?: stringResource(R.string.chat_member_unnamed)
-            val word = memberWord(member.presence)
-            val row = Modifier.fillMaxWidth().heightIn(min = Size.RowMin)
-            Row(
-                (if (member.openable) row.clickable(onClickLabel = open, role = Role.Button) { onDismiss(); member.sessionId?.let(nav::openConversation) } else row)
-                    .padding(horizontal = Space.s6, vertical = Space.s2).semantics(mergeDescendants = true) {}.testTag("member-${member.id}"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s3),
-            ) {
-                PresenceAvatar(Engine.of(member.engine), presenceOf(member.presence))
-                Column(Modifier.weight(1f)) {
-                    Text(name, style = MaterialTheme.typography.bodyLarge)
-                    Text(word, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SheetTitle(stringResource(R.string.chat_members), onDismiss, subtitle = title)
+            header.room?.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, Modifier.padding(horizontal = Space.s6).padding(top = Space.s3), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(Space.s3))
+            val open = stringResource(R.string.chat_open_chat)
+            header.members.forEach { member ->
+                val engine = Engine.of(member.engine)
+                val row = Modifier.fillMaxWidth().heightIn(min = Size.RowMin)
+                Row(
+                    (if (member.openable) row.clickable(onClickLabel = open, role = Role.Button) { onDismiss(); member.sessionId?.let(nav::openConversation) } else row)
+                        .padding(horizontal = Space.s6, vertical = Space.s2).semantics(mergeDescendants = true) {}.testTag("member-${member.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.s3),
+                ) {
+                    PresenceAvatar(engine, presenceOf(member.presence), size = Size.AvatarBar)
+                    Column(Modifier.weight(1f)) {
+                        Text(member.name ?: stringResource(R.string.chat_member_unnamed), style = MaterialTheme.typography.titleSmall)
+                        Text(listOf(engine.label, memberWord(member.presence)).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (member.openable) Icon(AppIcons.Chevron, null, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (member.openable) Icon(AppIcons.Chevron, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (header.canEndConference) SecondaryButton(onEnd, Modifier.padding(horizontal = Space.s6).padding(top = Space.s4, bottom = Space.s2).testTag("end-conference"), danger = true) {
+                Text(stringResource(R.string.chat_end_conference))
             }
         }
-        if (header.canEndConference) TextButton(onEnd, Modifier.padding(horizontal = Space.s4).heightIn(min = Size.TouchMin).testTag("end-conference")) {
-            Text(stringResource(R.string.chat_end_conference), color = MaterialTheme.colorScheme.error)
-        }
-        Spacer(Modifier.height(Space.s2))
     }
 }
 
@@ -204,17 +223,18 @@ private fun AttachmentTile(conversation: String, id: String) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
     when (val s = state) {
-        TileState.Loading -> Surface(Modifier.size(width = 200.dp, height = 56.dp), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
+        TileState.Loading -> Surface(Modifier.size(width = 200.dp, height = 56.dp), shape = AppShape.Control, color = MaterialTheme.colorScheme.surfaceContainer) {}
         is TileState.Image -> Image(
             s.bitmap, s.name,
-            Modifier.widthIn(max = 320.dp).heightIn(max = 320.dp).clip(AppShape.Card)
+            Modifier.widthIn(max = 320.dp).heightIn(max = 320.dp).clip(AppShape.Control)
                 .clickable(onClickLabel = stringResource(R.string.chat_attachment_open, s.name), role = Role.Image) { open(s.name, "image/*") },
             contentScale = ContentScale.Fit,
         )
         is TileState.File -> Surface(
             Modifier.widthIn(max = 320.dp).heightIn(min = Size.TouchMin)
                 .clickable(onClickLabel = stringResource(R.string.chat_attachment_open, s.name), role = Role.Button) { open(s.name, s.mime) },
-            shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = AppShape.Control, color = AppTheme.status.card, contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(Modifier.padding(Space.s3).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
                 Icon(AppIcons.File, null)

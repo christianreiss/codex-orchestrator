@@ -14,8 +14,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,21 +33,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,22 +50,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -84,10 +74,16 @@ import com.journeyapps.barcodescanner.ScanOptions
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionEnd
+import io.uggs.orchestrator.ui.components.AppField
 import io.uggs.orchestrator.ui.components.AppIcons
+import io.uggs.orchestrator.ui.components.BrandMark
+import io.uggs.orchestrator.ui.components.Panel
+import io.uggs.orchestrator.ui.components.PrimaryButton
+import io.uggs.orchestrator.ui.components.QuietButton
+import io.uggs.orchestrator.ui.components.RowDivider
+import io.uggs.orchestrator.ui.components.SecondaryButton
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
-import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.Size
@@ -192,7 +188,7 @@ private fun StepColumn(
             Column(Modifier.padding(horizontal = Space.s6, vertical = Space.s6).widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4), content = content)
         }
         if (actions != null) {
-            if (scroll.canScrollForward) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (scroll.canScrollForward) RowDivider()
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.padding(horizontal = Space.s6, vertical = Space.s3).widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2), content = actions)
             }
@@ -208,20 +204,11 @@ private fun StepTopBar(onBack: () -> Unit, enabled: Boolean = true) {
 }
 
 @Composable
-private fun BrandMark(size: androidx.compose.ui.unit.Dp = 88.dp) {
-    Surface(Modifier.size(size), shape = RoundedCornerShape(size * 0.28f), color = MaterialTheme.colorScheme.primary) {
-        Box(contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.ic_companion), null, Modifier.size(size * 0.56f), colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
-        }
-    }
-}
-
-@Composable
 private fun WelcomeStep(notice: SessionEnd?, codeError: PairingCodeError?, onScan: () -> Unit, onEnterCode: () -> Unit) {
     var helpOpen by rememberSaveable { mutableStateOf(false) }
     StepColumn(Modifier.testTag("pairing-welcome")) {
         Spacer(Modifier.heightIn(min = Space.s7))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BrandMark() }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BrandMark(size = 72.dp) }
         Text(stringResource(R.string.pair_welcome_title), Modifier.fillMaxWidth().semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(stringResource(R.string.pair_welcome_body), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (notice != null) Notice(
@@ -234,17 +221,15 @@ private fun WelcomeStep(notice: SessionEnd?, codeError: PairingCodeError?, onSca
         )
         if (codeError != null) Notice(codeErrorText(codeError), StatusTone.Error)
         Spacer(Modifier.heightIn(min = Space.s2))
-        Button(onScan, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-scan")) {
+        PrimaryButton(onScan, Modifier.fillMaxWidth().testTag("pair-scan")) {
             Icon(AppIcons.Scan, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_scan))
         }
-        OutlinedButton(onEnterCode, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-enter-code"), border = outlinedButtonBorder()) {
+        SecondaryButton(onEnterCode, Modifier.fillMaxWidth().testTag("pair-enter-code")) {
             Icon(AppIcons.Keyboard, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_enter_code))
         }
-        TextButton({ helpOpen = !helpOpen }, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.pair_where)) }
+        QuietButton({ helpOpen = !helpOpen }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.pair_where)) }
         AnimatedVisibility(helpOpen) {
-            Surface(shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Text(stringResource(R.string.pair_where_body), Modifier.padding(Space.s4), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(stringResource(R.string.pair_where_body), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 }
@@ -260,9 +245,9 @@ private fun codeErrorText(error: PairingCodeError): String = when (error) {
 @Composable
 private fun Notice(text: String, tone: StatusTone) {
     val colors = tone.colors()
-    Surface(Modifier.fillMaxWidth().testTag("pair-notice"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
+    Surface(Modifier.fillMaxWidth().testTag("pair-notice"), shape = AppShape.Control, color = colors.container, contentColor = colors.onContainer) {
         Row(Modifier.padding(Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-            Icon(if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Info, null, Modifier.size(Size.Icon))
+            Icon(if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Info, null, Modifier.size(Size.EngineLogoRow))
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
     }
@@ -281,15 +266,12 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
     StepColumn(Modifier.testTag("pairing-code"), top = { StepTopBar(onBack) }, content = {
         Text(stringResource(R.string.pair_code_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.pair_code_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(
-            state.pastedText, onText,
-            Modifier.fillMaxWidth().heightIn(min = 140.dp).testTag("pair-code-field"),
-            label = { Text(stringResource(R.string.pair_code_label)) },
+        AppField(
+            state.pastedText, onText, stringResource(R.string.pair_code_label), Modifier.fillMaxWidth().testTag("pair-code-field"),
+            error = state.codeError?.let { codeErrorText(it) },
             textStyle = MaterialTheme.typography.bodyMedium.monospace,
             // The pairing text carries a one-time sign-in: once pasted it is masked, never shown as raw JSON.
             visualTransformation = if (state.pastedText.isEmpty()) VisualTransformation.None else PairingTextMask,
-            isError = state.codeError != null,
-            supportingText = state.codeError?.let { { Text(codeErrorText(it)) } },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
             minLines = 4,
             maxLines = 8,
@@ -297,13 +279,13 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
     }, actions = {
         // Side by side when they fit; at large font sizes Continue wraps under Paste instead of being squeezed.
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            OutlinedButton({
+            SecondaryButton({
                 scope.launch { clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.let(onText) }
-            }, Modifier.heightIn(min = Size.TouchMin).testTag("pair-paste"), border = outlinedButtonBorder()) {
+            }, Modifier.testTag("pair-paste")) {
                 Icon(AppIcons.Copy, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_paste))
             }
             Spacer(Modifier.weight(1f))
-            Button(onSubmit, Modifier.heightIn(min = Size.TouchMin).testTag("pair-continue"), enabled = state.pastedText.isNotBlank()) { Text(stringResource(R.string.action_continue)) }
+            PrimaryButton(onSubmit, Modifier.testTag("pair-continue"), enabled = state.pastedText.isNotBlank()) { Text(stringResource(R.string.action_continue)) }
         }
     })
 }
@@ -315,48 +297,44 @@ private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConne
     val needsNewCode = state.error == PairError.Expired || state.error == PairError.Refused
     StepColumn(Modifier.testTag("pairing-confirm"), top = { StepTopBar(onBack, enabled = !state.connecting) }, content = {
         Text(stringResource(R.string.pair_confirm_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-        Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Row(Modifier.padding(Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s3), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(Size.AvatarRow).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                    Icon(AppIcons.Hosts, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.pair_confirm_server), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.pair_confirm_server), style = MaterialTheme.typography.labelLarge)
+            Panel {
+                Row(Modifier.padding(horizontal = Space.s4, vertical = Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s3), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(AppIcons.Hosts, null, Modifier.size(Size.EngineLogoRow), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(code.host, Modifier.testTag("pair-server"), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
-        OutlinedTextField(
-            state.deviceName, onName,
-            Modifier.fillMaxWidth().testTag("pair-device-name"),
-            label = { Text(stringResource(R.string.pair_device_name)) },
-            supportingText = { Text(stringResource(R.string.pair_device_name_hint)) },
+        AppField(
+            state.deviceName, onName, stringResource(R.string.pair_device_name), Modifier.fillMaxWidth().testTag("pair-device-name"),
+            hint = stringResource(R.string.pair_device_name_hint),
+            error = if (state.deviceName.isBlank()) stringResource(R.string.pair_device_name_hint) else null,
             singleLine = true,
             enabled = !state.connecting,
-            isError = state.deviceName.isBlank(),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onConnect() }),
         )
         if (state.error != null) Notice(pairErrorText(state.error, code.host), StatusTone.Error)
         if (needsNewCode) Text(stringResource(R.string.pair_new_code_where), Modifier.testTag("pair-new-where"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.error == PairError.Untrusted) Surface(Modifier.fillMaxWidth().testTag("pair-trust-offer"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        if (state.error == PairError.Untrusted) Panel(Modifier.testTag("pair-trust-offer")) {
             Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
                 Text(stringResource(R.string.pair_trust_body, code.host), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 state.issuer?.let { TrustIssuer(it) }
-                OutlinedButton(onTrustInstalled, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("pair-trust-installed"), enabled = !state.connecting, border = outlinedButtonBorder(!state.connecting)) {
+                SecondaryButton(onTrustInstalled, Modifier.fillMaxWidth().testTag("pair-trust-installed"), enabled = !state.connecting) {
                     Text(stringResource(R.string.pair_trust_action))
                 }
             }
         }
     }, actions = {
         if (needsNewCode) {
-            Button(onScanNew, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-new-scan")) {
+            PrimaryButton(onScanNew, Modifier.fillMaxWidth().testTag("pair-new-scan")) {
                 Icon(AppIcons.Scan, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_new_scan))
             }
-            OutlinedButton(onEnterNew, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-new-code"), border = outlinedButtonBorder()) {
+            SecondaryButton(onEnterNew, Modifier.fillMaxWidth().testTag("pair-new-code")) {
                 Icon(AppIcons.Keyboard, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_enter_code))
             }
-        } else Button(onConnect, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-connect"), enabled = !state.connecting && state.deviceName.isNotBlank()) {
+        } else PrimaryButton(onConnect, Modifier.fillMaxWidth().testTag("pair-connect"), enabled = !state.connecting && state.deviceName.isNotBlank()) {
             if (state.connecting) {
                 CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                 Spacer(Modifier.width(Space.s2))
@@ -391,18 +369,15 @@ private fun NotificationsStep(onDone: () -> Unit) {
     if (!needsAsk) return
     StepColumn(Modifier.testTag("pairing-notifications")) {
         Spacer(Modifier.heightIn(min = Space.s7))
-        val colors = StatusTone.Info.colors()
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(88.dp).background(colors.container, RoundedCornerShape(28.dp)), contentAlignment = Alignment.Center) {
-                Icon(AppIcons.Notifications, null, Modifier.size(40.dp), tint = colors.onContainer)
-            }
+            Icon(AppIcons.Notifications, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Text(stringResource(R.string.pair_notifications_title), Modifier.fillMaxWidth().semantics { heading() }, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(stringResource(R.string.pair_notifications_body), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.heightIn(min = Space.s2))
-        Button({ launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-allow-notifications")) {
+        PrimaryButton({ launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }, Modifier.fillMaxWidth().testTag("pair-allow-notifications")) {
             Text(stringResource(R.string.pair_notifications_allow))
         }
-        TextButton(onDone, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("pair-not-now")) { Text(stringResource(R.string.pair_not_now)) }
+        QuietButton(onDone, Modifier.fillMaxWidth().testTag("pair-not-now"), muted = true) { Text(stringResource(R.string.pair_not_now)) }
     }
 }

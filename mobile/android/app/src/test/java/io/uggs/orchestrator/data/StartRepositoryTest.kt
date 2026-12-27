@@ -82,6 +82,19 @@ class StartRepositoryTest {
         assertTrue(repo("another-pairing").pendingStarts.value.isEmpty())
     }
 
+    @Test fun theDraftGoesWithTheStartThatCarriesIt() = runBlocking {
+        api.on("POST /daemon-sessions", error(409, "daemon_busy"), json202("""{"operation_id":"op","session_id":"s1"}"""), error(502, "bad_gateway"))
+        val repo = repo()
+        repo.draft = "Fix it "
+        repo.start(host, "claude", "Fix it", "T", "", plan = false)
+        assertEquals("a refused start keeps the words", "Fix it ", repo.draft)
+        repo.start(host, "claude", "Fix it", "T", "", plan = false)
+        assertEquals("", repo.draft)
+        repo.draft = "The next one"
+        repo.start(host, "claude", "Fix it", "T", "", plan = false)
+        assertEquals("what was typed meanwhile stays", "The next one", repo.draft)
+    }
+
     @Test fun discardForgetsIt() = runBlocking {
         api.on("POST /daemon-sessions", error(500, "internal"))
         val repo = repo()

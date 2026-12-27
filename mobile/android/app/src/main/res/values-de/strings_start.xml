@@ -12,21 +12,21 @@
     <string name="start_engine">Engine</string>
     <string name="start_engine_near_quota">%s ist nah am Kontingent.</string>
     <string name="start_engine_no_account">%s hat gerade kein nutzbares Konto.</string>
-    <string name="start_folder">Ordner</string>
-    <string name="start_folder_default">Leer lassen für den Standardordner %s</string>
-    <string name="start_folder_host_default">Leer lassen für den Standardordner des Hosts</string>
+    <string name="start_folder">Arbeitsverzeichnis</string>
+    <string name="start_folder_default">Leer lassen für den Standard %s</string>
+    <string name="start_folder_host_default">Leer lassen für den Standard des Hosts</string>
     <string name="start_folder_not_absolute">Gib einen absoluten Pfad an, der mit / beginnt</string>
     <string name="start_folder_invalid">Dieser Pfad ist nicht nutzbar</string>
-    <string name="start_folder_recent">Zuletzt genutzte Ordner</string>
+    <string name="start_folder_recent">Zuletzt genutzt</string>
     <string name="start_folder_forget">%s vergessen</string>
-    <string name="start_task">Aufgabe</string>
-    <string name="start_task_hint">Leer lassen, um den Agenten ohne Aufgabe zu starten</string>
+    <string name="start_task">Anweisung</string>
+    <string name="start_task_hint">Leer lassen, um den Agenten ohne Anweisung zu starten</string>
     <string name="start_task_count">%1$d / %2$d</string>
     <string name="start_contact_title">Ohne Aufgabe gestartet</string>
     <string name="start_plan">Erst planen</string>
     <string name="start_plan_body">Der Agent schreibt einen Plan und wartet auf deine Zustimmung, bevor er etwas ändert.</string>
-    <string name="start_plan_needs_task">Für einen Plan braucht es eine Aufgabe.</string>
-    <string name="start_confirm">Starten</string>
+    <string name="start_plan_needs_task">Für einen Plan braucht es eine Anweisung.</string>
+    <string name="start_confirm">Agent starten</string>
     <string name="start_offline">Zum Starten neu verbinden</string>
     <string name="start_error_window_closed">Dieser Host hat keinen offenen Zugriff. Erlaube seine Zugriffsanfrage und starte dann erneut.</string>
     <string name="start_error_engine_off">Diese Engine ist auf diesem Host nicht verfügbar.</string>
@@ -38,7 +38,7 @@
     <string name="start_error_busy">Dieser Host hat keine freie Kapazität. Versuch es, wenn ein Agent fertig ist.</string>
     <string name="start_error_plan_engine">Diese Engine kann nicht planen. Schalte „Erst planen“ aus.</string>
     <string name="start_error_plan_host">Dieser Host braucht ein Update für den Planmodus. Schalte „Erst planen“ aus oder aktualisiere den Host.</string>
-    <string name="start_error_invalid">Der Server hat die Angaben abgelehnt. Prüf Ordner und Aufgabe.</string>
+    <string name="start_error_invalid">Der Server hat die Angaben abgelehnt. Prüf Verzeichnis und Anweisung.</string>
     <string name="start_error_conflict">Dieser Start wurde schon mit anderen Angaben gesendet. Starte erneut.</string>
     <string name="start_error_service_off">Agentenstarts sind auf dem Server ausgeschaltet.</string>
     <string name="start_error_other">Der Start ist fehlgeschlagen: %s</string>
@@ -48,4 +48,11 @@
     <string name="start_sending">Startet auf %s …</string>
     <string name="start_check_again">Erneut prüfen</string>
     <string name="start_discard">Verwerfen</string>
+    <string name="start_task_placeholder">Was soll der Agent tun?</string>
+    <string name="start_more">Weitere Optionen</string>
+    <string name="start_sending_short">Startet…</string>
+    <plurals name="start_hosts_missing">
+        <item quantity="one">%d Host fehlt hier: Dort kann gerade kein Agent starten.</item>
+        <item quantity="other">%d Hosts fehlen hier: Dort kann gerade kein Agent starten.</item>
+    </plurals>
 </resources>

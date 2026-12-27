@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.navigation
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import io.uggs.orchestrator.ui.components.StatusTone
@@ -11,6 +12,7 @@ import io.uggs.orchestrator.ui.components.StatusTone
  */
 @Stable
 interface AppNavigator {
+    fun openOverview()
     fun openInbox()
     /** [key]: agent session id or `room:<id>`. In a two-pane window it replaces the open conversation. */
     fun openConversation(key: String)
@@ -19,7 +21,7 @@ interface AppNavigator {
     fun openHosts()
     fun openHost(id: String)
     fun openSettings()
-    /** The approval sheet (Inbox › Needs you, Hosts › "Access requested", a notification). */
+    /** The approval sheet (Needs you, Hosts › "Access requested", a notification). */
     fun openApproval(id: Long)
     /** The start sheet, preselecting [host] when given ("Start here" on a host). */
     fun startAgent(host: String? = null)
@@ -31,6 +33,7 @@ interface AppNavigator {
 
     /** For previews and tests of a single screen. */
     object None : AppNavigator {
+        override fun openOverview() = Unit
         override fun openInbox() = Unit
         override fun openConversation(key: String) = Unit
         override fun openSearch(query: String) = Unit
@@ -47,12 +50,15 @@ interface AppNavigator {
 }
 
 /**
- * A destination's badge: Inbox = needs-you count; Quotas = red or amber dot; Hosts = number
- * of hosts with a problem. Each feature fills its own provider in its `<Name>Entry.kt`.
+ * A destination's badge: Agents = how many need you; Accounts = red or amber dot; Hosts = number of hosts that wait for
+ * you; Settings = blocked notifications. Overview has none: it is the page these numbers lead to. Each feature fills its
+ * own provider in its `<Name>Entry.kt`.
  */
 @Immutable
 sealed interface NavBadge {
     data object None : NavBadge
     data class Count(val count: Int, val tone: StatusTone = StatusTone.Error) : NavBadge
     data class Dot(val tone: StatusTone) : NavBadge
+    /** Something about the destination itself: an amber "!"; [says] is the whole sentence for TalkBack. */
+    data class Alert(@param:StringRes val says: Int) : NavBadge
 }

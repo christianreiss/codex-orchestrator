@@ -63,7 +63,7 @@ class PairingUiTest {
             compose.screenshot("pairing-notifications")
             compose.onNodeWithTag("pair-not-now").performClick()
         }
-        waitFor("screen-inbox", 20_000)
+        waitFor("screen-overview", 20_000)
     }
 
     @Test fun anEnteredCodePairsNamesTheDeviceAndOpensTheApp() {

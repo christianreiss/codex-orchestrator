@@ -94,6 +94,12 @@ data class EnginePace(
     @SerialName("computed_at") val computedAt: String? = null,
     /** The server's advice for a dry forecast (Too hot, Tight); null when it has none or the server predates the field. */
     val action: String? = null,
+    /** When every account is full (Too hot, Tight); null without such a forecast or on an older server. */
+    @SerialName("dry_from") val dryFrom: String? = null,
+    /** Quota that expires unused, in points of one account (Room to spare). */
+    @SerialName("unused_points") val unusedPoints: Int? = null,
+    /** How many accounts the forecast covers. */
+    @SerialName("paced_accounts") val pacedAccounts: Int? = null,
 )
 
 @Serializable(with = LoginCodeSerializer::class)

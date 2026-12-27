@@ -11,53 +11,63 @@ import io.uggs.orchestrator.core.time.epochMillis
 import io.uggs.orchestrator.domain.AgentState
 import io.uggs.orchestrator.domain.AgentTitle
 import io.uggs.orchestrator.domain.HostAccessState
+import io.uggs.orchestrator.domain.HostGroup
 import io.uggs.orchestrator.domain.HostReason
 import io.uggs.orchestrator.domain.HostSlots
 import io.uggs.orchestrator.domain.agentState
 import io.uggs.orchestrator.domain.agentTitle
-import io.uggs.orchestrator.domain.attentionOrder
 import io.uggs.orchestrator.domain.detailReasons
 import io.uggs.orchestrator.domain.hostAccess
-import io.uggs.orchestrator.domain.hostOrder
+import io.uggs.orchestrator.domain.hostGroup
 import io.uggs.orchestrator.domain.hostSlots
 import io.uggs.orchestrator.domain.hostStatus
+import io.uggs.orchestrator.domain.hostsInOrder
 import io.uggs.orchestrator.domain.isListed
 import io.uggs.orchestrator.domain.liveApproval
 import io.uggs.orchestrator.domain.liveFleetWindow
 import io.uggs.orchestrator.domain.liveWindow
-import io.uggs.orchestrator.domain.needsAttention
 import io.uggs.orchestrator.domain.notInstalled
+import io.uggs.orchestrator.domain.openNeed
 import io.uggs.orchestrator.domain.primaryHostReason
 
 /*
- * The Hosts screen as plain data (Hosts), built from the hosts, approvals and agents snapshots.
+ * The Hosts page as plain data, built from the hosts, approvals and agents snapshots.
  * No Android types: unit tested on the JVM (`test/.../feature/hosts`).
  */
 
-/** One host row (`HostRow`). */
+/** One host of the list. */
 @Immutable
 data class HostRowModel(
     val id: Long,
     val shortName: String,
-    /** The FQDN without the short name ("example.org"); null for a single-label name. */
-    val domain: String?,
     val fqdn: String?,
+    val group: HostGroup,
     val status: HostStatusCode,
-    /** The one reason the row words next to the status (the full list is in the detail). */
+    /** The one reason the row words when no agent can start there (the host page has them all). */
     val reason: HostReason?,
     val engines: List<String>,
     val slots: HostSlots?,
     /** Agents running on the host, of every operator (`daemon.sessions_running`). */
     val running: Int?,
     val access: HostAccessState?,
-    /** A live access request from this host: the row's "Access request" chip opens its sheet. */
+    /** A live access request from this host: its button opens the request. */
     val requestId: Long?,
     val startable: Boolean,
     val daemon: Boolean,
     val lastSeenAt: Long?,
     /** Added but never contacted: the next step is the install command on the machine. */
     val notInstalled: Boolean = false,
-)
+) {
+    val name: String get() = fqdn?.takeIf { it.isNotBlank() } ?: shortName
+
+    /** A call to action (operator rule C1): a request to answer, or the install command to run. */
+    val needsYou: Boolean get() = requestId != null || notInstalled
+
+    val online: Boolean get() = group == HostGroup.Online
+
+    /** Seen before and gone now. A host not installed yet is not offline (D-24): it waits for its install. */
+    val offline: Boolean get() = group == HostGroup.Offline && !notInstalled
+}
 
 /** An open per-host access window ("until 14:20 · 31 min left"). */
 @Immutable
@@ -75,30 +85,26 @@ data class WindowModel(
 
 @Immutable
 data class HostsModel(
-    /**
-     * Hosts seen before and gone now ("3 offline"): plain status, never a call to action. A host not installed yet is
-     * not offline (D-24, the console's Offline filter): it waits under [attention] and counts as neither.
-     */
-    val offline: Int,
-    /** Hosts reachable now ("5 of 9 online"): neither offline nor not installed yet. */
-    val online: Int,
-    /** Calls to action only: a waiting access request (first), or a host not installed yet. */
-    val attention: List<HostRowModel>,
-    /** Every other host: ready, busy and the rest, alphabetical within each group. */
+    /** Every host in the list's own order ([hostsInOrder]). */
     val hosts: List<HostRowModel>,
     val windows: List<WindowModel>,
     /** The fleet window's deadline while it is open. */
     val fleetWindowUntil: Long?,
 ) {
-    val total: Int get() = attention.size + hosts.size
-    val empty: Boolean get() = total == 0 && windows.isEmpty() && fleetWindowUntil == null
+    val total: Int get() = hosts.size
+    val needsYou: Int get() = hosts.count { it.needsYou }
+    val offline: Int get() = hosts.count { it.offline }
+    val online: Int get() = hosts.count { it.online }
+    val empty: Boolean get() = hosts.isEmpty() && windows.isEmpty() && fleetWindowUntil == null
 }
 
-/** One of this operator's agents on a host (host detail › running agents). */
+/** One of this operator's agents on a host. */
 @Immutable
-data class HostAgent(val id: String, val title: AgentTitle, val engine: String?, val state: AgentState, val daemon: Boolean)
+data class HostAgent(val agent: AgentSession, val state: AgentState, val needsYou: Boolean) {
+    val id: String get() = agent.id
+}
 
-/** The host detail (sheet on phones, right pane at ≥ 840 dp). */
+/** Everything the host page shows. */
 @Immutable
 data class HostDetailModel(
     val row: HostRowModel,
@@ -107,7 +113,13 @@ data class HostDetailModel(
     val agents: List<HostAgent>,
     val window: WindowModel?,
     val secure: Boolean?,
-)
+) {
+    /** It keeps the credentials itself, so it needs no open access. An older server says neither; a window for the host says it is not. */
+    val trusted: Boolean get() = secure == true || (secure == null && row.access == null && window == null)
+
+    /** Until when its access is open, whichever window opened it. */
+    val openUntil: Long? get() = window?.until ?: row.access?.takeIf { it.open }?.until
+}
 
 /** "build-02.example.org" → "example.org". */
 fun hostDomain(fqdn: String?): String? = fqdn?.trim()?.substringAfter('.', "")?.takeIf { it.isNotBlank() }
@@ -121,8 +133,8 @@ fun requestsByHost(approvals: ApprovalsSnapshot?, now: Long): Map<Long, AccessRe
 fun hostRow(host: Host, request: AccessRequest?, now: Long): HostRowModel = HostRowModel(
     id = host.hostId,
     shortName = host.displayShortName,
-    domain = hostDomain(host.fqdn),
     fqdn = host.fqdn,
+    group = hostGroup(host),
     status = hostStatus(host),
     reason = primaryHostReason(host),
     engines = host.engines.distinct(),
@@ -163,25 +175,17 @@ fun accessWindows(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: Approv
 
 fun buildHostsModel(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: ApprovalsSnapshot?, now: Long): HostsModel {
     val requests = requestsByHost(approvals, now)
-    val (problems, others) = hosts.partition { needsAttention(it, it.hostId in requests) }
     val (windows, fleetUntil) = accessWindows(hosts, hostsFleet, approvals, now)
-    return HostsModel(
-        offline = hosts.count { hostStatus(it) == HostStatusCode.Offline && !notInstalled(it) },
-        online = hosts.count { hostStatus(it) != HostStatusCode.Offline },
-        attention = problems.sortedWith(attentionOrder(requests.keys)).map { hostRow(it, requests[it.hostId], now) },
-        hosts = others.sortedWith(compareBy<Host> { requests[it.hostId] == null }.then(hostOrder)).map { hostRow(it, requests[it.hostId], now) },
-        windows = windows,
-        fleetWindowUntil = fleetUntil,
-    )
+    return HostsModel(hostsInOrder(hosts, requests.keys).map { hostRow(it, requests[it.hostId], now) }, windows, fleetUntil)
 }
 
-/** The detail of host [id]; null when the host is not (or no longer) listed. */
+/** The page of host [id]; null when the host is not (or no longer) listed. */
 fun hostDetail(id: Long, hosts: List<Host>, hostsFleet: FleetWindow?, approvals: ApprovalsSnapshot?, agents: List<AgentSession>, now: Long): HostDetailModel? {
     val host = hosts.firstOrNull { it.hostId == id } ?: return null
     val request = requestsByHost(approvals, now)[id]
     val window = accessWindows(hosts, hostsFleet, approvals, now).first.firstOrNull { it.hostId == id }
-    val mine = agents.filter { it.hostId == id && isListed(it) }
-        .map { HostAgent(it.id, agentTitle(it), it.engine, agentState(it, now), it.daemonSession) }
-        .sortedWith(compareBy({ it.state.ordinal }, { (it.title as? AgentTitle.Named)?.text.orEmpty().lowercase() }))
+    // Who needs you, who works, who is ready: the console's order.
+    val mine = agents.filter { it.hostId == id && isListed(it) }.map { HostAgent(it, agentState(it, now), openNeed(it) != null) }
+        .sortedWith(compareBy({ !it.needsYou }, { it.state }, { (agentTitle(it.agent) as? AgentTitle.Named)?.text.orEmpty().lowercase() }, { it.id }))
     return HostDetailModel(hostRow(host, request, now), detailReasons(host), host.defaultCwd?.takeIf { it.isNotBlank() }, mine, window, host.secure)
 }

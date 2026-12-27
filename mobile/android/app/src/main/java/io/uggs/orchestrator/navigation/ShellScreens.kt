@@ -16,7 +16,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,16 +31,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.feature.pairing.TrustIssuer
-import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppScaffold
+import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.components.EmptyState
 import io.uggs.orchestrator.ui.components.ErrorState
 import io.uggs.orchestrator.ui.components.LinkBanner
 import io.uggs.orchestrator.ui.components.LinkBannerState
+import io.uggs.orchestrator.ui.components.QuietButton
 import io.uggs.orchestrator.ui.components.StateAction
 import io.uggs.orchestrator.ui.components.StatusTone
-import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 
 /**
@@ -88,7 +87,7 @@ fun StartupScreen(server: String, banner: LinkBannerState?, onRetry: () -> Unit,
                     Text(stringResource(R.string.startup_connecting, server), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     Text(stringResource(R.string.startup_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     Box(Modifier.heightIn(min = Space.s4))
-                    TextButton(onSignOut, Modifier.heightIn(min = Size.TouchMin).testTag("startup-sign-out")) { Text(stringResource(R.string.startup_sign_out)) }
+                    QuietButton(onSignOut, Modifier.testTag("startup-sign-out")) { Text(stringResource(R.string.startup_sign_out)) }
                 }
             }
         }
@@ -135,7 +134,7 @@ fun ServerUpdateScreen(server: String, onRetry: () -> Unit, onSignOut: () -> Uni
 @Composable
 fun NotAvailableScreen(onHome: () -> Unit, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
     // The body carries the title; the bar only holds the way back.
-    AppScaffold("", modifier.testTag("screen-not-available"), onBack = onBack, showSettings = false) {
+    AppScaffold("", modifier.testTag("screen-not-available"), onBack = onBack) {
         EmptyState(
             stringResource(R.string.not_available_title), icon = AppIcons.Lock, body = stringResource(R.string.not_available_body),
             tone = StatusTone.Neutral, primary = StateAction(stringResource(R.string.not_available_home), onHome),
@@ -143,18 +142,10 @@ fun NotAvailableScreen(onHome: () -> Unit, onBack: (() -> Unit)?, modifier: Modi
     }
 }
 
-/** Paired and supported, but no destination is permitted: Settings stays reachable from the app bar. */
-@Composable
-fun NoDestinationsScreen(modifier: Modifier = Modifier) {
-    AppScaffold(stringResource(R.string.app_name), modifier.testTag("screen-no-destinations")) {
-        EmptyState(stringResource(R.string.not_available_title), icon = AppIcons.Lock, body = stringResource(R.string.no_destinations_body), tone = StatusTone.Neutral)
-    }
-}
-
-/** The empty detail pane of the Inbox at ≥ 840 dp. */
+/** The empty detail pane beside the agents list at ≥ 840 dp. */
 @Composable
 fun ConversationPlaceholder(modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxSize().testTag("conversation-placeholder"), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        EmptyState(stringResource(R.string.select_conversation), icon = AppIcons.Inbox, body = stringResource(R.string.select_conversation_body), tone = StatusTone.Neutral)
+        EmptyState(stringResource(R.string.select_conversation), icon = AppIcons.Chat, tone = StatusTone.Neutral)
     }
 }

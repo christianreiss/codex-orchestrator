@@ -1,4 +1,4 @@
-Codex, Claude and Grok icon paths from Lobe Icons.
+Claude and Grok icon paths from Lobe Icons.
 Source: https://github.com/lobehub/lobe-icons/tree/c385b2b8d1f9e19aa86e628d4e23c91ee1111a47
 Brand marks belong to their respective owners.
 

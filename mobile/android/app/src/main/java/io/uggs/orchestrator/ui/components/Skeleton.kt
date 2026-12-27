@@ -45,12 +45,12 @@ fun SkeletonList(modifier: Modifier = Modifier, count: Int = 6) {
 
 @Composable
 fun SkeletonRow(modifier: Modifier = Modifier, widthFraction: Float = 0.7f) {
-    val fill = MaterialTheme.colorScheme.surfaceContainerHigh
-    Row(modifier.fillMaxWidth().heightIn(min = Size.RowMin).padding(horizontal = Space.s3 + 3.dp, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3 + 3.dp)) {
+    val fill = MaterialTheme.colorScheme.surfaceContainer
+    Row(modifier.fillMaxWidth().heightIn(min = Size.RowMin).padding(horizontal = Layout.gutter, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
         Box(Modifier.size(Size.AvatarRow).background(fill, CircleShape))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Box(Modifier.fillMaxWidth(widthFraction).height(14.dp).background(fill, AppShape.Chip))
-            Box(Modifier.fillMaxWidth(widthFraction * 0.8f).height(12.dp).background(fill.copy(alpha = 0.7f), AppShape.Chip))
+            Box(Modifier.fillMaxWidth(widthFraction).height(14.dp).background(fill, AppShape.Small))
+            Box(Modifier.fillMaxWidth(widthFraction * 0.8f).height(12.dp).background(fill.copy(alpha = 0.7f), AppShape.Small))
         }
     }
 }

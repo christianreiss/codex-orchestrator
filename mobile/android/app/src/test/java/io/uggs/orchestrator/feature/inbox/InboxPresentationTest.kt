@@ -76,17 +76,12 @@ class InboxPresentationTest {
         assertEquals(NavBadge.None, inboxBadgeOf(reader))
     }
 
-    @Test fun theFirstAvailableTabFollowsTheDeviceReadPermissions() {
-        val standard = buildInboxUi(sources())
-        assertEquals(listOf(InboxTab.Agents, InboxTab.Rooms), standard.tabs)
-        val roomsOnly = buildInboxUi(sources(me("""["agent_messaging.read"]""")))
-        // Agents stays first: its "Needs you" section also holds access requests, failed sends and sign-ins.
-        assertEquals(listOf(InboxTab.Agents, InboxTab.Rooms), roomsOnly.tabs)
-        assertTrue(roomsOnly.model.agents.isEmpty())
-        assertEquals(0, roomsOnly.needsYouCount)
-        val approvalsOnly = buildInboxUi(sources(me("""["hosts.activate_insecure"]""")))
-        assertEquals(listOf(InboxTab.Agents), approvalsOnly.tabs)
-        assertTrue(approvalsOnly.model.agents.isEmpty())
+    @Test fun aDeviceSeesOnlyWhatItMayRead() {
+        for (caps in listOf("""["agent_messaging.read"]""", """["hosts.activate_insecure"]""")) {
+            val ui = buildInboxUi(sources(me(caps)))
+            assertTrue(caps, ui.model.agents.isEmpty())
+            assertEquals(caps, 0, ui.needsYouCount)
+        }
     }
 
     @Test fun unreadCountsNeedTheTranscriptRight() {
@@ -102,10 +97,10 @@ class InboxPresentationTest {
     }
 
     @Test fun loadingOnlyUntilTheFirstAnswerAndErrorsPerScope() {
-        assertTrue(InboxTab.Agents in buildInboxUi(InboxSources(me = null, now = now)).loadingTabs)
+        assertTrue(buildInboxUi(InboxSources(me = null, now = now)).loading)
         val failed = InboxSources(me = me(), agents = Resource(status = LoadStatus.Failed(AppError.Offline)), now = now)
         val ui = buildInboxUi(failed)
-        assertFalse(InboxTab.Agents in ui.loadingTabs)
+        assertFalse(ui.loading)
         assertEquals(listOf(InboxScope.Agents), ui.errors.map { it.scope })
         val local = InboxSources(me = me(), agents = Resource(status = LoadStatus.Failed(AppError.Local(IllegalStateException()))), now = now)
         assertTrue("a local error is not a failed read", buildInboxUi(local).errors.isEmpty())

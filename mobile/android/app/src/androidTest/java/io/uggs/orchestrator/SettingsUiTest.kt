@@ -3,14 +3,11 @@ package io.uggs.orchestrator
 import android.Manifest
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
@@ -60,8 +57,8 @@ class SettingsUiTest {
     private fun openSettings() {
         server.seedPairing()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitFor("screen-inbox")
-        compose.onNodeWithTag("settings-avatar").performClick()
+        waitFor("nav-settings")
+        compose.onNodeWithTag("nav-settings").performClick()
         waitFor("screen-settings")
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Chris", substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
@@ -73,8 +70,14 @@ class SettingsUiTest {
     @Test fun serverAndDeviceFactsAreShownInPlainWords() {
         openSettings()
         compose.onNode(hasText("localhost") and hasAnyAncestor(hasTestTag("settings-server"))).assertExists()
-        compose.onNodeWithText(context.getString(R.string.permission_approve_access), substring = true).assertExists()
         compose.screenshot("settings-top")
+        // What this device may do is one line; the list of rights opens on a tap.
+        scrollTo("settings-permissions")
+        compose.onNodeWithText(context.getString(R.string.permission_approve_access), substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("settings-permissions").performClick()
+        waitFor("settings-permission-list")
+        compose.onNodeWithText(context.getString(R.string.permission_approve_access), substring = true).assertExists()
+        compose.screenshot("settings-permissions-open")
         scrollTo("settings-sign-out")
         compose.screenshot("settings-bottom")
     }
@@ -100,7 +103,7 @@ class SettingsUiTest {
         // At font scale 2.0 the health row is below the fold of the lazy list.
         scrollTo("settings-notification-health")
         compose.onNodeWithTag("settings-notification-health").assertExists()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription(context.getString(R.string.settings_notifications_healthy))).assertExists()
+        compose.onNodeWithText(context.getString(R.string.settings_notifications_healthy)).assertExists()
         scrollTo("settings-notifications")
         compose.onNodeWithTag("settings-notifications").performClick()
         compose.waitUntil(10_000) { server.requests("PATCH", "/device").any { "notifications" in it.body } }
@@ -128,7 +131,7 @@ class SettingsUiTest {
         compose.onNodeWithTag("feedback-title").performTextReplacement("Broken")
         compose.onNodeWithTag("feedback-body").performTextReplacement("The banner stays after reconnecting.")
         compose.screenshot("settings-feedback-sheet")
-        compose.onNodeWithTag("feedback-send").performScrollTo().performClick()
+        compose.onNodeWithTag("feedback-send").performClick()
         compose.waitUntil(15_000) { server.requests("POST", "/feedback").isNotEmpty() }
         val body = Json.parseToJsonElement(server.requests("POST", "/feedback").first().body).jsonObject
         Assert.assertEquals(setOf("client_request_id", "type", "title", "description", "component"), body.keys)
@@ -147,9 +150,8 @@ class SettingsUiTest {
     @Test fun dictationIsNotSetUpWhenTheServerNamesNoService() {
         openSettings()
         scrollTo("settings-dictation")
-        // The status word is announced through its content description (the visible text is cleared from the merged tree).
-        compose.onNode(androidx.compose.ui.test.hasContentDescription(context.getString(R.string.settings_dictation_not_configured))).assertExists()
-        compose.onNodeWithTag("settings-dictation-test").assertIsNotEnabled()
+        compose.onNodeWithText(context.getString(R.string.settings_dictation_not_configured)).assertExists()
+        compose.onNodeWithTag("settings-dictation-test").assertDoesNotExist()
     }
 
     @Test fun dictationShowsItsStatusAndCanBeTested() {
@@ -159,7 +161,7 @@ class SettingsUiTest {
         scrollTo("settings-dictation")
         compose.onNodeWithTag("settings-dictation-test").performClick()
         val words = listOf(R.string.settings_dictation_available, R.string.settings_dictation_home_only, R.string.settings_dictation_busy).map(context::getString)
-        compose.waitUntil(15_000) { words.any { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(it)).fetchSemanticsNodes().isNotEmpty() } }
+        compose.waitUntil(15_000) { words.any { compose.onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty() } }
         compose.screenshot("settings-dictation")
     }
 

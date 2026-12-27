@@ -116,6 +116,11 @@ function paceOf(pace: EnginePace | null) {
     counted: pace.now.counted,
     computed_at: pace.computed_at,
     action: pace.text?.action ?? null,
+    // The forecast behind the word, for "all accounts full in 5 d 21 h" and "52% will go unused": the figures of the
+    // console's own headline (`quota-pace.ts`), and over how many accounts they are counted.
+    dry_from: pace.verdict === 'hot' || pace.verdict === 'tight' ? (pace.dry[0]?.from ?? null) : null,
+    unused_points: pace.verdict === 'room' ? Math.round(pace.waste.total) : null,
+    paced_accounts: pace.accounts.length,
   };
 }
 

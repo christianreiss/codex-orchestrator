@@ -5,8 +5,11 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,31 +27,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,13 +62,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -83,18 +85,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -104,23 +101,34 @@ import io.uggs.orchestrator.data.attachments.UploadState
 import io.uggs.orchestrator.data.dictation.DictationAvailability
 import io.uggs.orchestrator.data.dictation.DictationClip
 import io.uggs.orchestrator.domain.RoomRecipients
+import io.uggs.orchestrator.feature.hosts.agoText
 import io.uggs.orchestrator.ui.components.AppIcons
+import io.uggs.orchestrator.ui.components.AppMenu
 import io.uggs.orchestrator.ui.components.AppSheet
+import io.uggs.orchestrator.ui.components.DotState
 import io.uggs.orchestrator.ui.components.Layout
+import io.uggs.orchestrator.ui.components.MenuHeading
+import io.uggs.orchestrator.ui.components.PrimaryButton
+import io.uggs.orchestrator.ui.components.QuietButton
+import io.uggs.orchestrator.ui.components.RowDivider
+import io.uggs.orchestrator.ui.components.SecondaryButton
+import io.uggs.orchestrator.ui.components.SheetTitle
+import io.uggs.orchestrator.ui.components.StatusDot
 import io.uggs.orchestrator.ui.components.StatusTone
+import io.uggs.orchestrator.ui.components.buttonLineGap
 import io.uggs.orchestrator.ui.components.colors
 import io.uggs.orchestrator.ui.components.contentWidth
+import io.uggs.orchestrator.ui.components.controlEdge
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.rememberHaptics
-import io.uggs.orchestrator.ui.theme.sectionHeader
 import io.uggs.orchestrator.ui.theme.tabular
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** The composer's launchers, created once per screen so a recomposition never loses a running capture. */
 internal class ComposerMedia(
@@ -184,8 +192,7 @@ internal fun rememberComposerMedia(vm: ConversationViewModel): ComposerMedia {
 @Composable
 internal fun AttachSheet(onDismiss: () -> Unit, media: ComposerMedia) {
     AppSheet(onDismiss, Modifier.testTag("attach-sheet")) {
-        Text(stringResource(R.string.chat_attach_title), Modifier.padding(horizontal = Space.s6, vertical = Space.s2).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium)
+        SheetTitle(stringResource(R.string.chat_attach_title), onDismiss, Modifier.padding(bottom = Space.s2))
         SheetRow(AppIcons.Photos, stringResource(R.string.chat_attach_photos)) { onDismiss(); media.pickPhotos() }
         SheetRow(AppIcons.Camera, stringResource(R.string.chat_attach_camera)) { onDismiss(); media.takePhoto() }
         SheetRow(AppIcons.File, stringResource(R.string.chat_attach_file)) { onDismiss(); media.pickFiles() }
@@ -193,94 +200,100 @@ internal fun AttachSheet(onDismiss: () -> Unit, media: ComposerMedia) {
     }
 }
 
-// ---- Decision bar ----
+// ---- The open question ----
 
+/** The question the agent waits for, in a card of its own above the field: its answers as buttons, or typed below. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answering: Boolean, focus: FocusRequester) {
+internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel) {
     val haptics = rememberHaptics()
     var expanded by rememberSaveable(decision.promptId) { mutableStateOf(false) }
     var overflow by remember(decision.promptId) { mutableStateOf(false) }
-    // "Needs you": the one surface that holds the agent stands apart from own bubbles.
-    val tone = StatusTone.Attention.colors()
-    // The bar takes at most 40 % of what the keyboard leaves and scrolls inside, so a long question never pushes the composer away.
+    val ground = AppTheme.status.card
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    // The card takes at most 40 % of what the keyboard leaves and scrolls inside, so a long question never pushes the composer away.
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize.height
     val keyboard = WindowInsets.ime.getBottom(density)
+    val typing = keyboard > 0
     val cap = with(density) { ((window - keyboard).coerceAtLeast(0) * DECISION_SHARE).toDp() }
     val scroll = rememberScrollState()
-    // Typing an answer folds the question back to its first two lines, read from its first word, so the bar
-    // leaves the keyboard room; "Show question" opens it again (AN7 R1-23).
-    LaunchedEffect(answering) { if (answering) { expanded = false; scroll.scrollTo(0) } }
+    // Typing folds the question back to its first two lines, read from its first word, so the card leaves the
+    // keyboard room; "Show the whole question" opens it again (AN7 R1-23).
+    LaunchedEffect(typing) { if (typing) { expanded = false; scroll.scrollTo(0) } }
     Surface(
-        Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1).heightIn(max = cap).testTag("decision-bar"),
-        shape = AppShape.Card, color = tone.container, contentColor = tone.onContainer,
+        Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter).padding(top = Space.s1).heightIn(max = cap).testTag("decision-bar"),
+        shape = AppShape.Panel, color = ground, contentColor = MaterialTheme.colorScheme.onSurface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        // Only the question scrolls (a fade at each edge that hides text says there is more, AN7 R1-23); "Show question", the choices,
-        // "Type an answer" and the plan button stay pinned below it, so they are on screen with a long question and
-        // the keyboard open (FR-34). The pinned part is measured first and takes what it needs of the cap.
+        // Only the question scrolls (a fade at each edge that hides text says there is more, AN7 R1-23); its toggle, the answers
+        // and the plan button stay pinned below it, so they are on screen with a long question and the keyboard open (FR-34).
+        // The pinned part is measured first and takes what it needs of the cap.
         BoxWithConstraints {
         // A short window (the composer keeps its whole height first; a phone or tablet at large text with the
         // keyboard up) may leave no room for the heading on its own line and one whole line of the question: then
         // the label moves into the question's first line and the padding shrinks, so the question still shows
-        // beside its choices. The pinned part (choices, toggle, "Type answer", plan) is measured, as it wraps at
-        // large text; it is the same in both forms, so the choice does not flip back and forth.
+        // beside its answers. The pinned part is measured, as it wraps at large text; it is the same in both
+        // forms, so the choice does not flip back and forth.
         val headingLabel = stringResource(R.string.chat_decision_heading)
         var columnPx by remember(decision.promptId) { mutableIntStateOf(0) }
         var questionPx by remember(decision.promptId) { mutableIntStateOf(0) }
         val pinned = with(density) { (columnPx - questionPx).coerceAtLeast(0).toDp() }
         val full = with(density) {
-            Space.s4 * 2 + MaterialTheme.typography.sectionHeader.lineHeight.toDp() + Space.s2 + MaterialTheme.typography.bodyLarge.lineHeight.toDp() + pinned
+            Space.s4 * 2 + MaterialTheme.typography.labelLarge.lineHeight.toDp() + Space.s2 + MaterialTheme.typography.bodyLarge.lineHeight.toDp() + pinned
         }
         val compact = decision.question.isNotBlank() && maxHeight < full
-        Column(Modifier.padding(horizontal = Space.s4, vertical = if (compact) Space.s2 else Space.s4).onSizeChanged { columnPx = it.height }
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = if (compact) Space.s2 else Space.s4).onSizeChanged { columnPx = it.height }
             .testTag(if (compact) "decision-compact" else "decision-full"),
-            verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            verticalArrangement = Arrangement.spacedBy(Space.s2 + Space.half)) {
             if (decision.promptId.isNotBlank()) {
-                Column(Modifier.weight(1f, fill = false).onSizeChanged { questionPx = it.height }.scrollFades(scroll, tone.container).verticalScroll(scroll),
-                    verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    if (!compact) Text(headingLabel, Modifier.semantics { heading() }, style = MaterialTheme.typography.sectionHeader)
+                Column(Modifier.weight(1f, fill = false).onSizeChanged { questionPx = it.height }.scrollFades(scroll, ground).verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!compact) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                        StatusDot(DotState.Attention)
+                        Text(headingLabel, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium))
+                        decision.askedAt?.let { Text(agoText(rememberNow(true), it), style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.Normal), color = muted) }
+                    }
                     if (decision.question.isNotBlank()) {
                         val text = if (!compact) AnnotatedString(decision.question) else buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(headingLabel) }
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(headingLabel) }
                             append("  ")
                             append(decision.question)
                         }
-                        Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else if (typing) 2 else QUESTION_LINES,
                             overflow = TextOverflow.Ellipsis, onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow })
                     }
                 }
-                // Pinned with the choices, on their row when it fits: in a tight window the question text gives way
+                // Pinned with the answers, on their row when it fits: in a tight window the question text gives way
                 // before the way to open it, and the toggle costs no extra line.
                 val showToggle = decision.question.isNotBlank() && overflow
-                if (decision.choices.isNotEmpty() || showToggle) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2), itemVerticalAlignment = Alignment.CenterVertically) {
+                if (decision.choices.isNotEmpty() || showToggle) FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(buttonLineGap()), itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     decision.choices.forEach { choice ->
-                        OutlinedButton(
+                        SecondaryButton(
                             onClick = { haptics.confirm(); vm.choose(choice) },
-                            enabled = !decision.busy,
-                            modifier = Modifier.heightIn(min = Size.TouchMin).testTag("choice-${choice.value}"),
-                            // The attention foreground outlines each answer (>= 3:1 against the bar in both themes).
-                            border = androidx.compose.foundation.BorderStroke(Space.half, if (decision.busy) tone.foreground.copy(alpha = 0.38f) else tone.foreground),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = tone.onContainer),
-                        ) { Text(choice.label) }
+                            enabled = !decision.busy && decision.ready,
+                            modifier = Modifier.testTag("choice-${choice.value}")) { Text(choice.label) }
                     }
-                    if (showToggle) TextButton({ expanded = !expanded }, Modifier.heightIn(min = Size.TouchMin).testTag("decision-toggle")) {
+                    if (showToggle) QuietButton({ expanded = !expanded }, Modifier.testTag("decision-toggle"), flush = true) {
                         Text(stringResource(if (expanded) R.string.chat_show_less else R.string.chat_show_question))
                     }
                 }
-                if (decision.typed && !answering) TextButton(
-                    onClick = { vm.answerByTyping(true); runCatching { focus.requestFocus() } },
-                    modifier = Modifier.heightIn(min = Size.TouchMin).testTag("type-answer"),
-                ) { Text(stringResource(R.string.chat_type_answer)) }
+                // Typing is the answer: the field below says so itself once somebody writes.
+                val hint = when {
+                    decision.choices.isNotEmpty() && !decision.ready -> if (decision.typed) R.string.chat_choices_wait_typed else R.string.chat_choices_wait
+                    !decision.typed -> null
+                    else -> if (decision.choices.isEmpty()) R.string.chat_answer_below else R.string.chat_answer_or_type
+                }
+                if (hint != null && !typing && !compact) Text(stringResource(hint), Modifier.testTag("answer-hint"), style = MaterialTheme.typography.bodySmall, color = muted)
             }
             when (decision.plan) {
                 PlanState.Hidden -> Unit
                 PlanState.Waiting -> Text(stringResource(R.string.chat_plan_waiting), style = MaterialTheme.typography.bodyMedium)
-                PlanState.Ready, PlanState.Busy -> Button(
+                PlanState.Ready, PlanState.Busy -> PrimaryButton(
                     onClick = { haptics.confirm(); vm.approvePlan() },
                     enabled = decision.plan == PlanState.Ready,
-                    modifier = Modifier.heightIn(min = Size.TouchMin).testTag("approve-plan"),
-                ) {
+                    modifier = Modifier.testTag("approve-plan")) {
                     if (decision.plan == PlanState.Busy) CircularProgressIndicator(Modifier.padding(end = Space.s2).size(Size.IconSmall), strokeWidth = 2.dp)
                     Text(stringResource(R.string.chat_approve_plan))
                 }
@@ -296,19 +309,13 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
 internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: ComposerMedia, focus: FocusRequester, onAttach: () -> Unit, modifier: Modifier = Modifier) {
     val composer = ui.composer
     val haptics = rememberHaptics()
-    val large = Layout.largeText
     val room = ui.target is ConversationTarget.Room
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     fun send() { if (vm.send()) haptics.confirm() }
     Surface(modifier.fillMaxWidth().testTag("composer"), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            composer.replyPreview?.let { preview ->
-                ContextChip(stringResource(R.string.chat_replying_to, quoteAuthor(preview.author)), quoteContent(preview.content),
-                    closeLabel = stringResource(R.string.chat_cancel_reply), tag = "reply-chip") { vm.replyTo(null) }
-            }
-            if (composer.answering) ui.decision?.let { decision ->
-                ContextChip(stringResource(R.string.chat_your_answer), "", closeLabel = stringResource(R.string.chat_cancel_answer), tag = "answer-chip") {
-                    vm.answerByTyping(false)
-                }
+        Column(Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter).padding(top = Space.s2, bottom = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            composer.block?.let { block ->
+                Text(blockText(block), Modifier.fillMaxWidth().testTag("composer-block"), style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
             }
             if (composer.uploads.isNotEmpty()) UploadRow(composer.uploads, vm)
             composer.dictation.clips.forEach { clip -> ClipChip(clip, vm, enabled = composer.dictation.phase == DictationPhase.Idle) }
@@ -316,70 +323,119 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                 stringResource(if (composer.dictation.phase == DictationPhase.Checking) R.string.chat_checking else R.string.chat_transcribing),
                 tag = if (composer.dictation.phase == DictationPhase.Checking) "dictation-checking" else "dictation-transcribing",
             )
-            if (room && large && composer.block == null) composer.recipients?.let { RecipientsChip(it, ui, vm) }
-            if (room && composer.recipientsWarning) Row(Modifier.testTag("recipients-warning"), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                Icon(AppIcons.WarningFilled, null, Modifier.size(Size.IconSmall), tint = AppTheme.status.warning)
-                Text(stringResource(R.string.chat_recipients_nobody_online), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             if (composer.dictation.phase == DictationPhase.Recording) RecordingBar(composer.dictation, vm)
-            else BoxWithConstraints { val chipMax = maxWidth / 3
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                IconButton(onAttach, Modifier.testTag("composer-attach"), enabled = composer.block == null) {
-                    Icon(AppIcons.Add, stringResource(R.string.chat_attach))
+            else {
+                val interaction = remember { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                val colors = MaterialTheme.colorScheme
+                // The mic stays beside Send, so dictation can add to what is already written (the text is appended).
+                val mic = composer.block == null && composer.dictation.availability != DictationAvailability.NotConfigured
+                val placeholder = when {
+                    composer.answering -> stringResource(R.string.chat_your_answer)
+                    room -> stringResource(R.string.chat_write_room)
+                    composer.name != null -> stringResource(R.string.chat_message_to, composer.name)
+                    else -> stringResource(R.string.chat_message_hint)
                 }
-                if (room && !large && composer.block == null) composer.recipients?.let { Box(Modifier.heightIn(min = Size.TouchMin), contentAlignment = Alignment.Center) { RecipientsChip(it, ui, vm, Modifier.widthIn(max = chipMax)) } }
-                TextField(
-                    value = composer.text,
-                    onValueChange = vm::setText,
-                    modifier = Modifier.weight(1f).heightIn(min = Size.TouchMin).focusRequester(focus).testTag("composer-field")
-                        .onPreviewKeyEvent { event ->
-                            // Hardware keyboard: Enter sends, Shift+Enter is a new line.
-                            if ((event.key == Key.Enter || event.key == Key.NumPadEnter) && !event.isShiftPressed) {
-                                if (event.type == KeyEventType.KeyDown) send()
-                                true
-                            } else false
-                        },
-                    placeholder = { Text(stringResource(if (composer.answering) R.string.chat_type_answer else R.string.chat_message_hint)) },
-                    maxLines = 6,
-                    shape = FieldShape,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                        unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                        disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                    ),
-                )
-                // The mic stays beside Send once there is text, so dictation can add to it (the text is appended).
-                val micAvailable = composer.block == null && !composer.answering && composer.dictation.availability != DictationAvailability.NotConfigured
-                val empty = composer.text.isBlank() && composer.uploads.isEmpty()
-                if (micAvailable) MicButton(composer.dictation, media, vm)
-                if (!(micAvailable && empty)) FilledIconButton(::send, Modifier.size(Size.TouchMin).testTag("composer-send"), enabled = composer.canSend) {
-                    Icon(AppIcons.Sending, stringResource(R.string.chat_send))
+                val attach: @Composable () -> Unit = {
+                    IconButton(onAttach, Modifier.size(Size.TouchMin).testTag("composer-attach"), enabled = composer.block == null) {
+                        Icon(AppIcons.Add, stringResource(R.string.chat_attach), Modifier.size(20.dp), tint = if (composer.block == null) muted else muted.copy(alpha = 0.5f))
+                    }
+                }
+                val field: @Composable (Modifier) -> Unit = { place ->
+                    // The words answer the question, not merely add a message: the field says so while they are written. Large text needs the line.
+                    val label = placeholder.takeIf { composer.answering && !Layout.largeText }
+                    MessageField(composer.text, vm::setText, ::send, placeholder, label, interaction, place.focusRequester(focus))
+                }
+                // One field: what a message needs stands inside its edge.
+                Surface(Modifier.fillMaxWidth(), shape = FieldShape, color = AppTheme.status.control,
+                    border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outline)) {
+                    Column(Modifier.padding(Space.s1)) {
+                        composer.replyPreview?.let { preview ->
+                            ContextChip(stringResource(R.string.chat_replying_to, quoteAuthor(preview.author)), quoteContent(preview.content),
+                                closeLabel = stringResource(R.string.chat_cancel_reply), tag = "reply-chip") { vm.replyTo(null) }
+                        }
+                        // In a room, and at large text on a phone, the words get the whole width and the buttons a row below them.
+                        if (room || Layout.largeText) {
+                            field(Modifier.fillMaxWidth().padding(horizontal = Space.s2))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                attach()
+                                Box(Modifier.weight(1f)) { if (room && composer.block == null) composer.recipients?.let { RecipientsChip(it, ui, vm) } }
+                                if (mic) MicButton(composer.dictation, media, vm)
+                                SendButton(::send, composer.canSend)
+                            }
+                        } else Row(verticalAlignment = Alignment.Bottom) {
+                            attach()
+                            field(Modifier.weight(1f))
+                            if (mic) MicButton(composer.dictation, media, vm)
+                            SendButton(::send, composer.canSend)
+                        }
+                    }
                 }
             }
-            }
-            composer.block?.let { block ->
-                Text(blockText(block), Modifier.fillMaxWidth().testTag("composer-block"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Said before sending, never in the way: the draft and Send stay as they are.
+            if (room && composer.nobodyChosen) Text(stringResource(R.string.chat_recipients_choose), Modifier.testTag("recipients-choose"), style = MaterialTheme.typography.bodySmall, color = muted)
+            else if (room && composer.recipientsWarning) Row(Modifier.testTag("recipients-warning"), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Icon(AppIcons.Attention, null, Modifier.size(Size.IconInline), tint = AppTheme.status.attention)
+                Text(stringResource(R.string.chat_recipients_nobody_online), style = MaterialTheme.typography.bodySmall, color = muted)
             }
         }
     }
 }
 
-/** A quoted context above the field (reply target, the question being answered) with a close button. */
+@Composable
+private fun MessageField(text: String, onText: (String) -> Unit, onSend: () -> Unit, placeholder: String, label: String?, interaction: MutableInteractionSource, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.bodyLarge
+    BasicTextField(
+        value = text,
+        onValueChange = onText,
+        modifier = modifier.heightIn(min = Size.TouchMin).testTag("composer-field")
+            .onPreviewKeyEvent { event ->
+                // Hardware keyboard: Enter sends, Shift+Enter is a new line.
+                if ((event.key == Key.Enter || event.key == Key.NumPadEnter) && !event.isShiftPressed) {
+                    if (event.type == KeyEventType.KeyDown) onSend()
+                    true
+                } else false
+            },
+        textStyle = style.copy(color = colors.onSurface),
+        maxLines = 6,
+        interactionSource = interaction,
+        cursorBrush = SolidColor(colors.primary),
+        decorationBox = { field ->
+            Column(Modifier.padding(horizontal = Space.s1, vertical = Space.s3)) {
+                if (label != null && text.isNotEmpty()) Text(label, Modifier.testTag("composer-label"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) Text(placeholder, style = style, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    field()
+                }
+            }
+        },
+    )
+}
+
+/** Send: a filled disc with an arrow; with nothing to send it is pale, not gone. */
+@Composable
+private fun SendButton(onClick: () -> Unit, enabled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    IconButton(onClick, Modifier.size(Size.TouchMin).testTag("composer-send"), enabled = enabled) {
+        Box(Modifier.size(Size.Control).background(if (enabled) colors.primary else colors.primary.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.Sending, stringResource(R.string.chat_send), Modifier.size(Size.IconSmall), tint = if (enabled) colors.onPrimary else colors.onPrimary.copy(alpha = 0.9f))
+        }
+    }
+}
+
+/** What the message answers, inside the field above the words, with the way to drop it. */
 @Composable
 private fun ContextChip(title: String, body: String, closeLabel: String, tag: String, onClose: () -> Unit) {
-    Surface(Modifier.fillMaxWidth().testTag(tag), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(Modifier.fillMaxWidth().testTag(tag), shape = AppShape.Control, color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.padding(start = Space.s3), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = Space.s2)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClose) { Icon(AppIcons.Close, closeLabel) }
+            IconButton(onClose) { Icon(AppIcons.Close, closeLabel, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -408,7 +464,7 @@ private fun UploadChip(upload: Upload, vm: ConversationViewModel) {
         UploadState.Failed -> R.string.chat_upload_failed
     })
     val colors = if (failed) StatusTone.Error.colors() else null
-    Surface(Modifier.testTag("upload-${upload.name}"), shape = AppShape.Chip, color = colors?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+    Surface(Modifier.testTag("upload-${upload.name}"), shape = AppShape.Chip, color = colors?.container ?: MaterialTheme.colorScheme.surfaceContainer,
         contentColor = colors?.onContainer ?: MaterialTheme.colorScheme.onSurface) {
         Row(Modifier.padding(start = Space.s3), verticalAlignment = Alignment.CenterVertically) {
             // The state is glyph + word, and the word may wrap: at large text a one-line cap left "Upload" of "Upload failed".
@@ -437,16 +493,16 @@ private fun UploadChip(upload: Upload, vm: ConversationViewModel) {
 private fun ClipChip(clip: DictationClip, vm: ConversationViewModel, enabled: Boolean) {
     // Quieter than the decision bar, which owns the attention container: a neutral card with an attention glyph.
     val colors = StatusTone.Attention.colors()
-    Surface(Modifier.fillMaxWidth().testTag("dictation-clip"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface) {
+    Surface(Modifier.fillMaxWidth().testTag("dictation-clip"), shape = AppShape.Control, color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.padding(start = Space.s3, end = Space.s1, top = Space.s2)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Icon(AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = colors.foreground)
                 Text(stringResource(R.string.chat_clip_not_transcribed), style = MaterialTheme.typography.bodyMedium)
             }
-            Row(Modifier.align(Alignment.End)) {
+            FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
                 // The constructive action first, as everywhere else (Edit · Discard, Check again · Discard).
-                TextButton({ vm.retryClip(clip) }, Modifier.heightIn(min = Size.TouchMin).testTag("clip-retry"), enabled = enabled) { Text(stringResource(R.string.action_retry)) }
-                TextButton({ vm.discardClip(clip) }, Modifier.heightIn(min = Size.TouchMin).testTag("clip-discard"), enabled = enabled) { Text(stringResource(R.string.chat_discard)) }
+                QuietButton({ vm.retryClip(clip) }, Modifier.testTag("clip-retry"), enabled = enabled) { Text(stringResource(R.string.action_retry)) }
+                QuietButton({ vm.discardClip(clip) }, Modifier.testTag("clip-discard"), enabled = enabled) { Text(stringResource(R.string.chat_discard)) }
             }
         }
     }
@@ -468,7 +524,7 @@ private fun MicButton(dictation: DictationUi, media: ComposerMedia, vm: Conversa
         },
     ) {
         // Off the home network the mic looks disabled but still explains itself on a tap.
-        Icon(if (offNetwork) AppIcons.MicOff else AppIcons.Mic, stringResource(R.string.chat_dictate), Modifier.alpha(if (offNetwork) 0.6f else 1f))
+        Icon(if (offNetwork) AppIcons.MicOff else AppIcons.Mic, stringResource(R.string.chat_dictate), Modifier.size(20.dp).alpha(if (offNetwork) 0.6f else 1f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -495,86 +551,76 @@ private fun RecordingBar(dictation: DictationUi, vm: ConversationViewModel) {
         }
     }
     val buttons: @Composable () -> Unit = {
-        TextButton({ haptics.reject(); vm.cancelDictation() }, Modifier.heightIn(min = Size.TouchMin).testTag("dictation-cancel")) { Text(stringResource(R.string.action_cancel)) }
-        Button({ haptics.confirm(); vm.finishDictation() }, Modifier.heightIn(min = Size.TouchMin).testTag("dictation-stop")) { Text(stringResource(R.string.chat_stop_insert)) }
+        QuietButton({ haptics.reject(); vm.cancelDictation() }, Modifier.testTag("dictation-cancel")) { Text(stringResource(R.string.action_cancel)) }
+        PrimaryButton({ haptics.confirm(); vm.finishDictation() }, Modifier.testTag("dictation-stop")) { Text(stringResource(R.string.chat_stop_insert)) }
     }
-    Surface(Modifier.fillMaxWidth().testTag("dictation-recording"), shape = FieldShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(Modifier.fillMaxWidth().testTag("dictation-recording"), shape = FieldShape, color = AppTheme.status.control, border = controlEdge()) {
         if (Layout.largeText) Column(Modifier.padding(Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             meter()
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(Space.s2)) { buttons() }
-        } else Row(Modifier.padding(start = Space.s4, end = Space.s1), verticalAlignment = Alignment.CenterVertically) {
+        } else Row(Modifier.padding(start = Space.s4, end = Space.s2), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { meter() }
             buttons()
         }
     }
 }
 
-/** "To: Everyone ▾": who a room message asks; amber with a warning when nobody asked is online. */
+/** "To: Everyone ⌄": who should answer a room message. A warning about it has its own line under the field. */
 @Composable
-private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: ConversationViewModel, modifier: Modifier = Modifier) {
+private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: ConversationViewModel) {
     var open by remember { mutableStateOf(false) }
     val members = ui.header.members
+    val chosen = (recipients as? RoomRecipients.Members)?.ids
     val asks = recipients != RoomRecipients.Share
     val now = ui.composer.timingAvailable && ui.composer.immediate && asks
     val to = when (recipients) {
         RoomRecipients.Share -> stringResource(R.string.chat_to_room)
         RoomRecipients.AskAll -> stringResource(R.string.chat_to_everyone)
-        is RoomRecipients.Members -> if (recipients.ids.size == 1)
-            stringResource(R.string.chat_to_member, members.firstOrNull { it.id in recipients.ids }?.name ?: stringResource(R.string.chat_member_unnamed))
-            else stringResource(R.string.chat_to_members, recipients.ids.size)
+        is RoomRecipients.Members -> when (recipients.ids.size) {
+            0 -> stringResource(R.string.chat_to_choose)
+            1 -> stringResource(R.string.chat_to_member, members.firstOrNull { it.id in recipients.ids }?.name ?: stringResource(R.string.chat_member_unnamed))
+            else -> stringResource(R.string.chat_to_members, recipients.ids.size)
+        }
     }
-    val label = if (now) stringResource(R.string.chat_to_now, to) else to
-    val warn = ui.composer.recipientsWarning
-    val colors = if (warn) StatusTone.Warning.colors() else null
     val choose = stringResource(R.string.chat_choose_recipients)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box {
         Surface(
             onClick = { open = true },
-            modifier = modifier.heightIn(min = 40.dp).semantics { stateDescription = choose }.testTag("recipients-chip"),
-            shape = AppShape.Chip,
-            color = colors?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = colors?.onContainer ?: MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { stateDescription = choose }.testTag("recipients-chip"),
+            shape = AppShape.Pill, color = if (open) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent, contentColor = if (open) MaterialTheme.colorScheme.onSurface else muted,
         ) {
-            Row(Modifier.padding(horizontal = Space.s3, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                // The warning has its own line with glyph and words under the chip; inside the chip (a third of the
-                // row) the glyph cost the name its last letters ("An: Kir…", AN7 R1-43).
-                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Icon(AppIcons.ArrowDown, null, Modifier.size(Size.IconSmall))
+            Row(Modifier.padding(horizontal = Space.s3, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+                Text(if (now) stringResource(R.string.chat_to_now, to) else to, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(AppIcons.ArrowDown, null, Modifier.size(Size.IconInline))
             }
         }
-        DropdownMenu(open, { open = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.chat_recipients_room)) },
-                leadingIcon = { RadioButton(recipients == RoomRecipients.Share, onClick = null) },
-                onClick = { vm.setRecipients(RoomRecipients.Share); open = false },
-                modifier = Modifier.testTag("recipients-share").semantics { role = Role.RadioButton; selected = recipients == RoomRecipients.Share })
-            DropdownMenuItem(text = { Text(stringResource(R.string.chat_recipients_everyone)) },
-                leadingIcon = { RadioButton(recipients == RoomRecipients.AskAll, onClick = null) },
-                onClick = { vm.setRecipients(RoomRecipients.AskAll); open = false },
-                modifier = Modifier.testTag("recipients-all").semantics { role = Role.RadioButton; selected = recipients == RoomRecipients.AskAll })
-            if (members.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            members.forEach { member ->
-                val chosen = recipients is RoomRecipients.Members && member.id in recipients.ids
+        AppMenu(open, { open = false }) {
+            MenuHeading(stringResource(R.string.chat_recipients_title))
+            AudienceItem(R.string.chat_recipients_everyone, recipients == RoomRecipients.AskAll, "recipients-all") { vm.setRecipients(RoomRecipients.AskAll) }
+            if (members.isNotEmpty()) AudienceItem(R.string.chat_recipients_some, chosen != null, "recipients-some") { if (chosen == null) vm.setRecipients(RoomRecipients.Members(emptySet())) }
+            if (chosen != null) members.forEach { member ->
                 DropdownMenuItem(
                     text = {
-                        Column {
-                            Text(member.name ?: stringResource(R.string.chat_member_unnamed))
-                            Text(memberWord(member.presence), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Text(buildAnnotatedString {
+                            append(member.name ?: stringResource(R.string.chat_member_unnamed))
+                            withStyle(SpanStyle(color = muted)) { append(" · " + memberWord(member.presence)) }
+                        })
                     },
-                    leadingIcon = { Checkbox(chosen, onCheckedChange = null) },
+                    leadingIcon = { Checkbox(member.id in chosen, onCheckedChange = null) },
                     onClick = { vm.setRecipients(recipients.toggle(member.id)) },
-                    modifier = Modifier.testTag("recipients-member-${member.id}").semantics { role = Role.Checkbox; toggleableState = ToggleableState(chosen) },
+                    modifier = Modifier.padding(start = Space.s6).testTag("recipients-member-${member.id}").semantics { role = Role.Checkbox; toggleableState = ToggleableState(member.id in chosen) },
                 )
             }
+            AudienceItem(R.string.chat_recipients_nobody, recipients == RoomRecipients.Share, "recipients-share") { vm.setRecipients(RoomRecipients.Share) }
             if (ui.composer.timingAvailable) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                // Only a message that asks someone is delivered; sharing asks nobody, so there is nothing to hurry.
+                RowDivider(Modifier.padding(vertical = Space.s1))
+                // Only a message that asks somebody is delivered; without a request there is nothing to hurry.
                 DropdownMenuItem(
                     text = {
-                        Column {
+                        Column(Modifier.widthIn(max = 260.dp).padding(vertical = Space.s1), verticalArrangement = Arrangement.spacedBy(Space.half)) {
                             Text(stringResource(R.string.chat_deliver_now))
-                            Text(stringResource(if (asks) R.string.chat_deliver_now_hint else R.string.chat_deliver_now_share),
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(if (asks) R.string.chat_deliver_now_hint else R.string.chat_deliver_now_share), style = MaterialTheme.typography.bodySmall, color = muted)
                         }
                     },
                     leadingIcon = { Checkbox(now, onCheckedChange = null, enabled = asks) },
@@ -587,11 +633,21 @@ private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: C
     }
 }
 
+/** One answer to "Who should answer?"; the menu stays open, so the choice can be seen and refined. */
+@Composable
+private fun AudienceItem(label: Int, chosen: Boolean, tag: String, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { RadioButton(chosen, onClick = null) }, onClick = onClick,
+        modifier = Modifier.testTag(tag).semantics { role = Role.RadioButton; selected = chosen })
+}
+
 /** The largest share of the height the keyboard leaves that the decision bar may take. */
 private const val DECISION_SHARE = 0.4f
 
-/** The composer field and the recording bar that replaces it: rounded on the s6 grid step. */
-private val FieldShape = RoundedCornerShape(Space.s6)
+/** Lines of a question shown at once; a longer one opens on request. */
+private const val QUESTION_LINES = 6
+
+/** The composer field and the recording bar that replaces it. */
+private val FieldShape = RoundedCornerShape(Space.s5)
 
 /** Draws a [color] fade over the top and bottom edge of a scrolled viewport while content is hidden there. */
 private fun Modifier.scrollFades(scroll: ScrollState, color: Color): Modifier = drawWithContent {

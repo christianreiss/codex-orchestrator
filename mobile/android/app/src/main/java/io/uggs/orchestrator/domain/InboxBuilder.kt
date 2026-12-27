@@ -9,10 +9,10 @@ import io.uggs.orchestrator.core.model.RoomMember
 import io.uggs.orchestrator.core.time.epochMillis
 
 /*
- * The Chats list (Needs you, Working, Ready, Recent) and the Rooms list.
+ * The Agents list: Needs you, Working, Ready and Recent, agents and rooms in one order.
  * Replaces 0.x MobileOverview.kt list rules. Operator rule: only live agents and sleeping
  * daemon sessions are listed, and only rooms with an online non-operator member; an offline agent with
- * an open question is not listed either (its push still arrives; Search › Recent opens it).
+ * an open question is not listed either (its push still arrives; Recent opens it).
  */
 
 /** Severity order of "Needs you": time-critical decisions first. */
@@ -98,7 +98,7 @@ sealed interface InboxEntry {
     }
 }
 
-/** The sections of the Chats list below "Needs you", in the order they are shown (the console's AGT-1). */
+/** The sections of the Agents list below "Needs you", in the order they are shown (the console's AGT-1). */
 enum class ChatSection { Working, Ready, Recent }
 
 /**
@@ -112,15 +112,24 @@ fun chatSectionOf(row: InboxEntry.AgentRow): ChatSection? = if (row.need != null
     AgentState.Offline, AgentState.Ended -> ChatSection.Recent
 }
 
+/** The section of any row: a room works while one of its members does, else it is ready to be read and written to. */
+fun sectionOf(row: InboxEntry): ChatSection? = when (row) {
+    is InboxEntry.AgentRow -> chatSectionOf(row)
+    is InboxEntry.RoomRow -> if (row.working > 0) ChatSection.Working else ChatSection.Ready
+}
+
+/** The order of rows within a section: something new first, then the newest activity (the console's `rowOrder`). */
+val RowOrder: Comparator<InboxEntry> = compareByDescending<InboxEntry> { it.unread > 0 }.thenByDescending { it.lastActivity }.thenBy { it.key }
+
 data class InboxModel(
     val needsYou: List<NeedsYouItem> = emptyList(),
     val agents: List<InboxEntry.AgentRow> = emptyList(),
     val rooms: List<InboxEntry.RoomRow> = emptyList(),
 ) {
     val needsYouCount: Int get() = needsYou.size
-    /** The chats that do not need the operator, per section, newest first (empty sections are absent). */
-    val sections: Map<ChatSection, List<InboxEntry.AgentRow>> get() = agents.mapNotNull { row -> chatSectionOf(row)?.let { it to row } }
-        .groupBy({ it.first }, { it.second }).toSortedMap()
+    /** The agents and rooms that do not need the operator, per section in [RowOrder] (empty sections are absent). */
+    val sections: Map<ChatSection, List<InboxEntry>> get() = (agents + rooms).mapNotNull { row -> sectionOf(row)?.let { it to row } }
+        .groupBy({ it.first }, { it.second }).mapValues { (_, rows) -> rows.sortedWith(RowOrder) }.toSortedMap()
     val isEmpty: Boolean get() = needsYou.isEmpty() && agents.isEmpty() && rooms.isEmpty()
 }
 
@@ -206,6 +215,12 @@ fun questionAnswerable(agent: AgentSession, needs: NeedsOperator): Boolean = whe
     Sendability.No -> false
 }
 
+/**
+ * What the agent needs from the operator now. A question counts only while it can be answered (operator decision D-13);
+ * otherwise the chat sits quietly under Working or Ready until it can.
+ */
+fun openNeed(agent: AgentSession): NeedsOperator? = needsOperator(agent)?.takeIf { it.kind != NeedsKind.Question || questionAnswerable(agent, it) }
+
 private fun NeedsOperator.toPendingItem(agent: AgentSession): NeedsYouItem.Agent? {
     val itemKind = when (kind) {
         NeedsKind.Question -> NeedsYouKind.Question
@@ -225,9 +240,7 @@ fun buildInbox(input: InboxInput): InboxModel {
 
     for (agent in input.agents) {
         if (agent.id.isBlank() || !isListed(agent)) continue
-        // A question counts only while it can be answered now (operator decision D-13); otherwise the
-        // chat sits quietly under Working or Ready until it can.
-        val need = needsOperator(agent)?.takeIf { it.kind != NeedsKind.Question || questionAnswerable(agent, it) }?.toPendingItem(agent)
+        val need = openNeed(agent)?.toPendingItem(agent)
         if (need != null) needs += need
         val lastActivity = listOfNotNull(need?.since, epochMillis(agent.preview?.createdAt),
             epochMillis(agent.lastOperatorMessage?.createdAt), input.sentAt[agent.id]).maxOrNull()

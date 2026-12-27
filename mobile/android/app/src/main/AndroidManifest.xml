@@ -20,6 +20,7 @@
         <data android:host="approval" />
         <data android:host="quotas" />
         <data android:host="hosts" />
+        <data android:host="overview" />
         <data android:host="inbox" />
         <data android:host="settings" />
         <data android:host="search" />

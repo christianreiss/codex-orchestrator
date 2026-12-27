@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Rewritten from 0.x `AppNavigationTest` (5 cases) for the three destinations. */
+/** Rewritten from 0.x `AppNavigationTest` (5 cases) for the destinations of the console. */
 class AppNavigationTest {
     private fun me(vararg capabilities: String) = Me(capabilities = capabilities.toList(), companionApi = 2)
     private val operator = me(
@@ -52,12 +52,15 @@ class AppNavigationTest {
     }
 
     @Test fun destinationsFollowTheCapabilities() {
-        assertEquals(Destination.entries, Destination.allowed(operator))
-        assertEquals(listOf(Destination.Inbox), Destination.allowed(me(Capability.PORTAL_READ)))
-        assertEquals(listOf(Destination.Inbox), Destination.allowed(me(Capability.HOSTS_ACCESS)))
-        assertEquals(listOf(Destination.Hosts), Destination.allowed(me(Capability.ADMIN_READ)))
-        assertEquals(listOf(Destination.Quotas, Destination.Hosts), Destination.allowed(me(Capability.ADMIN_READ, Capability.AUTH_READ_METADATA)))
-        assertEquals(emptyList<Destination>(), Destination.allowed(me(Capability.FEEDBACK)))
+        assertEquals("the console's order", listOf(Destination.Overview, Destination.Inbox, Destination.Quotas, Destination.Hosts, Destination.Settings), Destination.allowed(operator))
+        // Overview and Settings are always there; what this device may not read has no place between them.
+        fun between(me: Me) = Destination.allowed(me).also { assertEquals(Destination.Overview, it.first()); assertEquals(Destination.Settings, it.last()) }.drop(1).dropLast(1)
+        assertEquals(listOf(Destination.Inbox), between(me(Capability.PORTAL_READ)))
+        assertEquals(listOf(Destination.Inbox), between(me(Capability.MESSAGING_READ)))
+        assertEquals("access requests stand on Overview", emptyList<Destination>(), between(me(Capability.HOSTS_ACCESS)))
+        assertEquals(listOf(Destination.Hosts), between(me(Capability.ADMIN_READ)))
+        assertEquals(listOf(Destination.Quotas, Destination.Hosts), between(me(Capability.ADMIN_READ, Capability.AUTH_READ_METADATA)))
+        assertEquals(emptyList<Destination>(), between(me(Capability.FEEDBACK)))
     }
 
     @Test fun routesAndSheetsTheDeviceMayNotOpenAreRefused() {
@@ -86,7 +89,8 @@ class AppNavigationTest {
         assertEquals(340f, listPaneWidth(androidx.compose.ui.unit.Dp(900f)).value, 0f)
         assertEquals(400f, listPaneWidth(androidx.compose.ui.unit.Dp(1200f)).value, 0f)
         assertEquals(420f, listPaneWidth(androidx.compose.ui.unit.Dp(2000f)).value, 0f)
-        assertTrue(isDetailRoute(ConversationRoute("a"))); assertTrue(isDetailRoute(SettingsRoute)); assertFalse(isDetailRoute(InboxRoute))
-        assertEquals(Destination.Inbox, destinationOf(SearchRoute())); assertNull(destinationOf(SettingsRoute))
+        assertTrue(isDetailRoute(ConversationRoute("a"))); assertTrue(isDetailRoute(SearchRoute()))
+        Destination.entries.forEach { assertFalse(it.name, isDetailRoute(it.route)); assertEquals(it, destinationOf(it.route)) }
+        assertEquals(Destination.Inbox, destinationOf(SearchRoute())); assertNull(destinationOf(NotAvailableRoute()))
     }
 }

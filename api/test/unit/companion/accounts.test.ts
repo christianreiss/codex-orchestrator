@@ -320,6 +320,7 @@ describe('GET /companion/v1/accounts', () => {
     expect(claude.pace).toEqual({
       verdict: { room: 'room', on_course: 'on_course', tight: 'tight', hot: 'too_hot', unknown: 'no_data' }[pace.verdict],
       confidence: pace.confidence, since: pace.verdict_since, with_room: pace.now.with_room, counted: pace.now.counted, computed_at: pace.computed_at, action: pace.text.action,
+      dry_from: null, unused_points: pace.verdict === 'room' ? Math.round(pace.waste.total) : null, paced_accounts: 1,
     });
     const private1 = claude.accounts.find((a) => a.id === 1)!;
     expect([private1.pace_mark, private1.pace_mark_kind]).toEqual([counted.long.delta === null ? null : Math.round(counted.long.delta), counted.mark]);
@@ -341,6 +342,31 @@ describe('GET /companion/v1/accounts', () => {
       expect(claude.pace?.verdict).toBe(wire);
       expect(claude.pace?.action).toBe('Run about 1 fewer agent.');
     }
+  });
+
+  it('sends the figure behind the pace word: when the pool is full, or how much of it goes unused', async () => {
+    const mem = memoryOwner(seed());
+    owner = mem;
+    const base = buildEnginePace(
+      {
+        engine: 'claude', now: NOW, target_percent: 95, mode: 'auto', strategy: 'balanced',
+        accounts: [{ id: 1, label: 'Private', state: 'enabled', verification_state: 'verified', unlimited: false, plan: null, sessions: 1, exhausted_until: null,
+          long: { used_percent: 64, resets_at: at(3000), limit_seconds: 604800, observed_at: at(-2), history: null }, short: null }],
+      },
+      null,
+    );
+    const dry = [{ from: at(600), until: at(3000) }];
+    const waste = { total: 52.4, by_account: [] };
+    const paceFor = async (verdict: typeof base.verdict) => {
+      writeEnginePace('claude', { ...base, verdict, dry, waste });
+      const { dry_from, unused_points, paced_accounts } = (await companionAccounts(ctxOf(mem))).engines.find((e) => e.engine === 'claude')!.pace!;
+      return { dry_from, unused_points, paced_accounts };
+    };
+    expect(await paceFor('hot')).toEqual({ dry_from: at(600), unused_points: null, paced_accounts: 1 });
+    expect(await paceFor('tight')).toEqual({ dry_from: at(600), unused_points: null, paced_accounts: 1 });
+    expect(await paceFor('room')).toEqual({ dry_from: null, unused_points: 52, paced_accounts: 1 });
+    // A pace that fits has no figure of its own: the reset comes first.
+    expect(await paceFor('on_course')).toEqual({ dry_from: null, unused_points: null, paced_accounts: 1 });
   });
 
   it('authorises before and after the read', async () => {

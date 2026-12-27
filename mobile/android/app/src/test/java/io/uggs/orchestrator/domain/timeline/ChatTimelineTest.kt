@@ -42,6 +42,19 @@ class ChatTimelineTest {
         assertTrue(items.filterIsInstance<TimelineItem.Bubble>().all { it.startsGroup && it.endsGroup })
     }
 
+    @Test fun aLongerPauseOfADirectChatGetsTheTimeAndADaySeparatorReplacesIt() {
+        val events = portalTimelineEntries(listOf(
+            portal(1, "user_message", "2026-10-07T10:00:00Z"),
+            portal(2, "assistant_message", "2026-10-07T10:14:59Z"),
+            portal(3, "user_message", "2026-10-07T10:29:59Z"),
+            portal(4, "assistant_message", "2026-10-08T10:00:00Z"),
+        ))
+        val shape = buildTimeline(events, zone, pauses = true).map { it.key.substringBefore(':') }
+        assertEquals("only 15 minutes and more, and the new day speaks for itself", listOf("day", "message", "message", "pause", "message", "day", "message"), shape)
+        assertEquals(Instant.parse("2026-10-07T10:29:59Z"), buildTimeline(events, zone, pauses = true).filterIsInstance<TimelineItem.Pause>().single().time)
+        assertTrue("a room writes the time on every group", buildTimeline(events, zone).none { it is TimelineItem.Pause })
+    }
+
     @Test fun statusEventsAlwaysCollapseIntoOneRunAndReceiptsNeverShow() {
         val events = listOf(
             portal(1, "assistant_message", "2026-10-07T10:00:00Z"),

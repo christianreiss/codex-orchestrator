@@ -4,8 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.uggs.orchestrator.app.SessionGraph
-import io.uggs.orchestrator.core.live.LiveScopes
 import io.uggs.orchestrator.core.live.LinkState
+import io.uggs.orchestrator.core.live.LiveScopes
 import io.uggs.orchestrator.core.model.AccountsSnapshot
 import io.uggs.orchestrator.core.model.Capability
 import io.uggs.orchestrator.core.model.Me
@@ -18,13 +18,14 @@ import io.uggs.orchestrator.core.network.AppError
 import io.uggs.orchestrator.core.network.FailureKind
 import io.uggs.orchestrator.core.network.Idempotency
 import io.uggs.orchestrator.core.network.failureKind
-import io.uggs.orchestrator.feature.hosts.FleetDialogState
 import io.uggs.orchestrator.data.AccountsData
 import io.uggs.orchestrator.data.LoadStatus
 import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.data.Resource
 import io.uggs.orchestrator.domain.QuotaAlert
+import io.uggs.orchestrator.domain.loginNeedsYou
 import io.uggs.orchestrator.domain.quotaAlert
+import io.uggs.orchestrator.feature.hosts.FleetDialogState
 import io.uggs.orchestrator.navigation.NavBadge
 import io.uggs.orchestrator.ui.components.StatusTone
 import kotlinx.coroutines.channels.Channel
@@ -37,8 +38,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What the Quotas screen shows as a whole. */
@@ -308,12 +309,14 @@ class QuotasViewModel(private val session: SessionGraph, private val clock: () -
     override fun onCleared() { session.sync.setVisible(LiveScopes.QUOTAS, false) }
 }
 
-/** The Quotas tab badge: a red dot only when the operator can act (a sign-in, no usable account); nothing while the server cannot send accounts. */
+/** The badge of Accounts: how many need a sign-in, or a red dot when no account can work; nothing while the server cannot send accounts. */
 fun quotasNavBadge(me: Me?, data: AccountsData?): NavBadge {
     if (me != null && (me.accountsProtocol ?: 0) < 1) return NavBadge.None
     if (data == null || !data.supported) return NavBadge.None
-    return when (quotaAlert(data.snapshot)) {
-        QuotaAlert.Danger -> NavBadge.Dot(StatusTone.Error)
-        QuotaAlert.None -> NavBadge.None
+    val signIns = data.snapshot.engines.sumOf { engine -> engine.accounts.count(::loginNeedsYou) }
+    return when {
+        signIns > 0 -> NavBadge.Count(signIns, StatusTone.Attention)
+        quotaAlert(data.snapshot) == QuotaAlert.Danger -> NavBadge.Dot(StatusTone.Error)
+        else -> NavBadge.None
     }
 }

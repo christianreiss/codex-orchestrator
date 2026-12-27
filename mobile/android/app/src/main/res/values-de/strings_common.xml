@@ -3,21 +3,20 @@
 
     <string name="action_back">Zurück</string>
     <string name="action_cancel">Abbrechen</string>
+    <string name="action_close">Schließen</string>
     <string name="action_connect">Verbinden</string>
     <string name="action_continue">Weiter</string>
     <string name="action_retry">Erneut versuchen</string>
 
-    <string name="nav_inbox">Chats</string>
-    <string name="nav_quotas">Kontingente</string>
+    <string name="nav_overview">Übersicht</string>
+    <string name="nav_inbox">Agenten</string>
+    <string name="nav_quotas">Konten</string>
     <string name="nav_hosts">Hosts</string>
     <string name="nav_search">Suche</string>
     <string name="nav_badge_attention">Braucht Aufmerksamkeit</string>
     <string name="nav_badge_warning">Nahe am Limit</string>
 
-    <string name="coming_in_this_build">Kommt in diesem Build</string>
-    <string name="coming_in_this_build_body">Dieser Teil der App wird neu gebaut und kommt mit einem späteren Update.</string>
     <string name="select_conversation">Chat auswählen</string>
-    <string name="select_conversation_body">Wähle links einen Chat, um zu lesen und zu antworten.</string>
 
     <string name="link_connecting">Verbinde…</string>
     <string name="link_reconnecting">Verbinde neu…</string>
@@ -44,8 +43,7 @@
     <string name="not_available_title">Für dieses Gerät nicht verfügbar</string>
     <string name="not_available_body">Dieses Gerät hat keine Berechtigung für diesen Teil der App, oder der Link ist der App unbekannt. Die Berechtigungen des Geräts lassen sich in der Konsole ändern.</string>
     <string name="not_available_home">Zum Startbildschirm</string>
-    <string name="no_destinations_body">Dieses Gerät darf weder Agenten noch Kontingente oder Hosts sehen. Berechtigungen lassen sich in der Konsole vergeben.</string>
     <string name="action_working">Läuft…</string>
-    <string name="action_stopping">Wird gestoppt…</string>
+    <string name="action_stopping">Stoppt…</string>
     <string name="action_ending">Wird beendet…</string>
 </resources>

@@ -22,6 +22,7 @@ import io.uggs.orchestrator.data.rooms.ok
 import io.uggs.orchestrator.data.rooms.status
 import io.uggs.orchestrator.data.rooms.testOwner
 import io.uggs.orchestrator.data.rooms.until
+import io.uggs.orchestrator.feature.conversation.refusedAnswers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -178,6 +179,26 @@ class TranscriptRepositoryTest {
         val keys = h.keys.filter { it.first == "/agents/a/messages/m8/cancel" }.map { it.second }
         assertEquals(2, keys.size); assertEquals(1, keys.toSet().size)
         assertTrue(h.outbox.snapshot.value.entries("a").isEmpty())
+    }
+
+    @Test fun aRefusedTypedAnswerGoesBackToTheFieldWithItsQuoteAndAButtonDoesNot() = runBlocking {
+        serve({ emptyList() })
+        val repo = repository()
+        val prompt = PendingPrompt(id = "p1")
+        writeResponses.add(status(409))
+        repo.answer("a", prompt, "After the lab run", replyTo = 7)
+        val refused = h.outbox.snapshot.value.entries("a").single()
+        assertTrue(refused.failed)
+        assertEquals("a typed answer keeps its quote", 7L, bodyOf("/agents/a/prompts/p1/answer").obj("metadata")!!.long("reply_to"))
+        assertEquals("the question is open again", setOf("p1"), refusedAnswers("a", setOf("p1", "p2"), h.outbox.snapshot.value))
+        repo.discard(refused.id, restoreDraft = true)
+        assertEquals("After the lab run", h.outbox.draft("a")!!.text)
+        assertEquals("7", h.outbox.draft("a")!!.replyTo)
+        h.outbox.setDraft("a", "", null)
+        writeResponses.add(status(409))
+        repo.answer("a", prompt, "Yes", choiceValue = "yes")
+        repo.discard(h.outbox.snapshot.value.entries("a").single().id, restoreDraft = true)
+        assertTrue("a button has no words to edit", h.outbox.draft("a")?.text.isNullOrEmpty())
     }
 
     @Test fun liveInvalidationsRefreshOnlyTheHintedOpenConversations() = runBlocking {

@@ -240,7 +240,7 @@ class PushUiTest {
     @Test fun approvalNotificationOpensTheAuthorizationsTabAndReview() {
         server.seedPairing()
         launch()
-        compose.waitForTag("screen-inbox")
+        compose.waitForTag("screen-overview")
         server.push(payload("approval"))
         shade.await { shade.find(Tags.approval(42), NotificationIds.APPROVAL) != null }
         val approval = shade.find(Tags.approval(42), NotificationIds.APPROVAL)!!.notification
@@ -251,7 +251,7 @@ class PushUiTest {
         // Again from a fresh start: tapping the notification itself opens the same sheet.
         finishAll()
         launch()
-        compose.waitForTag("screen-inbox")
+        compose.waitForTag("screen-overview")
         approval.contentIntent.send()
         compose.waitForTag("sheet-approval")
         awaitResumed()
@@ -261,7 +261,7 @@ class PushUiTest {
     @Test fun firebaseDeliversBackgroundApproval() {
         server.seedPairing()
         launch()
-        compose.waitForTag("screen-inbox")
+        compose.waitForTag("screen-overview")
         scenario!!.moveToState(Lifecycle.State.CREATED)
         val expires = Instant.now().plusSeconds(300)
         server.push(payload("approval", "expires_at" to expires.toString()))

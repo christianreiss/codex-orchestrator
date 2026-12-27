@@ -141,16 +141,15 @@ fun roomHaystack(room: Room): String = listOfNotNull(
     *room.agentMembers.mapNotNull { it.name }.toTypedArray(),
 ).joinToString("\n").lowercase(Locale.ROOT)
 
+/** Whether every word of [query] occurs in [haystack] (lower case), in any order; an empty query is in everything. */
+fun wordsIn(haystack: String, query: String): Boolean =
+    query.lowercase(Locale.ROOT).split(' ').filter { it.isNotBlank() }.all { haystack.contains(it) }
+
 /** True when every word of [query] occurs in the conversation (case-insensitive, any order). */
-fun matches(item: ConversationItem, query: String): Boolean {
-    val words = query.lowercase(Locale.ROOT).split(' ').filter { it.isNotBlank() }
-    if (words.isEmpty()) return false
-    val haystack = when (item) {
-        is ConversationItem.AgentItem -> agentHaystack(item.agent)
-        is ConversationItem.RoomItem -> roomHaystack(item.room)
-    }
-    return words.all { haystack.contains(it) }
-}
+fun matches(item: ConversationItem, query: String): Boolean = query.isNotBlank() && wordsIn(when (item) {
+    is ConversationItem.AgentItem -> agentHaystack(item.agent)
+    is ConversationItem.RoomItem -> roomHaystack(item.room)
+}, query)
 
 private fun ConversationItem.active(): Boolean = when (this) {
     is ConversationItem.AgentItem -> state == AgentState.Working || state == AgentState.Ready || state == AgentState.Busy || state == AgentState.Sleeping

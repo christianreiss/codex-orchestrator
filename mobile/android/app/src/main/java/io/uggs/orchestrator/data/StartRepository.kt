@@ -93,6 +93,8 @@ class StartRepository(
     private val prefsState = MutableStateFlow(restorePrefs())
     /** Last host, last engine per host and recent folders per host (device-local). */
     val prefs: StateFlow<StartPrefs> = prefsState.asStateFlow()
+    /** An instruction typed but not started yet: closing the sheet keeps it, as on the console. In memory only. */
+    @Volatile var draft: String = ""
     /** Unconfirmed starts, oldest first. */
     val pendingStarts: StateFlow<List<PendingStart>> = state.asStateFlow()
     /** The inbox's "may not have gone through" rows. */
@@ -147,7 +149,8 @@ class StartRepository(
         val id = Idempotency.newKey()
         val pending = PendingStart(id, startRequest(host.hostId, engine, task, title, cwd, plan, id), host.displayShortName, clock.now(), sending = true)
         lock.withLock { persist(state.value + pending) }
-        return send(pending)
+        // Unless it was refused, the words are the start's now; what was typed meanwhile stays.
+        return send(pending).also { if (it !is StartResult.Rejected && draft.trim() == task.trim()) draft = "" }
     }
 
     /** Resends an unknown start with the same `client_message_id`; null when it is unknown or already in flight. */

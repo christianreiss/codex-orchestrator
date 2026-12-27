@@ -1,26 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <plurals name="hosts_summary_attention">
-        <item quantity="one">%d Host braucht Aufmerksamkeit</item>
-        <item quantity="other">%d Hosts brauchen Aufmerksamkeit</item>
+    <plurals name="hosts_need_you">
+        <item quantity="one">%d Host braucht dich</item>
+        <item quantity="other">%d Hosts brauchen dich</item>
     </plurals>
-    <string name="hosts_summary_calm">Nichts braucht Aufmerksamkeit</string>
-    <string name="hosts_summary_offline">%d offline</string>
-    <string name="hosts_summary_online">%1$d von %2$d online</string>
-    <string name="hosts_summary_separator">" · "</string>
+    <string name="hosts_count_offline">%1$d von %2$d offline</string>
+    <string name="hosts_count_online">%1$d von %2$d online</string>
 
-    <string name="hosts_section_attention">Braucht Aufmerksamkeit</string>
-    <string name="hosts_section_hosts">Hosts</string>
+    <string name="hosts_search">Hosts durchsuchen</string>
+    <string name="hosts_filter">Hosts filtern und sortieren</string>
+    <string name="hosts_show">Hosts anzeigen</string>
+    <string name="hosts_show_all">Alle</string>
+    <string name="hosts_sort">Reihenfolge</string>
+    <string name="hosts_sort_state">Nach Zustand</string>
+    <string name="hosts_sort_name">Name</string>
+    <string name="hosts_sort_contact">Letzter Kontakt</string>
+    <string name="hosts_no_match">Keine passenden Hosts</string>
 
-    <string name="hosts_status_ready">Bereit</string>
-    <string name="hosts_status_busy">Ausgelastet</string>
+    <string name="hosts_status_online">Online</string>
+    <string name="hosts_request_waiting">Wartet auf deine Freigabe</string>
+    <string name="hosts_review">Anfrage prüfen</string>
+    <string name="hosts_last_contact">letzter Kontakt %s</string>
+    <string name="hosts_contact_never">nie</string>
+    <string name="hosts_trusted">Vertrauenswürdig</string>
+    <string name="hosts_trusted_host">Vertrauenswürdiger Host</string>
+    <string name="hosts_trusted_note">Darf Anmeldungen jederzeit abrufen.</string>
+    <string name="hosts_access_closed">Zugriff geschlossen</string>
+
     <string name="hosts_status_setting_up">Wird eingerichtet</string>
     <string name="hosts_status_not_installed">Noch nicht installiert</string>
     <string name="hosts_install_next">Führ den Installationsbefehl auf dem Rechner aus</string>
     <string name="hosts_status_offline">Offline</string>
     <string name="hosts_status_problem">Problem</string>
-    <string name="hosts_status_no_remote_start">Kein Fernstart</string>
-    <string name="hosts_status_unknown">Unbekannter Zustand</string>
 
     <string name="hosts_reason_messaging_disabled">Agent-Nachrichten sind abgeschaltet</string>
     <string name="hosts_reason_access_blocked">Zugriff gesperrt</string>
@@ -45,7 +56,7 @@
     <string name="hosts_repair_daemon_error">Der Host-Dienst meldet einen Fehler. Starte auf dem Host die Selbstprüfung der Host-Werkzeuge oder hol dir in der Konsole einen neuen Installationsbefehl.</string>
     <string name="hosts_repair_no_engine">Auf diesem Host ist keine Engine bereit. Weise in der Konsole eine zu oder melde sie an.</string>
     <string name="hosts_repair_engines_partial">Einige zugewiesene Engines sind noch nicht bereit. Starts nutzen die bereiten.</string>
-    <string name="hosts_repair_window_closed">Dieser Host hält keine eigenen Zugangsdaten. Zum Starten braucht er offenen Zugriff: Erlaube seine nächste Zugriffsanfrage.</string>
+    <string name="hosts_repair_window_closed">Er hält keine eigenen Zugangsdaten. Um hier Agenten zu starten, erlaube seine nächste Zugriffsanfrage.</string>
     <string name="hosts_repair_busy">Keine Kapazität frei. Ein Start geht, sobald ein Agent fertig ist oder gestoppt wird.</string>
     <string name="hosts_repair_unknown">Der Host meldet einen Zustand, den diese App nicht kennt. Öffne ihn in der Konsole.</string>
 
@@ -54,12 +65,9 @@
         <item quantity="one">%d Agent läuft</item>
         <item quantity="other">%d Agenten laufen</item>
     </plurals>
-    <string name="hosts_access_until">Offener Zugriff · bis %s</string>
-    <string name="hosts_access_fleet_until">Offener Zugriff für alle Hosts · bis %s</string>
-    <string name="hosts_access_requested">Zugriffsanfrage</string>
-    <string name="hosts_start">Starten</string>
+    <string name="hosts_access_until">Offener Zugriff bis %s</string>
+    <string name="hosts_access_fleet_until">Offener Zugriff für alle Hosts bis %s</string>
     <string name="hosts_start_reconnect">Zum Starten neu verbinden</string>
-    <string name="hosts_last_seen">Zuletzt gesehen %s</string>
     <string name="hosts_never_seen">Noch nie verbunden</string>
     <string name="hosts_engines_none">Keine Engine zugewiesen</string>
 
@@ -71,7 +79,6 @@
     <string name="hosts_left_hours">noch %1$d Std. %2$d Min.</string>
     <string name="hosts_left_soon">noch weniger als eine Minute</string>
 
-    <string name="hosts_window_until">bis %1$s · %2$s</string>
     <string name="hosts_window_domain">Für %s ist Zugriff erlaubt: Fragt dieser Host erneut an, bekommt er ohne Rückfrage wieder Zugriff.</string>
     <string name="hosts_window_end">Beenden</string>
     <string name="hosts_window_extend">Verlängern +1 Std.</string>
@@ -79,25 +86,17 @@
     <string name="hosts_window_offline">Zum Ändern des Zugriffs neu verbinden</string>
     <string name="hosts_window_extended">Zugriff für %1$s bis %2$s verlängert</string>
     <string name="hosts_window_failed">Zugriff nicht geändert: %s</string>
-    <string name="hosts_fleet_title">Alle Hosts</string>
-    <string name="hosts_fleet_body">Jeder Host darf bis dahin Zugangsdaten abrufen.</string>
     <string name="hosts_fleet_end">Zugriff für alle Hosts beenden</string>
     <string name="hosts_fleet_confirm_title">Zugriff für alle Hosts beenden?</string>
     <string name="hosts_fleet_confirm_body">Jeder Host verliert jetzt seinen offenen Zugriff. Hosts ohne eigene Zugangsdaten können erst wieder Agenten starten, wenn du ihren Zugriff erlaubst.</string>
     <string name="hosts_fleet_confirm">Für alle beenden</string>
     <string name="hosts_fleet_failed">Zugriff bleibt offen: %s</string>
 
-    <string name="hosts_detail_status">Zustand</string>
-    <string name="hosts_detail_all_good">Bereit für neue Agenten.</string>
     <string name="hosts_detail_capacity">Kapazität</string>
     <string name="hosts_detail_engines">Engines</string>
     <string name="hosts_detail_folder">Standardordner</string>
     <string name="hosts_detail_access">Zugriff</string>
-    <string name="hosts_detail_access_secure">Hat eigene Zugangsdaten und braucht keinen offenen Zugriff.</string>
-    <string name="hosts_detail_access_closed">Kein offener Zugriff.</string>
-    <string name="hosts_detail_access_fleet">Offen über den Zugriff für alle Hosts bis %s.</string>
-    <string name="hosts_detail_review_request">Zugriffsanfrage prüfen</string>
-    <string name="hosts_detail_agents">Deine Agenten hier</string>
+    <string name="hosts_detail_agents">Agenten hier</string>
     <string name="hosts_detail_no_agents">Hier läuft keiner deiner Agenten.</string>
     <string name="hosts_detail_start">Agent hier starten</string>
     <string name="hosts_detail_console">In der Konsole öffnen</string>
@@ -105,17 +104,7 @@
     <string name="hosts_select_title">Host auswählen</string>
     <string name="hosts_select_body">Hier erscheinen Zustand, Agenten und Zugriff.</string>
 
-    <string name="hosts_agent_working">Arbeitet</string>
-    <string name="hosts_agent_ready">Bereit</string>
-    <string name="hosts_agent_busy">Beschäftigt</string>
-    <string name="hosts_agent_sleeping">Schläft · wacht bei Nachricht auf</string>
-    <string name="hosts_agent_offline">Offline</string>
-    <string name="hosts_agent_ended">Beendet</string>
-    <string name="hosts_agent_unnamed">Unbenannter Agent</string>
-    <string name="hosts_agent_session">Sitzung %s</string>
     <string name="hosts_stop">Stoppen</string>
-    <string name="hosts_stop_title">Diesen Agenten stoppen?</string>
-    <string name="hosts_stop_body">Der Agent stoppt sofort. Der Chat bleibt lesbar.</string>
     <string name="hosts_stopped">Agent wird gestoppt</string>
     <string name="hosts_stop_failed">Agent nicht gestoppt: %s</string>
 
@@ -133,6 +122,5 @@
     <string name="hosts_error_other">unerwartete Antwort. Versuch es erneut</string>
     <string name="hosts_host_unknown">Unbekannter Host</string>
     <string name="hosts_engine_other">Andere Engine</string>
-    <string name="hosts_detail_last_known">Zuletzt bekannt: %s</string>
     <string name="hosts_window_extended_no_time">Zugriff für %s verlängert</string>
 </resources>

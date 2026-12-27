@@ -62,6 +62,8 @@ sealed interface TimelineEntry {
 sealed interface TimelineItem {
     val key: String
     data class Day(val date: LocalDate, override val key: String) : TimelineItem
+    /** The clock time after a longer pause on the same day; in between, a direct chat shows no times. */
+    data class Pause(val time: Instant, override val key: String) : TimelineItem
     /** Author name and avatar show at [startsGroup]; the time shows at [endsGroup]. */
     data class Bubble(val message: ChatMessage, val own: Boolean, val startsGroup: Boolean, val endsGroup: Boolean, override val key: String) : TimelineItem
     /** Consecutive status events, collapsed into one expandable row. */
@@ -73,8 +75,13 @@ sealed interface TimelineItem {
 /** Bubbles from the same speaker merge while they stay this close (and on the same day). */
 const val GROUP_GAP_SECONDS = 300L
 
-fun buildTimeline(entries: List<TimelineEntry>, zone: ZoneId = ZoneId.systemDefault()): List<TimelineItem> = buildList {
+/** A pause this long on the same day gets its own time label. */
+const val PAUSE_SECONDS = 900L
+
+/** [pauses]: a direct chat labels longer pauses with the time; in a room every group carries its own. */
+fun buildTimeline(entries: List<TimelineEntry>, zone: ZoneId = ZoneId.systemDefault(), pauses: Boolean = false): List<TimelineItem> = buildList {
     var priorDay: LocalDate? = null
+    var priorTime: Instant? = null
     var index = 0
     fun day(entry: TimelineEntry) = entry.time?.atZone(zone)?.toLocalDate()
     fun joins(first: TimelineEntry?, second: TimelineEntry?): Boolean {
@@ -86,7 +93,10 @@ fun buildTimeline(entries: List<TimelineEntry>, zone: ZoneId = ZoneId.systemDefa
     while (index < entries.size) {
         val entry = entries[index]
         val date = day(entry)
+        val time = entry.time
         if (date != null && date != priorDay) { add(TimelineItem.Day(date, "day:$date:${entry.key}")); priorDay = date }
+        else if (pauses && time != null && priorTime?.let { Duration.between(it, time).seconds >= PAUSE_SECONDS } == true) add(TimelineItem.Pause(time, "pause:${entry.key}"))
+        if (time != null) priorTime = time
         when (entry) {
             is TimelineEntry.Status -> {
                 // Always collapse, even a single line and even at the tail: progress chatter must never
@@ -94,6 +104,7 @@ fun buildTimeline(entries: List<TimelineEntry>, zone: ZoneId = ZoneId.systemDefa
                 var end = index
                 while (end + 1 < entries.size && entries[end + 1] is TimelineEntry.Status && day(entries[end + 1]).let { it == null || it == date || date == null }) end++
                 add(TimelineItem.StatusRun(entries.subList(index, end + 1).map { (it as TimelineEntry.Status).line }, "status:${entry.key}"))
+                entries[end].time?.let { priorTime = it }
                 index = end + 1
                 continue
             }

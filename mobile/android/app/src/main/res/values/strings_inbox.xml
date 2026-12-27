@@ -1,19 +1,34 @@
 <resources>
     <!-- Owned by AN1 (feature/inbox). -->
-    <string name="inbox_tab_agents">Agents</string>
     <string name="inbox_section_needs_you">Needs you</string>
     <string name="inbox_section_working">Working</string>
     <string name="inbox_section_ready">Ready</string>
     <string name="inbox_section_recent">Recent</string>
-    <string name="inbox_tab_rooms">Rooms</string>
-    <string name="inbox_nothing_needs_you">Nothing needs you</string>
     <string name="inbox_no_rooms">No rooms with an agent online</string>
     <string name="inbox_no_agents_title">No agent is online</string>
-    <string name="inbox_no_agents_body">Find earlier chats in Search › Recent.</string>
-    <string name="inbox_open_recent">Recent chats</string>
     <string name="inbox_start_agent">Start agent</string>
     <string name="inbox_start_pending">Show unconfirmed start</string>
     <string name="inbox_portal_disabled">Agent chats are turned off on the server.</string>
+
+    <!-- Search and filter above the list, Recent at its end -->
+    <string name="inbox_filter">Filter chats</string>
+    <string name="inbox_filter_show">Show</string>
+    <string name="inbox_filter_all">All</string>
+    <string name="inbox_filter_agents">Agents</string>
+    <string name="inbox_filter_rooms">Rooms</string>
+    <string name="inbox_filter_engine">Engine</string>
+    <string name="inbox_filter_all_engines">All engines</string>
+    <string name="inbox_filter_remove">%1$s, remove filter</string>
+    <string name="inbox_filter_clear">Clear filters</string>
+    <string name="inbox_no_match">No chats match</string>
+    <string name="inbox_search_messages">Search messages for “%1$s”</string>
+    <string name="inbox_recent_empty">Nothing recent.</string>
+    <string name="inbox_recent_open">Open</string>
+    <string name="inbox_recent_closed">Closed</string>
+    <plurals name="inbox_hidden_needs">
+        <item quantity="one">%d hidden chat needs you</item>
+        <item quantity="other">%d hidden chats need you</item>
+    </plurals>
 
     <string name="inbox_error_agents">Couldn\'t load agents</string>
     <string name="inbox_error_rooms">Couldn\'t load rooms</string>
@@ -24,6 +39,7 @@
     <string name="inbox_approval_title">%1$s is asking for access</string>
     <string name="inbox_approval_from">From %1$s</string>
     <string name="inbox_approval_expires">Expires in %1$s</string>
+    <string name="inbox_approval_from_until">From %1$s · expires in %2$s</string>
     <string name="inbox_approval_unknown_host">A host</string>
     <string name="inbox_approval_other">Other duration…</string>
     <string name="inbox_approval_failed">Not sent. Try again; your answer won\'t be sent twice.</string>
@@ -58,10 +74,11 @@
 
     <!-- Rows -->
     <string name="inbox_state_working">Working</string>
-    <string name="inbox_state_working_for">Working %1$s</string>
     <string name="inbox_state_ready">Ready</string>
     <string name="inbox_state_busy">Busy · messages wait</string>
     <string name="inbox_state_sleeping">Sleeping · wakes on message</string>
+    <string name="inbox_word_busy">Busy</string>
+    <string name="inbox_word_sleeping">Sleeping</string>
     <string name="inbox_state_offline">Offline</string>
     <string name="inbox_state_ended">Ended</string>
     <string name="inbox_you">You: %1$s</string>
@@ -122,7 +139,7 @@
     <string name="inbox_quick_open_host">Open host</string>
     <string name="inbox_quick_stop">Stop agent</string>
     <string name="inbox_stop_title">Stop this agent?</string>
-    <string name="inbox_stop_body">%1$s on %2$s ends now. Its history stays readable in Search › Recent.</string>
+    <string name="inbox_stop_body">%1$s on %2$s ends now. Its history stays readable under Agents › Recent.</string>
     <string name="inbox_stop_confirm">Stop agent</string>
 
     <!-- Problems (snackbar) -->

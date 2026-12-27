@@ -1,34 +1,37 @@
 # Android Companion design standard
 
-Binding for every screen of the native Android app (`mobile/android`) from app 1.0.0. The web standard is
+Binding for every screen of the native Android app (`mobile/android`) from app 1.1.0. The web standard is
 [`DESIGN.md`](../DESIGN.md); this file covers the native app only. Behaviour per screen is in
 [`android-companion.md`](android-companion.md).
 
-There is **one token set**: the values in `ui/theme/` (`Palette.kt`, `Type.kt`, `Shape.kt`, `Tokens.kt`,
-`Motion.kt`). The 0.10.0 tokens (primary `#2D5BE3`, shapes 6/10/14/20, `Space.xs..xl`, uppercase
-`labelSmall` section headers, "Chats · Hosts · Quotas" with a Hosts approval count) are **superseded** and
-no longer apply anywhere.
+**The app is the console in the hand.** Not only the same colours: the same pages in the same order, the same parts on
+each page in the same order, the same words, marks and controls. Who knows one knows the other. A change to a page of
+the console that the app has too is made in both. Where the app differs, a phone asks for it (bottom sheets instead of
+dialogs, back gesture, notifications) or the app cannot do it yet (projects), and it says so here.
+
+There is **one token set**: the values in `ui/theme/` (`Palette.kt`, `Type.kt`, `Shape.kt`, `Tokens.kt`, `Motion.kt`),
+taken from `frontend/src/lib/styles/tokens.css`. The app of 1.0 (chats as the start page, a tab for rooms, three
+destinations, a floating start button, cards, ring gauges, slate and indigo) is **superseded** and no longer applies
+anywhere.
 
 ## Principles
 
-1. **Agent chats first.** Open on one list of agents in sections: Needs you, Working, Ready, Recent (the
-   console's AGT-1; a sleeping agent is Ready), each ordered by recent conversation activity. Requests that need the user (questions,
-   access requests, failed sends, sign-ins) are the first section, not a tab. Rooms have their own tab. Each
-   tab keeps its position when the user returns.
-
-   *Amendment, overhaul phase 6 (Direction A, GOV-1): this replaces "Rooms and pending requests have their own
-   tabs". The Pending tab is gone; what was in it is the Needs you section, so a user sees what needs them
-   above the fold on the screen they open on. When nothing waits, "Nothing needs you" closes the first section's
-   title on the same baseline (on its own row above it at large text), so the phone keeps its nine rows. An access request is answered on its row with the console's verb:
-   "Allow for 8 hours" (the approval sheet's default, the same as the console's: `access.allow.default_minutes` in
-   `docs/contracts/status-terms.json`), "Deny access" and "Other
-   duration…", which opens the sheet.*
-2. **Live contacts.** List live and sleeping agents (both under Ready, unless one is working). Earlier conversations remain reachable through
-   Search › Recent, notifications and `orchestrator://chat/{key}`.
+0. **Calm by default.** A white page and quiet lists. No box around a single thing, no box in a box, no
+   coloured surface without a reason. Colour means one of four things: pine is the action or the selection,
+   amber needs you, red failed or deletes, green is there or working. One filled button per screen, sheet or
+   waiting item.
+1. **First what needs you, with its buttons.** The app opens on Overview: what waits stands on top and is answered
+   there. Below it how much usage is left and who works right now. Nothing on Overview is only a number: every part
+   leads to the page that owns it.
+2. **One list per page, and a search that is always there.** Agents and rooms are one list, hosts are one list. The
+   search field stands under the title, the filter is one button beside it. What a filter hides is said, never silent:
+   a question outside the filter leaves a line with the way back.
 3. **Words, not infrastructure.** No user-visible text names receivers, relays, daemons, slots, the fleet,
    `cxx`, JSON or raw server states, and no raw IDs. A missing value gets a neutral word.
-4. **Every status is glyph + word + colour.** Never colour alone. Text reaches 4.5:1 on its background in
-   both themes (`ContrastTest` computes it from the token table).
+4. **Every state is a word.** The mark at the avatar and the colour repeat it, never the other way round. Text
+   reaches 4.5:1 on its background in both themes (`ContrastTest` computes it from the token table).
+5. **What is rarely needed waits behind one line.** Folder and "Plan first" when starting an agent, technical details in
+   the agent info, Recent at the end of the list (`Disclosure`). The closed line says what is set in there.
 
 ## Terms (glossary)
 
@@ -37,15 +40,15 @@ One word per thing, in every user-visible string of both locales. German uses th
 | English | German | Means |
 | --- | --- | --- |
 | agent, agents | Agent, Agenten | one running agent session |
-| Chats | Chats | the first destination, opening on Agents (Agenten): one list in the sections above |
-| Rooms | Räume | active group, project and host rooms |
-| Needs you | Braucht dich | everything waiting on the user: questions, blockers, access requests, failed sends, starts with an unknown outcome, sign-ins. Replaces "Pending / Offen" (overhaul phase 6, GOV-1); the console says the same. "Pending" is no longer an app term |
-| Working · Ready · Recent | Arbeitet · Bereit · Zuletzt | the other sections of Chats: agents mid-turn; agents that can take a message now (also busy ones, whose word says so, and sleeping ones, which wake on the next message: the console files them under Ready too, slop review D-R4); Recent holds only offline or ended conversations, which the listing rule does not admit today |
+| Overview · Agents · Accounts · Hosts · Settings | Übersicht · Agenten · Konten · Hosts · Einstellungen | the destinations, with the console's names and in its order |
+| Needs you | Braucht dich | everything waiting on the user: questions, blockers, access requests, failed sends, starts with an unknown outcome, sign-ins. The console says the same; "Pending" is not a term of the app |
+| Usage · Working now · At a glance | Verbrauch · Arbeitet gerade · Auf einen Blick | the parts of Overview (the console's "Fleet" is "At a glance" here, see the banned words) |
+| Working · Ready · Recent | Arbeitet · Bereit · Zuletzt | the sections of Agents: agents mid-turn; agents that can take a message now (also busy ones, whose word says so, and sleeping ones, which wake on the next message); Recent holds what is offline or over, folded until it is opened or searched |
 | chat, chats | der Chat, die Chats | one conversation with an agent or in a room |
 | room; Close room; This room is closed; Closed | Raum; Raum schließen; Dieser Raum ist geschlossen; Geschlossen | a multi-agent room and its end |
 | turn; Deliver during the current turn; · now | Turn; Noch im laufenden Turn zustellen; · sofort | one agent turn, and a room question shown to a busy agent at its next step instead of after that turn (`chat_deliver_now`, recipients menu, only with `room_send_timing_protocol`) |
 | All messages · When I'm asked or mentioned · Off | Alle Nachrichten · Wenn ich gefragt oder erwähnt werde · Aus | the three room notification modes (one string set, `inbox_mode_*`) |
-| sign-in; Sign in | Anmeldung; Melde dich … an | a provider account's credentials (Quotas) |
+| sign-in; Sign in | Anmeldung; Melde dich … an | a provider account's credentials (Accounts) |
 | console | Konsole | the web console |
 | pairing, pair | Kopplung, koppeln | linking this device to the Orchestrator |
 | device | Gerät | this phone or tablet |
@@ -61,233 +64,264 @@ the list.
 
 ## Colour (`Palette.kt`)
 
-Brand "calm operations console": slate neutrals, one indigo accent. Card containers are tonal steps, never
-outline borders. Fixed light and dark schemes on every Android version; no dynamic (wallpaper) colour. The
-splash screen, launcher and window background use the same values (`res/values*/colors.xml`).
+The console's palette on Material's roles: a white page on a cool grey canvas, one pine colour. Fixed light and
+dark schemes on every Android version; no dynamic (wallpaper) colour. The splash screen, launcher and window
+background use the same values (`res/values*/colors.xml`).
 
 | Role | Light | Dark |
 |---|---|---|
-| primary / onPrimary | #3B4FD8 / #FFFFFF | #BAC3FF / #102089 |
-| primaryContainer / on | #DFE2FF / #0B1A73 | #2B3CB8 / #DFE2FF |
-| secondaryContainer / on | #DFE1F9 / #171B2C | #3F4357 / #DFE1F9 |
-| surface (page) | #FBFBFE | #121318 |
-| surfaceContainerLowest / Low / (default) / High / Highest | #FFFFFF / #F4F5FA / #EEEFF5 / #E8E9F0 / #E2E3EA | #0D0E13 / #1A1B21 / #1E1F25 / #292A30 / #34343B |
-| onSurface / onSurfaceVariant | #1A1B21 / #45464F | #E3E1E9 / #C6C5D0 |
-| outline / outlineVariant | #767680 / #C6C6D0 | #90909A / #45464F |
-| error / errorContainer / onErrorContainer | #BA1A1A / #FFDAD6 / #93000A | #FFB4AB / #93000A / #FFDAD6 |
-| status.ok / container / on | #1B7347 / #CDEFD9 / #0A3820 | #7FD8A1 / #0F5132 / #CDEFD9 |
-| status.attention (needs you) / container / on | #945500 / #FFDDB5 / #4A2800 | #FFB868 / #5C3A00 / #FFDDB5 |
-| status.warning / container / on | #855D00 / #FFE08A / #3D2B00 | #F2C14E / #4D3800 / #FFE08A |
-| status.idle | #5F616C | #B4B6C2 |
-| status.working | = primary | = primary |
+| primary / onPrimary | #165A43 / #FFFFFF | #8CD4BA / #0A1F19 |
+| primaryContainer / on (selection, own messages) | #E4F1ED / #114536 | #213630 / #B4E4D3 |
+| surface (page) | #FFFFFF | #171C1C |
+| canvas (navigation, around the panel of a wide window) | #EEF1F1 | #0D1112 |
+| card (a panel of rows) / control (a button with an edge, a field) / raised (thumb of a segmented control) | #FFFFFF / #FFFFFF / #FFFFFF | #1C2122 / #272E2F / #3F494A |
+| surfaceContainerLow / (default) / High / Highest | #F4F6F6 / #EEF1F1 / #E7EBEB / #E0E5E5 | #1C2122 / #202627 / #272E2F / #313A3B |
+| onSurface / onSurfaceVariant | #121F21 / #545F69 | #EBF0EF / #A9B4B6 |
+| outline (edge of a field) / buttonEdge (edge of a button) / outlineVariant (hairline) | #727D82 / #C2CBCD / #E2E8E9 | #7F8D90 / #4E595B / #2E3638 |
+| status.attention (needs you) / container / on | #985406 / #FDF2D8 / #733D07 | #F7BC45 / #352918 / #FAD180 |
+| status.attentionFill / on (a number that waits) · attentionMark (a dot) | #FBBD37 / #341D09 · #C77005 | #F7BF45 / #2B1808 · #F7BF45 |
+| error / errorContainer / onErrorContainer | #B62A20 / #FDEFED / #912018 | #F2857D / #3A1F1D / #F8ADA5 |
+| status.ok / container / on | #186D3F / #E6F4ED / #115531 | #4EC17E / #1C3126 / #92DDB3 |
+| status.live (the dot of what is there or working) | #209265 | #4DC792 |
 
-The light `ok`, `attention`, `warning` and `idle` foregrounds are a few lightness points darker than the
-plan's first values (same hue), and dark `idle` is lighter. The plan values stayed below 4.5:1 on their
-containers, on `surfaceContainerHigh` or on `secondaryContainer` (the selected-row tint).
+- **Three kinds of line.** `outlineVariant` is the hairline between rows, around a panel and under a scrolled bar.
+  `outline` is the edge of something to fill in or to choose from: it keeps 3:1 on every surface step and on the tint of a
+  selected row (`ContrastTest`, WCAG 1.4.11), because nothing else says where to tap. `buttonEdge` is the edge of a button:
+  quieter, at least 1.4:1, because its label already says that it is one. Material's default edges are not used.
+- **An engine has no colour.** Its logo names it, in ink on a quiet disc or alone beside a host.
+- `ContrastTest` covers every text pair the app draws, the edges and the dots, and simulates protan, deutan and
+  tritan vision: green, amber and red marks stay apart, and each has its word beside it.
 
-- `outlineVariant` is for dividers and the usage-bar track only (see Exceptions).
-- **Engine identity** (overhaul phase 6, the hybrid direction): one persona set shared byte for byte with the
-  console (`--persona-*`) and the terminal (`hexPersona*`), checked against `docs/contracts/status-terms.json`:
+### Status tones (`StatusTone`) and marks (`StatusDot`)
 
-  | Engine | Light | Dark |
-  |---|---|---|
-  | Codex (teal) | #007C8F | #3FC4DE |
-  | Claude (violet) | #6F2E9E | #9D74FB |
-  | Grok (olive) | #78775E | #9B9931 |
-  | Kimi (magenta) | #9D155E | #CD79C2 |
-
-  `ContrastTest` requires, in each theme: at least 3:1 on every surface step and on `secondaryContainer`, also as
-  the logo on its own tint; CIEDE2000 ≥ 15 from every status foreground (ok, attention, warning, error, idle), the
-  muted ink, the outline, body text, the primary and the other engines; and, simulated for protan, deutan and
-  tritan vision (Machado 2009, severity 1.0, in linear RGB), ΔE ≥ 8 from attention, warning and error and ≥ 6
-  from ok, primary, the muted inks (idle, onSurfaceVariant, outline) and the other engines. Grok was re-picked for that floor: the earlier olive `#C0CA48` was under ΔE 1 from the amber
-  warning for protan vision. The light Grok was re-picked again (`#78775E`) for the
-  success floor. Grok's margins are recorded in the test (light 3.12:1, ΔE 19.1 from warning, CVD 15.1;
-  dark 3.28:1, 18.9, 12.5). The thinnest new margin is the dark Claude logo on its own tint, 3.02:1.
-  Used as a 12 % avatar tint behind the engine logo (`Palette.ENGINE_TINT_ALPHA`; at 16 % the light Grok logo
-  fell to 2.96:1 on its own tint over `secondaryContainer`) and as the quota header accent, always together
-  with the logo. A persona colour means engine identity only, never a state.
-  Small inline logos (16 dp, host rows and chips) stay monochrome in `onSurfaceVariant`: at that size the
-  shape names the engine and a tint would read as a status colour.
-- Outlined buttons (answer chips, secondary actions) draw their edge in `outline` via
-  `outlinedButtonBorder()`, never the Material default `outlineVariant`: it must keep 3:1 against every
-  surface step and the selected-row tint (`ContrastTest`, WCAG 1.4.11).
-
-### Status tones (`StatusTone`)
-
-The only source of state colour in screens; literal colours are not allowed.
+The only sources of state colour in screens; literal colours are not allowed.
 
 | Tone | Glyph | Colour | Used for |
 |---|---|---|---|
-| `Ok` | check circle | status.ok | A finished, proven good result (Unlimited, a healthy pool, Allowed); never a normal state such as Ready |
-| `Attention` | "!" (`AppIcons.Attention`) | status.attention | Needs you: questions, approvals, sign-ins; the same "!" as the console and the terminal |
-| `Warning` | warning | status.warning | Something the operator may have to act on and that does not fix itself (partial engines, a closed window, a rate limit); never Busy, an open access window or near quota |
-| `Error` | error | error | failures, not sent, a sign-in or no usable account (Quotas) |
-| `Idle` | bedtime | status.idle | Sleeping, paused |
-| `Working` | clock / pulsing ring | primary on primaryContainer | Working |
-| `Info` | — | primary on **secondaryContainer** | quiet facts (quieter than errors in dark) |
-| `Neutral` | — | onSurfaceVariant on surfaceContainerHigh | everything else, including the normal state (Ready, Nothing needs you, "Sign-in OK") and what resolves by itself: Busy, an offline host, an open access window, a Tight pace, near quota, an account at its limit, a Reconnecting banner, Setting up and Installing. Too hot is the one pace that takes the warning tone (D-17). Host avatars use this one neutral tone |
+| `Ok` | check circle | status.ok | A finished, proven good result (Unlimited, Allowed) and the calm lead of Overview ("Nothing needs you right now", as on the console); never a normal state such as Ready |
+| `Attention` | "!" in a circle | status.attention | Needs you: questions, approvals, sign-ins; the same "!" as the console and the terminal |
+| `Warning` | "!" in a circle | status.attention | Something the operator may have to act on and that does not fix itself (a pace too hot, an app switched off on the server); never Busy, an open access window or near quota |
+| `Error` | cross in a circle | error | Failures, not sent, a sign-in, no usable account |
+| `Working` | — | status.ok | An agent mid-turn |
+| `Idle`, `Info`, `Neutral` | moon, "i", — | onSurfaceVariant | Everything else, including the normal state (Ready) and what resolves by itself: Busy, an offline host, an open access window, a Tight pace, near quota, an account at its limit, a Reconnecting banner, Setting up and Installing |
+
+| Mark at an avatar or before a host | Means |
+|---|---|
+| green dot in a soft ring | at work; three rings go out, then one stays still |
+| green dot | there (Ready, Busy) |
+| hollow dot | asleep; an offline host |
+| amber dot | waits for you, whatever it does |
+| red dot | failed |
+| no mark, pale logo | offline or ended |
 
 **Operator rule C1:** a warning colour, a count or a highlight exists only when the operator must act. What
 repairs or resolves itself (offline, an open access window, a Tight pace, near quota, an account at its limit, reconnecting) is a plain
 status word: neutral tone, no chip, no banner, no badge. The "i" glyph (`AppIcons.Info`) is for plain notices
 only, never for Needs you.
 
-Presence marks on avatars: Working = pulsing primary ring (alpha 0.6–1.0, 2 s; static with animations
-off), Ready = green dot, Busy = muted outline, Sleeping = hollow idle dot, Offline/Ended = dimmed avatar.
-`docs/contracts/agent-states.json` now gives Busy and the "Open question" marker the muted tone
-(operator rule C1: held messages go out when the turn ends), and the web console follows it; the app
-now shows Busy in the neutral tone too. "Not sent" is a delivery word, not a Needs
-you kind, in the contract (`needs_kind.not_sent` was removed; the app never read it).
+`docs/contracts/agent-states.json` gives Busy and the "Open question" marker the muted tone (operator rule C1:
+held messages go out when the turn ends). "Not sent" is a delivery word, not a Needs you kind.
 
 ## Type (`Type.kt`)
 
-Inter (variable, bundled, OFL); `tnum` for numbers (`.tabular`); system monospace for code.
+Hanken Grotesk (variable, bundled, OFL), the console's typeface. JetBrains Mono (bundled, OFL) only for
+identifiers, folders, commands and code (`TextStyle.monospace`), never for a label or a number.
 
 | Style | Size | Weight |
 |---|---|---|
-| titleLarge (app bar) | 22/28 sp | semibold |
-| titleMedium (row title) | 16/22 | semibold |
-| titleSmall | 14/20 | semibold |
-| bodyLarge (chat) | 16/24 | regular |
-| bodyMedium (row second line) | 14/20 | regular |
-| bodySmall (banner, captions) | 13/18 | regular |
-| labelLarge | 14/20 | medium |
-| labelMedium (chips, delivery word) | 12/16 | medium |
+| headlineMedium / headlineSmall (pairing, start-up) | 28/34, 24/30 sp | 650 |
+| titleLarge (app bar, sheet title) | 22/28 | 650 |
+| titleMedium (row title, dialog and panel title) | 17/22 | semibold |
+| titleSmall (a number that matters) | 15/20 | semibold |
+| bodyLarge (chat, rows of a sheet) | 17/25 | regular |
+| bodyMedium (row second line, menus) | 15/21 | regular |
+| bodySmall (banner, captions) | 14/19 | regular |
+| labelLarge (buttons) | 15/20 | semibold |
+| labelMedium (chips, times, delivery word) | 13/17 | medium |
 | labelSmall | 12/16 | medium |
 
-The floor is 12 sp; there is no 11 sp anywhere. **Section headers** use labelMedium with +0.5 tracking,
-sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
+Hanken's lower case is a tenth smaller than Inter's or Roboto's at the same size, so the reading sizes sit one step
+above Material's defaults. The floor is 12 sp. **Section headers** use labelMedium semibold in the muted ink, sentence
+case, never all-caps (`SectionHeader`, `Typography.sectionHeader`). No word takes a hyphen at normal text; from font scale 1.3
+(`LargeTextTypography`) a long German word gets one, because it would break mid-word without it.
 
 ## Shape and spacing (`Shape.kt`, `Tokens.kt`)
 
 - Spacing on a 4 dp grid: `Space.s1..s8` = 4, 8, 12, 16, 20, 24, 32, 40. `Space.half` = 2 dp, only for the
   gap between a row's text lines and between list rows.
 - Gutters: 16 dp on phones, 24 dp from 600 dp (`Layout.gutter`).
-- Shapes: chips 8, cards and row containers 12, bubbles 18, sheets and FAB 28, pills for search and
-  composer fields.
-- Avatars: 40 dp in rows (`Size.AvatarRow`), 32 dp in the app bar (`Size.AvatarBar`).
+- Radii grow with the thing (`AppShape`): small parts 6, chips 8, buttons, fields and rows 12, panels
+  16, bubbles 18, sheets and dialogs 24. The composer is the one rounder field (20).
+- Buttons and fields are 44 and 48 dp high; Material adds the rest of the 48 dp target around a button.
+- Avatars: 40 dp in rows (`Size.AvatarRow`), 36 dp in the bar of a chat (`Size.AvatarBar`), 28 dp beside a message in a
+  room (`Size.AvatarMessage`).
 - `Size.TouchMin = 48.dp` is a token, never a literal.
 - Row min height 64 dp (`heightIn(min)`, never fixed).
-- Max content widths: forms and sheets 640, chat timeline 760, lists 960 in a single pane, quotas grid
-  1280. A screen with a centred column passes the same width to `AppScaffold(contentMaxWidth)`, so its
-  back arrow and title line up with the column.
+- Max content widths: forms and sheets 640, chat timeline 760, lists 960 in a single pane, Overview 1280. The column keeps
+  the gutter inside it, and a page passes the same width to `AppScaffold(contentMaxWidth)`: title, back arrow and content
+  start on one line at every window size.
 
 ## Components (`ui/components/`)
 
-- `AppScaffold`: each pane's own top bar, the link banner under it, and the Settings avatar as the last
-  action on top-level screens. Detail screens have a back arrow and no avatar.
-- `LinkBanner`: a thin tonal strip with glyph, sentence and Retry where it helps; announced politely.
-  At large text, Retry goes under the sentence.
-- `InboxRow`: the one row of the Inbox, Search and Hosts lists (anatomy below). The selected row in a
-  two-pane window is tinted `secondaryContainer` and announced as selected.
-- `PresenceAvatar`, `RoomAvatar`, `EngineLogo`. One avatar rule: an agent is always its engine logo on the
-  persona tint (`PresenceAvatar`), in the list and in the chat header alike; there are no initials on hashed
-  hues, which read as a state or an engine they are not.
-- `StatusChip` (filled, glyph + word), `StatusWord` (unboxed), `HostChip`.
-- `DeliveryLabel`: delivery glyph + word (§ delivery vocabulary in `android-companion.md`). A visible word
-  is the node's description; a glyph alone carries the word as its state description.
-- `UsageBar`: 8 dp bar on the `outlineVariant` track; "no reading" is an outlined empty track, never 0 %.
-  Coloured by consequence, as the console's `quota_colour`: warning (server `warn`, else 80 %) and danger
-  (`critical`, else 95 %) only while no account of the engine has room (server pool `near_quota`,
-  `pool_near_quota` or `no_usable`); while another account has room a full bar stays the calm primary and the
-  account says why in words ("At limit · back 16:40"). The detail sheet's bars take the engine colour as their calm
-  fill and `surfaceContainerHighest` as track (see Exceptions).
-- `UsageRing` (Quotas, 2026-12-20): ring gauges, drawn on a canvas and decorative (the text beside them is the
-  semantic node: same sentence and `progressBarRangeInfo` as the bar). An account row shows the long window
-  (week, period) as the outer ring around the short one (5 h), numeral = the fullest current reading, and one legend
-  line per window; the even-pace tick on the outer ring sits at `used − pace_mark` and exists only with a `pace_mark`
-  and a current long reading. An engine with several accounts and a pool reading shows a pool ring in its tinted
-  header (`Palette.ENGINE_TINT_ALPHA`), and a row of engine dials (logo in the ring, pool percentage) sits under the
-  summary strip from two engines on; a tap on a dial scrolls to the engine. The fill is the engine's colour: identity,
-  never a status. Warning and danger come only from the consequence rule of the bar above (rule C1). "No reading" is a
-  dashed empty ring, a stale reading a faded fill with its "last known" caption, a non-zero reading keeps a 1.5 % sliver.
-  From font scale 1.3 the rings, the dials and the pool ring give way to the linear bars (the numeral no longer fits
-  the hole); the sheet shows the same ring as a hero above its exact bars.
-- `SectionHeader`, `Skeleton` rows, the empty/error states in `States.kt`, `Dialogs`. `ConfirmDialog`
-  shows a spinner and its busy word ("Wird gestoppt…") in the confirm button while the action runs.
-- Status lines read "Word · fact" with the Inbox separator (" · "), e.g. a host row's
-  "Offline · Zuletzt gesehen vor 2 Std.".
-- **Status and engine glyphs scale with text** (FR-33): a status glyph or engine logo beside a word is sized
-  `glyphSize(base)`, the base times the font scale up to 1.5, so at 2.0 it stays at least 0.75 of the cap height
-  of the word and sits centred on the word's first line (`StatusChip`, `StatusWord`, host status lines, engine
-  logos beside text). Logos inside a fixed 40 dp avatar do not scale.
-- A badge is never colour alone: the Settings avatar's badge carries "!" and the button names the reason.
-- `AppIcons`: every icon (Material Symbols Rounded). Screens never import `Icons.*`.
+**Frame**
+
+- `AppScaffold`: each page's own bar, the title at the left, the page's one action at the right (`HeadButton`: filled, on
+  a phone the glyph alone), the search or the tabs pinned under it, then the link banner. The bar has the page's colour; a
+  hairline shows once content lies beneath. There is no floating button.
+- `LinkBanner`: a thin strip with glyph, sentence and Retry where it helps; announced politely. Grey while the app
+  helps itself, amber or red only when somebody has to act. At large text, Retry goes under the sentence.
+- `ShellFrame` (`navigation/`): the bottom bar or the rail on the canvas (in a window lower than the rail, such as a phone on
+  its side, the product's mark gives way and the entries scroll); a wide window shows the page as one rounded
+  panel beside the rail, as on the console. The panel reaches down to the window's edge; under the gesture bar each
+  screen keeps its own last lines clear (`AppScaffold`'s bottom padding).
+
+**Lists and panels**
+
+- `ListTools`: search field and filter button, with a chip for each thing the filter narrows. The menu (`MenuHeading`,
+  `MenuChoice`) shows what a choice would list. `ListEmpty`: one sentence and the way on, in the flow of the list.
+- `InboxRow`: the one row of Agents and Search (anatomy below), without a line or a box. The selected row of a two-pane
+  window is tinted `secondaryContainer` and announced as selected.
+- `Panel`, `PanelRow`, `RowDivider`, `PanelTitle`: rows that belong together (what needs you, usage, settings) on one sheet
+  with a hairline edge and hairlines between them. The only box of the app. `MoreLink` at the title's right end leads to the
+  page that owns the part ("All accounts ›").
+- `SectionHeader`: a word and a count above a part of a list; amber only for Needs you. `GroupBand`: the grey band of a table
+  (hosts by Offline and Online).
+- `FactList`, `Fact`: what something is, one line per fact, its name muted at the left. `StackBar`: how a whole divides, in
+  the words beside it and as one bar.
+- `PresenceAvatar`, `RoomAvatar`, `MarkedAvatar`, `EngineLogo`, `StatusDot`. An agent is its engine's logo on a quiet disc, a
+  room a rounded square with the sign of its kind, each with the mark of its state at the edge. A host has no avatar: a dot
+  and its full name in monospace (`HostName`). There are no initials except the signed-in person's in Settings.
+
+**Controls**
+
+- `PrimaryButton`, `SecondaryButton`, `QuietButton`: filled, with an edge, plain text. `danger` turns them red.
+  `flush` lets a text button that opens a line, alone or wrapped below other buttons, start where they start.
+  Material's buttons are never used directly.
+- `AppField`: the label above the field, one quiet line or the error under it, all in one node. `SelectField`: the console's
+  select, a field that opens its choices. `OptionChip`: one of a few choices side by side, the chosen one with a pine edge.
+  `SegmentedControl`: two to four views or values, the thumb slides to the choice. `AppMenu`: a white sheet with a hairline,
+  rows in reading weight.
+- `FormSheet`: a sheet that asks for something. Title and buttons stand still, the form between them scrolls, everything
+  stands above the keyboard; the button that acts is the last one at the right. `AppSheet` with `SheetTitle` is every other
+  sheet; every sheet has a visible way out beside its title.
+- `ConfirmDialog` names what happens in its button and shows a spinner and its busy word ("Wird gestoppt…") while the
+  action runs.
+
+**States**
+
+- `Notice`: what stands in the way on a page, one sentence and the buttons that settle it. Only for something a person has to
+  act on. `InlineError`: a read that failed, with Retry; it never hides what is still there. `StatusWord` is glyph and word in
+  a row. Plain words are the rule: there are no filled status chips.
+- `DeliveryLabel`: delivery glyph + word (§ delivery vocabulary in `android-companion.md`). A visible word is the
+  node's description; a glyph alone carries the word as its state description.
+- `UsageMeter` / `UsageBar`: name and percentage in front, "resets in …" at the other end, a 6 dp bar under them. The fill is
+  pine; it turns amber or red only where the server says that a limit has a consequence, and an account says why in words
+  ("At limit · back 16:40"). A small tick marks the time passed in the period: used less than that, and it lasts; the line
+  "Time passed in the period" explains it once per page. "No reading" is a dashed empty track, never 0 %; a stale reading is a
+  faded fill with its "last known" caption; a non-zero reading keeps a 1.5 % sliver. The bar is decorative, the words beside
+  it are the semantic node with `progressBarRangeInfo`.
+- `Skeleton` rows, the empty and error states in `States.kt`.
+- Status lines read "Word · fact", e.g. "Online · last contact 2 minutes ago".
+- **Glyphs scale with text** (FR-33): a status glyph or engine logo beside a word is sized `glyphSize(base)`, the base
+  times the font scale up to 1.5, so at 2.0 it stays at least 0.75 of the cap height of the word and sits centred on the
+  word's first line. Logos inside a fixed avatar do not scale.
+- A badge is never colour alone: it carries a number or "!", and its description says why it is there.
+
+## The pages
+
+The parts of each page, top to bottom, as on the console:
+
+| Page | Parts |
+|---|---|
+| Overview | one sentence (what needs you, or that nothing does) · Needs you with its buttons · Usage per engine: both windows, next reset, pace · Working now, the longest running first · At a glance: hosts, agents, usable accounts |
+| Agents | search and filter · Needs you · Working · Ready · Recent (folded) |
+| A chat | bar with face, name and what it does now, info button, menu · timeline · the open question above the field · the field |
+| Accounts | one tab per engine with its verdict · the accounts, both windows each · pace · where the engine runs · an account's sheet |
+| Hosts | one sentence · search and filter · the open window of all hosts · Offline and Online, a group with something to do first · a host's page: state, agents there, access, facts |
+| Settings | who is signed in · notifications · appearance · dictation · this device · help and about · sign out |
+| Start agent | host · engine · instruction · more options (folder, plan first) |
+| Access request | who asks, since when, from where · for how long · deny or allow |
+
+- **An own message** stands at the right on pine tint; **what others write** stands on the page itself, without a bubble, with
+  its author's face once per group. An important message has an amber edge. An open question is a card above the field.
+- **A time** stands beside a message, not in it. In a chat with one agent a pause of 15 minutes and more gets the time in the
+  middle; in a room every group carries its own.
+- **Settings** put a value at the right of its name; at large text it goes below.
 
 ## Row anatomy
 
 ```
-[avatar 40dp + presence mark]  Title (2 lines max)   time  (unread)
-                               second line: question · working · "You: …" + delivery · last message
+[face 40dp + mark]  Name  host                         time or how long  (unread)
+                    State · what it does, or the last message (one line)
+                    [answer] [answer]                  only for a question that fits
 ```
 
-- Agent rows use the engine logo on its persona tint with a presence mark, the same avatar as the chat header.
-  The host is shown in chat details. Room rows use a group glyph, member counts and the last event.
+- An agent is its launch name; its host stands muted beside it, its task is the title of the chat's info and part of the
+  header there. Until an agent has said something, its task is its line. Ready needs no word: the mark and the section say it.
+- A question with fixed answers is answered in its row on Overview and in Agents. A long one (over 400 characters on Overview,
+  200 in Agents) is opened: choices never stand under half a question. Nor do they stand there while the agent is busy.
+- A host row is a dot, the full name in monospace and the engines at its right; below it one quiet line, or in amber what
+  it waits for and its button.
 - At font scale ≥ 1.3 (`Layout.largeText`) the avatar is top-aligned, the title may take three lines, the
   time moves to its own line and side-by-side layouts stack.
 - Text on fixed-size chrome (navigation labels and badges, the room avatar badge) grows only up to 1.3×
-  (`cappedSp`) and stays on one line. The same words are in the content description.
-- **Chat header** (FR-32): the title wraps to two lines in the app bar, which grows to hold it and the status
-  line. At font scale ≥ 1.3 the bar keeps only the avatar and back arrow, and the whole title (up to four
-  lines) and the status sit in a strip under it; the host is in the agent info sheet, not a chip. The composer
-  keeps the mic beside Send while text exists, so dictation appends to it.
+  (`cappedSp`) and stays on one line. The same words are in the content description. From 1.3 the rail is wider, so its
+  longest label ("Einstellungen") is whole.
+- A button's label breaks between words and never inside one; at large text it may take two lines, so what a
+  button does ("Allow for 8 hours") is never cut off.
+- **Chat header** (FR-32): name and state stand on two lines beside the face. At font scale ≥ 1.3 the bar keeps only the
+  face and the back arrow, and the whole title and the status sit in a strip under it. While the keyboard is up, the strip
+  gives way: the title stands on one line in the bar, so a question and the field keep their room. The field keeps the mic
+  beside Send while text exists, so dictation appends to it.
 
 ## Navigation and window classes
 
 | Class | Navigation | Layout |
 |---|---|---|
-| Compact (< 600 dp) | bottom bar | single pane; detail screens cover the bar |
-| Medium (600–839 dp) | rail | single pane, content max-width centred |
-| Expanded (≥ 840 dp) | rail | Chat list (a third of the width, 340–420 dp) + conversation; Hosts list + detail; Quotas 2-column grid |
+| Compact (< 600 dp) | bottom bar | single pane; a chat covers the bar |
+| Medium (600–839 dp) | rail | single pane, content max-width centred; engine tabs take the width their verdict needs and scroll |
+| Expanded (≥ 840 dp) | rail | Overview in two columns; Agents list (a third of the width, 340–420 dp) + chat; Hosts list + host; Accounts with both windows of an account side by side |
 
-- Destinations in order: **Chats · Quotas · Hosts**, each only with its capability; none when only one
-  is left. Each pane has its own top bar.
+- Destinations in the console's order: **Overview · Agents · Accounts · Hosts · Settings**. Overview and Settings are always
+  there, the others only with their capability. Projects are on the console only; Accounts have their place in the bar.
 - **Badges** (operator rule C1: only what the operator can act on):
-  - Chats shows the count of the Needs you section (attention tone), counting only what this operator can act
-    on (operator decision D-8): an agent waiting for an answer counts only with `agent_portal.manage`. Without it
-    the agent still stands in Needs you, but the tab has no count.
-  - Quotas shows an error badge with "!" for a sign-in, a failed sign-in or an engine without a usable account,
-    and nothing else: near quota, a pace and an account at its limit do not raise it.
-  - Hosts shows the count of hosts in Needs attention (attention tone), by the console's rule (`hostAttention`):
-    only calls to action, which are a waiting access request this device may answer and a host not installed
-    yet (added, never contacted: offline, no daemon, no last contact; its row says "Not installed yet · Run the
-    install command on the machine"). The section and the badge use one function (`hostsNeedingYou`). Offline,
-    an open access window and daemon problems are not counted; Offline stays a plain status word.
-  - The Hosts list leads with the verdict, in the console's words and fact order (`hostsVerdict`): "2 hosts need
-    attention" with the attention `!` glyph in the attention tone, or "Nothing needs attention" in muted ink, then
-    the muted facts "3 offline · 5 of 9 online". Offline means seen before and gone now (D-24, the console's
-    Offline filter): a host not installed yet waits under Needs attention and counts as neither offline nor
-    online, so the facts never call it offline while its row says "Not installed yet". The per-status counts ("ready · busy · without remote start") are
-    gone (slop review A-2).
-  - **Open access** (slop review A-3, D-R3) is no counted section, card or chip. The host row says it in muted
-    words ("Open access · until 2:53 PM"); End and Extend +1 h live in the host detail (Access). The fleet window
-    belongs to no host: it is one muted line under the verdict ("Open access for all hosts · until …") with
-    "End access for all hosts" (confirmed).
-  - An access request is the contract's "Access request" chip with the `!` glyph in the attention tone (not a shield,
-    not "Access requested").
-  - Waiting approvals count towards Needs you as well.
-  - Quotas (slop review A-1, A-5, A-6): an account whose sign-in is fine says "Sign-in OK" as plain muted text, with
-    no mark and no colour; an engine whose pool is fine shows no chip (a green OK per engine under "Nothing needs
-    you" claimed success nobody asked for). The account in use is marked by its "In use · N sessions" chip alone (status-terms `account_now.in_use`, 2026-12-15): no tint and no
-    leading rail. The approval sheet says "Waits 10 more minutes" (whole minutes, rounded up) and never prints seconds.
-- The Settings avatar ends every top-level app bar; Search sits in the Chats app bar. Agents provides the extended Start agent button.
+  - Overview has none: it is the page the others are counted on.
+  - Agents shows how many agents wait for an answer this device may give (operator decision D-8), and failed sends and starts
+    of one's own.
+  - Accounts shows how many need a sign-in, or a red "!" when no account of an engine can work. Near quota, a pace and an
+    account at its limit do not raise it.
+  - Hosts shows how many need you by the console's rule (`hostsNeedingYou`): a waiting access request this device may answer
+    and a host not installed yet. Offline and an open access window are not counted.
+  - Settings shows an amber "!" while notifications of this server are blocked on the device.
+- **Open access** is no warning. The host's row says it in muted words ("Open access until 14:53"); End and Extend stand on the
+  host's page. The window of all hosts is one line above the list with "End access for all hosts" (confirmed).
+- **Offline** means seen before and gone now. A host not installed yet waits for you and counts as neither offline nor online.
+- Links and notifications open the page that can act: an approval its sheet, a question its chat, several waiting things
+  Overview, several messages Agents.
+- **A turned or folded window forgets nothing.** Search, filter, the open host or chat and the place in the list stay. What a
+  page remembers hangs on its place in the tree, so `ShellFrame` has one place for the content in every class, and what a list
+  is narrowed to lives above the place that moves between one pane and two (`InboxUiTest.theSearchStaysWhenTheWindowIsTurned`,
+  `HostsUiTest.aHostChosenBesideTheListStaysOpenInANarrowWindow`).
 
 ## Motion (`Motion.kt`)
 
 - Fade-through between tabs (200 ms). Shared axis X (250 ms, emphasised decelerate) from list to detail on
   phones; a cross-fade (180 ms) inside the two-pane detail.
-- Delivery glyphs cross-fade. The Working ring pulses (2 s). Quota bars and rings animate (450 ms; a ring sweeps from 0 when it first appears, the inner ring 90 ms later).
+- A selection slides to its new place (navigation pill, segmented control; 280 ms). Delivery glyphs cross-fade. Usage bars
+  grow to their value (450 ms).
+- The dot of an agent at work sends out three rings (2 s each) and then keeps one still: it says "alive" without asking
+  for attention for ever.
 - Everything honours the animator duration scale; with animations off, the static state shows.
 - Haptics: Confirm on Allow and Send, Reject on Deny and Stop.
 
 ## Icons (`AppIcons`)
 
-Chats = Forum, Quotas = Speed, Hosts = Dns, Settings = the user's avatar, Room = Groups, Search = Search.
-Delivery: Schedule (clock), CloudOff, ErrorOutline, Check, Send (arrow), DoneAll (double check), Reply,
-Undo, Close. Conversation: AttachFile, PhotoLibrary, PhotoCamera, InsertDriveFile, StopCircle, Warning
-(filled, inline), KeyboardArrowDown/Up (inline disclosure). Engine logos are `res/drawable/ic_engine_*.xml`
-(Codex, Claude, Grok, Kimi). Notification small icons: one per channel.
+The console's drawings (Lucide, ISC licence): 24 dp grid, 2 dp line, round ends. `AppIcons` names them by meaning, so
+one word has one icon everywhere (the destinations, search, the delivery states, stop); `Lucide.kt` holds the paths, written by
+`mobile/android/tools/icons/lucide.mjs` from the console's `@lucide/svelte`. Screens never import an icon set directly. Engine logos are
+`res/drawable/ic_engine_*.xml`, the console's marks (Codex: Simple Icons, CC0; Claude and Grok: Lobe Icons, MIT; Kimi:
+drawn for the console), always in ink. Notification small icons: one per channel. The
+launcher icon, the splash screen and `BrandMark` are the console's mark.
 
 ## Light and dark
 
@@ -296,7 +330,8 @@ branch on the theme except through tokens.
 
 ## Review
 
-UI changes are checked against this file with emulator screenshots (`harness/Screenshots.kt`,
+A new or changed page is laid beside the same page of the console at 390 px width before it counts as done (the structure,
+not only the colours). UI changes are checked against this file with emulator screenshots (`harness/Screenshots.kt`,
 `compose.screenshot(...)`) on the `lm-tablet` AVD as a tablet and as a 411×891 dp phone, light and dark,
 font scale 1.0 and 2.0, and run through the fleet slop review before release.
 `mobile/android/tools/screens/capture-all.sh` captures every screen and state for the named configurations
@@ -311,12 +346,10 @@ click action that is wholly on screen. Compose widens every hit area under 48 dp
 crowding: the control's 48 × 48 dp target, centred on its laid-out bounds, must not reach into another control
 that is not its ancestor or descendant (WCAG 2.5.8 spacing). The list of offenders goes beside the frame as
 `<frame>.targets.txt` ("n below 48.0 dp of m controls") and fails the test when it is not empty. `TOUCH_TARGETS=report` only writes the lists. The review sets also carry dark frames
-of Chats, a conversation, an access request, Quotas and pairing.
+of Overview, Agents, a chat, an access request, Accounts, Hosts and pairing.
 
 ## Exceptions
 
 | Rule | Exact surface | User need / alternative | Verification | Decision | Review or removal condition |
 | --- | --- | --- | --- | --- | --- |
-| Principle 3 (no raw IDs) | Inbox, Search and conversation titles of an agent with neither launch name, task nor session name: "Session 3f1c2d4e" (first eight characters of the session id) | Several unnamed sessions on one host and folder must stay distinguishable in the list; a neutral word ("Unnamed session") would show identical rows. Alternative: the neutral word, which remains the fallback when no id is known. | `InboxUiTest.unnamedSessionsAreToldApartByTheirShortId`, screenshot `inbox-unnamed-sessions` | Android 1.0 AN1, 2026-11-30 (coordinator decision on the AN1 design review) | Remove when every agent carries a launch name or task title |
-| `outlineVariant` is for dividers only | `UsageBar` track (Quotas account rows and detail sheet) | The track must be one step darker than the row so the bar keeps its scale; an empty reading is the outlined track, never 0 %. Alternative: a surface container step as track. | `QuotasUiTest` screenshots, light and dark | Android 1.0 AN3, 2026-11-30 (reported as an exception by AN3) | Remove if a container step serves as track on every row background |
-| `surfaceContainerHighest` as a ring track | `UsageRing` and the sheet's engine-coloured `UsageBar` | The engine colour must reach 3:1 against its track (non-text contrast): on `outlineVariant` the light Grok and the dark Claude persona stay under 3:1, on `surfaceContainerHighest` every persona passes in both themes. Alternative: none that keeps the engine colour. | `ContrastTest.everyEngineColourIsAGraphicOnTheRingTrackAndOnTheRingNumeralTint`; screenshots of Quotas light and dark | Android Quotas ring gauges, 2026-12-20 | Remove if the personas change so that `outlineVariant` passes |
+| Principle 3 (no raw IDs) | Agents, Search and chat titles of an agent with neither launch name, task nor session name: "Session 3f1c2d4e" (first eight characters of the session id) | Several unnamed sessions on one host and folder must stay distinguishable in the list; a neutral word ("Unnamed session") would show identical rows. Alternative: the neutral word, which remains the fallback when no id is known. | `InboxUiTest.unnamedSessionsAreToldApartByTheirShortId`, screenshot `inbox-unnamed-sessions` | Android 1.0 AN1, 2026-11-30 (coordinator decision on the AN1 design review) | Remove when every agent carries a launch name or task title |

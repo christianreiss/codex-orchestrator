@@ -66,10 +66,10 @@ class ApprovalsUiTest {
     /** 0.x reviewed from a chat row; 1.0 has one decision UI, the ApprovalSheet. */
     @Test fun chatAndReviewApproval() {
         review()
-        compose.onNode(hasText(context.getString(R.string.approval_from, "192.0.2.42")) and hasAnyAncestor(hasTestTag("sheet-approval"))).assertExists()
+        compose.onNode(hasText("192.0.2.42", substring = true) and hasAnyAncestor(hasTestTag("sheet-approval"))).assertExists()
         compose.onNode(hasText("edge.example.org") and hasAnyAncestor(hasTestTag("sheet-approval"))).assertExists()
         compose.screenshot("approval-sheet")
-        compose.onNodeWithTag("approval-allow").performScrollTo().performClick()
+        compose.onNodeWithTag("approval-allow").performClick()
         compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }
         // The own decision is confirmed with host and deadline before the sheet closes.
         compose.waitForTag("approval-done", 5_000)
@@ -94,7 +94,7 @@ class ApprovalsUiTest {
         server.liveBlocked.set(true)
         server.dropLive()
         compose.waitForTag("approval-offline")
-        compose.onNodeWithTag("approval-deny").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("approval-deny").assertIsNotEnabled()
         compose.onNodeWithTag("approval-allow").assertIsNotEnabled()
         compose.screenshot("approval-offline")
         fleet.request = false
@@ -121,7 +121,7 @@ class ApprovalsUiTest {
         Assert.assertTrue("8 h is selected", compose.selected("approval-duration:480"))
         Assert.assertFalse(compose.selected("approval-duration:60"))
         compose.onNode(hasText(context.getString(R.string.approval_allow, context.getString(R.string.approval_duration_480_long))), useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("approval-allow").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("approval-allow").assertIsEnabled().performClick()
         compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }
         Assert.assertEquals(480, JSONObject(decisions("approve").single().body).getInt("duration_minutes"))
         compose.waitGone("sheet-approval")
@@ -132,7 +132,7 @@ class ApprovalsUiTest {
         compose.onNodeWithTag("approval-duration:15").performScrollTo().performClick()
         Assert.assertTrue(compose.selected("approval-duration:15"))
         compose.screenshot("approval-15min")
-        compose.onNodeWithTag("approval-deny").performScrollTo().performClick()
+        compose.onNodeWithTag("approval-deny").performClick()
         compose.waitUntil(10_000) { decisions("deny").isNotEmpty() }
         compose.waitGone("sheet-approval")
         Assert.assertTrue(decisions("approve").isEmpty())
@@ -145,7 +145,7 @@ class ApprovalsUiTest {
             .setClass(context, MainActivity::class.java))
         compose.waitForTag("approval-handled", 20_000)
         compose.screenshot("approval-handled")
-        compose.onNodeWithTag("approval-close").performClick()
+        compose.onNodeWithTag("sheet-close").performClick()
         compose.waitGone("sheet-approval")
     }
 
@@ -153,14 +153,14 @@ class ApprovalsUiTest {
     @Test fun forbiddenDecisionPointsToTheConsoleWithoutRetry() {
         server.respond("POST", "/approvals/42/approve") { CompanionTestServer.error(403, "forbidden") }
         review()
-        compose.onNodeWithTag("approval-allow").performScrollTo().performClick()
+        compose.onNodeWithTag("approval-allow").performClick()
         compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }
         compose.waitForTag("approval-error", 5_000)
         compose.onNode(hasTestTag("approval-error") and hasText(context.getString(R.string.approval_error_forbidden)), useUnmergedTree = true).assertExists()
         // Allow and Deny cannot succeed any more: the console action and Close replace them.
         Assert.assertFalse("no Allow after a definitive refusal", compose.has("approval-allow"))
         Assert.assertFalse("no Deny after a definitive refusal", compose.has("approval-deny"))
-        compose.onNodeWithTag("approval-console").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("approval-console").assertIsDisplayed()
         compose.screenshot("approval-forbidden")
         Assert.assertTrue("the sheet stays open to read why", compose.has("sheet-approval"))
     }

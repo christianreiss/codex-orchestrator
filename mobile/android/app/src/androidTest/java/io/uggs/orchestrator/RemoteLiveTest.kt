@@ -72,7 +72,7 @@ class RemoteLiveTest {
                 compose.onNodeWithTag("pair-connect").performClick()
                 compose.waitUntil(30_000) {
                     compose.onAllNodes(hasTestTag("pair-not-now")).fetchSemanticsNodes().isNotEmpty() ||
-                        compose.onAllNodes(hasTestTag("screen-inbox")).fetchSemanticsNodes().isNotEmpty() ||
+                        compose.onAllNodes(hasTestTag("screen-overview")).fetchSemanticsNodes().isNotEmpty() ||
                         compose.onAllNodes(hasTestTag("screen-hosts")).fetchSemanticsNodes().isNotEmpty()
                 }
                 if (compose.onAllNodes(hasTestTag("pair-not-now")).fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("pair-not-now").performClick()

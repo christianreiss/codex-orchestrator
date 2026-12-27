@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +35,7 @@ import io.uggs.orchestrator.core.model.QuotaPolicy
 import io.uggs.orchestrator.core.model.QuotaPolicyResponse
 import io.uggs.orchestrator.domain.findAccount
 import io.uggs.orchestrator.feature.hosts.FleetDialogState
+import io.uggs.orchestrator.ui.components.AppField
 import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -84,7 +84,7 @@ fun AccountDialogHost(dialog: AccountDialog, snapshot: AccountsSnapshot, actions
                 body = if (count == 0) stringResource(R.string.quotas_pause_none)
                 else pluralStringResource(R.plurals.quotas_pause_on, count, count, where.joinToString(", ").ifEmpty { stringResource(R.string.quotas_host_unknown) }),
                 confirmLabel = stringResource(R.string.quotas_pause_confirm), onConfirm = { actions.pause(account.id) }, onDismiss = actions.closeDialog,
-                destructive = true, busy = dialog.progress.busy, error = dialog.progress.error?.let { accountActionErrorText(it) },
+                busy = dialog.progress.busy, error = dialog.progress.error?.let { accountActionErrorText(it) },
                 busyLabel = stringResource(R.string.quotas_action_pausing),
             )
         }
@@ -192,12 +192,9 @@ private fun LimitsForm(account: Account, policy: QuotaPolicyResponse, progress: 
 
 @Composable
 private fun ColumnScope.NumberField(value: String, onChange: (String) -> Unit, label: String, tag: String, enabled: Boolean, error: String? = null, hint: String? = null) {
-    OutlinedTextField(
-        value = value, onValueChange = { onChange(it.filter(Char::isDigit).take(3)) },
-        modifier = Modifier.fillMaxWidth().padding(top = Space.s3).testTag(tag),
-        label = { Text(label) }, enabled = enabled, singleLine = true, isError = error != null,
-        supportingText = (error ?: hint)?.let { { Text(it) } },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    AppField(
+        value, { onChange(it.filter(Char::isDigit).take(3)) }, label, Modifier.fillMaxWidth().padding(top = Space.s3).testTag(tag),
+        hint = hint, error = error, enabled = enabled, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
 }
 

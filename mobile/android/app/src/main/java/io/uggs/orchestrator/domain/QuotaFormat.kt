@@ -2,13 +2,10 @@ package io.uggs.orchestrator.domain
 
 import io.uggs.orchestrator.core.model.Account
 import io.uggs.orchestrator.core.model.AccountLogin
-import io.uggs.orchestrator.core.model.AccountScope
 import io.uggs.orchestrator.core.model.AccountsSnapshot
 import io.uggs.orchestrator.core.model.EngineAccounts
 import io.uggs.orchestrator.core.model.LoginCode
-import io.uggs.orchestrator.core.model.PaceVerdict
 import io.uggs.orchestrator.core.model.PoolCode
-import io.uggs.orchestrator.core.model.UsageCode
 import io.uggs.orchestrator.core.model.UsageLevel
 import io.uggs.orchestrator.core.model.UsageWindow
 import io.uggs.orchestrator.core.time.RelativeTime
@@ -31,42 +28,6 @@ fun loginTone(login: AccountLogin?): QuotaTone = when (login?.code) {
     // A refusal heals by itself at the reset (C1, 2026-12-15): the pool badge warns when no account has room.
     LoginCode.Limit, LoginCode.Removing, LoginCode.Paused, LoginCode.EngineOff, LoginCode.InUse -> QuotaTone.Neutral
     LoginCode.Unknown, null -> QuotaTone.Neutral
-}
-
-/**
- * The usage half of a row status: what the account is doing now. A cooldown ends by itself and new sessions use
- * the other accounts meanwhile, so it is plain information (operator rule C1), not a warning.
- */
-fun usageTone(code: UsageCode): QuotaTone = when (code) {
-    UsageCode.Active -> QuotaTone.Info
-    UsageCode.CooldownRefused, UsageCode.CooldownCeiling -> QuotaTone.Neutral
-    UsageCode.Draining, UsageCode.DrainWaiting -> QuotaTone.Info
-    UsageCode.DrainQueued, UsageCode.DrainDone, UsageCode.Unknown -> QuotaTone.Neutral
-}
-
-/**
- * The engine's pool badge (console `poolState` tones), except "no usable account": the console paints it
- * amber, but here it is red like the summary strip and the tab badge, the most severe pool state. "Near quota" is
- * plain information (operator rule C1): it resolves at the reset, and only an account that blocks work is a warning.
- */
-fun poolTone(code: PoolCode): QuotaTone = when (code) {
-    PoolCode.Ok -> QuotaTone.Ok
-    PoolCode.LoginsAttention, PoolCode.NoUsable -> QuotaTone.Danger
-    PoolCode.LoginsUnchecked -> QuotaTone.Warning
-    // Near quota ends at the next reset and the pool answers meanwhile: said in words, never in a warning tone (C1).
-    PoolCode.PoolNearQuota, PoolCode.NearQuota -> QuotaTone.Neutral
-    PoolCode.Unknown -> QuotaTone.Neutral
-}
-
-/**
- * The pace (`pace` in `docs/contracts/status-terms.json`, decision D-17): Too hot is a shortage that starts within 24 h
- * or before the weekly reset, so the operator can still act: warning tone, `!` glyph and the server's action. Tight (a
- * dry span after an account has refilled) and every other verdict resolve by themselves: plain words (rule C1).
- */
-fun paceTone(verdict: PaceVerdict): QuotaTone = when (verdict) {
-    PaceVerdict.TooHot -> QuotaTone.Warning
-    PaceVerdict.Room -> QuotaTone.Info
-    PaceVerdict.Tight, PaceVerdict.OnCourse, PaceVerdict.NoData, PaceVerdict.Unknown -> QuotaTone.Neutral
 }
 
 /**
@@ -147,21 +108,15 @@ fun windowReading(window: UsageWindow, now: Long): WindowReading {
 private fun resetPassed(window: UsageWindow, now: Long): Boolean =
     window.resetPassed || (epochMillis(window.resetsAt)?.let { it <= now } ?: false)
 
-/** The relative reset ("in 1 h 20 m", beyond a day: weekday and time); null without a reset time. */
-fun resetIn(window: UsageWindow, now: Long): RelativeTime? = epochMillis(window.resetsAt)?.let { RelativeTime.between(now, it) }
-
-/** How a reset reads on a row: "in 1 h 20 m", "Thu 14:00" (more than 24 h away) or "reset passed". */
+/** How a reset reads: "in 1 h 20 m", "in 6 d 6 h" or "reset passed". */
 sealed interface ResetDisplay {
     data class In(val time: RelativeTime) : ResetDisplay
-    data class At(val epochMs: Long) : ResetDisplay
     data object Passed : ResetDisplay
 }
 
 fun resetDisplay(window: UsageWindow, now: Long): ResetDisplay? {
     if (resetPassed(window, now)) return if (window.resetsAt != null || window.resetPassed) ResetDisplay.Passed else null
-    val at = epochMillis(window.resetsAt) ?: return null
-    val relative = RelativeTime.between(now, at)
-    return if (relative.beyondADay) ResetDisplay.At(at) else ResetDisplay.In(relative)
+    return epochMillis(window.resetsAt)?.let { ResetDisplay.In(RelativeTime.between(now, it)) }
 }
 
 /** The bar's level: the server's `level` (80/95), none when the reading does not apply now. */
@@ -173,6 +128,26 @@ fun barLevel(window: UsageWindow, now: Long): UsageLevel = when (windowReading(w
 /** The short and long windows of an account row (slots `short` / `long`), in that order. */
 fun rowWindows(account: Account): Pair<UsageWindow?, UsageWindow?> =
     account.windows.firstOrNull { it.slot == "short" } to account.windows.firstOrNull { it.slot == "long" }
+
+/**
+ * How much of a window's period has passed (0..1), the tick on its bar: used less than that, and it lasts. The server's
+ * `pace_mark` (points ahead of the linear pace) decides for the long window, because it knows when the period began; else
+ * the reset time and the window's fixed length. Null without a current reading, for an emulated window and for a period
+ * whose length this app does not know (a calendar month).
+ */
+fun elapsedFraction(account: Account, window: UsageWindow, now: Long): Float? {
+    val reading = windowReading(window, now) as? WindowReading.Current ?: return null
+    if (window.emulated || window.kind == "emulated") return null
+    val mark = account.paceMark
+    if (window.slot == "long" && mark != null) return ((reading.percent - mark) / 100.0).toFloat().coerceIn(0f, 1f)
+    val hours = when (window.kind) {
+        "five_hour" -> window.labelHours?.takeIf { it > 0 } ?: 5.0
+        "weekly" -> 7 * 24.0
+        else -> return null
+    }
+    val left = (epochMillis(window.resetsAt) ?: return null) - now
+    return (1.0 - left / (hours * 3_600_000)).toFloat().coerceIn(0f, 1f)
+}
 
 /** Kimi's month totals and anything else beyond the two row windows (the detail sheet shows them). */
 fun extraWindows(account: Account): List<UsageWindow> = account.windows.filter { it.slot != "short" && it.slot != "long" }
@@ -186,39 +161,11 @@ fun engineNeedsYou(engine: EngineAccounts): Boolean {
     return pool == PoolCode.LoginsAttention || pool == PoolCode.NoUsable || engine.accounts.any(::loginNeedsYou)
 }
 
-/** Plain information about an engine: its pool is not OK for a reason that resolves by itself. A Too hot pace is not plain: see [engineHot]. */
-fun engineNotice(engine: EngineAccounts): Boolean {
-    val pool = engine.pool?.code ?: PoolCode.Ok
-    return !engineNeedsYou(engine) && pool != PoolCode.Ok && pool != PoolCode.Unknown
-}
-
-/** Too hot (D-17) carries an action the operator can still take: it counts as attention, in the warning tone. Tight does not. */
-fun engineHot(engine: EngineAccounts): Boolean = engine.pace?.verdict == PaceVerdict.TooHot
-
-/** A login that needs a sign-in or failed: red on the badge, and named on the summary strip. */
+/** A sign-in only a person can repair: counted on the badge and on the engine's tab, explained on top of the sheet. */
 fun loginNeedsYou(account: Account): Boolean =
     account.login?.signIn == true || account.login?.code == LoginCode.Rejected || account.login?.code == LoginCode.Failed
 
-/**
- * The summary line: the engines that need the operator (red strip, "Claude: 1 sign-in needs attention"), else a plain
- * "Nothing needs you" with the engines worth knowing about ("Claude: pace too hot") in muted words.
- */
-data class QuotaSummary(val needsYou: List<String>, val notices: List<String>, val hotEngines: List<String>) {
-    /** Too hot engines that are not already named as needing a sign-in or an account. */
-    val hotOnly: List<String> get() = hotEngines.filter { it !in needsYou }
-    /** Everything the summary counts: red items first, then Too hot (warning tone). */
-    val attention: List<String> get() = needsYou + hotOnly
-    val allOk: Boolean get() = attention.isEmpty()
-    val firstProblemEngine: String? get() = attention.firstOrNull()
-}
-
-fun quotaSummary(snapshot: AccountsSnapshot): QuotaSummary = QuotaSummary(
-    needsYou = snapshot.engines.filter(::engineNeedsYou).map { it.engine },
-    notices = snapshot.engines.filter(::engineNotice).map { it.engine },
-    hotEngines = snapshot.engines.filter(::engineHot).map { it.engine },
-)
-
-/** The Quotas tab badge: a red dot only when the operator can act; nothing else raises it (operator rule C1). */
+/** Whether the accounts need somebody at all; nothing that resolves by itself raises it (operator rule C1). */
 enum class QuotaAlert { None, Danger }
 
 /**
@@ -230,9 +177,6 @@ fun quotaAlert(snapshot: AccountsSnapshot?): QuotaAlert {
     val danger = snapshot.attention?.level == "critical" || snapshot.engines.any(::engineNeedsYou)
     return if (danger) QuotaAlert.Danger else QuotaAlert.None
 }
-
-/** The summary strip's tone, the same rule as the badge, so the strip and the badge never disagree. */
-fun summaryAlert(snapshot: AccountsSnapshot): QuotaAlert = quotaAlert(snapshot)
 
 /**
  * "Room now 2 of 3": the pace's `with_room` of `counted`, only when something is counted and at least one
@@ -286,28 +230,9 @@ fun poolLine(engine: EngineAccounts, unnamed: String = ""): PoolLine? {
 fun accountName(account: Account, unnamed: String = ""): String =
     account.name?.takeIf { it.isNotBlank() } ?: account.label?.takeIf { it.isNotBlank() } ?: account.email?.takeIf { it.isNotBlank() } ?: unnamed
 
-/** The live host scopes on [account], or switching to it. */
-fun scopesOf(engine: EngineAccounts, account: Account): List<AccountScope> =
-    engine.scopes.filter { it.accountId == account.id || it.pendingSwitchAccountId == account.id }
-
 /** Where to find an account by the id a deep link carries (`orchestrator://quotas/<engine>/<account>`). */
 fun findAccount(snapshot: AccountsSnapshot?, engine: String?, account: String?): Pair<EngineAccounts, Account>? {
     val id = account?.toLongOrNull() ?: return null
     return snapshot?.engines.orEmpty().filter { engine == null || it.engine == engine }
         .firstNotNullOfOrNull { e -> e.accounts.firstOrNull { it.id == id }?.let { e to it } }
 }
-
-/**
- * How full the engine is, for its dial in the summary: the pool line's average, else (a single account has no pool
- * average) that account's fullest current or stale window. Null: nothing was read.
- */
-fun enginePercent(engine: EngineAccounts, now: Long): Double? =
-    poolLine(engine)?.percent ?: engine.accounts.singleOrNull()?.let { account ->
-        account.windows.mapNotNull { window ->
-            when (val reading = windowReading(window, now)) {
-                is WindowReading.Current -> reading.percent
-                is WindowReading.Stale -> reading.percent
-                else -> null
-            }
-        }.maxOrNull()
-    }

@@ -2,27 +2,14 @@
     <string name="quotas_updated_at">Stand %1$s</string>
     <string name="quotas_refresh_a11y">Stand %1$s. Aktualisieren</string>
     <string name="quotas_refresh">Aktualisieren</string>
-    <string name="quotas_summary_ok">Nichts braucht dich</string>
-    <plurals name="quotas_summary_needs_you">
-        <item quantity="one">%d braucht dich</item>
-        <item quantity="other">%d brauchen dich</item>
-    </plurals>
-    <plurals name="quotas_summary_attention">
-        <item quantity="one">%d Engine braucht Aufmerksamkeit</item>
-        <item quantity="other">%d Engines brauchen Aufmerksamkeit</item>
-    </plurals>
-    <string name="quotas_summary_hot">%1$s: Tempo zu schnell</string>
-    <string name="quotas_summary_engine">%1$s: %2$s</string>
-    <string name="quotas_summary_server">Der Server meldet ein Problem</string>
     <string name="quotas_account_unnamed">Konto ohne Namen</string>
     <string name="quotas_last_known_plain">zuletzt bekannt</string>
-    <string name="quotas_summary_show">Zum ersten Problem</string>
     <string name="quotas_refresh_failed">Kontingente konnten nicht aktualisiert werden</string>
     <string name="quotas_as_of">Daten von %1$s</string>
     <string name="quotas_load_failed">Kontingente konnten nicht geladen werden</string>
     <string name="quotas_load_failed_body">Der Server hat nicht geantwortet. Verbindung und Serverstatus stehen im Banner oben.</string>
     <string name="quotas_empty_title">Noch keine Konten</string>
-    <string name="quotas_empty_body">Anbieterkonten legst du in der Web-Konsole an. Sie erscheinen hier, sobald es eines gibt.</string>
+    <string name="quotas_empty_body">Anbieterkonten legst du in der Konsole an. Sie erscheinen hier, sobald es eines gibt.</string>
     <string name="quotas_open_console">In der Konsole öffnen</string>
     <string name="quotas_server_update_title">Server-Update für Kontingente nötig</string>
     <string name="quotas_server_update_body">Dieser Server liefert die Kontenansicht nicht, die diese App braucht. Aktualisiere den Server und prüfe dann erneut. Der Rest der App funktioniert weiter.</string>
@@ -30,7 +17,6 @@
 
     <string name="quotas_pool_ok">OK</string>
     <string name="quotas_pool_near_quota">Fast am Limit</string>
-    <string name="quotas_pool_pool_near_quota">Pool fast am Limit</string>
     <string name="quotas_pool_no_usable">Kein nutzbares Konto</string>
     <plurals name="quotas_pool_logins_attention">
         <item quantity="one">%d Anmeldung braucht Aufmerksamkeit</item>
@@ -47,17 +33,6 @@
     <string name="quotas_pace_tight">Knapp</string>
     <string name="quotas_pace_too_hot">Zu schnell</string>
     <string name="quotas_pace_no_data">Nutzung nicht verfügbar</string>
-    <string name="quotas_pace_a11y">Tempo: %1$s</string>
-    <string name="quotas_room_now">%1$d von %2$d Konten mit Reserve</string>
-
-    <string name="quotas_line_weekly">Woche Ø %1$s</string>
-    <string name="quotas_line_short">%1$s Ø %2$s</string>
-    <string name="quotas_line_partial">%1$s (aus %2$d von %3$d Konten)</string>
-    <string name="quotas_line_none">Noch keine Nutzung gemeldet</string>
-    <string name="quotas_line_least_used">am wenigsten genutzt %1$s %2$s</string>
-    <string name="quotas_line_unread_reset">%1$s: seit dem Reset kein Messwert</string>
-    <string name="quotas_line_never_read">%1$s: noch kein Wert</string>
-    <string name="quotas_line_usable">%1$d von %2$d nutzbar</string>
 
     <string name="quotas_login_removing">Wird entfernt</string>
     <string name="quotas_login_rejected">Anmeldung nötig</string>
@@ -105,7 +80,6 @@
     <string name="quotas_note_unsupported">Dieser Anbieter meldet kein Kontingent</string>
     <string name="quotas_note_no_reading">Nutzung nicht verfügbar</string>
     <string name="quotas_note_waiting">Warte auf Nutzungsdaten</string>
-    <string name="quotas_in_use">In Benutzung</string>
 
     <string name="quotas_duration_dh">%1$d\u00A0T. %2$d\u00A0Std.</string>
     <string name="quotas_duration_hm">%1$d\u00A0Std. %2$d\u00A0Min.</string>
@@ -120,12 +94,6 @@
     </plurals>
 
     <string name="quotas_sheet_login">Anmeldung</string>
-    <string name="quotas_sheet_usage">Nutzung jetzt</string>
-    <string name="quotas_sheet_windows">Nutzungsfenster</string>
-    <string name="quotas_sheet_sessions">Sitzungen und Hosts</string>
-    <string name="quotas_sheet_pace">Tempo</string>
-    <string name="quotas_sheet_close">Schließen</string>
-    <string name="quotas_sheet_read_only">Anmelden, Umbenennen und Entfernen erledigst du in der Web-Konsole.</string>
 
     <string name="quotas_login_detail_removing">Wartet, bis aktive Sitzungen enden; dann werden die gespeicherten Zugangsdaten entfernt.</string>
     <string name="quotas_login_detail_rejected">Der Anbieter akzeptiert diese Anmeldung nicht mehr. Melde dich in der Konsole neu an; bis dahin wird nichts auf dieses Konto verschoben.</string>
@@ -148,8 +116,8 @@
     <string name="quotas_proof_account_unusable">das Konto ist pausiert oder wird entfernt</string>
     <string name="quotas_proof_other">kein aktueller Nachweis</string>
     <string name="quotas_checked_at">Zuletzt geprüft %1$s</string>
-    <string name="quotas_access_expires">Anmeldung gültig bis %1$s</string>
-    <string name="quotas_access_expired">Anmeldung abgelaufen seit %1$s</string>
+    <string name="quotas_access_expires">Gültig bis %1$s</string>
+    <string name="quotas_access_expired">Abgelaufen seit %1$s</string>
     <string name="quotas_time_with_relative">%1$s (%2$s)</string>
     <string name="quotas_ago">vor %1$s</string>
 
@@ -161,7 +129,6 @@
     <string name="quotas_usage_detail_drain_waiting">Wird bis %1$s pro Woche aufgebraucht; wartet, bevor es wieder Sitzungen verschiebt.</string>
     <string name="quotas_usage_detail_drain_queued">Aufbrauchen bis %1$s pro Woche geplant: Ein anderes Konto dieser Engine ist zuerst dran.</string>
     <string name="quotas_usage_detail_drain_done">Aufbrauchen fertig; Sitzungen gehen zurück in den Pool.</string>
-    <string name="quotas_usage_detail_idle">Gerade nicht in Benutzung.</string>
     <string name="quotas_time_back">Zurück %1$s</string>
     <string name="quotas_time_ends">Endet %1$s</string>
     <string name="quotas_time_resets">Reset %1$s</string>
@@ -176,10 +143,7 @@
         <item quantity="other">%d Sitzungen</item>
     </plurals>
     <string name="quotas_sessions_runner">dem Server</string>
-    <string name="quotas_sessions_none">Keine Sitzungen auf diesem Konto.</string>
-    <string name="quotas_scope_switching_to">%1$s · wechselt zu %2$s</string>
-    <string name="quotas_scope_switching_here">%1$s · wechselt hierher</string>
-    <string name="quotas_bound_launch">beim Start gebunden</string>
+    <string name="quotas_bound_launch">beim Start zugewiesen</string>
     <string name="quotas_bound_policy">von der Richtlinie verschoben</string>
     <string name="quotas_bound_drain">durch Aufbrauchen verschoben</string>
     <string name="quotas_bound_admin">von einem Admin verschoben</string>
@@ -192,28 +156,11 @@
     <string name="quotas_window_resets_at">Reset %1$s · %2$s</string>
     <string name="quotas_window_read_ago">Stand vor %1$s</string>
     <string name="quotas_window_last_reading">Letzter Wert %1$s, vor dem Reset</string>
-    <plurals name="quotas_pace_mark_ahead">
-        <item quantity="one">%d Punkt vor gleichmäßigem Tempo im langen Fenster</item>
-        <item quantity="other">%d Punkte vor gleichmäßigem Tempo im langen Fenster</item>
-    </plurals>
-    <plurals name="quotas_pace_mark_behind">
-        <item quantity="one">%d Punkt hinter gleichmäßigem Tempo im langen Fenster</item>
-        <item quantity="other">%d Punkte hinter gleichmäßigem Tempo im langen Fenster</item>
-    </plurals>
-    <string name="quotas_pace_mark_on">Gleichmäßiges Tempo im langen Fenster</string>
-    <plurals name="quotas_summary_cooldown">
-        <item quantity="one">%d Konto am Limit</item>
-        <item quantity="other">%d Konten am Limit</item>
-    </plurals>
-    <plurals name="quotas_summary_cooldown_until">
-        <item quantity="one">%1$d Konto am Limit bis %2$s</item>
-        <item quantity="other">%1$d Konten am Limit, das erste bis %2$s</item>
-    </plurals>
 
     <!-- Kontoaktionen (Entscheidung 2026-12-11: Aufbrauchen, Pausieren, Prüfen und Limits im Detailblatt). -->
-    <string name="quotas_sheet_read_only_permission">Aufbrauchen, Pausieren, Prüfen und Limits brauchen die Berechtigung \"Konten verwalten\" für dieses Gerät. Anmelden, Umbenennen und Entfernen erledigst du in der Web-Konsole.</string>
-    <string name="quotas_sheet_read_only_server">Dieser Server kann Konten noch nicht aus der App ändern. Anmelden, Umbenennen und Entfernen erledigst du in der Web-Konsole.</string>
-    <string name="quotas_sheet_read_only_offline">Aktionen brauchen eine bestehende Verbindung. Anmelden, Umbenennen und Entfernen erledigst du in der Web-Konsole.</string>
+    <string name="quotas_sheet_read_only_permission">Aufbrauchen, Pausieren, Prüfen und Limits brauchen die Berechtigung „Konten verwalten“ für dieses Gerät. Anmelden, Umbenennen und Entfernen erledigst du in der Konsole.</string>
+    <string name="quotas_sheet_read_only_server">Dieser Server kann Konten noch nicht aus der App ändern. Anmelden, Umbenennen und Entfernen erledigst du in der Konsole.</string>
+    <string name="quotas_sheet_read_only_offline">Aktionen brauchen eine bestehende Verbindung. Anmelden, Umbenennen und Entfernen erledigst du in der Konsole.</string>
     <string name="quotas_action_drain">Aufbrauchen…</string>
     <string name="quotas_action_drain_change">Aufbrauchen ändern…</string>
     <string name="quotas_action_drain_stop">Aufbrauchen beenden</string>
@@ -294,7 +241,26 @@
     <string name="quotas_error_drain_exists">Auf diesem Konto läuft schon ein Aufbrauchen.</string>
     <string name="quotas_error_drain_provider_limit">Das Konto ist an seinem Wochenlimit; Aufbrauchen geht erst nach dem Reset. Nichts wurde geändert.</string>
     <string name="quotas_error_drain_changed">Das Konto hat sich währenddessen geändert. Die Ansicht ist wieder aktuell; sieh nach und versuch es noch einmal.</string>
-    <!-- Ring-Anzeigen. -->
-    <string name="quotas_pool_ring_label">Pool</string>
-    <string name="quotas_dial_a11y">%1$s: %2$s</string>
+    <!-- Seite einer Engine: Reiter, Zeilen, alle Konten zusammen. -->
+    <string name="quotas_accounts_of">Konten bei %1$s</string>
+    <string name="quotas_menu">Aktionen für %1$s</string>
+    <string name="quotas_idle">Nicht in Benutzung</string>
+    <string name="quotas_no_accounts_body">Konten legst du in der Konsole an.</string>
+    <string name="quotas_pace_none">Noch keine Prognose</string>
+    <string name="quotas_average">%1$s im Schnitt</string>
+    <string name="quotas_least_used">am wenigsten genutzt: %1$s, %2$s</string>
+    <string name="quotas_read_of">aus %1$d von %2$d Konten</string>
+    <string name="quotas_room_label">Platz im 5-Stunden-Fenster</string>
+    <string name="quotas_room_value">%1$d von %2$d Konten</string>
+    <string name="quotas_where_run">Wo %1$s läuft</string>
+    <string name="quotas_scope_next">wechselt zu %1$s</string>
+
+    <!-- Detailblatt eines Kontos. -->
+    <string name="quotas_sheet_now">Jetzt</string>
+    <string name="quotas_sheet_reserve">Reserve</string>
+    <string name="quotas_sign_in_console">In der Konsole anmelden</string>
+    <string name="quotas_near_covered">Fast am Limit; andere Konten haben noch Platz.</string>
+    <string name="quotas_pace_mark_ahead">%1$s über gleichmäßigem Tempo</string>
+    <string name="quotas_pace_mark_behind">%1$s unter gleichmäßigem Tempo</string>
+    <string name="quotas_pace_mark_on">Gleichmäßiges Tempo</string>
 </resources>

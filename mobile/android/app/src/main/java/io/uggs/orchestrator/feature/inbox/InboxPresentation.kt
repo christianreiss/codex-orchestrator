@@ -34,6 +34,7 @@ import io.uggs.orchestrator.domain.InboxInput
 import io.uggs.orchestrator.domain.InboxModel
 import io.uggs.orchestrator.domain.NeedsYouItem
 import io.uggs.orchestrator.domain.PendingStartInfo
+import io.uggs.orchestrator.domain.agentState
 import io.uggs.orchestrator.domain.buildInbox
 import io.uggs.orchestrator.domain.canStopSession
 import io.uggs.orchestrator.domain.compactSummary
@@ -42,9 +43,9 @@ import io.uggs.orchestrator.domain.workingSince
 import kotlinx.serialization.json.JsonObject
 
 /*
- * The Inbox's presentation model (Inbox), pure so it is unit tested on the JVM: every source the
- * screen reads goes in as one [InboxSources] value and comes out as one [InboxUiState]. The tab badge is
- * computed from the same function, so the badge and the "Needs you" section never disagree.
+ * The presentation model of the Agents list, pure so it is unit tested on the JVM: every source the
+ * screen reads goes in as one [InboxSources] value and comes out as one [InboxUiState]. Overview reads the same state for
+ * what needs the operator, and the badge is computed from it, so the three never disagree.
  */
 
 /** Everything the Inbox reads, at one instant. */
@@ -53,6 +54,8 @@ data class InboxSources(
     val agents: Resource<AgentsSnapshot> = Resource(),
     val portalDisabled: Boolean = false,
     val rooms: Resource<RoomDirectory> = Resource(),
+    /** The rooms of Recent, read once Recent opens ([io.uggs.orchestrator.data.SearchRepository.recentRooms]). */
+    val recentRooms: Resource<List<Room>> = Resource(),
     /** Working members per room from live `room_activity` frames (unexpired only). */
     val roomWorking: Map<String, Int> = emptyMap(),
     val approvals: Resource<ApprovalsSnapshot> = Resource(),
@@ -71,9 +74,6 @@ data class InboxSources(
 /** A scope whose last read failed; older data may still be on screen ([asOf]). */
 enum class InboxScope { Agents, Rooms, Approvals }
 
-/** The two tabs of Chats: one list of agents in sections (Needs you first), and Rooms. */
-enum class InboxTab { Agents, Rooms }
-
 data class ScopeError(val scope: InboxScope, val error: AppError, val asOf: Long?)
 
 /** The operator's own newest message of a conversation, as the row's "You: …" line shows it. */
@@ -91,7 +91,16 @@ sealed interface RowLine {
 
 data class InboxUiState(
     val model: InboxModel = InboxModel(),
-    val loadingTabs: Set<InboxTab> = InboxTab.entries.toSet(),
+    /** The first read of the agents (or of what waits) is still out: nothing can be said yet. */
+    val loading: Boolean = true,
+    /** What is over or offline, newest first: agents of the snapshot and rooms nobody is in. */
+    val recent: List<InboxEntry> = emptyList(),
+    /** The rooms of [recent] are being read for the first time. */
+    val recentLoading: Boolean = false,
+    /** The rooms of [recent] could not be read. */
+    val recentFailed: Boolean = false,
+    /** Messages can be searched on this server and device. */
+    val canSearch: Boolean = false,
     val errors: List<ScopeError> = emptyList(),
     /** The agent portal is switched off on the server (503 `agent_portal_disabled`). */
     val portalDisabled: Boolean = false,
@@ -119,15 +128,13 @@ data class InboxUiState(
     val now: Long = 0,
 ) {
     val needsYouCount: Int get() = model.needsYouCount
-    /** Agents is always there: its "Needs you" section also carries access requests, failed sends and sign-ins. */
-    val tabs: List<InboxTab> get() = buildList {
-        add(InboxTab.Agents)
-        if (Capability.MESSAGING_READ in capabilities) add(InboxTab.Rooms)
-    }
-    /** Any pending start (in flight or with an unknown outcome): the FAB opens its card instead. */
+    /** Any pending start (in flight or with an unknown outcome): "Start agent" shows its row instead. */
     val startPending: Boolean get() = starting.isNotEmpty() || model.needsYou.any { it is NeedsYouItem.UnknownStart }
 
     fun canStop(agent: AgentSession): Boolean = canStopSession(agent, remoteStop, capabilities, fresh = true)
+
+    /** [scope] could not be read even once: the page says that, and nothing about what it would hold. */
+    fun neverRead(scope: InboxScope): Boolean = errors.any { it.scope == scope && it.asOf == null }
 }
 
 /** The conversation a failed send was for: a known agent, a known room, or neither (gone since). */
@@ -177,12 +184,14 @@ fun buildInboxUi(sources: InboxSources): InboxUiState {
     }
     val agentsPending = !sources.portalDisabled && Capability.PORTAL_READ in caps && sources.agents.data == null && sources.agents.error == null
     val approvalsPending = Capability.HOSTS_ACCESS in caps && sources.approvals.data == null && sources.approvals.error == null
+    val roomsOnlyPending = Capability.PORTAL_READ !in caps && Capability.MESSAGING_READ in caps && sources.rooms.data == null && sources.rooms.error == null
     return InboxUiState(
         model = model,
-        loadingTabs = if (me == null) InboxTab.entries.toSet() else buildSet {
-            if (agentsPending || approvalsPending) add(InboxTab.Agents)
-            if (sources.rooms.data == null && sources.rooms.error == null) add(InboxTab.Rooms)
-        },
+        loading = me == null || agentsPending || approvalsPending || roomsOnlyPending,
+        recent = recentRows(sources, model, agents, input.unreadAgents),
+        recentLoading = Capability.MESSAGING_READ in caps && sources.recentRooms.data == null && sources.recentRooms.isLoading,
+        recentFailed = Capability.MESSAGING_READ in caps && sources.recentRooms.error.let { it != null && it !is AppError.Local },
+        canSearch = (me?.searchProtocol ?: 0) >= 1 && Capability.MESSAGING_CONTENT in caps,
         errors = errors,
         portalDisabled = sources.portalDisabled,
         canAnswer = Capability.PORTAL_MANAGE in caps,
@@ -203,6 +212,21 @@ fun buildInboxUi(sources: InboxSources): InboxUiState {
         failedTexts = sources.outbox.entries.filter { it.failed }.mapNotNull { e -> sentText(e, "content", "answer")?.let { e.id to it } }.toMap(),
         now = sources.now,
     )
+}
+
+/** Recent: every known agent and room that is not listed above, newest first. */
+private fun recentRows(sources: InboxSources, model: InboxModel, agents: List<AgentSession>, unread: Map<String, Int>): List<InboxEntry> {
+    val above = (model.agents + model.rooms).mapTo(mutableSetOf()) { it.key }
+    val gone = agents.filter { it.id.isNotBlank() && "agent:${it.id}" !in above }.map { agent ->
+        val last = listOf(agent.lastEventAt, agent.preview?.createdAt, agent.endedAt, agent.startedAt).firstNotNullOfOrNull { epochMillis(it) }
+        InboxEntry.AgentRow(agent, agentState(agent, sources.now), unread[agent.id] ?: 0, last)
+    }
+    val rooms = if (sources.me?.can(Capability.MESSAGING_READ) == true) sources.recentRooms.data.orEmpty() else emptyList()
+    val quiet = rooms.filter { it.id.isNotBlank() && "room:${it.id}" !in above }.map { room ->
+        val last = listOf(room.lastActivityAt, room.lastEvent?.at, room.createdAt).firstNotNullOfOrNull { epochMillis(it) }
+        InboxEntry.RoomRow(room, room.onlineCount ?: room.agentMembers.count { it.reachable }, room.memberCount ?: room.agentMembers.size, 0, room.unread ?: 0, last)
+    }
+    return (gone + quiet).sortedWith(compareByDescending<InboxEntry> { it.lastActivity ?: 0L }.thenBy { it.key })
 }
 
 /** Internal (local) errors mean "not ready yet" (no `/me`, rights unknown), not a failed read. */
@@ -251,7 +275,8 @@ private fun localDelivery(entry: OutboxEntry, inFlight: Set<String>, linkLive: B
  */
 fun agentLine(row: InboxEntry.AgentRow, own: OwnLine?): RowLine {
     val agent = row.agent
-    val preview = compactSummary(agent.preview?.summary, 160)
+    // Until it says something, its task is what there is to know.
+    val preview = compactSummary(agent.preview?.summary, 160) ?: compactSummary(agent.taskTitle, 160)
     if (row.state == AgentState.Working) return RowLine.Working(workingSince(agent), preview)
     val previewAt = epochMillis(agent.preview?.createdAt) ?: 0
     if (own != null && (own.at ?: Long.MAX_VALUE) >= previewAt) return RowLine.Own(own)

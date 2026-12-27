@@ -3,7 +3,6 @@ package io.uggs.orchestrator.feature.quotas
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.LoginCode
 import io.uggs.orchestrator.core.model.PaceVerdict
-import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.core.model.UsageCode
 import io.uggs.orchestrator.core.network.AppError
 import org.junit.Assert.assertEquals
@@ -14,7 +13,7 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Every server code the Quotas tab shows has a word in English and German (AN3): the code enums are
+ * Every server code the Accounts page shows has a word in English and German (AN3): the code enums are
  * enumerated, each label resource is looked up by name in `values/` and `values-de/strings_quotas.xml`.
  */
 class QuotaTextTest {
@@ -33,7 +32,6 @@ class QuotaTextTest {
     private val german by lazy { names("values-de") }
 
     private fun stringName(id: Int): String = R.string::class.java.fields.first { it.getInt(null) == id }.name
-    private fun pluralsName(id: Int): String = R.plurals::class.java.fields.first { it.getInt(null) == id }.name
 
     private fun assertWorded(what: String, name: String) {
         assertTrue("$what → $name missing in values/strings_quotas.xml", name in english)
@@ -56,11 +54,7 @@ class QuotaTextTest {
         }
     }
 
-    @Test fun everyPoolCodeAndPaceVerdictIsWorded() {
-        for (code in PoolCode.entries) when (val text = poolLabel(code)) {
-            is PoolText.Plain -> assertWorded("pool $code", stringName(text.res))
-            is PoolText.Counted -> assertWorded("pool $code", pluralsName(text.res))
-        }
+    @Test fun everyPaceVerdictIsWorded() {
         for (verdict in PaceVerdict.entries) assertWorded("pace $verdict", stringName(paceLabel(verdict)))
     }
 
@@ -110,6 +104,8 @@ class QuotaTextTest {
         val inNineteenDays = now + 19 * 86_400_000L
         assertEquals(QuotaTimes.weekdayTime(inThreeDays, java.util.Locale.GERMANY, zone), QuotaTimes.resetAt(inThreeDays, now, java.util.Locale.GERMANY, zone))
         assertEquals("19.12.2026", QuotaTimes.resetAt(inNineteenDays, now, java.util.Locale.GERMANY, zone))
+        // "Back Sat 14:00" would read as this week for a monthly limit.
+        assertEquals("19.12.2026", QuotaTimes.whenText(inNineteenDays, now, java.util.Locale.GERMANY, zone))
     }
 
     private companion object {

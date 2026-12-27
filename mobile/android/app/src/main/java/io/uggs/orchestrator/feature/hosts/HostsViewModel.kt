@@ -6,7 +6,11 @@ import androidx.lifecycle.viewModelScope
 import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.core.live.LinkState
 import io.uggs.orchestrator.core.live.LiveScopes
+import io.uggs.orchestrator.core.model.AgentSession
+import io.uggs.orchestrator.core.model.ApprovalsSnapshot
 import io.uggs.orchestrator.core.model.Capability
+import io.uggs.orchestrator.core.model.FleetWindow
+import io.uggs.orchestrator.core.model.Host
 import io.uggs.orchestrator.core.network.AppError
 import io.uggs.orchestrator.core.network.ApiResult
 import io.uggs.orchestrator.core.network.Idempotency
@@ -58,23 +62,34 @@ data class HostsUiState(
     val canStart: Boolean = false,
     /** `hosts.activate_insecure`: approvals, End and Extend. */
     val canManageAccess: Boolean = false,
-    val canStop: Boolean = false,
+    /** The server stops sessions and this device may do so. */
+    val mayStop: Boolean = false,
     val now: Long = 0,
     /** Keys: `end:<host>`, `extend:<host>`, `stop:<session>`. */
     val actions: Map<String, HostAction> = emptyMap(),
+    /** The host in the right pane of a wide window. */
     val selectedId: Long? = null,
-    val selected: HostDetailModel? = null,
     val fleetDialog: FleetDialogState? = null,
-)
+    private val sources: HostsSources? = null,
+) {
+    /** The page of host [id], from the same reads as the list; null when it is not (or no longer) listed. */
+    fun detail(id: Long): HostDetailModel? = sources?.let { hostDetail(id, it.hosts, it.fleetWindow, it.approvals, it.agents, now) }
+
+    /** An agent started from the app or the console, on a live link. */
+    fun canStop(agent: AgentSession): Boolean = mayStop && canStopSession(agent, remoteStop = true, setOf(Capability.MESSAGING_MANAGE), fresh = online)
+}
+
+/** The reads behind the page, for the hosts opened from it. */
+@Immutable
+data class HostsSources(val hosts: List<Host>, val fleetWindow: FleetWindow?, val approvals: ApprovalsSnapshot?, val agents: List<AgentSession>)
 
 /**
- * The Hosts tab: fleet health from `GET /hosts?view=fleet`, the open access windows from
- * `/approvals`, this operator's agents per host from `/agents`. Scoped to the activity (one per pairing):
- * a host opened from another screen is a new `HostsRoute` entry, and the list must not reset for it.
+ * Hosts: which are there from `GET /hosts?view=fleet`, the open access windows from `/approvals`, this operator's agents
+ * per host from `/agents`. One per pairing for the whole activity: the list and the page of a host are two entries of the
+ * back stack that show the same reads.
  *
- * Deviation (reported): the selected host lives here, seeded from the route's `host` argument, instead of
- * being the route itself; the shell has no "clear the host argument" navigation, and selecting a host must
- * not cross-fade the whole tab.
+ * On a phone the route names the open host. In a wide window the right pane shows [HostsUiState.selectedId], seeded from
+ * the route: choosing another host must not move the whole page.
  */
 class HostsViewModel(private val session: SessionGraph) : ViewModel() {
     private val actions = MutableStateFlow<Map<String, HostAction>>(emptyMap())
@@ -97,6 +112,7 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
         val approvalsData = approvals.data?.takeIf { manage }
         val fleet = hosts.data?.snapshot?.fleetWindow
         val online = link is LinkState.Live
+        val sources = list?.let { HostsSources(it, fleet, approvalsData, agents.data?.agents.orEmpty()) }
         HostsUiState(
             model = list?.let { buildHostsModel(it, fleet, approvalsData, now) },
             loading = list == null && hosts.status !is LoadStatus.Failed,
@@ -106,12 +122,12 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
             online = online,
             canStart = canSpawn(caps),
             canManageAccess = manage,
-            canStop = (current?.remoteStopProtocol ?: 0) >= 1 && Capability.MESSAGING_MANAGE in caps,
+            mayStop = (current?.remoteStopProtocol ?: 0) >= 1 && Capability.MESSAGING_MANAGE in caps,
             now = now,
             actions = acts,
             selectedId = sel,
-            selected = sel?.let { id -> list?.let { hostDetail(id, it, fleet, approvalsData, agents.data?.agents.orEmpty(), now) } },
             fleetDialog = dialog,
+            sources = sources,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HostsUiState())
 
@@ -170,8 +186,6 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
         }
     }
 
-    fun dismissFailure(key: String) = actions.update { if (it[key] is HostAction.Failed) it - key else it }
-
     fun askEndFleet() { if (fleetDialog.value == null) fleetDialog.value = FleetDialogState() }
     fun cancelEndFleet() { if (fleetDialog.value?.busy != true) fleetDialog.value = null }
 
@@ -188,7 +202,7 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
         }
     }
 
-    /** Stops an own daemon session from the host detail (confirmed in the UI). */
+    /** Stops an agent that was started from the app or the console (confirmed on the page). */
     fun stop(sessionId: String) {
         val key = "stop:$sessionId"
         if (running(key)) return
@@ -203,12 +217,6 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
             if (result is ApiResult.Ok) { stopKeys.remove(sessionId); effects.trySend(HostsEffect.Stopped) }
             session.agents.refresh(RefreshReason.Action)
         }
-    }
-
-    /** Whether the detail may offer Stop for [sessionId] (own daemon session, permitted, live link). */
-    fun stoppable(sessionId: String): Boolean {
-        val me = session.me.current
-        return canStopSession(session.agents.agent(sessionId), (me?.remoteStopProtocol ?: 0) >= 1, me?.capabilities?.toSet().orEmpty(), fresh = session.live.state.value is LinkState.Live)
     }
 
     private val stopKeys = mutableMapOf<String, String>()

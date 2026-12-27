@@ -20,14 +20,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,14 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavBackStackEntry
@@ -62,7 +48,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.core.model.Me
@@ -71,26 +56,25 @@ import io.uggs.orchestrator.feature.approvals.ApprovalSheetEntry
 import io.uggs.orchestrator.feature.conversation.ConversationEntry
 import io.uggs.orchestrator.feature.hosts.HostsEntry
 import io.uggs.orchestrator.feature.inbox.InboxEntry
+import io.uggs.orchestrator.feature.inbox.ListFilter
+import io.uggs.orchestrator.feature.inbox.ListFilterSaver
+import io.uggs.orchestrator.feature.overview.OverviewEntry
 import io.uggs.orchestrator.feature.quotas.QuotasEntry
 import io.uggs.orchestrator.feature.search.SearchEntry
 import io.uggs.orchestrator.feature.settings.SettingsEntry
 import io.uggs.orchestrator.feature.start.StartSheetEntry
-import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.LinkBannerState
 import io.uggs.orchestrator.ui.components.LocalShellChrome
 import io.uggs.orchestrator.ui.components.ShellChrome
-import io.uggs.orchestrator.ui.components.StatusTone
-import io.uggs.orchestrator.ui.components.colors
-import io.uggs.orchestrator.ui.components.cappedSp
 import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.rememberAnimationsEnabled
 import kotlinx.serialization.json.Json
 
 /**
- * The paired app: the permitted bottom destinations in a `NavigationSuiteScaffold` (bar
- * below 600 dp, rail from 600 dp; hidden with a single destination and on phone detail screens), one
- * type-safe NavHost, the shell sheets, and the Inbox list pane beside the NavHost at ≥ 840 dp.
+ * The paired app: the permitted destinations in the [ShellFrame] (bar below 600 dp, rail from 600 dp; hidden on phone
+ * detail screens), one type-safe NavHost that starts on Overview, the shell sheets, and the agents list beside the NavHost
+ * at ≥ 840 dp.
  *
  * [link] is a pending deep link (from the launching intent or a notification); [onLinkHandled] clears it.
  */
@@ -102,14 +86,13 @@ fun AppShell(
     destinations: List<Destination>,
     badges: Map<Destination, NavBadge>,
     banner: LinkBannerState?,
-    settingsAttention: Boolean,
     onRetry: () -> Unit,
     link: DeepLink?,
     onLinkHandled: () -> Unit,
 ) {
     // A capability change rebuilds the graph: the start destination must stay a permitted one.
     androidx.compose.runtime.key(destinations) {
-        ShellContent(app, session, me, destinations, badges, banner, settingsAttention, onRetry, link, onLinkHandled)
+        ShellContent(app, session, me, destinations, badges, banner, onRetry, link, onLinkHandled)
     }
 }
 
@@ -127,7 +110,6 @@ private fun ShellContent(
     destinations: List<Destination>,
     badges: Map<Destination, NavBadge>,
     banner: LinkBannerState?,
-    settingsAttention: Boolean,
     onRetry: () -> Unit,
     link: DeepLink?,
     onLinkHandled: () -> Unit,
@@ -153,15 +135,16 @@ private fun ShellContent(
     val destination = entry?.destination
     val current = destination?.let(::destinationOfNav)
     val detail = destination?.let(::isDetailNav) ?: false
-    val layoutType = when {
-        destinations.size <= 1 -> NavigationSuiteType.None
-        !windowClass.hasRail && detail -> NavigationSuiteType.None
-        windowClass.hasRail -> NavigationSuiteType.NavigationRail
-        else -> NavigationSuiteType.NavigationBar
+    val kind = when {
+        !windowClass.hasRail && detail -> NavigationKind.None
+        windowClass.hasRail -> NavigationKind.Rail
+        else -> NavigationKind.Bar
     }
     val animations = rememberAnimationsEnabled()
-    val chrome = ShellChrome(banner, onRetry, onSettings = navigator::openSettings, userInitial = me.name?.takeIf { it.isNotBlank() }?.take(1), settingsAttention = settingsAttention)
+    val chrome = ShellChrome(banner, onRetry)
     val canStart = canSpawn(me.capabilities.toSet())
+    // The agents list stands beside the chat or on a page of its own, by the width of the window; its search lives above both.
+    val agentsFilter = rememberSaveable(session.connection.owner, stateSaver = ListFilterSaver) { mutableStateOf(ListFilter()) }
     val inboxPane = windowClass.twoPane && destination != null && (destination.hasRoute<InboxRoute>() || destination.hasRoute<ConversationRoute>())
     val openKey = entry?.takeIf { it.destination.hasRoute<ConversationRoute>() }?.toRoute<ConversationRoute>()?.key
     val activityOwner = LocalActivity.current as? ComponentActivity
@@ -169,74 +152,56 @@ private fun ShellContent(
     io.uggs.orchestrator.push.ReportVisibleConversation(session, openKey)
 
     CompositionLocalProvider(LocalShellChrome provides chrome) {
-        NavigationSuiteScaffold(
-            navigationSuiteItems = {
-                destinations.forEach { target ->
-                    val badge = badges[target] ?: NavBadge.None
-                    item(
-                        selected = current == target,
-                        onClick = { navigator.openTopLevel(target) },
-                        icon = { NavIcon(target, badge) },
-                        // One line at every font scale: "Kontingente" broke mid-word at 2.0x. The label grows up to 1.3x.
-                        label = { Text(stringResource(target.label), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = cappedSp(NAV_LABEL_SP)) },
-                        modifier = Modifier.testTag("nav-${target.name.lowercase()}"),
-                    )
-                }
-            },
-            layoutType = layoutType,
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
+        ShellFrame(destinations, current, badges, kind, windowClass.hasRail, onOpen = navigator::openTopLevel) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-            val listWidth = listPaneWidth(maxWidth)
-            Row(Modifier.fillMaxSize()) {
-                if (inboxPane && activityOwner != null) {
-                    // The list pane lives outside the NavHost so it keeps its state while the detail changes;
-                    // it uses the activity's ViewModelStore, like the Inbox entry does on phones (see InboxScope).
-                    Box(Modifier.width(listWidth).fillMaxHeight().testTag("pane-list")) {
-                        InboxScope { InboxEntry(session, navigator, openKey, canStart, autoOpenFirst = true) }
+                val listWidth = listPaneWidth(maxWidth)
+                Row(Modifier.fillMaxSize()) {
+                    if (inboxPane && activityOwner != null) {
+                        // The list pane lives outside the NavHost so it keeps its state while the detail changes;
+                        // it uses the activity's ViewModelStore, like the Inbox entry does on phones (see InboxScope).
+                        Box(Modifier.width(listWidth).fillMaxHeight().testTag("pane-list")) {
+                            InboxScope { InboxEntry(session, navigator, openKey, canStart, agentsFilter, autoOpenFirst = true) }
+                        }
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                Box(Modifier.weight(1f).fillMaxHeight().testTag(if (inboxPane) "pane-detail" else "pane-main")) {
-                    NavHost(
-                        nav,
-                        startDestination = destinations.firstOrNull()?.route ?: NotAvailableRoute(NO_DESTINATIONS),
-                        enterTransition = { if (!animations) EnterTransition.None else enter(forward = true, windowClass.hasRail) },
-                        exitTransition = { if (!animations) ExitTransition.None else exit(forward = true, windowClass.hasRail) },
-                        popEnterTransition = { if (!animations) EnterTransition.None else enter(forward = false, windowClass.hasRail) },
-                        popExitTransition = { if (!animations) ExitTransition.None else exit(forward = false, windowClass.hasRail) },
-                    ) {
-                        composable<InboxRoute> {
-                            Gate(InboxRoute, navigator) {
-                                if (windowClass.twoPane) ConversationPlaceholder()
-                                else InboxScope { InboxEntry(session, navigator, null, canStart) }
+                    Box(Modifier.weight(1f).fillMaxHeight().testTag(if (inboxPane) "pane-detail" else "pane-main")) {
+                        NavHost(
+                            nav,
+                            startDestination = OverviewRoute,
+                            enterTransition = { if (!animations) EnterTransition.None else enter(forward = true, windowClass.hasRail) },
+                            exitTransition = { if (!animations) ExitTransition.None else exit(forward = true, windowClass.hasRail) },
+                            popEnterTransition = { if (!animations) EnterTransition.None else enter(forward = false, windowClass.hasRail) },
+                            popExitTransition = { if (!animations) ExitTransition.None else exit(forward = false, windowClass.hasRail) },
+                        ) {
+                            // Needs you is one list with one state: Overview answers from it, Agents lists the same rows.
+                            composable<OverviewRoute> { InboxScope { OverviewEntry(session, navigator) } }
+                            composable<InboxRoute> {
+                                Gate(InboxRoute, navigator) {
+                                    if (windowClass.twoPane) ConversationPlaceholder()
+                                    else InboxScope { InboxEntry(session, navigator, null, canStart, agentsFilter) }
+                                }
                             }
-                        }
-                        composable<ConversationRoute> { back ->
-                            val route = back.toRoute<ConversationRoute>()
-                            Gate(route, navigator) { ConversationEntry(session, route.key, navigator, inPane = windowClass.twoPane) }
-                        }
-                        composable<QuotasRoute> { back ->
-                            val route = back.toRoute<QuotasRoute>()
-                            Gate(route, navigator) { QuotasEntry(session, route, navigator) }
-                        }
-                        composable<HostsRoute> { back ->
-                            val route = back.toRoute<HostsRoute>()
-                            Gate(route, navigator) { HostsEntry(session, route, navigator) }
-                        }
-                        composable<SearchRoute> { back ->
-                            val route = back.toRoute<SearchRoute>()
-                            Gate(route, navigator) { SearchEntry(session, route.query, navigator) }
-                        }
-                        composable<SettingsRoute> { SettingsEntry(app, session, navigator) }
-                        composable<NotAvailableRoute> { back ->
-                            val route = back.toRoute<NotAvailableRoute>()
-                            if (route.reason == NO_DESTINATIONS) NoDestinationsScreen()
-                            else NotAvailableScreen(onHome = navigator::openHome, onBack = navigator::back)
+                            composable<ConversationRoute> { back ->
+                                val route = back.toRoute<ConversationRoute>()
+                                Gate(route, navigator) { ConversationEntry(session, route.key, navigator, inPane = windowClass.twoPane) }
+                            }
+                            composable<QuotasRoute> { back ->
+                                val route = back.toRoute<QuotasRoute>()
+                                Gate(route, navigator) { QuotasEntry(session, route, navigator) }
+                            }
+                            composable<HostsRoute> { back ->
+                                val route = back.toRoute<HostsRoute>()
+                                Gate(route, navigator) { HostsEntry(session, route, navigator) }
+                            }
+                            composable<SearchRoute> { back ->
+                                val route = back.toRoute<SearchRoute>()
+                                Gate(route, navigator) { SearchEntry(session, route.query, navigator) }
+                            }
+                            composable<SettingsRoute> { SettingsEntry(app, session, navigator) }
+                            composable<NotAvailableRoute> { NotAvailableScreen(onHome = navigator::openHome, onBack = navigator::back) }
                         }
                     }
                 }
-            }
             }
         }
 
@@ -254,8 +219,8 @@ private fun ShellContent(
 }
 
 /**
- * The Inbox entry is composed in two places (the InboxRoute on phones, the list pane at ≥ 840 dp); both use
- * the activity's ViewModelStore so rotating or resizing keeps one Inbox view model.
+ * The agents list is composed in two places (its route on phones, the list pane at ≥ 840 dp) and Overview shows what needs
+ * you from the same state; all of them use the activity's ViewModelStore, so there is one view model.
  */
 @Composable
 private fun InboxScope(content: @Composable () -> Unit) {
@@ -269,76 +234,43 @@ private fun Gate(route: Any, navigator: ShellNavigator, content: @Composable () 
     if (navigator.allowed(route)) content() else NotAvailableScreen(onHome = navigator::openHome, onBack = navigator::back)
 }
 
-@Composable
-private fun NavIcon(target: Destination, badge: NavBadge) {
-    val icon = when (target) { Destination.Inbox -> AppIcons.Inbox; Destination.Quotas -> AppIcons.Quotas; Destination.Hosts -> AppIcons.Hosts }
-    when (badge) {
-        NavBadge.None -> Icon(icon, null)
-        is NavBadge.Count -> {
-            val colors = badge.tone.colors()
-            val text = if (badge.count > 99) "99+" else badge.count.toString()
-            BadgedBox(badge = {
-                // The count grows with the font only up to 1.3x so it never covers the icon; TalkBack reads the number.
-                Badge(Modifier.testTag("nav-badge-count").semantics { contentDescription = badge.count.toString() }, containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground,
-                    contentColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.surface) { Text(text, fontSize = cappedSp(NAV_BADGE_SP), lineHeight = cappedSp(NAV_BADGE_LINE_SP), maxLines = 1, softWrap = false) }
-            }) { Icon(icon, null) }
-        }
-        is NavBadge.Dot -> {
-            val colors = badge.tone.colors()
-            // Hue is not the only cue: a problem (Error) is a larger badge with "!", a warning a small dot.
-            val error = badge.tone == StatusTone.Error
-            val description = stringResource(if (error) R.string.nav_badge_attention else R.string.nav_badge_warning)
-            BadgedBox(badge = {
-                Badge(
-                    Modifier.testTag("nav-badge-dot:${badge.tone.name.lowercase()}").semantics { contentDescription = description },
-                    containerColor = if (error) MaterialTheme.colorScheme.error else colors.foreground,
-                    contentColor = if (error) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.surface,
-                ) { if (error) Text("!", fontSize = cappedSp(NAV_BADGE_SP), lineHeight = cappedSp(NAV_BADGE_LINE_SP), fontWeight = FontWeight.Bold, maxLines = 1) }
-            }) { Icon(icon, null) }
-        }
-    }
-}
-
-private const val NAV_LABEL_SP = 12f
-private const val NAV_BADGE_SP = 12f
-/** The line height grows with the cap too; uncapped it made the badge taller than the icon at 2.0x. */
-private const val NAV_BADGE_LINE_SP = 14f
-
-private val Destination.label: Int get() = when (this) {
-    Destination.Inbox -> R.string.nav_inbox
-    Destination.Quotas -> R.string.nav_quotas
-    Destination.Hosts -> R.string.nav_hosts
-}
-
 private fun destinationOfNav(destination: NavDestination): Destination? = when {
+    destination.hasRoute<OverviewRoute>() -> Destination.Overview
     destination.hasRoute<InboxRoute>() || destination.hasRoute<ConversationRoute>() || destination.hasRoute<SearchRoute>() -> Destination.Inbox
     destination.hasRoute<QuotasRoute>() -> Destination.Quotas
     destination.hasRoute<HostsRoute>() -> Destination.Hosts
+    destination.hasRoute<SettingsRoute>() -> Destination.Settings
     else -> null
 }
 
 private fun isDetailNav(destination: NavDestination): Boolean =
-    destination.hasRoute<ConversationRoute>() || destination.hasRoute<SearchRoute>() || destination.hasRoute<SettingsRoute>() || destination.hasRoute<NotAvailableRoute>()
+    destination.hasRoute<ConversationRoute>() || destination.hasRoute<SearchRoute>() || destination.hasRoute<NotAvailableRoute>()
 
 private fun isTopLevelNav(destination: NavDestination): Boolean =
-    destination.hasRoute<InboxRoute>() || destination.hasRoute<QuotasRoute>() || destination.hasRoute<HostsRoute>()
+    destination.hasRoute<OverviewRoute>() || destination.hasRoute<InboxRoute>() || destination.hasRoute<QuotasRoute>() ||
+        destination.hasRoute<HostsRoute>() || destination.hasRoute<SettingsRoute>()
+
+/** The host whose page is open; the list of hosts is the same route without one. */
+private fun NavBackStackEntry.openHost(): String? = if (destination.hasRoute<HostsRoute>()) toRoute<HostsRoute>().host else null
+
+private fun isTopLevel(entry: NavBackStackEntry): Boolean = isTopLevelNav(entry.destination) && entry.openHost() == null
 
 /*
  * Transitions: fade-through between tabs; shared-axis X for list → detail. In a two-pane window
  * the Inbox ↔ conversation change happens inside the detail pane and only cross-fades.
  */
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =
-    isTopLevelNav(initialState.destination) && isTopLevelNav(targetState.destination)
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(forward: Boolean): Boolean =
+    isTopLevel(targetState) && (forward || isTopLevel(initialState))
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.enter(forward: Boolean, wide: Boolean): EnterTransition = when {
-    isTabSwitch() -> fadeIn(tween(Motion.FADE_THROUGH_MS, delayMillis = Motion.FADE_THROUGH_MS / 3)) + scaleIn(tween(Motion.FADE_THROUGH_MS, delayMillis = Motion.FADE_THROUGH_MS / 3), initialScale = 0.96f)
+    isTabSwitch(forward) -> fadeIn(tween(Motion.FADE_THROUGH_MS, delayMillis = Motion.FADE_THROUGH_MS / 3)) + scaleIn(tween(Motion.FADE_THROUGH_MS, delayMillis = Motion.FADE_THROUGH_MS / 3), initialScale = 0.96f)
     wide && sameInboxFamily() -> fadeIn(tween(Motion.CROSSFADE_MS))
     else -> slideInHorizontally(tween(Motion.SHARED_AXIS_MS, easing = Motion.EmphasizedDecelerate)) { w -> if (forward) w / 10 else -w / 10 } +
         fadeIn(tween(Motion.SHARED_AXIS_MS / 2, delayMillis = Motion.SHARED_AXIS_MS / 5))
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(forward: Boolean, wide: Boolean): ExitTransition = when {
-    isTabSwitch() -> fadeOut(tween(Motion.FADE_THROUGH_MS / 3))
+    isTabSwitch(forward) -> fadeOut(tween(Motion.FADE_THROUGH_MS / 3))
     wide && sameInboxFamily() -> fadeOut(tween(Motion.CROSSFADE_MS))
     else -> slideOutHorizontally(tween(Motion.SHARED_AXIS_MS, easing = Motion.EmphasizedAccelerate)) { w -> if (forward) -w / 10 else w / 10 } +
         fadeOut(tween(Motion.SHARED_AXIS_MS / 2))
@@ -348,8 +280,6 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.sameInboxFamily():
     fun inbox(d: NavDestination) = d.hasRoute<InboxRoute>() || d.hasRoute<ConversationRoute>()
     return inbox(initialState.destination) && inbox(targetState.destination)
 }
-
-private const val NO_DESTINATIONS = "no_destinations"
 
 /**
  * [AppNavigator] over the NavController. Every route is checked against the current capabilities; a route
@@ -369,8 +299,26 @@ internal class ShellNavigator(
         if (allowed(route)) nav.navigate(route, options) else nav.navigate(NotAvailableRoute("capability")) { launchSingleTop = true }
     }
 
-    /** A bottom destination: one back stack per tab, restored when the tab is selected again. */
-    fun openTopLevel(destination: Destination) = topLevel(destination.route, restore = true)
+    /**
+     * A bottom destination: one back stack per tab, restored when the tab is selected again. On a page that belongs to the
+     * tab (a host, a chat beside no list) the tab leads to its list, also when the page was opened from another tab and no
+     * list lies below it. Overview lies below everything, so its tab goes back to it: restoring would bring the page above
+     * it right back.
+     */
+    fun openTopLevel(destination: Destination) {
+        val here = nav.currentBackStackEntry
+        val inside = here != null && isDetailNav(here.destination) && destinationOfNav(here.destination) == destination
+        when {
+            destination == Destination.Overview -> nav.popBackStack(OverviewRoute, inclusive = false, saveState = true)
+            destination == Destination.Hosts && here?.openHost() != null -> toList(HostsRoute())
+            destination == Destination.Inbox && inside && !twoPane() -> toList(InboxRoute)
+            else -> topLevel(destination.route, restore = true)
+        }
+    }
+
+    private fun toList(route: Any) {
+        if (!nav.popBackStack(route, inclusive = false)) go(route) { popUpTo(nav.graph.findStartDestination().id) }
+    }
 
     private fun topLevel(route: Any, restore: Boolean) = go(route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -378,15 +326,13 @@ internal class ShellNavigator(
         restoreState = restore
     }
 
-    /** The first permitted destination ("Go to the start screen"). */
-    fun openHome() {
-        val start = Destination.allowed(me()).firstOrNull() ?: return
-        topLevel(start.route, restore = false)
-    }
+    /** "Go to the start screen". */
+    fun openHome() = openOverview()
 
     fun open(link: DeepLink) = when (link) {
         is DeepLink.Sheet -> open(link.sheet)
         is DeepLink.Route -> when (val route = link.route) {
+            OverviewRoute -> openOverview()
             InboxRoute -> openInbox()
             is ConversationRoute -> openConversation(route.key)
             is QuotasRoute -> openQuotas(route.engine, route.account)
@@ -401,6 +347,7 @@ internal class ShellNavigator(
         if (sheetAllowed(sheet, me())) setSheet(sheet) else nav.navigate(NotAvailableRoute("capability")) { launchSingleTop = true }
     }
 
+    override fun openOverview() = topLevel(OverviewRoute, restore = false)
     override fun openInbox() = topLevel(InboxRoute, restore = false)
 
     override fun openConversation(key: String) {
@@ -417,8 +364,10 @@ internal class ShellNavigator(
         if (engine == null && account == null) topLevel(QuotasRoute(), restore = true) else topLevel(QuotasRoute(engine, account), restore = false)
 
     override fun openHosts() = topLevel(HostsRoute(), restore = true)
-    override fun openHost(id: String) = go(HostsRoute(id))
-    override fun openSettings() = go(SettingsRoute)
+
+    /** A host's page lies above whatever led to it. List and page are one route, so "single top" would replace the list. */
+    override fun openHost(id: String) { if (nav.currentBackStackEntry?.openHost() != id) go(HostsRoute(id)) {} }
+    override fun openSettings() = topLevel(SettingsRoute, restore = true)
     override fun openApproval(id: Long) = open(ShellSheet.Approval(id))
     override fun startAgent(host: String?) = open(ShellSheet.Start(host))
     override fun closeSheet() = setSheet(null)

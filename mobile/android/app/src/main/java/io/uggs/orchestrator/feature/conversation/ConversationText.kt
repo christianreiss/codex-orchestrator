@@ -172,6 +172,14 @@ fun dayText(date: LocalDate): String = when (val label = dayLabel(date)) {
     }
 }
 
+/** A moment in full where nothing around it says the day: "14:39" today, "Yesterday, 14:39", "Monday, December 21, 14:39". */
+@Composable
+fun momentText(instant: Instant): String {
+    val date = instant.atZone(systemZone).toLocalDate()
+    val clock = clockText(instant)
+    return if (dayLabel(date) == DayLabel.Today) clock else "${dayText(date)}, $clock"
+}
+
 @Composable
 fun clockText(instant: Instant?): String = if (instant == null) "" else formatClock(instant.toEpochMilli())
 

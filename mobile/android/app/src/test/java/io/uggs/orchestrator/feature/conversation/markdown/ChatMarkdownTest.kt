@@ -74,4 +74,11 @@ class ChatMarkdownTest {
         assertEquals(listOf(MdBlock.Code(null, "a\nb")), parseMarkdown("```\na\nb"))
         assertEquals(listOf(MdBlock.Paragraph(listOf(MdInline("<b>hi</b>")))), parseMarkdown("<b>hi</b>"))
     }
+
+    @Test fun ownWordsStayAsTypedAndOnlyAddressesAreLinks() {
+        assertEquals(listOf(MdInline("Look at **this**: "), MdInline("https://example.org/a_b_c", link = "https://example.org/a_b_c"), MdInline(", then `go`.\nhttp is no address")),
+            typedInline("Look at **this**: https://example.org/a_b_c, then `go`.\nhttp is no address"))
+        assertEquals(listOf(MdInline("nothing here")), typedInline("nothing here"))
+        assertEquals("an address inside a word is none", listOf(MdInline("xhttps://example.org")), typedInline("xhttps://example.org"))
+    }
 }

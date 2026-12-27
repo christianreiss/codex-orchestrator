@@ -14,7 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Quotas phase and tab badge (Quotas). */
+/** The phase of the Accounts page and its badge. */
 class QuotasStateTest {
     private val me = Me(capabilities = listOf("admin.read", "auth.read_metadata"), companionApi = 2, accountsProtocol = 1)
     private val oldServer = Me(capabilities = listOf("admin.read", "auth.read_metadata"), companionApi = 2)
@@ -39,8 +39,11 @@ class QuotasStateTest {
         assertTrue(quotasPhase(me, Resource(AccountsData(claude, true), 1L, LoadStatus.Failed(AppError.Timeout))) is QuotasPhase.Content)
     }
 
-    @Test fun signInNeededTurnsTheBadgeRedAndNearQuotaRaisesNone() {
-        assertEquals(NavBadge.Dot(StatusTone.Error), quotasNavBadge(me, AccountsData(claude, true)))
+    @Test fun theBadgeCountsSignInsAndNearQuotaRaisesNone() {
+        assertEquals(NavBadge.Count(1, StatusTone.Attention), quotasNavBadge(me, AccountsData(claude, true)))
+        // Nothing to count, but only a person can repair it: a dot.
+        val unusable = snapshot("""{"attention":{"level":"critical","count":1},"engines":[{"engine":"grok","pool":{"code":"no_usable"},"accounts":[{"id":2,"state":"paused","login":{"code":"paused"}}]}]}""")
+        assertEquals(NavBadge.Dot(StatusTone.Error), quotasNavBadge(me, AccountsData(unusable, true)))
         val near = snapshot("""{"attention":{"level":"warning","count":1},"engines":[{"engine":"claude","pool":{"code":"pool_near_quota"},"accounts":[{"id":1,"login":{"code":"ok"}}]}]}""")
         // Near quota resolves by itself (the pool switches accounts, the window resets): no dot (operator rule C1).
         assertEquals(NavBadge.None, quotasNavBadge(me, AccountsData(near, true)))

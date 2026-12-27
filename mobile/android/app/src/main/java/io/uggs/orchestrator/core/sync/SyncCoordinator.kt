@@ -54,6 +54,8 @@ class SyncCoordinator(
     private val statuses = MutableStateFlow<Map<String, ScopeStatus>>(emptyMap())
     val status: StateFlow<Map<String, ScopeStatus>> = statuses.asStateFlow()
     private val visible = mutableMapOf<String, Job>()
+    /** The screens that show a scope right now. */
+    private val watching = mutableMapOf<String, MutableSet<Any>>()
     private var collector: Job? = null
 
     /** Starts consuming [events] (the live connection's). Idempotent. */
@@ -64,7 +66,7 @@ class SyncCoordinator(
 
     @Synchronized fun close() {
         collector?.cancel(); collector = null
-        visible.values.forEach { it.cancel() }; visible.clear()
+        visible.values.forEach { it.cancel() }; visible.clear(); watching.clear()
     }
 
     fun onEvent(event: LiveEvent) {
@@ -85,10 +87,15 @@ class SyncCoordinator(
         run(handlers.keys.filter { it != LiveScopes.ME }, SyncTrigger(reason))
     }
 
-    /** A screen showing [scope] became visible or hidden; its backstop timer runs only while visible. */
-    @Synchronized fun setVisible(scope: String, shown: Boolean) {
+    /**
+     * A screen showing [scope] became visible or hidden; its backstop timer runs only while visible. [by] names the screen:
+     * Overview shows what Accounts and Hosts own, and on a tab switch the new screen starts before the old one stops.
+     */
+    @Synchronized fun setVisible(scope: String, shown: Boolean, by: Any = scope) {
         val period = backstops[scope] ?: return
-        if (!shown) { visible.remove(scope)?.cancel(); return }
+        val watchers = watching.getOrPut(scope) { mutableSetOf() }
+        if (shown) watchers += by else watchers -= by
+        if (watchers.isEmpty()) { visible.remove(scope)?.cancel(); return }
         if (visible[scope]?.isActive == true) return
         visible[scope] = this.scope.launch {
             while (isActive) {

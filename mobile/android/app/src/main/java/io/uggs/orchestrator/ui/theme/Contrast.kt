@@ -9,16 +9,13 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** WCAG 2.x contrast and CIEDE2000 colour difference (pure; the token test and the avatar colours use them). */
+/** WCAG 2.x contrast and CIEDE2000 colour difference (pure; the token test uses them). */
 object Contrast {
     /** The plan's floor for text on its container in both themes (WCAG AA, normal text). */
     const val TEXT_MIN = 4.5
 
     /** The floor for a control's edge against what it sits on (WCAG 1.4.11, non-text contrast). */
     const val BOUNDARY_MIN = 3.0
-
-    /** The floor for an engine colour against every status colour, muted ink, primary and every other engine (phase 6 criterion 4). */
-    const val PERSONA_DELTA_E_MIN = 15.0
 
     private fun channel(value: Long): Double =
         (value / 255.0).let { if (it <= 0.03928) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }

@@ -1,41 +1,26 @@
 package io.uggs.orchestrator.feature.start
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -49,10 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -82,27 +67,31 @@ import io.uggs.orchestrator.domain.startError
 import io.uggs.orchestrator.domain.startTitle
 import io.uggs.orchestrator.feature.hosts.hostsErrorText
 import io.uggs.orchestrator.navigation.AppNavigator
+import io.uggs.orchestrator.ui.components.AppField
 import io.uggs.orchestrator.ui.components.AppIcons
-import io.uggs.orchestrator.ui.components.AppSheet
+import io.uggs.orchestrator.ui.components.Disclosure
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.EngineLogo
+import io.uggs.orchestrator.ui.components.FormSheet
 import io.uggs.orchestrator.ui.components.InlineError
-import io.uggs.orchestrator.ui.components.Layout
+import io.uggs.orchestrator.ui.components.OptionChip
+import io.uggs.orchestrator.ui.components.PrimaryButton
+import io.uggs.orchestrator.ui.components.QuietButton
+import io.uggs.orchestrator.ui.components.SecondaryButton
+import io.uggs.orchestrator.ui.components.SelectField
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
-import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.monospace
 import io.uggs.orchestrator.ui.theme.rememberHaptics
-import io.uggs.orchestrator.ui.theme.tabular
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 /**
  * The start sheet's server side: the default-view host cards (they carry the ready engines and
@@ -179,9 +168,10 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
     var hostId by rememberSaveable { mutableStateOf<Long?>(null) }
     var engine by rememberSaveable { mutableStateOf<String?>(null) }
     var cwd by rememberSaveable { mutableStateOf("") }
-    var task by rememberSaveable { mutableStateOf("") }
+    var task by rememberSaveable { mutableStateOf(session.starts.draft) }
     var plan by rememberSaveable { mutableStateOf(false) }
     var another by rememberSaveable { mutableStateOf(false) }
+    var options by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(form) { form.load() }
     val startable = form.cards?.filter { it.canStart }.orEmpty()
@@ -198,77 +188,96 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
         if (selected != null && (engine == null || engine !in engines)) engine = prefs.forHost(selected.hostId).engine?.takeIf { it in engines } ?: engines.firstOrNull()
     }
     val planOffered = selected != null && engine != null && planAvailability(selected, engine!!) == PlanAvailability.OFFERED
-    if (!planOffered && plan) plan = false
+    // Only a chosen host and engine can refuse it: while the hosts are read (also again after a rotation) the choice stays.
+    if (selected != null && engine != null && !planOffered && plan) plan = false
 
     val open = pending
-    val showForm = open.isEmpty() || another
     val contactTitle = stringResource(R.string.start_contact_title)
     val onStarted: (String?) -> Unit = { id -> onDismiss(); id?.let(nav::openConversation) }
+    val showForm = open.isEmpty() || another
+    val loaded = form.cards
+    val missing = loaded.orEmpty().size - startable.size
+
+    val ready = selected != null && engine != null && cwdProblem(cwd) == null && planStartProblem(plan, task) == null
+    val footer: @Composable () -> Unit = {
+        SecondaryButton(onDismiss, Modifier.testTag("start-cancel")) { Text(stringResource(R.string.action_cancel)) }
+        PrimaryButton(
+            {
+                val h = selected ?: return@PrimaryButton
+                val e = engine ?: return@PrimaryButton
+                haptics.confirm()
+                form.start(h, e, task, startTitle(task, contactTitle), cwd, plan, onStarted)
+            },
+            Modifier.testTag("start-confirm"),
+            enabled = ready && online && !form.sending) {
+            if (form.sending) CircularProgressIndicator(Modifier.padding(end = Space.s2).size(Size.IconInline), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+            Text(stringResource(if (form.sending) R.string.start_sending_short else R.string.start_confirm))
+        }
+    }
 
     val scroll = rememberScrollState()
     // A refused start swaps the form for the pending card and back, which leaves the sheet at its top while the
-    // reason sits just above Start. Keyed on the scroll range and the keyboard too: the form grows by the error
+    // reason sits just above the buttons. Keyed on the scroll range and the keyboard too: the form grows by the error
     // card and changes with the keyboard. Move to the end of the form so the reason shows (FR-15).
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     LaunchedEffect(form.error, scroll.maxValue, imeBottom) { if (form.error != null) { delay(150); scroll.animateScrollTo(scroll.maxValue) } }
-    AppSheet(onDismiss, Modifier.testTag("sheet-start")) {
-        // The sheet scrolls above the soft keyboard: Start stays reachable while the task is being typed.
-        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(scroll).padding(horizontal = Layout.gutter), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            Text(stringResource(R.string.start_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-
-            open.forEach { start -> PendingCard(start, online, onCheck = { form.checkAgain(start.clientMessageId, onStarted) }, onDiscard = { form.discard(start.clientMessageId) }) }
-            if (!showForm) {
-                OutlinedButton({ another = true }, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("start-another"), border = outlinedButtonBorder()) { Text(stringResource(R.string.start_another)) }
-                return@Column
+    val offered = showForm && loaded != null && startable.isNotEmpty()
+    FormSheet(stringResource(R.string.start_title), onDismiss, Modifier.testTag("sheet-start"), scroll, footer = if (offered) footer else null) {
+        open.forEach { start -> PendingCard(start, online, onCheck = { form.checkAgain(start.clientMessageId, onStarted) }, onDiscard = { form.discard(start.clientMessageId) }) }
+        when {
+            !showForm -> SecondaryButton({ another = true }, Modifier.testTag("start-another")) { Text(stringResource(R.string.start_another)) }
+            loaded == null && form.loadError != null -> InlineError(stringResource(R.string.start_load_failed, hostsErrorText(form.loadError!!)), Modifier.testTag("start-load-error"), onRetry = { form.load() })
+            loaded == null -> Row(Modifier.fillMaxWidth().heightIn(min = 120.dp).testTag("start-loading"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(Size.Icon), strokeWidth = 2.dp)
+                Text(stringResource(R.string.start_loading), Modifier.padding(start = Space.s3), style = MaterialTheme.typography.bodyLarge)
             }
-
-            val cards = form.cards
-            when {
-                cards == null && form.loadError != null -> InlineError(stringResource(R.string.start_load_failed, hostsErrorText(form.loadError!!)), Modifier.testTag("start-load-error"), onRetry = { form.load() })
-                cards == null -> Row(Modifier.fillMaxWidth().heightIn(min = 120.dp).testTag("start-loading"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(Size.Icon), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.start_loading), Modifier.padding(start = Space.s3), style = MaterialTheme.typography.bodyLarge)
+            startable.isEmpty() -> Column(Modifier.fillMaxWidth().testTag("start-no-host"), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Text(stringResource(R.string.start_host_none_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.start_host_none_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SecondaryButton({ onDismiss(); nav.openHosts() }, Modifier.padding(top = Space.s2)) { Text(stringResource(R.string.start_open_hosts)) }
+            }
+            else -> {
+                // The default cards carry no slot totals; the fleet view (when loaded) does.
+                // After a busy refusal the figure is stale: the picker shows the host without it until the next change.
+                val busy = form.error?.let(::startError) == StartError.Busy
+                val capacity = if (busy) emptyMap() else fleetHosts.data?.snapshot?.hosts.orEmpty().associateBy { it.hostId }
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    SelectField(
+                        stringResource(R.string.start_host), startable, selected, text = { hostLine(it, capacity[it.hostId], !busy) }, enabled = !form.sending,
+                        modifier = Modifier.testTag("start-host"), optionTag = { "start-host-option:${it.hostId}" }, note = { host -> host.fqdn?.takeIf { it != host.displayShortName } },
+                        onPick = { picked -> if (picked.hostId != hostId) { hostId = picked.hostId; engine = null; cwd = ""; form.clearError() } },
+                    )
+                    if (missing > 0) Text(pluralStringResource(R.plurals.start_hosts_missing, missing, missing), Modifier.testTag("start-hosts-missing"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                startable.isEmpty() -> Column(Modifier.fillMaxWidth().testTag("start-no-host"), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    Text(stringResource(R.string.start_host_none_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.start_host_none_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton({ onDismiss(); nav.openHosts() }, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.start_open_hosts)) }
-                }
-                else -> {
-                    // The default cards carry no slot totals; the fleet view (when loaded) does.
-                    // After a busy refusal the figure is stale: the picker shows the host without it until the next change.
-                    val busy = form.error?.let(::startError) == StartError.Busy
-                    val capacity = if (busy) emptyMap() else fleetHosts.data?.snapshot?.hosts.orEmpty().associateBy { it.hostId }
-                    HostPicker(startable, selected, capacity, enabled = !form.sending, showSlots = !busy) { picked ->
-                        if (picked.hostId != hostId) { hostId = picked.hostId; engine = null; cwd = ""; form.clearError() }
+                if (selected != null) Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    SelectField(
+                        stringResource(R.string.start_engine), engines, engine, text = { Engine.of(it).label.ifEmpty { it } }, enabled = !form.sending,
+                        modifier = Modifier.testTag("start-engine"), optionTag = { "start-engine:$it" }, leading = { EngineLogo(Engine.of(it), size = Size.IconSmall, tint = MaterialTheme.colorScheme.onSurface) },
+                        onPick = { engine = it; form.clearError() },
+                    )
+                    engine?.let { e -> engineHint(e, accounts.data?.snapshot?.engines?.firstOrNull { it.engine == e }?.pool?.code) }?.let {
+                        Text(it, Modifier.testTag("start-engine-hint"), style = MaterialTheme.typography.bodySmall, color = StatusTone.Warning.colors().foreground)
                     }
-                    if (selected != null) {
-                        EnginePicker(engines, engine, enabled = !form.sending, hint = engine?.let { engineHint(it, accounts.data?.snapshot?.engines?.firstOrNull { e -> e.engine == it }?.pool?.code) }) {
-                            engine = it; form.clearError()
+                }
+                TaskField(task, enabled = !form.sending, needed = planStartProblem(plan, task) != null) { task = it.take(START_TASK_MAX_CHARS); session.starts.draft = task; form.clearError() }
+                if (selected != null) {
+                    val folder = cwd.trim().ifEmpty { selected.defaultCwd.orEmpty() }
+                    val planned = stringResource(R.string.start_plan)
+                    // A folder that cannot be used keeps the options open: its reason must be seen.
+                    val shown = options || cwdProblem(cwd) != null
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+                        Disclosure(stringResource(R.string.start_more), shown, { options = !shown }, Modifier.testTag("start-options"),
+                            summary = listOfNotNull(folder.ifEmpty { null }, planned.takeIf { plan }).joinToString(" · ").ifEmpty { null })
+                        if (shown) {
+                            FolderField(cwd, selected.defaultCwd, prefs.forHost(selected.hostId).folders, enabled = !form.sending, onChange = { cwd = it; form.clearError() },
+                                onForget = { form.forget(selected.hostId, it) })
+                            if (planOffered) PlanSwitch(plan, enabled = !form.sending) { plan = it; form.clearError() }
                         }
-                        FolderField(cwd, selected.defaultCwd, prefs.forHost(selected.hostId).folders, enabled = !form.sending, onChange = { cwd = it; form.clearError() },
-                            onForget = { form.forget(selected.hostId, it) })
-                    }
-                    TaskField(task, enabled = !form.sending) { task = it.take(START_TASK_MAX_CHARS); form.clearError() }
-                    if (planOffered) PlanSwitch(plan, enabled = !form.sending, needsTask = planStartProblem(plan, task) != null) { plan = it; form.clearError() }
-
-                    form.error?.let { StartErrorCard(it) }
-                    if (!online) Text(stringResource(R.string.start_offline), Modifier.testTag("start-offline"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val ready = selected != null && engine != null && cwdProblem(cwd) == null && planStartProblem(plan, task) == null
-                    Button(
-                        {
-                            val h = selected ?: return@Button
-                            val e = engine ?: return@Button
-                            haptics.confirm()
-                            form.start(h, e, task, startTitle(task, contactTitle), cwd, plan, onStarted)
-                        },
-                        Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("start-confirm"),
-                        enabled = ready && online && !form.sending,
-                    ) {
-                        if (form.sending) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        else Text(stringResource(R.string.start_confirm))
                     }
                 }
+                form.error?.let { StartErrorCard(it) }
+                if (!online) Text(stringResource(R.string.start_offline), Modifier.testTag("start-offline"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -279,8 +288,8 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
 private fun PendingCard(start: PendingStart, online: Boolean, onCheck: () -> Unit, onDiscard: () -> Unit) {
     val colors = (if (start.sending) StatusTone.Info else StatusTone.Warning).colors()
     val name = start.hostName ?: stringResource(R.string.start_unknown_host)
-    Surface(Modifier.fillMaxWidth().testTag("pending-start:${start.clientMessageId}"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
-        Column(Modifier.padding(Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+    Surface(Modifier.fillMaxWidth().testTag("pending-start:${start.clientMessageId}"), shape = AppShape.Panel, color = colors.container, contentColor = colors.onContainer) {
+        Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                 EngineLogo(Engine.of(start.request.engine), size = Size.EngineLogoSmall, tint = colors.onContainer)
                 if (start.sending) {
@@ -293,39 +302,9 @@ private fun PendingCard(start: PendingStart, online: Boolean, onCheck: () -> Uni
                 start.request.task?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 // Wraps at large text: both labels stay whole.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    Button(onCheck, Modifier.heightIn(min = Size.TouchMin).testTag("check-again:${start.clientMessageId}"), enabled = online) { Text(stringResource(R.string.start_check_again)) }
-                    TextButton(onDiscard, Modifier.heightIn(min = Size.TouchMin).testTag("discard-start:${start.clientMessageId}")) { Text(stringResource(R.string.start_discard), color = colors.onContainer) }
+                    PrimaryButton(onCheck, Modifier.testTag("check-again:${start.clientMessageId}"), enabled = online) { Text(stringResource(R.string.start_check_again)) }
+                    QuietButton(onDiscard, Modifier.testTag("discard-start:${start.clientMessageId}"), flush = true) { Text(stringResource(R.string.start_discard), color = colors.onContainer) }
                 }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun HostPicker(hosts: List<Host>, selected: Host?, capacity: Map<Long, Host>, enabled: Boolean, showSlots: Boolean = true, onPick: (Host) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded && enabled, onExpandedChange = { if (enabled) expanded = it }) {
-        OutlinedTextField(
-            value = selected?.let { hostLine(it, capacity[it.hostId], showSlots) }.orEmpty(), onValueChange = {}, readOnly = true, enabled = enabled, singleLine = true,
-            label = { Text(stringResource(R.string.start_host)) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled).testTag("start-host"),
-        )
-        ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            hosts.forEach { host ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(hostLine(host, capacity[host.hostId], showSlots), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            host.fqdn?.takeIf { it != host.displayShortName }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
-                    },
-                    onClick = { expanded = false; onPick(host) },
-                    leadingIcon = if (host.hostId == selected?.hostId) ({ Icon(AppIcons.Check, null, Modifier.size(Size.IconSmall)) }) else null,
-                    modifier = Modifier.heightIn(min = Size.TouchMin).testTag("start-host-option:${host.hostId}"),
-                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                )
             }
         }
     }
@@ -335,33 +314,6 @@ private fun HostPicker(hosts: List<Host>, selected: Host?, capacity: Map<Long, H
 private fun hostLine(host: Host, fleet: Host?, showSlots: Boolean): String {
     val slots = if (showSlots) hostSlots(fleet ?: host) else null
     return if (slots != null) host.displayShortName + " · " + stringResource(R.string.start_host_slots, slots.free, slots.total) else host.displayShortName
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EnginePicker(engines: List<String>, selected: String?, enabled: Boolean, hint: String?, onPick: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-        Text(stringResource(R.string.start_engine), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            engines.forEach { wire ->
-                val engine = Engine.of(wire)
-                val on = wire == selected
-                FilterChip(
-                    selected = on, onClick = { onPick(wire) }, enabled = enabled,
-                    label = { Text(engine.label.ifEmpty { wire }) },
-                    // Selected like the approval durations: a check mark, here beside the logo.
-                    leadingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                            if (on) Icon(AppIcons.Check, null, Modifier.size(Size.IconSmall))
-                            EngineLogo(engine, size = Size.IconSmall, tint = MaterialTheme.colorScheme.onSurface)
-                        }
-                    },
-                    modifier = Modifier.heightIn(min = Size.TouchMin).testTag("start-engine:$wire").semantics { role = Role.RadioButton },
-                )
-            }
-        }
-        if (hint != null) Text(hint, Modifier.testTag("start-engine-hint"), style = MaterialTheme.typography.bodySmall, color = StatusTone.Warning.colors().foreground)
-    }
 }
 
 @Composable
@@ -379,35 +331,31 @@ private fun engineHint(engine: String, code: PoolCode?): String? {
 private fun FolderField(value: String, defaultCwd: String?, recent: List<String>, enabled: Boolean, onChange: (String) -> Unit, onForget: (String) -> Unit) {
     val problem = cwdProblem(value)
     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-        OutlinedTextField(
-            value = value, onValueChange = onChange, enabled = enabled, singleLine = true,
-            label = { Text(stringResource(R.string.start_folder)) },
-            isError = problem != null,
+        AppField(
+            value, onChange, stringResource(R.string.start_folder), Modifier.fillMaxWidth().testTag("start-cwd"),
             // The rule stays visible at rest: an empty folder means the host's default.
-            supportingText = {
-                Text(when (problem) {
-                    CwdProblem.NotAbsolute -> stringResource(R.string.start_folder_not_absolute)
-                    null -> defaultCwd?.let { stringResource(R.string.start_folder_default, it) } ?: stringResource(R.string.start_folder_host_default)
-                    else -> stringResource(R.string.start_folder_invalid)
-                }, Modifier.testTag("start-cwd-hint"))
+            hint = defaultCwd?.let { stringResource(R.string.start_folder_default, it) } ?: stringResource(R.string.start_folder_host_default),
+            error = when (problem) {
+                null -> null
+                CwdProblem.NotAbsolute -> stringResource(R.string.start_folder_not_absolute)
+                else -> stringResource(R.string.start_folder_invalid)
             },
+            hintTag = "start-cwd-hint", enabled = enabled, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.monospace,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth().testTag("start-cwd"),
         )
         if (recent.isNotEmpty()) {
             Text(stringResource(R.string.start_folder_recent), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 recent.forEachIndexed { index, folder ->
-                    InputChip(
-                        selected = folder == value.trim().trimEnd('/').ifEmpty { value }, onClick = { onChange(folder) }, enabled = enabled,
-                        label = { Text(folder, style = MaterialTheme.typography.labelLarge.monospace, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        trailingIcon = {
-                            IconButton({ onForget(folder) }, Modifier.size(Size.TouchMin).testTag("forget-folder:$index"), enabled = enabled) {
-                                Icon(AppIcons.Close, stringResource(R.string.start_folder_forget, folder), Modifier.size(Size.IconSmall))
+                    OptionChip(
+                        folder, selected = folder == value.trim().trimEnd('/').ifEmpty { value }, onClick = { onChange(folder) }, modifier = Modifier.testTag("recent-folder:$index"), enabled = enabled,
+                        style = MaterialTheme.typography.labelLarge.monospace,
+                        trailing = {
+                            IconButton({ onForget(folder) }, Modifier.testTag("forget-folder:$index"), enabled = enabled) {
+                                Icon(AppIcons.Close, stringResource(R.string.start_folder_forget, folder), Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         },
-                        modifier = Modifier.heightIn(min = Size.TouchMin).testTag("recent-folder:$index"),
                     )
                 }
             }
@@ -415,43 +363,38 @@ private fun FolderField(value: String, defaultCwd: String?, recent: List<String>
     }
 }
 
+/** [needed]: a plan was asked for, so there must be something to plan. */
 @Composable
-private fun TaskField(value: String, enabled: Boolean, onChange: (String) -> Unit) {
+private fun TaskField(value: String, enabled: Boolean, needed: Boolean, onChange: (String) -> Unit) {
     val near = value.length > START_TASK_MAX_CHARS * 9 / 10
-    OutlinedTextField(
-        value = value, onValueChange = onChange, enabled = enabled, minLines = 3, maxLines = 8,
-        label = { Text(stringResource(R.string.start_task)) },
-        // The rule stays visible at rest: an empty task only says hello. Near the limit the count takes its place.
-        supportingText = {
-            if (near) Text(stringResource(R.string.start_task_count, value.length, START_TASK_MAX_CHARS), style = MaterialTheme.typography.bodySmall.tabular)
-            else Text(stringResource(R.string.start_task_hint), Modifier.testTag("start-task-hint"))
-        },
+    AppField(
+        value, onChange, stringResource(R.string.start_task), Modifier.fillMaxWidth().testTag("start-task"), placeholder = stringResource(R.string.start_task_placeholder),
+        // The rule stays visible at rest: an empty field only says hello. Near the limit the count takes its place.
+        hint = if (near) stringResource(R.string.start_task_count, value.length, START_TASK_MAX_CHARS) else if (value.isEmpty()) stringResource(R.string.start_task_hint) else null,
+        error = if (needed) stringResource(R.string.start_plan_needs_task) else null,
+        hintTag = if (needed) "start-plan-needs-task" else if (near) null else "start-task-hint", enabled = enabled, minLines = 5, maxLines = 10,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        modifier = Modifier.fillMaxWidth().testTag("start-task"),
     )
 }
 
 @Composable
-private fun PlanSwitch(checked: Boolean, enabled: Boolean, needsTask: Boolean, onChange: (Boolean) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).testTag("start-plan"),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.start_plan), style = MaterialTheme.typography.bodyLarge)
-                Text(stringResource(R.string.start_plan_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked, onCheckedChange = null, enabled = enabled)
+private fun PlanSwitch(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).testTag("start-plan"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.start_plan), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.start_plan_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (needsTask) Text(stringResource(R.string.start_plan_needs_task), Modifier.testTag("start-plan-needs-task"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Switch(checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
 @Composable
 private fun StartErrorCard(error: AppError) {
     val colors = StatusTone.Error.colors()
-    Surface(Modifier.fillMaxWidth().testTag("start-error").semantics { liveRegion = LiveRegionMode.Polite }, shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
+    Surface(Modifier.fillMaxWidth().testTag("start-error").semantics { liveRegion = LiveRegionMode.Polite }, shape = AppShape.Control, color = colors.container, contentColor = colors.onContainer) {
         Row(Modifier.padding(Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
             Icon(AppIcons.Error, null, Modifier.size(Size.IconSmall))
             Text(startErrorText(error), style = MaterialTheme.typography.bodyMedium)

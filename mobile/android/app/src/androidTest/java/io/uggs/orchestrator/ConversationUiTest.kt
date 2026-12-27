@@ -3,6 +3,8 @@ package io.uggs.orchestrator
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -154,6 +156,10 @@ internal fun ComposeTestRule.waitForRow(tag: String, timeout: Long = 15_000) {
 }
 
 /** The send button exists and is enabled. */
+/** What the head reads out: name, state, host. */
+internal fun ComposeTestRule.headSays(word: String): Boolean = onAllNodes(hasTestTag("conversation-header")).fetchSemanticsNodes()
+    .any { node -> node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { word in it } }
+
 internal fun ComposeTestRule.canSend(): Boolean = onAllNodes(hasTestTag("composer-send")).fetchSemanticsNodes().any { !it.config.contains(SemanticsProperties.Disabled) }
 
 /** The delivery semantics of bubble [key]: the word as description (latest) or state (glyph only). */
@@ -324,7 +330,7 @@ class ConversationUiTest {
             .put("activity", JSONObject().put("state", "working").put("source", "connection"))
         chat.deliver(id, "working") { put("processing_at", ChatFixture.iso(70)) }
         compose.waitForDelivery(key, string(R.string.chat_d_working_plain))
-        compose.waitForTag("working-line")
+        compose.waitUntil(10_000) { compose.headSays(string(R.string.chat_status_working_plain)) }
         compose.screenshot("delivery-working")
         chat.agent.put("presence", "idle").remove("active_turn_id")
         chat.agent.remove("activity")
@@ -332,7 +338,7 @@ class ConversationUiTest {
         chat.agent.put("reply_cursor", chat.events.last().getLong("cursor"))
         chat.deliver(id, "replied") { put("replied_at", ChatFixture.iso(0)) }
         compose.waitForDelivery(key, string(R.string.chat_d_replied))
-        compose.waitUntil(10_000) { !compose.hasTag("working-line") }
+        compose.waitUntil(10_000) { compose.headSays(string(R.string.chat_status_ready)) }
         compose.screenshot("delivery-replied")
     }
 
@@ -387,7 +393,8 @@ class ConversationUiTest {
         compose.waitForTag("decision-bar")
         // In a two-pane window the inbox row beside the conversation shows the same question.
         compose.onNode(hasText("Which channel gets the release note?", substring = true) and hasAnyAncestor(hasTestTag("decision-bar"))).assertExists()
-        Assert.assertFalse("a buttons-only question offers no typed answer", compose.hasTag("type-answer"))
+        Assert.assertFalse("a buttons-only question offers no typed answer", compose.hasTag("answer-hint"))
+        Assert.assertTrue("the head says what the agent waits for", compose.headSays(string(R.string.inbox_kind_question)))
         compose.screenshot("decision-bar")
         compose.onNodeWithTag("choice-both").performClick()
         compose.waitUntil(10_000) { server.requests("POST", "/agents/${chat.session}/prompts/p1/answer").isNotEmpty() }
@@ -403,11 +410,58 @@ class ConversationUiTest {
         open()
         compose.waitForTag("decision-bar")
         compose.waitForTag("choice-Yes")
-        compose.onNodeWithTag("type-answer").performClick()
-        compose.waitForTag("answer-chip")
-        // The bar keeps the question; the chip only names the mode and cancels it.
-        compose.onNode(hasText("Tag the release now?", substring = true) and hasAnyAncestor(hasTestTag("answer-chip")), useUnmergedTree = true).assertDoesNotExist()
+        // Typing is the answer: the card says so, the field is headed "Your answer", and Send answers the question.
+        compose.waitForTag("answer-hint")
+        compose.onNode(hasTestTag("composer-field") and hasText(string(R.string.chat_your_answer), substring = true)).assertExists()
         compose.screenshot("decision-typed")
+        server.on("POST", "/agents/${chat.session}/prompts/p2/answer") { """{"status":"accepted"}""" }
+        send("After the lab run.")
+        compose.waitUntil(10_000) { server.requests("POST", "/agents/${chat.session}/prompts/p2/answer").isNotEmpty() }
+        Assert.assertEquals("After the lab run.", JSONObject(chat.lastBody("POST", "/agents/${chat.session}/prompts/p2/answer")).getString("answer"))
+        Assert.assertTrue("no message goes out beside the answer", server.requests("POST", "/agents/${chat.session}/messages").isEmpty())
+        compose.waitUntil(10_000) { !compose.hasTag("decision-bar") }
+    }
+
+    /** The server refuses an answer while the agent is busy, but hands it a typed message as the answer. */
+    @Test fun aBusyAgentKeepsTheButtonsWaitingAndGetsTypedWordsAsAMessage() {
+        chat.agent.put("pending_prompt", JSONObject().put("id", "p5").put("question", "Tag the release now?").put("options", JSONArray().put("Yes").put("Later")))
+            .put("relay_ready", false).put("receiver", JSONObject().put("heartbeat_at", ChatFixture.iso(0)))
+        open()
+        compose.waitForTag("decision-bar")
+        compose.onNodeWithTag("choice-Yes").assertIsNotEnabled()
+        compose.onNode(hasTestTag("answer-hint") and hasText(string(R.string.chat_choices_wait_typed))).assertExists()
+        // The head keeps room for the question: one word for the state, the card says that the buttons wait.
+        for (word in listOf(R.string.inbox_word_busy, R.string.inbox_kind_question)) Assert.assertTrue(compose.headSays(string(word)))
+        Assert.assertFalse(compose.headSays(string(R.string.chat_status_busy)))
+        compose.screenshot("decision-busy")
+        send("After the lab run.")
+        compose.waitUntil(10_000) { server.requests("POST", "/agents/${chat.session}/messages").isNotEmpty() }
+        Assert.assertEquals("After the lab run.", JSONObject(chat.lastBody("POST", "/agents/${chat.session}/messages")).getString("content"))
+        Assert.assertTrue("no answer the server would refuse", server.requests("POST", "/agents/${chat.session}/prompts/p5/answer").isEmpty())
+        Assert.assertTrue("the question stands until the agent has it", compose.hasTag("decision-bar"))
+    }
+
+    @Test fun aRefusedAnswerBringsTheQuestionBackAndItsWordsCanBeEdited() {
+        chat.agent.put("pending_prompt", JSONObject().put("id", "p6").put("question", "Tag the release now?").put("options", JSONArray().put("Yes").put("Later")))
+        open()
+        compose.waitForTag("decision-bar")
+        server.respond("POST", "/agents/${chat.session}/prompts/p6/answer") { CompanionTestServer.error(409, "agent_relay_not_ready") }
+        send("After the lab run.")
+        compose.waitUntil(10_000) { server.requests("POST", "/agents/${chat.session}/prompts/p6/answer").isNotEmpty() }
+        compose.waitForTag("delivery-action-edit")
+        compose.waitForTag("decision-bar")
+        compose.onNodeWithTag("delivery-action-edit").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("composer-field") and hasText("After the lab run.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.screenshot("decision-refused")
+    }
+
+    /** A table asks for its width, so a frame that asks its content for a height first broke here. */
+    @Test fun aTableInsideAQuoteIsDrawn() {
+        chat.add("assistant_message", JSONObject().put("text", "They wrote:\n\n> | Host | State |\n> | --- | --- |\n> | web01 | *ready* |\n>\n> Nothing else."))
+        open()
+        waitForText("web01")
+        waitForText("Nothing else.")
+        compose.screenshot("conversation-quoted-table")
     }
 
     @Test fun longDecisionQuestionStaysCappedAboveTheKeyboard() {
@@ -419,8 +473,6 @@ class ConversationUiTest {
         compose.waitForTag("decision-toggle")
         compose.onNodeWithTag("decision-toggle").performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_less), substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("type-answer").performClick()
-        compose.waitForTag("answer-chip")
         raiseKeyboard()
         // The whole question stays inside the bar: at most 40 % of what the keyboard leaves, scrolling inside.
         // The root insets report the keyboard as soon as it starts to slide in, while Compose follows the
@@ -434,7 +486,7 @@ class ConversationUiTest {
         val keyboard = imeTop() ?: error("the keyboard is not shown")
         val bar = compose.onNodeWithTag("decision-bar").fetchSemanticsNode().boundsInWindow
         Assert.assertTrue("the bar is ${bar.height} px high, the keyboard leaves $keyboard px", bar.height <= keyboard * 0.4f + slack)
-        assertAboveKeyboard("composer-field", "answer-chip")
+        assertAboveKeyboard("composer-field", "composer-send")
         // The composer keeps its whole height in a short window (a tablet in landscape at font 2 squeezed it to 14 dp).
         val touchMin = context.resources.displayMetrics.density * 48 - 1
         for (tag in listOf("composer-field", "composer-send")) {
@@ -469,8 +521,6 @@ class ConversationUiTest {
         readAll()
         open()
         compose.waitForTag("decision-toggle")
-        compose.onNodeWithTag("type-answer").performClick()
-        compose.waitForTag("answer-chip")
         raiseKeyboard()
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_question), substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("decision-toggle").performClick()
@@ -658,6 +708,9 @@ class ConversationUiTest {
         compose.waitForTag("agent-info")
         waitForText("build01")
         compose.screenshot("conversation-info")
+        compose.onNodeWithTag("info-technical").performScrollTo().performClick()
+        compose.waitForTag("copy-session")
+        compose.screenshot("conversation-info-technical")
     }
 
     @Test fun emptyChatShowsOutgoingMessageBeforeServerAcknowledgment() {

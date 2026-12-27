@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -77,16 +78,15 @@ fun inboxSources(session: SessionGraph, unread: Flow<UnreadSnapshot>, clock: Clo
     val local = combine(session.outbox.snapshot, session.outbox.inFlight, session.starts.pendingStarts, session.accounts.accounts, unread) { outbox, inFlight, starts, accounts, ledger ->
         InboxSources(outbox = outbox, inFlight = inFlight, starts = starts, accounts = accounts, unread = ledger)
     }
-    val live = combine(session.live.state, session.rooms.activity, tick(clock, MODEL_TICK_MS)) { link, _, now ->
-        Triple(link is LinkState.Live, session.rooms.workingByRoom(), now)
+    val live = combine(session.live.state, session.rooms.activity, tick(clock, MODEL_TICK_MS), session.search.recentRooms) { link, _, now, recent ->
+        InboxSources(linkLive = link is LinkState.Live, roomWorking = session.rooms.workingByRoom(), now = now, recentRooms = recent)
     }
-    return combine(reads, local, live) { r, l, (linkLive, working, now) ->
+    return combine(reads, local, live) { r, l, v ->
         r.copy(outbox = l.outbox, inFlight = l.inFlight, starts = l.starts, accounts = l.accounts, unread = l.unread,
-            linkLive = linkLive, roomWorking = working, now = now)
+            linkLive = v.linkLive, roomWorking = v.roomWorking, now = v.now, recentRooms = v.recentRooms)
     }
 }
 
-/** The Inbox tab badge: the "Needs you" count, from the same derivation as the screen. */
 /**
  * Sends hidden behind the "Undo" snackbar, per pairing. The navigation badge reads them too, so it drops a
  * discarded send at once instead of when the undo window ends (it lagged up to [DISCARD_UNDO_MS]).
@@ -97,12 +97,12 @@ internal object InboxDiscards {
 }
 
 /**
- * The Chats tab badge: what in Needs you this operator can act on (operator decision D-8). An agent waiting for
- * an answer counts only with `agent_portal.manage`; without it the row stays in Needs you, but the tab carries no
- * count. Access requests reach Needs you only with `hosts.activate_insecure` already.
+ * The Agents badge: what in this list's Needs you this operator can act on (operator decision D-8). An agent waiting for
+ * an answer counts only with `agent_portal.manage`; without it the row stays in Needs you, but the tab carries no count.
+ * Access requests count at Hosts and sign-ins at Accounts, where they stand.
  */
 fun inboxBadgeOf(state: InboxUiState): NavBadge {
-    val count = state.model.needsYou.count { it !is NeedsYouItem.Agent || state.canAnswer }
+    val count = chatNeeds(state).count { it !is NeedsYouItem.Agent || state.canAnswer }
     return if (count > 0) NavBadge.Count(count, StatusTone.Attention) else NavBadge.None
 }
 
@@ -165,8 +165,17 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
                     if (me?.can(Capability.MESSAGING_READ) == true) launch { session.rooms.refresh(RefreshReason.Pull) }
                     if (me?.can(Capability.HOSTS_ACCESS) == true) launch { session.approvals.refresh(RefreshReason.Pull) }
                     if (me?.canAll(Capability.ADMIN_READ, Capability.AUTH_READ_METADATA) == true) launch { session.accounts.refresh(RefreshReason.Pull) }
+                    if (me?.can(Capability.MESSAGING_READ) == true && session.search.recentRooms.value.data != null) launch { session.search.refreshRecent(RefreshReason.Pull) }
                 }
             } finally { refreshingState.value = false }
+        }
+    }
+
+    /** Recent opened (or a search reads it): its rooms are not part of the live list and are read when somebody asks for them. */
+    fun openRecent() {
+        viewModelScope.launch {
+            session.me.me.first { it.data != null }
+            session.search.refreshRecent(RefreshReason.Open)
         }
     }
 

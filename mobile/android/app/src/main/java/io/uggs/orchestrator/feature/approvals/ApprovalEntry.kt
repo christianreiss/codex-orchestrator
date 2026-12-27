@@ -2,30 +2,17 @@ package io.uggs.orchestrator.feature.approvals
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -47,8 +34,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.uggs.orchestrator.R
@@ -65,28 +50,32 @@ import io.uggs.orchestrator.core.time.tick
 import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.domain.liveApproval
 import io.uggs.orchestrator.feature.hosts.agoText
-import io.uggs.orchestrator.feature.hosts.hostDomain
+import io.uggs.orchestrator.feature.hosts.clockTime
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.ui.components.AppIcons
-import io.uggs.orchestrator.ui.components.AppSheet
 import io.uggs.orchestrator.ui.components.Engine
-import io.uggs.orchestrator.ui.components.EngineLogo
-import io.uggs.orchestrator.ui.components.Layout
+import io.uggs.orchestrator.ui.components.Fact
+import io.uggs.orchestrator.ui.components.FactList
+import io.uggs.orchestrator.ui.components.FactValue
+import io.uggs.orchestrator.ui.components.FormSheet
+import io.uggs.orchestrator.ui.components.HostName
+import io.uggs.orchestrator.ui.components.PrimaryButton
+import io.uggs.orchestrator.ui.components.QuietButton
+import io.uggs.orchestrator.ui.components.SecondaryButton
+import io.uggs.orchestrator.ui.components.Segment
+import io.uggs.orchestrator.ui.components.SegmentedControl
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
-import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.monospace
 import io.uggs.orchestrator.ui.theme.rememberHaptics
 import io.uggs.orchestrator.ui.theme.tabular
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.ui.text.buildAnnotatedString
-import kotlinx.coroutines.delay
-import io.uggs.orchestrator.feature.hosts.clockTime
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The approval durations: 8 h is selected by default, the one access default of every surface
@@ -151,7 +140,6 @@ class ApprovalReview(private val session: SessionGraph, val id: Long, private va
 }
 
 /** The approval sheet for access request [id] (Inbox › Needs you, Hosts › "Access requested", a notification). */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ApprovalSheetEntry(session: SessionGraph, id: Long, nav: AppNavigator, onDismiss: () -> Unit) {
     val instance = rememberSaveable(id) { UUID.randomUUID().toString() }
@@ -178,28 +166,46 @@ fun ApprovalSheetEntry(session: SessionGraph, id: Long, nav: AppNavigator, onDis
     val shown = request ?: review.last
     val shortName = shown?.hostId?.let { hostId -> hosts.data?.snapshot?.hosts?.firstOrNull { h -> h.id == hostId }?.shortName }
 
-    AppSheet(onDismiss, Modifier.testTag("sheet-approval")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Layout.gutter), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            when {
-                review.decided != null -> Decided(review.decided!!, hostName(shortName, shown?.fqdn), onDismiss)
-                allowed == false -> Notice(stringResource(R.string.approval_forbidden), stringResource(R.string.approval_forbidden_body), onDismiss, "approval-forbidden")
-                review.seen || live -> shown?.let { Review(it, review, minutes, { minutes = it }, online, now, shortName,
-                    onAllow = { haptics.confirm(); review.decide(Decision.Allow, minutes) },
-                    onDeny = { haptics.reject(); review.decide(Decision.Deny, minutes) },
-                    onHost = it.hostId?.let { hostId -> { onDismiss(); nav.openHost(hostId.toString()) } },
-                    onConsole = { onDismiss(); nav.openConsole("/admin/hosts") }, onClose = onDismiss) }
-                !review.checked && request == null -> Row(Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("approval-checking"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(Size.Icon), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.approval_checking), Modifier.padding(start = Space.s3), style = MaterialTheme.typography.bodyLarge)
+    // A definitive refusal (this device may not answer): Allow and Deny cannot succeed, so they give way to the console.
+    val refused = review.error is AppError.Forbidden || review.error is AppError.Unauthorized
+    val asks = review.decided == null && allowed != false && (review.seen || live) && shown != null
+    FormSheet(
+        stringResource(if (asks) R.string.approval_title else R.string.approval_title_other), onDismiss, Modifier.testTag("sheet-approval"),
+        footer = when {
+            !asks -> null
+            refused -> ({
+                SecondaryButton(onDismiss, Modifier.testTag("approval-close")) { Text(stringResource(R.string.approval_close)) }
+                PrimaryButton({ onDismiss(); nav.openConsole("/admin/hosts") }, Modifier.testTag("approval-console")) {
+                    Text(stringResource(R.string.approval_open_console)); Icon(AppIcons.OpenExternal, null, Modifier.padding(start = Space.s2).size(Size.IconInline))
                 }
-                !online && request == null && snapshot.error != null -> Notice(stringResource(R.string.approval_reconnect), stringResource(R.string.approval_reconnect_body), onDismiss, "approval-reconnect")
-                else -> Notice(stringResource(R.string.approval_handled), stringResource(R.string.approval_handled_body), onDismiss, "approval-handled")
+            })
+            else -> ({
+                val enabled = online && review.sending == null
+                SecondaryButton({ haptics.reject(); review.decide(Decision.Deny, minutes) }, Modifier.testTag("approval-deny"), enabled = enabled, danger = true) {
+                    if (review.sending == Decision.Deny) CircularProgressIndicator(Modifier.padding(end = Space.s2).size(Size.IconInline), strokeWidth = 2.dp)
+                    Text(stringResource(R.string.approval_deny))
+                }
+                PrimaryButton({ haptics.confirm(); review.decide(Decision.Allow, minutes) }, Modifier.testTag("approval-allow"), enabled = enabled) {
+                    if (review.sending == Decision.Allow) CircularProgressIndicator(Modifier.padding(end = Space.s2).size(Size.IconInline), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    Text(stringResource(R.string.approval_allow, durationLong(minutes)))
+                }
+            })
+        },
+    ) {
+        when {
+            review.decided != null -> Decided(review.decided!!, hostName(shortName, shown?.fqdn))
+            allowed == false -> Notice(stringResource(R.string.approval_forbidden), stringResource(R.string.approval_forbidden_body), "approval-forbidden")
+            asks -> Review(shown!!, review, minutes, { minutes = it }, online, refused, now, shortName, onHost = shown.hostId?.let { hostId -> { onDismiss(); nav.openHost(hostId.toString()) } })
+            !review.checked && request == null -> Row(Modifier.fillMaxWidth().heightIn(min = 120.dp).testTag("approval-checking"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(Size.Icon), strokeWidth = 2.dp)
+                Text(stringResource(R.string.approval_checking), Modifier.padding(start = Space.s3), style = MaterialTheme.typography.bodyLarge)
             }
+            !online && request == null && snapshot.error != null -> Notice(stringResource(R.string.approval_reconnect), stringResource(R.string.approval_reconnect_body), "approval-reconnect")
+            else -> Notice(stringResource(R.string.approval_handled), stringResource(R.string.approval_handled_body), "approval-handled")
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Review(
     request: AccessRequest,
@@ -207,84 +213,46 @@ private fun Review(
     minutes: Int,
     onMinutes: (Int) -> Unit,
     online: Boolean,
+    refused: Boolean,
     now: Long,
     shortName: String?,
-    onAllow: () -> Unit,
-    onDeny: () -> Unit,
     onHost: (() -> Unit)?,
-    onConsole: () -> Unit,
-    onClose: () -> Unit,
 ) {
-    val fqdn = request.fqdn.orEmpty()
-    val name = hostName(shortName, request.fqdn)
-    // A definitive refusal (this device may not answer): Allow and Deny cannot succeed, so they give way to the console.
-    val refused = review.error is AppError.Forbidden || review.error is AppError.Unauthorized
-    val enabled = online && review.sending == null && !refused
-    Text(stringResource(R.string.approval_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-
-    // Who is asking: the host, where from, when and for which engine (the context of a security decision).
-    val tone = StatusTone.Warning.colors()
-    Surface(Modifier.fillMaxWidth().testTag("approval-request"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.padding(Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-            Surface(Modifier.size(Size.AvatarRow), shape = CircleShape, color = tone.container, contentColor = tone.onContainer) {
-                Box(contentAlignment = Alignment.Center) { Icon(AppIcons.Shield, null, Modifier.size(Size.AvatarGlyph)) }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.half)) {
-                Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val domain = hostDomain(fqdn)
-                if (fqdn.isNotEmpty() && fqdn != name) Text(fqdn, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
-                else if (domain != null) Text(domain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                request.requestIp?.takeIf { it.isNotBlank() }?.let {
-                    // Only the address is set in monospace, not "From".
-                    val line = stringResource(R.string.approval_from, it)
-                    val at = line.indexOf(it)
-                    val mono = MaterialTheme.typography.bodyMedium.monospace.toSpanStyle()
-                    Text(buildAnnotatedString { append(line); if (at >= 0) addStyle(mono, at, at + it.length) }, style = MaterialTheme.typography.bodyMedium)
-                }
-                val meta = listOfNotNull(
-                    epochMillis(request.requestedAt)?.let { stringResource(R.string.approval_asked, agoText(now, it)) },
-                )
-                if (meta.isNotEmpty()) Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                request.engine?.takeIf { it.isNotBlank() }?.let { engine ->
-                    val e = Engine.of(engine)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                        EngineLogo(e, size = Size.EngineLogoSmall, tint = MaterialTheme.colorScheme.onSurface)
-                        Text(stringResource(R.string.approval_engine, e.label.ifEmpty { engine }), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    // Who is asking: the host, since when, where from and for which engine (the context of a security decision).
+    Column(Modifier.testTag("approval-request"), verticalArrangement = Arrangement.spacedBy(Space.half)) {
+        HostName(request.fqdn?.takeIf { it.isNotBlank() } ?: hostName(shortName, null), style = MaterialTheme.typography.titleMedium, maxLines = 3)
+        epochMillis(request.requestedAt)?.let { Text(stringResource(R.string.approval_asked, agoText(now, it)), style = MaterialTheme.typography.bodyMedium, color = muted) }
+        epochMillis(request.expiresAt)?.let { until ->
+            val left = until - now
+            Text(
+                if (left < 10_000) stringResource(R.string.approval_expires_soon) else waitMinutes(left).let { pluralStringResource(R.plurals.approval_expires, it, it) },
+                Modifier.testTag("approval-expires"),
+                style = MaterialTheme.typography.bodyMedium.tabular,
+                color = if (left < 60_000) StatusTone.Warning.colors().foreground else muted,
+            )
         }
     }
-    epochMillis(request.expiresAt)?.let { until ->
-        val left = until - now
-        Text(
-            if (left < 10_000) stringResource(R.string.approval_expires_soon) else waitMinutes(left).let { pluralStringResource(R.plurals.approval_expires, it, it) },
-            Modifier.testTag("approval-expires"),
-            style = MaterialTheme.typography.bodyMedium.tabular,
-            color = if (left < 60_000) StatusTone.Warning.colors().foreground else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    val address = request.requestIp?.takeIf { it.isNotBlank() }
+    val engine = request.engine?.takeIf { it.isNotBlank() }
+    if (address != null || engine != null) FactList {
+        address?.let { Fact(stringResource(R.string.approval_address)) { Text(it, style = MaterialTheme.typography.bodyMedium.monospace) } }
+        engine?.let { Fact(stringResource(R.string.approval_engine)) { FactValue(Engine.of(it).label.ifEmpty { it }) } }
     }
-    Text(stringResource(R.string.approval_body), style = MaterialTheme.typography.bodyMedium)
 
-    // Duration: 15 min / 1 h / 8 h, 1 h selected.
+    // Duration: 15 min / 1 h / 8 h, 8 h selected.
     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-        Text(stringResource(R.string.approval_duration), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            APPROVAL_DURATIONS.forEach { option ->
-                val selected = option == minutes
-                val long = durationLong(option)
-                FilterChip(
-                    selected = selected, onClick = { onMinutes(option) }, enabled = review.sending == null && !refused,
-                    label = { Text(durationShort(option)) },
-                    leadingIcon = if (selected) ({ Icon(AppIcons.Check, null, Modifier.size(Size.IconSmall)) }) else null,
-                    modifier = Modifier.heightIn(min = Size.TouchMin).testTag("approval-duration:$option").semantics { role = Role.RadioButton; stateDescription = long },
-                )
-            }
-        }
+        Text(stringResource(R.string.approval_duration), style = MaterialTheme.typography.labelLarge)
+        SegmentedControl(
+            APPROVAL_DURATIONS.map { Segment(durationShort(it), "approval-duration:$it", says = durationLong(it)) },
+            selected = APPROVAL_DURATIONS.indexOf(minutes), onSelect = { onMinutes(APPROVAL_DURATIONS[it]) },
+            role = Role.RadioButton, enabled = review.sending == null && !refused,
+        )
+        Text(stringResource(R.string.approval_body), style = MaterialTheme.typography.bodySmall, color = muted)
     }
 
-    if (!online) Surface(Modifier.fillMaxWidth().testTag("approval-offline"), shape = AppShape.Card, color = StatusTone.Warning.colors().container, contentColor = StatusTone.Warning.colors().onContainer) {
-        Column(Modifier.padding(horizontal = Space.s3, vertical = Space.s2)) {
+    if (!online) Surface(Modifier.fillMaxWidth().testTag("approval-offline"), shape = AppShape.Control, color = StatusTone.Warning.colors().container, contentColor = StatusTone.Warning.colors().onContainer) {
+        Column(Modifier.padding(horizontal = Space.s4, vertical = Space.s3)) {
             Text(stringResource(R.string.approval_reconnect), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(R.string.approval_reconnect_body), style = MaterialTheme.typography.bodySmall)
         }
@@ -293,46 +261,21 @@ private fun Review(
         Text(stringResource(approvalErrorRes(error)), Modifier.testTag("approval-error").semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
-
-    val stack = Layout.largeText
-    val allow: @Composable (Modifier) -> Unit = { modifier ->
-        Button(onAllow, modifier.heightIn(min = Size.TouchMin).testTag("approval-allow"), enabled = enabled) {
-            if (review.sending == Decision.Allow) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            else Text(stringResource(R.string.approval_allow, durationLong(minutes)), maxLines = 2)
-        }
-    }
-    val deny: @Composable (Modifier) -> Unit = { modifier ->
-        OutlinedButton(onDeny, modifier.heightIn(min = Size.TouchMin).testTag("approval-deny"), enabled = enabled, border = outlinedButtonBorder(enabled),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            if (review.sending == Decision.Deny) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp)
-            else Text(stringResource(R.string.approval_deny))
-        }
-    }
-    if (refused) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            FilledTonalButton(onConsole, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("approval-console")) {
-                Icon(AppIcons.OpenExternal, null, Modifier.size(Size.IconSmall)); Text(stringResource(R.string.approval_open_console), Modifier.padding(start = Space.s2))
-            }
-            TextButton(onClose, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("approval-close")) { Text(stringResource(R.string.approval_close)) }
-        }
-    } else if (stack) Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) { allow(Modifier.fillMaxWidth()); deny(Modifier.fillMaxWidth()) }
-    else Row(horizontalArrangement = Arrangement.spacedBy(Space.s3)) { deny(Modifier.weight(1f)); allow(Modifier.weight(1.6f)) }
-    if (onHost != null) TextButton(onHost, Modifier.heightIn(min = Size.TouchMin).testTag("approval-host")) { Text(stringResource(R.string.approval_open_host)) }
+    if (onHost != null) QuietButton(onHost, Modifier.testTag("approval-host"), flush = true) { Text(stringResource(R.string.approval_open_host)) }
 }
 
 /** "Access for edge allowed until 16:02": the own decision is confirmed before the sheet closes. */
 @Composable
-private fun Decided(decided: Decided, name: String, onClose: () -> Unit) {
+private fun Decided(decided: Decided, name: String) {
     val text = when (decided.decision) {
         Decision.Allow -> stringResource(R.string.approval_allowed, name, decided.until?.let(::clockTime) ?: "—")
         Decision.Deny -> stringResource(R.string.approval_denied, name)
     }
     val tone = (if (decided.decision == Decision.Allow) StatusTone.Ok else StatusTone.Neutral).colors()
-    Row(Modifier.fillMaxWidth().padding(vertical = Space.s4).testTag("approval-done").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    Row(Modifier.fillMaxWidth().padding(vertical = Space.s2).testTag("approval-done").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
         Icon(if (decided.decision == Decision.Allow) AppIcons.Ok else AppIcons.Close, null, Modifier.size(Size.Icon), tint = tone.foreground)
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        TextButton(onClose, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.approval_close)) }
     }
 }
 
@@ -342,11 +285,10 @@ private fun hostName(shortName: String?, fqdn: String?): String = shortName ?: f
 private const val CONFIRM_MS = 4_000L
 
 @Composable
-private fun Notice(title: String, body: String, onClose: () -> Unit, tag: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = Space.s4).testTag(tag), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+private fun Notice(title: String, body: String, tag: String) {
+    Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClose, Modifier.heightIn(min = Size.TouchMin).align(Alignment.End).testTag("approval-close")) { Text(stringResource(R.string.approval_close)) }
     }
 }
 

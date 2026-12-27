@@ -163,6 +163,7 @@ class LivenessTest {
         assertEquals(Liveness.Sleeping, liveness(sleeping))
         assertTrue(isListed(sleeping))
         assertEquals(Sendability.Wakes, sendability(sleeping))
+        assertTrue("it wakes for its answer", takesAnswer(sleeping))
         assertEquals(AgentState.Sleeping, agentState(sleeping, now))
     }
 
@@ -170,6 +171,7 @@ class LivenessTest {
         assertEquals(Sendability.Now, sendability(agent("""{"id":"a","presence":"listening","relay_ready":true}""")))
         val busy = agent("""{"id":"a","presence":"idle","relay_ready":false,"receiver":{"failure":null,"sources":[{"source":"portal"}]}}""")
         assertEquals(Sendability.Waits, sendability(busy))
+        assertFalse("a busy agent takes messages, not answers", takesAnswer(busy))
         assertEquals(AgentState.Busy, agentState(busy, now))
         val noReceiver = agent("""{"id":"a","presence":"idle","relay_ready":false}""")
         assertEquals(Sendability.No, sendability(noReceiver))
