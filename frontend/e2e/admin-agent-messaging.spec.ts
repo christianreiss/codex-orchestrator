@@ -17,7 +17,8 @@ async function fixtures(page: Page, manage = true) {
   const peers = [peer(CODEX, "codex"), peer(CLAUDE, "claude"), peer(GROK, "grok"), peer(KIMI, "kimi")];
   const groups = [{ id: "release", slug: "release", title: "Release review", description: "A scoped release audience", topic: "group:release", member_count: 2, created_at: now, updated_at: now }, { id: "security", slug: "security", title: "Security", description: "Only security subscribers", topic: "group:security", member_count: 1, created_at: now, updated_at: now }];
   const state = { peers, messages: [] as Array<Record<string, unknown>>, enabled: true, dropPublish: 0, failGroups: false, bodies: [] as Array<{path: string; body: Record<string, unknown>}>, calls: [] as string[], errors: [] as string[], groups, watchdogs: [] as Array<Record<string,unknown>> };
-  page.on("pageerror", (error) => state.errors.push(error.message));
+  // Firefox reports a module it was still fetching in the background when the test opened the next address.
+  page.on("pageerror", (error) => { if (!error.message.startsWith("error loading dynamically imported module")) state.errors.push(error.message); });
   await page.route("**/admin/**", async (route) => {
     const request = route.request();
     if (!request.headers().accept?.includes("application/json")) return route.continue();
@@ -439,7 +440,7 @@ test("watchdog operator controls protect all four engines and show authoritative
     await panel.getByRole("button",{name:"Turn off watchdog"}).click();await expect(panel).toContainText("Off");await expect(panel).not.toContainText("Watching");expect(state.bodies.at(-1)!.body).toEqual({version:1});
     if(engine==="kimi"){
       await page.setViewportSize({width:390,height:844});
-      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
       await page.screenshot({path:test.info().outputPath("watchdog-admin-mobile.png"),fullPage:true});
     }
     await closeSheet(page);

@@ -9,7 +9,8 @@ async function fixtures(page: Page) {
   const current = structuredClone(definition), report = structuredClone(run);
   const state = { enabled: true, denied: false, fail: false, empty: false, conflict: false, dropPrepare: false, dropConfirm: false, prepared: false, calls: [] as { path: string; body: Record<string,unknown> }[], errors: [] as string[], sockets: [] as WebSocketRoute[] };
   const receipts = new Map<string, unknown>();
-  page.on("pageerror",e=>state.errors.push(e.message));
+  // Firefox reports a module it was still fetching in the background when the test opened the next address.
+  page.on("pageerror",e=>{if(!e.message.startsWith("error loading dynamically imported module"))state.errors.push(e.message);});
   await installFixtures(page);
   await page.routeWebSocket("**/workflow-ws",socket=>{ ownerStream(socket); state.sockets.push(socket); });
   await page.route(/\/admin\/workflow-(?:definitions|runs)(?:\/|\?|$)/, async route => {
@@ -383,7 +384,9 @@ test("a healthy running run has nothing open and its controls in the menu",async
 });
 test("coarse-pointer report actions and enlarged text retain access",async({browser})=>{
   const context=await browser.newContext({hasTouch:true,viewport:{width:390,height:844}});const page=await context.newPage();await fixtures(page);await page.goto(`/admin/workflows/runs/${RUN_ID}`);
-  const copy=page.getByRole("button",{name:"Copy link",exact:true});const bounds=await copy.boundingBox();expect(bounds?.height).toBeGreaterThanOrEqual(44);expect(bounds?.width).toBeGreaterThanOrEqual(44);
+  const copy=page.getByRole("button",{name:"Copy link",exact:true});const bounds=await copy.boundingBox();
+  // Firefox can report a 44 CSS px edge as 43.99998474121094.
+  expect(Number(bounds?.height.toFixed(3))).toBeGreaterThanOrEqual(44);expect(Number(bounds?.width.toFixed(3))).toBeGreaterThanOrEqual(44);
   await page.addStyleTag({content:"html{font-size:200% !important}"});expect(await page.locator("main").evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);await expect(copy).toBeVisible();await context.close();
 });
 

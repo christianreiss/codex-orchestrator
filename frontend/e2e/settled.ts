@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * Waits until an opened menu, popover or dialog has finished its entry animation and its first focus.
@@ -12,4 +12,12 @@ export async function settled(overlay: Locator): Promise<void> {
     await frame();
     await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
   });
+}
+
+/** Waits until no list is dimmed while it loads again and nothing fades: a contrast check would measure the paler colours. */
+export async function atRest(page: Page): Promise<void> {
+  await expect.soft(page.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 10_000 });
+  await page.evaluate(() => Promise.allSettled(document.getAnimations()
+    .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+    .map((animation) => animation.finished)));
 }

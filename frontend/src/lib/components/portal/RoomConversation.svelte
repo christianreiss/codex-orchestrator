@@ -354,12 +354,13 @@
     <div class="flex-1 px-4 py-5 lg:px-5"><StateBlock state="error" cause={history.error} message="Could not load this conversation" onRetry={() => void history.refetch()} busy={history.isFetching} /></div>
   {:else}
     {#if history.isError}<div class="border-b px-4 py-3 lg:px-5"><StateBlock state="stale" cause={history.error} message="Could not refresh this conversation." description="Showing the last loaded messages." onRetry={() => void history.refetch()} /></div>{/if}
-    <div class="relative min-h-0 flex-1">
+    <!-- Flex, not h-full: Safari gives a percentage height below a container query no size, and the history would not scroll. -->
+    <div class="relative flex min-h-0 flex-1 flex-col">
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling.) -->
       <div
         bind:this={scroller}
         onscroll={scroll}
-        class="@container/chat relative h-full overflow-y-auto overscroll-contain px-[min(1rem,5vw)] pb-6 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6"
+        class="@container/chat relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-[min(1rem,5vw)] pb-6 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6"
         role="region"
         aria-label="Conversation history"
         tabindex="0"

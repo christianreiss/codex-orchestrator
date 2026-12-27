@@ -9,7 +9,10 @@
  *   npm run shots -- --measure --out /some/dir        # step-3 measurements, see below
  *
  * Options: --out DIR, --only TEXT[,TEXT], --widths 390,768,1440, --themes light,dark,
- * --concurrency N, --viewport-only (do not grow the window to the page), --no-build.
+ * --concurrency N, --viewport-only (do not grow the window to the page), --no-build,
+ * --browser chromium|firefox|webkit, --origin URL (a build that is served already).
+ *
+ * WebKit is Safari's engine; where it is not packaged, run this script in Playwright's container image.
  *
  * Output: <out>/<route>/<variant>-<theme>-<width>.png, <out>/index.html with one
  * contact sheet per width and theme (sheet-<width>-<theme>.html), report.md and
@@ -33,7 +36,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type BrowserContext } from "@playwright/test";
+import { chromium, firefox, webkit, type BrowserContext } from "@playwright/test";
 import { ownerStream } from "../../e2e/owner-stream.ts";
 import { adminFixture, DEMO_TIME } from "../readme-shots/fixtures.ts";
 import { inPlan, measurePage, summarize, type Measure } from "./measure.ts";
@@ -60,6 +63,9 @@ const WIDTHS = arg("widths", MEASURE ? "320,390,1440" : "390,768,1440")!.split("
 const THEMES = arg("themes", MEASURE ? "light" : "light,dark")!.split(",") as ("light" | "dark")[];
 const ONLY = arg("only")?.split(",") ?? [];
 const CONCURRENCY = Number(arg("concurrency", "8"));
+const BROWSER = { chromium, firefox, webkit }[arg("browser", "chromium")!];
+if (!BROWSER) throw new Error("--browser takes chromium, firefox or webkit");
+const SERVED = arg("origin");
 
 interface Shot { route: string; variant: Variant; url: string; signedOut: boolean }
 interface Result {
@@ -291,16 +297,16 @@ function writeOutputs(results: Result[]): void {
 mkdirSync(OUT, { recursive: true });
 const shots = plan();
 if (!shots.length) throw new Error("No capture matches --only");
-if (!flag("no-build")) {
+if (!SERVED && !flag("no-build")) {
   const build = spawnSync("npm", ["run", "build"], { cwd: FRONTEND, stdio: ["ignore", "ignore", "inherit"] });
   if (build.status !== 0) throw new Error("npm run build failed");
 }
 const e2e = await loadE2eFixture();
-const server = await preview({ root: FRONTEND, logLevel: "silent", preview: { host: "127.0.0.1", port: 0, strictPort: false, open: false } });
-const address = server.httpServer.address();
-if (!address || typeof address === "string") throw new Error("preview has no TCP port");
-const origin = `http://127.0.0.1:${address.port}`;
-const browser = await chromium.launch();
+const server = SERVED ? null : await preview({ root: FRONTEND, logLevel: "silent", preview: { host: "127.0.0.1", port: 0, strictPort: false, open: false } });
+const address = server?.httpServer.address();
+if (server && (!address || typeof address === "string")) throw new Error("preview has no TCP port");
+const origin = SERVED ?? `http://127.0.0.1:${(address as { port: number }).port}`;
+const browser = await BROWSER.launch();
 const results: Result[] = [];
 const total = shots.length * WIDTHS.length * THEMES.length;
 console.error(`${shots.length} states x ${WIDTHS.length} widths x ${THEMES.length} themes (at most ${total} captures) -> ${OUT}`);
@@ -324,7 +330,7 @@ try {
   }
 } finally {
   await browser.close();
-  await new Promise((done) => server.httpServer.close(done));
+  if (server) await new Promise((done) => server.httpServer.close(done));
 }
 writeOutputs(results);
 console.error(`wrote ${results.length} captures, ${results.filter((r) => r.failed).length} failed. Open ${join(OUT, "index.html")}`);

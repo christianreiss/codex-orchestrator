@@ -5,6 +5,7 @@ import { join } from "node:path";
 const routes: { source: string; path: string }[] = JSON.parse(readFileSync("e2e/design-routes.json", "utf8"));
 import { answerDraft, fixture, installFixtures, LEAVE } from "./admin-fixtures";
 import { manualManifest } from "./manual-manifest";
+import { atRest } from "./settled";
 import { measurePage } from "../scripts/shots/measure.ts";
 
 const sizes = [{ width: 320, height: 844 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
@@ -62,6 +63,7 @@ for (const colorScheme of ["light", "dark"] as const) {
           await expect.soft(page).toHaveTitle(new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
           // The phone and the desktop draw different things: a menu here, a table there.
           if ([320, 1440].includes(size.width)) {
+            await atRest(page);
             const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
             expect.soft(results.violations, `${path}: ${JSON.stringify(results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })))}`).toEqual([]);
           }
@@ -80,6 +82,7 @@ test("all manual articles render within the viewport", async ({ page }) => {
     await expect.soft(page.locator("article .md-prose")).not.toBeEmpty();
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), article.slug).toBeLessThanOrEqual(2);
     await expect(page.locator("h1")).toHaveCount(1);
+    await atRest(page);
     const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect.soft(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), article.slug).toEqual([]);
   }
@@ -292,8 +295,7 @@ test("standalone controls give 44 px targets under a coarse pointer on every pag
     await page.goto("/admin/hosts/1");
     const back = page.getByRole("link", { name: "Back to Hosts" });
     await expect(back).toBeVisible();
-    const box = await back.boundingBox();
-    expect(box!.height).toBeGreaterThanOrEqual(44);
+    await expect.poll(async () => (await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect.soft(await small("/admin/hosts/1"), "host detail 403: targets under 44 px").toEqual([]);
   });
   await context.close();

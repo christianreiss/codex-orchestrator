@@ -211,7 +211,7 @@ The public site in `website/` is not part of the console: static HTML in German 
 
 ## 11. Before it is done
 
-1. Look at it: light and dark at 1440, a phone at 390, with real amounts of data, empty, failed and denied. `npm run shots` captures the routes and states; `-- --measure` finds overflow and small targets.
+1. Look at it: light and dark at 1440, a phone at 390, with real amounts of data, empty, failed and denied. `npm run shots` captures the routes and states; `-- --measure` finds overflow and small targets. `-- --browser webkit` shows them as Safari draws them: a box that scrolls takes its height from flex, because Safari ignores `h-full` below a container query.
 2. Read it: no paragraph over one line, no word an operator would not use, nothing said twice.
 3. Use it with the keyboard only, and with reduced motion.
 4. Run `npm run check` (types, unit tests, [slop-grep.sh](scripts/slop-grep.sh)) and `npm run test:e2e`. A line the style gate should accept carries `slop-ok: <reason>`.

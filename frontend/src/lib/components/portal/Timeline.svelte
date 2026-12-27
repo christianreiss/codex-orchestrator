@@ -92,12 +92,12 @@
   }
 </script>
 
-<div class="relative min-h-0 flex-1">
+<div class="relative flex min-h-0 flex-1 flex-col">
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable timeline needs keyboard focus for arrow and PageDown scrolling.) -->
   <div
     bind:this={scroller}
     onscroll={onScroll}
-    class="@container/chat relative h-full overflow-y-auto overscroll-contain px-[min(1rem,5vw)] pb-6 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6"
+    class="@container/chat relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-[min(1rem,5vw)] pb-6 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6"
     tabindex="0"
     role="region"
     aria-label="Session timeline"
