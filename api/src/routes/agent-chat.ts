@@ -102,13 +102,17 @@ export async function registerAgentChatRoutes(app: FastifyInstance, ctx: RouteCo
         const bytes = Buffer.alloc(Math.min(4 * 1024 * 1024, size - body.offset));
         await file.read(bytes, 0, bytes.length, body.offset);
         const { path: _, ...info } = item;
+        // Named `data` here: the envelope would otherwise repeat the object at the root, and two
+        // copies of a full chunk (11 MB) are more than the 6 MiB a wrapper reads of this answer.
         return {
-          ...info,
-          size_bytes: size,
-          offset: body.offset,
-          content_b64: bytes.toString('base64'),
-          next_offset: body.offset + bytes.length,
-          done: body.offset + bytes.length === size,
+          data: {
+            ...info,
+            size_bytes: size,
+            offset: body.offset,
+            content_b64: bytes.toString('base64'),
+            next_offset: body.offset + bytes.length,
+            done: body.offset + bytes.length === size,
+          },
         };
       } finally {
         await file.close();
