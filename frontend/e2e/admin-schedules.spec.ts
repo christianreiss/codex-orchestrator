@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { answerDraft } from "./admin-fixtures";
 import { installOwnerUpdates } from "./owner-stream";
 
+// A new wake-up takes the browser's time zone, and CI runs in UTC.
+test.use({ timezoneId: "Europe/Berlin" });
+
 const target = "agent:11111111-1111-4111-8111-111111111111";
 const id = "22222222-2222-4222-8222-222222222222";
 const SEED = { id, version: 4, name: "Morning review", target, prompt: "Review the open changes", kind: "cron", at: null, cron: "0 9 * * 1-5", interval_minutes: null, timezone: "Europe/Berlin", enabled: true, persistent: false, progress_timeout_seconds: null, max_recovery_attempts: null, pause_reason: null, next_due_at: "2099-10-08T07:00:00Z", created_by: "admin:1", updated_by: "admin:1", last_run: null };
