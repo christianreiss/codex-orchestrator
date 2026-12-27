@@ -74,6 +74,7 @@ test('every group mounts on its first visit, keeps drafts, resolves every anchor
   // A draft survives a visit to another group, and the closed row says that it is there.
   await menu.getByRole('link', { name: 'Agents', exact: true }).click();
   await expect(title(page, 'Agent settings')).toBeVisible();
+  await expect(page.locator('main').getByRole('link', { name: 'Agent rules', exact: true })).toHaveAttribute('href', '/admin/library/agent-rules');
   await menu.getByRole('link', { name: 'Hosts', exact: true }).click();
   await expect(prune.days).toHaveValue('12');
   await prune.name.click(); await expect(prune.row.getByText('Unsaved changes')).toBeVisible();

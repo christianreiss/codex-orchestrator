@@ -16,7 +16,7 @@
   import SortableHead from "#lib/components/data-table/SortableHead.svelte";
   import CreateDocumentSheet from "./CreateDocumentSheet.svelte";
   import SkillSourceSheet from "./SkillSourceSheet.svelte";
-  import { capitalized, libraryDocHref, type DocListConfig, type LibraryRow } from "./library-types";
+  import { capitalized, libraryDocHref, libraryTypeMeta, type DocListConfig, type LibraryRow } from "./library-types";
 
   type Props = { config: DocListConfig; createOpen: boolean; importOpen: boolean };
   let { config, createOpen = $bindable(), importOpen = $bindable() }: Props = $props();
@@ -80,8 +80,8 @@
 {/snippet}
 
 <!-- Nothing to search in an empty list. -->
-{#if !query.data || all.length > 0 || filterState.active}
-  <Toolbar bind:search={filterState.values.q} searchPlaceholder={`Search ${config.plural}`} count={needle ? `${rows.length} of ${listed.length}` : undefined}>
+{#if query.isPending || all.length > 0 || filterState.active}
+  <Toolbar bind:search={filterState.values.q} searchPlaceholder={`Search ${config.plural}`} count={needle ? `${rows.length} of ${listed.length}` : libraryTypeMeta(config.id).claudeOnly ? "Claude only" : undefined}>
     {#snippet filters()}
       <FilterMenu active={showDeleted ? 1 : 0} onClear={() => (filterState.values.deleted = "")}>
         <FilterOptions label="Order" options={orders} value={sortKey} onChange={(key) => { if (key !== sortKey) sortBy(key); }} />
@@ -138,7 +138,7 @@
   {/snippet}
 </DataTable>
 
-<CreateDocumentSheet bind:open={createOpen} {config} />
+<CreateDocumentSheet bind:open={createOpen} {config} stored={all} />
 {#if config.id === "skills"}<SkillSourceSheet bind:open={importOpen} />{/if}
 
 <ConfirmDialog

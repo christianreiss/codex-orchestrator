@@ -1,6 +1,6 @@
 /** What the Wake-ups page says about a wake-up and its past runs. Only what needs the operator gets a call to action. */
-import type { ScheduleRun } from "#lib/api/schedules.ts";
-import { plural, type Verdict } from "#lib/verdict/verdict.ts";
+import type { Schedule, ScheduleRun } from "#lib/api/schedules.ts";
+import { list, plural, type Verdict } from "#lib/verdict/verdict.ts";
 
 export interface RunSummary { status: string; reason: string | null; at: string }
 export interface ScheduleLike {
@@ -37,6 +37,23 @@ export function pauseNote(reason: string, agentBack: boolean): string {
   return reason;
 }
 
+/** What somebody else did to a wake-up while its form was open, in one sentence. Waking up by itself changes none of it. */
+export function wakeChanges(before: Schedule, after: Schedule): string {
+  const differs = (...keys: (keyof Schedule)[]) => keys.some((key) => (before[key] ?? null) !== (after[key] ?? null));
+  const parts = [
+    ...(differs("name") ? ["name"] : []),
+    ...(differs("target") ? ["agent"] : []),
+    ...(differs("prompt") ? ["task"] : []),
+    ...(differs("kind", "at", "cron", "interval_minutes", "timezone") ? ["time"] : []),
+    ...(differs("persistent", "progress_timeout_seconds", "max_recovery_attempts") ? ["crash handling"] : []),
+  ];
+  // Only the server stops one with a reason.
+  const stopped = after.pause_reason ? `stopped (${pauseNote(after.pause_reason, false).toLowerCase()})` : "was paused";
+  const deeds = [...(differs("enabled") ? [`it ${after.enabled ? "was turned on" : stopped}`] : []), ...(parts.length ? [`its ${list(parts)} changed`] : [])];
+  const said = deeds.join(" and ") || "it changed";
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)} while you edited.`;
+}
+
 /* ---------- the list ---------- */
 
 export type WakeGroup = "needs" | "on" | "paused" | "done" | "gone";
@@ -57,6 +74,10 @@ export function sortWakes<T extends ScheduleLike>(rows: readonly T[], agentBack:
   const rank = new Map(rows.map((row) => [row, ORDER.indexOf(wakeGroup(row, agentBack(row)))]));
   const next = (row: T) => (rank.get(row) === ORDER.indexOf("on") && row.next_due_at ? row.next_due_at : "9");
   return [...rows].sort((a, b) => rank.get(a)! - rank.get(b)! || (next(a) < next(b) ? -1 : next(a) > next(b) ? 1 : 0));
+}
+/** When the next of these wakes its agent. */
+export function nextWake<T extends ScheduleLike>(rows: readonly T[], agentBack: (row: T) => boolean = () => false): string | undefined {
+  return rows.flatMap((row) => (row.next_due_at && wakeGroup(row, agentBack(row)) === "on" ? [row.next_due_at] : [])).sort()[0];
 }
 
 /** The line under the title: only what needs somebody, how many are on or paused stands at the groups. `stuck` is the server's count over every page of the list. */
@@ -97,6 +118,13 @@ const REASON: Record<string, string> = {
   daemon_session_closed: "the agent was stopped",
   delivery_missing: "the delivery was lost",
   replaced_by_update: "the wake-up was changed",
+  // Why one that carries on was started again; Messaging says the same words.
+  native_start_failed: "the session did not start",
+  native_start_failed_after_accept: "the session did not start",
+  native_turn_failed: "the agent's turn failed",
+  relay_instance_lost: "the delivering host was lost",
+  session_holder_lost: "the receiving session was lost",
+  delivery_attempts_exhausted: "every attempt failed",
 };
 export function runReasonWord(reason: string | null | undefined): string | null {
   // The server repeats the state as the reason when nothing more is known.
@@ -109,7 +137,7 @@ export function runLine(run: Pick<ScheduleRun, "status" | "task_result_status" |
   const notes = [
     ...(run.status === "completed" && !RESULT[run.task_result_status ?? ""] ? ["no result reported"] : []),
     // While it is only waiting the code is no failure; the words already say what it waits for.
-    ...(run.status === "completed" || retried ? [] : [...new Set([runReasonWord(run.last_error), runReasonWord(run.delivery_reason)])].filter((word) => word !== null)),
+    ...(run.status === "completed" || run.status === "capacity_wait" ? [] : [...new Set([runReasonWord(run.last_error), runReasonWord(run.delivery_reason)])].filter((word) => word !== null)),
     ...(run.recovery_count > 0 ? [`restarted ${run.recovery_count === 1 ? "once" : `${run.recovery_count} times`}`] : []),
   ];
   return { ...state, notes, next: retried ? run.next_attempt_at : null };

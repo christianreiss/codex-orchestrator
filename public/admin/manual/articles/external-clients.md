@@ -1,7 +1,7 @@
 ---
 title: External clients
-section: Admin workspace
-order: 220
+section: Access
+order: 640
 summary: Bots and bridges outside the fleet that join agent messaging with their own key, name and trust level.
 tags: [external-clients, bots, messaging, trust]
 sources: api/src/routes/external/index.ts, api/src/services/external-clients/index.ts, api/src/services/external-clients/bridge.ts, api/src/services/external-clients/normalize.ts, api/src/control-plane/state/names.ts, api/src/db/migrations/0124_external_clients.sql, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(access)/external-clients/+page.svelte, frontend/src/lib/components/external-clients/ClientList.svelte, frontend/src/lib/components/external-clients/ClientSheet.svelte, frontend/src/lib/api/externalClients.ts, docs/external-clients.md

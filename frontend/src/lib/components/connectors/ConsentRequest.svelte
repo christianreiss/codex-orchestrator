@@ -47,7 +47,14 @@
 </script>
 
 <PageShell title={name ? `Connect ${name}` : "Connect an app"} width="narrow">
-  {#if consent.error}
+  {#if answering.data}
+    <!-- The request is gone from the server by now: asking for it again must not look like a failure. -->
+    <div role="status">
+      <StateBlock state="empty" message={answering.variables ? `${name} is connected` : `${name} gets no access`} description="You go back to the app now.">
+        {#snippet action()}<Button variant="outline" href={answering.data?.redirect}>Back to {provider}</Button>{/snippet}
+      </StateBlock>
+    </div>
+  {:else if consent.error}
     <StateBlock state="error" cause={consent.error} message={`Could not load this request: ${consent.error.message}`}>
       {#snippet action()}<Button variant="outline" size="sm" href={resolve("connectors")}>Back to Connectors</Button>{/snippet}
     </StateBlock>

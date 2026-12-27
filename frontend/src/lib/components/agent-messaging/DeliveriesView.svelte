@@ -29,12 +29,13 @@
   const canReveal = $derived($authStore.can("agent_messaging.reveal_content"));
   const canManage = $derived($authStore.can("agent_messaging.manage"));
 
-  const messages = createQuery(() =>
+  const read = $derived(
     (canReveal ? agentMessagingTranscriptQuery : agentMessagingMessagesQuery)({
       conversationId: filters.validConversationId, messageId: filters.messageId, status: filters.messageStatus, needs: filters.needs,
       limit: filters.limit, participant: filters.participant, includeService: filters.includeService, enabled: filters.conversationIdValid,
     }),
   );
+  const messages = createQuery(() => read);
   const listed = $derived(messages.data?.messages);
   const items = $derived(listed && sortDeliveries(listed));
   const resent = $derived(resentIds(listed ?? []));
@@ -55,27 +56,46 @@
   let asking = $state(false);
   const redrive = agentMessageRedriveMutation({ onSuccess: () => { asking = false; open = false; toast.success("Sent again as a new message"); } });
 
-  let fresh = $state<{ message: AgentMessageMetadata; busy: boolean; error: string | null; uncertain: boolean } | null>(null);
+  const refresh = () => client.invalidateQueries({ queryKey: agentMessagingKeys.all });
+  /** A refused decision is made again about the task as the server has it now, so its row is read first. */
+  function asItIsNow(message: AgentMessageMetadata, error: unknown): { message: AgentMessageMetadata | null; why: string } {
+    const now = client.getQueryData<{ messages: AgentMessageMetadata[] }>(read.queryKey)?.messages.find((row) => row.id === message.id && row.needs_fresh_start);
+    return {
+      message: now ?? null,
+      why: !now ? "The task no longer waits for a fresh start."
+        : error instanceof ApiError && error.code === "agent_execution_version_conflict" ? "The task changed in the meantime. Confirm again to go on."
+        : error instanceof Error ? error.message : "The server refused it.",
+    };
+  }
+
+  /** `over`: there is nothing left to approve, or approving again would not be safe. */
+  let fresh = $state<{ message: AgentMessageMetadata; busy: boolean; error: string | null; over: boolean } | null>(null);
   let reason = $state("");
   function askFresh(message: AgentMessageMetadata) {
     reason = "";
-    fresh = { message, busy: false, error: null, uncertain: false };
+    fresh = { message, busy: false, error: null, over: false };
   }
   async function approve(why: string) {
-    if (!fresh || fresh.busy || fresh.uncertain) return;
-    fresh.busy = true;
-    fresh.error = null;
+    if (!fresh || fresh.busy || fresh.over) return;
+    const { message } = fresh;
+    fresh = { message, busy: true, error: null, over: false };
     try {
-      await approveAgentFreshStart(fresh.message.id, fresh.message.execution_version ?? 1, why);
+      await approveAgentFreshStart(message.id, message.execution_version ?? 1, why);
       toast.success("Fresh start approved");
       fresh = null;
       open = false;
+      void refresh();
     } catch (error) {
+      if (error instanceof ApiError && error.status < 500) {
+        await refresh();
+        const now = asItIsNow(message, error);
+        fresh = { message: now.message ?? message, busy: false, error: now.why, over: !now.message };
+        return;
+      }
       // An answer the server never gave may still have been a yes: look first, never approve twice.
-      const uncertain = !(error instanceof ApiError && error.status < 500);
-      if (fresh) fresh = { ...fresh, busy: false, uncertain, error: `${error instanceof Error ? error.message : "Approval failed"}${uncertain ? " The outcome is unconfirmed. Close this and check the message before approving again." : ""}` };
+      fresh = { message, busy: false, over: true, error: `${error instanceof Error ? error.message : "Approval failed"} The outcome is unconfirmed. Close this and check the message before approving again.` };
+      void refresh();
     }
-    void client.invalidateQueries({ queryKey: agentMessagingKeys.all });
   }
 
   // One dialog for one task or for every listed one; each is its own call with its own version.
@@ -86,23 +106,22 @@
   }
   async function discardAll(why: string) {
     if (!discard || discard.busy) return;
-    discard.busy = true;
-    discard.error = null;
     const targets = discard.messages;
-    const failed: AgentMessageMetadata[] = [];
-    const reasons: string[] = [];
+    discard = { messages: targets, busy: true, error: null };
+    const failed: { message: AgentMessageMetadata; error: unknown }[] = [];
     for (const message of targets) {
       try {
         await discardAgentFreshStart(message.id, message.execution_version ?? 1, why);
       } catch (error) {
-        failed.push(message);
-        reasons.push(`${routeOf(message)}: ${error instanceof Error ? error.message : "Discard failed"}`);
+        failed.push({ message, error });
       }
     }
-    await client.invalidateQueries({ queryKey: agentMessagingKeys.all });
+    await refresh();
     if (failed.length) {
-      // Only what is still there stays in the dialog, so a second try never repeats a finished one.
-      discard = { messages: failed, busy: false, error: `${targets.length - failed.length} of ${targets.length} discarded. ${reasons.join(" · ")}` };
+      // Only what still waits stays in the dialog, so a second try never repeats a finished one.
+      const left = failed.map(({ message, error }) => ({ route: routeOf(message), ...asItIsNow(message, error) }));
+      const reasons = targets.length === 1 ? left[0]!.why : `${targets.length - failed.length} of ${targets.length} discarded. ${left.map(({ route, why }) => `${route}: ${why}`).join(" · ")}`;
+      discard = { messages: left.flatMap(({ message }) => message ?? []), busy: false, error: reasons };
       return;
     }
     toast.success(targets.length === 1 ? "Task discarded" : `${targets.length} tasks discarded`);
@@ -128,6 +147,8 @@
     </div>
   {/if}
 {/snippet}
+<!-- An empty list has no toolbar, and with it no switch for them. -->
+{#snippet ofTheServer()}<Button variant="outline" onclick={() => (filters.includeService = true)}>Show messages of the server</Button>{/snippet}
 
 {#if scope}
   <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm text-muted-foreground">
@@ -145,6 +166,7 @@
     loading={messages.isPending} error={messages.error ?? null} onRetry={() => void messages.refetch()}
     filtered={filters.narrowed && !filters.needs} onClear={() => filters.clear()}
     empty={filters.needs ? ["No task waits for a fresh start", "Tasks show up here when the session of their agent is gone."] : ["No messages yet", "What agents write to each other shows up here."]}
+    emptyAction={filters.needs || filters.includeService ? undefined : ofTheServer}
   >
     {#snippet name(message)}<Route from={message.sender} to={message.target} />{/snippet}
     {#snippet cells(message)}
@@ -187,7 +209,7 @@
   onClose={() => (fresh = null)}
   busy={fresh?.busy}
   error={fresh?.error}
-  confirmDisabled={fresh?.uncertain}
+  confirmDisabled={fresh?.over}
   confirmLabel="Approve fresh start"
   onConfirm={approve}
 />
@@ -200,6 +222,7 @@
   onClose={() => (discard = null)}
   busy={discard?.busy}
   error={discard?.error}
+  confirmDisabled={discard?.messages.length === 0}
   confirmLabel={discard && discard.messages.length > 1 ? `Discard ${discard.messages.length}` : "Discard task"}
   destructive
   onConfirm={discardAll}

@@ -19,13 +19,13 @@ export interface LinkFacts { agents: number; connections: number; quiet: number;
 
 export type AgentsRead =
   | { status: "pending" } | { status: "denied" } | { status: "off" }
-  /** `alerted`: the view below shows its own failure alert (the Chats list does; the Graph does not). */
+  /** `alerted`: the view below shows a failure alert (the Chats list does, the Graph only for its own read). */
   | { status: "error"; alerted: boolean }
   | { status: "ok"; needs: number; live: number; working: number; list?: ListFacts | null; links?: LinkFacts | null };
 
 export function agentsVerdict(read: AgentsRead): Verdict | null {
   // A 403 is "No access" below; a failure the list already alerts is not repeated in a second tone
-  // (review 2, P1-9). The Graph shows no sessions alert, so there the sentence names it.
+  // (review 2, P1-9). A Graph that loaded shows no sessions alert, so there the sentence names it.
   if (read.status === "denied" || (read.status === "error" && read.alerted)) return null;
   if (read.status === "off") return { lead: { text: "Agent sessions are off", tone: "muted" }, parts: [] };
   if (read.status === "pending") return { lead: attentionLead({ waiting: 0, danger: false, failed: [], denied: [], pending: true }), parts: [] };

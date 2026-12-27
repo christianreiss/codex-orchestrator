@@ -3,7 +3,8 @@
    * First-run setup: which step is open, which are done, and what the one button does. The position lives
    * here, mirrored to `?step=` for links and reloads and stored on the server so the Overview can offer to
    * resume. Only the first two steps block: a browser cannot repair the server, and nothing can be written
-   * before an owner is signed in. Everything after may be skipped.
+   * before an owner is signed in. Everything after may be skipped, except the model defaults: they are
+   * stored whatever way that step is left.
    */
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
@@ -13,7 +14,9 @@
   import { Alert, AlertDescription, AlertTitle } from "#lib/components/ui/alert/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ApiError } from "#lib/api/client.ts";
-  import { AuthShell } from "#lib/components/page/index.ts";
+  import { agentName } from "#lib/components/agents/session-text.ts";
+  import DiscardQuestion from "#lib/components/layout/DiscardQuestion.svelte";
+  import { AuthShell, DraftGuard } from "#lib/components/page/index.ts";
   import type { Engine } from "#lib/constants/engines.ts";
   import { STEP_LABELS, stepMeta } from "#lib/components/setup/step-meta.ts";
   import { stepMark } from "#lib/components/setup/step-marks.ts";
@@ -40,6 +43,7 @@
     type SetupStep,
     type SetupWizardUpdate,
   } from "#lib/api/setup.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
 
   const qc = useQueryClient();
   const status = setupStatusQuery();
@@ -174,6 +178,17 @@
     record(progress(step));
   }
 
+  /** A step takes what was typed in it along, so leaving one without its button asks first. */
+  const mayLeave = async (): Promise<boolean> => !unsaved || (await askDiscard("Leave without saving your changes?"));
+
+  /** Back, and a step chosen from the list. */
+  async function leave(step: SetupStep): Promise<void> {
+    // The shared features need the model defaults, so Back stores them too; if that fails the checklist keeps the item open.
+    if (current === "defaults") await defaultsStep?.persist();
+    else if (!(await mayLeave())) return;
+    navigate(step);
+  }
+
   function advance(): void {
     const next = visible[visible.indexOf(current) + 1];
     if (next) navigate(next);
@@ -182,12 +197,14 @@
 
   async function finish(): Promise<void> {
     finishing = true;
+    // With the first agent there, setup ends in its conversation.
+    const target = resolve(agent ? `agents?session=${encodeURIComponent(agent.id)}` : "dashboard");
     try {
       await wizardMutation.mutateAsync({ ...progress(current), completed: true });
-      await goto(resolve("dashboard"));
+      await goto(target);
     } catch {
       // Recording completion is bookkeeping; never trap the operator here.
-      await goto(resolve("dashboard"));
+      await goto(target);
     } finally {
       finishing = false;
     }
@@ -240,17 +257,17 @@
 
   /** Skip moves on without answering — except where moving on needs a write. */
   async function skip(): Promise<void> {
-    if (!skippedSteps.includes(current)) skippedSteps = [...skippedSteps, current];
+    if (!(await mayLeave())) return;
+    let stored = false;
     switch (current) {
       case "engines":
         // Leave the previous answer (or the server default) in force.
         if (data) engines = answeredEngines(data);
         break;
       case "defaults":
-        // The client-config row is what turns MCP on, and it only exists once
-        // defaults are saved: skipping saves the catalog defaults. The wizard
-        // advances even if that fails; the checklist keeps the item open.
-        await defaultsStep?.persist();
+        // Skip is offered here only after a refused save. The client-config row is what turns MCP on, so
+        // it is tried once more; the checklist keeps the item open if that fails too.
+        stored = (await defaultsStep?.persist()) ?? false;
         break;
       case "host":
         await next();
@@ -258,6 +275,7 @@
       default:
         break;
     }
+    if (!stored && !skippedSteps.includes(current)) skippedSteps = [...skippedSteps, current];
     advance();
   }
 
@@ -268,15 +286,24 @@
     const handle = handles[current];
     return handle && "problem" in handle ? handle.problem() : null;
   });
+  /** Something is typed or switched here that only the step's button stores. */
+  const unsaved = $derived.by(() => {
+    const handle = handles[current];
+    return Boolean(handle && "hasPendingInput" in handle && handle.hasPendingInput());
+  });
 
+  const agent = $derived(hostStep?.firstAgent() ?? null);
   const meta = $derived(
     stepMeta(current, {
       ownerCreated: Boolean(data?.owner_created),
       authHasInput: authStep?.hasPendingInput() ?? false,
       authOpen: !credentialsVerified,
+      defaultsRefused: defaultsStep?.refused() ?? false,
+      rulesByHand: policyStep?.byHand() ?? false,
       hostHasInput: hostStep?.hasPendingInput() ?? false,
       hostInstalling: hostStep?.installing() ?? false,
       hostReady: hostStep?.readyHost() ?? null,
+      agentName: agent && agentName(agent),
     }),
   );
 
@@ -298,6 +325,9 @@
     return data ? null : { kind: "wait", message: "Checking installation…" };
   });
 </script>
+
+<DraftGuard dirty={unsaved} preserveOnSamePath />
+<DiscardQuestion />
 
 {#if gate}
   <AuthShell title="Set up Codex Orchestrator">
@@ -321,7 +351,7 @@
     {problem}
     {...meta}
     blockedReason={current === "infrastructure" ? infrastructureBlock : undefined}
-    onNavigate={navigate}
+    onNavigate={leave}
     onNext={next}
     onSkip={skip}
   >

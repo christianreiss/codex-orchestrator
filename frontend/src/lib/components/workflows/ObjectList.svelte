@@ -17,7 +17,7 @@
     /** Where the row leads; without it `onOpen` opens the object in place. */
     href?: (item: T) => string;
     onOpen?: (item: T) => void;
-    /** The mark before the name; its room stays free where a row of this list has none. */
+    /** The mark before the name. Where one row has a mark, its room stays free in the others. */
     dot?: (item: T) => ComponentProps<typeof StatusDot>["state"] | null;
     group?: (item: T) => { id: string; label: string };
     /** Names of the columns after the name; the last one is the quiet action column when `actions` is set. */
@@ -41,6 +41,7 @@
   let { items, key, name, href, onOpen, dot, group, head: headCells, cells, columns, after, line, time, actions, failure, nameHead = "Name", nameWidth = "w-[46%]", ...rest }: Props = $props();
 
   const width = $derived(columns + 1 + (actions ? 1 : 0));
+  const marked = $derived(!!dot && !!items?.some((item) => dot(item)));
   function open(event: MouseEvent, item: T): void {
     // Real links and buttons inside the row keep their own behaviour, and so does selecting text.
     if ((event.target as HTMLElement).closest("a,button") || getSelection()?.toString()) return;
@@ -50,7 +51,7 @@
 </script>
 
 {#snippet mark(item: T)}
-  {#if dot}{@const state = dot(item)}<span class="inline-flex w-2 shrink-0">{#if state}<StatusDot {state} class="translate-y-[-1px]" />{/if}</span>{/if}
+  {#if marked}{@const state = dot?.(item)}<span class="inline-flex w-2 shrink-0">{#if state}<StatusDot {state} class="translate-y-[-1px]" />{/if}</span>{/if}
 {/snippet}
 {#snippet title(item: T, stretched: boolean)}
   {@const look = "min-w-0 rounded-sm text-left font-medium outline-hidden" + (stretched ? " line-clamp-3 min-h-6 flex-1 [overflow-wrap:anywhere] after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring" : " max-w-full shrink-0 truncate focus-visible:ring-2 focus-visible:ring-ring")}
@@ -82,8 +83,8 @@
     <div class="flex items-start gap-2">
       <div class="@container min-w-0 flex-1">
         <!-- With large text the time moves under the name instead of squeezing it. -->
-        <span class="flex min-w-0 items-baseline gap-2.5 @max-[16rem]:flex-wrap">{@render mark(item)}{@render title(item, true)}{#if time}<span class={["shrink-0 text-body-sm text-muted-foreground @max-[16rem]:basis-full", dot && "@max-[16rem]:pl-[1.125rem]"]}>{@render time(item)}</span>{/if}</span>
-        <div class={["mt-0.5 min-w-0 text-body-sm text-muted-foreground", dot && "pl-[1.125rem]"]}><div class="fact-line">{@render line(item)}</div></div>
+        <span class="flex min-w-0 items-baseline gap-2.5 @max-[16rem]:flex-wrap">{@render mark(item)}{@render title(item, true)}{#if time}<span class={["shrink-0 text-body-sm text-muted-foreground @max-[16rem]:basis-full", marked && "@max-[16rem]:pl-[1.125rem]"]}>{@render time(item)}</span>{/if}</span>
+        <div class={["mt-0.5 min-w-0 text-body-sm text-muted-foreground", marked && "pl-[1.125rem]"]}><div class="fact-line">{@render line(item)}</div></div>
         {@render failure?.(item)}
       </div>
       {#if actions}<span class="relative z-10 -my-1.5 flex shrink-0 items-center">{@render actions(item)}</span>{/if}

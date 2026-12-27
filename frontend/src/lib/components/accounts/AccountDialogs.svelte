@@ -17,6 +17,7 @@
   import { MoreOptions } from "#lib/components/page/index.ts";
   import SeedAuthPanel from "#lib/components/setup/SeedAuthPanel.svelte";
   import { ENGINE_META } from "#lib/constants/engines.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import { focusInvalid } from "#lib/utils/first-focus.ts";
   import { displayName, signInName } from "./account-state";
   import AccountQuota from "./AccountQuota.svelte";
@@ -28,12 +29,14 @@
     /** The engine a new account starts with: the one whose tab is open. */
     defaultEngine?: Engine;
     busy: boolean;
+    /** This dialog's own request is under way: it stays until the answer is there. */
+    sending: boolean;
     onClose: () => void;
     onRename: (account: ProviderAccount, label: string) => void;
     onRemove: (account: ProviderAccount) => void;
     /** Pause the account (after this dialog's confirmation). */
     onPause: (account: ProviderAccount) => void;
-    onStored: () => void;
+    onStored: (outcome: "verified" | "pending" | "failed") => void;
     onDrain: (account: ProviderAccount, input: { target_percent: number; overdrive: boolean }) => void;
     onStopDrain: (account: ProviderAccount) => void;
     /** The last drain request's failure, shown beside the form. */
@@ -43,7 +46,7 @@
     /** The listed accounts: an open dialog follows its account's live state. */
     accounts: readonly ProviderAccount[];
   };
-  let { dialog, defaultEngine, busy, onClose, onRename, onRemove, onPause, onStored, onDrain, onStopDrain, drainError, error, accounts }: Props = $props();
+  let { dialog, defaultEngine, busy, sending, onClose, onRename, onRemove, onPause, onStored, onDrain, onStopDrain, drainError, error, accounts }: Props = $props();
 
   // A closing dialog keeps its content until it has left.
   let shown = $state.raw<AccountDialog | null>(null);
@@ -68,7 +71,9 @@
       : account ? `Replace ${account.label} credentials`
         : engine ? `Add ${ENGINE_META[engine].label} account` : "Add account",
   );
-  const close = (open: boolean) => { if (!open) onClose(); };
+  const close = (open: boolean) => { if (!open && !sending) onClose(); };
+  let quotaDirty = $state(false);
+  const closeQuota = async (open: boolean) => { if (!open && (!quotaDirty || (await askDiscard(`Discard the changes to the quota policy of ${name}?`)))) onClose(); };
 </script>
 
 <Sheet.Root bind:open={() => credentialsOpen, close}>
@@ -111,17 +116,17 @@
         {#snippet children(field)}<Input id="account-new-name" bind:value={newName} maxlength={191} autocomplete="off" aria-describedby={field.describedBy} aria-invalid={field.invalid} />{/snippet}
       </FormField>
       <Dialog.Footer>
-        <Button type="button" variant="outline" onclick={onClose}>Cancel</Button>
+        <Button type="button" variant="outline" disabled={sending} onclick={onClose}>Cancel</Button>
         <Button type="submit" disabled={busy || newName.trim() === opened?.label}>Save name</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={() => dialog?.kind === "quota", close}>
+<Dialog.Root bind:open={() => dialog?.kind === "quota", closeQuota}>
   <Dialog.Content size="lg">
     <Dialog.Header><Dialog.Title>Quota policy of {name}</Dialog.Title></Dialog.Header>
-    {#if account}{#key shown}<AccountQuota {account} />{/key}{/if}
+    {#if account}{#key shown}<AccountQuota {account} bind:dirty={quotaDirty} />{/key}{/if}
   </Dialog.Content>
 </Dialog.Root>
 

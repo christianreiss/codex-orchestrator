@@ -50,7 +50,8 @@ export const agentsApi = {
       ...(responseVerbosity === undefined ? {} : { response_verbosity: responseVerbosity }),
     });
   },
-  store(payload: { content: string; sha256?: string | null } | { composition: AgentPolicyComposition }): Promise<AgentsStoreResult> {
+  /** `expected_revision`: the version the text was opened from; the server refuses when a newer one exists. */
+  store(payload: ({ content: string; sha256?: string | null } | { composition: AgentPolicyComposition }) & { expected_revision?: string | null }): Promise<AgentsStoreResult> {
     return api.post<AgentsStoreResult>("/admin/agents/store", payload);
   },
   serve(payload: { mode: "latest" | "locked"; version_id?: number | null }): Promise<AgentsDocument> {

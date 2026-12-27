@@ -94,18 +94,22 @@ describe('free template transitions', () => {
     expect(evaluate(seed, 'coding', { actor: actors.reader }).allowed).toBe(false);
   });
 
-  it('lists every other lane and the archive as possible targets', () => {
+  it('lists every other lane and the archive as possible targets, and nothing to those who may not move cards', () => {
     const seed = setup();
     const view = snapshot({ boardBoards: [seed.board], boardColumns: seed.columns, boardCards: seed.cards });
-    const targets = freeTemplate.list({
-      view,
-      board: view.table('boardBoards').get(seed.board.id)!,
-      card: view.table('boardCards').get(seed.subject.id)!,
-      column: view.table('boardColumns').get(seed.subject.columnId)!,
-      actor: actors.agent,
-      leaseRole: null,
-    });
-    expect(targets.map((t) => t.to)).toEqual(['planning', 'coding', 'review', 'verifying', 'done', 'blocked', 'archive']);
+    const targets = (actor: BoardActor) =>
+      freeTemplate
+        .list({
+          view,
+          board: view.table('boardBoards').get(seed.board.id)!,
+          card: view.table('boardCards').get(seed.subject.id)!,
+          column: view.table('boardColumns').get(seed.subject.columnId)!,
+          actor,
+          leaseRole: null,
+        })
+        .map((t) => t.to);
+    expect(targets(actors.agent)).toEqual(['planning', 'coding', 'review', 'verifying', 'done', 'blocked', 'archive']);
+    expect([targets(actors.participant), targets(actors.reader)]).toEqual([[], []]);
   });
 
   it('seeds the software and migration presets with one intake, terminal and blocked lane each', () => {

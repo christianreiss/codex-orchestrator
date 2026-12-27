@@ -75,7 +75,7 @@ export class ConnectorCatalog {
         category: 'projects',
         capability: 'projects.manage',
         write: true,
-        description: 'Update an authorized project description.',
+        description: 'Update an authorized project description: keys left out stay, a key sent as null is removed.',
         schema: z.object({ ...project, about: z.record(z.string(), z.unknown()) }),
         run: async (a) => projects.updateAbout(String(a.project), { about: a.about }),
       },

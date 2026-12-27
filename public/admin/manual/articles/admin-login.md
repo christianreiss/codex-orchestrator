@@ -1,7 +1,7 @@
 ---
 title: Admin login and access
-section: Admin access and identity
-order: 420
+section: Access
+order: 620
 summary: How operators sign in to the console: passkey or password, the session cookie, password change and reset, and sign-in limits.
 sources: api/src/http/plugins/auth-admin.ts, api/src/security/authorization-mode.ts, api/src/http/plugins/client-ip.ts, api/src/services/admin-auth.ts, api/src/services/admin-auth-throttle.ts, api/src/services/admin-passkey.ts, api/src/services/admin-password.ts, api/src/services/mailer.ts, api/src/routes/admin/auth/index.ts, api/src/routes/admin/pages/static.ts, api/src/env.ts, caddy/Caddyfile, frontend/src/routes/login/+page.svelte
 ---
@@ -115,7 +115,7 @@ A user has at most 3 open reset links. Further requests answer the same but send
 
 - **401 Admin session required** — session cookie missing or expired, and the route is gated by `requireAdmin`. Note that `/admin/auth/logout` is also gated; calling it without a valid session returns 401.
 - **403 `admin_role_required`** — the session is valid but its role lacks the capability the route names; the response carries `required_capability`. See [People and roles](/admin/manual/roles).
-- **403 Passkey login required for this user** — the password was right, but the user has at least one registered passkey and cannot fall back to password. Remove the passkey under *My account → Sign-in* (`/account#security`) if you need to restore password access.
+- **403 Passkey login required for this user** — the password was right, but the user has at least one registered passkey and cannot fall back to password. Remove the passkey under *My account → Passkeys* (`/account#security`) if you need to restore password access.
 
 ## Source references
 

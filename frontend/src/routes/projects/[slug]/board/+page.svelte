@@ -17,14 +17,14 @@
   import BoardSettings from "#lib/components/board/BoardSettings.svelte";
   import CardSheet from "#lib/components/board/CardSheet.svelte";
   import NewCardSheet from "#lib/components/board/NewCardSheet.svelte";
-  import { consolePrincipal, newRequestId, principalName, waitingPerCard } from "#lib/components/board/board-model.ts";
+  import { consolePrincipal, newRequestId, participantMayMove, principalName, waitingPerCard } from "#lib/components/board/board-model.ts";
   import { IconAction, SegmentedControl, StateBlock, Toolbar } from "#lib/components/page/index.ts";
   import ProjectAction from "#lib/components/projects/ProjectAction.svelte";
   import ProjectAddButton from "#lib/components/projects/ProjectAddButton.svelte";
   import { useProjectFrame } from "#lib/components/projects/project-frame.svelte.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import { boardDisabled, boardErrorOf, boardKeys, fetchBoardMembers, fetchBoardView, projectInboxOptions, runBoardWrite, searchBoardCards, type CardSearch, type CardSummary } from "#lib/api/board.ts";
+  import { boardDisabled, boardErrorOf, boardKeys, fetchBoardMembers, fetchBoardRules, fetchBoardView, projectInboxOptions, runBoardWrite, searchBoardCards, type CardSearch, type CardSummary } from "#lib/api/board.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
 
@@ -53,6 +53,9 @@
   const membersQuery = createQuery(() => ({ queryKey: boardKeys.members(slug), queryFn: () => fetchBoardMembers(slug), enabled: boardQuery.isSuccess }));
   const members = $derived(membersQuery.data?.members);
   const nameOf = (id: string) => principalName(id, members, me);
+  // A manager moves every card; for anybody else the board's rules say which.
+  const rulesQuery = createQuery(() => ({ queryKey: boardKeys.rules(slug), queryFn: () => fetchBoardRules(slug), enabled: boardQuery.isSuccess && canParticipate && !canManage }));
+  const liftable = (card: CardSummary) => !coarse.current && !phone.current && canParticipate && (canManage || participantMayMove(rulesQuery.data, card.column));
   // The Board tab counts questions; a card says how many of them are its own.
   const inbox = createQuery(() => projectInboxOptions(slug, canParticipate));
   const questions = $derived(waitingPerCard(inbox.data));
@@ -172,8 +175,7 @@
     {:else}<StateBlock state="empty" message="No cards yet" description="Cards appear here as agents and people add them." />{/if}
   {:else if showLanes}
     <BoardLanes
-      {slug} {board} {cards} {members} {me} {questions} {nameOf} {canManage}
-      draggable={!coarse.current && !phone.current && canParticipate}
+      {slug} {board} {cards} {members} {me} {questions} {nameOf} {liftable}
       phone={phone.current}
       lane={filterState.values.lane}
       onLane={(key) => (filterState.values.lane = key)}

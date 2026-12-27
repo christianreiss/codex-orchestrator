@@ -70,6 +70,9 @@
   const tabs = $derived(areaFor(path));
   const below = $derived(phone.current && !inlineActions);
   const lead = $derived(!!verdict || !!description || !!status || (below && !!actions) || tabs.length > 0);
+  // Below 640 px a calm sentence is not drawn: alone in its row it leaves no gap there either.
+  const unsaid = $derived(phoneVerdict === "hidden" || (phoneVerdict === "lead" && !!verdict?.lead.calm));
+  const alone = $derived(flush || (!!verdict && !tabs.length && !(below && actions)));
   let headerHeight = $state(0);
   // A header that would cover a quarter of the screen (large text, a long name on a small phone) scrolls away with the page.
   const pinned = $derived(headerHeight <= (innerHeight.current ?? Infinity) / 4);
@@ -93,7 +96,7 @@
         <div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
           {#if ancestors.length && !inMenu}
             <nav class="max-md:hidden" aria-label="Breadcrumb">
-              <ol class="flex items-baseline gap-x-2 text-h1 font-normal text-muted-foreground">
+              <ol class={cn("flex items-baseline gap-x-2 font-normal text-muted-foreground", monoTitle ? "text-title" : "text-h1")}>
                 {#each ancestors as crumb (crumb.route)}
                   <li class="flex items-baseline gap-x-2"><a href={resolve(crumb.route!.slice(1))} class="rounded-sm outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">{crumb.label}</a><span class="text-border" aria-hidden="true">/</span></li>
                 {/each}
@@ -116,7 +119,7 @@
   </header>
   <div class={cn("flex min-h-0 min-w-0 flex-1 animate-arrive flex-col", !flush && ["gap-3 pb-6 sm:gap-4 md:pb-12", !lead && "pt-2", gutter], span)}>
     {#if lead}
-      <div class={cn("flex flex-col gap-3 empty:hidden", flush && ["py-2", gutter, dense && "md:hidden", (phoneVerdict === "hidden" || (phoneVerdict === "lead" && verdict?.lead.calm)) && "max-sm:hidden"])}>
+      <div class={cn("flex flex-col gap-3 empty:hidden", flush && ["py-2", gutter, dense && "md:hidden"], unsaid && alone && "max-sm:hidden")}>
         {#if verdict}<VerdictLine {verdict} compact={phoneVerdict === "lead"} class={cn("max-w-3xl", phoneVerdict === "hidden" && "max-sm:hidden", dense && "md:hidden")} />
         {:else if status}<div class="flex max-w-3xl flex-wrap items-center gap-x-2 gap-y-1 text-body text-muted-foreground" data-testid="page-status">{@render status()}</div>
         {:else if description}<p class="max-w-3xl text-body text-muted-foreground">{description}</p>{/if}

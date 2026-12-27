@@ -111,7 +111,7 @@ test('the graph links to the single coordination settings home and keeps state w
   });
   await open(page);
   await inFilter(page, async (menu) => {
-    await expect(menu.getByRole('status').filter({ hasText: 'Agent coordination: Enabled' })).toBeVisible();
+    await expect(menu.getByRole('status').filter({ hasText: 'Agent coordination: On' })).toBeVisible();
     await expect(menu.getByRole('link', { name: 'Agent coordination settings', exact: true })).toHaveAttribute('href', '/admin/settings#agent-coordination');
   });
   await expect(page.getByRole('button', { name: 'Enable project rooms', exact: true })).toHaveCount(0);
@@ -511,6 +511,24 @@ test('groups agents by project and directory and posts an operator message to th
   await page.screenshot({ path: test.info().outputPath('sofia-agent-clouds.png') });
 });
 
+test('a claim of a room names the agent that holds it, also when that agent has gone', async ({ page }) => {
+  await fixtures(page, ['hosts.read', 'agent_portal.read', 'agent_messaging.read', 'agent_messaging.manage', 'agent_messaging.reveal_content']);
+  const project = '11111111-2222-4333-8444-555555555555';
+  const members = tree().agents.slice(0, 2).map(a => ({ session_id: a.id, agent_id: a.address, name: a.name, engine: a.engine, host_id: a.host_id, host: a.host, cwd: a.cwd, workspace: null, coordinated: true }));
+  // The third agent held the folder when it disappeared: it is no member any more, but its session is still listed.
+  const claim = { id: 'claim', session_id: A3, scope_ids: [project], state: 'uncertain', purpose: 'Deploying the API', resources: [{ kind: 'path', host_id: 4, path: '/srv/work' }], blockers: [], isolation_available: false, expires_at: new Date().toISOString() };
+  await page.route('**/admin/agent-messaging/scopes**', route => route.fulfill({ json: { enabled: true, protocol: 1, rooms: [{ id: project, key: 'repo:test', kind: 'project', title: 'Shared project', cursor: 1, member_count: 2, members, next_member_offset: null }], claims: [claim] } }));
+  await page.route('**/admin/agent-messaging/chats/read', route => route.fulfill({ json: { room: { id: project, kind: 'project', title: 'Shared project', description: '', status: 'open', created_at: new Date().toISOString(), members: [] }, events: [], next_before: null } }));
+  const gone = { ...tree().agents[2], launch_name: 'Lisanne', host_id: 5, host: 'app02.example', presence: 'ended', liveness: 'ended', needs_operator: null, read_only: true, ended_at: new Date().toISOString(), pending_prompt: null, attention: null, active_turn_id: null, close_requested_at: null, last_event_at: null, work: { task: null, declared_paths: [], address: null } };
+  await page.route('**/admin/agent-sessions', route => route.fulfill({ json: { enabled: true, generated_at: new Date().toISOString(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60 }, sessions: [gone] } }));
+  await open(page);
+  await openGroupChats(page);
+  await page.getByRole('menuitem', { name: /^Open Shared project · \d+ agents, chat$/ }).click();
+  const chat = page.getByRole('region', { name: 'Shared project scope chat' });
+  await chat.getByRole('button', { name: /^Members and claims/ }).click();
+  await expect(chat.getByText('Unclear · Lisanne on app02 · Deploying the API')).toBeVisible();
+});
+
 test('host group chats reach the full host room independently of filters and clouds', async ({ page }) => {
   await fixtures(page, ['hosts.read', 'agent_portal.read', 'agent_messaging.read', 'agent_messaging.manage', 'agent_messaging.reveal_content']);
   const hostId = '22222222-2222-4333-8444-555555555555';
@@ -686,7 +704,7 @@ test('preserves the complete graph with a saved project preference and no scope 
   await open(page);
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await expect(page.getByText(/Unassigned/)).toHaveCount(0);
-  await expect(page.getByText('Scope coordination is disabled.')).toHaveCount(0);
+  await expect(page.getByText('Project rooms are off.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('sofia-restored-agent-graph.png') });
 });

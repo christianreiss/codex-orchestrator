@@ -22,7 +22,7 @@
 {/snippet}
 
 <Popover.Root bind:open>
-  <Popover.Trigger {id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid} role="combobox" aria-expanded={open} class="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-card px-3 text-left aria-invalid:border-destructive text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11">
+  <Popover.Trigger {id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid} role="combobox" aria-expanded={open} class="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-card px-3 text-left aria-invalid:border-destructive aria-invalid:[--ring:var(--destructive)] text-body outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11">
     {#if selected}{@render agentLine(selected)}{:else}<span class={["min-w-0 flex-1 truncate", value ? "font-mono text-body-sm" : "text-muted-foreground"]}>{value || placeholder}</span>{/if}
     <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
   </Popover.Trigger>

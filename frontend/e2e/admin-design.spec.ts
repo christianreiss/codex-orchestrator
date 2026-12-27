@@ -290,7 +290,7 @@ test("standalone controls give 44 px targets under a coarse pointer on every pag
       ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Forbidden", required_capability: "hosts.read" }) })
       : route.fallback());
     await page.goto("/admin/hosts/1");
-    const back = page.getByRole("link", { name: "Back to all hosts" });
+    const back = page.getByRole("link", { name: "Back to Hosts" });
     await expect(back).toBeVisible();
     const box = await back.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);

@@ -100,7 +100,7 @@
         <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground"><Timestamp value={run.updated_at} /></Table.Cell>
       {/snippet}
       {#snippet line({ run, state })}<span class="min-w-0 {RUN_TONE[state.tone]}">{state.text}</span><span class="min-w-24 flex-1 basis-0 truncate">{run.workflow_title ?? run.workflow_slug ?? "Workflow"}</span>{/snippet}
-      {#snippet time({ run })}<Timestamp value={run.updated_at} compact />{/snippet}
+      {#snippet time({ run })}<Timestamp value={run.updated_at} />{/snippet}
     </ObjectList>
     <Pager cursor={narrowed.values.cursor} next={list.data?.next_cursor} onPage={(cursor) => (narrowed.values.cursor = cursor)} />
   {/if}

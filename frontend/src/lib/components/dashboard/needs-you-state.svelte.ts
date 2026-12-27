@@ -16,7 +16,7 @@ import { quotaStopsQuery } from "#lib/api/quota-stops.ts";
 import { createRunnerStateQuery } from "#lib/api/runner.ts";
 import { agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
 import { stuckWakeUpsQuery } from "#lib/api/schedules.ts";
-import { boardDisabled, inboxQueryOptions, waitingForYou } from "#lib/api/board.ts";
+import { boardDisabled, inboxQueryOptions, waitingForYou, type InboxView } from "#lib/api/board.ts";
 import { ApiError } from "#lib/api/client.ts";
 import { accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
 import { actionableRequests } from "../hosts/access-requests";
@@ -28,6 +28,8 @@ export interface NeedsYouReads {
   readonly requests: InsecureApprovalsPending["requests"] | null;
   /** The agent sessions, when readable, loaded and agent sessions are switched on. */
   readonly sessions: readonly AgentSessionRow[] | null;
+  /** The project questions that wait, when this operator may answer them, they are loaded and the board is on. */
+  readonly inbox: InboxView | null;
   retry(): void;
 }
 
@@ -92,6 +94,7 @@ export function createNeedsYou(): NeedsYouReads {
     get list() { return list; },
     get requests() { return canReadHosts && approvals.data ? (approvals.data.requests ?? []) : null; },
     get sessions() { return canReadAgents && sessions.data && sessions.data.enabled !== false ? (sessions.data.sessions ?? []) : null; },
+    get inbox() { return canAnswer && inbox.data && !inbox.isError ? inbox.data : null; },
     retry() {
       const refetch: Record<NeedsYouId, () => unknown> = {
         approvals: () => approvals.refetch(),

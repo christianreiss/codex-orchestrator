@@ -28,7 +28,7 @@
   let { slug, cardId, cardNumber, lease, members, me, canManage, nameOf, onChanged }: Props = $props();
 
   const mine = $derived(lease !== null && me !== null && lease.holder_id === me);
-  const ends = $derived(!lease || (lease.connection_bound && lease.connected) ? null : `${lease.connection_bound ? "Disconnected, lapses" : "Lapses"} ${formatTime(lease.expires_at, { zone: false })}`);
+  const ends = $derived(!lease || (lease.connection_bound && lease.connected) ? null : `${lease.connection_bound ? "Disconnected, hold ends" : "Hold ends"} ${formatTime(lease.expires_at, { zone: false })}`);
 
   let takeOpen = $state(false);
   let reason = $state("");

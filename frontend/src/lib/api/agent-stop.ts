@@ -64,20 +64,20 @@ export function daemonSessionId(agent: StopTarget | null, remote?: RemoteTarget 
 
 export function daemonOutcome(status: string): StopOutcome {
   if (status === "stopping" || status === "closed") {
-    return { title: status === "closed" ? "Session ended" : "Stop requested", tone: "success", lines: [`Daemon session is now “${status}”. The host daemon stops the process on its next sweep.`] };
+    return { title: status === "closed" ? "Session ended" : "Stop requested", tone: "success", lines: [status === "closed" ? "The conversation can still be read." : "The host ends the process next. The conversation can still be read."] };
   }
-  return { title: "Stop not confirmed", tone: "warning", lines: [`The server answered, but the daemon session is “${status}”, not stopping. Check the live view before acting again.`] };
+  return { title: "Stop not confirmed", tone: "warning", lines: [`The server answered, but the session is “${status}”, not stopping. Check the live view before acting again.`] };
 }
 
 export function nativeRequestedOutcome(): StopOutcome {
-  return { title: "Process stop requested", tone: "success", lines: ["The owning wrapper sends TERM, then KILL after five seconds if needed. Waiting for its exit receipt."] };
+  return { title: "Process stop requested", tone: "success", lines: ["The host asks the process to end, and forces it after five seconds. Waiting for its answer."] };
 }
 
 /** Status read from `GET /admin/agent-sessions/:id/stop`; null while the wrapper has said nothing final. */
 export function nativeReceiptOutcome(status: string): StopOutcome | null {
-  if (status === "exited") return { title: "Process exited", tone: "success", lines: ["The owning wrapper observed the native process exit. Recovery of this execution is disabled."] };
-  if (status === "unknown") return { title: "Stop outcome unknown", tone: "warning", lines: ["The wrapper has not supplied a recent receipt. No exit is assumed; a delayed receipt will update this status."] };
-  if (status === "refused") return { title: "Process stop refused", tone: "warning", lines: ["The owning wrapper could not signal this process."] };
+  if (status === "exited") return { title: "Process exited", tone: "success", lines: ["The process ended on its host and is not started again."] };
+  if (status === "unknown") return { title: "Stop outcome unknown", tone: "warning", lines: ["The host has not said yet whether the process ended. This changes as soon as it does."] };
+  if (status === "refused") return { title: "Process stop refused", tone: "warning", lines: ["The host could not reach this process."] };
   return null;
 }
 

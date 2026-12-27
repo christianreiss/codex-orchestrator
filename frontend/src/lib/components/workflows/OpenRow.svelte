@@ -22,12 +22,14 @@
     muted?: boolean;
     /** A line of a log, not a named thing. */
     light?: boolean;
+    /** What is inside stays in place while the row is closed: something typed there is not saved yet. */
+    keep?: boolean;
     id?: string;
     onToggle?: (open: boolean) => void;
     class?: string;
     bodyClass?: string;
   };
-  let { title, open = $bindable(false), leading, meta, end, actions, children, muted = false, light = false, id, onToggle, class: className, bodyClass }: Props = $props();
+  let { title, open = $bindable(false), leading, meta, end, actions, children, muted = false, light = false, keep = false, id, onToggle, class: className, bodyClass }: Props = $props();
   const uid = $props.id();
 </script>
 
@@ -42,5 +44,5 @@
     {#if actions}<span class="row-actions relative z-10 -my-1.5 shrink-0 pointer-coarse:-my-3 @max-[22rem]:order-last @max-[22rem]:my-0 @max-[22rem]:w-full @max-[22rem]:justify-end empty:hidden">{@render actions()}</span>{/if}
     <ChevronRight class={cn("mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-operator", open && "rotate-90")} aria-hidden="true" />
   </div>
-  {#if open}<div id="{uid}-body" transition:slide={{ duration: motionMs(180) }}><div class={cn("pb-4 pt-2 text-body", bodyClass)}>{@render children()}</div></div>{/if}
+  {#if open || keep}<div id="{uid}-body" hidden={!open} transition:slide={{ duration: motionMs(180) }}><div class={cn("pb-4 pt-2 text-body", bodyClass)}>{@render children()}</div></div>{/if}
 </div>

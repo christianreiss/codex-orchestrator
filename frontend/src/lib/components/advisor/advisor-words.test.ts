@@ -17,15 +17,17 @@ const down = (reason: string) => ({ availability: { enabled: false, reason, defa
 describe("advisor verdict", () => {
   it("says that agents can ask, how busy it is and what failed, with a link to the failures", () => {
     const verdict = advisorVerdict(health());
-    assert.equal(verdictText(verdict), "Agents can ask · 1 of 8 places busy · 2 of 8 sessions failed in 24 hours");
+    assert.equal(verdictText(verdict), "Agents can ask · 1 session answering · 2 of 8 sessions failed in 24 hours");
     assert.equal(verdict.lead.tone, "ok");
     assert.equal(verdict.parts.at(-1)?.href, "/advisor?status=failed");
     assert.deepEqual(verdict.parts.map((part) => part.tone), ["muted", "muted"]);
-    assert.equal(verdictText(advisorVerdict(health({ last_24h: { opened: 1, failed: 0, turns: 1 } }))), "Agents can ask · 1 of 8 places busy · 1 session in 24 hours");
+    assert.equal(verdictText(advisorVerdict(health({ last_24h: { opened: 1, failed: 0, turns: 1 } }, { busy: 0 }))), "Agents can ask · 1 session in 24 hours");
+    // Only a full advisor turns the next question away: then the limit is worth its words.
+    assert.match(verdictText(advisorVerdict(health({}, { busy: 8 }))), / · 8 sessions answering, no room for more · /);
   });
   it("raises a fault, but not a choice", () => {
     assert.deepEqual(advisorVerdict(health(down("advisor_daemon_offline"))).lead, { text: "The advisor has been offline for more than 6 hours", tone: "warning" });
-    assert.equal(advisorVerdict(health(down("agent_messaging_disabled"))).lead.tone, "muted");
+    assert.deepEqual(advisorVerdict(health(down("agent_messaging_disabled"))).lead, { text: "Messaging is off", tone: "muted" });
     // Within the grace period the server still calls it available.
     assert.deepEqual(advisorVerdict(health({}, { connected: false })).lead, { text: "Not connected right now", tone: "warning" });
   });

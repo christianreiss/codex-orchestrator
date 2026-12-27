@@ -1,14 +1,13 @@
 <script lang="ts">
-  /** Light, dark or the system's choice: one visible button; its glyph is the current choice. */
+  /** Light, dark or the system's choice, for this browser: one visible button; its glyph is the current choice. */
   import Monitor from "@lucide/svelte/icons/monitor";
   import Moon from "@lucide/svelte/icons/moon";
   import Sun from "@lucide/svelte/icons/sun";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import { themeStore } from "#lib/stores/theme.ts";
+  import { setTheme, themeStore, type ThemeChoice } from "#lib/stores/theme.ts";
   import { cn } from "#lib/utils/cn.ts";
-  import type { AppearanceControl } from "./appearance.svelte";
 
-  let { appearance, class: className }: { appearance: AppearanceControl; class?: string } = $props();
+  let { class: className }: { class?: string } = $props();
   const CHOICES = [
     { value: "light", label: "Light", icon: Sun },
     { value: "dark", label: "Dark", icon: Moon },
@@ -23,9 +22,9 @@
     <Icon class="h-4 w-4" aria-hidden="true" />
   </DropdownMenu.Trigger>
   <DropdownMenu.Content side="top" align="end" class="w-40">
-    <DropdownMenu.RadioGroup value={$themeStore} onValueChange={(value) => appearance.choose(value)} aria-label="Appearance">
+    <DropdownMenu.RadioGroup value={$themeStore} onValueChange={(value) => setTheme(value as ThemeChoice)} aria-label="Appearance">
       {#each CHOICES as choice (choice.value)}
-        <DropdownMenu.RadioItem value={choice.value} disabled={appearance.pending}><choice.icon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />{choice.label}</DropdownMenu.RadioItem>
+        <DropdownMenu.RadioItem value={choice.value}><choice.icon class="h-4 w-4 text-muted-foreground" aria-hidden="true" />{choice.label}</DropdownMenu.RadioItem>
       {/each}
     </DropdownMenu.RadioGroup>
   </DropdownMenu.Content>

@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Who may fetch the fleet's credentials here: trust, the open access of a host without it, and its secrets. */
   import { useQueryClient } from "@tanstack/svelte-query";
+  import { toast } from "svelte-sonner";
   import { ReadOnly, SettingsGroup, SettingsRow } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
@@ -32,6 +33,11 @@
   const trust = new ConfirmGate<true>();
   const setTrusted = (value: boolean) => (value ? trust.ask(true) : secure.mutateAsync({ id, value: false }));
   const minutes = $derived(host.insecure_window_minutes ?? 10);
+  /** A failure is the popover's to show; only a success is said here. */
+  const openFor = (said: string) => async (duration_minutes: number) => {
+    await enable.mutateAsync({ id, duration_minutes });
+    toast.success(said);
+  };
 </script>
 
 <SettingsGroup id="host-access" title="Access">
@@ -52,12 +58,12 @@
       {#snippet control()}
         {#if windowOpen}
           <InsecureWindowPopover label="Extend" size="sm" variant="outline" heading="Extend open access" confirmLabel="Extend" disabled={!canOpen} initial={minutes} from={host.insecure_enabled_until} endLabel="Extend to"
-            onConfirm={(duration_minutes) => run("Access extended", enable.mutateAsync({ id, duration_minutes }))} />
+            onConfirm={openFor("Access extended")} />
           {#if fleetUntil}<Button size="sm" variant="ghost" onclick={() => window.dispatchEvent(new CustomEvent("codex:open-insecure-approvals"))}>Host access</Button>
           {:else}<Button size="sm" variant="ghost" disabled={!canOpen || disable.isPending} onclick={() => run("Access closed", disable.mutateAsync({ id }))}>{disable.isPending ? "Closing…" : "Close now"}</Button>{/if}
         {:else}
           <InsecureWindowPopover label="Open access" size="sm" variant="outline" heading="Open access" confirmLabel="Open" disabled={!canOpen} initial={minutes}
-            onConfirm={(duration_minutes) => run("Access opened", enable.mutateAsync({ id, duration_minutes }))} />
+            onConfirm={openFor("Access opened")} />
         {/if}
       {/snippet}
     </SettingsRow>

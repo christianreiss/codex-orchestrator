@@ -271,6 +271,23 @@ test("a busy agent takes messages, but its question waits until it is ready", as
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 });
 
+test("an answer by button goes alone; the message half written in the field stays", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await fixtures(page);
+  state.events = [own("Earlier note", "m1", delivery("replied", { replied_at: ago(2_000) }))];
+  state.row = session({ pending_prompt: { id: "q3", version: 1, question: "Merge now?", options: [], answer_mode: "both", choices: [{ label: "Merge", value: "merge" }], created_at: ago(1_000) } });
+  await open(page);
+  await page.getByRole("article").filter({ hasText: "Earlier note" }).getByRole("button", { name: "Reply", exact: true }).click();
+  const composer = page.getByLabel("Message this agent");
+  await composer.fill("About the log");
+  await page.getByRole("region", { name: "Question", exact: true }).getByRole("button", { name: "Merge" }).click();
+  await expect.poll(() => state.posts.find((post) => post.path.endsWith("/prompts/q3/answer"))?.body).toMatchObject({ answer: "merge", metadata: { attachments: [], choice_value: "merge" } });
+  expect(state.posts.find((post) => post.path.endsWith("/prompts/q3/answer"))!.body.metadata).not.toHaveProperty("reply_to");
+  await expect(page.locator("[data-local-send]")).toHaveCount(0);
+  await expect(composer).toHaveValue("About the log");
+  await expect(detail(page)).toContainText("Replying to You");
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test(`the decision bar uses the attention tone, clamps a long question and points at the text field (${scheme})`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });

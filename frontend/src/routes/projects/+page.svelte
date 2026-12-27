@@ -53,6 +53,7 @@
   const searching = $derived(filterState.values.q.trim() !== "");
   const grouped = $derived(new Set(rows.map((row) => row.group)).size > 1);
   const described = $derived(rows.some(({ project }) => project.description));
+  const occupied = $derived(rows.some(({ project, waiting }) => waiting || project.open_reports));
 
   const canCreate = $derived($authStore.can("projects.manage"));
   /** Why "New project" cannot be used while the module is off. Nothing is said while its state still loads. */
@@ -137,13 +138,13 @@
       emptyDescription="A project gives agents one board, its documents and a changelog to share."
       caption="Projects"
       group={grouped ? (row) => ({ id: row.group, label: GROUP_LABELS[row.group] }) : undefined}
-      columns={described ? 5 : 4}
+      columns={3 + Number(described) + Number(occupied)}
     >
       {#snippet emptyAction()}{@render newProject()}{/snippet}
       {#snippet head()}
-        <Table.Head class={described ? "w-2/5" : undefined}>Project</Table.Head>
+        <Table.Head class={described ? "w-1/4" : undefined}>Project</Table.Head>
         {#if described}<Table.Head class="max-md:hidden">About</Table.Head>{/if}
-        <Table.Head class="w-56">Open</Table.Head>
+        {#if occupied}<Table.Head class="w-56">Open</Table.Head>{/if}
         <Table.Head class="w-36">Last change</Table.Head>
         <Table.Head class="w-12"><span class="sr-only">Actions</span></Table.Head>
       {/snippet}
@@ -157,12 +158,12 @@
             </span>
           </Table.Cell>
           {#if described}<Table.Cell class="max-w-0 truncate text-body-sm text-muted-foreground max-md:hidden" title={project.description || undefined}>{project.description}</Table.Cell>{/if}
-          <Table.Cell class="whitespace-nowrap text-body-sm">
+          {#if occupied}<Table.Cell class="whitespace-nowrap text-body-sm">
             <span class="flex items-center gap-x-4">
               {#if waiting}<a href={pathOf(project, "/board?waiting=me")} class="rounded-sm font-medium text-warning outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${waiting} ${waiting === 1 ? "question waits" : "questions wait"} for you in ${nameOf(project)}`}>{waiting === 1 ? "1 question" : `${waiting} questions`} for you</a>{/if}
               {#if reportsOf(project)}<a href={pathOf(project, "/reports")} class="rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${reportsOf(project)} open ${reportsOf(project) === 1 ? "report" : "reports"} in ${nameOf(project)}`}>{reportsOf(project)} {reportsOf(project) === 1 ? "report" : "reports"}</a>{/if}
             </span>
-          </Table.Cell>
+          </Table.Cell>{/if}
           <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground"><Timestamp value={project.updated_at} fallback="—" /></Table.Cell>
           <Table.Cell class="py-0"><span class="row-actions justify-end">{@render menu(project)}</span></Table.Cell>
         </Table.Row>

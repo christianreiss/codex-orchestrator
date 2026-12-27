@@ -13,13 +13,14 @@
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import OpenRow from "#lib/components/workflows/OpenRow.svelte";
+  import PlanChoices from "./PlanChoices.svelte";
   import { optionLabel, outcomeSource, outcomeWords, type DecisionSections } from "./plan-model.ts";
   import { planWrite, refusal } from "./plans-actions.ts";
 
-  type Props = { planId: string; sections: DecisionSections; canReview: boolean };
-  let { planId, sections, canReview }: Props = $props();
+  type Props = { planId: string; sections: DecisionSections; closed: boolean; canReview: boolean };
+  let { planId, sections, closed, canReview }: Props = $props();
   const client = useQueryClient();
-  const FOLDED = [{ id: "open", title: "Not asked yet" }, { id: "answered", title: "Answered" }, { id: "withdrawn", title: "Withdrawn" }] as const;
+  const folded = $derived([{ id: "open", title: closed ? "Never answered" : "Not asked yet" }, { id: "answered", title: "Answered" }, { id: "withdrawn", title: "Withdrawn" }] as const);
 
   let change = $state.raw<PlanDecision | null>(null);
   let open = $state(false);
@@ -44,10 +45,16 @@
     busy = true;
     error = null;
     const result = await planWrite(() => plansApi.override(planId, target.decision_key, body));
-    busy = false;
+    const stale = !result.ok && result.code === "plan_revision_conflict";
+    busy = stale;
     if (result.ok) open = false;
     else error = refusal(result);
-    if (result.ok || result.code === "plan_revision_conflict") await Promise.all([["plan"], ["plans"], ["board-inbox"]].map((queryKey) => client.invalidateQueries({ queryKey })));
+    if (result.ok || stale) await Promise.all([["plan"], ["plans"], ["board-inbox"]].map((queryKey) => client.invalidateQueries({ queryKey })));
+    if (!stale) return;
+    // The page shows the decision as it is now: the next try is a new request about that.
+    change = Object.values(sections).flat().find((decision) => decision.id === target.id) ?? target;
+    requestId = null;
+    busy = false;
   }
 </script>
 
@@ -60,15 +67,11 @@
           {#snippet end()}{#if decision.outcome}<Timestamp value={decision.outcome.at} compact />{/if}{/snippet}
           <div class="space-y-3">
             <p class="max-w-[65ch] [overflow-wrap:anywhere]">{decision.question}</p>
-            {#if decision.options.length}
-              <ul class="list-disc space-y-0.5 pl-5" aria-label="Choices">
-                {#each decision.options as option (option.id)}<li>{option.label}{#if decision.recommendation?.choice_id === option.id}<span class="text-muted-foreground">{", "}recommended{decision.recommendation.reason ? `: ${decision.recommendation.reason}` : ""}</span>{/if}</li>{/each}
-              </ul>
-            {/if}
+            <PlanChoices {decision} />
             {#if decision.outcome?.reason}<p class="[overflow-wrap:anywhere]"><span class="text-muted-foreground">Why:</span> {decision.outcome.reason}</p>{/if}
             {#if decision.supersedes?.text}<p class="text-muted-foreground [overflow-wrap:anywhere]">Before: {[optionLabel(decision, decision.supersedes.choice_id), decision.supersedes.text].filter(Boolean).join(": ")}</p>{/if}
             <p class="fact-line text-body-sm text-muted-foreground"><span><span class="font-mono text-caption">{decision.decision_key}</span></span>{#if decision.outcome}<span>{outcomeSource(decision.outcome)}</span>{/if}{#if decision.blocks.length}<span>for {decision.blocks.join(", ")}</span>{/if}</p>
-            {#if canReview && (decision.state === "decided" || decision.state === "answered")}<Button variant="outline" size="sm" onclick={() => ask(decision)}>Change decision</Button>{/if}
+            {#if canReview && !closed && (decision.state === "decided" || decision.state === "answered")}<Button variant="outline" size="sm" onclick={() => ask(decision)}>Change decision</Button>{/if}
           </div>
         </OpenRow>
       </li>
@@ -82,7 +85,7 @@
     {@render rows(sections.decided, "Decided for you")}
   </div>
 {/if}
-{#each FOLDED as group (group.id)}
+{#each folded as group (group.id)}
   {#if sections[group.id].length}<MoreOptions label={group.title} testId={`plan-decisions-${group.id}`}>{@render rows(sections[group.id], group.title)}</MoreOptions>{/if}
 {/each}
 

@@ -33,6 +33,9 @@
   export function problem(): string | null {
     return failure;
   }
+  export function hasPendingInput(): boolean {
+    return (projects.data !== undefined && projectsOn !== projects.data.enabled) || (secrets.data !== undefined && secretsOn !== secrets.data.enabled) || (projectsOn && slug.trim() !== "");
+  }
 
   export async function persist(): Promise<boolean> {
     slugError = null;

@@ -396,8 +396,12 @@ describe('host daemon service decisions', () => {
     await expect(service.offer(1, 'stale')).rejects.toThrow('generation');
     await service.disconnect(1, 'stale');
     expect((await service.settings(1)).runtime?.connected).toBe(true);
+    const before = Date.now();
     await service.disconnect(1, generation);
-    expect((await service.settings(1)).runtime?.connected).toBe(false);
+    const gone = (await service.settings(1)).runtime;
+    expect(gone?.connected).toBe(false);
+    // From now on it tells when the daemon was last there.
+    expect(Date.parse(gone!.heartbeat_at)).toBeGreaterThanOrEqual(before);
   });
   it('expires queued work and retires content while preserving retry tombstones', async () => {
     const op = await service.start(request(), 'owner');

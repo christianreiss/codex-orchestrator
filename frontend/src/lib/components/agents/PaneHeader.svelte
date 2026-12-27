@@ -10,7 +10,8 @@
     title: string;
     /** The heading takes the focus when the conversation opens. */
     heading?: HTMLHeadingElement | null;
-    onback: () => void;
+    /** Left out where nothing lies behind the conversation. */
+    onback?: () => void;
     /** Beside something else than a list (the Graph) the way back is a close button of this name, at every width. */
     closeLabel?: string;
     lead: Snippet;
@@ -22,7 +23,7 @@
 
 <!-- With large text the name moves to a row of its own instead of breaking inside. -->
 <header class="@container/pane flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-[min(0.5rem,2vw)] py-2 lg:pl-5 lg:pr-4">
-  {#if !closeLabel}<Button variant="ghost" size="icon" class="-mr-2 lg:hidden pointer-coarse:size-11" aria-label="Back to conversations" onclick={onback}><ArrowLeftIcon class="h-4 w-4" /></Button>{/if}
+  {#if onback && !closeLabel}<Button variant="ghost" size="icon" class="-mr-2 lg:hidden pointer-coarse:size-11" aria-label="Back to conversations" onclick={onback}><ArrowLeftIcon class="h-4 w-4" /></Button>{/if}
   {@render lead()}
   <div class="min-w-[min(7rem,100%)] flex-1">
     <h2 bind:this={heading} tabindex="-1" class="w-fit max-w-full break-words rounded-sm text-body font-semibold outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{title}</h2>

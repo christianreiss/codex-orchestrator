@@ -1,18 +1,22 @@
 <script lang="ts">
   /** One engine's cleanup rule on this host: as the fleet, or its own values. */
-  import { untrack } from "svelte";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api } from "#lib/api/client.ts";
-  import { DraftGuard, EditorForm, SettingsRow, Timestamp } from "#lib/components/page/index.ts";
+  import { EditorForm, SettingsRow, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { housekeepingValue } from "#lib/components/policies/housekeeping.ts";
   import { engineLabel, type Engine } from "#lib/constants/engines.ts";
-  import { describeRun, type EffectiveHousekeeping, type HousekeepingReport, type HousekeepingRule } from "./housekeeping";
+  import { describeRun, draftChanged, draftOf, ruleOf, sameRule, type CleanupDraft, type EffectiveHousekeeping, type HousekeepingReport, type HousekeepingRule } from "./housekeeping";
 
-  let { id, engine, policy, report, disabled }: { id: string; engine: Engine; policy: EffectiveHousekeeping; report?: HousekeepingReport | null; disabled: boolean } = $props();
+  type Props = {
+    id: string; engine: Engine; policy: EffectiveHousekeeping; report?: HousekeepingReport | null; disabled: boolean;
+    /** Held by the block around the rows, so closing that loses nothing. */
+    draft?: CleanupDraft;
+  };
+  let { id, engine, policy, report, disabled, draft = $bindable() }: Props = $props();
   const uid = $props.id();
   const qc = useQueryClient();
   const label = $derived(engineLabel(engine));
@@ -20,37 +24,35 @@
   const run = $derived(describeRun(report));
 
   let open = $state(false);
-  let enabled = $state(true);
-  let retention = $state(30);
-  let budget = $state(5);
-  let minimum = $state(7);
-  let baseline = $state("");
-  const signature = (p: HousekeepingRule) => JSON.stringify([p.enabled, p.retention_days, p.max_bytes, p.min_age_days]);
-  const draft = $derived<HousekeepingRule>({ enabled, retention_days: retention, max_bytes: Math.round(budget * 1024 ** 3), min_age_days: minimum });
-  const dirty = $derived(baseline !== "" && signature(draft) !== baseline);
-  const conflict = $derived(dirty && signature(policy) !== baseline);
-  const valid = $derived(Number.isInteger(retention) && retention >= 1 && retention <= 3650 && Number.isInteger(minimum) && minimum >= 1 && minimum <= retention && Number.isFinite(budget) && budget >= 1 / 1024 && budget <= 1024);
-  function adopt(p: HousekeepingRule): void { enabled = p.enabled; retention = p.retention_days; budget = p.max_bytes / 1024 ** 3; minimum = p.min_age_days; baseline = signature(p); }
-  $effect(() => { const next = policy; untrack(() => { if (!dirty) adopt(next); }); });
+  // The stored rule until somebody changes it, so a refresh shows by itself.
+  const form = $derived(draft && draftChanged(draft) ? draft : draftOf(policy));
+  const dirty = $derived(draftChanged(draft));
+  const conflict = $derived(dirty && !sameRule(policy, form.base));
+  const valid = $derived(Number.isInteger(form.days) && form.days >= 1 && form.days <= 3650 && Number.isInteger(form.minimum) && form.minimum >= 1 && form.minimum <= form.days && Number.isFinite(form.gib) && form.gib >= 1 / 1024 && form.gib <= 1024);
+  const edit = (change: Partial<CleanupDraft>) => { draft = { ...form, ...change }; };
 
   const save = createMutation(() => ({
     mutationFn: (body: HousekeepingRule | { inherit: true }) => api.post(`/admin/hosts/${id}/session-housekeeping/${engine}`, body),
-    onSuccess: (_answer, body) => { baseline = "inherit" in body ? "" : signature(body); if ("inherit" in body) open = false; },
-    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: ["hosts", id, "housekeeping"] }), qc.invalidateQueries({ queryKey: ["settings", "host-overrides"] })]),
+    onSettled: async (_answer: unknown, error: Error | null, body: HousekeepingRule | { inherit: true }) => {
+      await Promise.all([qc.invalidateQueries({ queryKey: ["hosts", id, "housekeeping"] }), qc.invalidateQueries({ queryKey: ["settings", "host-overrides"] })]);
+      if (error) return;
+      // Only now, with the stored rule read again: the old one never shows in between.
+      draft = undefined;
+      if ("inherit" in body) open = false;
+    },
   }));
   const locked = $derived(disabled || save.isPending);
 </script>
 
-<DraftGuard {dirty} preserveOnSamePath />
 <SettingsRow bind:open testId="housekeeping-{engine}" {engine} {label} value="{housekeepingValue(policy)}{own ? ', only here' : ''}" {dirty}>
   {#snippet note()}{#if run}<p class="text-body-sm text-muted-foreground">{run.text}{#if run.at}, <Timestamp value={run.at} />{/if}</p>{/if}{/snippet}
-  <EditorForm label="{label} cleanup on this host" saveLabel="Save for this host" onSave={() => save.mutate(draft)} onReset={() => { adopt(policy); save.reset(); }} {dirty} {valid} {conflict} {disabled} pending={save.isPending} saved={save.isSuccess} error={save.error}>
-    <label class="flex w-fit items-center gap-2.5 text-body"><Switch checked={enabled} disabled={locked} onCheckedChange={(value) => (enabled = value)} />Delete old {label} sessions</label>
-    {#if enabled}
+  <EditorForm label="{label} cleanup on this host" saveLabel="Save for this host" onSave={() => save.mutate(ruleOf(form))} onReset={() => { draft = undefined; save.reset(); }} {dirty} {valid} {conflict} {disabled} pending={save.isPending} saved={save.isSuccess} error={save.error}>
+    <label class="flex w-fit items-center gap-2.5 text-body"><Switch checked={form.enabled} disabled={locked} onCheckedChange={(enabled) => edit({ enabled })} />Delete old {label} sessions</label>
+    {#if form.enabled}
       <div class="flex flex-wrap gap-x-6 gap-y-4">
-        <FormField id="{uid}-days" label="Keep for (days)"><Input id="{uid}-days" class="w-28" type="number" min="1" max="3650" step="1" bind:value={retention} disabled={locked} required /></FormField>
-        <FormField id="{uid}-size" label="At most (GiB)"><Input id="{uid}-size" class="w-28" type="number" min="0.0009765625" max="1024" step="any" bind:value={budget} disabled={locked} required /></FormField>
-        <FormField id="{uid}-min" label="Never younger than (days)"><Input id="{uid}-min" class="w-28" type="number" min="1" max={retention} step="1" bind:value={minimum} disabled={locked} required /></FormField>
+        <FormField id="{uid}-days" label="Keep for (days)"><Input id="{uid}-days" class="w-28" type="number" min="1" max="3650" step="1" bind:value={() => form.days, (days) => edit({ days })} disabled={locked} required /></FormField>
+        <FormField id="{uid}-size" label="At most (GiB)"><Input id="{uid}-size" class="w-28" type="number" min="0.0009765625" max="1024" step="any" bind:value={() => form.gib, (gib) => edit({ gib })} disabled={locked} required /></FormField>
+        <FormField id="{uid}-min" label="Never younger than (days)"><Input id="{uid}-min" class="w-28" type="number" min="1" max={form.days} step="1" bind:value={() => form.minimum, (minimum) => edit({ minimum })} disabled={locked} required /></FormField>
       </div>
     {/if}
     {#if !valid}<p role="alert" class="text-body-sm text-destructive">Enter whole days and a size. “Never younger than” must not exceed “Keep for”.</p>{/if}

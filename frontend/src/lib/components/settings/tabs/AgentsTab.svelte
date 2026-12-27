@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import { ReadGate, SettingsGroup, SettingsRow } from "#lib/components/page/index.ts";
   import type { Capability } from "#lib/auth/capabilities.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -29,6 +30,7 @@
     <AgentSupervisorSettings />
   </SettingsGroup>
   <SettingsGroup title="What agents are told">
+    <SettingsRow label="Agent rules" value="Library" href={resolve("library/agent-rules")} />
     <TogglePolicy id="api-keys-in-chat" />
     <TogglePolicy id="model-tier-check" />
     <TogglePolicy id="subagent-model-selection" />

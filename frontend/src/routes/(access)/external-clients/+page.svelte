@@ -60,10 +60,10 @@
     onSuccess: () => { sheetOpen = false; toast.success("Client saved"); },
     onError: (err) => { sheetError = `Could not save the client: ${err.message}`; },
   });
-  function submit(input: ExternalClientInput): void {
+  function submit(input: Partial<ExternalClientInput>): void {
     sheetError = null;
     if (editing) updateMutation.mutate({ id: editing.id, patch: input });
-    else createMutation.mutate(input);
+    else createMutation.mutate(input as ExternalClientInput);
   }
 
   const enabledMutation = externalClientUpdateMutation({
@@ -95,7 +95,7 @@
   {:else}Never connected{/if}
 {/snippet}
 
-<PageShell title="External clients" description="Bots outside the fleet that write with your agents." {verdict} inlineActions>
+<PageShell title="External clients" {verdict} inlineActions>
   {#snippet actions()}
     <IconAction label="How external clients work (manual)" href={resolve("manual/external-clients")}><BookOpen aria-hidden="true" /></IconAction>
     {#if canManage}<Button onclick={() => openClient(null)}><Plus class="h-4 w-4" aria-hidden="true" />New client</Button>{/if}

@@ -30,11 +30,14 @@ export const STRATEGY_OPTIONS: ReadonlyArray<{ value: PolicyStrategyName; label:
   },
 ];
 
-/** The saved policy in words: the answers in the rows of "How work is shared". */
-export function policyAnswers(policy: {
+interface SavedPolicy {
   mode: string; strategy: string; soft_ceiling: number; hard_ceiling: number; min_dwell_minutes: number;
   spread?: string; spread_points?: number; use_up_before_reset_hours?: number; reserve_release_hours?: number; reserve_floor_percent?: number;
-}) {
+  pause?: string; pause_after_seconds?: number; pause_hold_seconds?: number; auto_drain?: boolean;
+}
+
+/** The saved policy in words: the answers in the rows of "How work is shared". */
+export function policyAnswers(policy: SavedPolicy) {
   const spread = (policy.spread ?? "normal") as keyof typeof SPREAD_WORDS;
   const useUp = policy.use_up_before_reset_hours ?? 0;
   const release = policy.reserve_release_hours ?? 0;
@@ -49,7 +52,24 @@ export function policyAnswers(policy: {
     useUp: useUp > 0 ? `In the last ${useUp} h` : "Off",
     dwell: policy.min_dwell_minutes > 0 ? `At least ${policy.min_dwell_minutes} min` : "No minimum",
     reserve: release > 0 ? `Over the last ${release} h${floor > 0 ? `, all but ${floor} ${floor === 1 ? "point" : "points"}` : ""}` : "Kept until the reset",
+    /** What pausing does; its two durations once it is on. */
+    pause: policy.pause === "on" && policy.pause_hold_seconds
+      ? `${policy.pause_after_seconds ? `After ${policy.pause_after_seconds} s without a natural gap they` : "They"} wait, ${policy.pause_hold_seconds} s at most.`
+      : "They wait a moment, the account changes, they go on.",
   };
+}
+
+/** What is on in the folded rest of "How work is shared", in the order of its rows; undefined when nothing is. */
+export function policyRest(policy: SavedPolicy, live = false): string | undefined {
+  const auto = policy.mode !== "manual";
+  return [
+    auto && policy.strategy === "reset_aware" && policy.use_up_before_reset_hours ? `goes past ${policy.soft_ceiling}% in the last ${policy.use_up_before_reset_hours} h` : "",
+    auto && policy.min_dwell_minutes > 0 ? `stays ${policy.min_dwell_minutes} min after a switch` : "",
+    policy.reserve_release_hours ? `frees your reserve over ${policy.reserve_release_hours} h` : "",
+    policy.pause === "on" ? "pauses sessions for a switch" : "",
+    auto && policy.auto_drain ? "moves sessions before a reset" : "",
+    live ? "switches live" : "",
+  ].filter(Boolean).join(", ") || undefined;
 }
 
 /**

@@ -7,7 +7,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import UserRoundKey from "@lucide/svelte/icons/user-round-key";
-  import { IconAction, Notice, PageShell, ReadOnly, Toolbar } from "#lib/components/page/index.ts";
+  import { Notice, PageShell, ReadOnly, Toolbar } from "#lib/components/page/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -59,9 +59,10 @@
   $effect(() => {
     const id = page.url.searchParams.get("user");
     if (!id) { handled = null; return; }
-    if (usersQuery.isLoading || handled === id) return;
-    handled = id;
     const target = users.find((user) => String(user.id) === id);
+    // Only a list that has arrived can say that somebody is gone.
+    if (handled === id || (!target && (!usersQuery.isSuccess || usersQuery.isFetching))) return;
+    handled = id;
     if (target && !locked(target)) { openPerson(target); return; }
     toast.error(target ? OWNER_ONLY : "User not found");
     forgetLink();
@@ -134,12 +135,12 @@
 
 <PageShell title="People" description="Who can sign in to this console." {verdict} phoneVerdict="hidden" inlineActions>
   {#snippet actions()}
-    <IconAction label="What each role may do" onclick={() => (rolesOpen = true)} class={canManage && actorIsOwner ? "max-sm:hidden" : undefined}><UserRoundKey aria-hidden="true" /></IconAction>
+    <Button variant="ghost" onclick={() => (rolesOpen = true)} class={canManage && actorIsOwner ? "max-sm:hidden" : undefined}>Roles</Button>
     {#if canManage && actorIsOwner}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>{#snippet child({ props })}<Button {...props} variant="ghost" size="icon" class="pointer-coarse:h-11 pointer-coarse:w-11" aria-label="More actions"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}</DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" class="w-64">
-          <DropdownMenu.Item class="sm:hidden" onclick={() => (rolesOpen = true)}><UserRoundKey aria-hidden="true" />What each role may do</DropdownMenu.Item>
+          <DropdownMenu.Item class="sm:hidden" onclick={() => (rolesOpen = true)}><UserRoundKey aria-hidden="true" />Roles</DropdownMenu.Item>
           <DropdownMenu.Item disabled={users.length <= 1} onclick={() => { wipeError = null; wipeOpen = true; }}><Trash2 aria-hidden="true" />Delete every other account…</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Root>

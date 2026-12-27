@@ -28,7 +28,7 @@
   <ol class="divide-y text-body" aria-label={step ? `Journal of ${step}` : "Journal"}>
     {#each items as item (item.seq)}
       <li class="flex items-baseline gap-x-4 py-1.5">
-        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{item.text}{#if item.actor}<span class="ml-3 text-body-sm text-muted-foreground">{item.actor.display ?? WHO[item.actor.kind ?? ""] ?? item.actor.kind}</span>{/if}</span>
+        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{item.text}{#if !step && item.step_key && !item.text.includes(item.step_key)}<span class="ml-3 font-mono text-caption text-muted-foreground">{item.step_key}</span>{/if}{#if item.actor}<span class="ml-3 text-body-sm text-muted-foreground">{item.actor.display ?? WHO[item.actor.kind ?? ""] ?? item.actor.kind}</span>{/if}</span>
         <Timestamp value={item.at} compact class="shrink-0 text-body-sm text-muted-foreground" />
       </li>
     {/each}

@@ -529,6 +529,8 @@ export const boardKeys = {
 // ─────────────────────────── reads ─────────────────────────────
 
 export const fetchBoardView = (slug: string) => boardRead<BoardView>("board_get", { slug });
+/** Who may take which move, and from where ("*" is any lane). */
+export const fetchBoardRules = (slug: string) => boardRead<{ transitions: { from: string | string[]; roles: string[] }[] }>("board_rules", { slug });
 export const fetchBoardMembers = (slug: string) => boardRead<{ members: BoardMember[] }>("board_members_list", { slug });
 export const searchBoardCards = (slug: string, filters: Record<string, unknown>) =>
   boardRead<CardSearch>("board_cards_search", { slug, ...filters });

@@ -32,7 +32,7 @@ Before onboarding hosts:
 
 On a trusted machine, sign in to Codex once so `~/.codex/auth.json` exists. Then upload it to the server:
 
-- First-run wizard: the **Credentials** step at `/admin/setup?step=auth`.
+- First-run wizard: the **Accounts** step at `/admin/setup?step=auth`.
 - Afterwards: **Accounts → Add account**. Both open the same panel — paste the credential, pick the file, or mint a one-time `curl | bash` seed command for a machine you cannot paste from.
 
 Notes:

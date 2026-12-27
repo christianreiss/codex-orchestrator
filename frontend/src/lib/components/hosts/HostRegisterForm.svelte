@@ -175,7 +175,7 @@
   export async function submit(): Promise<HostRegisterResponse | null> {
     errors = {};
     if ($fleet.enabled.length === 0) {
-      errors = { engines: "Every engine is disabled fleet-wide. Turn one back on under Engines first." };
+      errors = { engines: "Every engine is off. Turn one on under Engines first." };
       return null;
     }
     const parsed = schema.safeParse({ fqdn, engines: selectedEngines });
@@ -225,7 +225,7 @@
 </script>
 
 <!-- The key of an option, on screen while the keys work; its room stays, so nothing moves. -->
-{#snippet key(name: string)}{#if keysLive !== undefined}<kbd class={["keyboard-key transition-opacity duration-operator pointer-coarse:hidden", !keysLive && "opacity-0"]} aria-hidden="true">{name}</kbd>{/if}{/snippet}
+{#snippet key(name: string)}{#if keysLive !== undefined}<kbd class={["keyboard-key transition-opacity duration-operator pointer-coarse:hidden max-sm:hidden", !keysLive && "opacity-0"]} aria-hidden="true">{name}</kbd>{/if}{/snippet}
 
 {#snippet option(opt: (typeof HOST_OPTIONS)[number])}
   <SettingsRow label={opt.label} labelFor="{idPrefix}-{opt.id}" description={opt.id === "vip" && spawn.data?.enabled ? `${opt.desc} ${VIP_SPAWN_NOTE}` : opt.desc} descriptionId="{idPrefix}-{opt.id}-about">

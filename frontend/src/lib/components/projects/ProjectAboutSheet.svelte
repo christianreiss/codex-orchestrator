@@ -33,7 +33,8 @@
   let storedRoster = $state("");
   let roster = $state("");
   let editingRoster = $state(false);
-  const aboutChanged = $derived(FIELDS.some((key) => about[key].trim() !== stored[key].trim()));
+  const changedIn = (draft: About) => FIELDS.filter((key) => draft[key].trim() !== stored[key].trim());
+  const aboutChanged = $derived(changedIn(about).length > 0);
   const rosterChanged = $derived(roster !== storedRoster);
   /** Read under the heading "Roster", so the text's own first heading of that name is not said again. */
   const rosterText = $derived(roster.replace(/^\s*#{1,6}[ \t]*roster[ \t]*(?:\r?\n|$)/i, ""));
@@ -45,16 +46,17 @@
   const resetAbout = () => { about = { ...stored }; };
   const resetRoster = () => { roster = storedRoster; editingRoster = false; };
 
-  // A refetch (another admin, an agent) refreshes what is stored but never overwrites unsaved edits.
+  // A refetch (another admin, an agent) refreshes what is stored but never overwrites unsaved edits; a field nobody touched here follows.
   $effect(() => {
     const project = detail.data?.project;
     if (!project) return;
     untrack(() => {
-      const keep = { about: aboutChanged, roster: rosterChanged };
+      const edited = Object.fromEntries(changedIn(about).map((key) => [key, about[key]]));
+      const keepRoster = rosterChanged;
       stored = words(project.about);
+      about = { ...stored, ...edited };
       storedRoster = project.roster_markdown ?? "";
-      if (!keep.about) resetAbout();
-      if (!keep.roster) roster = storedRoster;
+      if (!keepRoster) roster = storedRoster;
     });
   });
 
@@ -63,8 +65,9 @@
     void qc.invalidateQueries({ queryKey: projectKeys.list });
   };
   const saveAbout = createMutation(() => ({
+    // Only what changed here: agents keep more in this block than these three fields.
     mutationFn: async (draft: About) => {
-      await updateAbout(slug, { title: draft.title.trim() || null, name: draft.name.trim() || null, description: draft.description.trim() || null });
+      await updateAbout(slug, Object.fromEntries(changedIn(draft).map((key) => [key, draft[key].trim() || null])));
       return draft;
     },
     onSuccess: (draft) => { stored = draft; refresh(); },

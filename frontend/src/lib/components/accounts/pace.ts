@@ -31,7 +31,7 @@ export const EXCLUSION_WORDS: Record<PaceExclusion, string> = {
 export const REASON_WORDS: Record<PaceReason, string> = {
   partial_coverage: "Some accounts have no current reading, so the pool is judged on the counted accounts only.",
   window_average: "There is no usage history to measure a rate, so the pace is the average since the window started.",
-  mixed_plans: "The accounts are on different plans, so their points are not the same size; the agents figure is left out.",
+  mixed_plans: "The accounts are on different plans, so 1% is not the same amount on each; the agents figure is left out.",
   aged_with_sessions: "An account with running sessions last reported its usage more than an hour ago.",
   assumed_reset: "An account's weekly reset passed and nothing has read it since: the forecast assumes it reset (0%) until a reading arrives. Moving work onto it still needs a reading.",
 };
@@ -52,13 +52,21 @@ const STRATEGY_WORDS: Record<string, string> = {
 };
 export const strategyText = (strategy: string): string => STRATEGY_WORDS[strategy] ?? strategy;
 
-/** Points per hour like the server's `rateText`: two decimals below 1, one below 10, none above. */
+/**
+ * The server's sentences count in points, for agents and the terminal as well; the console says percent
+ * of an account's week.
+ */
+export const inPercent = (text: string): string =>
+  text.replace(/ points\/h\b/g, "% per hour").replace(/(\d) points? expires? at reset/g, "$1% will go unused").replace(/(\d) points?\b/g, "$1%");
+
+/** A rate like the server's `rateText`: two decimals below 1, one below 10, none above. */
 export function rateText(x: number): string {
   const a = Math.abs(x);
   const digits = a < 1 ? 2 : a < 10 ? 1 : 0;
   return (x < 0 ? "−" : "") + a.toFixed(digits);
 }
 export const signedRate = (x: number): string => (x >= 0 ? "+" : "") + rateText(x);
+export const perHour = (x: number): string => `${rateText(x)}% per hour`;
 
 /** "about 1 more agent running continuously" / "about 2 fewer agents"; nothing for zero or no figure. */
 export function agentsText(n: number | null): string {
@@ -89,18 +97,18 @@ const withDelta = (delta: number | null, agents: number | null) =>
 
 /** "To use what expires": the lowest pool rate that lets nothing expire. */
 export function floorText(band: NonNullable<EnginePace["band"]>): string {
-  const rate = `${rateText(band.floor_per_hour)} points/h`;
+  const rate = perHour(band.floor_per_hour);
   if (band.add_to_floor !== null && band.add_to_floor <= 0) return `${rate}, already reached at the current pace`;
   const detail = withDelta(band.add_to_floor, band.agents_to_floor);
   return `At least ${rate}${detail ? ` (${detail})` : ""}`;
 }
 
 /**
- * "Before the pool is empty": the highest pool rate that never leaves the pool empty. No agents figure:
- * `agents_to_ceiling` is a single bound, while the server sentence beside it names the range.
+ * The highest pool rate that never fills every account. No agents figure: `agents_to_ceiling` is a
+ * single bound, while the server's action names the range.
  */
 export function ceilingText(band: NonNullable<EnginePace["band"]>): string {
-  const rate = `${rateText(band.ceiling_per_hour)} points/h`;
+  const rate = perHour(band.ceiling_per_hour);
   const detail = withDelta(band.add_to_ceiling, null);
   const lead = band.add_to_ceiling !== null && band.add_to_ceiling < 0 ? "Stay below" : "Up to";
   return `${lead} ${rate}${detail ? ` (${detail})` : ""}`;
@@ -143,11 +151,11 @@ export function paceEngines(data: Partial<QuotaPaceResponse> | null | undefined,
   return engines.map((engine) => all[engine]).filter((pace): pace is EnginePace => Boolean(pace));
 }
 
-/** The caption for one account's row: the server's `mark_text`, or null when it has none. */
+/** Where one account stands against its week: the server's `mark_text`, or null when it has none. */
 export function accountMark(data: Partial<QuotaPaceResponse> | null | undefined, engine: string, accountId: number): string | null {
   const pace = (data?.engines as Record<string, EnginePace | undefined> | undefined)?.[engine];
   const text = pace?.accounts.find((a) => a.account_id === accountId)?.mark_text ?? "";
-  return text.trim() ? text : null;
+  return text.trim() ? inPercent(text) : null;
 }
 
 /**
@@ -181,22 +189,21 @@ export function paceBandGeometry(pace: Pick<EnginePace, "band" | "demand">): { f
   return { floor: at(floor), ceiling: at(ceiling), now: now === null ? null : at(now) };
 }
 
-/** "1.1–2.7 points/h": the pool rates that use what expires and never run dry. */
-export const bandRangeText = (band: NonNullable<EnginePace["band"]>): string =>
-  `${rateText(band.floor_per_hour)}–${rateText(band.ceiling_per_hour)} points/h`;
+/** "1.1–2.7% per hour": the pool rates that use what expires and never fill every account. */
+export const bandRangeText = (band: NonNullable<EnginePace["band"]>): string => `${rateText(band.floor_per_hour)}–${perHour(band.ceiling_per_hour)}`;
 
 /** The band's accessible name: the same numbers the labels beside it show. */
 export function bandLabel(pace: Pick<EnginePace, "band" | "demand">): string {
   if (!pace.band) return "";
-  const now = pace.demand.per_hour === null ? "Current pace unavailable" : `Current pace ${rateText(pace.demand.per_hour)} points/h`;
-  return `${now}. ${bandRangeText(pace.band)} uses what expires without emptying the pool.`;
+  const now = pace.demand.per_hour === null ? "Current pace unavailable" : `Current pace ${perHour(pace.demand.per_hour)}`;
+  return `${now}. At ${bandRangeText(pace.band)} nothing goes unused and there is always room.`;
 }
 
-/** "52 points", "Nothing", or "—" while the pace is unknown (unavailable is never zero). */
+/** "52%", "Nothing", or "—" while the pace is unknown (unavailable is never zero). */
 export function wasteTotalText(pace: Pick<EnginePace, "demand" | "waste">): string {
   if (pace.demand.per_hour === null) return "—";
   const total = Math.round(pace.waste.total);
-  return total >= 1 ? `${total} points` : "Nothing";
+  return total >= 1 ? `${total}%` : "Nothing";
 }
 
 /**

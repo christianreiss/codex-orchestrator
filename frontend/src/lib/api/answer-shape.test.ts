@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   IncompleteAnswerError,
+  expectArtifacts,
   expectCommunicatorApi,
   expectCompanionDevices,
   expectConnections,
@@ -12,6 +13,7 @@ import {
   expectModelTiers,
   expectSearchPage,
   expectServerRetention,
+  expectSkills,
   expectSpeechInput,
   expectTopology,
 } from "./answer-shape.ts";
@@ -34,6 +36,8 @@ const complete = {
   companionDevices: { devices: [], push_configured: true },
   connectorConfig: { ready: true, policy: { enabled: true, providers: {}, ceiling: { categories: {} } }, hosts: [], projects: [], catalog: [] },
   connections: { connections: [] },
+  skills: { skills: [] },
+  artifacts: { kind: "command", artifacts: [] },
 };
 const checks = {
   topology: expectTopology,
@@ -48,6 +52,8 @@ const checks = {
   companionDevices: expectCompanionDevices,
   connectorConfig: expectConnectorConfig,
   connections: expectConnections,
+  skills: expectSkills,
+  artifacts: expectArtifacts,
 } as const;
 // The fields each section dereferences; a nested path removes the leaf only.
 const required: Record<keyof typeof checks, string[]> = {
@@ -63,6 +69,8 @@ const required: Record<keyof typeof checks, string[]> = {
   companionDevices: ["devices"],
   connectorConfig: ["policy", "policy.providers", "policy.ceiling", "policy.ceiling.categories", "hosts", "projects", "catalog"],
   connections: ["connections"],
+  skills: ["skills"],
+  artifacts: ["artifacts"],
 };
 
 function without(value: unknown, path: string): unknown {

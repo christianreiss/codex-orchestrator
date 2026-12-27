@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const mod: string = "./account-policy.ts";
-const { stuckScopeCount, boundReasonText, ceilingsFrom, nextSessionRule, policyAnswers, policyIssues, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
+const { stuckScopeCount, boundReasonText, ceilingsFrom, nextSessionRule, policyAnswers, policyIssues, policyRest, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
 
 const base = { mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15 } as const;
 
@@ -159,9 +159,27 @@ describe("policyAnswers", () => {
     assert.equal(policyAnswers({ ...base }).useUp, "Off");
     assert.equal(policyAnswers({ ...base, min_dwell_minutes: 0 }).dwell, "No minimum");
   });
+  it("says for everybody how long pausing waits, once it is on", () => {
+    assert.equal(policyAnswers({ ...base, pause: "on", pause_after_seconds: 120, pause_hold_seconds: 90 }).pause, "After 120 s without a natural gap they wait, 90 s at most.");
+    assert.equal(policyAnswers({ ...base, pause: "on", pause_after_seconds: 0, pause_hold_seconds: 60 }).pause, "They wait, 60 s at most.");
+    assert.equal(policyAnswers({ ...base, pause: "off", pause_after_seconds: 120, pause_hold_seconds: 90 }).pause, "They wait a moment, the account changes, they go on.");
+  });
   it("names the band and its width, also one an older server does not measure", () => {
     assert.equal(policyAnswers({ ...base, strategy: "balanced", spread: "eng", spread_points: 10 }).band, "Tight, 10 points");
     assert.equal(policyAnswers({ ...base, strategy: "balanced", spread: "locker" }).band, "Loose, 30 points");
+  });
+});
+
+describe("policyRest", () => {
+  const all = { ...base, strategy: "reset_aware", soft_ceiling: 95, use_up_before_reset_hours: 24, reserve_release_hours: 24, pause: "on", auto_drain: true };
+  it("names what is on in the folded rows, in their order", () => {
+    assert.equal(policyRest(all), "goes past 95% in the last 24 h, stays 15 min after a switch, frees your reserve over 24 h, pauses sessions for a switch, moves sessions before a reset");
+    assert.equal(policyRest({ ...base, reserve_release_hours: 12 }, true), "stays 15 min after a switch, frees your reserve over 12 h, switches live");
+  });
+  it("leaves out what is off, what this strategy does not have and what Manual keeps idle", () => {
+    assert.equal(policyRest({ ...all, strategy: "exhaust", min_dwell_minutes: 0, pause: "off", auto_drain: false }), "frees your reserve over 24 h");
+    assert.equal(policyRest({ ...all, mode: "manual" }), "frees your reserve over 24 h, pauses sessions for a switch");
+    assert.equal(policyRest({ ...base, mode: "manual" }), undefined);
   });
 });
 

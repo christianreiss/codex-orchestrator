@@ -128,7 +128,7 @@
   const local = $derived(conversation.local[agent.id]);
   const prompt = $derived(agent.pending_prompt);
   const composerReason = $derived(
-    !enabled ? "Agent sessions are disabled. Your draft is kept."
+    !enabled ? "Agent sessions are off. Your draft is kept."
       : daemon && !canRemoteManage && conversation.resumes(agent) ? "Waking or continuing this session needs remote session management."
       : prompt?.answer_mode === "buttons" ? "This question takes one of the choices above"
         // While a question is open the composer posts the answer, so it follows the answer rule.

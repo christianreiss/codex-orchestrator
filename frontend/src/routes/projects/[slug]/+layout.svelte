@@ -3,7 +3,6 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { MediaQuery } from "svelte/reactivity";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import Archive from "@lucide/svelte/icons/archive";
@@ -21,7 +20,9 @@
   import ProjectTabsNav from "#lib/components/projects/ProjectTabsNav.svelte";
   import { provideProjectFrame } from "#lib/components/projects/project-frame.svelte.ts";
   import { accessDenied } from "#lib/api/access-denied.ts";
+  import { boardKeys, fetchBoardView } from "#lib/api/board.ts";
   import { archiveProject, fetchProjectSummary, projectKeys, unarchiveProject } from "#lib/api/projects.ts";
+  import type { ProjectListResponse } from "#lib/api/types.ts";
   import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import { authStore } from "#lib/stores/auth.ts";
 
@@ -30,7 +31,6 @@
 
   const qc = useQueryClient();
   const frame = provideProjectFrame();
-  const phone = new MediaQuery("max-width: 639px");
   const slug = $derived(page.params.slug ?? "");
   const tab = $derived(page.url.pathname.split("/").at(-1) ?? "");
   const canManage = $derived($authStore.can("projects.manage"));
@@ -38,6 +38,8 @@
   // The lean summary, not `fetchProject`: this query runs on every tab, and the
   // detail response carries every file body (597 KB on one live project).
   const detail = createQuery(() => ({ queryKey: projectKeys.summary(slug), queryFn: () => fetchProjectSummary(slug), enabled: slug.length > 0 }));
+  // The board has its own read: its cards stay while the project cannot be read, and without them it says so itself.
+  const board = createQuery(() => ({ queryKey: boardKeys.board(slug), queryFn: () => fetchBoardView(slug), enabled: false }));
 
   let deleteOpen = $state(false);
   let aboutOpen = $state(false);
@@ -55,19 +57,22 @@
   const project = $derived(detail.data?.project);
   const archivedAt = $derived(project?.archived_at ?? null);
   const about = $derived((project?.about ?? {}) as Record<string, unknown>);
-  const title = $derived(typeof about.title === "string" && about.title ? about.title : slug);
-  const blurb = $derived(typeof about.description === "string" && about.description.length <= 100 && !phone.current ? about.description : undefined);
-  const missing = $derived(detail.isError && !detail.data && (detail.error as { status?: number }).status === 404);
+  /** The name the project list knows, until the project itself has answered. */
+  const known = $derived(project ? undefined : qc.getQueryData<ProjectListResponse>(projectKeys.list)?.projects.find((entry) => entry.slug === slug)?.title);
+  const title = $derived(typeof about.title === "string" && about.title ? about.title : known || slug);
+  const failed = $derived(detail.isError && !detail.data);
+  const missing = $derived(failed && (detail.error as { status?: number }).status === 404);
   // A project that cannot be read has no tabs or actions worth showing: each would only repeat the refusal.
-  const unreadable = $derived(missing || (detail.isError && !detail.data && accessDenied(detail.error) !== null));
+  const unreadable = $derived(missing || (failed && accessDenied(detail.error) !== null));
 </script>
 
 {#snippet archivedLine()}
   <span>Archived <Timestamp value={archivedAt} />. Everything stays readable.</span>
   {#if canManage}<Button variant="link" size="sm" class="h-auto min-h-0 p-0" disabled={archive.isPending} onclick={() => archive.mutate(false)}>Reopen</Button>{/if}
 {/snippet}
+{#snippet failure()}<StateBlock state={detail.data ? "stale" : "error"} cause={detail.error} message={`Could not ${detail.data ? "refresh" : "load"} the project: ${detail.error?.message}`} onRetry={() => void qc.refetchQueries({ queryKey: projectKeys.detail(slug) })} />{/snippet}
 
-<PageShell {title} at="/projects/{slug}" width={frame.fills ? "full" : "wide"} inlineActions description={blurb} status={archivedAt ? archivedLine : undefined} class={frame.fills ? "chat-workspace h-full md:[&>div]:pb-4" : undefined}>
+<PageShell {title} at="/projects/{slug}" width={frame.fills ? "full" : "wide"} inlineActions status={archivedAt ? archivedLine : undefined} class={frame.fills ? "chat-workspace h-full md:[&>div]:pb-4" : undefined}>
   {#snippet actions()}
     {#if !unreadable}
       <IconAction label="About" class="max-sm:hidden" onclick={() => (aboutOpen = true)}><Info aria-hidden="true" /></IconAction>
@@ -94,16 +99,19 @@
     <StateBlock state="empty" message="This project does not exist" description="It was deleted, or the address is wrong.">
       {#snippet action()}<Button variant="outline" href={resolve("projects")}>All projects</Button>{/snippet}
     </StateBlock>
-  {:else if detail.isError}<StateBlock state={detail.data ? "stale" : "error"} cause={detail.error} message={`Could not ${detail.data ? "refresh" : "load"} the project: ${detail.error.message}`} onRetry={() => void detail.refetch()} />{/if}
-  {#if !unreadable}
+  {:else if unreadable}{@render failure()}
+  {:else}
     <ProjectTabsNav {slug} counts={{ reports: project?.counts?.open_reports ?? undefined }} />
     <section aria-labelledby="project-section-heading" class="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-      <!-- The selected tab names its section; only the event log, which is no tab, needs to say so. -->
-      <h2 id="project-section-heading" class={tab === "activity" ? "text-h2" : "sr-only"}>{SECTIONS[tab] ?? "Board"}</h2>
-      {#if tab === "slop" || tab === "changelog"}{#key tab}<ProjectModuleNotice module={tab} />{/key}{/if}
-      <!-- On the board members take part without it. -->
-      {#if !canManage && ["documents", "reports", "changelog"].includes(tab)}<ReadOnly needs="projects.manage" />{/if}
-      {@render children?.()}
+      <h2 id="project-section-heading" class="sr-only">{SECTIONS[tab] ?? "Board"}</h2>
+      {#if detail.isError && (tab !== "board" || board.data)}{@render failure()}{/if}
+      <!-- The project's failure stands for the tab's own. What is open in the tab stays. -->
+      <div class={failed && tab !== "board" ? "hidden" : "contents"}>
+        {#if tab === "slop" || tab === "changelog"}{#key tab}<ProjectModuleNotice module={tab} />{/key}{/if}
+        <!-- On the board members take part without it. -->
+        {#if !canManage && ["documents", "reports", "changelog"].includes(tab)}<ReadOnly needs="projects.manage" />{/if}
+        {@render children?.()}
+      </div>
     </section>
   {/if}
 </PageShell>

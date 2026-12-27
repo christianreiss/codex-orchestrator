@@ -1,7 +1,7 @@
 ---
 title: Secrets
-section: Admin workspace
-order: 210
+section: Knowledge
+order: 440
 summary: The fleet credential store: its switch, the list, revealing and revoking a value, who may change what, and the secret_* tools agents use.
 tags: [secrets, credentials, mcp]
 sources: api/src/routes/admin/secrets/index.ts, api/src/services/secrets.ts, api/src/services/mcp-tools.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(access)/secrets/+page.svelte, frontend/src/lib/components/secrets/SecretsTable.svelte, frontend/src/lib/components/secrets/SecretSheet.svelte, frontend/src/lib/api/secrets.ts, frontend/src/lib/ws/events.ts
@@ -26,7 +26,7 @@ The list (`GET /admin/secrets`, `secrets.read_metadata`, every role; `?include_d
 **New secret** (`POST /admin/secrets`, `secrets.manage`) opens a sheet:
 
 - **Name**, and the **Slug** agents ask for it by. The slug follows the name until you write your own (at most 96 characters) and cannot be changed later.
-- **Value**.
+- **Value**, shown as dots while you type. It may have several lines, such as a key file.
 - **Purpose**: agents decide by this line whether it is the one they need.
 - **More options → Tags**, at most 32.
 

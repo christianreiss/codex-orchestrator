@@ -75,6 +75,8 @@ export function boardFixture(pathname: string, body: unknown, data = boardData()
   const input = (body ?? {}) as Json;
   switch (match[2]) {
     case "board_get": return data.board_get;
+    // The free template's rules: managers and agents alone move cards.
+    case "board_rules": return { template: "free", enforce_rules: false, transitions: [{ rule: "move", from: "*", to: "*", roles: ["manage", "agent"], requires: [], description: "Any lane to any lane." }] };
     case "board_members_list": return data.board_members_list;
     case "board_cards_search": return data.board_cards_search;
     case "board_cards_get": {

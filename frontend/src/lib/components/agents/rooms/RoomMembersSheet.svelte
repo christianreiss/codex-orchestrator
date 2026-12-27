@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Who is in a room and what they do now. A group or conference the operator runs can invite, remove and end here. */
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import BotIcon from "@lucide/svelte/icons/bot";
   import UserMinusIcon from "@lucide/svelte/icons/user-minus";
@@ -15,29 +15,34 @@
   import type { AgentAddress } from "#lib/api/agentMessaging.ts";
   import { ROOM_MEMBER_LABELS, isRoomParticipant, roomPersonName, type RoomMemberState } from "#lib/agents/room-delivery.ts";
   import { formatDateTime } from "#lib/utils/format.ts";
+  import type { RoomManage } from "../room-drafts.svelte";
+  import type { RoomRequest } from "../room-request.svelte";
 
-  type ManageAction = "invite" | "remove" | "close";
+  type Action = RoomManage["action"];
   type Props = {
     open?: boolean;
     room: ChatRoom | undefined;
     /** The state word per member id. */
     states: ReadonlyMap<string, RoomMemberState>;
     canWrite: boolean;
-    busy: boolean;
-    /** The action of an unconfirmed manage request; it blocks new ones until retried. */
-    retryAction: ManageAction | null;
+    /** The changes to this room's members, as far as they are under way or did not go through. */
+    changes: RoomRequest<RoomManage>;
     candidates: AgentAddress[];
-    /** Resolves true once the server confirmed the action. */
-    onmanage: (action: ManageAction, addressId?: string) => Promise<boolean>;
+    /** Resolves true once the server confirmed the change. */
+    onmanage: (action: Action, addressId?: string) => Promise<boolean>;
   };
-  let { open = $bindable(false), room, states, canWrite, busy, retryAction, candidates, onmanage }: Props = $props();
+  let { open = $bindable(false), room, states, canWrite, changes, candidates, onmanage }: Props = $props();
 
   let invite = $state(""), closeOpen = $state(false);
-  const locked = $derived(busy || !!retryAction);
+  const busy = $derived(changes.busy);
+  const failed = $derived(changes.failed);
   const runManaged = $derived(!!room?.workflow_managed || !!room?.workflow_run_id);
   const editable = $derived(!!room && canWrite && !runManaged && !room.builtin && room.status === "open" && ["group", "conference"].includes(room.kind));
   const MARKS: Record<RoomMemberState, "working" | "on" | null> = { working: "working", listening: "on", ready: "on", online: "on", offline: null, update_required: "on" };
-  async function manage(action: ManageAction, addressId?: string) {
+  const NOT_DONE: Record<Action, string> = { invite: "Not invited", remove: "Not removed", close: "Not ended" };
+  // A refusal was read once the sheet is closed; an unconfirmed change waits here for its retry.
+  $effect(() => { if (!open && !closeOpen) untrack(() => changes.settle()); });
+  async function manage(action: Action, addressId?: string) {
     if (!(await onmanage(action, addressId))) return;
     if (action === "invite") invite = "";
     if (action === "close") closeOpen = false;
@@ -61,7 +66,7 @@
               <p class="break-words text-body font-medium">{roomPersonName(member) ?? "Unnamed agent"}</p>
               <p class="text-body-sm text-muted-foreground">{engineLabel(member.engine)} · {ROOM_MEMBER_LABELS[state]}{member.role === "owner" ? " · Chair" : ""}</p>
             </div>
-            {#if editable && member.role !== "owner"}<div class="row-actions"><IconAction label="Remove {roomPersonName(member) ?? 'agent'} from the room" side="left" disabled={locked} onclick={() => manage("remove", member.id)}><UserMinusIcon /></IconAction></div>{/if}
+            {#if editable && member.role !== "owner"}<div class="row-actions"><IconAction label="Remove {roomPersonName(member) ?? 'agent'} from the room" side="left" disabled={busy} onclick={() => manage("remove", member.id)}><UserMinusIcon /></IconAction></div>{/if}
           </li>
         {/each}
       </ul>
@@ -69,17 +74,18 @@
         <div>
           <label class="text-body font-medium" for="room-invite-agent">Invite an agent</label>
           <div class="mt-1.5 flex gap-2">
-            <SimpleSelect id="room-invite-agent" class="min-w-0 flex-1" bind:value={invite} disabled={locked}
+            <SimpleSelect id="room-invite-agent" class="min-w-0 flex-1" bind:value={invite} disabled={busy}
               options={[{ value: "", label: "Choose agent…" }, ...candidates.filter((a) => a.engine !== "server" && !room.members.some((m) => m.id === a.id)).map((agent) => ({ value: agent.id, label: `${agent.name ?? agent.alias ?? agent.address}${agent.engine === "external" ? " (External client)" : ""}` }))]} />
-            <Button variant="outline" disabled={!invite || locked} onclick={() => manage("invite", invite)}>Invite</Button>
+            <Button variant="outline" disabled={!invite || busy} onclick={() => manage("invite", invite)}>Invite</Button>
           </div>
         </div>
       {/if}
+      {#if failed?.refused}{@render refused(failed.request.action, failed.refused)}
+      {:else if failed && !runManaged}<p class="flex items-center justify-between gap-3 text-body text-warning">Operation not confirmed.<Button variant="outline" onclick={() => manage(failed.request.action, failed.request.address_id)}>Retry operation</Button></p>{/if}
       {#if room.deadline_at}<Facts><Fact label="Ends by itself" value={formatDateTime(room.deadline_at)} /></Facts>{/if}
       {#if room.workflow_run_id}<p class="text-body text-muted-foreground">Invitations, membership and closure are managed by the run. <a class="link" href={resolve(`workflows/runs/${encodeURIComponent(room.workflow_run_id)}`)}>Open run controls</a></p>{/if}
-      {#if retryAction && !busy && !runManaged}<p class="flex items-center justify-between gap-3 text-body text-warning">Operation not confirmed.<Button variant="outline" onclick={() => manage(retryAction)}>Retry operation</Button></p>{/if}
       {#if canWrite && !runManaged && room.kind === "conference" && room.status === "open"}
-        <Sheet.Footer><Button variant="ghost" class="-ml-3 mr-auto hover:text-destructive" disabled={locked} onclick={() => { open = false; void tick().then(() => (closeOpen = true)); }}>End conference</Button></Sheet.Footer>
+        <Sheet.Footer><Button variant="ghost" class="-ml-3 mr-auto hover:text-destructive" disabled={busy} onclick={() => { open = false; void tick().then(() => (closeOpen = true)); }}>End conference</Button></Sheet.Footer>
       {/if}
     {/if}
   </Sheet.Content>
@@ -91,9 +97,15 @@
       <Dialog.Title>End {room?.title}?</Dialog.Title>
       <Dialog.Description>New rounds stop. Outstanding answers may still arrive before it closes; its history stays readable for as long as the server keeps it.</Dialog.Description>
     </Dialog.Header>
+    {#if failed?.request.action === "close"}
+      {#if failed.refused}{@render refused("close", failed.refused)}
+      {:else}<p role="status" class="text-body-sm text-warning">Not confirmed · ending it again retries the same request</p>{/if}
+    {/if}
     <Dialog.Footer>
       <Button variant="ghost" onclick={() => (closeOpen = false)}>Keep open</Button>
       <Button variant="destructive" disabled={busy} onclick={() => manage("close")}>End conference</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+{#snippet refused(action: Action, reason: string)}<p role="alert" class="text-body-sm text-destructive">{NOT_DONE[action]}: {reason}</p>{/snippet}

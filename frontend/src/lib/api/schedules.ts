@@ -3,7 +3,7 @@ import {
   createMutation,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import { apiFetch } from "./client";
+import { ApiError, apiFetch } from "./client";
 export interface Schedule {
   id: string;
   name: string;
@@ -81,6 +81,12 @@ export function scheduleQuery(id: () => string) {
     };
   });
 }
+/** The server's words for this are for an agent ("retrieve again"); here the lists read it again by themselves. */
+function inWords(error: unknown): unknown {
+  return error instanceof ApiError && error.code === "schedule_version_conflict"
+    ? new ApiError({ status: error.status, code: error.code, message: "Somebody changed it in the meantime" })
+    : error;
+}
 /** A change to a wake-up. Whoever asks for it shows a refusal where it was asked for (INT-3). */
 export function scheduleMutation(onSuccess: () => void = () => undefined) {
   const client = useQueryClient();
@@ -90,13 +96,21 @@ export function scheduleMutation(onSuccess: () => void = () => undefined) {
     { method: "POST" | "PATCH" | "DELETE"; id?: string; body: unknown }
   >(() => ({
     meta: { inlineError: true },
-    mutationFn: ({ method, id, body }) =>
-      apiFetch("/admin/schedules" + (id ? "/" + id : ""), { method, body }),
+    mutationFn: async ({ method, id, body }) => {
+      try {
+        return await apiFetch("/admin/schedules" + (id ? "/" + id : ""), { method, body });
+      } catch (error) {
+        throw inWords(error);
+      }
+    },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: scheduleKeys.all });
       onSuccess();
     },
-    // Another change may have come first: the next try sends the version the list has then.
-    onError: () => void client.invalidateQueries({ queryKey: scheduleKeys.all }),
+    // Another change came first: the refusal shows together with the state it was refused for, and the next try sends that version.
+    onError: (error) => {
+      const read = client.invalidateQueries({ queryKey: scheduleKeys.all });
+      return error instanceof ApiError && error.status === 409 ? read : undefined;
+    },
   }));
 }

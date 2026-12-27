@@ -1,7 +1,7 @@
 ---
 title: Workflows
-section: Fleet operations
-order: 380
+section: Automation
+order: 210
 summary: Reusable instructions, autonomous agent collaboration, durable results and automatic improvement.
 tags: [workflows, runs, agents, reports, collaboration]
 sources: api/src/services/workflows.ts, api/src/services/workflows/contract.ts, api/src/services/workflow-run-group.ts, frontend/src/lib/api/workflows.ts, frontend/src/routes/(coordination)/workflows/+page.svelte, frontend/src/routes/(coordination)/workflows/runs/[id]/+page.svelte

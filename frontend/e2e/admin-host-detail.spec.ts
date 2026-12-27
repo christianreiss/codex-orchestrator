@@ -1,5 +1,6 @@
-import { ownerStream } from "./owner-stream";
+import { installOwnerUpdates, ownerStream } from "./owner-stream";
 import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
+import { withServerFields } from './agent-server-fields';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -104,7 +105,7 @@ test('the page reads: how the host is, its engines, access, how agents work, and
   await expect(rare(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('main form')).toHaveCount(0);
   // Grok is switched off fleet-wide in the fixture: plain information below the engines, not a call to action.
-  await expect(page.getByRole('list', { name: 'Engine and version details' }).getByRole('listitem').filter({ hasText: 'Grok is switched off fleet-wide' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Engine and version details' }).getByRole('listitem').filter({ hasText: 'Grok is off, so this host' })).toBeVisible();
   await expect(page.getByTestId('host-needs-you')).toHaveCount(0);
   // No removal rule applies to this host, so no removal line.
   await expect(page.getByTestId('host-removal')).toHaveCount(0);
@@ -182,6 +183,25 @@ test('a host that was seen and is gone is Offline in its status, and needs no at
   await expect(page.locator('main')).toContainText('last contact 3 hours ago');
   // The host repairs itself when it returns.
   await expect(page.getByTestId('host-needs-you')).toHaveCount(0);
+});
+
+test('a failed refresh keeps the loaded host and what is being typed on its page', async ({ page }) => {
+  await fixture(page);
+  const emit = await installOwnerUpdates(page);
+  let failing = false;
+  await page.route('**/admin/hosts/1/detail', route => failing ? route.fulfill({ status: 503, json: { status: 'error', message: 'The server is restarting' } }) : route.fallback());
+  await page.goto('/admin/hosts/1#host-remote');
+  const directory = page.getByLabel('Working directory', { exact: true });
+  await directory.fill('/tmp/my-draft');
+  failing = true;
+  await emit('host.updated', { id: 1 });
+  const note = page.getByRole('status').filter({ hasText: 'Could not refresh this host: The server is restarting. Showing the last successful load.' });
+  await expect(note).toBeVisible({ timeout: 10_000 });
+  await expect(directory).toHaveValue('/tmp/my-draft');
+  failing = false;
+  await note.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(note).toHaveCount(0);
+  await expect(directory).toHaveValue('/tmp/my-draft');
 });
 
 test('an open temporary-access window is not a warning; it is closed from its row in Access', async ({ page }) => {
@@ -347,6 +367,8 @@ test('the model list names the version a model needs that this host cannot run y
   await page.goto('/admin/hosts/1#engine-codex');
   const model = row(page, 'host-engine-codex').getByRole('combobox', { name: 'Model', exact: true });
   const option = (name: string | RegExp) => page.getByRole('option', { name });
+  // As long as one is out of reach, the field says how the host gets there.
+  await expect(model).toHaveAccessibleDescription('For more models run cdx update on the host.');
   await model.click();
   for (const [name, needs] of [['GPT-6.2 Sol', '0.166.0'], ['GPT-6.1 Terra', '0.159.0'], ['GPT-6.3 Astra', '0.177.1'], ['GPT-6.2 Astra', '0.166.0']]) {
     await expect(option(`${name}, needs ${needs}`)).toHaveAttribute('aria-disabled', 'true');
@@ -362,6 +384,7 @@ test('the model list names the version a model needs that this host cannot run y
   await model.click();
   await expect(option(/^GPT-6\.3 Astra$/)).toBeVisible();
   await expect(option(/, needs /)).toHaveCount(0);
+  await expect(row(page, 'host-engine-codex')).not.toContainText('For more models');
 });
 
 test('a model list longer than a short window scrolls inside it', async ({ page }) => {
@@ -396,6 +419,39 @@ test('Claude names the blocked models too, and a latest-only policy drops the re
   await model.click();
   await expect(page.getByRole('option', { name: 'Haiku 5.5, needs 2.1.293' })).toBeVisible();
   await expect(page.getByRole('option', { name: /^Fable 5\.2/ })).toHaveCount(0);
+});
+
+test('a refused model after a stored version leaves the row usable: Save sends the model alone', async ({ page }) => {
+  const { host } = await fixture(page);
+  const sent: string[] = [];
+  let refuse = true;
+  const ok = { json: { status: 'ok', data: {} } };
+  await page.route('**/admin/hosts/1/claude-version', route => {
+    sent.push('version');
+    Object.assign(host, { claude_client_version_override: route.request().postDataJSON().selection });
+    return route.fulfill(ok);
+  });
+  await page.route('**/admin/hosts/1/model', route => {
+    sent.push('model');
+    if (refuse) return route.fulfill({ status: 422, json: { status: 'error', message: 'Haiku 4.5 needs a newer Claude Code' } });
+    Object.assign(host, route.request().postDataJSON());
+    return route.fulfill(ok);
+  });
+  await page.goto('/admin/hosts/1#engine-claude');
+  const claude = row(page, 'host-engine-claude');
+  await claude.getByLabel('Version', { exact: true }).fill('2.1.300');
+  await claude.getByRole('combobox', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'Haiku 4.5', exact: true }).click();
+  const save = claude.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(claude.getByRole('alert')).toContainText('Haiku 4.5 needs a newer Claude Code');
+  // The stored version has come back with the host, and the row does not take it for somebody else's change.
+  await expect(claude).toContainText('pinned');
+  await expect(claude).not.toContainText('Saved values changed elsewhere');
+  refuse = false;
+  await save.click();
+  await expect(claude).toContainText('Only here: Haiku 4.5');
+  expect(sent).toEqual(['version', 'model', 'model']);
 });
 
 const asRole = (page: Page, capabilities: string[]) => page.route('**/admin/auth/status', route => route.fulfill({ json: { status: 'ok', data: { authenticated: true, enforced: true, user: { id: 1, username: 'operator', roles: ['fleet_operator'] }, capabilities: ['admin.read', 'hosts.read', 'settings.read', ...capabilities] } } }));
@@ -525,13 +581,31 @@ test('the install dialog says it replaces earlier commands, offers one Copy and 
   await expect(dialog.getByLabel('Installer URL')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Copy URL' })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
-  await expect(dialog).toContainText('Run this on workstation.example.test');
+  await expect(dialog.getByText('workstation.example.test')).toHaveText(['Run this on workstation.example.test']);
   const steps = dialog.getByRole('list', { name: 'Install progress' });
-  for (const step of ['Installer fetched', 'Host agent installed', 'First sync']) await expect(steps).toContainText(step);
+  for (const step of ['Installer download', 'Host agent install', 'First sync']) await expect(steps).toContainText(step);
   // The host's key works only from its known addresses: the remedies for a moved host stand below the steps.
   await expect(dialog.getByRole('heading', { name: 'Has the host moved?' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
   await expect(dialog).toBeHidden();
+});
+
+test('the install dialog fits a phone: a long command wraps instead of pushing Copy and Done off the edge', async ({ page }) => {
+  await fixture(page);
+  const url = `https://orchestrator.example.test/install/${'0123456789abcdef'.repeat(4)}`;
+  await page.route('**/admin/hosts/1/installer', route => route.fulfill({ json: { status: 'ok', data: { installer: {
+    token: 't', mode: 'both', label: 'Codex + Claude installer', url, command: `curl -fsSL ${url} | sh`, expires_at: new Date(Date.now() + 3_600_000).toISOString() } } } }));
+  await page.goto('/admin/hosts/1');
+  await (await menu(page, 'Reinstall…')).click();
+  const dialog = page.getByRole('dialog', { name: 'Install command' });
+  await expect(dialog).toContainText(url);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => dialog.evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0);
+  const box = (await dialog.boundingBox())!;
+  for (const name of ['Copy', 'Done']) {
+    const button = (await dialog.getByRole('button', { name, exact: true }).boundingBox())!;
+    expect(button.x + button.width, name).toBeLessThan(box.x + box.width);
+  }
 });
 
 test('session cleanup shows the rule per engine, sets an own one and hands it back (D-23)', async ({ page }) => {
@@ -553,6 +627,29 @@ test('session cleanup shows the rule per engine, sets an own one and hands it ba
   await expect(claude).not.toContainText('only here');
   await block.getByRole('button', { name: 'Session cleanup', exact: true }).click();
   await expect(block).toContainText('Fleet default');
+});
+
+test('a cleanup rule nobody saved survives closing its block, which says so, and leaving the page asks', async ({ page }) => {
+  const { writes } = await fixture(page);
+  await page.goto('/admin/hosts/1#host-housekeeping');
+  const block = row(page, 'host-housekeeping'), claude = row(page, 'housekeeping-claude');
+  const toggle = block.getByRole('button', { name: 'Session cleanup', exact: true });
+  await openRow(page, 'housekeeping-claude');
+  await claude.getByLabel('Keep for (days)').fill('14');
+  await toggle.click();
+  await expect(claude).toHaveCount(0);
+  await expect(block).toContainText('Unsaved changes');
+  await page.getByRole('navigation', { name: 'Primary navigation', exact: true }).getByRole('link', { name: 'Hosts', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Leave without saving your changes?' }).getByRole('button', { name: 'Keep editing' }).click();
+  await toggle.click();
+  await expect(claude).toContainText('Unsaved changes');
+  await openRow(page, 'housekeeping-claude');
+  await expect(claude.getByLabel('Keep for (days)')).toHaveValue('14');
+  await claude.getByRole('button', { name: 'Undo changes' }).click();
+  await expect(claude.getByLabel('Keep for (days)')).toHaveValue('30');
+  await toggle.click();
+  await expect(block).toContainText('Fleet default');
+  expect(writes).toEqual([]);
 });
 
 test('the delete dialog names what is lost and the way back, and asks for the name', async ({ page }) => {
@@ -577,6 +674,41 @@ test('an idle connection reads as normal, and names the version only for an old 
   await detail(page, { host: { ...host, wrapper_version: '0.9.50' } });
   await page.reload();
   await expect(connection).toContainText('needs 0.9.71 or newer');
+});
+
+test('an agent on this host shows what it said last, not only its task, and follows', async ({ page }) => {
+  await fixture(page);
+  const emit = await installOwnerUpdates(page);
+  let summary = 'Checked 31 of 46 packages';
+  await page.route('**/admin/agent-sessions', route => route.fulfill({ json: { status: 'ok', data: { sessions: withServerFields([{
+    id: '10000000-0000-4000-8000-000000000001', engine: 'codex', launch_name: 'Wanda', host_id: 1, host: 'build.example.test', username: 'ada', cwd: '/srv', invocation_kind: 'interactive', upstream_session_id: null,
+    status: 'active', presence: 'working', relay_ready: true, relay_enabled: true, relay_heartbeat_at: null, active_turn_id: 'turn', active_turn_started_at: new Date(Date.now() - 130_000).toISOString(), started_at: new Date().toISOString(), heartbeat_at: new Date().toISOString(),
+    last_event_at: null, attention: null, ended_at: null, expires_at: null, close_requested_at: null, close: null, read_only: false, pending_prompt: null, task_title: 'Update the packages', preview: { summary, cursor: 1, created_at: new Date().toISOString() },
+    work: { task: null, branch: null, target_branch: null, declared_paths: [], worktree_path: null, address: null, address_alias: null },
+  }]) } } }));
+  await page.goto('/admin/hosts/1');
+  const agents = page.getByRole('list', { name: 'Agents on this host' });
+  await expect(agents).toContainText('Wanda');
+  await expect(agents).toContainText('Checked 31 of 46 packages');
+  summary = 'All 46 packages are fine';
+  await emit('agent_portal.sessions.changed');
+  await expect(agents).toContainText('All 46 packages are fine');
+  await expect(agents).not.toContainText('Checked 31');
+});
+
+test('remote starts that lost their service say when it was last there', async ({ page }) => {
+  await fixture(page);
+  const daemon = (reasons: string[]) => ({ host_id: 1, enabled: true, username: 'ada', default_cwd: '', max_parallel: 8, idle_minutes: 60, question_minutes: 1440, access: { secure: true, allowed: true, reason: null, enabled_until: null }, health: { state: reasons.length ? 'yellow' : 'green', reasons, heartbeat_at: new Date(Date.now() - 3 * 86_400_000).toISOString(), evaluated_at: new Date().toISOString(), used_slots: 0, max_slots: 8 }, sessions: [] });
+  let answer = daemon(['reconnecting']);
+  await page.route('**/admin/hosts/1/daemon', route => route.fulfill({ json: { status: 'ok', data: answer } }));
+  await page.goto('/admin/hosts/1#host-remote');
+  const state = row(page, 'host-remote').locator('[data-daemon-state]');
+  await expect(state).toContainText('last connected 3 days ago');
+  // A connected service was there just now, whenever it first connected.
+  answer = daemon([]);
+  await page.reload();
+  await expect(state).toBeVisible();
+  await expect(state).not.toContainText('last connected');
 });
 
 test('remote starts point to Access instead of repeating its window and button', async ({ page }) => {
@@ -607,6 +739,19 @@ test('the access duration starts from the host\'s stored length, refuses 0 and s
   await number.fill('30');
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect.poll(() => posts).toEqual([{ duration_minutes: 30 }]);
+});
+
+test('access that could not be opened says why in its popover and keeps the chosen length', async ({ page }) => {
+  const { host } = await fixture(page);
+  await detail(page, { host: { ...host, secure: false, insecure_enabled_until: null, insecure_window_minutes: 45 } });
+  await page.route('**/admin/hosts/1/insecure/enable', route => route.fulfill({ status: 409, json: { status: 'error', message: 'Host is trusted now' } }));
+  await page.goto('/admin/hosts/1');
+  await page.getByRole('button', { name: 'Open access', exact: true }).click();
+  const number = page.getByRole('spinbutton', { name: 'Duration in minutes' });
+  await number.fill('30');
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Host is trusted now' })).toBeVisible();
+  await expect(number).toHaveValue('30');
 });
 
 test('while the fleet window is open the host page says so instead of offering a Close that must fail', async ({ page }) => {

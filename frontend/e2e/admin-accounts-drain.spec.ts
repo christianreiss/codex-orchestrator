@@ -213,8 +213,8 @@ test("stopped sessions offer a remote resume or the command to run by hand", asy
   // The page's one sentence counts them: what is amber below adds up to it.
   await expect(page.getByTestId("verdict-lead")).toHaveText("2 stopped sessions need you");
   await expect(section.getByTestId("quota-stop").first()).toContainText("Manual agent stopped at the weekly limit of Claude Alpha");
-  // The engine is named, since the list covers every engine whatever the tab.
-  await expect(section.getByTestId("quota-stop").first()).toContainText(/Claude · build01\.example · .+ ago/);
+  // The engine is named, since the list covers every engine whatever the tab; the folder tells sessions of one host apart.
+  await expect(section.getByTestId("quota-stop").first()).toContainText(/Claude · build01\.example, in app · .+ ago/);
 
   await section.getByRole("button", { name: "Resume Manual agent" }).click();
   let dialog = page.getByRole("dialog");
@@ -255,6 +255,7 @@ test("live switching help names the wrappers that can switch instead of saying n
       : route.fallback(),
   );
   await page.goto("/admin/accounts?engine=codex");
+  await page.getByTestId("policy-more").getByRole("button", { name: /^More options/ }).click();
   const live = page.getByTestId("policy-live");
   await expect(live.getByRole("switch", { name: "Live switching" })).toHaveAttribute("aria-checked", "true");
   await live.getByRole("button", { name: "About Live switching" }).focus();

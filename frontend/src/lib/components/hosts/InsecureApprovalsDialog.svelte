@@ -7,14 +7,13 @@
    * focus starts on the box and not on a button, the answers wake up after a beat, and for an operator who
    * was writing or just pressed a key on the page the keys stay off until they turn to the box.
    */
-  import { browser } from "$app/env";
-  import { toast } from "svelte-sonner";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { ACCESS_ALLOW_MINUTES, durationWords } from "./access-decision.ts";
   import type { AccessDesk } from "./access-desk.svelte.ts";
   import AccessRequestList from "./AccessRequestList.svelte";
+  import NotifyButton from "./NotifyButton.svelte";
 
   type Props = { open: boolean; desk: AccessDesk; canDecide: boolean; onOpenChange?: (open: boolean) => void; onManage: () => void };
   let { open = $bindable(false), desk, canDecide, onOpenChange, onManage }: Props = $props();
@@ -94,14 +93,6 @@
       list?.askDeny(single);
     }
   }
-
-  let permission = $state<NotificationPermission | "unsupported">(browser && typeof Notification !== "undefined" ? Notification.permission : "unsupported");
-  async function enableNotifications(): Promise<void> {
-    try {
-      permission = await Notification.requestPermission();
-      if (permission === "granted") toast.success("You will be notified while this tab is in the background");
-    } catch { /* The browser said no. */ }
-  }
 </script>
 
 {#snippet key(name: string)}<kbd class="keyboard-key">{name}</kbd>{/snippet}
@@ -116,9 +107,7 @@
     <Dialog.Footer class="items-center">
       {#if keysLive}
         <span class="mr-auto flex items-center gap-1.5 text-body-sm text-muted-foreground pointer-coarse:hidden" data-testid="access-keys-hint">{#if focused?.closest("[data-decision='deny']")}{@render key("Enter")} deny{:else}{@render key("Enter")} allow {@render key("D")} deny{/if}</span>
-      {:else if permission === "default"}
-        <Button variant="ghost" size="sm" class="sm:-ml-2.5 sm:mr-auto" onclick={() => void enableNotifications()}>Notify me in the background</Button>
-      {/if}
+      {:else}<NotifyButton class="sm:-ml-2.5 sm:mr-auto" />{/if}
       <Button variant="ghost" size="sm" onclick={onManage}>Host access…</Button>
       {#if count > 1 || desk.allowingAll}<Button variant="outline" size="sm" disabled={!canDecide || desk.allowingAll} onclick={() => { allIds = desk.open.map((row) => row.id); allOpen = true; }}>{desk.allowingAll ? "Allowing…" : `Allow all ${count}`}</Button>{/if}
     </Dialog.Footer>

@@ -16,6 +16,7 @@
   import { readOnlyReason } from "#lib/auth/capabilities.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { askDiscard } from "#lib/utils/discard.svelte.ts";
+  import { secretValue } from "./secret-value";
 
   type Props = { open: boolean; /** The credential to correct; none stores a new one. */ secret: AdminSecret | null; onReveal: (secret: AdminSecret) => void; onRevoke: (secret: AdminSecret) => void };
   let { open = $bindable(), secret, onReveal, onRevoke }: Props = $props();
@@ -48,9 +49,10 @@
 
   const save = createMutation(() => ({
     mutationFn: () => {
+      const value = secretValue(draft.value);
       const known = { name: draft.name.trim(), description: draft.description.trim() || null, tags: draft.tags.split(",").map((tag) => tag.trim()).filter(Boolean) };
       // An empty value on an existing entry means "leave the stored one alone", not "clear it".
-      return secret ? secretsApi.update(secret.id, { ...known, ...(draft.value ? { value: draft.value } : {}) }) : secretsApi.create({ slug: draft.slug.trim().toLowerCase(), value: draft.value, ...known });
+      return secret ? secretsApi.update(secret.id, { ...known, ...(value ? { value } : {}) }) : secretsApi.create({ slug: draft.slug.trim().toLowerCase(), value, ...known });
     },
     meta: { inlineError: true },
     onSuccess: (data) => {
@@ -68,7 +70,7 @@
     errors = {
       name: draft.name.trim() ? undefined : "Give it a name.",
       slug: secret || /^[a-z0-9][a-z0-9._:-]*$/i.test(draft.slug.trim()) ? undefined : "Use letters, digits, dots, hyphens, underscores or colons.",
-      value: secret || draft.value ? undefined : "Paste the value.",
+      value: secret || secretValue(draft.value) ? undefined : "Paste the value.",
     };
     const first = (["name", "slug", "value"] as const).find((field) => errors[field]);
     if (!first) return save.mutate();
@@ -110,8 +112,9 @@
               {#snippet children(field)}<Input id="secret-slug" class="font-mono" bind:value={() => draft.slug, (slug) => { draft.slug = slug; ownSlug = true; }} placeholder="github-ci-token" autocomplete="off" autocapitalize="off" spellcheck={false} aria-describedby={field.describedBy} aria-invalid={field.invalid} />{/snippet}
             </FormField>
           {/if}
+          <!-- No password field: it would drop the line breaks of a key file. -->
           <FormField id="secret-value" label="Value" hint={secret ? "Leave it empty to keep the stored one." : "Stored encrypted. Agents read it over MCP; no host keeps a copy."} error={errors.value}>
-            {#snippet children(field)}<Input id="secret-value" type="password" bind:value={draft.value} autocomplete="new-password" placeholder={secret ? "Stored" : undefined} aria-describedby={field.describedBy} aria-invalid={field.invalid} />{/snippet}
+            {#snippet children(field)}<Textarea id="secret-value" rows={1} class="field-sizing-content max-h-40 min-h-9 resize-none py-1.5 [-webkit-text-security:disc] placeholder:[-webkit-text-security:none] pointer-coarse:min-h-11" bind:value={draft.value} autocomplete="off" autocapitalize="off" spellcheck={false} placeholder={secret ? "Stored" : undefined} aria-describedby={field.describedBy} aria-invalid={field.invalid} />{/snippet}
           </FormField>
           <FormField id="secret-description" label="Purpose" hint="Agents decide by this line whether it is the one they need.">
             {#snippet children(field)}<Textarea id="secret-description" class="text-body" rows={3} bind:value={draft.description} placeholder="Which system it opens, and when to use it." aria-describedby={field.describedBy} />{/snippet}

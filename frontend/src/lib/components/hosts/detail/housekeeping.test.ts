@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { describeRun, housekeepingSummary, type EffectiveHousekeeping, type HostHousekeeping } from "./housekeeping.ts";
+import { describeRun, draftChanged, draftOf, housekeepingSummary, ruleOf, type EffectiveHousekeeping, type HostHousekeeping } from "./housekeeping.ts";
 
 const fleet = { enabled: true, retention_days: 30, max_bytes: 5 * 1024 ** 3, min_age_days: 7 };
 const inherit: EffectiveHousekeeping = { ...fleet, source: "fleet", override: null, fleet };
@@ -19,6 +19,18 @@ describe("housekeepingSummary", () => {
   it("names one overriding engine and counts several", () => {
     assert.equal(housekeepingSummary(data({ claude: own }), ["codex", "claude"]), "Claude has its own rule");
     assert.equal(housekeepingSummary(data({ claude: own, codex: own }), ["codex", "claude"]), "2 engines have their own rule");
+  });
+});
+
+describe("a rule being edited", () => {
+  it("counts as unsaved only while it differs from the stored rule, in the units the form shows", () => {
+    assert.equal(draftChanged(undefined), false);
+    const draft = draftOf(own);
+    assert.equal(draftChanged(draft), false);
+    assert.equal(draftChanged({ ...draft, gib: 5.3 }), true);
+    assert.deepEqual(ruleOf({ ...draft, days: 21, gib: 0.5 }), { enabled: true, retention_days: 21, max_bytes: 512 * 1024 ** 2, min_age_days: 7 });
+    // An emptied field is a change, not the old value.
+    assert.equal(draftChanged({ ...draft, days: Number.NaN }), true);
   });
 });
 

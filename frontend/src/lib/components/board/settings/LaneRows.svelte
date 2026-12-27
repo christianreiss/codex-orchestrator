@@ -12,7 +12,7 @@
   import { motionMs } from "#lib/utils/motion.ts";
   import { BoardSave } from "./board-save.svelte.ts";
   import LaneEditor from "./LaneEditor.svelte";
-  import { laneFacts } from "./setting-words.ts";
+  import { laneEdited, laneFacts, type LaneEdit } from "./setting-words.ts";
 
   type Props = { slug: string; board: BoardView; dirty?: boolean; onSaved: () => void };
   let { slug, board, dirty = $bindable(false), onSaved }: Props = $props();
@@ -21,8 +21,9 @@
   const fixedBoard = $derived(board.template === "evidence");
   const NEW = "\u0000new";
   let open = $state<string | null>(null);
-  let drafts = $state<Record<string, boolean>>({});
-  $effect(() => { dirty = Object.values(drafts).some(Boolean); });
+  /** What is typed per lane. Only one row is open at a time, and folding one must not lose its text. */
+  let edits = $state<Record<string, LaneEdit | undefined>>({});
+  $effect(() => { dirty = [...columns.map((column) => column.key), NEW].some((key) => laneEdited(edits[key])); });
 
   const order = new BoardSave();
   let moved = $state<string | null>(null);
@@ -39,7 +40,7 @@
     deleteOpen = false;
     onSaved();
   }
-  const saved = (key: string) => { drafts[key] = false; open = null; onSaved(); };
+  const saved = () => { open = null; onSaved(); };
 </script>
 
 <SettingsGroup title="Lanes" description={fixedBoard ? "This template keeps its lanes. Their titles and limits can change." : undefined}>
@@ -50,13 +51,13 @@
         label={column.title}
         description={laneFacts(column, columns)}
         expandable
-        dirty={drafts[column.key]}
+        dirty={laneEdited(edits[column.key])}
         pending={order.busy && moved === column.key}
         error={moved === column.key ? order.error : null}
         control={fixed ? undefined : steps}
         bind:open={() => open === column.key, (next) => (open = next ? column.key : null)}
       >
-        <LaneEditor {slug} {column} {columns} {fixed} bind:dirty={() => drafts[column.key] ?? false, (next) => (drafts[column.key] = next)} onSaved={() => saved(column.key)} />
+        <LaneEditor {slug} {column} {columns} {fixed} bind:edit={edits[column.key]} onSaved={saved} />
       </SettingsRow>
       {#snippet steps()}
         <RowActions
@@ -71,8 +72,8 @@
     </div>
   {/each}
   {#if !fixedBoard}
-    <SettingsRow label="Add a lane" icon={Plus} dirty={drafts[NEW]} bind:open={() => open === NEW, (next) => (open = next ? NEW : null)}>
-      <LaneEditor {slug} {columns} bind:dirty={() => drafts[NEW] ?? false, (next) => (drafts[NEW] = next)} onSaved={() => saved(NEW)} />
+    <SettingsRow label="Add a lane" icon={Plus} dirty={laneEdited(edits[NEW])} bind:open={() => open === NEW, (next) => (open = next ? NEW : null)}>
+      <LaneEditor {slug} {columns} bind:edit={edits[NEW]} onSaved={saved} />
     </SettingsRow>
   {/if}
 </SettingsGroup>

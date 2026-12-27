@@ -22,44 +22,25 @@ test('account mutations keep errors and safe drafts beside the task', async ({ p
   await page.getByRole('button', { name: 'Change password', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Password changed' })).toBeVisible();
   await expect(page.getByLabel('New password', { exact: true })).toHaveValue('');
-
-  await page.route('**/admin/theme', route => route.request().method() === 'POST'
-    ? route.fulfill({ status: 503, json: { status: 'error', message: 'Appearance storage unavailable' } })
-    : route.fallback());
-  await page.getByRole('radio', { name: 'Dark', exact: true }).click();
-  const failure = page.locator('#appearance').getByRole('alert');
-  await expect(failure).toContainText('Appearance storage unavailable');
-  await expect(failure).toContainText('Only this device shows it.');
-  await expect(page.locator('html')).toHaveClass(/dark/);
 });
 
-test('choosing a theme by keyboard keeps its place while the choice is saved, and the last choice is saved last', async ({ page }) => {
-  const saved: string[] = [];
-  let release!: () => void;
-  const held = new Promise<void>(resolve => { release = resolve; });
+test('choosing a theme by keyboard keeps its place, and nothing is sent', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', request => { if (request.url().endsWith('/admin/theme') && request.method() !== 'GET') sent.push(request.method()); });
   await installFixtures(page, path => path === '/admin/theme' ? { theme: 'light' } : undefined);
-  await page.route('**/admin/theme', async route => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    saved.push(route.request().postDataJSON().theme);
-    if (saved.length === 1) await held;
-    return route.fulfill({ json: { status: 'ok', data: {} } });
-  });
   await page.goto('/admin/account#appearance');
   const option = (name: string) => page.getByRole('radio', { name, exact: true });
   await expect(option('Light')).toBeChecked();
   await option('Light').focus();
   await page.keyboard.press('ArrowRight');
   await expect(option('Dark')).toBeChecked();
-  await expect.poll(() => saved).toEqual(['dark']);
-  // The first save still runs: the focus stays on the choice and the next arrow key works all the same.
   await expect(option('Dark')).toBeFocused();
+  await expect(page.locator('html')).toHaveClass(/dark/);
   await page.keyboard.press('ArrowRight');
   await expect(option('System')).toBeFocused();
   await expect(option('System')).toBeChecked();
-  expect(saved).toEqual(['dark']);
-  release();
-  await expect.poll(() => saved).toEqual(['dark', 'auto']);
-  await expect(page.locator('#appearance').getByRole('status')).toHaveText('Appearance saved');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('codex.theme'))).toBe('system');
+  expect(sent).toEqual([]);
 });
 
 test('leaving with a half-typed password asks first, closing its row does not', async ({ page }) => {
@@ -133,7 +114,7 @@ for (const theme of ['light', 'dark', 'system'] as const) {
     await expect(page.getByLabel('Current password', { exact: true })).toBeVisible();
     for (const width of [320, 390, 768, 1440, 1920]) {
       await page.setViewportSize({ width, height: width === 768 ? 1024 : width >= 1440 ? 900 : 844 });
-      for (const [id, name] of [['security', 'Sign-in'], ['appearance', 'Appearance'], ['devices', 'Companion devices']]) {
+      for (const [id, name] of [['security', 'Passkeys'], ['appearance', 'Appearance'], ['devices', 'Companion devices']]) {
         await expect(page.locator(`#${id}`).getByRole('heading', { name, exact: true })).toBeVisible();
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -240,13 +221,13 @@ test('passkeys come first and say that they turn password sign-in off (D-4)', as
   await installFixtures(page, (path) => (path === '/admin/passkeys' ? { passkeys } : undefined));
   await page.goto('/admin/account#security');
   const security = page.locator('#security');
-  const passkeysHeading = security.getByRole('heading', { name: 'Passkeys', level: 3 });
+  const passkeysHeading = security.getByRole('heading', { name: 'Passkeys', level: 2 });
   const password = security.getByRole('button', { name: 'Password', exact: true });
   await expect(passkeysHeading).toBeVisible();
   const [keysTop, passwordTop] = [(await passkeysHeading.boundingBox())!.y, (await password.boundingBox())!.y];
   expect(keysTop).toBeLessThan(passwordTop);
   const note = page.getByTestId('password-off-note');
-  await expect(note).toHaveText('Works again once you have no passkey.');
+  await expect(note).toHaveText('Your passkeys replace it. It works again once you have none.');
   await expect(security.getByText('Off', { exact: true })).toBeVisible();
   // The form stays: the password is needed again after the last passkey goes.
   await password.click();

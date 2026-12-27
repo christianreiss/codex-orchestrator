@@ -84,7 +84,7 @@ export function unavailableNotice(capability: LoginEngineCapability | null, engi
     case "cli_missing":
       return { tone: "warning", title: `${engineName} sign-in is not installed`, body: `The sign-in service on this installation does not include the ${engineName} CLI. Use Upload or the one-time command.` };
     case "engine_disabled":
-      return { tone: "warning", title: `${engineName} is disabled fleet-wide`, body: "Turn it back on under Engines to sign in. Stored credentials are kept in the meantime." };
+      return { tone: "warning", title: `${engineName} is off`, body: "Turn it back on under Engines to sign in. Stored credentials are kept in the meantime." };
     case "service_unavailable":
     default:
       return { tone: "warning", title: "The sign-in service is not available", body: "This installation's sign-in service is not configured or not answering. Upload and the one-time command still work." };
@@ -136,7 +136,7 @@ export function failureView(failure: LoginFailure | null, context: LoginContext)
     case "verification_failed":
       return { ...base, title: "Verification failed", body: retry ? `${message} The signed-in credential is held; try again.` : message };
     case "engine_disabled":
-      return { ...base, tone: "warning", title: `${context.engineName} is disabled fleet-wide`, body: `${message} Nothing was changed.` };
+      return { ...base, tone: "warning", title: `${context.engineName} is off`, body: `${message} Nothing was changed.` };
     case "superseded":
       return { ...base, tone: "warning", title: "The account changed meanwhile", body: retry ? `${message} Try storing the signed-in credential again.` : message };
     case "interrupted":

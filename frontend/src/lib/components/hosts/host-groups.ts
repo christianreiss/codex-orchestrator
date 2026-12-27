@@ -2,9 +2,9 @@
  * The Hosts list's groups: Offline, then Online. A host lands in exactly one group, by its status.
  * There is no group of its own for hosts that need the operator: a waiting access request or a
  * host not installed yet stays a row in its status group, with the remedy and its button in the
- * Status cell, and sorts to the top of that group (request first: it expires). A host not
- * installed yet has no connection, so it is filed under Offline. The "Needs attention" filter and
- * the verdict count still find them (`attentionCount`).
+ * Status cell, and sorts to the top of that group. A request expires, so the group that holds one
+ * comes before the other. A host not installed yet has no connection, so it is filed under Offline.
+ * The "Needs attention" filter and the verdict count still find them (`attentionCount`).
  *
  * Pure and import-free at runtime.
  */
@@ -28,8 +28,9 @@ export function groupRank(items: readonly AttentionItem[]): number {
   return items.length > 0 ? 1 : 2;
 }
 
-/** Group order, then what needs the operator, then the name. */
-export function compareGrouped<T extends { items: readonly AttentionItem[]; group: HostGroupId; name: string }>(a: T, b: T): number {
-  const order = (row: T) => HOST_GROUPS.findIndex((group) => group.id === row.group);
-  return order(a) - order(b) || groupRank(a.items) - groupRank(b.items) || a.name.localeCompare(b.name);
+/** Group by group, the one with a waiting request first; inside a group what needs the operator, then the name. */
+export function sortGrouped<T extends { items: readonly AttentionItem[]; group: HostGroupId; host: { fqdn: string } }>(rows: T[]): T[] {
+  const urgent = new Set(rows.filter((row) => groupRank(row.items) === 0).map((row) => row.group));
+  const order = (row: T) => HOST_GROUPS.findIndex((group) => group.id === row.group) - (urgent.has(row.group) ? HOST_GROUPS.length : 0);
+  return rows.sort((a, b) => order(a) - order(b) || groupRank(a.items) - groupRank(b.items) || a.host.fqdn.localeCompare(b.host.fqdn));
 }

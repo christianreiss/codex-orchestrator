@@ -111,7 +111,7 @@ export function takeoverDueAt(plan: { state: PlanState; coordinator: Coordinator
 export interface DecisionSections {
   /** Asked and waiting for the operator: the Needs-you section. */
   asked: PlanDecision[];
-  /** Not asked yet. */
+  /** Not asked yet; once the plan is closed, whatever it left without an answer. */
   open: PlanDecision[];
   /** Decided by an agent for the operator: plain, with Change decision. */
   decided: PlanDecision[];
@@ -119,13 +119,16 @@ export interface DecisionSections {
   withdrawn: PlanDecision[];
 }
 
-export function decisionSections(decisions: readonly PlanDecision[]): DecisionSections {
-  const by = (state: DecisionState) => decisions.filter((decision) => decision.state === state);
-  return { asked: by("asked"), open: by("open"), decided: by("decided"), answered: by("answered"), withdrawn: by("withdrawn") };
+/** In a `closed` plan nothing waits for the operator any more. */
+export function decisionSections(decisions: readonly PlanDecision[], closed = false): DecisionSections {
+  const by = (...states: DecisionState[]) => decisions.filter((decision) => states.includes(decision.state));
+  return { asked: closed ? [] : by("asked"), open: closed ? by("asked", "open") : by("open"), decided: by("decided"), answered: by("answered"), withdrawn: by("withdrawn") };
 }
 
 export interface DecisionBatch {
   key: string;
+  /** The group's key on the board, which answers it as one. */
+  boardKey: string | null;
   label: string;
   decisions: PlanDecision[];
 }
@@ -135,7 +138,7 @@ export function decisionBatches(decisions: readonly PlanDecision[]): DecisionBat
   const batches = new Map<string, DecisionBatch>();
   for (const decision of decisions) {
     const key = decision.batch_key ?? "";
-    const batch = batches.get(key) ?? { key, label: decision.batch_group ?? decision.batch_key ?? "", decisions: [] };
+    const batch = batches.get(key) ?? { key, boardKey: decision.board_batch_key, label: decision.batch_group ?? decision.batch_key ?? "", decisions: [] };
     if (!batch.label && decision.batch_group) batch.label = decision.batch_group;
     batch.decisions.push(decision);
     batches.set(key, batch);

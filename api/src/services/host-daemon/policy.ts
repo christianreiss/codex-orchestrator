@@ -42,10 +42,13 @@ export interface DaemonRuntime {
 export interface DaemonHealth {
   state: 'disabled' | 'green' | 'yellow' | 'red';
   reasons: string[];
+  /** When the daemon connected, or once it is gone when it was last connected. */
   heartbeat_at: string | null;
   used_slots: number;
   max_slots: number;
   evaluated_at: string;
+  /** The daemon's open connection decides, so this health does not age. */
+  presence_source?: 'connection';
 }
 export function daemonHealth(
   settings: DaemonSettings,
@@ -63,6 +66,7 @@ export function daemonHealth(
     used_slots: used,
     max_slots: settings.max_parallel,
     evaluated_at: new Date(now).toISOString(),
+    ...(connectionOwned ? { presence_source: 'connection' as const } : {}),
   };
   if (!settings.enabled) return { ...result, state: 'disabled' };
   const red: string[] = [],

@@ -107,10 +107,10 @@
   {#if stale}<div class="space-y-1"><Button variant="outline" size="sm" onclick={async () => { await client.invalidateQueries({ queryKey: workflowRunKeys.all }); control.reset(); }}>Reload the run</Button><p class="text-body-sm text-muted-foreground">Your reason stays here.</p></div>{/if}
 {/snippet}
 
-{#if group}<IconAction label={run.status === "completed" ? "Read the group's history" : "Open the run's group"} href={group} variant="outline"><MessagesSquare aria-hidden="true" /></IconAction>{/if}
-<IconAction label="Copy link" variant="outline" onclick={() => void copy(run.report_url, "Link")}><Link aria-hidden="true" /></IconAction>
+{#if group}<IconAction label={run.status === "completed" ? "Read the group's history" : "Open the run's group"} href={group}><MessagesSquare aria-hidden="true" /></IconAction>{/if}
+<IconAction label="Copy link" onclick={() => void copy(run.report_url, "Link")}><Link aria-hidden="true" /></IconAction>
 <DropdownMenu.Root bind:open={menu}>
-  <DropdownMenu.Trigger>{#snippet child({ props })}<Button {...props} variant="outline" size="icon" class="pointer-coarse:h-11 pointer-coarse:w-11" aria-label="More run actions" title="More"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}</DropdownMenu.Trigger>
+  <DropdownMenu.Trigger>{#snippet child({ props })}<Button {...props} variant="ghost" size="icon" class="text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11" aria-label="More run actions" title="More"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}</DropdownMenu.Trigger>
   <DropdownMenu.Content align="end" class="w-60">
     <DropdownMenu.Item onSelect={() => void copy(reportText(run, issues), "Report")}><ClipboardList />Copy report</DropdownMenu.Item>
     <DropdownMenu.Item onSelect={() => void goto(workflow)}><Workflow />Open the workflow</DropdownMenu.Item>

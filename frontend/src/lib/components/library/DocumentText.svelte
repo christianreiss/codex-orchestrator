@@ -7,11 +7,12 @@
    * The text of a Library document: written in the monospace face, read as it renders, or both side by
    * side. What stands in its head (frontmatter) is shown above the rendered text, as the file has it.
    */
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import RenderedMarkdown from "#lib/components/authoring/RenderedMarkdown.svelte";
   import { SegmentedControl } from "#lib/components/page/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { cn } from "#lib/utils/cn.ts";
+  import { isBlank } from "./frontmatter";
 
   type Props = {
     id: string;
@@ -38,6 +39,14 @@
     { value: "read" as const, label: "Preview" },
     ...(wide ? [{ value: "split" as const, label: "Side by side" }] : []),
   ]);
+
+  // Without a caret a new document looks as if it had failed to load.
+  $effect(() => {
+    if (readonly || shown === "read" || !untrack(() => isBlank(value))) return;
+    const field = document.getElementById(id) as HTMLTextAreaElement | null;
+    field?.focus({ preventScroll: true });
+    field?.setSelectionRange(field.value.length, field.value.length);
+  });
 </script>
 
 <div class={cn("flex min-h-13 flex-wrap items-center gap-2 py-2", beside && "pr-6")}>

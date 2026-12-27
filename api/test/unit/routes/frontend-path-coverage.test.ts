@@ -60,7 +60,7 @@ const RUNTIME_PATH_CALLERS: Record<string, string> = {
   'frontend/src/lib/components/library/library-types.ts': 'api is a ClaudeArtifactApi, not the raw HTTP client; create/remove call its typed artifact store/delete methods.',
   'frontend/src/lib/components/portal/AttachmentList.svelte': 'attachmentBase selects session or shared-room URLs; room and direct-chat browser tests exercise both access paths.',
   'frontend/src/lib/components/portal/ChatUploads.svelte': 'attachmentBase selects session or shared-room upload/delete paths; server tests verify room and author binding.',
-  'frontend/src/lib/components/portal/NewRoom.svelte': 'roomRoot targets the registered shared-chat create endpoint, exercised by admin-room-chats browser tests.',
+  'frontend/src/lib/components/agents/room-request.svelte.ts': 'roomRoot targets the registered shared-chat create endpoint, exercised by admin-room-chats browser tests.',
   'frontend/src/lib/components/portal/RoomConversation.svelte': 'roomRoot builds shared-chat read/seen/send/manage operations; browser and MySQL tests cover these paths.',
   'frontend/src/lib/components/portal/MessageSearch.svelte': 'searchPath builds GET /admin/agent-messaging/search with an encoded query string; room-chat route tests cover the admin search route.',
   'frontend/src/lib/portal/chat-files.ts': 'attachmentBase selects session or room uploads, chunks and sealing; room API and existing attachment tests exercise the contracts.',

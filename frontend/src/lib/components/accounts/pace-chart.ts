@@ -153,14 +153,13 @@ export function dayTicks(from: number, until: number, step = 1): number[] {
 export const usedText = (reset: Pick<PaceChartReset, "used_percent" | "lower_bound">): string =>
   reset.used_percent === null ? "" : `${reset.lower_bound ? "≥" : ""}${Math.round(reset.used_percent)}%`;
 
-/** "60 points expired", "1 point expires", or "" when nothing is left to lose at the reset. */
+/** "60% went unused", "5% will go unused", or "" when nothing is left to lose at the reset. */
 function lossText(reset: Pick<PaceChartReset, "expiring_points" | "when">): string {
-  const points = Math.round(reset.expiring_points ?? 0);
-  if (points < 1) return "";
-  return `${points} ${points === 1 ? "point" : "points"} ${reset.when === "past" ? "expired" : points === 1 ? "expires" : "expire"}`;
+  const lost = Math.round(reset.expiring_points ?? 0);
+  return lost < 1 ? "" : `${lost}% ${reset.when === "past" ? "went" : "will go"} unused`;
 }
 
-/** "Cod 95% · 5 points expire", "Private 40% · 60 points expired", "Bay reset": a reset in the readout. */
+/** "Cod 95% · 5% will go unused", "Private 40% · 60% went unused", "Bay reset": a reset in the readout. */
 export function resetText(account: Pick<PaceChartAccount, "label">, reset: PaceChartReset): string {
   if (reset.used_percent === null) return `${account.label} reset`;
   return [`${account.label} ${usedText(reset)}`, lossText(reset)].filter(Boolean).join(" · ");
@@ -236,9 +235,9 @@ export function wordSpan({ text, x, anchor }: Pick<HeaderWord, "text" | "x" | "a
 }
 
 /**
- * The words on the line over the resets, none touching another: "Now", "Empty" over every span
- * without quota, the level and the points of the largest coming loss over its reset, and "measured"
- * and "forecast" beside "Now" where they fit.
+ * The words on the line over the resets, none touching another: "Now", "Full" over every span
+ * without quota, the level and the largest coming loss over its reset, and "measured" and "forecast"
+ * beside "Now" where they fit.
  */
 export function headerWords(chart: PaceChart, frame: ChartFrame, marks: readonly ResetMark[]): HeaderWord[] {
   const [left, right] = [frame.left, frame.left + frame.plotWidth];
@@ -256,13 +255,13 @@ export function headerWords(chart: PaceChart, frame: ChartFrame, marks: readonly
   };
   const now = frame.x(frame.now);
   place("now", now, "middle", ["Now"]);
-  for (const span of drySpans(chart, frame)) place("empty", span.x + span.width / 2, "middle", ["Empty"]);
+  for (const span of drySpans(chart, frame)) place("empty", span.x + span.width / 2, "middle", ["Full"]);
   const loss = marks.filter((mark) => mark.when === "future" && lossText(mark.reset)).sort((a, b) => b.reset.expiring_points! - a.reset.expiring_points!)[0];
   if (loss) {
-    const points = lossText(loss.reset);
-    const level = [usedText(loss.reset), points].filter(Boolean).join(" · ");
+    const lost = lossText(loss.reset);
+    const level = [usedText(loss.reset), lost].filter(Boolean).join(" · ");
     // Its name stands beside the mark below; where it found no room there, it leads here.
-    place("loss", loss.x, "middle", loss.label ? [level, points] : [`${loss.name} ${level}`, `${loss.name}: ${points}`, `${loss.name}: ${points.replace(/ points?/, "")}`, points]);
+    place("loss", loss.x, "middle", loss.label ? [level, lost] : [`${loss.name} ${level}`, `${loss.name}: ${lost}`, `${loss.name}: ${lost.replace(" will go", "")}`, lost]);
   }
   if (chart.history) place("side", now - 20, "end", ["measured"]);
   // Without a usage rate the server draws no forecast.
@@ -297,6 +296,12 @@ export function readout(chart: PaceChart, t: number): { at: number; forecast: bo
   return { at: t, forecast: ahead, empty, rows, resets };
 }
 
+/** The chart with its accounts in the order of the list above it, so both name them alike; one that list does not hold goes last. */
+export function inListOrder(chart: PaceChart, ids: readonly number[]): PaceChart {
+  const place = (account: PaceChartAccount) => (ids.includes(account.account_id) ? ids.indexOf(account.account_id) : ids.length);
+  return { ...chart, accounts: [...chart.accounts].sort((a, b) => place(a) - place(b)) };
+}
+
 /** The newest measured value of an account, for the legend; null without a reading. */
 export function currentValue(account: Pick<PaceChartAccount, "measured" | "forecast">): number | null {
   const last = account.measured[account.measured.length - 1];
@@ -323,7 +328,7 @@ export function resetRows(chart: PaceChart): ResetRow[] {
         at: r.at,
         when: r.when,
         used: r.used_percent === null ? "—" : usedText(r),
-        expiring: r.expiring_points === null ? "—" : `${Math.round(r.expiring_points)}`,
+        expiring: r.expiring_points === null ? "—" : `${Math.round(r.expiring_points)}%`,
         note:
           r.when === "future"
             ? r.used_percent === null ? "No forecast without a usage rate" : "Forecast at the current pace"

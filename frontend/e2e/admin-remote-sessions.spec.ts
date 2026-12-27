@@ -19,7 +19,7 @@ function agent(id: string): AgentSessionRow {
   return { id, engine: "codex", launch_name: id === NATIVE ? "Rebecca" : "Judith", session_name: "Review", host_id: 1, host: "worker.test", username: "operator", cwd: "/srv/project", invocation_kind: "interactive", upstream_session_id: "upstream", status: "active", presence: "listening", liveness: "live", relay_ready: true, relay_heartbeat_at: stamp(), active_turn_id: null, active_turn_started_at: null, started_at: stamp(), heartbeat_at: stamp(), last_event_at: stamp(), attention: null, ended_at: null, expires_at: null, close_requested_at: null, close: null, read_only: false, pending_prompt: null, work: { task: "Review release", branch: null, target_branch: null, declared_paths: [], worktree_path: null, address: null, address_alias: null } };
 }
 type Event = { cursor: number; session_id: string; type: string; source: string; payload: Record<string, unknown>; created_at: string };
-async function fixture(page: Page, read = true, manage = true) {
+async function fixture(page: Page, read = true, manage = true, fleet: { id: number; fqdn: string }[] | null = null) {
   let emit: ((data: string) => void) | undefined;
   await page.routeWebSocket("**/remote-clients-ws", ws => { ownerStream(ws); emit = data => ws.send(data); });
   const remote: RemoteSession = { id: REMOTE, engine: "codex", title: "Review release on worker", cwd: "/srv/project", status: "idle", sessionId: NATIVE, addressId: "address", createdAt: stamp(), lastActivityAt: stamp(), operations: [{ id: "op", status: "completed", result: { reply: "Diagnostic operation output" } }] };
@@ -39,10 +39,11 @@ async function fixture(page: Page, read = true, manage = true) {
     const path = new URL(req.url()).pathname;
     state.calls.push(path);
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
-    if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: ["admin.read", "agent_portal.read", ...(read ? ["agent_portal.reveal_transcript"] : []), ...(manage ? ["agent_messaging.manage", "agent_portal.manage"] : [])] });
+    if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: ["admin.read", "agent_portal.read", ...(fleet ? ["hosts.read"] : []), ...(read ? ["agent_portal.reveal_transcript"] : []), ...(manage ? ["agent_messaging.manage", "agent_portal.manage"] : [])] });
     if (path === "/admin/setup/status") return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: stamp(), dismissed_at: null } });
     if (path === "/admin/ws/info") return json({ enabled: true, url: new URL("/remote-clients-ws", req.url()).href.replace(/^http/, "ws") });
     if (path === "/admin/host-daemons") return state.failHosts-- > 0 ? json({ message: "Host status unavailable" }, 503) : json({ hosts: [host] });
+    if (path === "/admin/hosts" && fleet) return json({ hosts: fleet });
     if (path === "/admin/topology") return json(adminFixture(path));
     if (path === "/admin/agent-sessions") return json({ enabled: true, generated_at: stamp(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60 }, sessions: withServerFields(state.agents) });
     if (path.endsWith("/events")) return json({ events: state.events.filter(event => path.includes(event.session_id)), next_cursor: state.events.at(-1)?.cursor ?? 0 });
@@ -184,6 +185,26 @@ test("Start agent without an instruction says so at the field and starts nothing
   await expect(dialog.getByText("Say what the agent should do.")).toHaveCount(0);
 });
 
+test("Start agent says which hosts it leaves out, and why", async ({ page }) => {
+  // Remote starts were never turned on for two hosts, so neither has a daemon row.
+  const fleet = [{ id: 1, fqdn: "worker.test" }, { id: 7, fqdn: "never.test" }, { id: 8, fqdn: "other.test" }];
+  await fixture(page, true, true, fleet);
+  const dialog = page.getByRole("dialog");
+  const start = async () => { await page.goto("/admin/agents"); await page.getByRole("button", { name: "Start agent", exact: true }).first().click(); };
+  await start();
+  await expect(dialog.getByText("2 hosts are not listed: Remote starts are off there.")).toBeVisible();
+  // One missing host is named, and its name leads to the switch.
+  fleet.pop();
+  await start();
+  await expect(dialog.getByText("never.test is not listed: Remote starts are off there.")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "never.test" })).toHaveAttribute("href", "/admin/hosts/7#host-remote");
+  // With every host in the list there is nothing to say.
+  fleet.pop();
+  await start();
+  await expect(dialog.getByLabel("Host", { exact: true })).toHaveText("worker.test");
+  await expect(dialog.getByText("not listed", { exact: false })).toHaveCount(0);
+});
+
 test("Start agent waits for a host read it can refresh itself, not for the live link (AGENTS-09)", async ({ page }) => {
   // The host list fails until the sheet's own Refresh hosts reads it again.
   const state = await fixture(page); state.failHosts = 100;
@@ -276,7 +297,7 @@ test("an ended session with a transcript continues on its host (decision 8); a d
   state.host.enabled = false;
   await state.update();
   // Nothing can continue it now: the composer gives the reason instead of a send button.
-  await expect(page.getByText("Remote starts are disabled on this host.")).toBeVisible();
+  await expect(page.getByText("Remote starts are off on this host.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Send|Continue)$/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Start agent", exact: true }).first().click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Start agent", exact: true })).toBeDisabled();

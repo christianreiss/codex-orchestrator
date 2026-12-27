@@ -8,8 +8,9 @@
   import { toast } from "svelte-sonner";
   import Power from "@lucide/svelte/icons/power";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import SideSheet from "#lib/components/access/SideSheet.svelte";
   import SortableHead from "#lib/components/data-table/SortableHead.svelte";
-  import { DataTable, FilterMenu, FilterOptions, IconAction, RowFailure, Timestamp, Toolbar } from "#lib/components/page/index.ts";
+  import { DataTable, Fact, FilterMenu, FilterOptions, IconAction, RowFailure, Timestamp, Toolbar } from "#lib/components/page/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import * as Table from "#lib/components/ui/table/index.ts";
   import { loadFailure } from "#lib/api/access-denied.ts";
@@ -25,6 +26,7 @@
   import AnsweredBy from "./AnsweredBy.svelte";
   import BackendSheet from "./BackendSheet.svelte";
   import BackendWarning from "./BackendWarning.svelte";
+  import KeyFacts from "./KeyFacts.svelte";
   import SetAllBackendsSheet from "./SetAllBackendsSheet.svelte";
   import { summaryContext } from "./connection";
   import { GATEWAY_SURFACES, backendSummary, effectiveRoute, engineDraft, keyApiLabel, keyDraft, keySurface, type BackendDraft } from "./gateway-model";
@@ -152,8 +154,7 @@
 
 {#snippet name(key: KeyRow, cover: boolean)}
   <span class="flex min-w-0 flex-wrap items-baseline gap-x-2">
-    {#if canManage}<button type="button" class={cn("min-h-6 min-w-0 rounded-sm text-left text-body font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring", cover && "after:absolute after:inset-0 focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring")} onclick={() => edit(key)}>{key.name}</button>
-    {:else}<span class="min-w-0 text-body font-medium [overflow-wrap:anywhere]">{key.name}</span>{/if}
+    <button type="button" class={cn("min-h-6 min-w-0 rounded-sm text-left text-body font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring", cover && "after:absolute after:inset-0 focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring")} onclick={() => edit(key)}>{key.name}</button>
     {#if word(key)}<span class="text-body-sm text-muted-foreground">{word(key)}</span>{/if}
   </span>
 {/snippet}
@@ -194,7 +195,7 @@
   {#snippet row(key)}
     {@const summary = summaryOf(key)}
     {@const off = groupOf(key) === "off"}
-    <Table.Row class={canManage ? "cursor-pointer" : undefined} onclick={(event: MouseEvent) => { if (canManage && !(event.target as HTMLElement).closest("a,button")) edit(key); }}>
+    <Table.Row class="cursor-pointer" onclick={(event: MouseEvent) => { if (!(event.target as HTMLElement).closest("a,button")) edit(key); }}>
       <Table.Cell class="whitespace-normal py-2">{@render name(key, false)}<code class="block font-mono text-caption text-muted-foreground">{key.key_prefix}…</code>{@render refusal(key)}</Table.Cell>
       <Table.Cell class={cn("whitespace-nowrap", off && "text-muted-foreground")}>{keyApiLabel(key.format)}</Table.Cell>
       <Table.Cell id={`key-backend-${key.format}-${key.id}`} class={cn("max-w-sm whitespace-normal", off && "text-muted-foreground")}>
@@ -235,4 +236,9 @@
 {#if canManage}
   <BackendSheet bind:open={editOpen} record={edited} surface={edited ? surfaceOf(edited) : undefined} initialDraft={editDraft} onRevoke={askRevoke} />
   <SetAllBackendsSheet bind:open={setAllOpen} keys={rows} scope={setAllScope} {surfaceOf} />
+{:else if edited}
+  {@const summary = summaryOf(edited)}
+  <SideSheet open={editOpen} onOpenChange={(next) => (editOpen = next)} title={edited.name} description={`${keyApiLabel(edited.format)} API · ${edited.key_prefix}…`}>
+    <KeyFacts record={edited}><Fact label="Answered by"><AnsweredBy engine={summary.engine} title={summary.title} detail={answerDetail(edited)} /></Fact></KeyFacts>
+  </SideSheet>
 {/if}

@@ -24,7 +24,6 @@ import {
   withoutStrays,
   paceSimAccounts,
   accountTarget,
-  rateText,
   simulatePool,
   spanText,
   windowLengthMs,
@@ -357,25 +356,25 @@ function resetOwnerAt(accounts: readonly ChartAccount[], at: number): string | n
 
 /**
  * One sentence in place of the verdict words: how long the pool lasts at the
- * current pace, and which rate lasts through or uses what expires. Built from
- * the pace's own fields (dry, band, waste, horizon) so it never disagrees with
- * them; a dry span only the longer chart run finds is added as a note.
+ * current pace, or what goes unused. The rates behind it are figures of their
+ * own beside the chart. Built from the pace's own fields (dry, waste, horizon)
+ * so it never disagrees with them; a dry span only the longer chart run finds
+ * is added as a note.
  */
 export function chartSummary(pace: EnginePace, accounts: readonly ChartAccount[], dry: PaceChart['dry']): ChartSummaryPart[] {
   const now = Date.parse(pace.computed_at);
-  const D = pace.demand.per_hour;
-  const band = pace.band;
-  if (pace.verdict === 'unknown' || D === null || !band) return [{ text: pace.text.sentence }];
+  if (pace.verdict === 'unknown' || pace.demand.per_hour === null || !pace.band) return [{ text: pace.text.sentence }];
   const parts: ChartSummaryPart[] = [];
   const text = (t: string) => parts.push({ text: t });
   const at = (ms: number) => parts.push({ at: iso(ms) });
+  const alone = pace.accounts.length === 1;
   const first = pace.dry[0];
   if (first) {
     const fromMs = Date.parse(first.from);
     const untilMs = Date.parse(first.until);
     const owner = resetOwnerAt(accounts, untilMs) ?? 'the next account';
     if (fromMs <= now + 60_000) {
-      text(`Empty now: no counted account has quota left until ${owner} resets `);
+      text(`${alone ? 'Full' : 'All accounts are full'} until ${owner} resets `);
       at(untilMs);
       text('.');
     } else {
@@ -383,19 +382,16 @@ export function chartSummary(pace: EnginePace, accounts: readonly ChartAccount[]
       at(fromMs);
       text(`, ${spanText(untilMs - fromMs)} before ${owner} resets.`);
     }
-    if (band.ceiling_per_hour > 0)
-      text(` At up to ${rateText(band.ceiling_per_hour)} points/h it lasts through; the pool now uses ${rateText(D)} points/h.`);
   } else {
     const wasted = pace.waste.by_account.filter((w) => Math.round(w.points) >= 1).sort((a, b) => a.at.localeCompare(b.at));
     const total = Math.round(pace.waste.total);
     if (wasted.length && total >= 1) {
       const w = wasted[0]!;
       const label = accounts.find((a) => a.account_id === w.account_id)?.label ?? `#${w.account_id}`;
-      text(`Lasts through. At ${rateText(D)} points/h ${total} points expire unused, the first ${Math.round(w.points)} on ${label} at its reset `);
+      // Over several accounts the percentages add up, so the sum is measured against one of them.
+      text(`Lasts through. ${total}% ${wasted.length > 1 ? `of one account will go unused, the first ${Math.round(w.points)}%` : 'will go unused'} on ${label} at its reset `);
       at(Date.parse(w.at));
       text('.');
-      if (band.floor_per_hour <= band.ceiling_per_hour + 1e-9)
-        text(` At least ${rateText(band.floor_per_hour)} points/h would use them.`);
     } else {
       const horizon = parse(pace.horizon_until);
       const owner = horizon !== null ? resetOwnerAt(accounts, horizon) : null;
@@ -404,11 +400,10 @@ export function chartSummary(pace: EnginePace, accounts: readonly ChartAccount[]
         at(horizon);
         text(' with nothing expiring unused.');
       } else text('Lasts through with nothing expiring unused.');
-      text(` Up to ${rateText(band.ceiling_per_hour)} points/h still fits; the pool now uses ${rateText(D)} points/h.`);
     }
     const later = dry.find((d) => d.beyond_horizon);
     if (later) {
-      text(' Kept up past the next resets, the pool would run empty ');
+      text(` Kept up past the next resets, ${alone ? 'the account' : 'all accounts'} would be full `);
       at(Date.parse(later.from));
       text('.');
     }

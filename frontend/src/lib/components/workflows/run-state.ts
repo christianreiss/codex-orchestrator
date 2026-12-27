@@ -45,7 +45,8 @@ export function runState(run: RunLike): RunState {
     case "paused":
       return under("Paused");
     case "evaluating":
-      return ended(`${outcomeWord(run.outcome)}, ${run.evaluation?.status === "draft" ? "evaluation drafted" : "awaiting evaluation"}`, "active");
+      // What is still to do comes first: the run stands among those in progress.
+      return ended(`${run.evaluation?.status === "draft" ? "Evaluation drafted" : "Awaiting evaluation"}${run.outcome ? ` (${outcomeWord(run.outcome).toLowerCase()})` : ""}`, "active");
     case "completed":
       return ended(canceledBeforeExecution(run) ? "Canceled before it started" : outcomeWord(run.outcome), "finished");
     default:

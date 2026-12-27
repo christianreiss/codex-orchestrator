@@ -89,11 +89,16 @@ export class CardDraft {
   /** The card on screen: another one replaces the draft, a newer state of the same one only while nothing is unsaved. */
   follow(card: CardDetail): void {
     if (this.#base?.id !== card.id) {
+      this.clear();
       this.#load(card);
-      this.#settle();
-      this.editing.clear();
-      this.saved = false;
     } else if (!this.dirty && !this.conflict && card.revision !== this.#revision) this.#load(card);
+  }
+  /** No card any more. The guard asked before it went, so nothing typed is kept. */
+  clear(): void {
+    this.#base = null;
+    this.#settle();
+    this.editing.clear();
+    this.saved = false;
   }
   undo(card: CardDetail): void {
     this.#load(card);
@@ -115,6 +120,8 @@ export class CardDraft {
     this.saved = false;
     const result = await runBoardWrite<CardDetail>("board_card_update", { slug: this.#host.slug(), card: base.id, expected_revision: this.#revision, patch: this.patch }, this.#requestId);
     this.busy = false;
+    // The operator went on to another card meanwhile: this answer is not about that one.
+    if (this.#base?.id !== base.id) return;
     if (result.ok) {
       this.undo({ ...base, ...result.value.result });
       this.saved = true;

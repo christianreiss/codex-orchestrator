@@ -1,9 +1,9 @@
 ---
 title: Settings
-section: Admin workspace
-order: 180
+section: System
+order: 520
 summary: The settings menu page by page: fleet behaviour, engines and their defaults, usage limits, retention, API keys, and the variables only a deployment can set.
-sources: frontend/src/routes/(access)/settings/+page.svelte, frontend/src/lib/components/settings/SettingsIndex.svelte, frontend/src/lib/components/settings/settings-search.ts, frontend/src/lib/components/settings/settings-anchors.ts, frontend/src/lib/components/settings/tabs/HostsTab.svelte, frontend/src/lib/components/settings/tabs/AgentsTab.svelte, frontend/src/lib/components/settings/tabs/TerminalTab.svelte, frontend/src/lib/components/settings/tabs/RolloutTab.svelte, frontend/src/lib/components/settings/tabs/RetentionTab.svelte, frontend/src/lib/components/settings/WrapperRolloutSection.svelte, frontend/src/lib/components/settings/RtkSettings.svelte, frontend/src/lib/components/settings/SpeechInputSettings.svelte, frontend/src/lib/components/policies/TogglePolicy.svelte, frontend/src/lib/components/policies/CleanupPolicy.svelte, frontend/src/lib/components/policies/AuthorizationPolicy.svelte, frontend/src/lib/components/policies/HousekeepingRule.svelte, frontend/src/lib/components/policies/ServerRetention.svelte, frontend/src/routes/(providers)/engines/+page.svelte, frontend/src/lib/components/engines/EngineSection.svelte, frontend/src/lib/components/settings/EngineMasterSwitches.svelte, frontend/src/lib/components/settings/QuickModelDefaults.svelte, frontend/src/lib/components/settings/EngineVersionSection.svelte, frontend/src/lib/components/settings/ClaudeFleetSettings.svelte, frontend/src/lib/components/settings/QuotasSection.svelte, frontend/src/routes/(access)/api-keys/+page.svelte, frontend/src/lib/components/api-keys/RoutingPanel.svelte, frontend/src/lib/components/provider-keys/ProviderKeysPanel.svelte, frontend/src/lib/components/library/SkillSourceSheet.svelte, frontend/src/lib/legacy-admin-routes.ts, api/src/routes/admin/settings/index.ts, api/src/routes/admin/engines/index.ts, api/src/routes/admin/config/index.ts, api/src/routes/admin/skill-sources/index.ts, api/src/security/capabilities.ts, api/src/services/engine-switch.ts, api/src/services/engine-destroy.ts, api/src/services/reverse-dns.ts, api/src/services/host-auth.ts, api/src/services/host-override-counts.ts, api/src/services/model-defaults.ts, api/src/services/client-versions.ts, api/src/services/client-config.ts, api/src/services/config-normalizer.ts, api/src/services/agents.ts, api/src/services/skills.ts, api/src/services/skill-provenance.ts, api/src/services/mattpocock-skills.ts, api/src/services/mcp-resources.ts, wrappers/cxx/internal/launchupdate/launchupdate.go, wrappers/cxx/internal/persona/claude/lifecycle/collections.go
+sources: frontend/src/routes/(access)/settings/+page.svelte, frontend/src/lib/components/settings/SettingsIndex.svelte, frontend/src/lib/components/settings/settings-search.ts, frontend/src/lib/components/settings/settings-status.ts, frontend/src/lib/components/settings/settings-anchors.ts, frontend/src/lib/components/settings/tabs/HostsTab.svelte, frontend/src/lib/components/settings/tabs/AgentsTab.svelte, frontend/src/lib/components/settings/tabs/TerminalTab.svelte, frontend/src/lib/components/settings/tabs/RolloutTab.svelte, frontend/src/lib/components/settings/tabs/RetentionTab.svelte, frontend/src/lib/components/settings/WrapperRolloutSection.svelte, frontend/src/lib/components/settings/RtkSettings.svelte, frontend/src/lib/components/settings/SpeechInputSettings.svelte, frontend/src/lib/components/policies/TogglePolicy.svelte, frontend/src/lib/components/policies/CleanupPolicy.svelte, frontend/src/lib/components/policies/AuthorizationPolicy.svelte, frontend/src/lib/components/policies/HousekeepingRule.svelte, frontend/src/lib/components/policies/ServerRetention.svelte, frontend/src/routes/(providers)/engines/+page.svelte, frontend/src/lib/components/engines/EngineSection.svelte, frontend/src/lib/components/settings/EngineMasterSwitches.svelte, frontend/src/lib/components/settings/QuickModelDefaults.svelte, frontend/src/lib/components/settings/EngineVersionSection.svelte, frontend/src/lib/components/settings/ClaudeFleetSettings.svelte, frontend/src/lib/components/settings/QuotasSection.svelte, frontend/src/routes/(access)/api-keys/+page.svelte, frontend/src/lib/components/api-keys/RoutingPanel.svelte, frontend/src/lib/components/provider-keys/ProviderKeysPanel.svelte, frontend/src/lib/components/library/SkillSourceSheet.svelte, frontend/src/lib/legacy-admin-routes.ts, api/src/routes/admin/settings/index.ts, api/src/routes/admin/engines/index.ts, api/src/routes/admin/config/index.ts, api/src/routes/admin/skill-sources/index.ts, api/src/security/capabilities.ts, api/src/services/engine-switch.ts, api/src/services/engine-destroy.ts, api/src/services/reverse-dns.ts, api/src/services/host-auth.ts, api/src/services/host-override-counts.ts, api/src/services/model-defaults.ts, api/src/services/client-versions.ts, api/src/services/client-config.ts, api/src/services/config-normalizer.ts, api/src/services/agents.ts, api/src/services/skills.ts, api/src/services/skill-provenance.ts, api/src/services/mattpocock-skills.ts, api/src/services/mcp-resources.ts, wrappers/cxx/internal/launchupdate/launchupdate.go, wrappers/cxx/internal/persona/claude/lifecycle/collections.go
 ---
 
 **Settings** in the sidebar is one menu for everything that applies to the whole fleet: how hosts and agents behave, which engines run and what they start with, how much of an account may be used, who has access, and your own account. This article goes through it page by page and ends with the variables that only a deployment can change.
@@ -13,6 +13,7 @@ sources: frontend/src/routes/(access)/settings/+page.svelte, frontend/src/lib/co
 ## How the settings pages work
 
 - The menu has three groups: **Fleet**, **Access** and **You**. On a wide screen it stands beside the open page. On a narrow one `/settings` is the menu, and **Back to Settings** leads back to it.
+- `/settings` lists every page and says how most of them stand: "3 of 4 on", "Automatic", "3 people". What could not be read, or is not for your role, shows only its name.
 - **Find a setting** searches every page and every row, also by the technical name that the documentation and the CLI use ("reverse DNS", "auto-update", "RTK").
 - A row shows a name, one line about it, and the current value. A switch or a choice beside the name saves at once, and a check mark confirms it once the server has stored it. A row with more to set opens its editor in place, with **Save** and **Undo changes**.
 - A draft stays while you look at another settings group, and its row says **Unsaved changes**. Leaving the settings pages asks first.
@@ -55,7 +56,7 @@ While **Role checks** stands on *Compatible*, the older and wider role rules app
 
 ### Appearance
 
-The **Appearance** button at the foot of the sidebar (on a phone in the menu) offers **Light**, **Dark** and **System**; System follows the operating system. The choice applies at once and stays in this browser. The server stores it too (`GET/POST /admin/theme`), as one value for the whole console, and **My account → Appearance** (`/account#appearance`) shows that value. If saving fails, the previous choice returns and the error is shown.
+The **Appearance** button at the foot of the sidebar (on a phone in the menu) offers **Light**, **Dark** and **System**; System follows the operating system. The choice applies at once and belongs to this browser, whoever signs in there; **My account → Appearance** (`/account#appearance`) shows the same choice. A browser in which nobody has chosen yet starts with the value the server keeps for the fleet (`GET /admin/theme`).
 
 ---
 
@@ -132,7 +133,7 @@ Both have **Native settings** for any other value of their `config.toml` (`GET /
 
 ### Remove an engine from every host
 
-While an engine is off, its page ends with a row such as **Remove Codex from every host**. It deletes the CLI, its home folder and its sign-ins on every host that has the engine. Each host does so at its next sync and reports back; **Cancel request** spares the hosts that have not started. **Purge server data** is a separate, later step: it deletes the engine's stored credentials and accounts here and takes the engine off the hosts. The engine cannot be switched on again until the request is cancelled or the data is purged.
+While an engine is off, its page ends with a row such as **Remove Codex from every host**. It deletes the CLI, its home folder and its sign-ins on every host that has the engine. Each host does so at its next sync and reports back; **Cancel request** spares the hosts that have not started. **Purge server data** is a separate, later step: it asks for the engine's name, deletes the engine's stored credentials and accounts here, takes the engine off the hosts and says how many that were. The engine cannot be switched on again until the request is cancelled.
 
 API: `GET/POST/DELETE /admin/engines/{engine}/destroy`, `POST /admin/engines/{engine}/destroy/purge`.
 
@@ -145,7 +146,7 @@ API: `GET/POST/DELETE /admin/engines/{engine}/destroy`, `POST /admin/engines/{en
 | Row | What it does |
 |---|---|
 | **Limit** | How full a quota window may get: 50 to 100 %, 95 % by default. |
-| **Action at the limit** | *Refuse new sessions* (default) or *Only warn*. Refusing stops Codex starts and requests to the APIs; Claude, Grok and Kimi hosts warn, and VIP hosts are only ever warned. Work the server starts itself (Chatty, AI assist) follows the same two values. |
+| **Action at the limit** | *Refuse new Codex sessions* (default) or *Only warn*. Refusing stops Codex starts and requests to the APIs; Claude, Grok and Kimi hosts warn, and VIP hosts are only ever warned. Work the server starts itself (Chatty, AI assist) follows the same two values. |
 | **Weekly allowance** | Codex only: *Not split*, or the week in 5 or 7 equal days, counted from midnight UTC. The limit then applies to each day's part too. |
 | **Engine suggestion** | When a session starts, engines that report their quota are compared. *Ask* offers the better one, *Only a hint* says so, *Off* says nothing. The editor holds the thresholds. Automated starts only get a hint. |
 | **Remembered choice** | Each command keeps its answer until midnight, on that computer; `--quota-choice-reset` clears today's answers. |
@@ -190,6 +191,7 @@ Enter 0 to 60 days; 0 keeps every host. A removed host must be registered again 
 | **Agent sessions** | Records sessions, so you can follow and answer agents from here and from Android; see [Agents](/admin/manual/agent-portal). | off | `GET/POST /admin/agent-portal/state` |
 | **Agent coordination** | Agents in one project or on one host share a room and claim files before changing them. Claims are an agreement between agents, not a lock. | off | `GET/POST /admin/agent-messaging/scopes/state` |
 | **Agent supervisor** | Reminds an agent that has stalled for ten minutes, then restarts its session, up to five times within two hours. | off | `GET /admin/agent-supervisor`, `POST /admin/agent-supervisor/state` |
+| **Agent rules** | Opens **Library → Agent rules**, the document every agent starts from. | | |
 | **Guidance on keys pasted in chat** | Agents use a pasted key for the task, without a lecture, and never store or repeat it. | off | `GET/POST /admin/api-keys-in-chat` |
 | **Model check against the task** | One tier too small: the agent names a stronger model and goes on. Two or more: it stops first. | on | `GET/POST /admin/model-tier-check` |
 | **Model choice for delegated work** | Agents pick a stronger or lighter model for each task they hand on. It does not allow delegation by itself. | off | `GET/POST /admin/subagent-model-selection` |
@@ -373,7 +375,7 @@ The server reads these when it starts. The console cannot change them; set them 
 ## Source references
 
 - frontend/src/routes/(access)/settings/+page.svelte (menu page and the four fleet groups)
-- frontend/src/lib/components/settings/SettingsIndex.svelte, frontend/src/lib/components/settings/settings-search.ts (Find a setting)
+- frontend/src/lib/components/settings/SettingsIndex.svelte, frontend/src/lib/components/settings/settings-status.ts (how each page stands), frontend/src/lib/components/settings/settings-search.ts (Find a setting)
 - frontend/src/lib/components/settings/settings-anchors.ts (which group holds a row)
 - frontend/src/lib/components/policies/TogglePolicy.svelte (the switches on Hosts and Agents)
 - frontend/src/lib/components/policies/CleanupPolicy.svelte (Removal of inactive hosts)

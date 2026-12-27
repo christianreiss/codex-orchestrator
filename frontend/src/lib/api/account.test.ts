@@ -90,7 +90,6 @@ const PASSKEY: Passkey = { id: ID, name: "yubikey" };
 interface HelperCase {
   /** The exported helper, as the surface test matches it. */
   name: string;
-  label?: string;
   call: () => Promise<unknown>;
   method: RecordedCall["method"];
   path: string;
@@ -104,14 +103,6 @@ const HELPER_CASES: HelperCase[] = [
     method: "GET",
     path: "/admin/theme",
     body: undefined,
-  },
-  {
-    name: "setTheme",
-    label: "setTheme('dark-pink')",
-    call: () => account.setTheme("dark-pink"),
-    method: "POST",
-    path: "/admin/theme",
-    body: { theme: "dark-pink" },
   },
   {
     name: "changePassword",
@@ -187,9 +178,7 @@ beforeEach(() => {
 
 describe("request helpers", () => {
   for (const helperCase of HELPER_CASES) {
-    const label = helperCase.label ?? helperCase.name;
-
-    it(`${label} issues ${helperCase.method} ${helperCase.path}`, async () => {
+    it(`${helperCase.name} issues ${helperCase.method} ${helperCase.path}`, async () => {
       await helperCase.call();
       assert.deepEqual(calls, [
         { method: helperCase.method, path: helperCase.path, body: helperCase.body },
@@ -247,10 +236,6 @@ describe("listPasskeys envelope", () => {
 });
 
 describe("accountKeys", () => {
-  it("keys the theme under the settings prefix", () => {
-    assert.deepEqual(account.accountKeys.theme, ["settings", "theme"]);
-  });
-
   for (const event of ["passkey.registered", "passkey.deleted"] as const) {
     it(`carries the key ${event} invalidates`, () => {
       // The module docstring promises these match; a rename on either side
@@ -273,7 +258,6 @@ describe("module surface", () => {
     "renamePasskey",
     "requestPasswordReset",
     "resetPassword",
-    "setTheme",
   ];
 
   it("exports exactly the documented surface", () => {

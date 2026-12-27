@@ -14,7 +14,7 @@
   import PanelRight from "@lucide/svelte/icons/panel-right";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { readOnlyReason } from "#lib/auth/capabilities.ts";
-  import { IconAction, Notice, ReadOnly } from "#lib/components/page/index.ts";
+  import { IconAction, Notice, ReadOnly, StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
@@ -22,10 +22,17 @@
   import { relativeTime } from "#lib/utils/format.ts";
   import DocumentText, { type TextView } from "./DocumentText.svelte";
   import EditorFrame from "./EditorFrame.svelte";
+  import Conflict from "./Conflict.svelte";
+  import { isStaleSave } from "./arrival";
+  import type { DraftState } from "./document-draft.svelte";
+  import { isBlank } from "./frontmatter";
   import { deleteConsequence } from "./library-types";
 
   type Props = {
     singular: string;
+    doc: DraftState;
+    query: { isError: boolean; error: Error | null; refetch: () => unknown };
+    save: { isPending: boolean; isSuccess: boolean; error: Error | null; mutate: () => void; reset: () => void };
     title: string;
     text: string;
     textId: string;
@@ -35,12 +42,6 @@
     deletedAt?: string | null;
     /** Why nobody can change it here ("Built in"). */
     origin?: Snippet;
-    dirty: boolean;
-    pending: boolean;
-    saved: boolean;
-    error: unknown;
-    onSave: () => void;
-    onUndo: () => void;
     onRestore: () => void;
     restoring: boolean;
     onDelete: () => void;
@@ -51,7 +52,7 @@
     menu?: Snippet;
     details: Snippet<[{ editable: boolean }]>;
   };
-  let { singular, title, text = $bindable(), textId, textLabel, placeholder, head, deletedAt = null, origin, dirty, pending, saved, error, onSave, onUndo, onRestore, restoring, onDelete, deleting, tools: textTools, menu, details }: Props = $props();
+  let { singular, doc, query, save, title, text = $bindable(), textId, textLabel, placeholder, head, deletedAt = null, origin, onRestore, restoring, onDelete, deleting, tools: textTools, menu, details }: Props = $props();
 
   let sideOpen = $state(false);
   let deleteOpen = $state(false);
@@ -59,12 +60,14 @@
   /** It could be edited here by somebody with the permission. */
   const open = $derived(!origin && !deletedAt);
   const editable = $derived(open && canManage);
-  // Who cannot change the text came to read it.
-  let view = $state<TextView>(untrack(() => (editable ? lastView : "read")));
+  // Who cannot change the text came to read it; where there is none yet, it is to be written.
+  let view = $state<TextView>(untrack(() => (!editable ? "read" : isBlank(text) ? "write" : lastView)));
   $effect(() => { if (editable) lastView = view; });
+  // A save that was refused for this has said its part once both versions stand here, or are the same.
+  $effect(() => { if (doc.theirs || (isStaleSave(save.error) && !doc.dirty)) untrack(() => save.reset()); });
 </script>
 
-<EditorFrame {title} {dirty} {pending} {saved} {error} {onUndo} spread={view === "split"} pinned bind:sideOpen>
+<EditorFrame {title} dirty={doc.dirty} pending={save.isPending} saved={save.isSuccess} error={save.error} onUndo={() => doc.undo()} spread={view === "split"} pinned bind:sideOpen>
   {#snippet actions()}
     {#if menu || editable}
       <DropdownMenu.Root>
@@ -80,10 +83,12 @@
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     {/if}
-    {#if open}<Button onclick={onSave} disabled={pending || !dirty || !canManage} title={canManage ? undefined : readOnlyReason("content.manage")}><span>Save{" "}<span class="max-sm:sr-only">{singular}</span></span></Button>{/if}
+    {#if open}<Button onclick={() => save.mutate()} disabled={save.isPending || !doc.dirty || !!doc.theirs || !canManage} title={canManage ? undefined : readOnlyReason("content.manage")}><span>Save{" "}<span class="max-sm:sr-only">{singular}</span></span></Button>{/if}
   {/snippet}
   {#snippet notices()}
     {#if !canManage && open}<ReadOnly needs="content.manage" />{/if}
+    {#if query.isError}<StateBlock state="stale" cause={query.error} message="Could not refresh this {singular}" onRetry={() => void query.refetch()} />{/if}
+    <Conflict {doc} what="This {singular}" />
     {#if deletedAt}
       <Notice icon={Trash2} title="Deleted {relativeTime(deletedAt)}" description="Hosts no longer get this {singular}.">
         {#snippet action()}{#if canManage && !origin}<Button size="sm" variant="outline" disabled={restoring} onclick={onRestore}>Restore {singular}</Button>{/if}{/snippet}

@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * The fields of one wake-up: which agent, what it should do, and when. The name follows the first words
-   * unless one is given. Everything with a sensible default sits under More options.
+   * unless one is given. Everything with a sensible default sits under More options. A save carries only what
+   * was changed here, and the version it was changed from: somebody else's change is never overwritten unseen.
    */
   import { untrack } from "svelte";
   import Info from "@lucide/svelte/icons/info";
@@ -17,10 +18,11 @@
   import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
   import AgentSelect from "./AgentSelect.svelte";
   import ScheduleTiming from "./ScheduleTiming.svelte";
+  import { wakeChanges } from "./schedule-state";
   import { timingDraft, timingFields, type TimingProblem } from "./wake-timing";
 
   type Props = {
-    /** The wake-up being changed with its prompt, or null for a new one. Read once: the caller remounts the form per wake-up. */
+    /** The wake-up being changed with its prompt, or null for a new one. The fields are filled once: the caller remounts the form per wake-up. */
     schedule: Schedule | null;
     agents: AgentAddress[];
     agentsError?: string;
@@ -32,6 +34,8 @@
 
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const seed = untrack(() => $state.snapshot(schedule) as Schedule | null);
+  /** The newest state somebody has looked at here: a save names its version. */
+  let seen = $state.raw(seed);
   let name = $state(seed?.name ?? "");
   let target = $state(seed?.target ?? "");
   let prompt = $state(seed?.prompt ?? "");
@@ -57,12 +61,30 @@
   const summary = $derived([timing.zone !== here && timing.zone, !on && "paused", persistent && "carries on after a crash"].filter(Boolean).join(", ") || undefined);
   // The clock of a wake-up starts again with every change of its timing: what stayed the same is not sent.
   const kept = JSON.stringify(timingFields(timingDraft(seed, here, 0), 0));
+  const wait = $derived((patience ?? 0) * UNITS[unit]);
+  /** The other fields, in the groups that only make sense together. */
+  const groups = (): Record<string, unknown>[] => [
+    { name: name.trim() || firstWords },
+    { target },
+    { prompt },
+    { enabled: on },
+    { persistent, progress_timeout_seconds: persistent ? wait : null, max_recovery_attempts: persistent ? attempts || null : null },
+  ];
+  const stored = untrack(() => groups().map((group) => JSON.stringify(group)));
+
+  /** What somebody else changed since these fields were filled; empty while nobody did. */
+  export function clash(): string {
+    return seen && schedule && schedule.version !== seen.version ? wakeChanges(seen, schedule) : "";
+  }
+  /** Go on with what was typed here, on top of the other change. */
+  export function keepMine(): void {
+    seen = $state.snapshot(schedule) as Schedule | null;
+  }
 
   /** The sheet's Save button. */
   export function submit(): void {
     const when = timingFields(timing, Date.now());
     const unchanged = !!seed && JSON.stringify(timingFields(timing, 0)) === kept;
-    const wait = (patience ?? 0) * UNITS[unit];
     missing = {
       target: target ? undefined : "Choose an agent.",
       prompt: prompt.trim() ? undefined : "Say what the agent should do.",
@@ -71,16 +93,11 @@
     };
     if (missing.patience || missing.timing?.field === "zone") more = true;
     if (Object.values(missing).some(Boolean)) return;
-    onSubmit({
-      name: name.trim() || firstWords,
-      target,
-      prompt,
-      ...(unchanged || "problem" in when ? {} : when.fields),
-      enabled: on,
-      persistent,
-      progress_timeout_seconds: persistent ? wait : null,
-      max_recovery_attempts: persistent ? attempts || null : null,
-    });
+    onSubmit(Object.assign(
+      seen ? { version: seen.version } : {},
+      ...groups().filter((group, i) => !seed || JSON.stringify(group) !== stored[i]),
+      unchanged || "problem" in when ? {} : when.fields,
+    ));
   }
 </script>
 

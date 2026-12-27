@@ -16,14 +16,16 @@
   const current = $derived((query.data?.latest_models ?? []).map((id) => names.get(id) ?? id));
 </script>
 
-<SettingsRow id={`${stableEngine}-model-policy`} label="Only current models" labelFor={`${stableEngine}-latest-models`}
-  description="An older choice starts the newest model of its family." descriptionId={`${stableEngine}-latest-models-help`} {...rowReport(mutation, query)}>
+{#snippet toggle()}
+  <Switch id={`${stableEngine}-latest-models`} bind:checked={() => query.data?.latest_only ?? false, () => {}} aria-describedby={`${stableEngine}-latest-models-help`}
+    disabled={query.isError || mutation.isPending || !$authStore.can('settings.manage')} onCheckedChange={(value) => mutation.mutate(value)} />
+{/snippet}
+<!-- No switch before the server has said how it stands: a disabled one would read as "off". -->
+<SettingsRow id={`${stableEngine}-model-policy`} label="Only current models" labelFor={query.data ? `${stableEngine}-latest-models` : undefined}
+  description="An older choice starts the newest model of its family." descriptionId={`${stableEngine}-latest-models-help`}
+  control={query.data ? toggle : undefined} value={query.isPending ? 'Loading…' : 'Not available'} {...rowReport(mutation, query)}>
   {#snippet info()}
     {#if current.length}<p>Current: {current.join(', ')}.</p>{/if}
     <p>Applies to new sessions and API requests. Hosts follow with their next sync.</p>
-  {/snippet}
-  {#snippet control()}
-    <Switch id={`${stableEngine}-latest-models`} bind:checked={() => query.data?.latest_only ?? false, () => {}} aria-describedby={`${stableEngine}-latest-models-help`}
-      disabled={query.isPending || query.isError || mutation.isPending || !$authStore.can('settings.manage')} onCheckedChange={(value) => mutation.mutate(value)} />
   {/snippet}
 </SettingsRow>

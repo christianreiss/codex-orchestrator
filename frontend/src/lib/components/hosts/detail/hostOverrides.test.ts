@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { hostOverrides, keptOverrides, ownOverrides } from "./hostOverrides.ts";
+import { hostOverrides, keptOverrides, overtaken, ownOverrides, sameValues, type OwnValues } from "./hostOverrides.ts";
 
 describe("host overrides", () => {
   it("lists every stored override, including Claude's legacy effort pin", () => {
@@ -19,5 +19,16 @@ describe("host overrides", () => {
     const host = { model_override: "m", grok_model_override: "g" };
     assert.deepEqual(keptOverrides(host, ["codex"]).map((o) => o.engine), ["grok"]);
     assert.deepEqual(keptOverrides(host, ["codex", "grok"]), []);
+  });
+
+  it("calls only a value from somebody else a conflict, never the half of the draft that is stored", () => {
+    const own = (version: string, model: string, effort = ""): OwnValues => ({ version, model, effort });
+    const base = own("", ""), draft = own("2.1.0", "opus");
+    assert.equal(overtaken(draft, base, base), false);
+    assert.equal(overtaken(draft, base, own("2.1.0", "")), false);
+    assert.equal(overtaken(draft, base, own("2.2.0", "")), true);
+    assert.equal(overtaken(draft, base, own("2.1.0", "", "high")), true);
+    assert.equal(sameValues(draft, own("2.1.0", "opus")), true);
+    assert.equal(sameValues(draft, base), false);
   });
 });

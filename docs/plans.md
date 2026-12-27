@@ -195,7 +195,7 @@ unblocks the steps it blocks, in the same command.
   a project and the project board on (`plan_project_required`,
   `plan_question_unavailable`). One question per decision; options map to its
   choices, the recommendation marks one choice and the batch becomes a question
-  group. The question's `request_id` is derived, so a retry cannot create a
+  group (its key on the board is `board_batch_key` in `GET /admin/plans/:id`). The question's `request_id` is derived, so a retry cannot create a
   second question.
 - While a decision is `asked` the plan side does not change it
   (`plan_decision_asked`): it settles through the question, from the console

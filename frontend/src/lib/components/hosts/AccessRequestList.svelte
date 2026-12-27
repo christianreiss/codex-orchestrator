@@ -9,7 +9,7 @@
   import { OUTCOME_LABELS } from "#lib/stores/insecure-resolutions.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { motionMs } from "#lib/utils/motion.ts";
-  import { ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL } from "./access-decision.ts";
+  import { ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL, autoDenyText } from "./access-decision.ts";
   import { parentDomain, type AccessDesk, type AccessRow } from "./access-desk.svelte.ts";
   import AllowDomainPopover from "./AllowDomainPopover.svelte";
 
@@ -25,16 +25,17 @@
     // The row shows the outcome at once, so the question can close now.
     if (target) void desk.deny(target.id);
   }
-  const clock = (ms: number): string => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 </script>
 
-{#if desk.approvals.isError}
-  <StateBlock state="error" cause={desk.approvals.error} message="Could not load the requests, so a host may be waiting" onRetry={() => void desk.approvals.refetch()} />
-{:else if desk.approvals.isPending}
+{#if desk.approvals.isPending}
   <StateBlock state="loading" rows={1} />
+{:else if desk.approvals.isError && desk.rows.length === 0}
+  <!-- Also after a failed refresh: "nobody waits" would be a guess. -->
+  <StateBlock state="error" cause={desk.approvals.error} message="Could not load the requests, so a host may be waiting" onRetry={() => void desk.approvals.refetch()} />
 {:else if desk.rows.length === 0}
   <p class="text-body text-muted-foreground">No host is waiting for access.</p>
 {:else}
+  {#if desk.approvals.isError}<div class="mb-3"><StateBlock state="stale" cause={desk.approvals.error} message="Could not refresh the requests" onRetry={() => void desk.approvals.refetch()} /></div>{/if}
   <Panel as="ul" label="Access requests">
     {#each desk.rows as row (row.id)}
       {@const left = desk.left(row)}
@@ -51,7 +52,7 @@
             <p class="text-body-sm text-muted-foreground">{[row.live ? "Waiting in a terminal" : "Nobody is waiting on this one", row.request_ip ? `from ${row.request_ip}` : "", desk.asked(row)].filter(Boolean).join(", ")}</p>
           </div>
           {#if row.ghost}<span class="shrink-0 text-body-sm font-medium">{OUTCOME_LABELS[row.ghost]}</span>
-          {:else if left !== null}<span class={cn("shrink-0 text-body-sm tabular-nums", urgent ? "font-medium text-destructive" : "text-muted-foreground")} title="Denied automatically when this runs out">Denied in {clock(left)}</span>{/if}
+          {:else if left !== null}<span class={cn("shrink-0 text-body-sm tabular-nums", urgent ? "font-medium text-destructive" : "text-muted-foreground")}>{autoDenyText(left)}</span>{/if}
         </div>
         {#if !row.ghost}
           <!-- The group says whose request it answers. -->

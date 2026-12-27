@@ -2,7 +2,7 @@
   /**
    * A new app key: its name and the API the app was made for. Who answers and when it expires wait under
    * More options. Then the key itself, shown this one time with the addresses the app needs. Nothing
-   * closes while the key is being made, and a refusal keeps what was typed.
+   * closes while the key is being made, a refusal keeps what was typed, and closing the form asks first.
    */
   import { untrack } from "svelte";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
@@ -10,7 +10,7 @@
   import CopyValue from "#lib/components/access/CopyValue.svelte";
   import KeyOnceDialog from "#lib/components/access/KeyOnceDialog.svelte";
   import SideSheet from "#lib/components/access/SideSheet.svelte";
-  import { Fact, Facts, MoreOptions } from "#lib/components/page/index.ts";
+  import { DraftGuard, Fact, Facts, MoreOptions } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
@@ -21,6 +21,7 @@
   import { apiSurfacesQuery, apiStateQuery, engineStateQuery, apiSurfacesQueryKey } from "#lib/api/settings.ts";
   import { providerKeysQuery } from "#lib/api/provider-keys.ts";
   import type { AdminApiKeyCreated, ApiKeyEngine, ApiSurfaceRow, CreateApiKeyPayload } from "#lib/api/types.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import { formatDateTime } from "#lib/utils/format.ts";
   import AnsweredBy from "./AnsweredBy.svelte";
   import BackendPicker from "./BackendPicker.svelte";
@@ -76,7 +77,7 @@
     if (!selected || !setupReady) return null;
     const status = statusOf(selected, route);
     if (apiState.data?.disabled) return { warn: true, text: "All API traffic is off. The key works once it is back on." };
-    if (selected.disabled) return { warn: true, text: `The ${keyApiLabel(format)} API is switched off. The key works once it is on.` };
+    if (selected.disabled) return { warn: true, text: `The ${keyApiLabel(format)} API is off. The key works once it is on.` };
     if (status.serving === false) return { warn: true, text: `${status.detail} Until then requests with this key fail.` };
     if (status.tone === "degraded") return { warn: true, text: status.detail };
     if (!chosen && draft.mode !== "follow") return { warn: false, text: `Nobody answers this API now, so ${summary.title} answers this key.` };
@@ -108,6 +109,12 @@
     issued = null;
     untrack(() => createMut.reset());
   });
+
+  const dirty = $derived(open && !issued && (name.trim() !== "" || format !== defaultEngine || chosen !== null || expires));
+  async function close(): Promise<void> {
+    if (creating || (dirty && !(await askDiscard("Discard the new key?")))) return;
+    onOpenChange(false);
+  }
 
   function submit(): void {
     if (!setupReady || !engineReady || creating || !selected) return;
@@ -145,7 +152,8 @@
   });
 </script>
 
-<SideSheet open={open && !issued} onOpenChange={(next) => { if (!next && !creating) onOpenChange(false); }} title="New app key" onsubmit={submit}>
+<DraftGuard {dirty} />
+<SideSheet open={open && !issued} onOpenChange={(next) => { if (!next) void close(); }} title="New app key" onsubmit={submit}>
   <FormField id="key-name" label="Name" error={errors.name}>
     {#snippet children(f)}<Input id="key-name" bind:value={name} placeholder="CI runner" maxlength={255} autocomplete="off" disabled={creating} aria-invalid={f.invalid} aria-describedby={f.describedBy} />{/snippet}
   </FormField>
@@ -176,7 +184,7 @@
   {#if createMut.isError}<p role="alert" class="rounded-lg bg-destructive-muted px-4 py-3 text-body-sm text-destructive-muted-foreground">Could not create the key: {createMut.error.message}</p>{/if}
 
   {#snippet footer()}
-    <Button variant="outline" disabled={creating} onclick={() => onOpenChange(false)}>Cancel</Button>
+    <Button variant="outline" disabled={creating} onclick={close}>Cancel</Button>
     <Button type="submit" disabled={creating || !setupReady || !engineReady}>{creating ? "Creating…" : "Create key"}</Button>
   {/snippet}
 </SideSheet>

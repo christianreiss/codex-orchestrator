@@ -1,6 +1,7 @@
 import { answerDraft, fixture as adminFixture, LEAVE, SECTION_FIXTURES } from "./admin-fixtures";
 import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
+import { chooseOption } from "./select-option";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 const GROUP = "44444444-4444-4444-8444-444444444444",
@@ -351,7 +352,7 @@ test("shared rooms sit beside direct chats; switching preserves drafts and targe
   expect(state.sends[0].recipients).toEqual([AGENT]);
   expect(state.sends[0].ask_all).toBe(false);
   await expect(page.getByLabel("Message this conversation")).toHaveValue("");
-  await page.getByRole("button", { name: "New conversation" }).click();
+  await page.getByRole("button", { name: "New group chat" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("group", { name: "Conversation type" }).getByRole("button", { name: "Conference", exact: true }).click();
   await expect(page.getByText("You chair it; it ends by itself.", { exact: true })).toBeVisible();
@@ -380,6 +381,123 @@ test("room drafts survive chat switches and protect leaving the workspace", asyn
     "Keep this draft",
   );
   await expect(page).toHaveURL(new RegExp(`room=${GROUP}`));
+});
+test("a room's draft survives the graph", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fixture(page);
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const input = page.getByLabel("Message this conversation");
+  await input.fill("For the workshop");
+  const view = page.getByRole("group", { name: "View" });
+  await view.getByRole("button", { name: "Graph" }).click();
+  await expect(input).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await view.getByRole("button", { name: "Chats" }).click();
+  await expect(input).toHaveValue("For the workshop");
+});
+test("a send answered late leaves the draft of the room opened meanwhile alone", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await fixture(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/admin/agent-messaging/chats/send", async (route) => { await held; await route.fallback(); });
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const input = page.getByLabel("Message this conversation");
+  await input.fill("For the workshop");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.locator(`#room-${CONF}`).click();
+  await expect(page.getByRole("heading", { name: "Architecture review" })).toBeVisible();
+  await input.fill("For the conference");
+  release();
+  await expect.poll(() => state.sends.length).toBe(1);
+  await page.locator(`#room-${GROUP}`).click();
+  await expect(page.getByRole("heading", { name: "Release workshop" })).toBeVisible();
+  await expect(input).toHaveValue("");
+  await page.locator(`#room-${CONF}`).click();
+  await expect(page.getByRole("heading", { name: "Architecture review" })).toBeVisible();
+  await expect(input).toHaveValue("For the conference");
+});
+test("a refused message says why until it is changed, and then goes as a new one", async ({ page }) => {
+  const state = await fixture(page);
+  const refused: Record<string, unknown>[] = [];
+  await page.route("**/admin/agent-messaging/chats/send", (route) => {
+    if (refused.length) return route.fallback();
+    refused.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: { status: "error", message: "Liliana left the room", code: "conflict" } });
+  });
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const input = page.getByLabel("Message this conversation");
+  await input.fill("Is the rollout done?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const reason = page.getByRole("alert").filter({ hasText: "Not sent: Liliana left the room" });
+  await expect(reason).toBeVisible();
+  await expect(input).toHaveValue("Is the rollout done?");
+  await input.fill("Is the rollout done everywhere?");
+  await expect(reason).toHaveCount(0);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(input).toHaveValue("");
+  expect(state.sends).toHaveLength(1);
+  expect(state.sends[0]).toMatchObject({ content: "Is the rollout done everywhere?" });
+  expect(state.sends[0].client_request_id).not.toBe(refused[0].client_request_id);
+});
+test("a refresh that fails while somebody writes takes neither the text field nor the focus (INT-6)", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const input = page.getByLabel("Message this conversation");
+  await input.fill("Half a ");
+  state.failReads(true);
+  await state.update();
+  await expect(page.getByText("Could not refresh this conversation")).toBeVisible({ timeout: 15_000 });
+  await expect(input).toBeFocused();
+  await input.press("End");
+  await page.keyboard.type("message");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => state.sends.length).toBe(1);
+  expect(state.sends[0]).toMatchObject({ content: "Half a message" });
+});
+test("a refused invitation says why in the sheet, and the choice stays open", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/admin/agent-messaging/addresses", (route) => route.fulfill({ json: { addresses: [{ id: "77777777-7777-4777-8777-777777777777", name: "Morgan", engine: "codex", address: "agent:morgan", alias: null, fqdn: "host02.example" }] } }));
+  await page.route("**/admin/agent-messaging/chats/manage", (route) => route.fulfill({ status: 409, json: { status: "error", message: "Room is full", code: "conflict" } }));
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  await page.getByRole("button", { name: "1 of 1 online", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await chooseOption(sheet.getByLabel("Invite an agent", { exact: true }), "Morgan");
+  await sheet.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toHaveText("Not invited: Room is full");
+  await expect(sheet.getByRole("button", { name: "Invite", exact: true })).toBeEnabled();
+});
+test("a conference seats eight agents, and one that was refused is changed and opened", async ({ page }) => {
+  await fixture(page);
+  const crew = Array.from({ length: 9 }, (_, i) => ({ id: `7777777${i + 1}-7777-4777-8777-777777777777`, name: `Agent ${i + 1}`, engine: "codex", address: `agent:${i + 1}`, alias: null, fqdn: "host01.example" }));
+  await page.route("**/admin/agent-messaging/addresses", (route) => route.fulfill({ json: { addresses: crew } }));
+  const asked: Record<string, unknown>[] = [];
+  await page.route("**/admin/agent-messaging/chats/create", (route) => {
+    asked.push(route.request().postDataJSON());
+    return asked.length === 1 ? route.fulfill({ status: 409, json: { status: "error", message: "Agent 2 is already in a conference", code: "conflict" } }) : route.fallback();
+  });
+  await page.goto("/admin/agents");
+  await page.getByRole("button", { name: "New group chat" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Name", { exact: true }).fill("Design review");
+  for (const agent of crew) await sheet.getByRole("checkbox", { name: agent.name }).check();
+  // A group takes all nine; as a conference that is one too many.
+  await expect(sheet.getByRole("alert")).toHaveCount(0);
+  await sheet.getByRole("group", { name: "Conversation type" }).getByRole("button", { name: "Conference", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toHaveText("A conference holds at most 8 agents. Take 1 out.");
+  await sheet.getByRole("button", { name: "Open conference" }).click();
+  expect(asked).toHaveLength(0);
+  const last = sheet.getByRole("checkbox", { name: "Agent 9" });
+  await last.uncheck();
+  await expect(last).toBeDisabled();
+  await sheet.getByRole("button", { name: "Open conference" }).click();
+  await expect(sheet.getByRole("alert")).toHaveText("Not created: Agent 2 is already in a conference");
+  await sheet.getByRole("checkbox", { name: "Agent 2" }).uncheck();
+  await expect(sheet.getByRole("alert")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Open conference" }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(asked).toHaveLength(2);
+  expect(asked[1].client_request_id).not.toBe(asked[0].client_request_id);
 });
 test("operator conference closes gracefully", async ({ page }) => {
   await fixture(page);
@@ -514,8 +632,8 @@ test("deliver during the current turn is sent per message, kept for the room, an
   state.dropNext();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("button", { name: "Retry send" })).toBeVisible();
-  // An unconfirmed request is retried as it was: neither the recipients nor the timing can change.
-  await expect(target).toBeDisabled();
+  // Nothing is locked meanwhile; the unchanged message is the same request.
+  await expect(target).toBeEnabled();
   await page.getByRole("button", { name: "Retry send" }).click();
   await expect.poll(() => state.sends.length).toBe(2);
   expect(state.sends[0]).toMatchObject({ ask_all: true, delivery_timing: "immediate" });

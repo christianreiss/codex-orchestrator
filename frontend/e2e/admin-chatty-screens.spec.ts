@@ -357,7 +357,7 @@ for (const scheme of ["light", "dark"] as const) {
     // Page states: status loading, Chatty turned off, and a role without chatty.use.
     await capturePage(page, "c37-page-loading", 1440, 900, scheme, "/admin/assistant", undefined, scenarios.history!, (p) => p.route("**/admin/chatty/status", () => new Promise(() => {})));
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await capturePage(page, "c38-page-off", 1440, 900, scheme, "/admin/assistant", async (p) => { await expect(p.getByText("Chatty is turned off")).toBeVisible(); },
+    await capturePage(page, "c38-page-off", 1440, 900, scheme, "/admin/assistant", async (p) => { await expect(p.getByText("Chatty is off", { exact: true })).toBeVisible(); },
       () => ({ ...scenarios.history!(), status: { ...READY_STATUS, visible: false, enabled: false } }));
     await capturePage(page, "c39-page-denied", 1440, 900, scheme, "/admin/assistant", async (p) => { await expect(p.getByText("Chatty isn't available to your role")).toBeVisible(); },
       () => ({ ...scenarios.history!(), handle: (path: string) => path === "/admin/auth/status" ? { authenticated: true, enforced: true, user: { ...user, access_level: "viewer", roles: ["viewer"] }, roles: ["viewer"], capabilities: CAPABILITIES.filter((c) => c !== "chatty.use") } : history(path) }));

@@ -14,7 +14,7 @@
   import EngineMark from "#lib/components/engines/EngineMark.svelte";
   import HiddenEngineNote from "#lib/components/engines/HiddenEngineNote.svelte";
   import { FilterMenu, FilterOptions, IconAction, notSaved, Notice, PageShell, RowFailure, SaveState, SegmentedControl, StateBlock, StatusDot, Timestamp, Toolbar } from "#lib/components/page/index.ts";
-  import { isRunning, pauseNote, scheduleAttention, sortWakes, WAKE_GROUPS, wakeGroup, wakeVerdict } from "#lib/components/schedules/schedule-state.ts";
+  import { isRunning, nextWake, pauseNote, scheduleAttention, sortWakes, WAKE_GROUPS, wakeGroup, wakeVerdict } from "#lib/components/schedules/schedule-state.ts";
   import ScheduleDetailView from "#lib/components/schedules/ScheduleDetail.svelte";
   import ScheduleForm from "#lib/components/schedules/ScheduleForm.svelte";
   import { elsewhere, timingWords } from "#lib/components/schedules/wake-timing.ts";
@@ -56,6 +56,8 @@
   const matches = (row: Schedule) => [row.name, nameOf(row), agentOf(row)?.fqdn, timingWords(row), row.cron].join(" ").toLowerCase().includes(needle);
   const rows = $derived(current && sortWakes(current.filter(matches), agentBack));
   const verdict = $derived(usable && !messagingOff ? wakeVerdict(usable.map(groupOf), listQuery.data?.needs_operator ?? 0) : null);
+  // Only the whole list knows which one is next.
+  const soonest = $derived(messagingOff || after || listQuery.data?.next_cursor ? undefined : nextWake(usable ?? [], agentBack));
   const views = [{ value: "", label: "Current" }, { value: "all", label: "All", hint: "With wake-ups whose agent is gone" }];
 
   let selected = $state("");
@@ -86,6 +88,10 @@
   }
 
   const save = scheduleMutation(() => { dirty = false; open = false; toast.success("Wake-up saved"); });
+  /** Somebody else changed the wake-up under this draft: the operator says which of the two counts. */
+  const clash = $derived(editing && dirty && !save.isPending ? (form?.clash() ?? "") : "");
+  function showTheirs() { save.reset(); dirty = false; opened += 1; }
+  function keepMine() { form?.keepMine(); save.reset(); }
   const change = scheduleMutation();
   let wanted = $state.raw<{ id: string; enabled: boolean } | null>(null);
   function turn(item: Schedule, enabled = !item.enabled) {
@@ -94,10 +100,12 @@
   }
   /** What the server refused about this wake-up: its row says so, and its sheet while that is open. */
   const refused = (item: Schedule) => (change.error && wanted?.id === item.id && wanted.enabled !== item.enabled ? { text: notSaved(change.error), enabled: wanted.enabled } : null);
-  let deleting = $state<Schedule | null>(null);
+  let asked = $state.raw<Schedule | null>(null);
+  // As the list has it now: after a refusal the next try names the new version.
+  const deleting = $derived(asked && (all?.find((item) => item.id === asked!.id) ?? asked));
   let asking = $state(false);
   const remove = scheduleMutation(() => { asking = false; open = false; });
-  function askDelete(item: Schedule) { remove.reset(); deleting = item; asking = true; }
+  function askDelete(item: Schedule) { remove.reset(); asked = item; asking = true; }
 
   /** "You", "An operator", "An agent on forge.example.net". */
   function actor(id: string): string {
@@ -113,6 +121,7 @@
 {#snippet next(item: Schedule)}
   {@const attention = scheduleAttention(item)}
   {#if attention}<span class="font-medium text-warning">{attention.text}</span>
+  {:else if groupOf(item) === "gone" && item.updated_at}Paused{" "}<Timestamp value={item.updated_at} />
   {:else if item.pause_reason && !item.enabled}{pauseNote(item.pause_reason, agentBack(item))}
   {:else if !item.enabled}Paused
   {:else if messagingOff}On hold
@@ -132,9 +141,11 @@
   <IconAction size="sm" label="Delete {item.name}" class="hover:text-destructive" onclick={() => askDelete(item)}><Trash2 aria-hidden="true" /></IconAction>
 {/snippet}
 {#snippet failure(item: Schedule)}{@const no = refused(item)}{#if no}<RowFailure class="relative z-10 mt-1.5" text={no.text} onRetry={() => turn(item, no.enabled)} disabled={change.isPending} />{/if}{/snippet}
+{#snippet upcoming()}Next{" "}<Timestamp value={soonest} live />{/snippet}
 {#snippet create()}<Button onclick={() => show(null, true)}><Plus class="h-4 w-4" aria-hidden="true" />New wake-up</Button>{/snippet}
 
-<PageShell title="Wake-ups" {verdict} phoneVerdict="hidden" description={messagingOff || verdict || listQuery.isPending ? undefined : "Agents that are woken at a set time."} width="wide" inlineActions actions={canManage ? create : undefined}>
+<!-- On a phone the first row says when it is next. -->
+<PageShell title="Wake-ups" {verdict} phoneVerdict="hidden" status={soonest && !phone.current ? upcoming : undefined} width="wide" inlineActions actions={canManage ? create : undefined}>
   {#if messagingOff}
     <Notice title="Messaging is off" description="Nobody is woken until it is on again. You can still change wake-ups.">
       {#snippet action()}<Button variant="outline" size="sm" href={resolve("agent-messaging#service-state")}>Messaging options</Button>{/snippet}
@@ -185,11 +196,15 @@
 </PageShell>
 
 {#snippet about()}
-  {#if row}<span class="inline-flex flex-wrap items-center gap-x-2"><StatusDot state={({ needs: "attention", on: isRunning(row) ? "working" : "on", paused: "off", done: "off", gone: "off" } as const)[groupOf(row)]} />{WAKE_GROUPS[groupOf(row)]}{#if groupOf(row) === "on"}<span class="text-muted-foreground">{@render next(row)}</span>{/if}</span>{/if}
+  {#if row}<span class="inline-flex flex-wrap items-center gap-x-2"><StatusDot state={({ needs: "attention", on: isRunning(row) ? "working" : "on", paused: "off", done: "off", gone: "off" } as const)[groupOf(row)]} />{WAKE_GROUPS[groupOf(row)]}{#if groupOf(row) === "on" || groupOf(row) === "gone"}<span class="text-muted-foreground">{@render next(row)}</span>{/if}</span>{/if}
 {/snippet}
 {#snippet remedyHere()}{#if row}{@render remedy(row)}{/if}{/snippet}
 {#snippet footer()}
-  {#if editing}
+  {#if clash}
+    <p role="alert" class="basis-full text-body-sm text-warning">{clash}</p>
+    <Button variant="outline" onclick={showTheirs}>Show their version</Button>
+    <Button onclick={keepMine}>Keep mine</Button>
+  {:else if editing}
     {#if save.error}<div class="basis-full"><SaveState error={save.error} /></div>{/if}
     <Button variant="outline" onclick={() => requestOpen(false)} disabled={save.isPending}>Cancel</Button>
     <Button type="submit" disabled={save.isPending || (!!selected && (!detail || !dirty))}>{save.isPending ? "Saving…" : selected ? "Save changes" : "Create wake-up"}</Button>
@@ -215,7 +230,7 @@
     {#key opened}
       <ScheduleForm
         bind:this={form} bind:dirty schedule={selected ? detail!.schedule : null} {agents} agentsError={addresses.error?.message} pending={save.isPending}
-        onSubmit={(body) => save.mutate(selected ? { method: "PATCH", id: selected, body: { version: detail!.schedule.version, ...body } } : { method: "POST", body })}
+        onSubmit={(body) => save.mutate(selected ? { method: "PATCH", id: selected, body } : { method: "POST", body })}
       />
     {/key}
   {/if}

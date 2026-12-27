@@ -152,6 +152,27 @@ describe('agents admin view', () => {
     ]);
   });
 
+  it('hands out the newest version beside the locked one, and only then', async () => {
+    const db = makeDb();
+    seedDocs(db, [
+      { id: 1, body: 'one' },
+      { id: 2, body: 'two' },
+      { id: 3, body: 'claude one', engine: 'claude' },
+    ]);
+    seedState(db, [{ id: 1, mode: 'locked', activeDocumentId: 1, engine: 'codex' }]);
+    const svc = makeService(db);
+
+    const locked = await svc.adminFetch();
+    expect(locked.content).toBe('one');
+    expect(locked.newest).toEqual({ id: 2, sha256: sha256Hex('two'), updated_at: TS, size_bytes: 3, content: 'two', builder_state: null });
+    expect(locked.revision).toBe('2');
+
+    const open = await svc.setServeMode('latest', null);
+    expect(open.content).toBe('two');
+    expect(open).not.toHaveProperty('newest');
+    expect(open.revision).toBe('2');
+  });
+
   it('returns a single version with its flags and rejects an absent one', async () => {
     const db = makeDb();
     seedDocs(db, [{ id: 1, body: 'one' }, { id: 2, body: 'two' }]);
@@ -301,6 +322,32 @@ describe('agents store', () => {
 
     expect(documentIds(db)).toEqual([4, 3, 2, 1]);
     expect(documents(db)[0]).toMatchObject({ engine: 'codex', sourceHostId: null });
+  });
+
+  it('stores only over the version an editor opened, whatever hosts are locked to', async () => {
+    const db = makeDb();
+    seedDocs(db, [{ id: 1, body: 'one' }, { id: 2, body: 'two' }]);
+    seedState(db, [{ id: 1, mode: 'locked', activeDocumentId: 1, engine: 'codex' }]);
+    const svc = makeService(db);
+
+    const stored = await svc.store('three', null, null, 'codex', '2');
+    expect(stored.status).toBe('created');
+    const error = await caught(svc.store('four', null, null, 'codex', '2'));
+    expect(error).toMatchObject({ status: 409, code: 'revision_conflict', extra: { expected_revision: '2', current_revision: String(stored.version_id) } });
+    const composed = await caught(svc.storeComposition(defaultAgentPolicyComposition(), null, 'codex', '2'));
+    expect(composed.code).toBe('revision_conflict');
+    expect(documentIds(db)).toHaveLength(3);
+
+    // An agent that names no revision stores on top, as ever.
+    await expect(svc.store('five', null)).resolves.toMatchObject({ status: 'created' });
+  });
+
+  it('takes null for the first document only', async () => {
+    const db = makeDb();
+    const svc = makeService(db);
+    expect((await svc.adminFetch()).revision).toBeNull();
+    await expect(svc.store('first', null, null, 'codex', null)).resolves.toMatchObject({ status: 'created' });
+    expect((await caught(svc.store('second', null, null, 'codex', null))).code).toBe('already_exists');
   });
 
   it('records the source host and the requested engine', async () => {
@@ -544,6 +591,20 @@ describe('agents backup retention', () => {
     // Nothing left beyond the limit.
     expect(await svc.updateBackupRetention(10)).toEqual({ backup_limit: 10, pruned_count: 0 });
     expect(documentIds(db)).toEqual([6, 5, 3, 2]);
+  });
+
+  it('counts what a limit can delete beyond the listed versions, without the locked and pinned ones', async () => {
+    const db = makeDb();
+    seedDocs(db, Array.from({ length: 60 }, (_, index) => ({ id: index + 1, body: `v${index + 1}` })));
+    seedState(db, [{ id: 1, mode: 'locked', activeDocumentId: 3, engine: 'codex' }]);
+    db.tables.set(hosts, [{ id: 9, fqdn: 'pinned.example.org', agentsDocumentIdOverride: 5 }]);
+    const svc = makeService(db);
+
+    const view = await svc.adminFetch();
+    expect(view.versions).toHaveLength(50);
+    expect(view.prunable_count).toBe(58);
+    await expect(svc.updateBackupRetention(20)).resolves.toEqual({ backup_limit: 20, pruned_count: view.prunable_count - 20 });
+    expect((await svc.adminFetch()).prunable_count).toBe(20);
   });
 
   it('protects a version pinned by a host, not just the fleet-wide lock', async () => {

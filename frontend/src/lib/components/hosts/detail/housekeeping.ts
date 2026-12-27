@@ -9,6 +9,15 @@ export interface HostHousekeeping {
   last_runs?: Partial<Record<Engine, HousekeepingReport | null>>;
 }
 
+const GIB = 1024 ** 3;
+/** A rule while it is edited: the size in GiB as typed, and the stored rule it started from. */
+export interface CleanupDraft { enabled: boolean; days: number; gib: number; minimum: number; base: HousekeepingRule }
+export const draftOf = (rule: HousekeepingRule): CleanupDraft => ({ enabled: rule.enabled, days: rule.retention_days, gib: rule.max_bytes / GIB, minimum: rule.min_age_days, base: rule });
+export const ruleOf = (draft: CleanupDraft): HousekeepingRule => ({ enabled: draft.enabled, retention_days: draft.days, max_bytes: Math.round(draft.gib * GIB), min_age_days: draft.minimum });
+export const sameRule = (a: HousekeepingRule, b: HousekeepingRule): boolean =>
+  a.enabled === b.enabled && a.retention_days === b.retention_days && a.max_bytes === b.max_bytes && a.min_age_days === b.min_age_days;
+export const draftChanged = (draft: CleanupDraft | undefined): boolean => draft !== undefined && !sameRule(ruleOf(draft), draft.base);
+
 /** One line that answers "does this host follow the fleet?" without opening the block. */
 export function housekeepingSummary(data: HostHousekeeping, shown: readonly Engine[]): string {
   const own = shown.filter((engine) => data.policies[engine]?.source === "host");

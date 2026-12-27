@@ -15,6 +15,7 @@
   import { ModeWatcher } from "mode-watcher";
   // Not from the page barrel, which would add every page component to the sign-in download.
   import AuthShell from "#lib/components/page/AuthShell.svelte";
+  import LoadingFrame from "#lib/components/layout/LoadingFrame.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import Toaster from "#lib/components/feedback/Toaster.svelte";
   import { commandPalette } from "#lib/stores/command-palette.ts";
@@ -224,9 +225,7 @@
       </AuthShell>
     {:else if auth.loading || !auth.enforced || !auth.authenticated || !shell}
       <!-- Settling the session or loading the shell, or the gate above is already sending us to /setup or /login. -->
-      <div class="flex h-full w-full items-center justify-center text-body-sm text-muted-foreground" role="status">
-        {auth.loading || (auth.enforced && auth.authenticated) ? "Loading…" : "Redirecting…"}
-      </div>
+      <LoadingFrame />
     {:else}
       <shell.AppShell>
         {#if setupError}<div role="alert" class="m-4 text-body-sm text-destructive">Setup status unavailable: {setupError}. Your current page and drafts are retained. <Button size="sm" variant="outline" onclick={() => void authActions.recheck()}>Retry setup check</Button></div>{/if}

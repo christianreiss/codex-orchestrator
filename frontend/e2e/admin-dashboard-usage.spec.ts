@@ -124,6 +124,26 @@ test("ChatGPT renders a supplied five-hour zero reading and the engine links to 
   await expect(page).toHaveURL(/\/admin\/accounts\?engine=codex$/);
 });
 
+test("several accounts name the fullest one, and the whole row opens them", async ({ page }) => {
+  await fixtures(page, [
+    account(2, "codex", "Build", { weekly_used_percent: 20, weekly_limit_seconds: 604800, weekly_resets_at: reset }),
+    account(3, "codex", "ChatGPT · Engineering", { weekly_used_percent: 95, weekly_limit_seconds: 604800 }),
+    account(4, "codex", "Spare", { fetched_at: null }),
+  ]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/admin/dashboard");
+    const row = engineRow(page, "codex");
+    await expect(row.getByRole("meter", { name: "Codex Weekly" })).toHaveAttribute("aria-valuenow", "58");
+    // The average alone would hide that one account is nearly full; the one not read is missing from it, never 0 %.
+    await expect(row.getByTestId("usage-coverage").locator(":scope > span")).toHaveText(["average of 2 of 3", "highest 95% (ChatGPT · Engineering)"]);
+    await expect(row.getByTestId("reset-account")).toHaveText("Build only");
+    // The small print is part of the row: a click on it opens the accounts like a click beside it.
+    await row.getByText("average of 2 of 3", { exact: true }).click({ force: true });
+    await expect(page).toHaveURL(/\/admin\/accounts\?engine=codex$/);
+  }
+});
+
 test("a Grok window without a reset does not invent a day count", async ({ page }) => {
   const accounts = providers();
   accounts[2].usage.current_window = { used_percent: 10, period: "weekly", starts_at: null, resets_at: null, shared: false };
@@ -283,9 +303,9 @@ test("all engines disabled has one management path and no operational rows", asy
   // No figure, never 0: a word says there is nothing to count.
   await expect(page.getByTestId("health-accounts").getByTestId("state-word")).toHaveText("No accounts");
   await expect(accountsFigure(page)).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "All engines are disabled fleet-wide" })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "All engines are off" })).toHaveCount(1);
   const section = page.locator("section#usage");
-  await expect(section.getByRole("heading", { name: "All engines are disabled fleet-wide" })).toBeVisible();
+  await expect(section.getByRole("heading", { name: "All engines are off" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("table")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Run credential check|More for the .* credential check/ })).toHaveCount(0);
   await expect(section.getByRole("link", { name: "Configure engines", exact: true })).toHaveAttribute("href", "/admin/engines");

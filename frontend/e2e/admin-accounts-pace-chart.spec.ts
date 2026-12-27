@@ -91,16 +91,17 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
     const panel = page.locator(`#pace-${engine}`);
     const chart = panel.getByTestId("pace-chart");
     await expect(chart.getByTestId("pace-chart-plot")).toBeVisible();
-    // One sentence instead of "Too hot · dry in 6 d": until when, how close to the next reset, which rate lasts.
-    await expect(panel.getByTestId("pace-summary")).toHaveText("Lasts until 6 Dec 2026, 06:48 CET, 9 h before Private resets. At up to 2.3 points/h it lasts through; the pool now uses 2.5 points/h.");
+    // One sentence instead of "Too hot · dry in 6 d": until when, how close to the next reset. The rates are figures below.
+    await expect(panel.getByTestId("pace-summary")).toHaveText("Lasts until 6 Dec 2026, 06:48 CET, 9 h before Private resets.");
+    await expect(figure(panel, "pace-now")).toHaveText("2.5% per hour");
     await expect(panel.getByTestId("pace-summary").locator("time")).toHaveAttribute("datetime", "2026-12-06T05:48:00.000Z");
     // Every account has a 5-hour reading here, so "Room now" counts them.
     await expect(figure(panel, "pace-room")).toHaveText("3 of 3 accounts");
-    // Every line is named with its value now; the average leads.
-    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49% now\s*$/, /^\s*Private\s*0%\s*$/, /^\s*Cod\s*95%\s*$/, /^\s*Bay\s*53%\s*$/]);
+    // Every line is named with its value now; the average leads, the accounts follow as in the table above.
+    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49% now\s*$/, /^\s*Bay\s*53%\s*$/, /^\s*Cod\s*95%\s*$/, /^\s*Private\s*0%\s*$/]);
     // The resets are named over their marks; the levels are in the readout and the table.
     const plot = chart.getByTestId("pace-chart-plot");
-    await expect(plot.locator("text[data-word=empty]")).toHaveText("Empty");
+    await expect(plot.locator("text[data-word=empty]")).toHaveText("Full");
     await expect(plot.locator("g[data-mark=past] text[data-mark-label]", { hasText: /^Cod$/ })).toHaveCount(1);
     // The reset the sentence names ("9 h before Private resets") carries its name where a name has room.
     if (width >= 640) await expect(plot.locator("g[data-mark=future] text[data-mark-label]", { hasText: /^Private$/ })).toHaveCount(1);
@@ -133,7 +134,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   // At a reset the readout says the level reached and what expired unused.
   const past = (await chart.locator("g[data-mark=past]", { has: page.locator("text", { hasText: /^Cod$/ }) }).locator("path").boundingBox())!;
   await page.mouse.move(past.x + past.width / 2, box.y + box.height / 2);
-  await expect(tip).toContainText("Reset: Cod ≥70% · 30 points expired");
+  await expect(tip).toContainText("Reset: Cod ≥70% · 30% went unused");
   await page.mouse.move(0, 0);
   await expect(tip).toHaveCount(0);
   // Keyboard: the chart is one time slider; arrows read the values out, and a hint says so.
@@ -144,7 +145,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, "normal-1440-light-keyboard.png") });
   await expect(slider).toHaveAttribute("aria-valuetext", /^Now, /);
   await page.keyboard.press("ArrowLeft");
-  await expect(slider).toHaveAttribute("aria-valuetext", /^30 Nov 2026, 07:00 CET: Average \d+%, Private 0%, Cod \d+%, Bay \d+%$/);
+  await expect(slider).toHaveAttribute("aria-valuetext", /^30 Nov 2026, 07:00 CET: Average \d+%, Bay \d+%, Cod \d+%, Private 0%$/);
   await page.keyboard.press("End");
   await expect(slider).toHaveAttribute("aria-valuetext", /forecast/);
   await page.keyboard.press("Escape");
@@ -161,8 +162,8 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   expect((await new AxeBuilder({ page }).include(`#pace-${engine}`).analyze()).violations).toEqual([]);
   // The band is a figure under the chart, always visible.
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeVisible();
-  // Both ends of an empty stretch are dates: two relative times would read the same.
-  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-dry").getByRole("listitem").first()).toHaveText(/^\d{1,2} Dec, \d\d:\d\d – \d{1,2} Dec, \d\d:\d\d CET$/);
+  // A stretch without room is two clock times, for two relative times would read the same; its one day stands once.
+  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-dry").getByRole("listitem").first()).toHaveText("6 Dec, 06:48 – 16:00 CET");
   // Tall viewport and scrolled: the whole opened panel, clear of the sticky top bar.
   await page.setViewportSize({ width: 1440, height: 2600 });
   await page.locator(`#pace-${engine}`).scrollIntoViewIfNeeded();
@@ -190,8 +191,8 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
 
 for (const [kind, expectation] of [
   ["no_reading", { legend: /Spare\s*not counted: no reading/, summary: /Not counted: Spare \(no reading\)\.$/ }],
-  ["empty", { legend: /Cod\s*95%/, summary: /^Lasts until .+, 36 h before Bay resets\./ }],
-  ["room", { legend: /Bay\s*53%/, summary: /^Lasts through\. At 0\.29 points\/h 108 points expire unused, the first 23 on Bay at its reset .+\. At least 1\.0 points\/h would use them\.$/ }],
+  ["empty", { legend: /Cod\s*95%/, summary: /^Lasts until .+, 36 h before Bay resets\.$/ }],
+  ["room", { legend: /Bay\s*53%/, summary: /^Lasts through\. 108% of one account will go unused, the first 23% on Bay at its reset .+\.$/ }],
   ["no_history", { legend: /Cod\s*95%/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
   ["no_history_kimi", { legend: /Cod\s*95%/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
 ] as const) {
@@ -211,7 +212,7 @@ for (const [kind, expectation] of [
       // Grok and Kimi keep only the newest reading; the key says so.
       if (kind === "no_history") await expect(panel.getByTestId("pace-chart-key")).toContainText("Grok keeps only the newest reading");
       if (kind === "no_history_kimi") await expect(panel.getByTestId("pace-chart-key")).toContainText(/Kimi( Code)? keeps only the newest reading/);
-      if (kind === "empty") await expect(panel.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" }).first()).toBeVisible();
+      if (kind === "empty") await expect(panel.getByTestId("pace-chart-plot").locator("text", { hasText: /^Full$/ }).first()).toBeVisible();
       // Without history "Now" sits far left: "measured" steps aside.
       await expectWordsApart(panel.getByTestId("pace-chart-plot"));
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -252,11 +253,11 @@ test("pace chart: a failed chart load keeps the pace and offers Retry", async ({
   const panel = page.locator(`#pace-${engine}`);
   await expect(panel.getByTestId("pace-chart-error")).toHaveText(/^\s*Could not load the quota chart: Chart unavailable\.\s*Retry chart\s*$/, { timeout: 15_000 });
   await expect(panel.getByRole("button", { name: "Retry chart" })).toBeVisible();
-  // Without the chart the verdict, its action and the facts lead; the "Pool empty" fact carries the answer.
+  // Without the chart the verdict, its action and the facts lead; the "All accounts full" fact carries the answer.
   // The operator's pool runs dry days out, after an account has refilled: Tight (D-17).
   await expect(panel.getByText("Tight", { exact: true })).toBeVisible();
   await expect(panel.getByTestId("pace-action")).toBeVisible();
-  await expect(panel.getByTestId("pace-facts")).toContainText("Pool empty");
+  await expect(panel.getByTestId("pace-facts")).toContainText("All accounts full");
   await panel.screenshot({ path: shot(testInfo, "chart-error-1440-light.png") });
 });
 
@@ -288,6 +289,24 @@ test("pace chart: loading keeps the answer first, and a failed chart refresh is 
   await expect(panel.getByTestId("pace-chart-stale")).toHaveCount(0);
   // The button is gone after a successful retry; focus lands on the chart inside the panel.
   await expect(panel.getByRole("slider")).toBeFocused();
+});
+
+test("the legend and the readout name the accounts in the order of the table above", async ({ page }) => {
+  const engine = await serve(page, "normal");
+  // The table goes by the next weekly reset, the server's answer by account.
+  const accounts = [[1, "Private", 2], [2, "Cod", 1], [3, "Bay", 3]].map(([id, name, days]) => {
+    const row = account(id as number, engine, name as string, 50);
+    return { ...row, usage: { ...row.usage, weekly_resets_at: new Date(Date.now() + (days as number) * 86_400_000).toISOString() } };
+  });
+  await page.route("**/admin/accounts", (route) => ["fetch", "xhr"].includes(route.request().resourceType()) ? route.fulfill({ json: { status: "ok", data: { accounts } } }) : route.fallback());
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/admin/accounts?engine=${engine}`);
+  await expect(page.getByTestId("account-row")).toContainText(["Cod", "Private", "Bay"]);
+  const chart = page.locator(`#pace-${engine}`).getByTestId("pace-chart");
+  await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/Average/, /Cod/, /Private/, /Bay/]);
+  await chart.getByRole("slider").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(chart.getByTestId("pace-chart-tip").getByRole("listitem")).toHaveText([/Average/, /Cod/, /Private/, /Bay/]);
 });
 
 test("the accounts table leads; the pace forecast is always drawn under its verdict", async ({ page }) => {

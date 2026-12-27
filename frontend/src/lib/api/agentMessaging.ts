@@ -230,7 +230,7 @@ export function agentAddressIneligibleReasonLabel(reason: string | null): string
   if (reason === "insecure_window_closed") {
     return "Untrusted host without open access";
   }
-  if (reason === "engine_disabled") return "Address engine is disabled on this host";
+  if (reason === "engine_disabled") return "Its engine is off on this host";
   return "Address is not eligible";
 }
 

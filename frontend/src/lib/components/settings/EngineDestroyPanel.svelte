@@ -11,7 +11,7 @@
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { destroyGroups, destroyHostSteps, destroySummary, type DestroyHost } from "./engine-destroy-steps.ts";
+  import { destroyGroups, destroyHostSteps, destroySummary, purgeSummary, type DestroyHost, type PurgeResult } from "./engine-destroy-steps.ts";
 
   let { engine }: { engine: Engine } = $props();
   // Mounted once per engine; it never changes engine in place.
@@ -28,6 +28,7 @@
   const unfinished = $derived(progress ? progress.counts.pending + progress.counts.running + progress.counts.failed : 0);
   const locked = $derived(!$authStore.can("settings.manage") || !query.isSuccess || mutation.isPending);
   const failure = $derived(mutation.error?.message ?? null);
+  const purged = $derived(mutation.isSuccess && mutation.variables.action === "purge" ? purgeSummary(mutation.data as PurgeResult, label) : "");
   function open(question: "request" | "purge") { mutation.reset(); ask = question; }
 </script>
 
@@ -65,6 +66,7 @@
         </MoreOptions>
       {/if}
       <Button variant="outline" size="sm" class="text-destructive hover:text-destructive" disabled={locked} onclick={() => open("purge")}>{unfinished ? "Force purge server data" : "Purge server data"}</Button>
+      <p class="text-body-sm text-muted-foreground empty:hidden" role="status">{purged}</p>
     {/if}
   </SettingsRow>
 </SettingsGroup>
@@ -78,6 +80,6 @@
 <ConfirmDialog
   open={ask === "purge"} title="{unfinished ? 'Force purge' : 'Purge'} {label} server data?" destructive confirmLabel={unfinished ? "Force purge" : "Purge"}
   description="{unfinished ? `${unfinished} ${unfinished === 1 ? 'host has' : 'hosts have'} not finished removing ${label}. ` : ''}The stored {label} accounts and sign-ins are deleted on the server. This cannot be undone."
-  busy={mutation.isPending} error={failure}
+  requireText={which} requireTextLabel="Type the engine's name to confirm" busy={mutation.isPending} error={failure}
   onConfirm={() => mutation.mutate({ engine: which, action: "purge", force: unfinished > 0 })} onClose={() => (ask = null)}
 />

@@ -1,4 +1,5 @@
-/** One list for a project's notes and files, with a kind filter and search, and how a file is read. No Svelte, so it is unit-testable. */
+/** One list for a project's notes and files, with a kind filter and search, how a file is read, and a save that came too late. No Svelte, so it is unit-testable. */
+import { ApiError } from "#lib/api/client.ts";
 import type { ProjectFileMetadata, ProjectNote } from "#lib/api/types.ts";
 
 export type KindFilter = "all" | "notes" | "files";
@@ -46,4 +47,13 @@ export function readingOf(file: { stored_name: string; mime_type?: string | null
   if (file.content_encoding === "utf8") return file.mime_type === "text/markdown" || /\.(md|markdown)$/i.test(file.stored_name) ? "markdown" : "text";
   if (file.content_encoding !== "base64") return null;
   return /^image\/(png|jpeg|gif|webp|avif)$/.test(file.mime_type ?? "") ? "image" : "bytes";
+}
+
+export const sameText = (a: object, b: object): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** The save was refused because somebody else saved this document first; `at` says when. */
+export function savedMeanwhile(error: unknown): { at: string | null } | null {
+  if (!(error instanceof ApiError) || !/^project_(note|file)_conflict$/.test(error.code ?? "")) return null;
+  const at = (error.body as { updated_at?: unknown } | null | undefined)?.updated_at;
+  return { at: typeof at === "string" ? at : null };
 }

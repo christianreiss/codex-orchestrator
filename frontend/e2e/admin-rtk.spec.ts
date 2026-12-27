@@ -61,12 +61,15 @@ for (const dark of [false, true]) test(`RTK host inheritance, unavailable status
   await expect(section).toContainText('Fleet default');
   await section.getByRole('button',{name:'Command output filtering',exact:true}).click();
   await expect(section.getByTestId('rtk-codex')).toContainText('Previous policy reported; awaiting sync');
-  await expect(section.getByTestId('rtk-claude')).toContainText('Not reported');
+  // The version tells hosts apart; without a report the line says how to get one.
+  await expect(section.getByTestId('rtk-codex')).toContainText('RTK 1.2.0');
+  await expect(section.getByTestId('rtk-claude')).toContainText('Not reported. Run cxx sync on the host, then start a new session.');
   const select=section.getByRole('combobox',{name:'claude output filtering'});
   await select.focus(); await page.keyboard.press('Enter');
   await page.getByRole('option',{name:'Off',exact:true}).click();
   await expect(select).toHaveText('Off');
   await expect(section.getByTestId('rtk-claude')).toContainText('Off, set for this host');
+  await expect(section.getByTestId('rtk-claude')).not.toContainText('cxx sync');
   await select.click(); await page.getByRole('option',{name:'Fleet default (on)',exact:true}).click();
   await expect(select).toHaveText('Fleet default (on)');
   await expect(section.getByTestId('rtk-claude')).toContainText('On, as the fleet');

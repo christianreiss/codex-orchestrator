@@ -76,6 +76,8 @@
   const days = $derived(byDay(shown?.data.rows ?? []));
   const total = $derived(shown?.data.total ?? 0);
   const pageCount = $derived(pageCountFor(total));
+  /** Nothing to search or filter: the whole log is empty, or it could not be loaded. A search being cleared keeps its field. */
+  const bare = $derived(!feed.active && searched === feed.q && (shown?.key === key ? !total : query.isError && !shown));
   const amount = $derived(`${total.toLocaleString()} ${total === 1 ? "change" : "changes"}`);
   const since = $derived(shown?.data.oldestAt ? new Date(shown.data.oldestAt).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : null);
   // A prefix carried in from an old link stays selectable even if nothing matches it any more.
@@ -88,21 +90,23 @@
 
 <EventFeed page={Math.min(feed.page, pageCount)} {pageCount} onPage={(next) => { feed.page = next; scroller()?.scrollTo({ top: 0 }); }}>
   {#snippet filters()}
-    <Toolbar bind:search={feed.q} searchPlaceholder="Search changes" count={feed.active && shown ? amount : undefined}>
-      {#snippet filters()}
-        <FilterMenu active={feed.set} onClear={() => feed.clearSet()}>
-          <div>
-            <p class="section-label mb-1.5">What</p>
-            <SimpleSelect class="w-full" aria-label="What" bind:value={feed.action} options={[{ value: "", label: "Everything" }, ...groups.map((group) => ({ value: group.value, label: `${groupLabel(group.value)} (${group.count})` }))]} />
-          </div>
-          <div>
-            <p class="section-label mb-1.5">Host</p>
-            <SimpleSelect class="w-full" aria-label="Host" bind:value={feed.host} options={hostOptions} />
-          </div>
-          <FilterOptions label="When" options={TIME_WINDOWS} value={feed.window} onChange={(value) => (feed.window = value)} />
-        </FilterMenu>
-      {/snippet}
-    </Toolbar>
+    {#if !bare}
+      <Toolbar bind:search={feed.q} searchPlaceholder="Search changes" count={feed.active && shown ? amount : undefined}>
+        {#snippet filters()}
+          <FilterMenu active={feed.set} onClear={() => feed.clearSet()}>
+            <div>
+              <p class="section-label mb-1.5">What</p>
+              <SimpleSelect class="w-full" aria-label="What" bind:value={feed.action} options={[{ value: "", label: "Everything" }, ...groups.map((group) => ({ value: group.value, label: `${groupLabel(group.value)} (${group.count})` }))]} />
+            </div>
+            <div>
+              <p class="section-label mb-1.5">Host</p>
+              <SimpleSelect class="w-full" aria-label="Host" bind:value={feed.host} options={hostOptions} />
+            </div>
+            <FilterOptions label="When" options={TIME_WINDOWS} value={feed.window} onChange={(value) => (feed.window = value)} />
+          </FilterMenu>
+        {/snippet}
+      </Toolbar>
+    {/if}
   {/snippet}
 
   {#if query.isError}

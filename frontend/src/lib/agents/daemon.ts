@@ -79,10 +79,23 @@ export function daemonLiveness(remote: RemoteSession, bound: AgentSessionRow | u
   return ["working", "listening", "idle"].includes(presence) ? "live" : "offline";
 }
 
+const startsOff = (host: DaemonHost) => !host.enabled || !!host.deadline_expired;
+
+/**
+ * The hosts an agent can be started on, and the ones left out because remote starts are off there: turned off, or
+ * never turned on (such a host has no daemon row). A host that was asked for stays in the list, with its reason.
+ */
+export function startHosts(daemons: DaemonHost[], fleet: { id: number; fqdn: string }[], chosen: number) {
+  const listed = daemons.filter((host) => !startsOff(host) || host.host_id === chosen);
+  const all = new Map([...daemons.map((host) => [host.host_id, host.fqdn ?? "Unknown host"] as const), ...fleet.map((host) => [host.id, host.fqdn] as const)]);
+  for (const host of listed) all.delete(host.host_id);
+  return { listed, off: [...all].map(([id, fqdn]) => ({ id, fqdn })) };
+}
+
 /** Why a host takes no work now; empty when it does. */
 export function hostBlockReason(host: DaemonHost | undefined): string {
   if (!host) return "Choose a host.";
-  if (!host.enabled || host.deadline_expired) return "Remote starts are disabled on this host.";
+  if (startsOff(host)) return "Remote starts are off on this host.";
   if (host.access?.allowed === false) return "Host access is closed. Enable access on the host page.";
   if (host.health.state === "red" || host.health.state === "disabled") return "The host is unavailable. Check its connection on the host page.";
   return "";

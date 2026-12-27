@@ -46,8 +46,10 @@ export const createUserSchema = z
   });
 
 // The update route patches: every field of its schema is optional, and the
-// sheet omits the ones left blank, so edit keeps the empty-string escape hatch.
-export const editUserSchema = z
+// sheet omits the ones left blank. So somebody without a name or an email can
+// still get another role; one that is `stored` would stay without a word when
+// it is cleared, and is asked for instead.
+export const editUserSchema = (stored: { name?: string | null; email?: string | null }) => z
   .object({
     ...baseShape,
     name: z
@@ -64,6 +66,8 @@ export const editUserSchema = z
     password: z.string().optional().default(""),
     password_confirm: z.string().optional().default(""),
   })
+  .refine((data) => data.name || !stored.name?.trim(), { message: "Name is required", path: ["name"] })
+  .refine((data) => data.email || !stored.email?.trim(), { message: "Email is required", path: ["email"] })
   .refine((data) => !data.password || isValidPassword(data.password), {
     message: PASSWORD_POLICY_TEXT,
     path: ["password"],

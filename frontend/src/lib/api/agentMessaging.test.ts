@@ -116,7 +116,7 @@ describe("Agent Messaging query builders", () => {
     );
     assert.equal(
       messaging.agentAddressIneligibleReasonLabel("engine_disabled"),
-      "Address engine is disabled on this host",
+      "Its engine is off on this host",
     );
     assert.equal(messaging.agentAddressIneligibleReasonLabel("future_reason"), "Address is not eligible");
     assert.equal(messaging.agentAddressIneligibleReasonLabel(null), null);

@@ -19,7 +19,7 @@
   async function setCreateOpen(next: boolean) { if (next || ((await form?.mayClose()) ?? true)) createOpen = next; }
 </script>
 
-{#if !memories.query.data || memories.matchCount > 0 || memories.hasFilters || memories.hiddenCount > 0}
+{#if memories.query.isPending || memories.matchCount > 0 || memories.hasFilters || memories.hiddenCount > 0}
   <Toolbar bind:search={memories.searchInput} searchPlaceholder="Search memories" count={memories.hasFilters && memories.query.data ? `${memories.matchCount.toLocaleString()} found` : undefined}>
     {#snippet filters()}<MemoryFilters state={memories} />{/snippet}
   </Toolbar>

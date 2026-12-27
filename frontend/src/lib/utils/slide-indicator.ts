@@ -16,16 +16,22 @@ export interface SlideOptions {
 export function slideIndicator(host: HTMLElement, options: SlideOptions) {
   let { active, mark } = options;
   let placed = false;
-  let watched: Element | null = null;
+  /** What can move the mark: the host, the active item and everything beside it. A heading that grows above moves the item without resizing it. */
+  let watched = new Set<Element>();
+
+  function watch(item: Element | null): void {
+    const next = new Set<Element>([host, ...host.children]);
+    if (mark) next.delete(mark);
+    if (item) next.add(item);
+    for (const element of watched) if (!next.has(element)) sizes.unobserve(element);
+    for (const element of next) if (!watched.has(element)) sizes.observe(element);
+    watched = next;
+  }
 
   function place(): void {
     if (!mark) return;
     const item = host.querySelector<HTMLElement>(active);
-    if (item !== watched) {
-      if (watched) sizes.unobserve(watched);
-      if (item) sizes.observe(item);
-      watched = item;
-    }
+    watch(item);
     if (!item || !item.offsetWidth) {
       mark.style.opacity = "0";
       placed = false;
@@ -46,7 +52,6 @@ export function slideIndicator(host: HTMLElement, options: SlideOptions) {
   }
 
   const sizes = new ResizeObserver(place);
-  sizes.observe(host);
   const changes = new MutationObserver(place);
   changes.observe(host, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-state", "aria-pressed", "aria-current", "aria-selected"] });
   place();

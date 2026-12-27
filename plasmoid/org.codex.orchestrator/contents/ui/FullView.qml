@@ -46,7 +46,7 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 text: app.disconnecting === modelData
                     ? i18n("Disconnected locally. Checking revocation at %1…", modelData)
-                    : i18n("Server revocation could not be confirmed. Check the KDE Plasma device in Account at %1 and revoke it if still active.", modelData)
+                    : i18n("Server revocation could not be confirmed. Check the KDE Plasma device in My account at %1 and revoke it if still active.", modelData)
             }
             PlasmaComponents.Button {
                 visible: app.disconnecting !== modelData
@@ -65,7 +65,7 @@ ColumnLayout {
         PlasmaComponents.Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: i18n("Pair this widget: in the dashboard open Account → Companion devices, create a pairing code and paste its JSON here.")
+            text: i18n("Pair this widget: in the console open My account → Companion devices, create a pairing code and paste its JSON here.")
         }
         PlasmaComponents.TextField { id: pairInput; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: i18n("Pairing JSON or token") }
         PlasmaComponents.TextField { id: serverInput; Layout.fillWidth: true; placeholderText: i18n("Server URL (only if you paste a bare token)"); text: Plasmoid.configuration.serverUrl }

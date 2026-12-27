@@ -1,8 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { versions } from '../db/schema.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { stageDelete } from '../control-plane/state/rows.js';
 import {
+  newestAgentDocument,
+  prunableAgentDocuments,
   servedAgentDocument,
   stageAgentDocumentMode,
   pruneAgentDocuments,
@@ -20,6 +23,7 @@ import {
   renderAgentPolicyBase,
   type AgentPolicyComposition,
 } from './agent-policy-composer.js';
+import { assertExpectedRevision } from './document-revision.js';
 import { sha256Hex } from '../security/hash.js';
 
 export const AGENTS_MODE_LATEST = 'latest';
@@ -43,6 +47,15 @@ export interface AgentsVersionPayload {
   builder_mode: boolean;
 }
 
+export interface AgentsDocumentBody {
+  id: number;
+  sha256: string;
+  updated_at: string;
+  size_bytes: number;
+  content: string;
+  builder_state: AgentPolicyComposition | null;
+}
+
 export interface AgentsAdminView {
   status: 'ok' | 'missing';
   mode: string;
@@ -50,12 +63,18 @@ export interface AgentsAdminView {
   active_id: number | null;
   served_id: number | null;
   latest_id: number | null;
+  /** The version the next edit starts from; an editor sends it back as `expected_revision`. */
+  revision: string | null;
   backup_limit: number | null;
+  /** How many versions the retention limit counts: all but those an engine or a host is held to. */
+  prunable_count: number;
   sha256?: string;
   updated_at?: string | null;
   size_bytes?: number;
   content?: string;
   builder_state?: AgentPolicyComposition | null;
+  /** The newest version in full, only while hosts are locked to an older one: the fields above are theirs. */
+  newest?: AgentsDocumentBody;
   builder_catalog: ReturnType<typeof agentPolicyCatalog>;
   versions: AgentsVersionPayload[];
 }
@@ -68,6 +87,12 @@ export interface AgentsStoreResult {
   size_bytes: number;
   pruned_count: number;
 }
+
+/** What the next store replaces, named by its id: versions are never edited in place. */
+const rulesRevision = (state: OwnerStateSnapshot, engine: Engine): string | null => {
+  const newest = newestAgentDocument(state, engine);
+  return newest ? String(newest.id) : null;
+};
 
 function assertSha(sha: unknown, allowNull = true): void {
   if (sha === null || sha === undefined) {
@@ -104,6 +129,23 @@ export class AgentsService {
     const body = owner.state.snapshot().content('agentsDocuments', metadata.id, 'body');
     if (typeof body !== 'string') throw new Error('Current agent document missing from owner state');
     return { ...metadata, body };
+  }
+
+  /** The newest version in full when hosts are locked to an older one, which is what `served` holds then. */
+  private newerThan(servedId: number, engine: Engine): AgentsDocumentBody | undefined {
+    const state = ownerRuntimeFor(this.db).state.snapshot(),
+      newest = newestAgentDocument(state, engine);
+    if (!newest || newest.id === servedId) return undefined;
+    const body = state.content('agentsDocuments', newest.id, 'body');
+    if (typeof body !== 'string') throw new Error('Newest agent document missing from owner state');
+    return {
+      id: newest.id,
+      sha256: newest.sha256 ?? sha256Hex(body),
+      updated_at: newest.updatedAt,
+      size_bytes: Buffer.byteLength(body, 'utf8'),
+      content: body,
+      builder_state: (newest.builderState as AgentPolicyComposition | null) ?? null,
+    };
   }
 
   private async readState(engine: Engine = ENGINE_CODEX): Promise<{
@@ -161,6 +203,9 @@ export class AgentsService {
     const served = await this.resolveServed(engine);
     const versions = await this.listVersions(50);
     const backupLimit = await this.backupLimitGetter();
+    const snapshot = ownerRuntimeFor(this.db).state.snapshot();
+    const revision = rulesRevision(snapshot, engine);
+    const prunableCount = prunableAgentDocuments(snapshot).length;
 
     const versionPayloads = versions.map(
       (v): AgentsVersionPayload => ({
@@ -184,13 +229,16 @@ export class AgentsService {
         active_id: state.activeDocumentId,
         served_id: null,
         latest_id: latest ? latest.id : null,
+        revision,
         backup_limit: backupLimit,
+        prunable_count: prunableCount,
         builder_state: null,
         builder_catalog: agentPolicyCatalog(),
         versions: versionPayloads,
       };
     }
 
+    const newest = this.newerThan(served.id, engine);
     return {
       status: 'ok',
       mode: state.mode,
@@ -198,12 +246,15 @@ export class AgentsService {
       active_id: state.activeDocumentId,
       served_id: served.id,
       latest_id: latest ? latest.id : null,
+      revision,
       backup_limit: backupLimit,
+      prunable_count: prunableCount,
       sha256: served.sha256 ?? sha256Hex(served.body),
       updated_at: served.updatedAt,
       size_bytes: Buffer.byteLength(served.body, 'utf8'),
       content: served.body,
       builder_state: (served.builderState as AgentPolicyComposition | null) ?? null,
+      ...(newest ? { newest } : {}),
       builder_catalog: agentPolicyCatalog(),
       versions: versionPayloads,
     };
@@ -252,6 +303,7 @@ export class AgentsService {
     composition: unknown,
     sourceHostId: number | null = null,
     rawEngine: unknown = ENGINE_CODEX,
+    expectedRevision?: unknown,
   ): Promise<AgentsStoreResult> {
     const rendered = renderAgentPolicyBase(composition);
     const engine: Engine = parseEngine(rawEngine, ENGINE_CODEX);
@@ -261,6 +313,7 @@ export class AgentsService {
       sourceHostId,
       engine,
       rendered.composition,
+      expectedRevision,
     );
   }
 
@@ -269,6 +322,8 @@ export class AgentsService {
     providedSha: unknown,
     sourceHostId: number | null = null,
     rawEngine: unknown = ENGINE_CODEX,
+    /** See document-revision.ts. */
+    expectedRevision?: unknown,
   ): Promise<AgentsStoreResult> {
     if (typeof content !== 'string') {
       throw new ValidationError('content is required', { param: 'content' });
@@ -284,7 +339,7 @@ export class AgentsService {
     ) {
       throw new ValidationError('sha256 does not match AGENTS.md contents', { param: 'sha256' });
     }
-    return await this.storeDocument(body, sha, sourceHostId, engine, null);
+    return await this.storeDocument(body, sha, sourceHostId, engine, null, expectedRevision);
   }
 
   private async storeDocument(
@@ -293,6 +348,7 @@ export class AgentsService {
     sourceHostId: number | null,
     engine: Engine,
     builderState: AgentPolicyComposition | null,
+    expectedRevision: unknown,
   ): Promise<AgentsStoreResult> {
     const owner = ownerRuntimeFor(this.db);
     const limit = await this.backupLimitGetter();
@@ -302,6 +358,7 @@ export class AgentsService {
       kind: 'agents.store',
       payload: { sha, engine, sourceHostId },
       prepare: (ctx) => {
+        assertExpectedRevision(expectedRevision, rulesRevision(ctx.snapshot, engine));
         const existing = [...ctx.snapshot.table('agentsDocuments').by('engine', engine)].sort(
           (a, b) => b.id - a.id,
         )[0];

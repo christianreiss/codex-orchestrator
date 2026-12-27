@@ -132,7 +132,7 @@ const STATES: State[] = [
   {
     name: "a plan with a decision", path: `/admin/plans/${PLAN_ID}`,
     answer: (path, body) => path.startsWith("/admin/board/op/") ? boardFixture(path, body, boardData(), { inbox: "full" }) : planFixture(path),
-    show: (page) => expect(page.getByRole("region", { name: "Needs you" }).getByRole("button", { name: "Rotate now", exact: true })).toBeVisible(),
+    show: (page) => expect(page.getByRole("region", { name: "Needs you" }).getByRole("button", { name: "Rotate now recommended", exact: true })).toBeVisible(),
   },
   { name: "the menu of a run", path: `/admin/workflows/runs/${RUN_ID}`, answer: (path) => workflowFixture(path), show: async (page) => { await page.getByRole("button", { name: "More run actions" }).click(); await expect(page.getByRole("menuitem").first()).toBeVisible(); } },
   {
@@ -183,8 +183,8 @@ const STATES: State[] = [
   },
   { name: "the password form", path: "/admin/account", show: async (page) => { await page.getByRole("button", { name: "Password", exact: true }).click(); await expect(page.getByLabel("Current password", { exact: true })).toBeVisible(); } },
   {
-    name: "a choice that was not saved", path: "/admin/account", before: refuse("**/admin/theme"),
-    show: async (page) => { await page.getByRole("radio", { name: "System", exact: true }).click({ force: true }); await page.getByRole("radio", { name: "Dark", exact: true }).click({ force: true }); await expect(page.locator("#appearance").getByRole("alert")).toBeVisible(); },
+    name: "a choice that was not saved", path: "/admin/settings?group=terminal", before: refuse("**/admin/launch-picker"),
+    show: async (page) => { await page.getByRole("switch", { name: "Model picker at the start" }).click(); await expect(page.locator("#launch-picker").getByRole("alert")).toBeVisible(); },
   },
   {
     name: "a wrong password", path: "/admin/login", answer: signedOut, before: (page) => page.route("**/admin/auth/login", (route) => route.request().method() === "POST" ? route.fulfill({ status: 401, json: { status: "error", message: "Wrong username or password" } }) : route.fallback()),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { compareGrouped, hostGroup } from "./host-groups.ts";
+import { hostGroup, sortGrouped } from "./host-groups.ts";
 import type { AttentionItem } from "./hostAttention";
 
 const request: AttentionItem = { id: "access-request", text: "Waiting for your approval to connect", action: "Review request", hint: "", fix: "review-access" };
@@ -13,14 +13,14 @@ describe("host groups", () => {
     assert.equal(hostGroup("online"), "online");
     assert.equal(hostGroup("auth-missing"), "online");
   });
-  it("orders groups, then the access request, then a host to install, then by name", () => {
-    const rows = [
-      { name: "b.online", items: [], group: hostGroup("online") },
-      { name: "a.offline", items: [], group: hostGroup("offline") },
-      { name: "c.new", items: [install], group: hostGroup("not-installed") },
-      { name: "y.request", items: [request], group: hostGroup("online") },
-      { name: "z.request", items: [request], group: hostGroup("offline") },
-    ];
-    assert.deepEqual(rows.sort(compareGrouped).map((row) => row.name), ["z.request", "c.new", "a.offline", "y.request", "b.online"]);
+  const row = (fqdn: string, kind: Parameters<typeof hostGroup>[0], items: AttentionItem[] = []) => ({ host: { fqdn }, items, group: hostGroup(kind) });
+  const names = (rows: ReturnType<typeof row>[]) => sortGrouped(rows).map((entry) => entry.host.fqdn);
+  it("puts Offline before Online, and inside a group what needs you, then the name", () => {
+    assert.deepEqual(names([row("b.online", "online"), row("a.offline", "offline"), row("c.new", "not-installed", [install]), row("a.online", "online")]), ["c.new", "a.offline", "a.online", "b.online"]);
+  });
+  it("puts the group with a waiting access request first", () => {
+    assert.deepEqual(names([row("a.offline", "offline"), row("c.new", "not-installed", [install]), row("b.online", "online"), row("y.request", "online", [request])]), ["y.request", "b.online", "c.new", "a.offline"]);
+    // Requests in both groups: the usual order.
+    assert.deepEqual(names([row("y.request", "online", [request]), row("a.offline", "offline"), row("z.request", "offline", [request])]), ["z.request", "a.offline", "y.request"]);
   });
 });

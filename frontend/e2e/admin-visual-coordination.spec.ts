@@ -91,8 +91,8 @@ for (const width of [320, 1440]) {
     await page.goto("/admin/projects/fleet-console/board?view=board&lane=coding");
     const held = page.locator('[data-lane="coding"] [data-card="2"]');
     await held.scrollIntoViewIfNeeded();
-    // A lease names its holder and role; a disconnected holder's lease says when it lapses, in plain words.
-    await expect(held.getByText(/^Vivien · code · Lapses /)).toBeVisible();
+    // A lease names its holder and role; a disconnected holder's lease says when it ends, in plain words.
+    await expect(held.getByText(/^Vivien · code · Hold ends /)).toBeVisible();
 
     await page.goto("/admin/projects/fleet-console/board?view=board&lane=questions");
     const due = page.locator('[data-lane="questions"] [data-card="3"]').getByText(/^Due /);

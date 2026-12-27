@@ -4,6 +4,7 @@
    * (release version, feedback, reason …), or a manager's correction outside the rules with its reason.
    * One request carries all of it, so the fields and the move are saved together or not at all.
    */
+  import { untrack } from "svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
@@ -12,7 +13,7 @@
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { runBoardWrite, type AllowedAction, type BoardColumn, type CardDetail, type FieldError } from "#lib/api/board.ts";
-  import { CARD_FIELDS, CARD_TYPE_OPTIONS, PARAM_FIELDS, fieldErrorMap, missingCardFields, newRequestId, refusalSentence } from "./board-model.ts";
+  import { CARD_FIELDS, CARD_TYPE_OPTIONS, PARAM_FIELDS, conflictOf, fieldErrorMap, missingCardFields, newRequestId, refusalSentence } from "./board-model.ts";
 
   type Props = {
     open: boolean;
@@ -31,6 +32,8 @@
   let fields = $state<Record<string, string>>({});
   let target = $state("");
   let requestId: string | null = null;
+  /** The card as it stood when the dialog opened: somebody's change in between is refused, not written over. */
+  let revision = 0;
   let busy = $state(false);
   let refusal = $state<string | null>(null);
   /** What the rule asks for: known before the first try, or what the server answered to one. */
@@ -43,15 +46,18 @@
   /** Checks and approvals are recorded by whoever does that step, not in this dialog. */
   const elsewhere = $derived(needs.filter((need) => { const key = need.field.replace(/^(patch|params)\./, ""); return key !== "target" && !missingFields.includes(key) && !paramKeys.includes(key); }));
 
-  // A new dialog is a new intent: fresh inputs and a fresh request id.
+  // A new dialog is a new intent: fresh inputs and a fresh request id. A refresh of the card while it is open is not one.
   $effect(() => {
     if (!open) return;
-    params = {};
-    fields = Object.fromEntries(missingFields.map((key) => [key, card && card[key as keyof CardDetail] != null ? String(card[key as keyof CardDetail]) : ""]));
-    target = "";
-    requestId = newRequestId();
-    refusal = null;
-    needs = action?.missing ?? [];
+    untrack(() => {
+      params = {};
+      fields = Object.fromEntries(missingFields.map((key) => [key, card && card[key as keyof CardDetail] != null ? String(card[key as keyof CardDetail]) : ""]));
+      target = "";
+      requestId = newRequestId();
+      revision = card?.revision ?? 0;
+      refusal = null;
+      needs = action?.missing ?? [];
+    });
   });
 
   const title = $derived(correction ? `Correct the lane of #${card?.number ?? ""}` : `${action?.label ?? "Move"}: #${card?.number ?? ""}`);
@@ -76,7 +82,7 @@
     const result = await runBoardWrite<CardDetail>("board_card_transition", {
       slug,
       card: card.id,
-      expected_revision: card.revision,
+      expected_revision: revision,
       to,
       ...(Object.keys(sent).length ? { params: sent } : {}),
       ...(Object.keys(patch).length ? { patch } : {}),
@@ -85,7 +91,12 @@
     busy = false;
     if (result.ok) { requestId = null; open = false; onDone(result.value.result); return; }
     needs = result.error?.field_errors ?? [];
-    refusal = (refusalSentence(result.error, nameOf) ?? result.message) + (result.uncertain ? " Try again: the move is not made twice." : "");
+    const conflict = conflictOf(result.error);
+    // Sent again after this sentence, the move is made knowing of the change.
+    if (conflict) revision = conflict.currentRevision;
+    refusal = conflict
+      ? `${conflict.by && nameOf ? nameOf(conflict.by) : "Somebody"} changed this card meanwhile. Look at it first, or send this again.`
+      : (refusalSentence(result.error, nameOf) ?? result.message) + (result.uncertain ? " Try again: the move is not made twice." : "");
     // A refusal is a new decision; an unconfirmed send keeps its id so the retry cannot move twice.
     if (!result.uncertain) requestId = newRequestId();
   }

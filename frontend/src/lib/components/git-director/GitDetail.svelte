@@ -5,7 +5,8 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
-  import { agentLabel, decisionWords, endState, mergeName, mergeState, plainReason, repoName, rowAgent, staleLabel, type GitRow, type GitSelection } from "./git-rows";
+  import Branches from "./Branches.svelte";
+  import { agentLabel, decisionWords, endState, holderOf, mergeState, plainReason, repoName, rowAgent, sourceBranch, staleLabel, type GitRow, type GitSelection } from "./git-rows";
 
   type Props = {
     open: boolean;
@@ -25,12 +26,16 @@
   const lease = $derived(row?.kind === "lease" ? row.lease : null);
   const ended = $derived(row?.kind === "recent" ? row.request : null);
   const request = $derived(lease ?? ended);
-  const title = $derived(!row ? "No longer listed" : request ? mergeName(row.clone, request) : (agent?.task ?? agent?.branch ?? "Detached worktree"));
   const now = $derived(row && lease ? mergeState(row.clone, lease) : null);
   const end = $derived(ended && endState(ended));
   const reason = $derived(request ? plainReason(request.reason) : null);
+  /** While another merge holds the branch the server lets nobody past it: the way there is to deny that one. */
+  const allowable = $derived(!!row && lease?.verdict === "wait" && !holderOf(row.clone, lease));
 </script>
 
+{#snippet copied(label: string, value: string, shown = value)}
+  <Fact {label}><span class="flex items-start gap-1"><span class="min-w-0 break-all font-mono text-body-sm">{shown}</span><CopyButton {value} variant="ghost" size="icon-sm" class="-my-1.5 shrink-0" subject={label.toLowerCase()} toastMessage={`${label} copied`} /></span></Fact>
+{/snippet}
 {#snippet files(label: string, paths: readonly string[], none: string)}
   <Fact {label}>{#each paths as path (path)}<span class="block break-all font-mono text-body-sm">{path}</span>{:else}<span class="text-muted-foreground">{none}</span>{/each}</Fact>
 {/snippet}
@@ -38,7 +43,9 @@
 <Sheet.Root {open} onOpenChange={(next) => { if (!next) onClose(); }}>
   <Sheet.Content side="right" class="flex w-full flex-col gap-5 sm:max-w-xl">
     <Sheet.Header>
-      <Sheet.Title class={["[overflow-wrap:anywhere]", request && "font-mono text-body-lg"]}>{title}</Sheet.Title>
+      <Sheet.Title class={["[overflow-wrap:anywhere]", request && "font-mono text-body-lg"]}>
+        {#if !row}No longer listed{:else if request}<Branches from={sourceBranch(row.clone, request)} into={request.target_branch} />{:else}{agent?.task ?? agent?.branch ?? "Detached worktree"}{/if}
+      </Sheet.Title>
       <Sheet.Description>{#if row}{repoName(row.clone.repo_root)} on {row.clone.fqdn ?? `host ${row.clone.host_id}`}{:else}It ended or was released.{/if}</Sheet.Description>
     </Sheet.Header>
 
@@ -62,11 +69,12 @@
       <Facts>
         <Fact label="Agent">{#if agent}<span class="flex items-baseline gap-1.5">{#if agent.engine}<EngineMark engine={agent.engine} labelled class="self-center" />{/if}<span class="min-w-0 [overflow-wrap:anywhere]">{agentLabel(agent)}{#if agent.agent_name}<span class="text-muted-foreground">{" "}as {agent.username}</span>{/if}</span></span>{:else}—{/if}</Fact>
         {#if request && agent?.task}<Fact label="Task" value={agent.task} />{/if}
-        {#if !request}<Fact label="Branch" mono value={`${agent?.branch ?? "Detached"}${worktree?.target_branch ? ` → ${worktree.target_branch}` : ""}`} />{/if}
+        {#if !request}<Fact label="Branch" mono><Branches from={agent?.branch ?? "Detached"} into={worktree?.target_branch} /></Fact>{/if}
         {#if request}{@render files("Same files", request.overlap, "None")}{/if}
         {#if worktree}{@render files("Will change", worktree.declared_paths, "Not declared")}{/if}
-        {#if agent}<Fact label="Worktree"><span class="flex items-start gap-1"><span class="min-w-0 break-all font-mono text-body-sm">{agent.worktree_path}</span><CopyButton value={agent.worktree_path} variant="ghost" size="icon-sm" class="-my-1.5 shrink-0" aria-label="Copy worktree path" toastMessage="Path copied" /></span></Fact>{/if}
-        {#if worktree?.head_sha}<Fact label="Commit" mono value={worktree.head_sha.slice(0, 12)} />{/if}
+        {#if agent}{@render copied("Worktree", agent.worktree_path)}{/if}
+        {#if worktree?.head_sha}{@render copied("Commit", worktree.head_sha, worktree.head_sha.slice(0, 12))}{/if}
+        {#if row.clone.repo_root !== agent?.worktree_path}{@render copied("Repository", row.clone.repo_root)}{/if}
         <Fact label="Remote" mono value={row.clone.remote_url ?? "None"} />
         {#if request}
           <Fact label="Decision" value={decisionWords(request)} />
@@ -91,8 +99,7 @@
         {#if !canMutate}<ReadOnly needs="git_director.manage" class="mr-auto" />
         {:else if lease}
           <Button variant="outline" disabled={busy} onclick={() => onAsk(row, "deny")}>Deny</Button>
-          <!-- A request that may merge is already allowed: allowing it again changes nothing. -->
-          {#if lease.verdict === "wait"}<Button variant="outline" disabled={busy} onclick={() => onAsk(row, "allow")}>Allow anyway</Button>{/if}
+          {#if allowable}<Button variant="outline" disabled={busy} onclick={() => onAsk(row, "allow")}>Allow anyway</Button>{/if}
         {:else}
           <Button variant="outline" disabled={busy} onclick={() => onAsk(row, "release")}>Release worktree</Button>
         {/if}

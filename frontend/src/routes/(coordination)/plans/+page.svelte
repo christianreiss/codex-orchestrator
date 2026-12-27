@@ -79,9 +79,9 @@
     <StateBlock state="denied" message={refusal ? undefined : "Plans are not available to this account"} capability={refusal?.capability ?? "plans.read"} />
   {:else}
     {#if toggle.error}<SaveState error={toggle.error} />{/if}
-    {#if enabled === false && nothing && !kept}<StateBlock state="disabled" message="Plans are switched off" description="No new plan can be created." action={turnOn} />
+    {#if enabled === false && nothing && !kept}<StateBlock state="disabled" message="Plans are off" description="No new plan can be created." action={turnOn} />
     {:else}
-      {#if enabled === false}<Notice title="Plans are switched off" description="No new plan can be created. Plans under way can finish." action={turnOn} />{/if}
+      {#if enabled === false}<Notice title="Plans are off" description="No new plan can be created. Plans under way can finish." action={turnOn} />{/if}
       {#if !nothing && !lost}<Toolbar bind:search={narrowed.values.q} searchPlaceholder="Search plans" count={narrowed.found(list.data)}>
         {#snippet filters()}
           {#if !phone.current}<SegmentedControl label="Show plans" options={VIEWS} value={view} onChange={show} />{/if}
@@ -109,7 +109,7 @@
           <Table.Cell class="text-body-sm text-muted-foreground">{#if plan.steps.total}<StepsBar done={plan.steps.accepted} total={plan.steps.total} label={`${plan.steps.accepted} of ${plan.steps.total} steps accepted`} />{:else}None yet{/if}</Table.Cell>
           <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground"><Timestamp value={plan.updated_at} /></Table.Cell>
         {/snippet}
-        {#snippet time({ plan })}<Timestamp value={plan.updated_at} compact />{/snippet}
+        {#snippet time({ plan })}<Timestamp value={plan.updated_at} />{/snippet}
         {#snippet line({ plan, state })}
           <span class={RUN_TONE[state.tone]}>{state.text}</span>
           {#if plan.steps.total}<span class="tabular-nums">{plan.steps.accepted} of {plan.steps.total} steps</span>{/if}

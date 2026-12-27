@@ -11,6 +11,8 @@ export const PLAN_ID = "11111111-1111-4111-8111-111111111111";
 export const LOST_ID = "22222222-2222-4222-8222-222222222222";
 export const DONE_ID = "33333333-3333-4333-8333-333333333333";
 export const QUESTION_ID = "q0000000-0000-4000-8000-000000000001";
+/** Where the board keeps the plan's "audit" group: its key starts with the plan's id. */
+export const BOARD_BATCH = "p11111111:audit";
 const T = "2026-12-15T09:00:00.000Z";
 
 const coordinator = (connected: boolean, lost: boolean) => ({
@@ -57,8 +59,8 @@ export function planDetail(changes: Partial<PlanDetail> = {}): PlanDetail {
       step("P4", 4, "pending", { depends_on: ["P3"], waiting_on: { steps: ["P3"], decisions: ["A1"] } }),
     ],
     decisions: [
-      { id: "d1", decision_key: "A1", batch_key: "audit", batch_group: "A. Security", title: "Rotate the staging keys now?", question: "Rotate the staging signing keys now, or wait for Monday?", options: [{ id: "now", label: "Rotate now" }, { id: "monday", label: "Wait for Monday" }], recommendation: { choice_id: "now", reason: "Nothing depends on the old key." }, blocks: ["P4"], state: "asked", question_ref: { question_id: QUESTION_ID, revision: 1 }, outcome: null, supersedes: null, revision: 2, updated_at: T },
-      { id: "d2", decision_key: "A2", batch_key: "audit", batch_group: "A. Security", title: "Keep the old log format?", question: "Keep the old log format for one more release?", options: [{ id: "keep", label: "Keep" }, { id: "drop", label: "Drop" }], recommendation: null, blocks: [], state: "decided", question_ref: null, outcome: { choice_id: "keep", text: "Kept, it is cheap.", by: { kind: "agent", id: "x" }, at: T, source: "agent", reason: "Standing instruction." }, supersedes: null, revision: 2, updated_at: T },
+      { id: "d1", decision_key: "A1", batch_key: "audit", board_batch_key: BOARD_BATCH, batch_group: "A. Security", title: "Rotate the staging keys now?", question: "Rotate the staging signing keys now, or wait for Monday?", options: [{ id: "now", label: "Rotate now" }, { id: "monday", label: "Wait for Monday" }], recommendation: { choice_id: "now", reason: "Nothing depends on the old key." }, blocks: ["P4"], state: "asked", question_ref: { question_id: QUESTION_ID, revision: 1 }, outcome: null, supersedes: null, revision: 2, updated_at: T },
+      { id: "d2", decision_key: "A2", batch_key: "audit", board_batch_key: BOARD_BATCH, batch_group: "A. Security", title: "Keep the old log format?", question: "Keep the old log format for one more release?", options: [{ id: "keep", label: "Keep" }, { id: "drop", label: "Drop" }], recommendation: null, blocks: [], state: "decided", question_ref: null, outcome: { choice_id: "keep", text: "Kept, it is cheap.", by: { kind: "agent", id: "x" }, at: T, source: "agent", reason: "Standing instruction." }, supersedes: null, revision: 2, updated_at: T },
     ],
     complaints: [
       { id: "c1", complaint_key: "AC-01", step_key: "P1", text: "The rotation note is missing a date.", raised_by: { kind: "admin", id: "1" }, state: "open", resolution: null, follow_up_step_key: null, revision: 1, updated_at: T },
@@ -83,7 +85,7 @@ export function planFixture(path: string): Record<string, unknown> | undefined {
   if (path === "/admin/plans") return { enabled: true, needs_operator: 2, active: 2, items: planRows(), next_cursor: null };
   const match = /^\/admin\/plans\/([^/]+)(?:\/(journal|checks))?$/.exec(path);
   if (!match) return undefined;
-  if (match[2] === "journal") return { items: [{ seq: 9, at: T, kind: "status", step_key: "P3", text: "P3 started", actor: { kind: "agent" } }, { seq: 8, at: "2026-12-15T08:00:00.000Z", kind: "system", step_key: null, text: "plan activated", actor: { kind: "system" } }], next_cursor: null };
+  if (match[2] === "journal") return { items: [{ seq: 9, at: T, kind: "status", step_key: "P3", text: "P3 started", actor: { kind: "agent" } }, { seq: 8, at: "2026-12-15T08:00:00.000Z", kind: "system", step_key: null, text: "plan activated", actor: { kind: "system" } }, { seq: 7, at: "2026-12-15T07:30:00.000Z", kind: "note", step_key: "P2", text: "Rebuilt the index twice.", actor: { kind: "agent" } }], next_cursor: null };
   if (match[2] === "checks") return { items: [{ id: "k1", step_key: "P2", name: "gate.sh main", command: null, outcome: "fail", counts: { passed: 3, failed: 2, total: 5 }, commit_sha: "fedcba9876543210", log_ref: { kind: "transfer", ref: "t1", expires_at: "2026-12-01T00:00:00.000Z" }, ran_by: null, ran_at: T }], next_cursor: null };
   return planDetail();
 }

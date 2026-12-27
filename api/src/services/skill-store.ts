@@ -7,6 +7,7 @@ import type { Database } from '../db/client.js';
 import { skillFiles, skills } from '../db/schema.js';
 import { ConflictError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
+import { assertExpectedRevision, documentRevision } from './document-revision.js';
 import { compareUtf8Bytewise, computeSkillBundleDigest, isSourceOwnedSkill } from './skill-provenance.js';
 import { sha256Hex } from '../security/hash.js';
 
@@ -46,6 +47,8 @@ export interface SkillStoreWrite {
   sourceHostId: number | null;
   /** Complete support-file set to store; `undefined` keeps the stored set. */
   files?: SkillStoreFile[];
+  /** The `skillRevision` an editor opened, null for a new Skill; `undefined` stores whatever is there. */
+  expectedRevision?: unknown;
 }
 
 export interface SkillStoreFile {
@@ -71,6 +74,8 @@ export interface SkillStoreOutcome {
   /** Complete-bundle digest, or null when the Skill has no support files. */
   bundleSha256: string | null;
   fileCount: number;
+  /** `skillRevision` of what is stored now. */
+  revision: string;
   updatedAt: string;
 }
 
@@ -81,6 +86,10 @@ type SkillRow = Pick<
 >;
 
 type FileDigest = Pick<SkillStoreFile, 'path' | 'sha256'>;
+
+/** One state of what an editor changes: the manifest, the name and purpose beside it, and whether it is deleted. */
+export const skillRevision = (row: Pick<SkillRow, 'sha256' | 'displayName' | 'description' | 'deletedAt'>): string =>
+  documentRevision(row.sha256, row.displayName, row.description, row.deletedAt);
 
 // Same bounds as the upstream Skill importer (mattpocock-skills.ts).
 export const MAX_SKILL_FILES = 256;
@@ -202,6 +211,7 @@ export async function upsertAuthoredSkill(db: Database, write: SkillStoreWrite, 
     prepare: (ctx) => {
       const existing = ctx.snapshot.table('skills').by('slug', slug)[0];
       if (existing && isSourceOwnedSkill(existing)) throw new ConflictError(entry.sourceOwnedMessage, 'managed_skill');
+      assertExpectedRevision(write.expectedRevision, existing ? skillRevision(existing) : null);
       const stored = existing
         ? ctx.snapshot.table('skillFiles').by('skillId', existing.id).map((file) => ({ path: file.path, sha256: file.sha256 }))
         : [];
@@ -242,7 +252,14 @@ export async function upsertAuthoredSkill(db: Database, write: SkillStoreWrite, 
         }
       }
       entry.ownerAudit?.(ctx, status, now);
-      return { status, sha256, bundleSha256, fileCount, updatedAt: status === 'unchanged' ? existing!.updatedAt : now };
+      return {
+        status,
+        sha256,
+        bundleSha256,
+        fileCount,
+        revision: skillRevision({ sha256, ...next, deletedAt: null }),
+        updatedAt: status === 'unchanged' ? existing!.updatedAt : now,
+      };
     },
   })) as unknown as SkillStoreOutcome;
 }

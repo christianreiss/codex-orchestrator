@@ -24,7 +24,7 @@
   import { engineLabel } from "#lib/constants/engines.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { motionMs } from "#lib/utils/motion.ts";
-  import { isOpenStop, quotaStopLastError, quotaStopLimit, quotaStopResumePlan, quotaStopWindowText } from "./quota-stops";
+  import { isOpenStop, quotaStopFolder, quotaStopLastError, quotaStopLimit, quotaStopResumePlan, quotaStopWindowText } from "./quota-stops";
 
   const canRead = $derived($authStore.can("agent_messaging.read"));
   const canManage = $derived($authStore.can("agent_messaging.manage"));
@@ -92,7 +92,7 @@
             <div class="min-w-0 flex-1">
               <p class="text-body [overflow-wrap:anywhere]"><span class="font-medium">{agentName(stop)}</span> stopped at {quotaStopLimit(stop)}</p>
               <!-- The engine is named: the list covers every engine, whatever the open tab. -->
-              <p class="text-body-sm text-muted-foreground">{engineLabel(stop.engine)}{" · "}<a class="hover:text-foreground hover:underline" href={resolve(`hosts/${stop.host.id}`)}>{stop.host.fqdn ?? `Host ${stop.host.id}`}</a>{" · "}<Timestamp value={stop.stopped_at} compact />{#if stop.reset_at}{" · resets "}<Timestamp value={stop.reset_at} compact />{/if}</p>
+              <p class="text-body-sm text-muted-foreground">{engineLabel(stop.engine)}{" · "}<a class="hover:text-foreground hover:underline" href={resolve(`hosts/${stop.host.id}`)}>{stop.host.fqdn ?? `Host ${stop.host.id}`}</a>{#if quotaStopFolder(stop)}{", in "}<span title={stop.cwd}>{quotaStopFolder(stop)}</span>{/if}{" · "}<Timestamp value={stop.stopped_at} compact />{#if stop.reset_at}{" · resets "}<Timestamp value={stop.reset_at} compact />{/if}</p>
               {#if stop.last_error}<p class="text-body-sm text-warning">{quotaStopLastError(stop)}</p>{/if}
             </div>
             {#if canManage}

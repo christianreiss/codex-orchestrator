@@ -25,6 +25,9 @@ const windowName = (stop: Pick<QuotaStop, "window">): string => (stop.window ===
 /** Where it stopped, for "… stopped at": "the 5-hour limit of Private". */
 export const quotaStopLimit = (stop: Pick<QuotaStop, "window" | "account">): string => `the ${windowName(stop)}${stop.account?.label ? ` of ${stop.account.label}` : ""}`;
 
+/** The last name of the folder it worked in: what tells two sessions of one host apart. */
+export const quotaStopFolder = (stop: Pick<QuotaStop, "cwd">): string => stop.cwd?.split("/").filter(Boolean).at(-1) ?? "";
+
 /** The proof behind a stop, for its dialog: "5-hour limit: the provider refused a turn". */
 export const quotaStopWindowText = (stop: Pick<QuotaStop, "window" | "proof">): string =>
   `${windowName(stop)}: ${stop.proof === "quota_limit" ? "the provider refused a turn" : "the reading was at 100%"}`;

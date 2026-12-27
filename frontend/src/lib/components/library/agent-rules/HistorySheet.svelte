@@ -4,10 +4,12 @@
   import Lock from "@lucide/svelte/icons/lock";
   import { SaveState, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import type { RulesHistoryState } from "./rules-history.svelte";
+  import { deletedBy } from "./stored-rules";
 
   let { open = $bindable(), history, readonly = false }: { open: boolean; history: RulesHistoryState; readonly?: boolean } = $props();
 
@@ -17,7 +19,19 @@
   let keepDraft = $state<number | null>(null);
   const keep = $derived(keepDraft ?? history.keep ?? 0);
   const valid = $derived(Number.isInteger(keep) && keep >= 0 && keep <= 200);
-  const dropped = $derived(valid && keep > 0 ? Math.max(0, history.versions.length - keep) : 0);
+  /** What the question is about; it keeps its numbers while it closes. */
+  let asked = $state.raw({ keep: 0, deleted: 0 });
+  let deleteOpen = $state(false);
+  function submitKeep(event: SubmitEvent) {
+    event.preventDefault();
+    if (!valid || readonly) return;
+    asked = { keep, deleted: deletedBy(keep, history.stored) };
+    if (asked.deleted) deleteOpen = true;
+    else saveKeep();
+  }
+  function saveKeep() {
+    history.saveRetention(asked.keep, () => { keepDraft = null; deleteOpen = false; });
+  }
 </script>
 
 <Sheet.Root bind:open>
@@ -59,8 +73,8 @@
         {/if}
       {/if}
 
-      <form novalidate onsubmit={(event) => { event.preventDefault(); if (valid && !readonly) { history.saveRetention(keep); keepDraft = null; } }}>
-        <FormField id="retention-days" label="Versions to keep" hint={dropped > 0 ? `Saving deletes the ${dropped === 1 ? "oldest version" : `${dropped} oldest versions`} for good.` : "0 keeps every version."} error={valid ? undefined : "A whole number from 0 to 200."}>
+      <form novalidate onsubmit={submitKeep}>
+        <FormField id="retention-days" label="Versions to keep" hint="0 keeps every version." error={valid ? undefined : "A whole number from 0 to 200."}>
           {#snippet children({ describedBy, invalid })}
             <div class="flex items-center gap-2">
               <Input id="retention-days" type="number" min={0} max={200} class="w-24 tabular-nums" aria-describedby={describedBy} aria-invalid={invalid} disabled={readonly} bind:value={() => keep, (next) => (keepDraft = Number(next))} />
@@ -73,3 +87,13 @@
     </div>
   </Sheet.Content>
 </Sheet.Root>
+
+<ConfirmDialog
+  bind:open={deleteOpen}
+  title={asked.deleted === 1 ? "Delete the oldest version?" : `Delete the ${asked.deleted} oldest versions?`}
+  description={`${asked.keep === 1 ? "The newest one stays" : `The newest ${asked.keep} stay`}, and what hosts are locked to. This cannot be undone.`}
+  confirmLabel={asked.deleted === 1 ? "Delete version" : `Delete ${asked.deleted} versions`}
+  destructive
+  busy={history.savingRetention}
+  onConfirm={saveKeep}
+/>

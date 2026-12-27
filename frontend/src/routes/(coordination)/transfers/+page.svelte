@@ -100,8 +100,7 @@
   </Toolbar>{/if}
 
   <TransferTable
-    {rows} loading={listQuery.isPending} error={listQuery.error ?? null} filtered={needle !== ""}
-    emptyDescription={off ? "Agents can't share any while this is off." : "What agents hand each other appears here until its time is up."}
+    {rows} loading={listQuery.isPending} error={listQuery.error ?? null} filtered={needle !== ""} {off}
     onRetry={() => { void listQuery.refetch(); if (stateQuery.isError) void stateQuery.refetch(); }} onClear={() => (filterState.values.q = "")}
     onOpen={(row) => { picked = row; detailOpen = true; }} onDownload={(row) => download.mutate(row)} onCopy={(row) => void copyId(row)} onDelete={askDelete} {downloadBlocked} {deleteBlocked} {failure}
     onHistory={filterState.values.show === "all" ? undefined : () => (filterState.values.show = "all")}

@@ -6,6 +6,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import { resolve } from "$app/paths";
+  import { errorText } from "#lib/api/access-denied.ts";
   import { agentGroupOptions, agentPublishMutation, MAX_PUBLICATION_CONTENT_BYTES } from "#lib/api/agentGroups.ts";
   import EngineMark from "#lib/components/engines/EngineMark.svelte";
   import { MoreOptions, ReadOnly, StateBlock, Timestamp } from "#lib/components/page/index.ts";
@@ -64,16 +65,9 @@
 
   async function send(event: SubmitEvent) {
     event.preventDefault();
-    const message = draft;
-    if (!message || !enabled || unknown || !message.text || tooLong || publish.isPending) return;
-    const request = message.request();
-    try {
-      const receipt = await publish.mutateAsync(request);
-      message.sent(request, receipt);
-      toast.success(`Queued for ${plural(receipt.recipient_count, "agent", "agents")}`);
-    } catch (error) {
-      message.error = error instanceof Error ? error.message : "It could not be published";
-    }
+    if (!draft?.text || !enabled || unknown || tooLong) return;
+    const receipt = await draft.send(publish.mutateAsync);
+    if (receipt) toast.success(`Queued for ${plural(receipt.recipient_count, "agent", "agents")}`);
   }
 </script>
 
@@ -128,14 +122,14 @@
         </FormField>
         <MoreOptions summary={draft.timing === "immediate" ? "arrives during the current turn" : "arrives after the current turn"}>
           <FormField id="{uid}-timing" label="Arrives" hint={draft.timing === "immediate" ? "Shown while the agent works; one at a time, more wait" : "Waits until the agent has finished its turn"}>
-            {#snippet children({ describedBy })}<SimpleSelect id="{uid}-timing" aria-label="Arrives" aria-describedby={describedBy} disabled={publish.isPending} options={[{ value: "after_turn", label: LATER }, { value: "immediate", label: NOW }]} value={draft.timing} onValueChange={(value) => (draft.timing = value === "immediate" ? "immediate" : "after_turn")} />{/snippet}
+            {#snippet children({ describedBy })}<SimpleSelect id="{uid}-timing" aria-label="Arrives" aria-describedby={describedBy} disabled={draft.sending} options={[{ value: "after_turn", label: LATER }, { value: "immediate", label: NOW }]} value={draft.timing} onValueChange={(value) => (draft.timing = value === "immediate" ? "immediate" : "after_turn")} />{/snippet}
           </FormField>
         </MoreOptions>
-        {#if draft.error}<p role="alert" class="text-body-sm text-destructive">{draft.error}{#if draft.isRetry}<span class="block text-muted-foreground">Trying the unchanged message again cannot publish it twice.</span>{/if}</p>{/if}
+        {#if draft.error}<p role="alert" class="text-body-sm text-destructive">{errorText(draft.error)}{#if draft.isRetry}<span class="block text-muted-foreground">Trying the unchanged message again cannot publish it twice.</span>{/if}</p>{/if}
       </form>
       <Sheet.Footer>
         {#if !enabled}<span class="mr-auto text-body-sm text-muted-foreground">Messaging is off</span>{/if}
-        <Button type="submit" form="{uid}-publish" disabled={!enabled || unknown || !draft.text || tooLong || publish.isPending}>{publish.isPending ? "Publishing…" : draft.error && draft.isRetry ? "Retry publication" : "Publish"}</Button>
+        <Button type="submit" form="{uid}-publish" disabled={!enabled || unknown || !draft.text || tooLong || draft.sending}>{draft.sending ? "Publishing…" : draft.error && draft.isRetry ? "Retry publication" : "Publish"}</Button>
       </Sheet.Footer>
     {:else if !canManage}<ReadOnly needs="agent_messaging.manage" />{/if}
   </Sheet.Content>

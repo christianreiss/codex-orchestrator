@@ -29,7 +29,6 @@
   import PanelLeft from "@lucide/svelte/icons/panel-left";
   import Search from "@lucide/svelte/icons/search";
   import { ACCOUNT_LINKS } from "./account-links";
-  import type { AppearanceControl } from "./appearance.svelte";
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
   import ChattyLauncher from "./ChattyLauncher.svelte";
   import HostsNavBadge from "./HostsNavBadge.svelte";
@@ -39,8 +38,6 @@
   import ThemeMenu from "./ThemeMenu.svelte";
   import { usePlansNav } from "./plans-nav.ts";
   import { shellLayout } from "./shell.svelte";
-
-  let { appearance }: { appearance: AppearanceControl } = $props();
 
   const path = $derived(page.url.pathname.replace(base, "") || "/");
   const group = $derived(page.url.searchParams.get("group"));
@@ -150,13 +147,13 @@
     </nav>
 
     <div class="shrink-0 space-y-px px-3 pb-3 pt-2">
-      <ShellStatus {appearance} {rail} />
+      <ShellStatus {rail} />
       <ChattyLauncher {rail} />
       {#if auth.authenticated && auth.user}
         <div class={cn("flex", rail ? "flex-col" : "items-center")}>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger class="flex min-h-9 min-w-0 flex-1 items-center rounded-md text-left outline-hidden transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-foreground/5">
-              <span class="grid h-9 w-9 shrink-0 place-items-center" aria-hidden="true"><span class="grid h-6 w-6 place-items-center rounded-full bg-accent text-caption font-semibold leading-none text-accent-foreground">{initials}</span></span>
+              <span class="grid h-9 w-9 shrink-0 place-items-center" aria-hidden="true"><span class="grid h-6 w-6 place-items-center rounded-full bg-card text-caption font-semibold leading-none text-accent-foreground shadow-panel">{initials}</span></span>
               <span class="sr-only">Account menu for </span>
               <span class={cn("min-w-0 truncate text-body", rail && "sr-only")}>{displayName}</span>
             </DropdownMenu.Trigger>
@@ -178,7 +175,7 @@
             </DropdownMenu.Content>
           </DropdownMenu.Root>
           <a href={resolve("manual")} class={cn("grid h-9 w-9 shrink-0 place-items-center rounded-md pointer-coarse:h-11 pointer-coarse:w-11 outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", isActive(manual, path) ? "bg-foreground/5 text-primary" : "text-muted-foreground")} aria-label={manual.label} title={manual.label} aria-current={isActive(manual, path) ? "page" : undefined}><manual.icon class="h-4 w-4" aria-hidden="true" /></a>
-          <ThemeMenu {appearance} />
+          <ThemeMenu />
         </div>
       {/if}
       {#if rail && shellLayout.canToggle}

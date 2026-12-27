@@ -180,9 +180,12 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
         if (domain) {
           const until = new Date(now.getTime() + minutes * 60_000); updateHost(until, computeGrace(until, minutes, env));
           supersedeAgentGrants(ctx, current.id, at);
-          const patch = { enabledUntil: isoLocalAtom(new Date(now.getTime() + clampWindow(domain.windowMinutes) * 60_000)), updatedAt: at };
-          ctx.draft.upsert('insecureDomainAllows', { ...domain, ...patch });
-          ctx.write(async tx => tx.update(insecureDomainAllows).set(patch).where(eq(insecureDomainAllows.id, domain.id)));
+          // Use slides a rule that has an end; one without (permanent) stays without.
+          if (domain.enabledUntil) {
+            const patch = { enabledUntil: isoLocalAtom(new Date(now.getTime() + clampWindow(domain.windowMinutes) * 60_000)), updatedAt: at };
+            ctx.draft.upsert('insecureDomainAllows', { ...domain, ...patch });
+            ctx.write(async tx => tx.update(insecureDomainAllows).set(patch).where(eq(insecureDomainAllows.id, domain.id)));
+          }
           notifications.push(() => wsPublisher.publish('insecure.domain.allowed', { host_id: current.id, fqdn: current.fqdn, domain: domain.domain }));
           return null;
         }

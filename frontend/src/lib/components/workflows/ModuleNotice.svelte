@@ -8,9 +8,9 @@
   let { module, alone = false, failed = false }: { module: ReturnType<typeof workflowModule>; alone?: boolean; failed?: boolean } = $props();
 </script>
 
-{#if module.state.isError && !failed}<StateBlock state="error" cause={module.state.error} message="Could not load whether workflows are switched on." onRetry={() => module.state.refetch()} />{/if}
+{#if module.state.isError && !failed}<StateBlock state="error" cause={module.state.error} message="Could not check whether workflows are on." onRetry={() => module.state.refetch()} />{/if}
 {#if module.change.error}<SaveState error={module.change.error} />{/if}
 <WorkflowAvailability errors={false} />
 {#snippet turnOn()}{#if module.canManage}<Button variant="outline" size="sm" disabled={module.change.isPending} onclick={() => module.change.mutate(true)}>Turn workflows on</Button>{/if}{/snippet}
-{#if module.off && alone}<StateBlock state="disabled" message="Workflows are switched off" description="No new run can start." action={turnOn} />
-{:else if module.off}<Notice title="Workflows are switched off" description="No new run can start. Runs under way can finish." action={turnOn} />{/if}
+{#if module.off && alone}<StateBlock state="disabled" message="Workflows are off" description="No new run can start." action={turnOn} />
+{:else if module.off}<Notice title="Workflows are off" description="No new run can start. Runs under way can finish." action={turnOn} />{/if}

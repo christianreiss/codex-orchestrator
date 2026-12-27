@@ -65,6 +65,52 @@ describe('ClaudeArtifactsService.store', () => {
     expect(subs[0]!.sha256).not.toBe(cmds[0]!.sha256);
   });
 
+  it('takes a key out on null and keeps what the body says about a field left out', async () => {
+    const db = freshDb();
+    const svc = new ClaudeArtifactsService(db as unknown as Database);
+    const body = '---\ndescription: Ship it\nmodel: opus\nargument-hint: "[branch]"\nallowed-tools:\n  - Read\n  - Bash(git *)\ncolor: red\n---\n\nGo.\n';
+    await svc.store('command', { slug: 'ship', body, model: null, argument_hint: null });
+    const stored = (await svc.find('command', 'ship'))!;
+    expect(stored.frontmatter).toEqual({ description: 'Ship it', 'allowed-tools': ['Read', 'Bash(git *)'], color: 'red' });
+    expect(stored.model).toBeNull();
+    expect(stored.body).not.toContain('argument-hint');
+
+    await svc.store('command', { slug: 'ship', body: stored.body, allowed_tools: null });
+    expect((await svc.find('command', 'ship'))!.frontmatter).toEqual({ description: 'Ship it', color: 'red' });
+  });
+
+  it('stores only over the state an editor opened', async () => {
+    const db = freshDb();
+    const svc = new ClaudeArtifactsService(db as unknown as Database);
+    const created = await svc.store('output-style', { slug: 'concise', body: 'one', expected_revision: null });
+    const opened = (await svc.find('output-style', 'concise'))!.revision;
+    expect(created.revision).toBe(opened);
+
+    const second = await svc.store('output-style', { slug: 'concise', body: 'two', expected_revision: opened });
+    await expect(svc.store('output-style', { slug: 'concise', body: 'three', expected_revision: opened })).rejects.toMatchObject({
+      status: 409,
+      code: 'revision_conflict',
+      extra: { expected_revision: opened, current_revision: second.revision },
+    });
+    expect((await svc.find('output-style', 'concise'))!.body).toContain('two');
+
+    // An agent that names no revision replaces what is there, as ever.
+    await expect(svc.store('output-style', { slug: 'concise', body: 'four' })).resolves.toMatchObject({ status: 'updated' });
+  });
+
+  it('refuses a new document whose name is taken, by a deleted one too', async () => {
+    const db = freshDb();
+    const svc = new ClaudeArtifactsService(db as unknown as Database);
+    await svc.store('output-style', { slug: 'concise', body: 'one' });
+    const create = () => svc.store('output-style', { slug: 'concise', body: '', expected_revision: null });
+    await expect(create()).rejects.toMatchObject({ status: 409, code: 'already_exists' });
+    await svc.softDelete('output-style', 'concise');
+    await expect(create()).rejects.toMatchObject({ status: 409, code: 'already_exists' });
+    expect((await svc.find('output-style', 'concise'))!).toMatchObject({ body: expect.stringContaining('one'), deleted_at: expect.any(String) });
+    // The same name is free in another collection.
+    await expect(svc.store('command', { slug: 'concise', description: 'd', body: '', expected_revision: null })).resolves.toMatchObject({ status: 'created' });
+  });
+
   it('soft-deletes via deleted_at and hides from the live list', async () => {
     const db = freshDb();
     const svc = new ClaudeArtifactsService(db as unknown as Database);

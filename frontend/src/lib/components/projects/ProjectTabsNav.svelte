@@ -1,6 +1,7 @@
 <script lang="ts">
-  /** The one tab level on a project page: Board, Documents, Reports, Changelog, Design review. The raw event stream is in the project's More menu. */
+  /** The one tab level on a project page: Board, Documents, Reports, Changelog, Design review. The raw event stream is in the project's More menu, and a tab only while it is open. */
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import { createQuery } from "@tanstack/svelte-query";
   import TabNav from "#lib/components/layout/TabNav.svelte";
   import { projectInboxOptions } from "#lib/api/board.ts";
@@ -33,6 +34,7 @@
     { label: "Reports", href: `${root}/reports`, badge: badge(counts?.reports) },
     { label: "Changelog", href: `${root}/changelog` },
     { label: "Design review", href: `${root}/slop` },
+    ...(page.url.pathname === `${root}/activity` ? [{ label: "Event log", href: `${root}/activity` }] : []),
   ]);
 </script>
 

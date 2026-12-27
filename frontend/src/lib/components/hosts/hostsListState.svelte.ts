@@ -1,8 +1,8 @@
 /**
  * URL-synced state for the hosts list: one status filter, optional attribute
  * filters ("Filter"), search and sort. Without a `sort` parameter the rows
- * are grouped by status (Offline, Online; what needs the operator first inside each,
- * host-groups.ts); choosing a sort turns the grouping off, and "By state"
+ * are grouped by status (`sortGrouped`, host-groups.ts); choosing a sort
+ * turns the grouping off, and "By state"
  * (`setSort("group")`) turns it back on. Construct it during component init (it
  * registers an effect for the debounced search).
  */
@@ -18,7 +18,7 @@ import {
 } from "#lib/api/hosts.ts";
 import type { HostListItem } from "#lib/api/types.ts";
 import { attentionCount, hostAttention, type AttentionItem } from "./hostAttention";
-import { compareGrouped, hostGroup, type HostGroupId } from "./host-groups";
+import { hostGroup, sortGrouped, type HostGroupId } from "./host-groups";
 import { hostLacksCredentials, hostMatchesQuery } from "./host-list-match";
 
 export type StatusFilter = "all" | "online" | "offline" | "attention";
@@ -139,7 +139,7 @@ export class HostsListState {
       return !q || hostMatchesQuery(r.host, q, hostStatusLabel(r.host));
     });
     const dir = this.sortDir === "asc" ? 1 : -1;
-    if (this.grouped) return list.sort((a, b) => compareGrouped({ ...a, name: a.host.fqdn }, { ...b, name: b.host.fqdn }));
+    if (this.grouped) return sortGrouped(list);
     return list.sort((a, b) => {
       if (this.sortField === "last_refresh") {
         const av = hostLastSeenMs(a.host);

@@ -38,7 +38,7 @@
 >
   {#snippet note()}
     {#if hostId}
-      <p id="{uid}-report" class="text-body-sm text-muted-foreground">{policy.enabled ? "On" : "Off"}, {policy.source === "host" ? "set for this host" : "as the fleet"} · {rtkReadiness(policy, now)}{#if policy.observation}, <Timestamp value={policy.observation.observed_at} />{/if}</p>
+      <p id="{uid}-report" class="text-body-sm text-muted-foreground">{policy.enabled ? "On" : "Off"}, {policy.source === "host" ? "set for this host" : "as the fleet"} · {rtkReadiness(policy, now)}{#if policy.observation}, <Timestamp value={policy.observation.observed_at} />{#if policy.observation.rtk_version} · RTK {policy.observation.rtk_version}{/if}{:else if policy.enabled && policy.assigned !== false}. Run <code class="font-mono text-caption">cxx sync</code> on the host, then start a new session.{/if}</p>
       {#if policy.observation?.error_code}<p id="{uid}-runtime-error" class="break-words text-body-sm text-destructive">{policy.observation.error_code}. Run <code class="font-mono text-caption">cxx sync</code>, then <code class="font-mono text-caption">cxx rtk status</code> on this host.</p>{/if}
     {:else}
       <HostOverrideBadge count={overrideCount} noun="output-filtering rule" />

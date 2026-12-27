@@ -66,6 +66,8 @@
   let asking = $state(false);
   let request: { fingerprint: string; id: string } | null = null;
   const save = createMutation(() => ({
+    // Every refusal is said below: at its field, as the newer version, or as "Not saved".
+    meta: { inlineError: true },
     mutationFn: async () => {
       const fingerprint = JSON.stringify({ document, slug, reason, expected });
       if (request?.fingerprint !== fingerprint) request = { fingerprint, id: crypto.randomUUID() };
@@ -86,13 +88,15 @@
     },
     onError: (error) => {
       asking = false;
-      if (error instanceof ApiError && error.status === 400) show(mapServerIssues(error.message, document));
+      if (!(error instanceof ApiError)) return;
+      if (error.status === 400) show(mapServerIssues(error.message, document));
+      else if (error.code === "workflow_slug_conflict") show({ slug: "Another workflow has this address name. Choose another one." });
     },
   }));
 
   let conflictHead = $state<WorkflowDefinition | null>(null);
   let conflictError = $state<string | null>(null);
-  const conflict = $derived(save.error instanceof ApiError && save.error.status === 409);
+  const conflict = $derived(save.error instanceof ApiError && save.error.code === "workflow_version_conflict");
   const conflictDiff = $derived(conflictHead ? (Object.keys(document) as (keyof WorkflowDocument)[]).filter((key) => JSON.stringify(document[key]) !== JSON.stringify(conflictHead!.document[key])).map((field) => ({ field, before: conflictHead!.document[field], after: document[field] })) : []);
   async function compare() {
     try { conflictHead = await workflowsApi.get(definition!.workflow_id); conflictError = null; }

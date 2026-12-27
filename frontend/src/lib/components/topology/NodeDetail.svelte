@@ -9,6 +9,7 @@
   import PlusIcon from "@lucide/svelte/icons/plus";
   import ServerIcon from "@lucide/svelte/icons/server";
   import XIcon from "@lucide/svelte/icons/x";
+  import { daemonOutcome, nativeReceiptOutcome, nativeRequestedOutcome } from "#lib/api/agent-stop.ts";
   import { forceCloseMutation, requestCloseMutation } from "#lib/api/agentSessions.ts";
   import { api } from "#lib/api/client.ts";
   import {
@@ -118,10 +119,8 @@
   }));
   $effect(() => {
     if (action?.kind !== "stop_process" || !action.agent?.native_control || phase !== "done" || !nativeReceipt.data) return;
-    const status = nativeReceipt.data.status;
-    if (status === "exited") outcome = { title: "Process exited", lines: ["The owning wrapper observed the native process exit. Recovery of this execution is disabled."] };
-    else if (status === "unknown") outcome = { title: "Stop outcome unknown", tone: "warning", lines: ["The wrapper has not supplied a recent receipt. No exit is assumed; a delayed receipt will update this status."] };
-    else if (status === "refused") outcome = { title: "Process stop refused", tone: "warning", lines: ["The owning wrapper could not signal this process."] };
+    const settled = nativeReceiptOutcome(nativeReceipt.data.status);
+    if (settled) outcome = settled;
   });
   const targetCommunicator = $derived(action?.communicator ?? null);
   const targetAgent = $derived(action?.agent ?? null);
@@ -165,11 +164,11 @@
         await requestClose.mutateAsync({ id: targetAgent.id, note: note.trim() || undefined });
         outcome = { title: "Close request queued", lines: ["The agent picks it up the next time it listens; the live view shows when it does."] };
       } else if (action.kind === "stop_process" && targetAgent?.native_control?.available) {
-        const result = await stopNative.mutateAsync(targetAgent);
-        outcome = { title: "Process stop requested", lines: [`Status: ${result.status}. The owning wrapper sends TERM, then KILL after five seconds if needed. Check the live status for the exit receipt.`] };
+        await stopNative.mutateAsync(targetAgent);
+        outcome = nativeRequestedOutcome();
       } else if (action.kind === "stop_process" && targetAgent?.daemon) {
         const result = await stopDaemon.mutateAsync({ daemonSessionId: targetAgent.daemon.session_id });
-        outcome = { title: "Stop requested", lines: [`Daemon session is now “${result.status}”. The host daemon stops the process on its next sweep.`] };
+        outcome = daemonOutcome(result.status);
       } else if (action.kind === "end_record" && targetAgent) {
         const result = await forceClose.mutateAsync({ id: targetAgent.id, note: note.trim() || undefined });
         outcome = {
@@ -465,8 +464,8 @@
           ]
         : action.kind === "stop_process"
           ? [
-              targetAgent?.native_control ? "The wrapper that owns the process sends TERM, then KILL after five seconds if needed." : "The host daemon that launched this session stops its process; a running turn ends.",
-              targetAgent?.native_control ? "Recovery of this execution is disabled. Other sessions and the terminal are not touched." : "Work that has not started is cancelled.",
+              targetAgent?.native_control ? "The host asks the process to end, and forces it after five seconds." : "The host ends the process; a running turn stops.",
+              targetAgent?.native_control ? "It is not started again. Other sessions and the terminal are not touched." : "Work that has not started is cancelled.",
             ]
           : [
               "The server stops treating the session as live straight away.",

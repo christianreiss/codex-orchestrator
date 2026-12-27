@@ -18,6 +18,8 @@
   import AiAssistDialog from "./AiAssistDialog.svelte";
   import DocumentFrame from "./DocumentFrame.svelte";
   import SkillSourceSheet from "./SkillSourceSheet.svelte";
+  import { isStaleSave } from "./arrival";
+  import { DocumentDraft } from "./document-draft.svelte";
   import { headOf, startsOnItsOwn } from "./frontmatter";
   import { DOC_LISTS, skillSource } from "./library-types";
 
@@ -27,18 +29,13 @@
   const refresh = () => void qc.invalidateQueries({ queryKey: ["skills"] });
   const query = createQuery<SkillDetail>(() => ({ queryKey: ["skills", slug] as readonly string[], queryFn: () => skillsApi.get(slug) }));
 
-  type Draft = { manifest: string; displayName: string; description: string };
-  let draft = $state<Draft>({ manifest: "", displayName: "", description: "" });
-  let stored = $state<Draft | null>(null);
-  const dirty = $derived(!!stored && JSON.stringify(draft) !== JSON.stringify(stored));
-
-  // Once: a refresh behind the editor never replaces what is being written.
-  $effect(() => {
-    const data = query.data;
-    if (!data || stored) return;
-    draft = { manifest: data.manifest ?? "", displayName: data.display_name ?? "", description: data.description ?? "" };
-    stored = $state.snapshot(draft);
-  });
+  const doc: DocumentDraft<{ manifest: string; displayName: string; description: string }> = new DocumentDraft(
+    { manifest: "", displayName: "", description: "" },
+    () => query.data,
+    (data: SkillDetail) => ({ value: { manifest: data.manifest ?? "", displayName: data.display_name ?? "", description: data.description ?? "" }, revision: data.revision }),
+    () => save.isPending || query.isFetching,
+  );
+  const draft = $derived(doc.draft);
 
   const skill = $derived(query.data);
   const source = $derived(skill ? skillSource(skill) : null);
@@ -46,18 +43,20 @@
 
   const save = createMutation(() => ({
     mutationFn: async () => {
-      const sent = $state.snapshot(draft);
-      await skillsApi.store({ slug, manifest: sent.manifest, display_name: sent.displayName, description: sent.description });
-      return sent;
+      const sent = $state.snapshot(doc.draft);
+      const { revision } = await skillsApi.store({ slug, manifest: sent.manifest, display_name: sent.displayName, description: sent.description, expected_revision: doc.base?.revision });
+      return { sent, revision };
     },
-    onSuccess: (sent) => { stored = sent; refresh(); },
+    meta: { inlineError: true },
+    onSuccess: ({ sent, revision }) => { doc.saved(sent, revision); refresh(); },
+    onError: async (error) => { if (isStaleSave(error)) await query.refetch(); },
   }));
   const restore = createMutation(() => ({ mutationFn: () => DOC_LISTS.skills.restore(slug), onSuccess: refresh }));
   const remove = createMutation(() => ({
     mutationFn: () => skillsApi.delete(slug),
     onSuccess: () => {
       toast.success(`Skill "${slug}" deleted`);
-      stored = $state.snapshot(draft);
+      doc.undo();
       refresh();
       void goto(resolve("library"));
     },
@@ -66,20 +65,20 @@
   let assistOpen = $state(false);
   let sourceOpen = $state(false);
   function applyDraft(result: { manifest?: string; display_name?: string; description?: string }) {
-    draft = { manifest: result.manifest ?? draft.manifest, displayName: draft.displayName || result.display_name || "", description: draft.description || result.description || "" };
+    doc.draft = { manifest: result.manifest ?? draft.manifest, displayName: draft.displayName || result.display_name || "", description: draft.description || result.description || "" };
   }
 </script>
 
 {#snippet from()}{source === "Built in" ? source : `From ${source}`}{/snippet}
 {#snippet sourceMenu()}<DropdownMenu.Item onclick={() => (sourceOpen = true)}><RefreshCw /> Source settings…</DropdownMenu.Item>{/snippet}
 
-{#if query.isLoading || (skill && !stored)}
-  <PageShell title={slug}><StateBlock state="loading" message="Loading the skill" rows={8} /></PageShell>
-{:else if query.isError}
+{#if !doc.base && query.isError}
   <PageShell title={slug}><StateBlock state="error" cause={query.error} message={`Could not load this skill: ${query.error.message}`} onRetry={() => void query.refetch()} /></PageShell>
+{:else if !doc.base}
+  <PageShell title={slug}><StateBlock state="loading" message="Loading the skill" rows={8} tail={false} /></PageShell>
 {:else}
   <DocumentFrame
-    singular="skill"
+    singular="skill" {doc} {query} {save}
     title={draft.displayName || slug}
     bind:text={draft.manifest}
     textId="skill-manifest"
@@ -88,9 +87,6 @@
     deletedAt={skill?.deleted_at}
     origin={source ? from : undefined}
     menu={isMattPocock ? sourceMenu : undefined}
-    {dirty} pending={save.isPending} saved={save.isSuccess} error={save.error}
-    onSave={() => save.mutate()}
-    onUndo={() => { if (stored) draft = $state.snapshot(stored); }}
     onRestore={() => restore.mutate()} restoring={restore.isPending}
     onDelete={() => remove.mutate()} deleting={remove.isPending}
   >

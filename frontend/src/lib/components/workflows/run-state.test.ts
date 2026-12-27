@@ -27,10 +27,11 @@ describe("run state", () => {
     const started_at = "2026-12-01T10:00:00Z";
     assert.deepEqual(["succeeded", "partial", "failed", "canceled", "unknown"].map((outcome) => runState({ status: "completed", outcome, started_at }).text), ["Succeeded", "Partly succeeded", "Failed", "Canceled", "Outcome unknown"]);
     assert.deepEqual(["succeeded", "partial", "failed"].map((outcome) => runState({ status: "completed", outcome }).tone), ["plain", "plain", "failed"]);
-    assert.equal(runState({ ...base, status: "evaluating", outcome: "succeeded" }).text, "Succeeded, awaiting evaluation");
+    assert.equal(runState({ ...base, status: "evaluating", outcome: "succeeded" }).text, "Awaiting evaluation (succeeded)");
     // D-21: a run canceled before execution never ran, so nothing of it waits for an evaluation.
     assert.equal(runState({ status: "completed", outcome: "canceled", started_at: null, evaluation: { status: "final" } }).text, "Canceled before it started");
-    assert.equal(runState({ ...base, status: "evaluating", outcome: "partial", evaluation: { status: "draft" } }).text, "Partly succeeded, evaluation drafted");
+    assert.equal(runState({ ...base, status: "evaluating", outcome: "partial", evaluation: { status: "draft" } }).text, "Evaluation drafted (partly succeeded)");
+    assert.equal(runState({ ...base, status: "evaluating" }).text, "Awaiting evaluation");
     assert.equal(outcomeWord(null), "No outcome yet");
   });
   it("lists what waits first and keeps the server's order inside a group", () => {

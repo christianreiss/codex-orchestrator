@@ -1,9 +1,12 @@
 /** The head of a Markdown file: the `key: value` block between two `---` lines. */
 
-const HEAD = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const HEAD = /^---\r?\n(?:([\s\S]*?)\r?\n)??---[ \t]*(?:\r?\n|$)/;
 
 /** The lines of the head, without its fences; empty when the text has none. */
 export const headOf = (text: string): string => HEAD.exec(text)?.[1]?.trim() ?? "";
+
+/** Nothing is written yet: there is no text, or only a head. */
+export const isBlank = (text: string): boolean => !text.replace(HEAD, "").trim();
 
 /** The head Claude Code reads for these values; what is not set is left out. */
 export function writeHead(values: Record<string, string | readonly string[] | undefined>): string {

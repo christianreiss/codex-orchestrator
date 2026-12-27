@@ -35,12 +35,14 @@
     {#snippet item(live)}
       {@const step = byKey.get(live.id)!}
       {@const word = stepWord(step, closed)}
-      {@const agent = step.assignee && !closed && !TERMINAL_STEPS.has(step.status) ? agentOf(step.assignee.address_id) : null}
+      {@const goesOn = !closed && !TERMINAL_STEPS.has(step.status)}
+      {@const agent = step.assignee ? agentOf(step.assignee.address_id) : null}
+      {@const who = agent && (agent.host ? `${agent.name} on ${agent.host}` : agent.name)}
       <div data-step={step.step_key} data-status={step.status}>
         <OpenRow title={step.title} muted={live.state === "pending" || live.state === "skipped"} bind:open={() => open.has(step.step_key), (next) => { if (next) open.add(step.step_key); else open.delete(step.step_key); }}>
-          {#snippet meta()}<span data-part class="font-mono text-caption">{step.step_key}</span>{#if agent}<span data-part class="inline-flex items-center gap-1.5">{#if agent.engine}<EngineMark engine={agent.engine} class="h-3.5 w-3.5" />{/if}<span class="min-w-0 self-baseline">{agent.host ? `${agent.name} on ${agent.host}` : agent.name}</span></span>{/if}{/snippet}
+          {#snippet meta()}<span data-part class="font-mono text-caption">{step.step_key}</span>{#if agent && goesOn}<span data-part class="inline-flex items-center gap-1.5">{#if agent.engine}<EngineMark engine={agent.engine} class="h-3.5 w-3.5" />{/if}<span class="min-w-0 self-baseline">{who}</span></span>{/if}{/snippet}
           {#snippet end()}{#if word}<span data-testid="step-status">{word}</span>{:else if step.status === "accepted"}<Timestamp value={step.acceptance?.at ?? step.updated_at} compact />{/if}{/snippet}
-          <PlanStepDetail planId={plan.plan.id} {step} live={!closed && !TERMINAL_STEPS.has(step.status)} complaints={plan.complaints.filter((complaint) => complaint.step_key === step.step_key)} journalSeq={plan.plan.journal_seq} {canReview} />
+          <PlanStepDetail planId={plan.plan.id} {step} live={goesOn} agent={goesOn ? null : who} complaints={plan.complaints.filter((complaint) => complaint.step_key === step.step_key)} journalSeq={plan.plan.journal_seq} {canReview} />
         </OpenRow>
       </div>
     {/snippet}

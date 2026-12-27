@@ -2,7 +2,8 @@
   /**
    * Usage: one row per switched-on engine, its accounts judged as one pool the way Accounts does it. The
    * 5-hour and the long window are the mean of the usable accounts that report them (an unmeasured
-   * account is never 0 %), then the next reset, the server's pace verdict and a small picture of it.
+   * account is never 0 %) beside the fullest one, then the next reset, the server's pace verdict and a
+   * small picture of it, all pictures on one time axis.
    * Bars stay `primary` unless the operator has to act before the reset: no account has room left, or
    * the forecast runs out first (`quotaWarns`, contract rule `quota_colour`). The row opens its engine
    * on Accounts, the picture its pace forecast.
@@ -26,10 +27,10 @@
   import { enginePools, poolAtLimit, type EnginePool } from "#lib/components/accounts/account-state.ts";
   import { quotaWords } from "#lib/verdict/quota.ts";
   import { InfoIcon } from "#lib/verdict/tone-icons.ts";
-  import { VERDICTS, paceEngines, verdictAnnouncement } from "#lib/components/accounts/pace.ts";
+  import { VERDICTS, inPercent, paceEngines, verdictAnnouncement } from "#lib/components/accounts/pace.ts";
   import UsageMeter from "./UsageMeter.svelte";
   import {
-    coverageText, engineLogins, engineNextReset, engineReading, engineSessions, engineWindows, extraWindowsText, noUsageText, paceDetail,
+    coverage, engineLogins, engineNextReset, engineReading, engineSessions, engineWindows, extraWindowsText, noUsageText, onOneAxis, paceDetail,
     type EngineWindow,
   } from "./overview";
 
@@ -43,9 +44,9 @@
   const fleet = useFleetEngines();
   const pace = paceQuery();
   const charts = paceChartQuery();
+  const pictures = $derived(onOneAxis(charts.data?.engines));
   /** One engine with a picture keeps its column for all, so the figures stay aligned. */
-  const anyChart = $derived(Object.values(charts.data?.engines ?? {}).some(Boolean));
-  const chartOf = (engine: Engine) => charts.data?.engines?.[engine] ?? null;
+  const anyChart = $derived(Object.keys(pictures).length > 0);
 
   type Row = { engine: Engine; pool: EnginePool | null };
   const rows = $derived.by<Row[] | undefined>(() => {
@@ -91,6 +92,7 @@
   const ROW = "flex flex-col gap-x-8 gap-y-3 px-[min(1rem,5vw)] py-3.5 @3xl:flex-row @3xl:items-start";
   const CELLS = "grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,max(8.5rem,34%)),1fr))] items-start gap-x-[min(2rem,6vw)] gap-y-3 @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]";
   const PICTURE = "hidden @3xl:block @3xl:w-36 @3xl:shrink-0 @5xl:w-52";
+  const FACTS = "fact-line text-caption text-muted-foreground [overflow-wrap:anywhere]";
   const expected = $derived<(Engine | null)[]>($fleet.known ? $fleet.enabled : [null, null, null, null]);
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   // The list's own states, as a table's would be: refused, failed (with the last data kept), loading, empty.
@@ -174,6 +176,9 @@
   </div>
 {/snippet}
 
+<!-- An account's name stays in one piece: it goes to the next line whole and is cut only where it is longer than the column. -->
+{#snippet whole(name: string)}<span class="inline-block max-w-full align-bottom sm:truncate">{name}</span>{/snippet}
+
 {#snippet usage(engine: Engine, window: EngineWindow | null, column: string, calm: boolean, extraWindows: string, fallback: string, testId: string, more?: Snippet, span = false)}
   <!-- Name and value share a line over the bar, so four engines read as one table. -->
   <div class={cn("grid min-w-0 grid-cols-[1fr_auto] items-baseline gap-x-2", span && "col-[1/-1] @3xl:col-span-2")} data-testid={testId}>
@@ -182,11 +187,16 @@
       {#if window}{Math.round(window.value)}%{:else}<span aria-label={fallback === "—" ? "No reading" : undefined}>{fallback}</span>{/if}
     </dd>
     {#if window}
-      {@const coverage = window.reporting < window.of ? coverageText(window) : ""}
+      {@const read = coverage(window)}
       <dd class="col-span-2 pt-1.5">
         <UsageMeter inline ariaLabel={`${engineLabel(engine)} ${window.short}`} usedPercent={window.value} ariaValueText={`${Math.round(window.value)}% used`} elapsedPercent={window.elapsed} tone={calm ? "calm" : "level"} />
       </dd>
-      {#if coverage}<dd class="col-span-2 pt-1 text-caption text-muted-foreground">{coverage}</dd>{/if}
+      {#if read}
+        <dd class={cn(FACTS, "col-span-2 pt-1")} data-testid="usage-coverage">
+          <span>{read.text}</span>
+          {#if read.highest}<span class="max-w-full">highest {read.highest.percent}% {@render whole(`(${read.highest.name})`)}</span>{/if}
+        </dd>
+      {/if}
       <!-- Windows beyond the two figures (Kimi Code's two monthly ones) are one caption. -->
       {#if extraWindows}<dd class="col-span-2 pt-1 text-caption text-muted-foreground" data-testid="extra-windows">{extraWindows}</dd>{/if}
     {/if}
@@ -199,7 +209,7 @@
   {@const pool = entry.pool}
   <!-- No account, no pace: a verdict about an empty pool says nothing (review 2, P2-7). -->
   {@const p = pool ? paced.get(entry.engine) : undefined}
-  {@const chart = pool ? chartOf(entry.engine) : null}
+  {@const chart = pool ? pictures[entry.engine] : null}
   <li class={cn("group/row relative transition-colors hover:bg-muted/60", ROW)} data-testid="engine-quota" data-engine={entry.engine}>
     <div class="flex min-w-0 items-start gap-3 @3xl:w-40 @3xl:shrink-0">
       <EngineMark engine={entry.engine} class="mt-0.5 h-5 w-5" />
@@ -244,8 +254,13 @@
       {/snippet}
       {#snippet resetMore()}
         <!-- With several accounts the reset gives only one of them its quota back: say which. -->
-        {@const only = reset?.account && several ? `only ${reset.account}` : ""}
-        {#if only || reset?.window === "5-hour"}<dd class="line-clamp-2 text-caption text-muted-foreground [overflow-wrap:anywhere]" data-testid="reset-account" title={only || undefined}>{[reset?.window === "5-hour" ? "5-hour window" : "", only].filter(Boolean).join(", ")}</dd>{/if}
+        {@const only = reset?.account && several ? reset.account : ""}
+        {#if only || reset?.window === "5-hour"}
+          <dd class={FACTS} data-testid="reset-account">
+            {#if reset?.window === "5-hour"}<span>5-hour window</span>{/if}
+            {#if only}<span class="line-clamp-2 max-w-full">{only} only</span>{/if}
+          </dd>
+        {/if}
       {/snippet}
       {#snippet paceValue()}
         {#if p}
@@ -257,9 +272,9 @@
       {#snippet paceMore()}
         {#if p}
           {@const detail = paceDetail(p, (VERDICTS[p.verdict] ?? VERDICTS.unknown).label, pool.nearQuota)}
-          {#if detail}<dd class="text-caption text-muted-foreground">{several && detail.startsWith("dry") ? `all ${detail}` : detail}</dd>{/if}
+          {#if detail}<dd class="text-balance text-caption text-muted-foreground">{detail}</dd>{/if}
           <!-- Too hot carries its action (D-17). -->
-          {#if p.verdict === "hot" && p.text.action}<dd class="text-caption" data-testid="engine-pace-action">{p.text.action}</dd>{/if}
+          {#if p.verdict === "hot" && p.text.action}<dd class="text-caption" data-testid="engine-pace-action">{inPercent(p.text.action)}</dd>{/if}
           <!-- A full bar beside "On course" is no contradiction when the window resets first: say so, once (FR-14, C-4). -->
           {#if pool.nearQuota && (p.verdict === "on_course" || p.verdict === "room")}<dd class="text-caption text-muted-foreground" data-testid="pace-explains">Resets before it runs out</dd>{/if}
         {/if}

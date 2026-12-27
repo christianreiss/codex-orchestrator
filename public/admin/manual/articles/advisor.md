@@ -1,7 +1,7 @@
 ---
 title: Advisor
-section: Admin workspace
-order: 205
+section: Between agents
+order: 340
 summary: The server-hosted second opinion every agent can ask, its health, every session and each answer, and how to stop one.
 tags: [advisor, agents, review, mcp]
 sources: api/src/routes/admin/advisor/index.ts, api/src/services/advisor/admin.ts, api/src/services/advisor.ts, api/src/services/advisor-delivery.ts, api/src/db/migrations/0230_advisor_session_detail.sql, api/src/security/route-capabilities.ts, frontend/src/routes/(coordination)/advisor/+page.svelte, frontend/src/lib/components/advisor/AdvisorSessionSheet.svelte, frontend/src/lib/api/advisor.ts, wrappers/cxx/internal/agentbus/advisor_context.go
@@ -28,11 +28,11 @@ Claude Code's built-in advisor (`advisorModel`, `/advisor`) is switched off on e
 
 ## The page
 
-One line under the title answers whether agents can ask right now: **Agents can ask**, or the reason they receive instead. Then how many of the advisor's places are busy, and how many of the sessions of the last 24 hours failed, with a link to them.
+One line under the title answers whether agents can ask right now: **Agents can ask**, or the reason they receive instead. Then how many sessions are answering right now, and how many of the last 24 hours failed, with a link to them. **No room for more** means that the next question is refused until one of them is done.
 
 The info icon in the title row opens **About the advisor**: the service and its cxx version (which decides whether the effort pin applies), how many can answer at the same time, open sessions, the models with the one an agent gets without naming one, the last 24 hours, and whether **agents know of it**, that is whether hosts are served the *Fleet Advisor* section of their instructions. That section is withheld after six hours offline.
 
-The list shows every advisor of the fleet, newest first and at most 200: who asked and from where, how it stands, what for, the answer and when.
+The list shows every advisor of the fleet, newest first and at most 200: who asked and from where, how it stands, what for, the answer, the model that gave it and when.
 
 | On the page | `kind` |
 |---|---|

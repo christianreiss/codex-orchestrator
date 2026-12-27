@@ -146,6 +146,9 @@ describe.skipIf(!config)('plan decisions and board questions (MySQL)', { timeout
     const question = snap().table('boardQuestions').get(ref.question_id)!;
     expect(question).toMatchObject({ subjectKind: 'plan_decision', subjectId: row.id, recommendedChoiceId: 'keep', kind: 'decision' });
     expect(question.batchKey).toMatch(/:audit$/);
+    // The console answers a group by the key the board stored, which the plan's detail names.
+    const shown = (await plans.adminGet(ack.plan_id, { userId: adminId, manage: true })) as Result;
+    expect(shown.decisions.find((entry: Result) => entry.decision_key === 'A1')).toMatchObject({ batch_key: 'audit', board_batch_key: question.batchKey });
     expect(asked.portal.prompt_id).toBe(ref.portal_prompt_id);
     // Asked decisions cannot be settled from the plan side.
     await expect(ask(ack, { decision: 'A1' })).rejects.toMatchObject({ code: 'plan_decision_asked' });

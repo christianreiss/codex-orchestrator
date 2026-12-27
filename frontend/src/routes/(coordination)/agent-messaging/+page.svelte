@@ -2,7 +2,9 @@
   /** Messaging: whether messages between agents arrive, which one is stuck and why, who can be reached and who follows what. */
   import Plus from "@lucide/svelte/icons/plus";
   import Settings2 from "@lucide/svelte/icons/settings-2";
+  import SquarePen from "@lucide/svelte/icons/square-pen";
   import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import AddressesView from "#lib/components/agent-messaging/AddressesView.svelte";
   import ConversationsView from "#lib/components/agent-messaging/ConversationsView.svelte";
@@ -20,6 +22,7 @@
   import ModuleOptions from "#lib/components/settings/ModuleOptions.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import { authStore } from "#lib/stores/auth.ts";
   import { plural } from "#lib/verdict/verdict.ts";
 
   const model = new MessagingFilters();
@@ -28,6 +31,8 @@
   const confirm = $derived(service.dialog);
   const snapshot = $derived(service.state);
   const enabled = $derived(snapshot?.enabled ?? false);
+  // Here agents write to each other; the operator writes on Agents.
+  const canWrite = $derived($authStore.can("agent_portal.read") && $authStore.can("agent_portal.manage"));
 
   const waiting = $derived(snapshot?.needs_fresh_start ?? 0);
   const tabs = $derived(VIEWS.map(({ value, label }) => ({
@@ -54,7 +59,10 @@
 {#snippet newGroup()}<Button variant="outline" aria-label="New group" disabled={!enabled} onclick={() => (creating = true)}><Plus class="h-4 w-4" aria-hidden="true" /><span class="max-sm:hidden">New group</span></Button>{/snippet}
 
 <PageShell title="Messaging" verdict={snapshot && !service.error ? messagingVerdict(snapshot) : null} phoneVerdict="hidden" width="wide" inlineActions>
-  {#snippet actions()}<IconAction label="Messaging options" onclick={() => (optionsOpen = true)}><Settings2 aria-hidden="true" /></IconAction>{/snippet}
+  {#snippet actions()}
+    <IconAction label="Messaging options" onclick={() => (optionsOpen = true)}><Settings2 aria-hidden="true" /></IconAction>
+    {#if canWrite}<Button variant="outline" href={resolve("agents")} class="max-sm:w-11 max-sm:px-0" aria-label="Write to an agent"><SquarePen class="h-4 w-4" aria-hidden="true" /><span class="max-sm:hidden">Write to an agent</span></Button>{/if}
+  {/snippet}
 
   {#if service.error && !failed}<StateBlock state={snapshot ? "stale" : "error"} cause={service.error} message={`Could not check messaging: ${service.error.message}`} onRetry={() => service.retry()} retryLabel="Retry messaging state" />{/if}
   {#if snapshot && !enabled}
@@ -64,7 +72,7 @@
   {/if}
 
   <TabNav items={tabs} aria-label="Messaging sections" />
-  {#if !bare || model.narrowed}<MessagingToolbar {model} {count} actions={model.view === "groups" && service.canManage ? newGroup : undefined} />{/if}
+  {#if !bare || model.narrowed || model.active}<MessagingToolbar {model} {count} actions={model.view === "groups" && service.canManage ? newGroup : undefined} />{/if}
 
   {#if model.view === "conversations"}<ConversationsView filters={model} bind:count bind:failed bind:bare />
   {:else if model.view === "deliveries"}<DeliveriesView filters={model} {enabled} bind:count bind:failed bind:bare />

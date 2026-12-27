@@ -257,6 +257,47 @@ describe('ProjectsService on an unknown slug', () => {
   });
 });
 
+describe('ProjectsService.updateAbout', () => {
+  const stored = { title: 'Demo', description: 'What it is for', hosts: ['web01', 'web02'], owner: 'ops' };
+  async function demo(): Promise<{ db: DbFake; service: ProjectsService }> {
+    const db = makeDb();
+    const service = makeService(db);
+    await service.create({ slug: 'demo', about: stored });
+    return { db, service };
+  }
+
+  it('keeps every key it was not sent and answers with what is stored', async () => {
+    const { db, service } = await demo();
+
+    const answer = await service.updateAbout('demo', { about: { title: ' Renamed ' } });
+
+    const expected = { ...stored, title: 'Renamed' };
+    expect(rowsOf(db, coordProjects)[0]!.aboutJson).toEqual(expected);
+    expect(answer.about).toEqual(expected);
+    expect(rowsOf(db, coordProjectEvents).at(-1)).toMatchObject({ eventType: 'about', payloadJson: { about: expected } });
+  });
+
+  it('removes a key that is sent as null, and the last one leaves nothing', async () => {
+    const { db, service } = await demo();
+
+    await service.updateAbout('demo', { description: null });
+    expect(rowsOf(db, coordProjects)[0]!.aboutJson).toEqual({ title: 'Demo', hosts: ['web01', 'web02'], owner: 'ops' });
+
+    await service.updateAbout('demo', { about: { title: null, hosts: null, owner: null } });
+    expect(rowsOf(db, coordProjects)[0]!.aboutJson).toBeNull();
+  });
+
+  it('stores only what was sent when it is asked to replace', async () => {
+    const { db, service } = await demo();
+
+    await service.updateAbout('demo', { about: { title: 'Alone' }, replace: true });
+    expect(rowsOf(db, coordProjects)[0]!.aboutJson).toEqual({ title: 'Alone' });
+
+    await service.updateAbout('demo', { about: null, replace: true });
+    expect(rowsOf(db, coordProjects)[0]!.aboutJson).toBeNull();
+  });
+});
+
 /** One event on project 1, recorded the way every project service does it. */
 async function recordEvent(
   db: DbFake,

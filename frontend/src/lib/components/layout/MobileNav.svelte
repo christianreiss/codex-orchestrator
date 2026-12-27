@@ -18,7 +18,6 @@
   import LogOut from "@lucide/svelte/icons/log-out";
   import Menu from "@lucide/svelte/icons/menu";
   import Search from "@lucide/svelte/icons/search";
-  import type { AppearanceControl } from "./appearance.svelte";
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
   import ChattyLauncher from "./ChattyLauncher.svelte";
   import HostsNavBadge from "./HostsNavBadge.svelte";
@@ -29,7 +28,7 @@
   import { chattyDock } from "../chatty/dock.svelte";
   import { usePlansNav } from "./plans-nav.ts";
 
-  let { appearance, height = $bindable(0) }: { appearance: AppearanceControl; /** What the bar covers of the page, status line included; 0 while it is not shown. */ height?: number } = $props();
+  let { height = $bindable(0) }: { /** What the bar covers of the page, status line included; 0 while it is not shown. */ height?: number } = $props();
 
   const path = $derived(page.url.pathname.replace(base, "") || "/");
   const group = $derived(page.url.searchParams.get("group"));
@@ -61,7 +60,7 @@
 </script>
 
 <div bind:offsetHeight={height} class="fixed inset-x-0 bottom-0 z-40 md:hidden">
-  <ShellStatus {appearance} class="border-t bg-popover px-2" />
+  <ShellStatus class="border-t bg-popover px-2" />
   <!-- The bar is a size container: when it is narrower than 19.5rem (a 320 px phone at 200 % text) the
        labels no longer fit, so the tabs show only their icons and keep the label as their accessible name
        (ACC-4). Spacing, icons and the badge are in px so five 44 px targets still fit. -->
@@ -90,8 +89,8 @@
 <Sheet.Root bind:open={menuOpen}>
   <Sheet.Content side="bottom" class="max-h-[88dvh] overflow-y-auto overscroll-contain px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
     <Sheet.Header class="sr-only"><Sheet.Title>Navigation</Sheet.Title><Sheet.Description>Every page of the console</Sheet.Description></Sheet.Header>
-    <button type="button" class="mr-12 flex min-h-11 items-center rounded-lg bg-muted text-left text-body text-muted-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={search}>
-      <span class={cell}><Search class="h-4 w-4" aria-hidden="true" /></span>Search hosts, projects, settings
+    <button type="button" class="flex min-h-11 w-[calc(100%-3rem)] items-center rounded-lg bg-muted text-left text-body text-muted-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={search}>
+      <span class={cell}><Search class="h-4 w-4" aria-hidden="true" /></span>Search
     </button>
     <div class="mt-3 space-y-1">
       <ChattyLauncher cell={cell} class="min-h-11" current="bg-accent text-accent-foreground" onopen={() => (menuOpen = false)} />
@@ -119,7 +118,7 @@
       <section class="mt-4 border-t pt-2" aria-label="Your account">
         <div class="flex items-center gap-1">
           <p class="min-w-0 flex-1 truncate px-3 text-body-sm text-muted-foreground">{auth.user.name ?? auth.user.username}</p>
-          <ThemeMenu {appearance} class="h-11 w-11" />
+          <ThemeMenu class="h-11 w-11" />
         </div>
         <ul class="grid gap-x-2 min-[26rem]:grid-cols-2">
           {#each footer as item (item.id)}

@@ -23,7 +23,7 @@
 <SettingsRow id="host-connection" testId="host-connection" label="Connection" description="One line to the server for every agent on this host." {value}
   error={query.error ? `Could not load connection status: ${query.error.message}` : null} onRetry={() => void query.refetch()} retryLabel="Retry connection status">
   {#if query.data}
-    {#if !query.data.enabled}<p class="text-body-sm text-muted-foreground">The shared line is switched off on the server.</p>
+    {#if !query.data.enabled}<p class="text-body-sm text-muted-foreground">The shared line is off on the server.</p>
     {:else if connections.length === 0}<p class="text-body-sm text-muted-foreground">It connects while an agent runs, or always with "Stay connected" under Remote starts.{#if outdated}{" "}This host reports cxx {hostVersion}; the line needs 0.9.71 or newer.{/if}</p>
     {:else}
       {#each connections as connection (connection.username)}

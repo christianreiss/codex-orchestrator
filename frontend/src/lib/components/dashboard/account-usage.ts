@@ -46,11 +46,13 @@ export function accountQuotaRows(account: Pick<ProviderAccount, "engine" | "usag
 }
 
 /** One window of an engine pool, drawn like an account's own meter. */
-export interface PoolQuotaRow {
+export interface PoolQuotaRow<Account = ProviderAccount> {
   key: string;
   label: string;
   /** Mean of the accounts reporting this window, rounded to one decimal. */
   value: number;
+  /** The account that has used most of this window: a mean hides it. */
+  highest: { account: Account; value: number };
   /** Mean of their elapsed period (0-100), so the average reads against time like one account; null without a period. */
   elapsed: number | null;
   /** The next reset in the pool: when capacity comes back first. */
@@ -65,13 +67,13 @@ export interface PoolQuotaRow {
  * accounts. A reading whose reset has passed is no longer current and is left out, as in the
  * server's pool score; an unmeasured account is never counted as zero.
  */
-export function poolQuotaRows(
-  accounts: readonly Pick<ProviderAccount, "engine" | "usage" | "quota_snapshot" | "quota_exhausted">[],
+export function poolQuotaRows<Account extends Pick<ProviderAccount, "engine" | "usage" | "quota_snapshot" | "quota_exhausted">>(
+  accounts: readonly Account[],
   /** `periodElapsedPercent`, passed in so this module stays import-free for `node --test`. */
   elapsedOf: (reset: string | null | undefined, period: { startsAt?: string | null; limitSeconds?: number | null }, now: number) => number | null,
   now = Date.now(),
-): PoolQuotaRow[] {
-  const windows = new Map<string, { label: string; values: number[]; elapsed: number[]; resets: number[] }>();
+): PoolQuotaRow<Account>[] {
+  const windows = new Map<string, { label: string; values: number[]; highest: { account: Account; value: number }; elapsed: number[]; resets: number[] }>();
   for (const account of accounts) {
     if (account.usage.supported === false) continue;
     // Grok reports one current period, plus the emulated short window when a budget emulates one.
@@ -89,8 +91,9 @@ export function poolQuotaRows(
       if (typeof row.value !== "number" || !Number.isFinite(row.value)) continue;
       const end = row.reset ? new Date(row.reset).getTime() : NaN;
       if (Number.isFinite(end) && end <= now) continue;
-      const slot = windows.get(row.key) ?? { label: row.label, values: [], elapsed: [], resets: [] };
+      const slot = windows.get(row.key) ?? { label: row.label, values: [], highest: { account, value: row.value }, elapsed: [], resets: [] };
       slot.values.push(row.value);
+      if (row.value > slot.highest.value) slot.highest = { account, value: row.value };
       const elapsed = elapsedOf(row.reset, { startsAt: row.starts, limitSeconds: row.seconds }, now);
       if (elapsed !== null) slot.elapsed.push(elapsed);
       if (Number.isFinite(end)) slot.resets.push(end);
@@ -102,6 +105,7 @@ export function poolQuotaRows(
     key,
     label: slot.label,
     value: Math.round(mean(slot.values) * 10) / 10,
+    highest: slot.highest,
     elapsed: slot.elapsed.length ? mean(slot.elapsed) : null,
     reset: slot.resets.length ? new Date(Math.min(...slot.resets)).toISOString() : null,
     reporting: slot.values.length,

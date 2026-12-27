@@ -1,7 +1,8 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { installFixtures, pick } from "./admin-fixtures";
+import { LEAVE, answerDraft, installFixtures, pick } from "./admin-fixtures";
 import { boardData, boardFixture, cardDetail } from "./board-fixture";
+import { installOwnerUpdates } from "./owner-stream";
 
 // The project board (card #3): lanes and the Questions lane, the card sheet with
 // its non-drag Move path (ACC-1), the transition dialog, the conflict answer,
@@ -52,11 +53,11 @@ test("lanes, the Questions lane and what waits for you, said where it is", async
   await expect(mine).toContainText("Coding");
   await expect(questions.locator('[data-card="4"]')).toContainText("Waiting for Kasimir");
   await expect(questions.locator('[data-card="4"]')).toContainText("Waits on #3");
-  // A disconnected holder's lease lapses: plain words, never a warning.
+  // A disconnected holder's hold ends: plain words, never a warning.
   const held = page.locator('[data-lane="coding"] [data-card="2"]');
   await expect(held).toContainText("Vivien");
-  await expect(held).toContainText(/Lapses \d/);
-  await expect(page.locator('[data-lane="coding"]')).toContainText("Over limit");
+  await expect(held).toContainText(/Hold ends \d/);
+  await expect(page.locator('[data-lane="coding"]')).toContainText("2 cards, limit 1");
   // A free card says nothing about its holder: being free is the normal case (C1).
   await expect(page.locator('[data-lane="backlog"] [data-card="1"]')).not.toContainText("Free");
   // The filter narrows the board to the cards waiting for the operator.
@@ -94,15 +95,15 @@ test("edit saves only changed fields with the revision read, and a conflict offe
   await card.getByRole("button", { name: "Technical details" }).click();
   await expect(card.getByRole("term").filter({ hasText: /^Revision$/ }).locator("xpath=following-sibling::dd")).toHaveText("4");
   // A text is prose until somebody edits it, right where it stands.
-  await card.getByRole("button", { name: "Edit Goal (target state)" }).click();
-  await card.getByLabel("Goal (target state)").fill("New keys everywhere; old keys revoked.");
+  await card.getByRole("button", { name: "Edit Goal" }).click();
+  await card.getByRole("textbox", { name: "Goal" }).fill("New keys everywhere; old keys revoked.");
   await card.getByRole("button", { name: "Save card" }).click();
   await expect(card.getByText(/Changed by Vivien at/)).toBeVisible();
   const first = writes(posted, "board_card_update");
   // The refused try is answered by the route above, not recorded; keep mine and save again.
   expect(first).toHaveLength(0);
   await card.getByRole("button", { name: "Keep mine" }).click();
-  await expect(card.getByLabel("Goal (target state)")).toHaveValue("New keys everywhere; old keys revoked.");
+  await expect(card.getByRole("textbox", { name: "Goal" })).toHaveValue("New keys everywhere; old keys revoked.");
   await card.getByRole("button", { name: "Save card" }).click();
   await expect.poll(() => writes(posted, "board_card_update").length).toBe(1);
   expect(writes(posted, "board_card_update")[0]!.body).toMatchObject({ card: "a0000000-0000-4000-8000-000000000003", expected_revision: 5, patch: { goal: "New keys everywhere; old keys revoked." } });
@@ -141,8 +142,8 @@ test("a refused move opens the transition dialog with the error summary and the 
   await page.getByRole("menuitem", { name: "Done", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /Move: #3/ });
   await expect(dialog.getByText("Solution is missing. Say what was done.").first()).toBeVisible();
-  await expect(dialog.getByLabel("Solution (what was done)")).toHaveAccessibleDescription(/Solution is missing\. Say what was done\./);
-  await dialog.getByLabel("Solution (what was done)").fill("Rotated on staging-01 and -02.");
+  await expect(dialog.getByRole("textbox", { name: "Solution" })).toHaveAccessibleDescription(/Solution is missing\. Say what was done\./);
+  await dialog.getByRole("textbox", { name: "Solution" }).fill("Rotated on staging-01 and -02.");
   await dialog.getByRole("button", { name: "Move" }).click();
   await expect.poll(() => writes(posted, "board_card_transition").length).toBe(1);
   expect(writes(posted, "board_card_transition")[0]!.body).toMatchObject({ to: "done", patch: { solution: "Rotated on staging-01 and -02." } });
@@ -155,7 +156,8 @@ test("an answer goes out with its choice; a new question names its recipients", 
   const card = sheet(page);
   const needs = card.getByRole("region", { name: "Waiting for you" });
   await expect(needs.getByText(/Rotating the staging keys restarts/)).toBeVisible();
-  await expect(needs.getByText("Recommended: Rotate now")).toBeVisible();
+  await expect(needs.getByRole("button", { name: "Rotate now recommended", exact: true })).toBeVisible();
+  await expect(needs.getByText("Nothing in staging depends on the old key after the sandbox.", { exact: true })).toBeVisible();
   await needs.getByRole("button", { name: "Rotate now" }).click();
   await expect.poll(() => writes(posted, "question_reply").length).toBe(1);
   expect(writes(posted, "question_reply")[0]!.body).toMatchObject({ question_id: "q0000000-0000-4000-8000-000000000001", choice_id: "now" });
@@ -168,6 +170,49 @@ test("an answer goes out with its choice; a new question names its recipients", 
   await card.getByRole("button", { name: "Ask question" }).click();
   await expect.poll(() => writes(posted, "question_ask").length).toBe(1);
   expect(writes(posted, "question_ask")[0]!.body).toMatchObject({ card: "a0000000-0000-4000-8000-000000000003", recipient_ids: ["agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22"], body: "Is the sandbox key pinned anywhere else?" });
+});
+
+test("words that were put away again do not go out with a choice", async ({ page }) => {
+  const posted = await serve(page);
+  await page.goto(`${BOARD}?card=3`);
+  const needs = sheet(page).getByRole("region", { name: "Waiting for you" });
+  await needs.getByRole("button", { name: "Answer in words" }).click();
+  await needs.getByRole("textbox", { name: "Your answer" }).fill("Not sure yet.");
+  await needs.getByRole("button", { name: "Cancel" }).click();
+  await needs.getByRole("button", { name: "Rotate now" }).click();
+  await expect.poll(() => writes(posted, "question_reply").length).toBe(1);
+  expect(writes(posted, "question_reply")[0]!.body).toMatchObject({ choice_id: "now" });
+  expect(writes(posted, "question_reply")[0]!.body).not.toHaveProperty("body");
+});
+
+test("what is typed in a card asks before it goes: a link to another card, Back and Escape", async ({ page }) => {
+  await serve(page);
+  await page.goto(BOARD);
+  await page.locator('[data-card="4"]').getByRole("link").click();
+  const runbook = page.getByRole("dialog", { name: "Document the cutover runbook" });
+  await runbook.getByRole("button", { name: "Edit title" }).click();
+  const title = runbook.getByLabel("Title");
+  await title.fill("Write the cutover runbook");
+  await runbook.getByRole("link", { name: "#3", exact: true }).click();
+  await answerDraft(page, LEAVE, "Keep editing");
+  await expect(title).toHaveValue("Write the cutover runbook");
+  await page.evaluate(() => history.back());
+  await answerDraft(page, LEAVE, "Keep editing");
+  await expect(page).toHaveURL(/card=4/);
+  await expect(title).toHaveValue("Write the cutover runbook");
+  await runbook.getByRole("link", { name: "#3", exact: true }).click();
+  await answerDraft(page, LEAVE, "Discard");
+  // A comment nobody sent is unsaved text too, and it stays with its card.
+  const keys = sheet(page), comment = keys.getByLabel("Add a comment");
+  await comment.fill("Sandbox first.");
+  await page.keyboard.press("Escape");
+  await answerDraft(page, LEAVE, "Keep editing");
+  await expect(comment).toHaveValue("Sandbox first.");
+  await page.keyboard.press("Escape");
+  await answerDraft(page, LEAVE, "Discard");
+  await expect(keys).toBeHidden();
+  await page.locator('[data-card="3"]').getByRole("link").click();
+  await expect(comment).toHaveValue("");
 });
 
 test("a write whose answer is lost is sent once more with the same request id", async ({ page }) => {
@@ -216,6 +261,8 @@ test("a phone opens the list, one lane at a time on the board, and the sheet's a
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(BOARD);
   await expect(page.getByRole("table", { name: "Cards by lane" })).toBeVisible();
+  // The line under a title says who holds the card.
+  await expect(page.locator('[data-card="2"]').getByText("Vivien", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Board lanes" })).toHaveCount(0);
   await page.getByRole("button", { name: "Filter", exact: true }).click();
   await page.getByRole("radio", { name: "Board, one lane at a time" }).click();
@@ -254,6 +301,27 @@ test("Axe finds nothing on the board, the list and the card sheet", async ({ pag
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`), url).toEqual([]);
   }
+});
+
+test("a lane keeps what is typed while another row is open, and an export downloads from the address the server gave", async ({ page }) => {
+  const posted = await serve(page, (op) => (op === "board_exports_list" ? { exports: [{ id: "x1", scope: "project", project: { id: 1, slug: "fleet-console" }, counts: { cards: 5 }, size_bytes: 2048, sha256: "ab", created_by_id: "admin:1", created_at: "2026-12-15T09:00:00.000Z", expires_at: "2026-12-22T09:00:00.000Z", download: "/admin/board/exports/x1/download" }] } : undefined));
+  await page.goto(BOARD);
+  await page.getByRole("button", { name: "Board settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Board settings" });
+  const row = (name: string) => settings.getByRole("button", { name, exact: true });
+  const lane = settings.getByRole("form", { name: "Lane Coding" });
+  await row("Coding").click();
+  await lane.getByLabel("Title").fill("Building");
+  await row("Review").click();
+  await expect(lane).toHaveCount(0);
+  await expect(settings.locator("[data-row]").filter({ has: page.getByRole("button", { name: "Coding", exact: true }) })).toContainText("Unsaved changes");
+  await row("Coding").click();
+  await expect(lane.getByLabel("Title")).toHaveValue("Building");
+  await lane.getByRole("button", { name: "Save lane" }).click();
+  await expect.poll(() => writes(posted, "board_column_upsert").length).toBe(1);
+  expect(writes(posted, "board_column_upsert")[0]!.body).toMatchObject({ column: "coding", title: "Building" });
+  await row("Exports").click();
+  await expect(settings.getByRole("link", { name: "Download export" })).toHaveAttribute("href", "/admin/board/exports/x1/download");
 });
 
 test("an import preview and the import run as live steps, one per project", async ({ page }) => {
@@ -314,8 +382,88 @@ test("an evidence board: a release asks for its parameters, and a rule missing t
   expect(axe.violations.map((violation) => violation.id)).toEqual([]);
 });
 
+test("a card that changes while its move dialog is open takes nothing typed away and is never written over", async ({ page }) => {
+  const data = boardData();
+  (data.board_get as Record<string, unknown>).template = "evidence";
+  const detail: Record<string, unknown> = {
+    ...cardDetail(data, 3)!,
+    allowed_actions: [{ to: "to_test", rule: "release", label: "Release to test", allowed: true, missing: [], advisories: [], reopens: false, correction: false, params: [{ key: "release_version", required: true, description: "The version." }] }],
+  };
+  const posted = await serve(page, (op) => (op === "board_get" ? data.board_get : op === "board_cards_get" ? { cards: [detail] } : undefined));
+  await refuse(page, "board_card_transition", 409, {
+    code: "version_conflict", message: "The card changed since it was read.",
+    details: { current_revision: 5, expected_revision: 4, updated_at: "2026-12-15T09:02:00.000Z", updated_by: "agent:7d3e9a50-2f61-4d8c-9a3b-0c1f5e7a2b11" },
+  });
+  const emit = await installOwnerUpdates(page);
+  await page.goto(`${BOARD}?card=3`);
+  await sheet(page).getByRole("button", { name: "Release to test" }).click();
+  const dialog = page.getByRole("dialog", { name: /Release to test: #3/ });
+  await dialog.getByLabel("Release version").fill("1.0.1");
+  Object.assign(detail, { title: "Rotate every signing key", revision: 5 });
+  await emit("project.changed", { slug: "fleet-console" });
+  await expect(dialog.getByText("Rotate every signing key")).toBeVisible();
+  await expect(dialog.getByLabel("Release version")).toHaveValue("1.0.1");
+  const first = page.waitForRequest((request) => request.url().endsWith("/board_card_transition"));
+  await dialog.getByRole("button", { name: "Release to test" }).click();
+  expect((await first).postDataJSON()).toMatchObject({ expected_revision: 4 });
+  await expect(dialog.getByText("Vivien changed this card meanwhile. Look at it first, or send this again.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Release to test" }).click();
+  await expect.poll(() => writes(posted, "board_card_transition").length).toBe(1);
+  expect(writes(posted, "board_card_transition")[0]!.body).toMatchObject({ expected_revision: 5, params: { release_version: "1.0.1" } });
+});
+
+test("a card's history keeps the older entries that were loaded when something new happens", async ({ page }) => {
+  const event = (id: number) => ({ id, seq: id, type: `event.${id}`, card_id: "c3", card_number: 3, card_revision: id, actor_id: "system", channel: null, created_at: "2026-12-15T09:00:00.000Z", data: {} });
+  const detail = { ...cardDetail(boardData(), 3)!, history: { events: [event(3), event(2)], next_cursor: "older" as string | null } };
+  await serve(page, (op, body) => (op === "board_cards_get" ? { cards: [body.history_cursor ? { ...detail, history: { events: [event(1)], next_cursor: null } } : detail] } : undefined));
+  const emit = await installOwnerUpdates(page);
+  await page.goto(`${BOARD}?card=3`);
+  await sheet(page).getByRole("button", { name: /^History/ }).click();
+  await sheet(page).getByRole("button", { name: "Load older" }).click();
+  const lines = sheet(page).getByRole("listitem").filter({ hasText: /event\.\d/ });
+  await expect(lines).toHaveText([/event\.3/, /event\.2/, /event\.1/]);
+  // The card's own page holds two events: the third pushes one of them off it.
+  detail.history = { events: [event(4), event(3)], next_cursor: "older" };
+  await emit("project.changed", { slug: "fleet-console" });
+  await expect(lines).toHaveText([/event\.4/, /event\.3/, /event\.2/, /event\.1/]);
+});
+
+test("who only takes part lifts and moves what the board's rules let them, and is offered nothing else", async ({ page }) => {
+  const data = boardData();
+  const participant = { authenticated: true, enforced: true, user: { id: 3, name: "Tester", username: "tester", access_level: "trusted" }, roles: ["trusted"], capabilities: ["admin.read", "projects.read", "projects.participate"] };
+  // A free board: managers and agents move cards, whoever takes part answers and comments.
+  let transitions: Record<string, unknown>[] = [{ rule: "move", from: "*", to: "*", roles: ["manage", "agent"] }];
+  const detail: Record<string, unknown> = { ...cardDetail(data, 3)!, allowed_actions: [] };
+  await serve(page, (op) => (op === "board_rules" ? { transitions } : op === "board_cards_get" ? { cards: [detail] } : undefined));
+  await page.route("**/admin/auth/status", (route) => route.fulfill({ json: participant }));
+  const tile = page.locator('[data-card="3"]');
+  const read = page.waitForResponse((response) => response.url().endsWith("/board_rules"));
+  await page.goto(BOARD);
+  await read;
+  await expect(tile).toBeVisible();
+  await expect(page.locator("[data-card][draggable=true]")).toHaveCount(0);
+  await tile.getByRole("link").click();
+  await expect(sheet(page).getByRole("region", { name: "Next step" })).toHaveCount(0);
+
+  // Rules that name them for one lane: its cards can be lifted, the others stay where they are.
+  transitions = [{ rule: "start", from: ["backlog"], to: "coding", roles: ["manage", "agent"] }, { rule: "accept", from: ["coding"], to: "done", roles: ["manage", "agent", "participate"] }];
+  detail.allowed_actions = [{ to: "done", rule: "accept", label: "Accept", allowed: true, missing: [], advisories: [], params: [], reopens: false, correction: false }];
+  await page.goto(BOARD);
+  await expect(tile).toHaveAttribute("draggable", "true");
+  await expect(page.locator('[data-lane="backlog"] [data-card][draggable=true]')).toHaveCount(0);
+  await tile.getByRole("link").click();
+  await expect(sheet(page).getByRole("button", { name: "Accept", exact: true })).toBeVisible();
+  await expect(sheet(page).getByRole("button", { name: "Move to…" })).toHaveCount(0);
+});
+
 test("Axe finds nothing in the board's dialogs: settings, New card and the transition dialog", async ({ page }) => {
-  await serve(page);
+  // The server names the lanes a manager may correct a card into; a free board has none.
+  const action = { missing: [], advisories: [], reopens: false, allowed: true };
+  const detail = { ...cardDetail(boardData(), 3)!, allowed_actions: [
+    { ...action, to: "review", rule: "move", label: "Move", params: [], correction: false },
+    { ...action, to: "done", rule: "correction", label: "Correction to Done", params: [{ key: "reason", required: true, description: "Why the card is corrected." }], correction: true },
+  ] };
+  await serve(page, (op) => (op === "board_cards_get" ? { cards: [detail] } : undefined));
   const scan = async (what: string) => {
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`), what).toEqual([]);
@@ -345,6 +493,9 @@ test("a follow-up asks named people again in the same thread", async ({ page }) 
   const posted = await serve(page);
   await page.goto("/admin/project-questions");
   const asked = page.getByRole("region", { name: /You asked/ }).first();
+  // Two were asked: one line says who is still missing, and opens to who has answered.
+  await asked.getByRole("button", { name: /^Waiting for Kasimir/ }).click();
+  await expect(asked.getByRole("list", { name: "Who was asked" }).getByRole("listitem")).toHaveText(["Vivien · Answered", "Kasimir · Pending"]);
   await asked.getByRole("button", { name: "Actions for this question" }).click();
   await page.getByRole("menuitem", { name: "Follow up…" }).click();
   await asked.getByRole("checkbox", { name: "Kasimir" }).check();

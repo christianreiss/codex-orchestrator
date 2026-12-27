@@ -57,7 +57,7 @@
     if (sourceReason) return sourceReason;
     if (!surface) return "Loading the API.";
     const gate = providerEngine(surface);
-    if (!$fleet.isEnabled(gate)) return `${BACKEND_LABEL[gate]} is switched off fleet-wide, which also stops the ${provider} key path.`;
+    if (!$fleet.isEnabled(gate)) return `${BACKEND_LABEL[gate]} is off, which also stops the ${provider} key path.`;
     if ((surface.provider_keys?.usable ?? 0) === 0) return `No usable ${provider} key is stored yet.`;
     return null;
   });

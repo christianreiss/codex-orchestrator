@@ -932,6 +932,39 @@ for (const width of [390, 320]) {
   });
 }
 
+test('without any conversation a phone opens the start screen, with nothing to go back to', async ({ page }) => {
+  await chattyFixtures(page, () => ({ events: [], handle: (path) => path === '/admin/chatty/conversations' ? { generation: 1, limit: 50, conversations: [] } : undefined }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/admin/assistant');
+  await expect(page).toHaveURL(/\/admin\/assistant\?c=current$/);
+  await expect(page.locator('main').getByRole('textbox', { name: 'Message to Chatty' })).toBeVisible();
+  await expect(page.getByText('No conversations yet.')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Back to conversations' })).toHaveCount(0);
+});
+
+test('a question from the search goes under the unsent draft, never over it', async ({ page }) => {
+  await chattyFixtures(page, () => ({ events: ANSWER }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/hosts');
+  await expect(chattyRow(page)).toBeVisible();
+  // Kept from an earlier visit: the panel has not been opened since, so nothing has read it yet.
+  await page.evaluate(() => localStorage.setItem('chatty:draft:1:1', 'Half a question'));
+  const ask = async (question: string) => {
+    await page.keyboard.press('Control+k');
+    await page.getByPlaceholder('Search fleet or run a command…').fill(question);
+    await page.getByRole('option', { name: `Ask Chatty: ${question}` }).click();
+  };
+  const field = panelOf(page).getByRole('textbox', { name: 'Message to Chatty' });
+  await ask('why is the build slow');
+  await expect(field).toHaveValue('Half a question\nwhy is the build slow');
+  await ask('who uses it');
+  await expect(field).toHaveValue('Half a question\nwhy is the build slow\nwho uses it');
+  // The kept copy says the same.
+  await page.reload();
+  await openChatty(page);
+  await expect(field).toHaveValue('Half a question\nwhy is the build slow\nwho uses it');
+});
+
 test('older messages still loading for one conversation never land in another', async ({ page }) => {
   const three = { ...archivedConversation(), generation: 3, title: 'How much quota is left?', has_older: false,
     events: [{ id: 50, kind: 'user', runId: 'q', createdAt: '2026-11-02T10:00:00Z', body: { text: 'Quota question in three' } }] };

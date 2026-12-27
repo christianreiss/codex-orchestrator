@@ -1,8 +1,7 @@
 ---
 title: Grok Build (cgx)
-section: Fleet operations
-order: 360
-category: Fleet operations
+section: On the hosts
+order: 740
 summary: Grok subscription accounts, centralized renewal, isolated launches, native reception, and gateway limits.
 sources: docs/interface-cgx.md, api/src/services/grok-auth-owner.ts, api/src/services/grok-usage.ts, api/src/ops/grok-usage-worker.ts, frontend/src/lib/components/dashboard/EngineQuota.svelte, runner/grok.py, wrappers/cxx/internal/grok
 ---
@@ -57,6 +56,7 @@ models apps may use. The **App keys** tab holds its keys. A disabled model leave
 `/grok/v1/models` and is rejected with `model_disabled`. The base path is
 `/grok/v1`; its `sk-cgx-` keys belong to the orchestrator and are not xAI API keys.
 Chat completions, responses, completions, and model discovery are supported.
-Text, model, and system instructions are supported; streaming, tools, sampling,
-stop sequences, output caps, images, and embeddings return explicit errors.
+Text, model, system instructions and the app's own tools are supported; a streamed
+answer is sent once it is complete. Web search, sampling, stop sequences, output
+caps, images and embeddings return explicit errors.
 Native usage and stop reason are returned when available; missing usage stays unknown.

@@ -72,8 +72,8 @@ export function createDisableInsecureMutation(qc: QueryClient) {
 }
 
 export function createExtendAllInsecureMutation(qc: QueryClient) {
-  return createMutation<{ extended?: number } | unknown, ApiError, void>(() => ({
-    mutationFn: () => api.post("/admin/hosts/insecure/extend"),
+  return createMutation<{ extended: number }, ApiError, void>(() => ({
+    mutationFn: () => api.post<{ extended: number }>("/admin/hosts/insecure/extend"),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["hosts"] });
       void qc.invalidateQueries({ queryKey: insecureKeys.summary() });

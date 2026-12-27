@@ -106,3 +106,11 @@ export const expectConnections = <T>(value: unknown): T =>
 /** The message lists of the delivery log and a conversation's transcript. */
 export const expectMessages = <T>(value: unknown): T =>
   expectFields<T>(value, "messages", { "": "object", messages: "array" });
+
+/** `GET /admin/skills`. */
+export const expectSkills = <T>(value: unknown): T =>
+  expectFields<T>(value, "skills", { "": "object", skills: "array" });
+
+/** `GET /admin/claude/:kind`. */
+export const expectArtifacts = <T>(value: unknown): T =>
+  expectFields<T>(value, "Claude documents", { "": "object", artifacts: "array" });

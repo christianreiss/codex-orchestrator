@@ -756,7 +756,7 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     case "paused":
       return { tone: "neutral", label: "Paused", detail: `Not used for new sessions; running sessions move to another account whose sign-in is proven.${health === "ok" ? "" : " Its sign-in is not proven right now."}`, times: checkedTime(account), signIn: false };
     case "engine_off":
-      return { tone: "neutral", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used.", times: [], signIn: false };
+      return { tone: "neutral", label: "Engine off", detail: "The engine is off; the account is kept but not used.", times: [], signIn: false };
     case "pending":
       return { tone, label: "Not verified yet", detail: account.verification_reason ? sentence(account.verification_reason) : "Waiting for the first check of this sign-in.", times: [], signIn: false };
     case "limit": {

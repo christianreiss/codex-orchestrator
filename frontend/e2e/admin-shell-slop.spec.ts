@@ -69,7 +69,7 @@ test("the narrow sidebar explains its icons on keyboard focus, and its labels re
   await page.screenshot({ path: info.outputPath("sidebar-text-200-percent.png"), fullPage: true });
 });
 
-test("the appearance is one visible button, and a failed save stays in view after its toast is gone", async ({ page }) => {
+test("the appearance is one visible button, and choosing closes its menu", async ({ page }) => {
   await shell(page);
   await page.goto("/admin/dashboard");
   const aside = page.getByRole("complementary", { name: "Fleet workspace" });
@@ -79,21 +79,11 @@ test("the appearance is one visible button, and a failed save stays in view afte
   await expect(page.getByRole("menuitemradio", { name: "System", exact: true })).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(appearance).toBeFocused();
-  let fail = true;
-  await page.route("**/admin/theme", (route) => {
-    const refused = route.request().method() === "POST" && fail;
-    return route.fulfill({ status: refused ? 503 : 200, contentType: "application/json", body: JSON.stringify(refused ? { message: "Failed" } : { theme: "light" }) });
-  });
   await appearance.click();
-  await page.getByRole("menuitemradio", { name: "Light", exact: true }).click();
-  for (const close of await page.getByRole("button", { name: "Close toast", exact: true }).all()) await close.click();
-  // The failure outlives the closed menu and its toast.
+  await page.getByRole("menuitemradio", { name: "Dark", exact: true }).click();
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await expect(aside.getByRole("alert")).toContainText("Could not save appearance");
-  fail = false;
-  await aside.getByRole("button", { name: "Retry appearance" }).click();
-  await expect(aside.getByRole("alert")).toHaveCount(0);
-  await expect(appearance).toHaveAccessibleName("Appearance: Light");
+  await expect(appearance).toHaveAccessibleName("Appearance: Dark");
+  await expect(page.locator("html")).toHaveClass(/dark/);
 });
 
 test("the sidebar's rows share one height, and what is normal takes no room", async ({ page }) => {
@@ -118,6 +108,24 @@ test("the sidebar's rows share one height, and what is normal takes no room", as
   }
   await menu.getByRole("menuitem", { name: "Keyboard shortcuts", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("Keyboard shortcuts");
+});
+
+test("the highlight stays on the current page's row while the window gets lower and higher", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await shell(page);
+  await page.goto("/admin/settings");
+  const nav = page.getByRole("navigation", { name: "Primary navigation", exact: true });
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+  const distance = () => nav.evaluate((host) => {
+    const row = host.querySelector("[aria-current]")!.getBoundingClientRect();
+    const mark = host.querySelector(":scope > span[aria-hidden]")!.getBoundingClientRect();
+    return Math.max(Math.abs(row.top - mark.top), Math.abs(row.height - mark.height));
+  });
+  // Lower windows get lower rows and headings (app.css).
+  for (const height of [960, 860, 800, 960]) {
+    await page.setViewportSize({ width: 1440, height });
+    await expect.poll(distance, `${height}px high`).toBeLessThanOrEqual(1);
+  }
 });
 
 test("a live connection that never settles is named after the grace period, as information", async ({ page }) => {

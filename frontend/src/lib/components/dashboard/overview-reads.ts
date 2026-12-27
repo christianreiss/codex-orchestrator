@@ -14,6 +14,10 @@ export const OVERVIEW_READS: readonly (readonly string[])[] = [
   ["hosts", "list"],
   ["agent-sessions", "list"],
   ["quota-stops"],
+  // The other signals of Needs you: fresh-start approvals, stuck wake-ups and project questions.
+  ["agent-messaging", "state"],
+  ["schedules", "needs-operator"],
+  ["board-inbox", "inbox"],
   ["setup", "status"], // the capacity and onboarding notices
 ];
 

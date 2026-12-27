@@ -19,7 +19,7 @@
   import { CLAUDE_MODEL_OPTIONS, CODEX_MODELS, GROK_MODEL_OPTIONS, KIMI_MODEL_OPTIONS, MODEL_EFFORTS, MODEL_MIN_CLI_VERSIONS, REASONING_EFFORT_OPTIONS } from "#lib/constants/models.ts";
   import { withCliFloor } from "#lib/utils/cli-version.ts";
   import { engineRowNote } from "../hostEngineInfo";
-  import { ownOverrides } from "./hostOverrides";
+  import { overtaken, ownOverrides, sameValues, type OwnValues } from "./hostOverrides";
 
   type Props = {
     host: HostDetail; id: string; engine: Engine; overview?: HostDetailResponse["overview"];
@@ -38,15 +38,15 @@
   const label = ENGINE_META[which].label;
 
   const stored = $derived(ownOverrides(host, engine));
-  const signature = (v: { version: string; model: string; effort: string }) => JSON.stringify([v.version, v.model, v.effort]);
   let version = $state("");
   let model = $state("");
   let effort = $state("");
-  let baseline = $state("");
+  /** The stored values this draft started from. */
+  let base = $state.raw<OwnValues | null>(null);
   const draft = $derived({ version: version.trim(), model, effort });
-  const dirty = $derived(baseline !== "" && signature(draft) !== baseline);
-  const conflict = $derived(dirty && signature(stored) !== baseline);
-  function adopt(v = stored): void { version = v.version; model = v.model; effort = v.effort; baseline = signature(v); }
+  const dirty = $derived(base !== null && !sameValues(draft, base) && !sameValues(draft, stored));
+  const conflict = $derived(base !== null && dirty && overtaken(draft, base, stored));
+  function adopt(v = stored): void { version = v.version; model = v.model; effort = v.effort; base = v; }
   $effect(() => { const next = stored; untrack(() => { if (!dirty) adopt(next); }); });
 
   const fleetVersion = $derived({ codex: overview?.versions?.client_version, claude: overview?.versions?.claude_version, grok: overview?.versions?.grok_version, kimi: overview?.versions?.kimi_version }[which]);
@@ -59,9 +59,10 @@
   // "latest only" policy drops the replaced ones.
   const floored = $derived(withCliFloor(all, installed, (value) =>
     which === "codex" || which === "claude" ? defaults.data?.catalog?.find((entry) => entry.model === value)?.min_cli_version ?? (which === "codex" ? MODEL_MIN_CLI_VERSIONS.codex[value] : undefined) : undefined));
+  const offered = $derived(filterModelOptions(floored, policy.data, stored.model));
   const models = $derived([
     { value: "", label: defaults.data?.model ? `Fleet default (${nameOf(defaults.data.model)})` : "Fleet default" },
-    ...filterModelOptions(floored, policy.data, stored.model).map((option) => ({ value: option.value, label: option.disabled ? `${option.label}, needs ${option.minimum}` : option.label, disabled: option.disabled })),
+    ...offered.map((option) => ({ value: option.value, label: option.disabled ? `${option.label}, needs ${option.minimum}` : option.label, disabled: option.disabled })),
   ]);
   const successor = $derived(policy.data?.latest_only && stored.model ? policy.data.replacements[stored.model] : undefined);
   const effective = $derived(model || defaults.data?.model || "");
@@ -88,7 +89,7 @@
         await modelMutation.mutateAsync({ id, engine: which, ...(next.model !== before.model ? { model: next.model || null } : {}), ...(next.effort !== before.effort ? { reasoning_effort: next.effort || null } : {}) });
       }
       // The stored values follow with the refetch; until then the draft that was saved is the baseline.
-      version = next.version; baseline = signature(next); saved = true;
+      version = next.version; base = next; saved = true;
     } catch (err) { error = err; }
     finally { pending = false; }
   }
@@ -103,8 +104,8 @@
         <FormField id="{uid}-version" label="Version">
           <Input id="{uid}-version" class="font-mono" bind:value={version} placeholder={fleetVersion ? `Fleet default (${fleetVersion})` : "Fleet default"} disabled={!canManage || pending} autocomplete="off" spellcheck={false} oninput={() => (saved = false)} />
         </FormField>
-        <FormField id="{uid}-model" label="Model" hint={successor && successor !== stored.model ? `Replaced by ${nameOf(successor)}` : undefined}>
-          <SimpleSelect id="{uid}-model" class="w-full" value={model} options={models} disabled={!canManage || pending} onValueChange={(value) => { model = value; saved = false; }} />
+        <FormField id="{uid}-model" label="Model" hint={successor && successor !== stored.model ? `Replaced by ${nameOf(successor)}` : offered.some((option) => option.disabled) ? `For more models run ${ENGINE_META[which].command} update on the host.` : undefined}>
+          {#snippet children({ describedBy })}<SimpleSelect id="{uid}-model" class="w-full" value={model} options={models} disabled={!canManage || pending} aria-describedby={describedBy} onValueChange={(value) => { model = value; saved = false; }} />{/snippet}
         </FormField>
         {#if efforts.length}
           <FormField id="{uid}-effort" label="Effort">

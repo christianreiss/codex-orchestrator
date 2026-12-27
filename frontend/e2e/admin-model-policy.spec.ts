@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installFixtures } from './admin-fixtures';
 
 test('each engine limits choices and restores saved older preferences', async ({ page }) => {
   const models = { codex: ['gpt-6-sol', 'gpt-6.1-sol'], claude: ['claude-opus-5', 'claude-opus-5-5'], grok: ['grok-4.6', 'grok-4.7'], kimi: ['kimi-k2', 'k3'] };
@@ -55,4 +56,23 @@ test('each engine limits choices and restores saved older preferences', async ({
     expect(await offered()).toEqual([names[old!], names[current!]]);
   }
   expect(writes).toEqual(['codex', 'codex', 'claude', 'claude', 'grok', 'grok', 'kimi', 'kimi']);
+});
+
+test('no switch shows a position before the server has said how it stands', async ({ page }) => {
+  await installFixtures(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  for (const path of ['engines/state', 'model-policy/codex', 'cdx-silent', 'config']) await page.route(`**/admin/${path}`, async (route) => { await held; await route.fallback(); });
+  await page.goto('/admin/engines?engine=codex');
+  const region = page.getByRole('region', { name: 'Codex', exact: true });
+  const rows = ['Codex', 'Only current models', 'Silent start', 'Async compaction'].map((name) => region.locator('[data-row]').filter({ has: page.getByText(name, { exact: true }) }).first());
+  for (const row of rows) {
+    await expect(row).toContainText('Loading…');
+    await expect(row.getByRole('switch')).toHaveCount(0);
+  }
+  answer();
+  for (const row of rows) {
+    await expect(row.getByRole('switch')).toBeVisible();
+    await expect(row).not.toContainText('Loading…');
+  }
 });

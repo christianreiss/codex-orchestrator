@@ -157,6 +157,8 @@
   const archivedOnPage = $derived(onChattyPage && /^\d+$/.test(page.url.searchParams.get("c") ?? ""));
   /** On the page the head names the conversation as its list does (the list's own query, read from the cache). */
   const conversations = createQuery(() => ({ queryKey: chattyKeys.conversations, queryFn: fetchChattyConversations, enabled: false }));
+  /** On a narrow Chatty page the head leads back to the list, once there is one. */
+  const back = $derived(!dock.slot ? closePanel : conversations.data?.conversations.length === 0 ? undefined : backToList);
   const title = $derived(!dock.slot ? "Chatty" : conversations.data?.conversations.find((c) => c.current)?.title ?? (events.length ? "Current conversation" : "New chat"));
   const contextDropped = $derived(onChattyPage || contextDroppedFor === page.url.pathname);
   const contextLabel = $derived.by(() => {
@@ -183,7 +185,22 @@
 
   // Drafts belong to the conversation (INT-8) and survive a reload.
   const key = $derived(draftKey($authStore.user?.id, session.data?.generation));
-  $effect(() => { const k = key; if (k) untrack(() => { if (!draft) draft = loadDraft(k); }); });
+  /** What comes to an unsent draft goes under it, never over it. */
+  function under(text: string, more: string) {
+    if (!text.trim() || !more.trim()) return more || text;
+    return text.trim() === more.trim() ? text : `${text.trimEnd()}\n${more}`;
+  }
+  let draftRead = false;
+  $effect(() => {
+    const k = key;
+    if (k) untrack(() => {
+      // Until the conversation has loaded nothing knows its kept draft, but text can stand here already.
+      const early = draftRead ? "" : draft;
+      draftRead = true;
+      if (early) { draft = under(loadDraft(k), early); draftChanged(); }
+      else if (!draft) draft = loadDraft(k);
+    });
+  });
   function draftChanged() { draftRevision++; saveDraft(key, draft); }
   /** A command pill adds to the draft at the caret instead of replacing what was typed. */
   async function insertIntoDraft(text: string) {
@@ -209,7 +226,7 @@
     if (!can || !status.data?.visible) return;
     if (!dock.open) opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     dock.open = true;
-    if (text) { draft = text; draftChanged(); }
+    if (text) { draft = under(draft, text); draftChanged(); }
     await tick();
     // On a phone the sheet's heading takes focus, so the on-screen keyboard does not cover what the operator opened it to read.
     if (dock.phone) heading?.focus(); else input?.focus();
@@ -236,7 +253,6 @@
     opener = null;
   }
   function toggle() { if (dock.open) void closePanel(); else void openPanel(); }
-  /** On a narrow Chatty page the head leads back to the list. */
   async function backToList() {
     await goto(resolve("assistant"), { reset: false });
     await tick();
@@ -485,7 +501,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <!-- A complementary landmark beside the page; on phones a modal dialog (an aside may not take role="dialog"). -->
     <svelte:element this={sheet ? "div" : "aside"} bind:this={panelEl} class="chatty-dock" class:wide={dock.wide} class:in-page={!!dock.slot} role={sheet ? "dialog" : undefined} aria-modal={sheet ? "true" : undefined} aria-label="Chatty" onkeydown={panelKeys}>
-      <PaneHeader {title} bind:heading onback={() => void (dock.slot ? backToList() : closePanel())} closeLabel={dock.slot ? undefined : "Close Chatty"}>
+      <PaneHeader {title} bind:heading onback={back && (() => void back())} closeLabel={dock.slot ? undefined : "Close Chatty"}>
         {#snippet lead()}<span class={cn("grid h-10 w-10 place-items-center", !dock.slot && "max-lg:ml-0.5 lg:-ml-2.5")}><ChattyMascot size={32} {pose} /></span>{/snippet}
         {#snippet line()}<span aria-live="polite" class={cn(requestState(active, pendingExpired)?.tone === "attention" && "font-medium text-warning")}>{caption}</span>{/snippet}
         {#snippet actions()}

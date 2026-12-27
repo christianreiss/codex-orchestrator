@@ -61,7 +61,7 @@
     </Sheet.Header>
 
     {#if editing && kind === "note"}{#key row?.key}<NoteEditor bind:dirty {slug} note={row?.kind === "note" ? row.note : null} onDone={done} onCancel={leave} />{/key}
-    {:else if editing}{#key row?.key}<FileEditor bind:dirty {slug} {file} onDone={done} onCancel={leave} />{/key}
+    {:else if editing}{#key row?.key}<FileEditor bind:dirty {slug} {file} onDone={done} onCancel={leave} onDelete={row && !readable ? () => onDelete(row) : undefined} />{/key}
     {:else if row}
       <div class="min-w-0 flex-1">
         {#if row.kind === "note"}<BoardText text={row.note.body} class="max-w-none" />

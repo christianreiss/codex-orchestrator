@@ -36,12 +36,14 @@
     emptyAction?: Snippet;
   };
   let { items, key, title, heads, widths = ["w-[36%]"], label, name, about, dot, cells, facts, group, onOpen, loading, error, onRetry, filtered, onClear, empty, emptyAction }: Props = $props();
+  /** Without a single mark the names stand under their column's head. */
+  const marked = $derived(!!items?.some((item) => dot?.(item)));
 </script>
 
 {#snippet button(item: T, cover: boolean)}
   {@const mark = dot?.(item)}
   <span class="flex min-w-0 items-start gap-2.5">
-    {#if dot}<span class="inline-flex h-lh w-2 shrink-0 items-center">{#if mark}<StatusDot state={mark} />{/if}</span>{/if}
+    {#if marked}<span class="inline-flex h-lh w-2 shrink-0 items-center">{#if mark}<StatusDot state={mark} />{/if}</span>{/if}
     <button type="button" title={label(item)} class={["min-w-0 self-baseline rounded-sm text-left font-medium outline-hidden", cover ? "min-h-6 after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring" : "max-w-full focus-visible:ring-2 focus-visible:ring-ring"]} onclick={() => onOpen(item)}>{@render name(item)}</button>
     {#if !cover && about?.(item)}<span class="min-w-0 shrink-[99] self-baseline truncate text-body-sm text-muted-foreground" title={about(item)}>{about(item)}</span>{/if}
   </span>
@@ -57,6 +59,6 @@
   {/snippet}
   {#snippet phone(item: T)}
     {@render button(item, true)}
-    <div class={["mt-0.5 space-y-1 text-body-sm text-muted-foreground", dot && "pl-[1.125rem]"]}>{@render facts(item)}</div>
+    <div class={["mt-0.5 space-y-1 text-body-sm text-muted-foreground", marked && "pl-[1.125rem]"]}>{@render facts(item)}</div>
   {/snippet}
 </DataTable>

@@ -81,6 +81,11 @@
     return () => query.removeEventListener("change", change);
   });
 
+  /** With nothing to choose from, a narrow screen opens the current conversation, whose start says what Chatty is for. */
+  $effect(() => {
+    if (!wide && !busy && param === null && list.data && !conversations.length) void goto(resolve("assistant?c=current"), { replace: true, reset: false });
+  });
+
   const archived = createQuery(() => ({
     queryKey: [...chattyKeys.conversations, viewing],
     queryFn: () => fetchChattyConversation(viewing!),
@@ -160,9 +165,18 @@
   let deleteAllOpen = $state(false);
   let busy = $state(false);
   let failure = $state<string | null>(null);
-  /** After a delete the dialog's trigger is gone: focus returns to the directory, and the outcome is announced. */
   let deleted = $state("");
   let directoryHeading = $state<HTMLHeadingElement>();
+  /** On a narrow screen a delete can empty the list (read from the cache, which is ahead of the view): the current conversation opens instead. */
+  const emptied = () => !wide && qc.getQueryData<{ conversations: unknown[] }>(chattyKeys.conversations)?.conversations.length === 0;
+  const afterDelete = () => goto(resolve(emptied() ? "assistant?c=current" : "assistant"), { reset: false });
+  /** After a delete the dialog's trigger is gone: the outcome is announced, and the focus goes to what shows now. */
+  async function settle(outcome: string) {
+    deleted = ""; await tick(); deleted = outcome; await tick();
+    if (wide || !conversationOpen) return directoryHeading?.focus();
+    conversationEl?.focus();
+    focusName();
+  }
   async function confirmDelete() {
     if (!deleting) return;
     busy = true; failure = null;
@@ -171,9 +185,8 @@
       const was = deleting.generation;
       deleteOpen = false; deleting = null;
       await qc.invalidateQueries({ queryKey: ["chatty"] });
-      if (chosen === was) await goto(resolve("assistant"), { reset: false });
-      deleted = ""; await tick(); deleted = "Conversation deleted.";
-      await tick(); directoryHeading?.focus();
+      if (chosen === was || emptied()) await afterDelete();
+      await settle("Conversation deleted.");
     } catch (e) { failure = e instanceof Error ? e.message : "The conversation was not deleted."; }
     finally { busy = false; }
   }
@@ -183,9 +196,8 @@
       await api.delete("/admin/chatty/session");
       deleteAllOpen = false;
       await qc.invalidateQueries({ queryKey: ["chatty"] });
-      await goto(resolve("assistant"), { reset: false });
-      deleted = ""; await tick(); deleted = "All conversations deleted.";
-      await tick(); directoryHeading?.focus();
+      await afterDelete();
+      await settle("All conversations deleted.");
     } catch (e) { failure = e instanceof Error ? e.message : "The history was not deleted."; }
     finally { busy = false; }
   }
@@ -199,10 +211,10 @@
 
 {#snippet when(at: string)}<time class="whitespace-nowrap" datetime={at} title={formatDateTime(at)} aria-label={formatDateTime(at)}>{listTime(at)}</time>{/snippet}
 
+<p class="sr-only" role="status">{deleted}</p>
 <div class="chatty-history grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[clamp(min(18rem,40%),24vw,22rem)_minmax(0,1fr)]">
   <section class={cn("min-h-0 min-w-0 flex-col lg:flex lg:border-r", conversationOpen ? "hidden" : "flex")} aria-labelledby="chatty-directory-heading">
     <h2 bind:this={directoryHeading} id="chatty-directory-heading" tabindex="-1" class="sr-only">Conversations</h2>
-    <p class="sr-only" role="status">{deleted}</p>
     <div class="min-h-0 flex-1 overflow-y-auto px-[max(calc(min(1rem,5vw)-0.75rem),0.25rem)] pb-3 pt-1 md:px-3 lg:pl-5 lg:pr-2">
       {#if list.isPending}
         <div class="p-3"><StateBlock state="loading" rows={4} /></div>

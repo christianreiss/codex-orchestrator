@@ -16,7 +16,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(heading("devices", "Companion devices")).toBeInViewport();
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 568 });
-      for (const [id, name] of [["security", "Sign-in"], ["appearance", "Appearance"], ["devices", "Companion devices"]] as const) {
+      for (const [id, name] of [["security", "Passkeys"], ["appearance", "Appearance"], ["devices", "Companion devices"]] as const) {
         await page.goto(`/admin/account#${id}`);
         await expect(heading(id, name)).toBeInViewport();
       }
@@ -134,7 +134,7 @@ test("a direct manual article precedes optional browsing on phones", async ({ pa
 
 test("the manual finds articles by name and by their text, keeps the search in the address and leads on to the next one", async ({ page }) => {
   await installFixtures(page);
-  await page.route("**/admin/manual/search?*", (route) => route.fulfill({ json: { query: "lease", hits: [{ slug: "git-director", title: "Git merges", category: "Admin workspace", score: 2, snippet: "…until the **lease** runs out…" }] } }));
+  await page.route("**/admin/manual/search?*", (route) => route.fulfill({ json: { query: "lease", hits: [{ slug: "git-director", title: "Git merges", category: "Between agents", score: 2, snippet: "…until the **lease** runs out…" }] } }));
   await page.goto("/admin/manual?q=secrets");
   const search = page.getByRole("searchbox", { name: "Search the manual" });
   await expect(search).toHaveValue("secrets");

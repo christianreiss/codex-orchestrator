@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { installFixtures } from "./admin-fixtures";
 import { boardData, boardFixture } from "./board-fixture";
 import { installOwnerUpdates } from "./owner-stream";
-import { PLAN_ID, QUESTION_ID, listRow, planDetail, planFixture } from "./plan-fixtures";
+import { BOARD_BATCH, PLAN_ID, QUESTION_ID, listRow, planDetail, planFixture } from "./plan-fixtures";
 
 // Plans (card #2): the list and the plan page. Plan routes are plain GETs and
 // POSTs under /admin/plans; asked decisions are answered through the board's ops.
@@ -19,6 +19,12 @@ async function serve(page: Page, state: { detail: ReturnType<typeof planDetail> 
     if (path === PLAN.replace("/admin", "/admin")) return state.detail as unknown as Record<string, unknown>;
     if (/\/steps\/[^/]+\/review$/.test(path)) return { plan_id: PLAN_ID, revision: 15, status: "accepted" };
     return planFixture(path);
+  });
+  // The board answers a group only under the key it stored, not under the plan's own.
+  await page.route("**/admin/board/op/participate/question_answer_group", (route) => {
+    const { batch_key } = route.request().postDataJSON() as { batch_key?: string };
+    if (state.detail.decisions.some((decision) => decision.board_batch_key === batch_key)) return route.fallback();
+    return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ status: "error", code: "validation_failed", message: `Not a question of the group ${batch_key}.` }) });
   });
   return { posted, state };
 }
@@ -107,17 +113,55 @@ test("a step in review is accepted from a dialog with evidence", async ({ page }
   await expect(dialog).toBeHidden();
 });
 
-test("a refused review stays in the dialog and keeps the text", async ({ page }) => {
-  await serve(page);
-  await page.route("**/admin/plans/*/steps/P2/review", (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ status: "error", code: "plan_revision_conflict", message: "stale" }) }));
+/** Refuses a write that names another revision than the plan has, as the server does, and keeps what was sent. */
+async function checkRevision(page: Page, url: string, revision: () => number) {
+  const tried: { request_id: string; expected_revision: number }[] = [];
+  await page.route(url, (route) => {
+    const body = route.request().postDataJSON() as (typeof tried)[number];
+    tried.push(body);
+    if (body.expected_revision === revision()) return route.fulfill({ json: { plan_id: PLAN_ID, revision: 16, status: "ok" } });
+    return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ status: "error", code: "plan_revision_conflict", message: "stale" }) });
+  });
+  return tried;
+}
+
+test("a review is about the step as it was opened: a newer result refuses it once, and the text stays", async ({ page }) => {
+  const { state } = await serve(page);
+  const emit = await installOwnerUpdates(page);
+  const tried = await checkRevision(page, "**/admin/plans/*/steps/P2/review", () => state.detail.steps[1]!.revision);
   await page.goto(PLAN);
   await openStep(page, "P2");
   await stepOf(page, "P2").getByRole("button", { name: "Reject", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Reject “Step P2”" });
   await dialog.getByLabel("What is wrong").fill("Missing the migration note.");
+  state.detail = planDetail({ steps: state.detail.steps.map((step) => (step.step_key === "P2" ? { ...step, revision: 3, result: { summary: "Docs updated, with the note." } } : step)) });
+  await emit("plan.changed", { plan_id: PLAN_ID, revision: 15, kinds: ["step"] });
+  await expect(stepOf(page, "P2").getByText("Docs updated, with the note.")).toBeVisible();
   await dialog.getByRole("button", { name: "Reject step" }).click();
   await expect(dialog.getByText(/Someone changed this/)).toBeVisible();
   await expect(dialog.getByLabel("What is wrong")).toHaveValue("Missing the migration note.");
+  await dialog.getByRole("button", { name: "Reject step" }).click();
+  await expect(dialog).toBeHidden();
+  expect(tried.map((entry) => entry.expected_revision)).toEqual([2, 3]);
+  expect(tried[0]!.request_id).not.toBe(tried[1]!.request_id);
+});
+
+test("a decision that changed meanwhile can be changed on the second try", async ({ page }) => {
+  const { state } = await serve(page);
+  const tried = await checkRevision(page, "**/admin/plans/*/decisions/A2/override", () => state.detail.decisions[1]!.revision);
+  await page.goto(PLAN);
+  const decided = page.getByTestId("plan-decisions-decided");
+  await decided.getByRole("button", { name: /^Keep the old log format\?/ }).click();
+  await decided.getByRole("button", { name: "Change decision" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change “Keep the old log format?”" });
+  await dialog.getByLabel("Why").fill("Nobody reads it.");
+  state.detail = planDetail({ decisions: state.detail.decisions.map((decision) => (decision.decision_key === "A2" ? { ...decision, revision: 5 } : decision)) });
+  await dialog.getByRole("button", { name: "Change decision" }).click();
+  await expect(dialog.getByText(/Someone changed this/)).toBeVisible();
+  await expect(dialog.getByLabel("Why")).toHaveValue("Nobody reads it.");
+  await dialog.getByRole("button", { name: "Change decision" }).click();
+  await expect(dialog).toBeHidden();
+  expect(tried.map((entry) => entry.expected_revision)).toEqual([2, 5]);
 });
 
 test("a batch accepts its recommendations in one confirmed command", async ({ page }) => {
@@ -134,7 +178,8 @@ test("a batch accepts its recommendations in one confirmed command", async ({ pa
   await expect.poll(() => posted.filter((entry) => entry.path.endsWith("/question_answer_group")).length).toBe(1);
   const call = posted.find((entry) => entry.path.endsWith("/question_answer_group"))!;
   expect(call.path).toContain("/participate/");
-  expect(call.body).toMatchObject({ slug: "fleet-console", batch_key: "audit", question_ids: [QUESTION_ID, SECOND_ID] });
+  expect(call.body).toMatchObject({ slug: "fleet-console", batch_key: BOARD_BATCH, question_ids: [QUESTION_ID, SECOND_ID] });
+  await expect(dialog).toBeHidden();
 });
 
 test("one question alone is answered in place, without a second button for the group", async ({ page }) => {
@@ -177,6 +222,26 @@ test("a lost coordinator is the one other warning, with the way to assign one", 
   await expect(page.getByRole("dialog", { name: "Assign coordinator" })).toBeVisible();
 });
 
+test("a plan closed early keeps the question it left, folded, and says who worked on what", async ({ page }) => {
+  const detail = planDetail();
+  const ended = { state: "completed" as const, outcome: "canceled" as const, completed_at: "2026-12-16T09:00:00.000Z" };
+  detail.plan = { ...detail.plan, ...ended };
+  detail.list = { ...detail.list, ...ended, current_step: null };
+  await serve(page, { detail });
+  await page.goto(PLAN);
+  await expect(page.getByTestId("plan-state")).toHaveText("Canceled");
+  await expect(page.getByRole("region", { name: "Needs you" })).toHaveCount(0);
+  const left = page.getByTestId("plan-decisions-open");
+  await left.getByRole("button", { name: /^Never answered/ }).click();
+  await left.getByRole("button", { name: /^Rotate the staging keys now\?/ }).click();
+  await expect(left.getByRole("list", { name: "Choices" })).toContainText("Rotate now, recommended: Nothing depends on the old key.");
+  // A line of the journal that does not name its step itself says which one it was.
+  await page.getByRole("button", { name: /^Journal/ }).click();
+  await expect(page.getByRole("list", { name: "Journal", exact: true }).getByRole("listitem").filter({ hasText: "Rebuilt the index twice." })).toContainText("P2");
+  await openStep(page, "P2");
+  await expect(stepOf(page, "P2").getByRole("list", { name: "Agent, branch and commits" })).toContainText("Agent Vivien");
+});
+
 test("force close asks for the typed slug", async ({ page }) => {
   const { posted } = await serve(page);
   await page.goto(PLAN);
@@ -214,7 +279,7 @@ test("a switched-off module with no plan is the disabled state", async ({ page }
   await installFixtures(page, (path) => (path === "/admin/plans" ? { enabled: false, needs_operator: 0, active: 0, items: [], next_cursor: null } : path === "/admin/plans/state" ? { enabled: false, protocol_hosts: { ready: 0, outdated: 0 }, open_plans: 0 } : undefined));
   await page.goto("/admin/plans");
   // Said once, and no line beside it that sounds as if all were well.
-  await expect(page.getByText("Plans are switched off")).toBeVisible();
+  await expect(page.getByText("Plans are off")).toBeVisible();
   await expect(page.getByTestId("verdict")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Turn plans on" })).toBeVisible();
 });

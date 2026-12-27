@@ -26,6 +26,7 @@
   const definition = $derived({ document: run.document!, workflow_id: run.workflow_id, version: run.workflow_version } as WorkflowDefinition);
 
   let dirty = $state(false);
+  let changing = $state(false);
   let errors = $state<Record<string, string>>({});
   // Agreements are typed here: what the server holds only replaces them while nothing was typed.
   let notes = $state("");
@@ -106,7 +107,7 @@
 <LiveSteps {steps} label="Workflow progress">
   {#snippet item(step)}
     {#if step.id === "questions" && editable && step.state === "done"}
-      <OpenRow title={step.label}>{#snippet meta()}change answers{/snippet}{@render answers()}</OpenRow>
+      <OpenRow title={step.label} bind:open={changing} keep={dirty}>{#snippet meta()}{dirty && !changing ? "changes not saved yet" : "change answers"}{/snippet}{@render answers()}</OpenRow>
     {:else if step.id === "summary" && step.state === "done" && summary}
       <OpenRow title={step.label}>
         {#snippet meta()}<Timestamp value={confirmation!.time} />, {confirmation!.channel === "web" ? "here" : "in a conversation"}{/snippet}

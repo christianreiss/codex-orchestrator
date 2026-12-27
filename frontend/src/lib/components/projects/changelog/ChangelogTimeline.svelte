@@ -107,7 +107,7 @@
   />
 {/snippet}
 
-{#if filterState && (!list.data || entries.length > 0 || filterState.active)}
+{#if filterState && (list.isPending || entries.length > 0 || filterState.active)}
   <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search changelog" count={filterState.active && list.data ? `${entries.length}${list.hasNextPage ? "+" : ""} ${entries.length === 1 ? "entry" : "entries"}` : undefined}>
     {#snippet filters()}
       {#if fleet && !phone.current}{@render projectSelect("w-48")}{/if}

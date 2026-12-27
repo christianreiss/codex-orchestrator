@@ -170,6 +170,55 @@ describe('ProjectContentService required fields', () => {
   });
 });
 
+describe('ProjectContentService and a document somebody else changed meanwhile', () => {
+  const read = '2026-07-01T09:00:00Z';
+  const seed = (): DbFake =>
+    makeDb({
+      notes: [{ id: 5, projectId: PROJECT_ID, header: 'h', body: 'b', sourceHostId: null, createdAt: read, updatedAt: read }],
+      files: [
+        { id: 6, projectId: PROJECT_ID, storedName: 'a.md', description: null, content: 'x', contentEncoding: 'utf8', contentSha256: 'theirs', mimeType: null, sourceHostId: null, createdAt: read, updatedAt: read },
+      ],
+    });
+  const note = { header: 'h', body: 'mine' };
+  const file = { stored_name: 'a.md', content: 'mine' };
+
+  it('refuses a note that names an older state, and says which one is stored', async () => {
+    const err = await caught(makeService(seed()).upsertNote('demo', 5, { ...note, expected_updated_at: '2026-07-01T08:00:00Z' }));
+    expect(standardFailure(err)).toMatchObject({ code: 'project_note_conflict', updated_at: read });
+    expect(err.status).toBe(409);
+  });
+
+  it('refuses a file that names older contents, and says which ones are stored', async () => {
+    const err = await caught(makeService(seed()).upsertFile('demo', { ...file, expected_sha256: 'older' }));
+    expect(standardFailure(err)).toMatchObject({ code: 'project_file_conflict', content_sha256: 'theirs', updated_at: read });
+    expect(err.status).toBe(409);
+  });
+
+  it('does not bring a deleted file back for a write that names its contents', async () => {
+    const err = await caught(makeService(makeDb()).upsertFile('demo', { ...file, expected_sha256: 'theirs' }));
+    expect(err).toBeInstanceOf(NotFoundError);
+    expect(err.code).toBe('project_file_not_found');
+  });
+
+  it.each([
+    ['the state it read', { expected_updated_at: read }, { expected_sha256: 'theirs' }],
+    ['no state', {}, {}],
+    ['null', { expected_updated_at: null }, { expected_sha256: null }],
+  ])('saves a write that names %s', async (_label, noteState, fileState) => {
+    const service = makeService(seed());
+    expect((await service.upsertNote('demo', 5, { ...note, ...noteState })).note.body).toBe('mine');
+    expect((await service.upsertFile('demo', { ...file, ...fileState })).file.content).toBe('mine');
+  });
+
+  it('gives a note and a report their times under the names the clients read', async () => {
+    const service = makeService(seed());
+    expect((await service.listNotes('demo')).notes[0]).toMatchObject({ created_at: read, updated_at: read });
+    const { feedback } = await service.createFeedback('demo', { title: 't', body: 'b' });
+    expect(feedback).toMatchObject({ created_at: feedback.createdAt, updated_at: feedback.updatedAt });
+    expect((await service.listFeedback('demo')).feedback[0]!.created_at).toBe(feedback.createdAt);
+  });
+});
+
 describe('ProjectContentService not-found branches', () => {
   it.each([
     ['upsertNote', 'note_not_found', (s: ProjectContentService) => s.upsertNote('demo', 5, { header: 'h', body: 'b' })],

@@ -58,19 +58,14 @@
   });
 
   function handleOpenChange(next: boolean) {
-    if (busy && !next) {
-      // Ignore dismiss attempts (Escape, overlay click, X button) while a
-      // mutation is in flight; re-assert open since bind:open may have
-      // already propagated the close.
-      open = true;
-      return;
-    }
+    // While the request is under way the question stays: Escape, a click beside it and the X do nothing.
+    if (busy && !next) return;
     open = next;
     if (!next) onClose?.();
   }
 </script>
 
-<Dialog.Root bind:open onOpenChange={handleOpenChange}>
+<Dialog.Root bind:open={() => open, handleOpenChange}>
   <Dialog.Content {size}>
     <Dialog.Header>
       <Dialog.Title>{title}</Dialog.Title>

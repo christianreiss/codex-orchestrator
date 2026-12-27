@@ -734,7 +734,7 @@ describe("hostEngineInfo: plain information, never counted", () => {
     assert.deepEqual(texts, [
       "Credentials are older than the fleet's. The host updates them on its next run.",
       "Host agent (cxx) is not at the target version",
-      "Grok is switched off fleet-wide, so this host does not run or sync it",
+      "Grok is off, so this host does not run or sync it",
     ]);
   });
 

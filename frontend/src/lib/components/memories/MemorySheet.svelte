@@ -57,8 +57,10 @@
     try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return null; }
   });
 
+  // By name: every change to any memory brings a new list, and with it a new node for this one.
+  const openKey = $derived(selection ? `${selection.scope}:${selection.recordId}` : null);
   $effect(() => {
-    void selection?.nodeId;
+    void openKey;
     view = "text";
     editing = false;
   });
@@ -89,9 +91,12 @@
       {/if}
     </Sheet.Header>
 
+    {#if memory && detail.isError}
+      <StateBlock state="stale" cause={detail.error} message="Could not refresh this memory" onRetry={() => void detail.refetch()} />
+    {/if}
     {#if detail.isLoading}
       <StateBlock state="loading" message="Loading the memory" rows={5} />
-    {:else if detail.isError}
+    {:else if !memory && detail.isError}
       <StateBlock state="error" cause={detail.error} message={`Could not load this memory: ${detail.error.message}`} onRetry={() => void detail.refetch()} />
     {:else if memory && editing}
       <MemoryForm bind:this={form} {memory} onSaved={() => (editing = false)} onCancel={() => (editing = false)} />

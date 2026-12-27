@@ -79,6 +79,16 @@ export function normalizeAbout(value: unknown): Record<string, unknown> | null {
   return consoleValue(checkProjectAbout(value));
 }
 
+/** The stored `about` with what was sent laid over it; a null takes its key out, and nothing left is null. */
+function mergeAbout(stored: unknown, sent: Record<string, unknown> | null): Record<string, unknown> | null {
+  const about: Record<string, unknown> = stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...stored } : {};
+  for (const [key, value] of Object.entries(sent ?? {})) {
+    if (value === null) delete about[key];
+    else about[key] = value;
+  }
+  return Object.keys(about).length ? about : null;
+}
+
 export function normalizeRoster(value: unknown): string {
   return consoleValue(checkProjectRoster(value));
 }
@@ -335,16 +345,32 @@ export class ProjectsService {
     };
   }
 
-  async updateAbout(rawSlug: string, payload: { about?: unknown } | Record<string, unknown>, sourceHostId: number | null = null): Promise<{ project: ProjectSummary; about: Record<string, unknown> | null }> {
+  /**
+   * Merges into the stored `about`, like the agents' `project_update`: a key left out stays, a key sent
+   * as null goes. `replace: true` beside `about` keeps only what was sent.
+   */
+  async updateAbout(rawSlug: string, payload: { about?: unknown; replace?: unknown } | Record<string, unknown>, sourceHostId: number | null = null): Promise<{ project: ProjectSummary; about: Record<string, unknown> | null }> {
     const project = await this.requireProject(rawSlug);
-    const about = normalizeAbout('about' in payload && payload.about !== undefined ? (payload as { about: unknown }).about : payload);
-    const owner=ownerRuntimeFor(this.db);await mutateOwnerState(owner,{kind:'project.updateAbout',payload:{slug:project.slug},prepare:ctx=>{stageProjectAbout(ctx,project.id,about,sourceHostId);return null;}});
+    const wrapped = 'about' in payload && payload.about !== undefined;
+    const sent = normalizeAbout(wrapped ? payload.about : payload);
+    const replace = wrapped && payload['replace'] === true;
+    const owner = ownerRuntimeFor(this.db);
+    await mutateOwnerState(owner, {
+      kind: 'project.updateAbout',
+      payload: { slug: project.slug },
+      prepare: (ctx) => {
+        const row = ctx.snapshot.table('coordProjects').get(project.id);
+        if (!row) throw new NotFoundError('Project not found', 'project_not_found');
+        stageProjectAbout(ctx, project.id, mergeAbout(replace ? null : row.aboutJson, sent), sourceHostId);
+        return null;
+      },
+    });
 
     wsPublisher.publish('project.updated', { slug: project.slug, id: project.id });
     wsPublisher.publish('project.changed', { slug: project.slug });
 
-    const refreshed = await this.requireProject(rawSlug);
-    return { project: buildSummary(refreshed), about };
+    const summary = buildSummary(await this.requireProject(rawSlug));
+    return { project: summary, about: summary.about };
   }
 
   /**

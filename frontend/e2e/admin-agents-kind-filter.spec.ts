@@ -312,6 +312,39 @@ test("a refused announcement says why and keeps the draft", async ({ page }) => 
   await expect(form.getByRole("textbox")).toHaveValue("Hello fleet");
 });
 
+test("an announcement whose answer was lost is sent again as the same one, also after All was left", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state = await fixture(page);
+  let lost = 2;
+  await page.route("**/admin/agent-messaging/publish", (route) => {
+    if (!lost) return route.fallback();
+    lost--;
+    state.published.push(route.request().postDataJSON());
+    return route.abort("failed");
+  });
+  await openAgents(page, `?kind=groups&room=${ROOM.all}`);
+  const form = page.getByRole("form", { name: "Announce to all agents" });
+  const field = form.getByRole("textbox");
+  await field.fill("Maintenance at noon");
+  await form.getByRole("button", { name: "Send", exact: true }).click();
+  const retry = form.getByRole("button", { name: "Retry send" });
+  await expect(retry).toBeVisible();
+  await page.locator(`#room-${ROOM.release}`).click();
+  await expect(form).toHaveCount(0);
+  await page.locator(`#room-${ROOM.all}`).click();
+  await expect(field).toHaveValue("Maintenance at noon");
+  await retry.click();
+  await expect.poll(() => state.published.length).toBe(2);
+  expect(state.published[1]).toEqual(state.published[0]);
+  // Changed, it is another announcement.
+  await field.fill("Maintenance at one");
+  await form.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(form).toContainText("Delivered to 2 online agents.");
+  await expect(field).toHaveValue("");
+  expect(state.published[2]).toMatchObject({ content: "Maintenance at one" });
+  expect(state.published[2].client_message_id).not.toBe(state.published[0].client_message_id);
+});
+
 test("on a phone the kind waits behind the filter button and the first row stays within 200 px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await fixture(page);

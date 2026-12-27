@@ -1,7 +1,7 @@
 ---
 title: Memories
-section: Admin workspace
-order: 150
+section: Knowledge
+order: 410
 summary: What agents write down to find again: the list and the map, reading and correcting a memory, undoing a change, and the reminder agents get on their hosts.
 tags: [memory, atlas, mcp]
 sources: api/src/services/managed-memory-routing.ts, wrappers/cxx/internal/memoryrouting/routing.go, api/src/routes/admin/memories/index.ts, api/src/services/admin-memory-catalog.ts, api/src/services/admin-memory-lifecycle.ts, api/src/services/shared-memories.ts, api/src/services/mcp-memories.ts, api/src/routes/admin/config/index.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/lib/components/library/memories/MemoriesPanel.svelte, frontend/src/lib/components/library/memories/memories-state.svelte.ts, frontend/src/lib/components/memories/MemorySheet.svelte, frontend/src/lib/components/memories/MemoryForm.svelte, frontend/src/lib/components/memories/MemoryHistory.svelte, frontend/src/lib/ws/events.ts
@@ -35,7 +35,7 @@ A memory opens in a sheet on its **Text** (`GET /admin/memories/{scope}/{recordI
 All of this needs `memory.write` (owner, admin); a control is only there when the record allows it.
 
 - **New memory** (`POST /admin/memories/{scope}`) asks who finds it, for its key and the text. Key and owner cannot be changed later. Title, summary, tags and extra fields are under **More options**. A text holds up to 1,048,576 characters.
-- **Edit** (`PATCH /admin/memories/{scope}/{recordId}`) changes the text and everything but key and owner. If somebody changed the memory in the meantime, nothing is overwritten: your draft stays, and you can copy it or load the latest version. Behind this is the record's ETag, sent as `expected_etag` or `If-Match`; an old one is answered with `409 memory_conflict`.
+- **Edit** (`PATCH /admin/memories/{scope}/{recordId}`) changes the text and everything but key and owner. If somebody changed the memory in the meantime, nothing is overwritten: your draft stays, and you choose between *Show their version* and *Keep mine*. Behind this is the record's ETag, sent as `expected_etag` or `If-Match`; an old one is answered with `409 memory_conflict`.
 - **Add to the end** (More menu; `POST /admin/memories/shared/{recordId}/append`) is there for fleet-wide memories. It never rewrites what is already there.
 - **Undo this change** (in **History**; `POST /admin/memories/shared/{recordId}/restore`) brings back the text a change replaced. The replaced text is kept for the newest five changes of a fleet-wide memory. Undoing is a change of its own and can be undone too.
 - **Delete memory** (More menu; `DELETE /admin/memories/{scope}/{recordId}`) asks you to type the key. The memory is gone for every agent and cannot be brought back.

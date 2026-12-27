@@ -1,5 +1,4 @@
 import { api } from "./client";
-import type { UploadItem } from "#lib/portal/chat-files.ts";
 import type { ReactionSummary } from "#lib/portal/room-annotations.ts";
 export interface RoomMember {
   id: string;
@@ -66,27 +65,6 @@ export interface RoomSend {
   /** Only ever `immediate`; omitted means after the current turn (the server default). */
   delivery_timing?: "immediate";
 }
-export interface RoomDraft {
-  text: string;
-  uploads: UploadItem[];
-  recipients: string[];
-  audience?: "everyone" | "selected" | "note";
-  /** "Deliver during the current turn"; kept for the room across sends. */
-  immediate?: boolean;
-  replyTo?: string;
-  pending?: RoomSend;
-  scrollTop?: number;
-  manageRequest?: Record<string, unknown> | null;
-}
-/** Whether a draft's send asks someone during the current turn; a post without requested replies asks nobody. */
-export const roomSendImmediate = (draft: Pick<RoomDraft, "immediate" | "audience">): boolean =>
-  !!draft.immediate && draft.audience !== "note";
-export const emptyRoomDraft = (): RoomDraft => ({
-  text: "",
-  uploads: [],
-  recipients: [],
-  audience: "everyone",
-});
 export const roomKeys = ["agent-messaging", "chats"] as const;
 export const roomRoot = "/admin/agent-messaging/chats";
 export interface RoomPage {

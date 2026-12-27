@@ -89,7 +89,13 @@ const create = (payload: Record<string, unknown>): Pick<Scenario, 'host' | 'cons
 });
 const about = (value: unknown): Pick<Scenario, 'host' | 'console' | 'pick'> => ({
   host: (f) => f.host.updateProject('demo', { about: value, replace: true }, HOST),
-  console: (f) => f.projects.updateAbout('demo', { about: value }),
+  console: (f) => f.projects.updateAbout('demo', { about: value, replace: true }),
+  pick: (r) => r['about'],
+});
+/** Two writes in a row: what the first one stored must survive the second. */
+const aboutTwice = (first: unknown, second: unknown): Pick<Scenario, 'host' | 'console' | 'pick'> => ({
+  host: async (f) => { await f.host.updateProject('demo', { about: first }, HOST); return f.host.updateProject('demo', { about: second }, HOST); },
+  console: async (f) => { await f.projects.updateAbout('demo', { about: first }); return f.projects.updateAbout('demo', { about: second }); },
   pick: (r) => r['about'],
 });
 const roster = (value: unknown): Pick<Scenario, 'host' | 'console' | 'pick'> => ({
@@ -151,6 +157,7 @@ const SCENARIOS: Scenario[] = [
   { name: 'project: missing', host: (f) => f.host.updateProject('nope', { roster_markdown: 'x' }, HOST), console: (f) => f.projects.updateRoster('nope', { roster_markdown: 'x' }), pick: (r) => r, expected: { rejected: '(none)', status: 404, code: 'project_not_found' } },
   { name: 'note: missing project', host: (f) => f.host.upsertNote('nope', null, { header: 'H', body: 'B' }, HOST), console: (f) => f.content.upsertNote('nope', null, { header: 'H', body: 'B' }), pick: (r) => r, expected: { rejected: '(none)', status: 404, code: 'project_not_found' } },
   { name: 'about: replaced', ...about({ purpose: ' x ', n: 2 }), expected: { accepted: { purpose: 'x', n: 2 } } },
+  { name: 'about: merged', ...aboutTwice({ purpose: 'x', owner: 'ops' }, { purpose: ' y ' }), expected: { accepted: { purpose: 'y', owner: 'ops' } } },
   { name: 'about: string', ...about('text'), expected: invalid('about') },
   { name: 'roster: trimmed', ...roster('  # Team  '), expected: { accepted: '# Team' } },
   { name: 'roster: numeric', ...roster(7), expected: { accepted: '7' } },

@@ -46,7 +46,7 @@
 {#snippet bar()}
   <div class="relative w-full">
   <div
-    class={cn("relative w-full overflow-hidden rounded-full bg-muted", inline ? "h-1.5" : "h-2")}
+    class={cn("relative w-full overflow-hidden rounded-full bg-muted-foreground/15", inline ? "h-1.5" : "h-2")}
     role="meter"
     aria-valuenow={Math.round(Math.min(100, clamped))}
     aria-valuetext={elapsedText ? `${ariaValueText ?? valueLabel ?? `${Math.round(clamped)}% used`}, ${elapsedText}` : (ariaValueText ?? valueLabel ?? `${Math.round(clamped)}% used`)}

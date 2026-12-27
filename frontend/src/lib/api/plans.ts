@@ -144,6 +144,8 @@ export interface PlanDecision {
   id: string;
   decision_key: string;
   batch_key: string | null;
+  /** The key the board stores this group under; answering the group takes this one. */
+  board_batch_key: string | null;
   batch_group: string | null;
   title: string;
   question: string;

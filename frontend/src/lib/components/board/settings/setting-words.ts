@@ -17,13 +17,24 @@ export function minutesWord(seconds: number): string {
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
-/** One line of facts under a lane's name, e.g. "Work, at most 3, then Review · 2 cards". A lane named like its kind does not say it twice. */
-export function laneFacts(column: Pick<BoardColumn, "title" | "kind" | "wip_limit" | "next" | "count">, columns: readonly Pick<BoardColumn, "key" | "title">[]): string {
+/**
+ * One line of facts under a lane's name, e.g. "Work, at most 3, then Review · 2 cards". A lane named like its kind does not say it twice,
+ * and the key agents name it by stands there only when the title no longer gives it away.
+ */
+export function laneFacts(column: Pick<BoardColumn, "key" | "title" | "kind" | "wip_limit" | "next" | "count">, columns: readonly Pick<BoardColumn, "key" | "title">[]): string {
   const kind = LANE_KINDS.find((entry) => entry.value === column.kind)?.label ?? column.kind;
   const next = column.next && (columns.find((entry) => entry.key === column.next)?.title ?? column.next);
   const rule = [kind.toLowerCase() === column.title.trim().toLowerCase() ? null : kind, column.wip_limit && `at most ${column.wip_limit}`, next && `then ${next}`].filter(Boolean).join(", ");
-  return [rule && rule[0]!.toUpperCase() + rule.slice(1), column.count === 1 ? "1 card" : `${column.count} cards`].filter(Boolean).join(" · ");
+  return [rule && rule[0]!.toUpperCase() + rule.slice(1), column.count === 1 ? "1 card" : `${column.count} cards`, column.key !== laneKey(column.title) && `key ${column.key}`].filter(Boolean).join(" · ");
 }
+
+/** What is typed about one lane, and the stored values it started from, as JSON. */
+export interface LaneEdit {
+  draft: { title: string; wip: string; kind: BoardColumn["kind"]; next: string; roles: string[]; meaning: string; key: string };
+  start: string;
+}
+/** Whether something is typed that nobody saved. */
+export const laneEdited = (edit: LaneEdit | undefined): boolean => edit !== undefined && JSON.stringify(edit.draft) !== edit.start;
 
 /** Lower-case letters, digits and underscores, starting with a letter: the server's rule for a lane key. */
 export const laneKey = (title: string): string =>

@@ -68,7 +68,7 @@
 </script>
 
 {#if off.length > 0}
-  <div class="mb-4"><Notice title="{off.map(engineLabel).join(' and ')} {off.length === 1 ? 'is' : 'are'} switched off" description="Switch it on under Settings › Engines, then sign in under Accounts." /></div>
+  <div class="mb-4"><Notice title="{off.map(engineLabel).join(' and ')} {off.length === 1 ? 'is' : 'are'} off" description="Switch it on under Settings › Engines, then sign in under Accounts." /></div>
 {/if}
 
 {#if engines.length === 0}

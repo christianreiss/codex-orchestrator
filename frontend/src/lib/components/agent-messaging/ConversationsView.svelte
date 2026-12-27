@@ -40,17 +40,20 @@
   {#if now.words}<span class={now.dot === "failed" ? "font-medium text-destructive" : now.dot === "attention" ? "font-medium text-warning" : undefined}>{now.words}</span>{/if}
 {/snippet}
 
+<!-- An empty list has no toolbar, and with it no switch for them. -->
+{#snippet ofTheServer()}<Button variant="outline" onclick={() => (filters.includeService = true)}>Show messages of the server</Button>{/snippet}
+
 {#if recent.isError && items?.length}<StateBlock state="error" cause={recent.error} message="Could not load which messages are stuck" onRetry={() => void recent.refetch()} />{/if}
 <MessagingList
-  title="Conversations" {items} key={(item) => item.id} heads={["Between", "State", "Messages", "Last activity"]} widths={["w-[52%]", "", "text-right"]}
+  title="Conversations" {items} key={(item) => item.id} heads={["Between", "State", "Messages", "Last activity"]} widths={["w-[52%]", "", "pr-10 text-right"]}
   label={betweenLabel} dot={(item) => stateOf(item).dot} group={waiting ? section : undefined} onOpen={(item) => { picked = item; open = true; }}
   loading={conversations.isPending} error={conversations.error ?? null} onRetry={() => void conversations.refetch()}
-  filtered={filters.narrowed} onClear={() => filters.clear()} empty={["No conversations", "They start when one agent writes to another."]}
+  filtered={filters.narrowed} onClear={() => filters.clear()} empty={["No conversations", "They start when one agent writes to another."]} emptyAction={filters.includeService ? undefined : ofTheServer}
 >
-  {#snippet name(item)}<Route from={item.address_a} to={item.address_b} arrow="↔" />{/snippet}
+  {#snippet name(item)}<Route from={item.address_a} to={item.address_b} both />{/snippet}
   {#snippet cells(item)}
     <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground">{@render state(item)}</Table.Cell>
-    <Table.Cell class="text-right text-body-sm tabular-nums text-muted-foreground">{item.next_sequence - 1}</Table.Cell>
+    <Table.Cell class="pr-10 text-right text-body-sm tabular-nums text-muted-foreground">{item.next_sequence - 1}</Table.Cell>
     <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground"><Timestamp value={item.last_activity_at} /></Table.Cell>
   {/snippet}
   {#snippet facts(item)}<div class="fact-line">{@render state(item)}<span>{plural(item.next_sequence - 1, "message", "messages")}</span><Timestamp value={item.last_activity_at} /></div>{/snippet}

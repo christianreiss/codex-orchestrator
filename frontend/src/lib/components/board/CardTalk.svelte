@@ -1,7 +1,7 @@
 <script lang="ts">
   /** What people and agents say about a card, and the two ways to say something: a comment, or a question that waits for named people. */
   import { tick } from "svelte";
-  import { Timestamp } from "#lib/components/page/index.ts";
+  import { DraftGuard, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import FormField from "#lib/components/ui/form-field/FormField.svelte";
@@ -64,6 +64,7 @@
   }
 </script>
 
+<DraftGuard dirty={(asking ? question : body).trim() !== ""} />
 {#if comments.length || card.permissions.can_comment || card.permissions.can_ask_question}
   <section aria-labelledby="card-comments" class="space-y-4">
     <h3 id="card-comments" class="text-h3">Comments</h3>

@@ -25,13 +25,15 @@
 <PageShell title="My account" width="narrow">
   <div class="space-y-9">
     <ProfileSection />
-    <SettingsGroup id="security" title="Sign-in">
+    <div id="security" class="scroll-mt-20 space-y-3">
       <PasskeyList />
-      <SettingsRow id="password" label="Password" value={passkeys.data ? (passwordOff ? "Off" : "Set") : ""} dirty={passwordDirty}>
-        {#snippet note()}{#if passwordOff}<p class="text-body-sm text-muted-foreground" data-testid="password-off-note">Works again once you have no passkey.</p>{/if}{/snippet}
-        <PasswordForm bind:draft={password} />
-      </SettingsRow>
-    </SettingsGroup>
+      <SettingsGroup title="Password" hideTitle>
+        <SettingsRow id="password" label="Password" value={passkeys.data ? (passwordOff ? "Off" : "Set") : ""} dirty={passwordDirty}>
+          {#snippet note()}{#if passwordOff}<p class="text-body-sm text-muted-foreground" data-testid="password-off-note">Your passkeys replace it. It works again once you have none.</p>{/if}{/snippet}
+          <PasswordForm bind:draft={password} />
+        </SettingsRow>
+      </SettingsGroup>
+    </div>
     <ThemePicker />
     <DeviceList />
   </div>

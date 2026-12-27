@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** What can be done with this host: start an agent on it, and behind More the rare things, deleting last. */
+  /** What can be done with this host: behind More the rare things, deleting last, and starting an agent on it. */
   import { resolve } from "$app/paths";
   import Copy from "@lucide/svelte/icons/copy";
   import Download from "@lucide/svelte/icons/download";
@@ -32,10 +32,9 @@
   }
 </script>
 
-{#if canStart}<Button href={resolve(`agents?host=${id}`)}><Play class="h-4 w-4" aria-hidden="true" /> Start agent</Button>{/if}
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
-    {#snippet child({ props })}<Button {...props} variant="outline" size="icon" aria-label="More host actions" title="More"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}
+    {#snippet child({ props })}<Button {...props} variant="ghost" size="icon" class="text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11" aria-label="More host actions" title="More"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="end" class="w-52">
     <DropdownMenu.Item onSelect={() => void copyName()}><Copy /> Copy name</DropdownMenu.Item>
@@ -46,3 +45,4 @@
     <DropdownMenu.Item disabled={!canTransition} title={canTransition ? undefined : readOnlyReason("hosts.security_transition")} class="text-destructive [&>svg:first-child]:text-destructive" onSelect={onDelete}><Trash2 /> Delete host…</DropdownMenu.Item>
   </DropdownMenu.Content>
 </DropdownMenu.Root>
+{#if canStart}<Button href={resolve(`agents?host=${id}`)}><Play class="h-4 w-4" aria-hidden="true" /> Start agent</Button>{/if}

@@ -9,7 +9,7 @@
   import { fade, fly } from "svelte/transition";
   import { resolve } from "$app/paths";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { tick, onDestroy } from "svelte";
+  import { tick, onDestroy, untrack } from "svelte";
   import ArrowDownIcon from "@lucide/svelte/icons/arrow-down";
   import BotIcon from "@lucide/svelte/icons/bot";
   import PinIcon from "@lucide/svelte/icons/pin";
@@ -30,9 +30,6 @@
     roomHistoryOptions,
     roomKeys,
     roomRoot,
-    emptyRoomDraft,
-    roomSendImmediate,
-    type RoomDraft,
     type RoomEvent,
     type RoomHistory,
   } from "#lib/api/roomChats.ts";
@@ -52,6 +49,7 @@
   import RoomDeliverySummary from "#lib/components/agents/rooms/RoomDeliverySummary.svelte";
   import RoomComposer from "#lib/components/agents/rooms/RoomComposer.svelte";
   import AnnouncementComposer from "#lib/components/agents/rooms/AnnouncementComposer.svelte";
+  import type { RoomDrafts, RoomManage } from "#lib/components/agents/room-drafts.svelte.ts";
   import MessageFrame from "./MessageFrame.svelte";
   import EngineAvatar from "./EngineAvatar.svelte";
   import { isEngine } from "#lib/constants/engines.ts";
@@ -61,16 +59,16 @@
   import AttachmentList from "./AttachmentList.svelte";
   import DaySeparator from "./DaySeparator.svelte";
   import { dayKey, dayLabel } from "#lib/portal/grouping.ts";
+  import { RoomEvents } from "#lib/portal/room-events.svelte.ts";
   import { membershipLine, sameGroup } from "./room-groups";
   import { firstWords } from "#lib/components/agent-messaging/messaging-words.ts";
   import { IconAction } from "#lib/components/page/index.ts";
+  import { errorText } from "#lib/api/access-denied.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { motionMs } from "#lib/utils/motion.ts";
-  let {
-    id,
-    draft = $bindable(emptyRoomDraft()),
-    onclose,
-  }: { id: string; draft?: RoomDraft; onclose: () => void } = $props();
+  /** The caller keys it by room, so everything here belongs to this one. */
+  let { id, drafts, onclose }: { id: string; drafts: RoomDrafts; onclose: () => void } = $props();
+  const draft = untrack(() => drafts.open(id));
   const client = useQueryClient();
   const canRead = $derived($authStore.can("agent_messaging.reveal_content"));
   const canWrite = $derived($authStore.can("agent_messaging.manage"));
@@ -177,10 +175,7 @@
       enabled: canRead && pinsOpen,
     }),
   );
-  let older = $state<RoomEvent[]>([]),
-    before = $state<string | null | undefined>(undefined),
-    busy = $state(false),
-    loadingOlder = $state(false),
+  let loadingOlder = $state(false),
     error = $state(""),
     details = $state(false);
 
@@ -190,19 +185,10 @@
     missed = $state(0),
     lastId = "",
     restored = false;
-  const events = $derived(
-    [
-      ...new Map(
-        [...older, ...(history.data?.events ?? [])].map((e) => [e.id, e]),
-      ).values(),
-    ].sort(
-      (a, b) =>
-        a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
-    ),
-  );
-  const writable = $derived(
-    canWrite && canRead && room?.status === "open" && !history.isError,
-  );
+  const pages = new RoomEvents(() => history.data);
+  const events = $derived(pages.all);
+  // A refresh that failed says so above the messages; it never takes the composer away (INT-6).
+  const writable = $derived(canWrite && canRead && room?.status === "open");
   $effect(() => {
     const newest = events.at(-1)?.id;
     if (!newest || newest === lastId) return;
@@ -257,44 +243,23 @@
     try {
       const page = await api.post<RoomHistory>(`${roomRoot}/read`, {
         room_id: id,
-        before: before === undefined ? history.data?.next_before : before,
+        before: pages.before,
       });
-      older = [...page.events, ...older];
-      before = page.next_before;
+      pages.add(page);
       await tick();
       if (scroller) scroller.scrollTop = top + scroller.scrollHeight - height;
     } catch (e) {
-      error = String(e);
+      error = `Could not load earlier messages: ${errorText(e)}`;
     } finally {
       loadingOlder = false;
     }
   }
   async function send() {
-    const askAll = (draft.audience ?? "everyone") === "everyone";
-    if ((!draft.text.trim() && !draft.uploads.length) || busy || !writable || (!draft.pending && draft.audience === "selected" && !draft.recipients.length) || draft.uploads.some((u) => u.state !== "ready"))
-      return;
-    draft.pending ??= {
-      room_id: id,
-      client_request_id: crypto.randomUUID(),
-      content: draft.text,
-      attachments: draft.uploads.map((u) => u.id),
-      reply_to: draft.replyTo,
-      recipients: draft.audience === "selected" ? draft.recipients : [],
-      ask_all: askAll,
-      ...(roomSendImmediate(draft) ? { delivery_timing: "immediate" as const } : {}),
-    };
-    busy = true;
+    if (!writable) return;
     error = "";
-    try {
-      await api.post(`${roomRoot}/send`, draft.pending);
-      draft = { ...emptyRoomDraft(), manageRequest: draft.manageRequest, immediate: draft.immediate };
-      following = true;
-      await client.invalidateQueries({ queryKey: roomKeys });
-    } catch (e) {
-      error = e instanceof Error ? e.message : "Message could not be confirmed";
-    } finally {
-      busy = false;
-    }
+    if (!(await draft.send())) return;
+    following = true;
+    await client.invalidateQueries({ queryKey: roomKeys });
   }
   function jump(eventId: string) {
     const element = document.getElementById(`room-event-${eventId}`);
@@ -304,36 +269,16 @@
   function reply(event: RoomEvent) {
     draft.replyTo = event.id;
     const member = room?.members.find(m => event.actor === `agent:${m.id}`);
-    draft.audience = member ? "selected" : "everyone";
-    draft.recipients = member ? [member.id] : [];
+    if (member) draft.ask("selected", [member.id]);
+    else draft.ask("everyone");
     composer?.focus();
   }
-  /** Resolves true once the server confirmed the action. */
-  async function manage(
-    action: "invite" | "remove" | "close",
-    addressId?: string,
-  ): Promise<boolean> {
-    if (busy || room?.workflow_managed || room?.workflow_run_id) return false;
-    draft.manageRequest ??= {
-      room_id: id,
-      client_request_id: crypto.randomUUID(),
-      action,
-      address_id: addressId,
-    };
-    busy = true;
-    error = "";
-    try {
-      await api.post(`${roomRoot}/manage`, draft.manageRequest);
-      draft.manageRequest = null;
-      await client.invalidateQueries({ queryKey: roomKeys });
-      return true;
-    } catch (e) {
-      error =
-        e instanceof Error ? e.message : "Operation could not be confirmed";
-      return false;
-    } finally {
-      busy = false;
-    }
+  /** Resolves true once the server confirmed the change. */
+  async function manage(action: RoomManage["action"], addressId?: string): Promise<boolean> {
+    if (room?.workflow_managed || room?.workflow_run_id) return false;
+    if (!(await draft.manage.send({ room_id: id, action, address_id: addressId }))) return false;
+    await client.invalidateQueries({ queryKey: roomKeys });
+    return true;
   }
   const reactionsOf = (event: RoomEvent) =>
     confirmedReactions[event.id] ?? event.reactions ?? [];
@@ -405,8 +350,10 @@
     <div class="grid flex-1 place-content-center px-6 text-center"><h3>Messages hidden</h3><p class="mt-1 text-body text-muted-foreground">Reading this room needs message content access.</p></div>
   {:else if history.isPending}
     <div class="flex-1 p-8"><StateBlock state="loading" rows={3} message="Loading conversation" /></div>
+  {:else if !history.data}
+    <div class="flex-1 px-4 py-5 lg:px-5"><StateBlock state="error" cause={history.error} message="Could not load this conversation" onRetry={() => void history.refetch()} busy={history.isFetching} /></div>
   {:else}
-    {#if history.isError}<div class="border-b px-4 py-3 lg:px-5"><StateBlock state="stale" cause={history.error} message="Could not refresh this conversation." description="Showing the last loaded messages; your draft is kept." onRetry={() => void history.refetch()} /></div>{/if}
+    {#if history.isError}<div class="border-b px-4 py-3 lg:px-5"><StateBlock state="stale" cause={history.error} message="Could not refresh this conversation." description="Showing the last loaded messages." onRetry={() => void history.refetch()} /></div>{/if}
     <div class="relative min-h-0 flex-1">
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling.) -->
       <div
@@ -417,8 +364,8 @@
         aria-label="Conversation history"
         tabindex="0"
       >
-        {#if before === undefined ? history.data?.next_before : before}<p class="pt-4 text-center"><Button variant="ghost" size="sm" disabled={loadingOlder} onclick={earlier}>Earlier messages</Button></p>{/if}
-        {#if !events.length && !history.isError}
+        {#if pages.before}<p class="pt-4 text-center"><Button variant="ghost" size="sm" disabled={loadingOlder} onclick={earlier}>Earlier messages</Button></p>{/if}
+        {#if !events.length}
           <div class="grid h-full place-content-center text-center"><h3>No messages yet</h3>{#if writable && !room?.builtin}<p class="mt-1 text-body text-muted-foreground">Everyone here is asked to answer, unless you choose who.</p>{/if}</div>
         {/if}
         {#each events as event, i (event.id)}
@@ -439,8 +386,8 @@
     <p class="sr-only" role="status">{missed ? `${missed} new messages. Use the New messages button to read them.` : ""}</p>
     <div class="shrink-0 px-[min(1rem,5vw)] pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-2 sm:px-6"><div class="mx-auto max-w-[75ch]">
       {#if error}<p role="alert" class="pb-2 text-body-sm text-destructive">{error}</p>{/if}
-      {#if canWrite && room?.builtin === "all"}<AnnouncementComposer bind:draft />
-      {:else if canWrite && room}<RoomComposer bind:this={composer} bind:draft {id} {room} {events} states={memberStates} {writable} {busy} onsend={() => void send()} />{/if}
+      {#if canWrite && room?.builtin === "all"}<AnnouncementComposer publication={drafts.announcement} />
+      {:else if canWrite && room}<RoomComposer bind:this={composer} {draft} {room} {events} states={memberStates} {writable} onsend={() => void send()} />{/if}
     </div></div>
   {/if}
   <RoomMembersSheet
@@ -448,8 +395,7 @@
     {room}
     states={memberStates}
     {canWrite}
-    {busy}
-    retryAction={(draft.manageRequest?.action as "invite" | "remove" | "close" | undefined) ?? null}
+    changes={draft.manage}
     candidates={candidates.data?.addresses ?? []}
     onmanage={manage}
   />

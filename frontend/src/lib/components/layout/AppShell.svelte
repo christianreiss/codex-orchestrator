@@ -14,13 +14,11 @@
   import MobileNav from "./MobileNav.svelte";
   import SettingsNav from "./SettingsNav.svelte";
   import Sidebar from "./Sidebar.svelte";
-  import { createAppearanceControl } from "./appearance.svelte";
 
   let { children }: { children?: Snippet } = $props();
-  const appearance = createAppearanceControl();
 
   const path = $derived(page.url.pathname.replace(base, "") || "/");
-  // The index lists the menu's entries itself, with a line each.
+  // The index lists the menu's entries itself.
   const settingsMenu = $derived(inSettings(path) && !(path === "/settings" && !page.url.searchParams.get("group")));
   /** The panel's own height, for a column that stands still while the page beside it scrolls. */
   let panelHeight = $state(0);
@@ -36,7 +34,7 @@
 
 <div class="flex h-full min-h-0 w-full bg-canvas">
   <div class="contents" inert={chattyDock.modal}>
-    <Sidebar {appearance} />
+    <Sidebar />
     <main
       id="main-content"
       tabindex="-1"
@@ -50,7 +48,7 @@
         <div class={settingsMenu ? "min-w-0 flex-1" : "contents"}>{@render children?.()}</div>
       </div>
     </main>
-    <MobileNav {appearance} bind:height={barHeight} />
+    <MobileNav bind:height={barHeight} />
   </div>
   <Chatty />
 </div>

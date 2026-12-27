@@ -54,6 +54,9 @@
   export function problem(): string | null {
     return failure;
   }
+  export function hasPendingInput(): boolean {
+    return !ownerCreated && [name, email, password, confirm, usernameTouched && username].some(Boolean);
+  }
 
   export async function submit(): Promise<boolean> {
     if (ownerCreated) return true;

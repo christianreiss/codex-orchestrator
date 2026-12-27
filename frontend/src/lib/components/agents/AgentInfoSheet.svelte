@@ -5,6 +5,7 @@
   import { formatDateTime } from "#lib/utils/format.ts";
   import { shortAge } from "#lib/portal/browser.ts";
   import { Fact, Facts, MoreOptions, rowReport, SettingsRow } from "#lib/components/page/index.ts";
+  import Branches from "#lib/components/git-director/Branches.svelte";
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { reconnectReceiverMutation, type AgentSessionRow } from "#lib/api/agentSessions.ts";
   import { daemonStandingMutation } from "#lib/api/hostDaemons.ts";
@@ -56,7 +57,7 @@
       <Fact label="Host" value={`${agent.username} on ${agent.host ?? `host ${agent.host_id}`}`} />
       {#if agent.work.task}<Fact label="Task"><span class="whitespace-pre-wrap">{agent.work.task}</span></Fact>{/if}
       <Fact label="Directory" mono value={agent.work.worktree_path ?? agent.cwd} />
-      {#if agent.work.branch}<Fact label="Branch" mono value={`${agent.work.branch}${agent.work.target_branch ? ` → ${agent.work.target_branch}` : ""}`} />{/if}
+      {#if agent.work.branch}<Fact label="Branch" mono><Branches from={agent.work.branch} into={agent.work.target_branch} /></Fact>{/if}
       <Fact label="Last activity"><span title={exactTime(agent.last_event_at ?? agent.started_at)}>{age(agent.last_event_at ?? agent.started_at)} ago</span></Fact>
     </Facts>
     {#if daemon && !daemon.standIn}

@@ -1,7 +1,7 @@
 ---
 title: Passkeys and passwords
-section: Admin access and identity
-order: 430
+section: Access
+order: 630
 summary: Registering and managing passkeys, passwords, and what to do when you are locked out.
 sources: api/src/services/admin-passkey.ts, api/src/services/admin-auth.ts, api/src/services/admin-password.ts, api/src/services/mailer.ts, api/src/routes/admin/auth/index.ts, api/src/db/schema.ts, api/src/security/password.ts, frontend/src/routes/account/+page.svelte, frontend/src/lib/components/account/PasswordForm.svelte, frontend/src/lib/components/account/PasskeyList.svelte, frontend/src/lib/constants/password.ts, frontend/src/lib/components/users/userSchema.ts
 ---
@@ -12,15 +12,15 @@ Passkeys (WebAuthn) are the preferred way to sign in. Password auth exists but i
 
 You manage your own credentials on the **My account** page (`/account`, in the account menu at the foot of the sidebar and in Settings; the old `/account/password`, `/account/passkeys`, `/account/theme` and `/account/devices` addresses lead to its sections). It shows who is signed in and has three groups:
 
-- **Sign-in** (`/account#security`): **Passkeys** first, one row per passkey, then **Password**, a row that opens its form. While you have a passkey the password row says *Off while you have a passkey. Without one it works again.* The form stays, because you need the password again once the last passkey is gone.
-- **Appearance** (`/account#appearance`): System, Light or Dark. This browser changes at once. The server also keeps the choice, as one value for the whole console.
+- **Passkeys** (`/account#security`): one row per passkey, with **Add passkey** at the heading. Below them **Password**, a row that opens its form. While you have a passkey the password row says **Off**: *Your passkeys replace it. It works again once you have none.* The form stays, because you need the password again once the last passkey is gone.
+- **Appearance** (`/account#appearance`): System, Light or Dark, for this browser. It changes at once and is not sent to the server.
 - **Companion devices** (`/account#devices`)
 
 The account menu links straight to **Password & passkeys** and **Companion devices**. The page is served by the SvelteKit SPA; the back end is the `/admin/auth/*` and `/admin/passkeys/*` routes registered in `api/src/routes/admin/auth/index.ts`.
 
 ## Registering a passkey
 
-1. **Add passkey** in the Sign-in group of the Account page calls `POST /admin/auth/passkey/register/options`.
+1. **Add passkey** in the Passkeys group of the Account page calls `POST /admin/auth/passkey/register/options`.
 2. The server delegates to `AdminPasskeyService.beginRegistration` (`api/src/services/admin-passkey.ts`), which stores a challenge in `admin_webauthn_challenges` and returns `PublicKeyCredentialCreationOptions`.
 3. The browser runs the WebAuthn ceremony and POSTs the attestation to `POST /admin/auth/passkey/register`.
 4. `AdminPasskeyService.completeRegistration` verifies the attestation, stores the credential in `admin_passkeys`, and returns the new row.
@@ -41,7 +41,7 @@ If the user has *any* registered passkey, the correct password is refused with H
 
 ## Managing passkeys
 
-Each passkey is a row in the Sign-in group (`/account#security`) with its name, when it was added and when it was last used (*Never used* for an unused one).
+Each passkey is a row in the Passkeys group (`/account#security`) with its name, when it was added and when it was last used (*Never used* for an unused one).
 
 - Open the row to change its name. A half-typed name stays when you close the row, and leaving the page asks first.
 - **Remove** (the bin icon in the row) asks before it calls `DELETE /admin/passkeys/{id}`. For your last passkey the question adds that you will sign in with your password again.
@@ -94,6 +94,6 @@ WebAuthn credentials carry a monotonically increasing signature counter. `@simpl
 - api/src/security/password.ts (argon2 hashing + bcrypt/phpass legacy verify)
 - api/src/routes/admin/auth/index.ts (every /admin/auth/* and /admin/passkeys/* route)
 - api/src/db/schema.ts (admin_passkeys, admin_webauthn_challenges, admin_password_resets)
-- frontend/src/lib/components/account/PasswordForm.svelte, frontend/src/lib/components/account/PasskeyList.svelte (Account page, Sign-in group: password form, passkey rows)
+- frontend/src/lib/components/account/PasswordForm.svelte, frontend/src/lib/components/account/PasskeyList.svelte (Account page: password form, passkey rows)
 - frontend/src/lib/constants/password.ts (shared client password rule: length + 2-of-4 classes)
 - frontend/src/lib/components/users/userSchema.ts (People form password schema)

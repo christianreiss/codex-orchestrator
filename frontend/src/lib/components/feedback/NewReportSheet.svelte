@@ -2,13 +2,14 @@
   /** A new report in a side sheet: what kind, a title and what is wrong. Everything else is optional. A closed sheet keeps its draft. */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { MoreOptions, SaveState, SegmentedControl } from "#lib/components/page/index.ts";
+  import { DraftGuard, MoreOptions, SaveState, SegmentedControl } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import { focusInvalid } from "#lib/utils/first-focus.ts";
   import { feedbackApi, feedbackKeys, feedbackPriorities, type FeedbackPriority, type FeedbackProbe, type FeedbackType } from "#lib/api/feedback.ts";
   import { sentence } from "./report-model";
@@ -34,11 +35,18 @@
   const missing = $derived({ title: draft.title.trim() ? undefined : "Give it a title.", description: draft.description.trim() ? undefined : kind.missing });
   // The same draft keeps the same request id, so a retry after a dropped connection is replayed, not duplicated.
   let identity: { digest: string; id: string } | null = null;
+  const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(EMPTY));
+  function clear() { draft = { ...EMPTY }; type = "bug"; more = false; identity = null; open = false; }
+  async function cancel() {
+    if (dirty && !(await askDiscard("Discard the new report?"))) return;
+    submission.reset();
+    clear();
+  }
 
   const submission = createMutation(() => ({
     mutationFn: feedbackApi.submit,
     onSuccess: ({ feedback }) => {
-      draft = { ...EMPTY }; type = "bug"; more = false; identity = null; open = false;
+      clear();
       void qc.invalidateQueries({ queryKey: feedbackKeys.all });
       toast.success("Report added");
       onCreated(feedback.id);
@@ -67,6 +75,7 @@
   }
 </script>
 
+<DraftGuard {dirty} />
 <Sheet.Root bind:open>
   <Sheet.Content side="right" class="flex w-full flex-col sm:max-w-lg">
     <Sheet.Header>
@@ -107,7 +116,7 @@
       {#if submission.isError}<SaveState error={submission.error} />{/if}
     </form>
     <Sheet.Footer>
-      <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
+      <Button type="button" variant="outline" disabled={submission.isPending} onclick={() => void cancel()}>Cancel</Button>
       <Button type="submit" form="new-report" disabled={submission.isPending}>{submission.isPending ? "Adding…" : "Add report"}</Button>
     </Sheet.Footer>
   </Sheet.Content>

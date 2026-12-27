@@ -38,7 +38,7 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { emulatedShare, emulationWords, resumeWords, warningWords } from "./quota-policy-words.ts";
 
-  let { engine, accountId }: { engine: Engine; accountId?: number } = $props();
+  let { engine, accountId, dirty: unsaved = $bindable(false) }: { engine: Engine; accountId?: number; dirty?: boolean } = $props();
   const WINDOWS = [
     { title: "Short window", note: "where the provider has one", warn: "short_warn_percent", resume: "short_auto_resume" },
     { title: "Long window", note: "weekly or monthly", warn: "long_warn_percent", resume: "long_auto_resume" },
@@ -66,6 +66,7 @@
   ]);
   const signValue = (value: Value) => sign(value.effective, !!accountId && !value.override, value.emulation ?? emulation);
   const dirty = $derived(draft !== null && sign(draft, inherit, emulation) !== baseline);
+  $effect(() => { unsaved = dirty; });
   const conflict = $derived(dirty && stored !== null && signValue(stored) !== baseline);
   const wrong = (percent: number | null) => percent !== null && !(Number.isInteger(percent) && percent >= 1 && percent <= 100);
   const valid = $derived(draft !== null && !wrong(draft.short_warn_percent) && !wrong(draft.long_warn_percent));

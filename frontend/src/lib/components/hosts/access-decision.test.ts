@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const mod: string = "./access-decision.ts";
-const { ACCESS_ALLOW_MINUTES, ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL, accessOpenText, fleetOpenText, domainAllowLabel, domainConfirmLabel, durationWords, requestSpanMs, remainingFraction } = (await import(mod)) as typeof import("./access-decision");
+const { ACCESS_ALLOW_MINUTES, ACCESS_ALLOW_LABEL, ACCESS_DENY_LABEL, accessOpenText, fleetOpenText, domainAllowLabel, domainConfirmLabel, durationWords, requestSpanMs, remainingFraction, autoDenyText } = (await import(mod)) as typeof import("./access-decision");
 
 describe("one access decision default (P1-10)", () => {
   it("is the contract's 480 minutes, said as 8 hours", () => {
@@ -33,6 +33,13 @@ describe("a request's countdown comes from its own timestamps (P2-1)", () => {
     assert.equal(remainingFraction(expires, 10 * 60_000, Date.parse(asked)), 1);
     assert.equal(remainingFraction(expires, 10 * 60_000, Date.parse("2026-12-14T10:05:00Z")), 0.5);
     assert.equal(remainingFraction(null, FIVE, 0), 1);
+  });
+});
+
+describe("the time left on a request", () => {
+  it("says what will happen, in minutes until the last one", () => {
+    assert.deepEqual([600_000, 300_000, 299_000, 241_000, 60_000].map(autoDenyText), ["Auto-denies in 10 min", "Auto-denies in 5 min", "Auto-denies in 5 min", "Auto-denies in 5 min", "Auto-denies in 1 min"]);
+    assert.deepEqual([59_000, 4_200, 0, -5_000].map(autoDenyText), ["Auto-denies in 0:59", "Auto-denies in 0:05", "Auto-denies in 0:00", "Auto-denies in 0:00"]);
   });
 });
 

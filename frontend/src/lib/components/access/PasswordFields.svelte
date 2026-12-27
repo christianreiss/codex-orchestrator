@@ -1,6 +1,7 @@
 <script lang="ts">
   /** A new password, twice. Its rules tick off while it is typed; one eye shows both fields. */
   import Check from "@lucide/svelte/icons/check";
+  import Circle from "@lucide/svelte/icons/circle";
   import Eye from "@lucide/svelte/icons/eye";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
@@ -28,7 +29,8 @@
     <ul id="{id}-rules" class="space-y-0.5 pt-0.5 text-body-sm text-muted-foreground">
       {#each PASSWORD_RULES as rule (rule.label)}
         {@const ok = rule.test(password)}
-        <li class={cn("flex items-start gap-1.5 transition-colors", ok && "text-success")}><Check class={cn("mt-0.5 h-3.5 w-3.5 shrink-0 transition-opacity", !ok && "opacity-30")} aria-hidden="true" /><span>{rule.label}{#if ok}<span class="sr-only"> (done)</span>{/if}</span></li>
+        {@const Mark = ok ? Check : Circle}
+        <li class={cn("flex items-start gap-1.5 transition-colors", ok && "text-success")}><Mark class={cn("mt-0.5 h-3.5 w-3.5 shrink-0", !ok && "text-muted-foreground/60")} aria-hidden="true" /><span>{rule.label}{#if ok}<span class="sr-only"> (done)</span>{/if}</span></li>
       {/each}
     </ul>
   {/snippet}

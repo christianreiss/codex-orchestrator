@@ -15,7 +15,7 @@ registerHooks({
   load(url, context, nextLoad) {
     if (url === ENV) return { format: "module", shortCircuit: true, source: "export const browser = true;" };
     if (url === MODE) return { format: "module", shortCircuit: true, source: "export const calls=[]; export function setMode(value){ calls.push(value); }" };
-    if (url === ACCOUNT) return { format: "module", shortCircuit: true, source: "export const stub={response:{theme:'auto'}}; export async function getTheme(){return stub.response;}" };
+    if (url === ACCOUNT) return { format: "module", shortCircuit: true, source: "export const stub={response:{theme:'auto'},asked:0}; export async function getTheme(){stub.asked++;return stub.response;}" };
     return nextLoad(url, context);
   },
 });
@@ -37,9 +37,9 @@ const { hydrateTheme, normalizeThemeChoice, setTheme } = (await import(themeModu
 const modeModule: string = MODE;
 const mode = (await import(modeModule)) as { calls: string[] };
 const accountModule: string = ACCOUNT;
-const { stub: account } = (await import(accountModule)) as { stub: { response: { theme: string } } };
+const { stub: account } = (await import(accountModule)) as { stub: { response: { theme: string }; asked: number } };
 
-beforeEach(() => { storage.values.clear(); classes.clear(); mode.calls.length = 0; account.response = { theme: "auto" }; });
+beforeEach(() => { storage.values.clear(); classes.clear(); mode.calls.length = 0; account.response = { theme: "auto" }; account.asked = 0; });
 
 describe("theme migration", () => {
   it("maps every historical pink preference into the single neutral theme family", () => {
@@ -72,5 +72,36 @@ describe("theme migration", () => {
     assert.equal(storage.values.get("codex.theme"), "light");
     assert.equal(mode.calls.at(-1), "light");
   });
+});
 
+describe("whose theme it is", () => {
+  it("gives a browser without a choice the look the fleet starts with, once", async () => {
+    account.response = { theme: "dark" };
+    await hydrateTheme();
+    assert.equal(storage.values.get("codex.theme"), "dark");
+    assert.equal(mode.calls.at(-1), "dark");
+    account.response = { theme: "light" };
+    await hydrateTheme();
+    assert.equal(storage.values.get("codex.theme"), "dark");
+    assert.equal(account.asked, 1);
+  });
+
+  it("keeps what was chosen in this browser, whatever the server stores", async () => {
+    for (const own of ["light", "system"] as const) {
+      setTheme(own);
+      account.response = { theme: "dark" };
+      await hydrateTheme();
+      assert.equal(storage.values.get("codex.theme"), own);
+      assert.equal(mode.calls.at(-1), own);
+    }
+    assert.equal(account.asked, 0);
+  });
+
+  it("counts a choice an older console stored as this browser's own", async () => {
+    storage.values.set("codex.theme", "dark-pink");
+    account.response = { theme: "light" };
+    await hydrateTheme();
+    assert.equal(storage.values.get("codex.theme"), "dark");
+    assert.equal(account.asked, 0);
+  });
 });

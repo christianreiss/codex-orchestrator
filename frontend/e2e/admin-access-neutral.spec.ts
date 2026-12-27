@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installFixtures } from "./admin-fixtures";
+import { installOwnerUpdates } from "./owner-stream";
 
 /** Access pages state facts neutrally: a role, a trust level or a module that is off by choice is not a fault (operator rule C1). */
 const STATUS_HUES = /\b(?:bg|text|border)-(?:destructive|warning)/;
@@ -41,6 +42,52 @@ test("secrets: loading and empty states are plain, and a store switched off is a
   expect(await note.evaluate((el) => [el, ...el.querySelectorAll("*")].map((node) => node.getAttribute("class")).join(" "))).not.toMatch(STATUS_HUES);
 });
 
+test("a secret of several lines is stored as it was pasted, and its field shows dots", async ({ page }) => {
+  const saved: unknown[] = [];
+  await installFixtures(page, (path, body) => {
+    if (path === "/admin/secrets/state") return { enabled: true, count: 0, updated_at: null };
+    if (path !== "/admin/secrets") return undefined;
+    if (!body) return { secrets: [] };
+    saved.push(body);
+    return { secret: { id: 1, slug: "deploy-key", name: "Deploy key", description: null, source_host_id: null, source_engine: null, tags: [], created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z", last_rotated_at: null, deleted_at: null } };
+  });
+  await page.goto("/admin/secrets");
+  await page.getByRole("button", { name: "New secret", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Name", { exact: true }).fill("Deploy key");
+  const value = sheet.getByLabel("Value", { exact: true });
+  await value.fill("first line\nsecond line\n");
+  await expect(value).toHaveCSS("-webkit-text-security", "disc");
+  await sheet.getByRole("button", { name: "Create secret", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(saved).toEqual([{ slug: "deploy-key", name: "Deploy key", description: null, tags: [], value: "first line\nsecond line\n" }]);
+});
+
+test("saving an external client sends only what was changed, on top of what others changed meanwhile", async ({ page }) => {
+  let client = { id: "a", name: "bot-a", description: "Reads the news", trust: "trusted", enabled: true, key_prefix: "ka", project_repository_key: null, address: null, last_poll_at: null, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z" };
+  const patches: unknown[] = [];
+  await installFixtures(page, (path) => path === "/admin/external-clients" ? { clients: [client] } : undefined);
+  const changed = await installOwnerUpdates(page);
+  await page.route("**/admin/external-clients/a", (route) => {
+    const patch = route.request().postDataJSON() as Partial<typeof client>;
+    patches.push(patch);
+    client = { ...client, ...patch };
+    return route.fulfill({ json: { status: "ok", data: { client } } });
+  });
+  await page.goto("/admin/external-clients");
+  await page.getByRole("button", { name: "bot-a", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  const name = sheet.getByLabel("Name", { exact: true });
+  await name.fill("bot-b");
+  client = { ...client, description: "Reads the weather" };
+  await changed("external_client.updated");
+  await expect(sheet.getByLabel("Description", { exact: true })).toHaveValue("Reads the weather");
+  await expect(name).toHaveValue("bot-b");
+  await sheet.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(patches).toEqual([{ name: "bot-b" }]);
+});
+
 test("external clients: trust is neutral, and listening follows the clock", async ({ page }) => {
   const now = Date.now();
   const client = (id: string, trust: string, last: string | null) => ({ id, name: `bot-${id}`, description: "", trust, enabled: true, key_prefix: `k${id}`, project_repository_key: null, address: null, last_poll_at: last, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z" });
@@ -64,7 +111,7 @@ test("external clients: trust is neutral, and listening follows the clock", asyn
 test("People says in one line what each role may do and offers every permission", async ({ page }) => {
   await installFixtures(page);
   await page.goto("/admin/people");
-  await page.getByRole("button", { name: "What each role may do" }).click();
+  await page.getByRole("button", { name: "Roles", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "What each role may do" });
   await expect(sheet.getByText("Reads the console. Changes nothing except their own sign-in.")).toBeVisible();
   await sheet.getByRole("button", { name: "Every permission" }).click();
@@ -88,4 +135,18 @@ test("People: a list without an active owner still names it once (C-11)", async 
   await installFixtures(page, (path) => (path === "/admin/users" ? { users: [person] } : undefined));
   await page.goto("/admin/people");
   await expect(page.getByText("No active account is the owner", { exact: false })).toHaveCount(1);
+});
+
+test("People: a link to one person waits for the list instead of calling them unknown", async ({ page }) => {
+  const person = { id: 2, name: "Grace", username: "grace", email: "grace@example.org", access_level: "admin", active: true, created_at: "2026-10-01T00:00:00Z", last_login_at: null };
+  let failing = true;
+  await installFixtures(page, (path) => (path === "/admin/users" ? { users: [person] } : undefined));
+  await page.route("**/admin/users", (route) => failing ? route.fulfill({ status: 503, json: { status: "error", message: "The database did not answer in time." } }) : route.fallback());
+  await page.goto("/admin/people?user=2");
+  const failure = page.getByRole("alert").filter({ hasText: "Could not load people" });
+  await expect(failure).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("User not found")).toHaveCount(0);
+  failing = false;
+  await failure.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("dialog", { name: "Grace", exact: true })).toBeVisible();
 });

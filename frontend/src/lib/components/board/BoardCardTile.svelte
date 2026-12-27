@@ -31,7 +31,7 @@
 
   const waiting = $derived(waitingWords(card, me, members, questions));
   const holder = $derived(holderWords(card.lease, members, me));
-  const holderLine = $derived([holder.text, card.lease?.role, holder.lapsesAt && `Lapses ${formatTime(holder.lapsesAt, { zone: false })}`].filter(Boolean).join(" · "));
+  const holderLine = $derived([holder.text, card.lease?.role, holder.lapsesAt && `Hold ends ${formatTime(holder.lapsesAt, { zone: false })}`].filter(Boolean).join(" · "));
   const prio = $derived(prioWord(card.prio));
   const waitsOn = $derived(waitsOnWords(card));
   const facts = $derived([showLane && card.column_title, ...card.labels].filter(Boolean));

@@ -8,11 +8,11 @@
   import { tick, untrack } from "svelte";
   import { flip } from "svelte/animate";
   import EllipsisIcon from "@lucide/svelte/icons/ellipsis";
+  import MessageSquarePlusIcon from "@lucide/svelte/icons/message-square-plus";
   import PanelLeftCloseIcon from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpenIcon from "@lucide/svelte/icons/panel-left-open";
   import SearchIcon from "@lucide/svelte/icons/search";
   import ServerIcon from "@lucide/svelte/icons/server";
-  import SquarePenIcon from "@lucide/svelte/icons/square-pen";
   import XIcon from "@lucide/svelte/icons/x";
   import { FilterMenu, FilterOptions, IconAction, StateBlock } from "#lib/components/page/index.ts";
   import { showSearch } from "#lib/components/page/list-search.svelte.ts";
@@ -202,7 +202,7 @@
         <FilterOptions label="Show" options={kindOptions} value={kind} onChange={onkind} />
         {#if $fleet.enabled.length > 1}<FilterOptions label="Engine" options={engineOptions} value={engine} onChange={(value) => (engine = value)} />{/if}
       </FilterMenu>
-      {#if $authStore.can("agent_messaging.manage")}<IconAction label="New conversation" onclick={onnewroom}><SquarePenIcon /></IconAction>{/if}
+      {#if $authStore.can("agent_messaging.manage")}<IconAction label="New group chat" onclick={onnewroom}><MessageSquarePlusIcon /></IconAction>{/if}
     {/if}
     <Button variant="ghost" size="icon" class="max-lg:hidden pointer-coarse:size-11" aria-label={rail ? "Expand conversation list" : "Collapse conversation list"} title={rail && railNotice ? `Expand conversation list · ${railNotice}` : rail ? "Expand conversation list" : "Collapse conversation list"} aria-expanded={!rail} aria-controls="conversation-list-items" onclick={ontoggle}>
       <span class="relative">{#if rail}<PanelLeftOpenIcon class="h-4 w-4" />{:else}<PanelLeftCloseIcon class="h-4 w-4" />{/if}{#if railNotice}<span class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-attention-mark" aria-hidden="true"></span><span class="sr-only">{railNotice}</span>{/if}</span>
@@ -279,7 +279,7 @@
         {/if}
       {/if}
       {@render moreRooms(liveRooms, "live")}
-      {#if canReadRooms && showsRooms(kind) && !liveRooms.loading && !liveRooms.enabled && !liveRooms.error && !rail}<p class="px-3 py-2 text-body-sm text-muted-foreground">Agent messaging is disabled.</p>{/if}
+      {#if canReadRooms && showsRooms(kind) && !liveRooms.loading && !liveRooms.enabled && !liveRooms.error && !rail}<p class="px-3 py-2 text-body-sm text-muted-foreground">Messaging is off.</p>{/if}
 
       <InboxSection {rail} id="inbox-recent" title={term("section", "recent") ?? "Recent"} count={recentOpen && !historyRooms.loading ? recent.length : undefined} open={recentOpen} ontoggle={() => onlist(recentOpen ? "current" : "recent")}>
         {#each recent as entry (entry.key)}<li class="list-none" data-row-key={entry.key} animate:flip={{ duration: motionMs(ROW_MS) }} in:motion.arrive|global={{ key: entry.key }}>{@render row(entry)}</li>{/each}

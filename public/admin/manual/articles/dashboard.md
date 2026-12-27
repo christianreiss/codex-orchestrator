@@ -1,7 +1,7 @@
 ---
 title: Overview
 summary: What needs you, how much quota each engine has left, who is working now and how the fleet stands, with the credential check and what to do when something does not load.
-section: Admin workspace
+section: Work
 order: 110
 sources: api/src/routes/admin/overview/index.ts, api/src/routes/admin/setup/index.ts, api/src/services/setup-status.ts, api/src/services/setup-wizard.ts, api/src/services/chatgpt-usage.ts, api/src/services/dashboard-stats.ts, api/src/services/runner-proxy.ts, api/src/services/runner-validation.ts, api/src/db/schema.ts, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/dashboard/NeedsYou.svelte, frontend/src/lib/components/dashboard/needs-you.ts, frontend/src/lib/components/dashboard/EngineQuota.svelte, frontend/src/lib/components/dashboard/overview.ts, frontend/src/lib/components/dashboard/account-usage.ts, frontend/src/lib/components/accounts/account-state.ts, api/src/services/account-switch.ts, frontend/src/lib/components/accounts/PaceSparkline.svelte, frontend/src/lib/components/dashboard/WorkingNow.svelte, frontend/src/lib/components/dashboard/FleetStrip.svelte, frontend/src/lib/components/dashboard/FleetRow.svelte, frontend/src/lib/components/dashboard/RunnerStatus.svelte, frontend/src/lib/components/dashboard/OnboardingNotice.svelte, frontend/src/lib/components/dashboard/CapacityNotice.svelte, frontend/src/lib/components/settings/EngineVersionSection.svelte, frontend/src/lib/nav.ts, frontend/src/lib/api/overview.ts, frontend/src/lib/api/runner.ts, frontend/src/lib/api/setup.ts
 ---
@@ -30,10 +30,11 @@ To act you need `hosts.activate_insecure` for access requests, `agent_portal.man
 
 A wake-up is stuck when it was stopped after repeated failed recoveries, or when its own host or session blocks it at every due time.
 
-Two kinds can be answered in the row itself:
+Three kinds can be answered in the row itself:
 
 - **One access request**: **Allow for 8 hours**, or **Deny access**, which asks first.
 - **One agent with a short question and up to three choices**: the choices are buttons. This also needs the permission to read conversations (`agent_portal.reveal_transcript`).
+- **One project question with up to three choices**: the row says who asks and what, and the choices are buttons. With several questions it names the newest and opens the list.
 
 What you may see but not act on stands under the list in grey, for example "1 agent is waiting for an operator". It is not counted. A kind the server refuses to show you is named as well.
 
@@ -45,9 +46,9 @@ When nothing waits the page says so. If an engine uses its quota too fast, the l
 
 One row for each engine that is switched on. All accounts of an engine count as one pool, as on [Accounts](accounts). Click the row to open them.
 
-- **5-hour** and **Weekly**: how much is used, as the mean of the usable accounts. Grok may have a *Monthly* figure or a *Billing period* instead; Kimi Code's monthly windows stand below its weekly one. "avg of 1 of 2" means that one account has not reported. It is left out, not counted as unused.
+- **5-hour** and **Weekly**: how much is used, as the average of the usable accounts. Where they differ, the fullest one is named below, for example "average of 3 · highest 95% (Build)". Grok may have a *Monthly* figure or a *Billing period* instead; Kimi Code's monthly windows stand below its weekly one. "average of 2 of 3" means that one account has not reported. It is left out, not counted as unused.
 - **Next reset**: when an account of the engine gets quota back first, and which one.
-- **Pace**: whether the pool lasts at the present speed. *Room to spare*, *On course* and *Tight* are information. *Too hot* means it runs dry within 24 hours or before the next weekly reset; the row then says what to do. Click it for the full forecast.
+- **Pace**: whether the pool lasts at the present speed. *Room to spare*, *On course* and *Tight* are information. *Too hot* means that every account is full within 24 hours or before the next weekly reset; the row then says what to do. Click it for the full forecast.
 
 A bar changes colour only when you have to act before the reset: no account has room left, or the engine runs out first. **Near quota** in grey means that the engine is nearly full but gets its quota back in time.
 
@@ -57,7 +58,7 @@ If every engine is switched off, one notice replaces the rows; **Configure engin
 
 ## Working now
 
-The live agents in the middle of a turn, the longest running first, at most six. Click one to open its conversation. Agents that wait for you stand under *Needs you* instead. The list is there only while agent sessions are switched on.
+The live agents in the middle of a turn, the longest running first, at most six, each with what it said last. Without the permission to read conversations you see its task instead. Click one to open its conversation. Agents that wait for you stand under *Needs you* instead. The list is there only while agent sessions are switched on.
 
 ## Fleet
 
@@ -92,7 +93,7 @@ While setup is unfinished and no host is registered yet, the console also opens 
 ## When something does not load
 
 - A part that fails says so and has its own **Retry**. It keeps the last values it had.
-- If nothing can be read, the page shows one message with the reason and one **Retry** for everything.
+- If nothing can be read, the page shows one message with the reason and one **Retry** for everything. What did load of *Needs you* stays above it.
 - If a pace cannot be read, the usage figures still stand.
 
 ## Looking for something that used to be here?

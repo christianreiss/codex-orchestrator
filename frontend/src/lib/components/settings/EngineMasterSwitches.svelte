@@ -71,8 +71,13 @@
   function request(enabled: boolean) { shown = enabled; pending = enabled; }
 </script>
 
+{#snippet toggle()}
+  <Switch id="engine-switch-{engine}" bind:checked={() => on, () => {}} disabled={!$authStore.can("settings.manage") || mutation.isPending}
+    onCheckedChange={request} aria-label="{label} ({meta.command})" aria-describedby="engine-switch-{engine}-state" />
+{/snippet}
+<!-- No switch before the server has said how it stands: `on` is a guess until then. -->
 <SettingsRow
-  {label} description={status} descriptionId="engine-switch-{engine}-state" labelFor="engine-switch-{engine}"
+  {label} description={status} descriptionId="engine-switch-{engine}-state" labelFor={row ? `engine-switch-${engine}` : undefined} control={row ? toggle : undefined}
   {...rowReport(mutation, query)}
 >
   {#snippet info()}
@@ -82,10 +87,6 @@
   {/snippet}
   {#snippet note()}
     {#if row && !on}<p class="text-body-sm text-muted-foreground">The settings below apply once it is on again.</p>{/if}
-  {/snippet}
-  {#snippet control()}
-    <Switch id="engine-switch-{engine}" bind:checked={() => on, () => {}} disabled={!$authStore.can("settings.manage") || !view.known || mutation.isPending}
-      onCheckedChange={request} aria-label="{label} ({meta.command})" aria-describedby="engine-switch-{engine}-state" />
   {/snippet}
 </SettingsRow>
 

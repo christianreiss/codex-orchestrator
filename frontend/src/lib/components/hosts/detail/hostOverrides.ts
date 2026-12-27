@@ -38,12 +38,24 @@ export function hostOverrides(host: Row): HostOverride[] {
   return out;
 }
 
+export type OwnValues = Record<OverrideKind, string>;
+
 /** One engine's own values on this host; an empty string follows the fleet. */
-export function ownOverrides(host: Row, engine: HostEngine): Record<OverrideKind, string> {
+export function ownOverrides(host: Row, engine: HostEngine): OwnValues {
   const own = hostOverrides(host).filter((o) => o.engine === engine);
   const value = (kind: OverrideKind) => own.find((o) => o.kind === kind)?.value ?? "";
   return { version: value("version"), model: value("model"), effort: value("effort") };
 }
+
+const KINDS: readonly OverrideKind[] = ["version", "model", "effort"];
+export const sameValues = (a: OwnValues, b: OwnValues): boolean => KINDS.every((kind) => a[kind] === b[kind]);
+
+/**
+ * Somebody else stored a value meanwhile: one the draft neither started from nor holds. Version and model are
+ * two requests, so the half of a draft that is stored already is no conflict.
+ */
+export const overtaken = (draft: OwnValues, base: OwnValues, stored: OwnValues): boolean =>
+  KINDS.some((kind) => stored[kind] !== base[kind] && stored[kind] !== draft[kind]);
 
 /** Stored values of engines the host does not run: kept, with no row to edit them. */
 export function keptOverrides(host: Row, shown: readonly HostEngine[]): HostOverride[] {

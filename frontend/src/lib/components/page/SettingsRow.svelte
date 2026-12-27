@@ -99,8 +99,9 @@
         {@render note?.()}
       </div>
     </div>
-    <!-- ml-auto: a value that wraps under the label keeps the right edge, so chevrons and switches stay in one column. -->
-    <div class="ml-auto flex max-w-full shrink-0 items-center gap-2 empty:hidden max-sm:max-w-[min(100%,max(60%,9rem))]">
+    <!-- ml-auto: a value that wraps under the label keeps the right edge, so chevrons and switches stay in one column.
+         A value in words breaks into two lines there; a select cannot, so it may take the whole line. -->
+    <div class={cn("ml-auto flex max-w-full shrink-0 items-center gap-2 empty:hidden", !control && "max-sm:max-w-[min(100%,max(60%,9rem))]")}>
       {#if pending}<LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground [animation-delay:200ms]" aria-hidden="true" />{:else if saved}<Check class="h-4 w-4 animate-saved text-live" aria-hidden="true" />{/if}
       {#if control}
         {#if expandable && dirty && !open}<span class="text-body-sm font-medium text-warning">Unsaved changes</span>{/if}

@@ -54,7 +54,7 @@
   }
 
   async function submit(): Promise<void> {
-    const parsed = (person ? editUserSchema : createUserSchema).safeParse({ ...form, username: form.username.toLowerCase().trim() });
+    const parsed = (person ? editUserSchema(person) : createUserSchema).safeParse({ ...form, username: form.username.toLowerCase().trim() });
     if (!parsed.success) {
       errors = {};
       for (const issue of parsed.error.issues) errors[String(issue.path[0] ?? "_")] ??= issue.message;

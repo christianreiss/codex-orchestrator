@@ -311,7 +311,7 @@ export function keyErrorText(error: KeyError, providerLabel = "provider", engine
     case "provider_key_order_mismatch":
       return "The keys changed while you were reordering. The list has been refreshed; move the key again.";
     case "engine_disabled":
-      return `${engineLabel} is switched off fleet-wide. Turn it back on under Engines to add, change or check ${providerLabel} keys.`;
+      return `${engineLabel} is off. Turn it back on under Engines to add, change or check ${providerLabel} keys.`;
     case "provider_key_missing":
       return `No usable ${providerLabel} key is stored. Add one under Provider keys first.`;
     default:

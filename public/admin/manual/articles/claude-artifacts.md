@@ -1,7 +1,7 @@
 ---
 title: Subagents, commands and reply styles
-section: Admin workspace
-order: 170
+section: Knowledge
+order: 430
 summary: What only Claude Code reads: subagents, slash commands and reply styles, how to write one and how clx puts them on the hosts.
 tags: [claude, subagents, commands, output-styles]
 sources: api/src/routes/admin/config/index.ts, api/src/services/claude-artifacts.ts, api/src/services/claude-frontmatter.ts, api/src/services/host-claude-artifacts.ts, api/src/routes/auth/index.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/+page.svelte, frontend/src/routes/(library)/library/[type]/[name]/+page.svelte, frontend/src/lib/components/library/ArtifactEditor.svelte, frontend/src/lib/components/library/DocumentFrame.svelte, frontend/src/lib/components/library/LibraryList.svelte, frontend/src/lib/components/library/library-types.ts, frontend/src/lib/api/claudeArtifacts.ts, frontend/src/lib/constants/models.ts, wrappers/cxx/internal/persona/claude/lifecycle/collections.go
@@ -21,7 +21,7 @@ Each kind is a tab of the **Library** and carries the Claude logo there. While C
 
 A tab shows each document with its name, its purpose and when it changed (`GET /admin/claude/{kind}`, `content.read`). A row opens it.
 
-- **New subagent**, **New command** or **New reply style** asks for a name, which cannot be changed later, and a purpose. Then the editor opens.
+- **New subagent**, **New command** or **New reply style** asks for a name, which cannot be changed later, and a purpose. A name that is in use is refused, also when its document is deleted: restore that one instead. Then the editor opens.
 - **Filter** sets the order and brings deleted documents back into view.
 - The bin at the end of a row deletes, the arrow restores what was deleted.
 
@@ -35,7 +35,7 @@ A tab shows each document with its name, its purpose and when it changed (`GET /
 | Command | **Purpose**, **Argument hint**, **Allowed tools** (used without asking), **Model** |
 | Reply style | **Purpose** |
 
-**Save** (`POST /admin/claude/{kind}/store`) stores the document; until then the page says *Unsaved changes* and the arrow beside it undoes them. **Delete** is the last entry of the More menu and asks first (`DELETE /admin/claude/{kind}/{slug}`). Hosts then stop getting the document, and the editor shows it as deleted with **Restore**.
+**Save** (`POST /admin/claude/{kind}/store`) stores the document; until then the page says *Unsaved changes* and the arrow beside it undoes them. It changes only the lines of the head you edited; everything else in the file stays as it is. If somebody else saved in the meantime, your draft stays and a line above the text offers **Show their version** and **Keep mine**. **Delete** is the last entry of the More menu and asks first (`DELETE /admin/claude/{kind}/{slug}`). Hosts then stop getting the document, and the editor shows it as deleted with **Restore**.
 
 Saving and deleting need `content.manage` (owner, admin). `{kind}` may be written in the singular or the plural. Nothing is imported or exported here: a document enters the fleet through the editor or the API.
 

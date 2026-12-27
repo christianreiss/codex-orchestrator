@@ -267,6 +267,35 @@ describe('createInsecureWindowService', () => {
     });
   });
 
+  describe('a domain rule in use', () => {
+    const rule = (enabledUntil: string | null) => {
+      const at = new Date().toISOString();
+      const host = insecureHost({ fqdn: 'box.lab.example.com' });
+      const tables = new Map<unknown, Record<string, unknown>[]>();
+      tables.set(hosts, [host as unknown as Record<string, unknown>]);
+      tables.set(insecureAuthRequests, []);
+      tables.set(insecureDomainAllows, [{ id: 1, domain: 'lab.example.com', windowMinutes: 30, enabledUntil, revokedAt: null, createdAt: at, updatedAt: at }]);
+      tables.set(versions, []);
+      const db = createDbFake(tables);
+      return { db, host, svc: createInsecureWindowService({ db: db as never, env: env() }) };
+    };
+
+    it('lets the host in and leaves a rule without an end without one', async () => {
+      const { db, host, svc } = rule(null);
+      const result = await svc.enforce(host, 'retrieve');
+      expect((result.insecureEnabledUntil as Date).getTime()).toBeGreaterThan(Date.now());
+      expect(db.tables.get(insecureDomainAllows)).toMatchObject([{ id: 1, enabledUntil: null, revokedAt: null }]);
+      expect(db.updates.some((u) => u.table === insecureDomainAllows)).toBe(false);
+    });
+
+    it('still slides a rule that has an end', async () => {
+      const { db, host, svc } = rule(new Date(Date.now() + 60_000).toISOString());
+      await svc.enforce(host, 'retrieve');
+      const [row] = db.tables.get(insecureDomainAllows)!;
+      expect(Date.parse(String(row!.enabledUntil))).toBeGreaterThan(Date.now() + 29 * 60_000);
+    });
+  });
+
   describe('the grace period', () => {
     it('clamps INSECURE_GRACE_MINUTES to the 480 minute window ceiling when a call slides the window', async () => {
       const tables = new Map<unknown, Record<string, unknown>[]>();

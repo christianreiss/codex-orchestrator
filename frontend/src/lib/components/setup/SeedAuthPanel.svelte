@@ -294,7 +294,7 @@
 <div class="space-y-5">
   {#if engineOff}
     <Alert variant="warning">
-      <AlertTitle>{engineLabel(engine)} is disabled fleet-wide</AlertTitle>
+      <AlertTitle>{engineLabel(engine)} is off</AlertTitle>
       <AlertDescription>Switch it on under Settings › Engines first. Stored credentials are kept.</AlertDescription>
     </Alert>
   {/if}

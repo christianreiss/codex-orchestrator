@@ -11,7 +11,7 @@
   type Props = {
     search?: string;
     searchPlaceholder?: string;
-    /** "12 hosts", "3 of 12". Shown after the filters. */
+    /** "3 of 12" while something narrows the list, or what holds for all of it ("Claude only"). Shown after the filters. */
     count?: string;
     filters?: Snippet;
     actions?: Snippet;

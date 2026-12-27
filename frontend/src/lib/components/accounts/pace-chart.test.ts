@@ -55,11 +55,11 @@ it("reads a polyline back, taking the value after a reset at its instant", () =>
 it("names each reset with its level and what expires there", () => {
   const ics = normal.accounts.find((a) => a.label === "Cod")!;
   const past = ics.resets.find((r) => r.when === "past")!;
-  assert.equal(chartLib.resetText(ics, past), "Cod ≥70% · 30 points expired");
+  assert.equal(chartLib.resetText(ics, past), "Cod ≥70% · 30% went unused");
   assert.equal(chartLib.resetText(ics, ics.resets.find((r) => r.when === "future")!), "Cod 100%");
   assert.equal(chartLib.resetText(ics, { ...past, used_percent: null }), "Cod reset");
-  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 80, lower_bound: false, expiring_points: 20 }), "Cod 80% · 20 points expire");
-  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 99, lower_bound: false, expiring_points: 1 }), "Cod 99% · 1 point expires");
+  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 80, lower_bound: false, expiring_points: 20 }), "Cod 80% · 20% will go unused");
+  assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 99, lower_bound: false, expiring_points: 1 }), "Cod 99% · 1% will go unused");
 });
 
 it("keeps every text above the plot apart and inside it, at every width", () => {
@@ -94,6 +94,15 @@ it("reads every line at an instant, from the forecast ahead of now", () => {
   assert.equal(inside.forecast, true);
   assert.equal(inside.empty, true);
   assert.ok(inside.rows.filter((r) => r.key !== "average").every((r) => Math.round(r.value!) === 100));
+});
+
+it("follows the order of the list above it, colours kept, and puts an account that list lacks last", () => {
+  const [first, second, third] = normal.accounts.map((a) => a.account_id) as [number, number, number];
+  const ordered = chartLib.inListOrder(normal, [third, first, second]);
+  assert.deepEqual(ordered.accounts.map((a) => [a.label, a.slot]), [["Bay", 2], ["Private", 0], ["Cod", 1]]);
+  assert.deepEqual(chartLib.readout(ordered, ms(normal.computed_at)).rows.map((r) => r.label), ["Average", "Bay", "Private", "Cod"]);
+  assert.deepEqual(chartLib.inListOrder(normal, [third]).accounts.map((a) => a.label), ["Bay", "Private", "Cod"]);
+  assert.deepEqual(normal.accounts.map((a) => a.label), ["Private", "Cod", "Bay"], "the answer itself stays as it was sent");
 });
 
 it("tables every reset in time order and keeps unknown levels as a dash", () => {
@@ -142,10 +151,10 @@ it("never lets a past reset take the name of a coming one where points expire", 
   for (const width of [710, 1126]) assert.notEqual(coming(crowded, width).find(([name]) => name === "Private")![1], null, `${width}: the largest coming waste keeps its name`);
 });
 
-it("gives the largest coming loss its level and points, not only its name", () => {
+it("gives the largest coming loss its level and what goes unused, not only its name", () => {
   const room = examples.room!.chart;
   // On a phone the name finds no room beside its mark, so the words over it lead with it.
-  for (const [width, text] of [[1126, "15% · 85 points expire"], [710, "15% · 85 points expire"], [390, "Private: 85 expire"], [358, "Private: 85 expire"]] as const) {
+  for (const [width, text] of [[1126, "15% · 85% will go unused"], [710, "15% · 85% will go unused"], [390, "Private: 85% unused"], [358, "Private: 85% unused"]] as const) {
     const frame = chartLib.chartFrame(room, width);
     const marks = chartLib.resetMarks(room, frame);
     const largest = marks.filter((m) => m.when === "future").sort((a, b) => (b.reset.expiring_points ?? 0) - (a.reset.expiring_points ?? 0))[0]!;

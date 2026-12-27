@@ -91,27 +91,27 @@ export function formatDateTime(input: DateInput, options: ZonedFormatOptions = {
 }
 
 /**
- * A span between two instants on the local clock, the zone named once at the end:
- * "6 Dec, 08:00 – 10 Dec, 05:00 CET" (both zones when they differ, as across a clock change).
- * The year is left out: use it for spans in the near future and give each end's `formatDateTime`
- * as accessible detail. "" when either end is missing.
+ * A span between two instants on the local clock, the zone named once at the end and the date once
+ * when both ends share it: "6 Dec, 08:00 – 10 Dec, 05:00 CET", "6 Dec, 06:48 – 16:00 CET" (both zones
+ * when they differ, as across a clock change). The year is left out: use it for spans in the near
+ * future and give each end's `formatDateTime` as accessible detail. "" when either end is missing.
  */
 export function formatRange(from: DateInput, until: DateInput, options: ZonedFormatOptions = {}): string {
   const start = toDate(from);
   const end = toDate(until);
   if (!start || !end) return "";
-  const format = new Intl.DateTimeFormat(options.locale, {
-    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
-    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
-  });
-  const split = (date: Date) => {
-    const parts = format.formatToParts(date);
+  const clock = options.timeZone ? { timeZone: options.timeZone } : {};
+  const day = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", ...clock });
+  const split = (date: Date, dated: boolean) => {
+    const parts = new Intl.DateTimeFormat(options.locale, {
+      ...(dated ? { day: "numeric", month: "short" } : {}), hour: "2-digit", minute: "2-digit", timeZoneName: "short", ...clock,
+    }).formatToParts(date);
     const zone = parts.find((part) => part.type === "timeZoneName")?.value ?? "";
     const text = parts.filter((part) => part.type !== "timeZoneName").map((part) => part.value).join("").replace(/[\s,]+$/, "").trim();
     return { text, zone };
   };
-  const a = split(start);
-  const b = split(end);
+  const a = split(start, true);
+  const b = split(end, day.format(start) !== day.format(end));
   return `${a.text}${a.zone && a.zone !== b.zone ? ` ${a.zone}` : ""} – ${b.text}${b.zone ? ` ${b.zone}` : ""}`;
 }
 

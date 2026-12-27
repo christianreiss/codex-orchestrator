@@ -9,5 +9,5 @@
 </script>
 
 <ListRow title={run.title} href={resolve(`workflows/runs/${run.run_id}`)} class="min-h-0 items-baseline py-2">
-  {#snippet metaContent()}<span class="fact-line"><span class={RUN_TONE[state.tone]}>{#if state.dot}<StatusDot state={state.dot} class="mr-2" />{/if}{state.text}</span><span><Timestamp value={run.finished_at ?? run.updated_at} compact /></span></span>{/snippet}
+  {#snippet metaContent()}<span class="fact-line"><span class={RUN_TONE[state.tone]}>{#if state.dot}<StatusDot state={state.dot} class="mr-2" />{/if}{state.text}</span><span><Timestamp value={run.finished_at ?? run.updated_at} /></span></span>{/snippet}
 </ListRow>

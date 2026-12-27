@@ -199,12 +199,12 @@ test("on a phone the list has one search entry point and one + (P2-16)", async (
   await fixture(page);
   await openAgents(page);
   const main = page.getByRole("main");
-  // One "+": Start agent, an icon beside the title. A new conversation has its own sign in the list's row.
+  // One "+": Start agent, an icon beside the title. A new group chat has its own sign in the list's row.
   const start = main.getByRole("button", { name: "Start agent", exact: true });
   await expect(start).toHaveCount(1);
   await expect(start).toBeInViewport();
   await expect(start.getByText("Start agent")).toBeHidden();
-  await expect(main.getByRole("button", { name: "New conversation", exact: true })).toBeInViewport();
+  await expect(main.getByRole("button", { name: "New group chat", exact: true })).toBeInViewport();
   // One search entry point: the messages are offered from the words typed into it.
   await expect(main.getByRole("textbox")).toHaveCount(1);
   await expect(main.getByRole("button", { name: /^Search messages/ })).toHaveCount(0);

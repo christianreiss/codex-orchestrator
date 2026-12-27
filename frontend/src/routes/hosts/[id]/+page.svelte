@@ -55,16 +55,17 @@
   ].filter(Boolean).join(", ") : "");
   let rare = $state(false);
   $effect(() => { if (["#host-network", "#host-upkeep", "#host-connection", "#host-housekeeping"].includes(page.url.hash)) rare = true; });
+  const refused = $derived(accessDenied(detail.error) !== null);
   // A waiting request could go unsaid when it cannot be read; a role that may not read it gets no note.
   const requestsUnknown = $derived(approvals.isError && !approvals.data && !accessDenied(approvals.error));
 </script>
 
 {#if detail.isLoading}
   <PageShell title="Host"><StateBlock state="loading" rows={6} /></PageShell>
-{:else if detail.isError || !host || !detail.data}
+{:else if !host || !detail.data || refused}
   <PageShell title="Host">
     <StateBlock state="error" cause={detail.error} message={`Could not load this host: ${detail.error?.message ?? "not found"}`} onRetry={() => void detail.refetch()} />
-    <a href={resolve("hosts")} class="link self-start text-body pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Back to all hosts</a>
+    {#if !refused}<a href={resolve("hosts")} class="link self-start text-body pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Back to all hosts</a>{/if}
   </PageShell>
 {:else}
   <!-- Every part below belongs to this one host; another host gets fresh ones. -->
@@ -73,12 +74,15 @@
       {#snippet actions()}<HostActions {host} {id} onInstall={() => void installer?.mint()} onRenew={() => installer?.renew()} onDelete={() => deletion?.ask()} />{/snippet}
       {#snippet status()}
         <StatusDot state={kind === "online" ? "on" : kind === "offline" ? "off" : "attention"} />
-        <span class="font-medium text-foreground" data-testid="host-state">{HOST_STATUS_PILL[kind].label}</span>
-        {#if hostInstalled(host)}<span>last contact <Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host).toLowerCase()} /></span>{/if}
-        <span aria-hidden="true" class="text-border">|</span>
-        <span data-testid="host-access-state">{#if host.secure}Trusted{:else if isInsecureWindowActive(host)}<InsecureCountdown plain until={host.insecure_enabled_until} class="text-body" />{:else}Access closed{/if}</span>
+        <span class="fact-line">
+          <span class="font-medium text-foreground" data-testid="host-state">{HOST_STATUS_PILL[kind].label}</span>
+          {#if hostInstalled(host)}<span>last contact <Timestamp value={hostLastSeen(host)} fallback={hostLastSeenFallback(host).toLowerCase()} /></span>{/if}
+          <span data-testid="host-access-state">{#if host.secure}Trusted{:else if isInsecureWindowActive(host)}<InsecureCountdown plain until={host.insecure_enabled_until} class="text-body" />{:else}Access closed{/if}</span>
+        </span>
       {/snippet}
 
+      <!-- What is loaded stays, and with it everything being typed below. -->
+      {#if detail.isError}<StateBlock state="stale" cause={detail.error} message="Could not refresh this host" onRetry={() => void detail.refetch()} />{/if}
       <HostNeedsYou {items} onInstall={() => void installer?.mint()} />
       {#if requestsUnknown}<StateBlock state="error" cause={approvals.error} message="Could not check for access requests." onRetry={() => void approvals.refetch()} />{/if}
       <HostUpdateSteps update={host.cxx_update} host={host.fqdn} />

@@ -50,6 +50,12 @@ export function domainConfirmLabel(minutes: number, permanent: boolean): string 
   return permanent ? "Allow with no end" : `Allow for ${durationWords(minutes)}`;
 }
 
+/** What happens to a request nobody answers, and when: whole minutes, by the second only in the last one. */
+export function autoDenyText(leftMs: number): string {
+  const seconds = Math.max(0, Math.ceil(leftMs / 1000));
+  return `Auto-denies in ${seconds < 60 ? `0:${String(seconds).padStart(2, "0")}` : `${Math.ceil(seconds / 60)} min`}`;
+}
+
 export interface RequestTimes { requested_at?: string | null; expires_at?: string | null }
 
 /**

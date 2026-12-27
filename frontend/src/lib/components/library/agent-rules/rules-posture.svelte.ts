@@ -1,18 +1,19 @@
 /**
  * How agents behave: the freedom each area gives them, the length of their answers and how they address
  * people. None of it is part of a document version. A draft is only what differs from the stored value,
- * so a change made elsewhere shows up here unless it is being edited.
+ * area by area, so a change made elsewhere shows up here unless it is being edited.
  */
 import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { addressFormApi, responseVerbosityApi } from "#lib/api/agents.ts";
 import { agentPolicyProfilesApi, type SecurityAxisId, type SecurityLevels } from "#lib/api/agentPolicyProfiles.ts";
+import { changedLevels } from "./stored-rules";
 
 type Form = "informal" | "formal";
 type Profiles = Awaited<ReturnType<typeof agentPolicyProfilesApi.list>>;
-const PROFILES = ["agent-policy-profiles"] as const;
-const VERBOSITY = ["response-verbosity"] as const;
-const ADDRESS = ["address-form"] as const;
-const same = (a: SecurityLevels, b: SecurityLevels): boolean => (Object.keys(b) as SecurityAxisId[]).every((id) => a[id] === b[id]);
+// The events that refresh the rules and the settings name these prefixes.
+const PROFILES = ["agents", "policy-profiles"] as const;
+const VERBOSITY = ["settings", "response-verbosity"] as const;
+const ADDRESS = ["settings", "address-form"] as const;
 
 export class RulesPostureState {
   private qc = useQueryClient();
@@ -20,21 +21,23 @@ export class RulesPostureState {
   private verbosityQuery = createQuery(() => ({ queryKey: VERBOSITY, queryFn: () => responseVerbosityApi.get() }));
   private addressQuery = createQuery(() => ({ queryKey: ADDRESS, queryFn: () => addressFormApi.get() }));
 
-  private levelsDraft = $state<SecurityLevels | null>(null);
+  private levelsDraft = $state.raw<Partial<SecurityLevels>>({});
   private verbosityDraft = $state<number | null>(null);
   private addressDraft = $state<Form | null>(null);
 
   catalog = $derived(this.profiles.data?.catalog ?? null);
   profile = $derived(this.profiles.data?.profiles.find((profile) => profile.is_default) ?? null);
   savedLevels = $derived(this.profile?.levels ?? this.catalog?.default_levels ?? null);
-  levels = $derived(this.levelsDraft ?? this.savedLevels);
+  private levelChanges = $derived(this.savedLevels ? changedLevels(this.levelsDraft, this.savedLevels) : {});
+  private levelsDirty = $derived(Object.keys(this.levelChanges).length > 0);
+  levels = $derived(this.savedLevels && { ...this.savedLevels, ...this.levelChanges });
   verbosity = $derived(this.verbosityDraft ?? this.verbosityQuery.data?.level ?? 0);
   verbosityLevels = $derived(this.verbosityQuery.data?.levels ?? []);
   addressForm = $derived<Form>(this.addressDraft ?? this.addressQuery.data?.form ?? "informal");
   addressForms = $derived(this.addressQuery.data?.forms ?? []);
 
   loading = $derived(this.profiles.isPending || this.verbosityQuery.isPending || this.addressQuery.isPending);
-  dirty = $derived(this.levelsDraft !== null || this.verbosityDraft !== null || this.addressDraft !== null);
+  dirty = $derived(this.levelsDirty || this.verbosityDraft !== null || this.addressDraft !== null);
 
   /** The areas this draft gives more freedom than hosts have today; saving asks about them once. */
   widened = $derived.by(() => {
@@ -57,7 +60,7 @@ export class RulesPostureState {
   });
 
   setLevels(next: SecurityLevels): void {
-    this.levelsDraft = this.savedLevels && same(next, this.savedLevels) ? null : next;
+    if (this.savedLevels) this.levelsDraft = changedLevels(next, this.savedLevels);
   }
   setLevel(id: SecurityAxisId, level: number): void {
     if (this.levels) this.setLevels({ ...this.levels, [id]: level });
@@ -72,11 +75,11 @@ export class RulesPostureState {
   private saveLevels = createMutation(() => ({
     mutationFn: async (levels: SecurityLevels) => {
       if (!this.profile) throw new Error("The fleet has no default profile to update.");
-      return { ...(await agentPolicyProfilesApi.update(this.profile.id, { levels })), sent: levels };
+      return agentPolicyProfilesApi.update(this.profile.id, { levels });
     },
-    onSuccess: ({ profile, sent }) => {
+    onSuccess: ({ profile }) => {
       this.qc.setQueryData<Profiles>(PROFILES, (old) => old && { ...old, profiles: old.profiles.map((entry) => (entry.id === profile.id ? profile : entry)) });
-      if (this.levelsDraft && same(this.levelsDraft, sent)) this.levelsDraft = null;
+      this.levelsDraft = changedLevels(this.levelsDraft, profile.levels);
       void this.qc.invalidateQueries({ queryKey: PROFILES });
     },
   }));
@@ -104,11 +107,12 @@ export class RulesPostureState {
   get error(): Error | null { return this.saveLevels.error ?? this.saveVerbosity.error ?? this.saveAddress.error; }
 
   save(): void {
-    if (this.levelsDraft) this.saveLevels.mutate($state.snapshot(this.levelsDraft));
+    if (this.levelsDirty && this.levels) this.saveLevels.mutate($state.snapshot(this.levels));
     if (this.verbosityDraft !== null) this.saveVerbosity.mutate(this.verbosityDraft);
     if (this.addressDraft !== null) this.saveAddress.mutate(this.addressDraft);
   }
   reset(): void {
-    this.levelsDraft = this.verbosityDraft = this.addressDraft = null;
+    this.levelsDraft = {};
+    this.verbosityDraft = this.addressDraft = null;
   }
 }

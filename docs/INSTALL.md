@@ -495,9 +495,9 @@ refuses to run while a signing-key rotation leaves more than one active key.
   for the TLS proxy.
 - API defaults to `http://localhost:8488`.
 - Setup wizard: `/admin/setup`. Nine steps from a bare console to a configured
-  fleet — infrastructure, owner, engines, credentials, fleet defaults, agent
-  policy, modules, collaboration, first host. The first two block; everything
-  after is skippable, and progress is saved so an interrupted run resumes from
+  fleet — infrastructure, owner, engines, accounts, fleet defaults, agent
+  rules, modules, collaboration, first host. Only the first two block, and
+  progress is saved so an interrupted run resumes from
   the notice on the Overview. See "The first-run wizard" below.
 - Admin console: `/admin/` — login-first once admin users exist.
 - Runner verification is on by default (`AUTH_RUNNER_URL=http://auth-runner:8080/verify`).
@@ -611,15 +611,15 @@ After `bin/install.sh` prints `READY`, open `/admin/setup` (the closing message 
 | Infrastructure | The six readiness checks, each with the command that fixes it. | **yes** |
 | Owner | The one-time first-owner claim; issues the session inline. | **yes** |
 | Engines | Codex, Claude, Grok, Kimi: any combination, or none yet. Drives the next step. | no |
-| Credentials | One canonical credential per selected engine. | no |
+| Accounts | One canonical credential per selected engine. | no |
 | Fleet defaults | Model and effort — **and the write that activates MCP**. | no |
-| Agent policy | The seeded fleet policy, plus optional house rules. | no |
+| Agent rules | The standard rules, plus optional instructions of your own. | no |
 | Modules | Projects and Secrets. | no |
-| Collaboration | Agent portal and agent messaging. | no |
-| First host | Optional. Registers a host and prints its installer command. | no |
+| Collaboration | Agent sessions and messaging. | no |
+| First host | Optional. Registers a host, prints its installer command and ends in the conversation of the first agent there. | no |
 
 Everything after the owner has **Skip**, because "no" is a complete answer to
-most of it. Position is saved server-side, so an interrupted run resumes from
+most of it; Fleet defaults is the exception, see below. Position is saved server-side, so an interrupted run resumes from
 the notice on the Overview; finishing or dismissing hides that notice for good.
 
 ### Why "Fleet defaults" is not cosmetic
@@ -632,8 +632,8 @@ creates that row (so do the engine-specific config store routes),
 and the GET happily returns a default that was never persisted, which is how a
 console can look configured while every managed feature is dark.
 
-The wizard therefore saves codex defaults on that step even when you press
-**Skip** (Skip saves the catalog defaults), including when you answered
+The wizard therefore saves codex defaults whatever way you leave that step (it
+has no **Skip**; Back and the step list store them too), including when you answered
 "neither" on the engines step: it is about MCP activation, not credentials. If
 the row is still missing, the `fleet_defaults` next action keeps the setup
 notice on the Overview.
@@ -645,7 +645,7 @@ provisioning and saves. Reading model defaults alone does not persist them.
 
 ### Seeding credentials by hand
 
-After setup, **Accounts → Add account** opens the same panel as the wizard's credentials
+After setup, **Accounts → Add account** opens the same panel as the wizard's Accounts
 step. Either way:
 
 1. Log into Codex on a trusted machine to create `~/.codex/auth.json`, or have

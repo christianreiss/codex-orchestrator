@@ -2,7 +2,6 @@
   /** Which engines the fleet runs. Any number, also none for now: every host can still choose its own. */
   import Check from "@lucide/svelte/icons/check";
   import EngineMark from "#lib/components/engines/EngineMark.svelte";
-  import { Button } from "#lib/components/ui/button/index.ts";
   import { engineLabel, type Engine } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { cn } from "#lib/utils/cn.ts";
@@ -27,7 +26,7 @@
   };
 </script>
 
-<div class="@container space-y-3">
+<div class="@container">
   <div role="group" aria-label="Engines" class="grid gap-3 sm:grid-cols-2">
     {#each $fleet.enabled as engine (engine)}
       {@const on = engines.includes(engine)}
@@ -44,9 +43,5 @@
         <Check class={cn("ml-auto h-5 w-5 shrink-0 text-primary transition-[opacity,transform] duration-operator", on ? "opacity-100" : "scale-75 opacity-0")} aria-hidden="true" />
       </button>
     {/each}
-  </div>
-  <div class="-ml-2.5 flex gap-1">
-    <Button variant="ghost" size="sm" disabled={$fleet.enabled.length === 0} onclick={() => (engines = [...$fleet.enabled])}>All engines</Button>
-    <Button variant="ghost" size="sm" onclick={() => (engines = [])}>None yet</Button>
   </div>
 </div>

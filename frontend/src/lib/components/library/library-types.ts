@@ -8,8 +8,10 @@ import { skillsApi } from "#lib/api/skills.ts";
 import { subagentsApi, subagentsKeys } from "#lib/api/subagents.ts";
 import { commandsApi, commandsKeys } from "#lib/api/commands.ts";
 import { outputStylesApi, outputStylesKeys } from "#lib/api/outputStyles.ts";
+import { expectArtifacts, expectSkills } from "#lib/api/answer-shape.ts";
 import type { ClaudeArtifactApi } from "#lib/api/claudeArtifacts.ts";
-import type { ArtifactView, SkillRow } from "#lib/api/types.ts";
+import type { ArtifactListResponse, ArtifactView, SkillListResponse, SkillRow } from "#lib/api/types.ts";
+import { artifactFields, readArtifact } from "./artifact-draft";
 
 export type DocTypeId = "skills" | "subagents" | "commands" | "output-styles";
 export type LibraryTypeId = DocTypeId | "agent-rules" | "memories";
@@ -102,6 +104,7 @@ export type DocListConfig = {
   listKey: readonly string[];
   invalidateKey: readonly string[];
   load: () => Promise<LibraryRow[]>;
+  /** The server refuses it when the name is taken, by a deleted document too. */
   create: (input: CreateInput) => Promise<{ slug: string }>;
   remove: (slug: string) => Promise<unknown>;
   /** Brings a deleted document back by storing it again as it was saved. */
@@ -145,21 +148,13 @@ function artifactConfig(
     hasDisplayName: false,
     listKey: keys.list(),
     invalidateKey: keys.all,
-    load: async () => (await api.list()).artifacts.map(artifactRow),
-    create: ({ slug, description }) => api.store({ slug, description, body: "" }),
+    load: async () => expectArtifacts<ArtifactListResponse>(await api.list()).artifacts.map(artifactRow),
+    create: ({ slug, description }) => api.store({ slug, description, body: "", expected_revision: null }),
     remove: (slug) => api.delete(slug),
     restore: async (slug) => {
       const data = await api.get(slug);
-      const tools = (list: unknown): string[] => (Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : []);
-      const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
-      return api.store({
-        slug,
-        description: data.description ?? "",
-        model: data.model || undefined,
-        body: data.body ?? "",
-        ...(id === "subagents" ? { color: text(data.frontmatter?.color), tools: tools(data.frontmatter?.tools) } : {}),
-        ...(id === "commands" ? { argument_hint: text(data.frontmatter?.argument_hint), allowed_tools: tools(data.frontmatter?.allowed_tools) } : {}),
-      });
+      const stored = readArtifact(id, data);
+      return api.store({ slug, ...artifactFields(id, stored, stored), expected_revision: data.revision });
     },
     deleteNote: deleteConsequence(text.singular),
   };
@@ -177,7 +172,7 @@ export const DOC_LISTS: Record<DocTypeId, DocListConfig> = {
     listKey: ["skills"],
     invalidateKey: ["skills"],
     load: async () =>
-      (await skillsApi.list()).skills.map((row) => ({
+      expectSkills<SkillListResponse>(await skillsApi.list()).skills.map((row) => ({
         slug: row.slug,
         name: row.display_name || row.slug,
         description: row.description ?? null,
@@ -186,11 +181,11 @@ export const DOC_LISTS: Record<DocTypeId, DocListConfig> = {
         deletedAt: row.deleted_at ?? null,
       })),
     create: (input) =>
-      skillsApi.store({ slug: input.slug, display_name: input.name, description: input.description, manifest: skillManifest(input) }),
+      skillsApi.store({ slug: input.slug, display_name: input.name, description: input.description, manifest: skillManifest(input), expected_revision: null }),
     remove: (slug) => skillsApi.delete(slug),
     restore: async (slug) => {
       const data = await skillsApi.get(slug);
-      return skillsApi.store({ slug, manifest: data.manifest ?? "", display_name: data.display_name ?? undefined, description: data.description ?? undefined });
+      return skillsApi.store({ slug, manifest: data.manifest ?? "", expected_revision: data.revision });
     },
     deleteNote: deleteConsequence("skill"),
   },

@@ -83,17 +83,17 @@ describe("gateway model", () => {
 
     it("puts the kill switches first", () => {
       assert.equal(surfaceStatus(row(), ctx(on("codex"), true)).label, "All traffic off");
-      assert.equal(surfaceStatus(row({ disabled: true }), ctx(on("codex"))).label, "Disabled");
+      assert.equal(surfaceStatus(row({ disabled: true }), ctx(on("codex"))).label, "Off");
     });
 
     it("judges a subscription API by its default engine", () => {
-      assert.equal(surfaceStatus(row(), ctx(on("codex"))).label, "Enabled");
+      assert.equal(surfaceStatus(row(), ctx(on("codex"))).label, "On");
       assert.equal(surfaceStatus(row(), ctx(on())).label, "Default engine off");
     });
 
     it("judges a provider-only API by its usable keys and the provider's engine", () => {
       const upstream = row({ source: "upstream" });
-      assert.equal(surfaceStatus(upstream, ctx(on("codex"))).label, "Enabled, provider API key");
+      assert.equal(surfaceStatus(upstream, ctx(on("codex"))).label, "On, provider API key");
       assert.equal(surfaceStatus({ ...upstream, provider_keys: { active: 0, usable: 0 } }, ctx(on("codex"))).label, "No usable provider key");
       const off = surfaceStatus(upstream, ctx(on()));
       assert.equal(off.label, "Engine off");
@@ -124,7 +124,7 @@ describe("gateway model", () => {
       // Provider engine off, but the default engine is another one: the subscription answers.
       assert.equal(surfaceStatus({ ...noKey, provider_keys: { active: 1, usable: 1 } }, ctx(on("claude"))).serving, true);
       // A usable key and the provider's engine on: the provider answers.
-      assert.equal(surfaceStatus({ ...noKey, provider_keys: { active: 1, usable: 1 } }, ctx(on("codex"))).label, "Enabled, provider API key");
+      assert.equal(surfaceStatus({ ...noKey, provider_keys: { active: 1, usable: 1 } }, ctx(on("codex"))).label, "On, provider API key");
     });
 
     it("spends the monthly credit first and says when nobody answers after it", () => {
@@ -135,7 +135,7 @@ describe("gateway model", () => {
       const alone = surfaceStatus(api, ctx(on("codex")));
       assert.deepEqual([alone.tone, alone.serving, alone.needsAction], ["degraded", true, true]);
       assert.match(alone.detail, /requests fail once it is used up/);
-      assert.equal(surfaceStatus({ ...api, provider_keys: { active: 0, usable: 0 } }, ctx(on("codex", "claude"))).label, "Enabled, subscription answers");
+      assert.equal(surfaceStatus({ ...api, provider_keys: { active: 0, usable: 0 } }, ctx(on("codex", "claude"))).label, "On, subscription answers");
     });
 
     it("stops both legs when the identity backend's engine is off", () => {
@@ -147,7 +147,7 @@ describe("gateway model", () => {
 
     it("judges one key's own route", () => {
       const api = row({ source: "emulated" });
-      assert.equal(surfaceStatus(api, ctx(on("codex")), { answer: "upstream", backend: null }).label, "Enabled, provider API key");
+      assert.equal(surfaceStatus(api, ctx(on("codex")), { answer: "upstream", backend: null }).label, "On, provider API key");
       assert.equal(surfaceStatus(api, ctx(on("codex")), { answer: "emulated", backend: "grok" }).label, "Default engine off");
     });
   });
@@ -224,7 +224,7 @@ describe("gateway model", () => {
       const read = (route: Parameters<typeof keyDraft>[0], api = row(), ...enabled: ApiBackendEngine[]) => backendSummary(effectiveRoute(route, api), api, words(...enabled));
       assert.deepEqual(read(key({ backend_engine: "claude" }), row(), "claude"), { engine: "claude", title: "Claude", detail: "Subscription", warning: null, fix: null, unanswered: false, needsAction: false });
       const off = read(key(), row(), "claude");
-      assert.equal(off.warning, "Codex is switched off fleet-wide. Requests get no answer.");
+      assert.equal(off.warning, "Codex is off. Requests get no answer.");
       assert.equal(off.fix, "engines");
       // The API's own switch is shown elsewhere.
       assert.equal(read(key(), row({ disabled: true }), "codex").warning, null);
@@ -240,7 +240,7 @@ describe("gateway model", () => {
 
     it("blocks following an API nobody answers, never on a guess", () => {
       assert.equal(followBlocked(row(), words("codex")), null);
-      assert.equal(followBlocked(row(), words("claude")), "Codex is switched off fleet-wide. Requests get no answer.");
+      assert.equal(followBlocked(row(), words("claude")), "Codex is off. Requests get no answer.");
       // The API's own switch is no reason: it is shown and changed elsewhere.
       assert.equal(followBlocked(row({ disabled: true }), words("codex")), null);
       assert.equal(followBlocked(undefined, words()), null);
@@ -297,7 +297,7 @@ describe("gateway model", () => {
   });
 
   it("words the documented key edit refusals", () => {
-    assert.match(routingErrorText({ code: "engine_disabled", message: "x" }, "Grok"), /^Grok is switched off fleet-wide/);
+    assert.match(routingErrorText({ code: "engine_disabled", message: "x" }, "Grok"), /^Grok is off\. Choose another engine/);
     assert.equal(routingErrorText({ code: "invalid_request", message: "fallback requires source \"upstream\"" }), "fallback requires source \"upstream\"");
     assert.match(routingErrorText({ code: "provider_key_no_credit", message: "x" }), /carries a monthly credit/);
     assert.match(routingErrorText({ code: "credit_not_supported", message: "x" }), /OpenAI and Anthropic keys only/);

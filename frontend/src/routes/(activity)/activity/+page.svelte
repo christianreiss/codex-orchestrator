@@ -15,6 +15,6 @@
   });
 </script>
 
-<PageShell title="Activity" width="narrow">
+<PageShell title="Activity">
   <ActivityTimeline {feed} />
 </PageShell>

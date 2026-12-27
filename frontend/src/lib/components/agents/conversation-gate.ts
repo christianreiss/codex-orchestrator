@@ -140,12 +140,17 @@ export function deliveryWord(status: DeliveryStatus, agentName: string, now: num
   return term("delivery", status.kind, { length: "long", values: { agent: agentName, attempt: status.attempts || undefined, reason, duration } }) ?? "Unknown";
 }
 
-/** "Not sent: <reason>" text of a refused send; null when the outcome is unknown (lost response). */
-export function refusal(error: unknown): string | null {
+/** Why the server refused a request for good; null when its outcome is unknown (lost response, busy server). */
+export function refusedReason(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
   if ([408, 429].includes(error.status) || error.status >= 500) return null;
-  const reason = reasonText(error.code) ?? error.message ?? "refused by the server";
-  return term("delivery", "not_sent", { length: "long", values: { reason } }) ?? `Not sent: ${reason}`;
+  return reasonText(error.code) ?? error.message ?? "refused by the server";
+}
+
+/** "Not sent: <reason>" text of a refused send; null when the outcome is unknown. */
+export function refusal(error: unknown): string | null {
+  const reason = refusedReason(error);
+  return reason === null ? null : (term("delivery", "not_sent", { length: "long", values: { reason } }) ?? `Not sent: ${reason}`);
 }
 
 /** The send response says the server recorded the message but will not deliver it. */

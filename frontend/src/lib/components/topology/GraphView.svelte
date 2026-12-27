@@ -4,7 +4,6 @@
   import { coordinationQuery, coordinationStateQuery } from "#lib/api/coordination.ts";
   import DirectConversation from "#lib/components/agents/DirectConversation.svelte";
   import type { ConversationHost } from "#lib/components/agents/conversation-host.svelte.ts";
-  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { projectDirectoryClouds, scopeGroups } from "#lib/topology/scope-groups.ts";
@@ -45,9 +44,6 @@
   const DRAWER = "absolute inset-0 z-10 min-h-0 flex-col bg-background lg:static lg:w-[clamp(22rem,40%,34rem)] lg:shrink-0 lg:border-l";
 </script>
 
-<!-- The drafts of the conversation beside the graph live in the page's conversation host, shared with Chats. -->
-<DraftGuard preserveOnSamePath dirty={host.conversation.dirty} />
-
 {#if topology.isError && !topology.data}
   <div class="{GUTTER} py-5"><StateBlock state="error" cause={topology.error} message={`Could not load the graph: ${topology.error.message}`} onRetry={() => topology.refetch()} busy={topology.isFetching} /></div>
 {:else}
@@ -87,7 +83,7 @@
         </div>
       {/if}
     </div>
-    {#if room}<aside class="{DRAWER} flex" aria-label="Scope conversation">{#key room.id}<ScopeChat {room} claims={scopes.data?.claims ?? []} onclose={() => (agents.roomId = null)} />{/key}</aside>{/if}
+    {#if room}<aside class="{DRAWER} flex" aria-label="Scope conversation">{#key room.id}<ScopeChat {room} drafts={host.rooms} claims={scopes.data?.claims ?? []} sessions={host.sessions.data?.sessions ?? []} onclose={() => (agents.roomId = null)} />{/key}</aside>{/if}
     <aside class="{DRAWER} {agents.chatOpen ? 'flex' : 'hidden'}" aria-label="Topology conversation">
       {#if agents.chatOpen && host.selected && host.shown}
         <DirectConversation

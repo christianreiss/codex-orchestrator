@@ -163,6 +163,26 @@ const installer = (fqdn: string) => ({
   command: `curl -fsSL https://orchestrator.example.net/install/demo-install-token-0001 | sh  # ${fqdn}`,
 });
 
+/** The last step of setup after its host has synced: the commands that start an agent, or the first agent that came. */
+const firstHost = (agentThere: boolean): Pick<Variant, "respond" | "act" | "reached"> => ({
+  respond: (path, method, _search, base) => {
+    const detail = () => base("/admin/hosts/1/detail") as { host: Record<string, unknown> };
+    const synced = () => ({ ...detail().host, engines: "codex,claude", engines_list: ["codex", "claude"], last_refresh: ago(20), claude_last_refresh: ago(20) });
+    if (path === "/admin/setup/status") return { body: { ...setupStatus(false), hosts: { total: 1, synced: 1 }, configured_engines: ["codex", "claude"], canonical_auth: { codex: true, claude: true, grok: false, kimi: false } } };
+    if (method === "POST" && path === "/admin/hosts/register") return { body: { host: synced(), installer: installer("build-01.example.net") } };
+    if (path === "/admin/hosts/1/detail") return { body: { ...detail(), host: synced() } };
+    if (path !== "/admin/agent-sessions") return undefined;
+    const all = base() as { sessions: Record<string, unknown>[] };
+    return { body: { ...all, sessions: agentThere ? all.sessions.map((row) => ({ ...row, host_id: 1 })) : [] } };
+  },
+  act: async (page) => {
+    await page.getByLabel("Hostname (FQDN)").fill("build-01.example.net");
+    await page.getByRole("button", { name: "Add host", exact: true }).click();
+    await page.waitForTimeout(700);
+  },
+  reached: (page) => page.getByRole("button", { name: agentThere ? "Open the conversation" : "Open the console", exact: true }).isVisible(),
+});
+
 const dialogShown = (title: string | RegExp) => async (page: Page) => page.getByRole("dialog").filter({ hasText: title }).first().isVisible();
 
 const SETUP_STEPS = ["infrastructure", "owner", "engines", "auth", "defaults", "policy", "modules", "collaboration", "host"];
@@ -203,7 +223,7 @@ export const VARIANTS: Variant[] = [
   // Password reset by token.
   { id: "token-form", only: ["/admin/password/reset"], signedOut: true, url: "/admin/password/reset?token=demo-token-0001" },
   { id: "token-expired", only: ["/admin/password/reset"], signedOut: true, url: "/admin/password/reset?token=demo-token-0001",
-    respond: (path, method) => (method === "POST" && path.includes("password/reset") ? { status: 400, body: { status: "error", message: "This reset link has expired. Request a new one." } } : undefined),
+    respond: (path, method) => (method === "POST" && path.includes("password/reset") ? { status: 409, body: { status: "error", code: "reset_token_invalid", message: "Reset token is invalid or expired" } } : undefined),
     act: async (page) => {
       await page.locator('input[type="password"]').first().fill("a-long-demo-passphrase");
       await page.locator('input[type="password"]').nth(1).fill("a-long-demo-passphrase");
@@ -224,6 +244,8 @@ export const VARIANTS: Variant[] = [
     signedOut: step === "infrastructure" || step === "owner", respond: freshSetup(false),
   })),
   { id: "infrastructure-failing", only: ["/admin/setup"], url: "/admin/setup?step=infrastructure", signedOut: true, respond: freshSetup(true) },
+  { id: "host-ready", only: ["/admin/setup"], url: "/admin/setup?step=host", ...firstHost(false) },
+  { id: "host-agent", only: ["/admin/setup"], url: "/admin/setup?step=host", ...firstHost(true) },
 
   // Project board (card #3): the card sheet with a question for you, and the list view.
   { id: "card-sheet", only: ["/admin/projects/checkout-v2/board"], url: "/admin/projects/checkout-v2/board?card=3",

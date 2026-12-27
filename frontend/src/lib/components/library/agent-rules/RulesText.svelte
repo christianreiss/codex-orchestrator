@@ -109,7 +109,7 @@
       <Textarea id="agents-document" aria-label="Hand-written Markdown document" {readonly} spellcheck="false" autocomplete="off" class={cn("rounded-none border-0 bg-transparent px-0 pb-12 font-mono text-body-sm leading-6 focus-visible:shadow-none focus-visible:ring-0", filled ? "min-h-0 flex-1 resize-none pr-6" : "field-sizing-content min-h-[60dvh] resize-none")} bind:value={doc.content} />
     </div>
   {:else if effective && !preview.previewContent && !preview.renderError}
-    <StateBlock state="loading" message="Rendering the document" rows={8} />
+    <div class={cn(filled && "pr-6")}><StateBlock state="loading" message="Rendering the document" rows={8} tail={false} /></div>
   {:else}
     <article aria-label={effective ? "Effective AGENTS.md preview document" : "Generated AGENTS.md base document"} class="flex min-h-0 flex-1 flex-col">
       <RenderedMarkdown

@@ -32,8 +32,8 @@ it("formats rates like the server and agents only when there is a figure", () =>
 
 it("Room to spare: the floor is still ahead, the ceiling has headroom", () => {
   const band = examples.room.band!;
-  assert.equal(pace.floorText(band), "At least 1.1 points/h (+0.43, about 1 more agent running continuously)");
-  assert.equal(pace.ceilingText(band), "Up to 2.7 points/h (+2.0)");
+  assert.equal(pace.floorText(band), "At least 1.1% per hour (+0.43, about 1 more agent running continuously)");
+  assert.equal(pace.ceilingText(band), "Up to 2.7% per hour (+2.0)");
   assert.deepEqual(pace.wasteRows(examples.room).map(({ label, points, at }) => [label, points, at]), [
     ["Cod", 4, "2026-12-01T12:00:00.000Z"],
     ["Bay", 48, "2026-12-03T12:00:00.000Z"],
@@ -43,13 +43,20 @@ it("Room to spare: the floor is still ahead, the ceiling has headroom", () => {
 
 it("On course: a negative distance to the floor reads as reached, never as a negative agent count", () => {
   const band = examples.on_course.band!;
-  assert.equal(pace.floorText(band), "1.1 points/h, already reached at the current pace");
-  assert.equal(pace.ceilingText(band), "Up to 2.7 points/h (+1.2)");
+  assert.equal(pace.floorText(band), "1.1% per hour, already reached at the current pace");
+  assert.equal(pace.ceilingText(band), "Up to 2.7% per hour (+1.2)");
   assert.deepEqual(pace.wasteRows(examples.on_course), []);
 });
 
-it("Too hot: the ceiling says to stay below it; the agents range is left to the server sentence", () => {
-  assert.equal(pace.ceilingText(examples.hot.band!), "Stay below 2.7 points/h (−0.82)");
+it("Too hot: the ceiling says to stay below it; the agents range is left to the server's action", () => {
+  assert.equal(pace.ceilingText(examples.hot.band!), "Stay below 2.7% per hour (−0.82)");
+});
+
+it("says the server's points as percent, whatever stands around them", () => {
+  assert.equal(pace.inPercent("Stay below 2.7 points/h."), "Stay below 2.7% per hour.");
+  assert.equal(pace.inPercent("Behind linear pace by 12 points · 48 points expire at reset"), "Behind linear pace by 12% · 48% will go unused");
+  assert.equal(pace.inPercent("Ahead of linear pace by 1 points · 1 points expire at reset · 5 h limit in about 3 h"), "Ahead of linear pace by 1% · 1% will go unused · 5 h limit in about 3 h");
+  assert.equal(pace.inPercent("Run about 1-2 fewer agents."), "Run about 1-2 fewer agents.");
 });
 
 it("Unknown has no band and names its uncounted account", () => {
@@ -95,7 +102,7 @@ it("shows engines in fleet order and tolerates a response without engines", () =
 
 it("an account caption is the server's mark text, hidden when empty or not counted", () => {
   const data = { computed_at: "x", engines: { claude: examples.room } };
-  assert.equal(pace.accountMark(data, "claude", 3), "Behind linear pace by 12 points · 48 points expire at reset");
+  assert.equal(pace.accountMark(data, "claude", 3), "Behind linear pace by 12% · 48% will go unused");
   assert.equal(pace.accountMark(data, "claude", 4), null);
   assert.equal(pace.accountMark(data, "codex", 1), null);
   const blank = structuredClone(examples.room);
@@ -125,13 +132,14 @@ it("glanceable pace summary", async (t) => {
     assert.equal(pace.paceBandGeometry({ band: null, demand: { per_hour: 1, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null } }), null);
     const unknownNow = pace.paceBandGeometry({ band, demand: { per_hour: null, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null } });
     assert.equal(unknownNow?.now, null);
-    assert.equal(pace.bandRangeText(band), "1.0–2.5 points/h");
+    assert.equal(pace.bandRangeText(band), "1.0–2.5% per hour");
+    assert.equal(pace.bandLabel({ band, demand: { per_hour: 0.5, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null } }), "Current pace 0.50% per hour. At 1.0–2.5% per hour nothing goes unused and there is always room.");
   });
   await t.test("shows unknown as a dash, never as zero", () => {
     const demand = { per_hour: null, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null };
     assert.equal(pace.wasteTotalText({ demand, waste: { total: 0, by_account: [] } }), "—");
     assert.equal(pace.wasteTotalText({ demand: { ...demand, per_hour: 1 }, waste: { total: 0.4, by_account: [] } }), "Nothing");
-    assert.equal(pace.wasteTotalText({ demand: { ...demand, per_hour: 1 }, waste: { total: 51.9, by_account: [] } }), "52 points");
+    assert.equal(pace.wasteTotalText({ demand: { ...demand, per_hour: 1 }, waste: { total: 51.9, by_account: [] } }), "52%");
     const read = [{ short: {} }] as unknown as EnginePace["accounts"];
     const unread = [{ short: null }, { short: null }] as unknown as EnginePace["accounts"];
     assert.equal(pace.roomNowText({ now: { with_room: 0, counted: 0, next_short_reset_at: null }, accounts: [] }), "—");

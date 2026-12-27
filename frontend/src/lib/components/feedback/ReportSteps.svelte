@@ -30,6 +30,8 @@
   const EMPTY = { note: "", reason: "", resolution: "", fixRef: "", verification: "", duplicateOf: "", deployment: "deployed", deploymentRef: "" };
   let step = $state<Step | null>(null);
   let draft = $state({ ...EMPTY });
+  /** What the fields of this step held when it opened. */
+  let start = $state.raw({ ...EMPTY });
   let edited = $state<{ title: string; type: FeedbackType; priority: FeedbackPriority; component: string }>({ title: "", type: "bug", priority: "normal", component: "" });
   /** The version this draft was made against. */
   // svelte-ignore state_referenced_locally
@@ -39,11 +41,13 @@
 
   const facts = (from: FeedbackItem) => ({ title: from.title, type: from.type, priority: from.priority, component: from.component });
   function load(from: FeedbackItem) { read = from; edited = facts(from); }
-  function close() { step = null; asked = false; draft = { ...EMPTY }; load(item); }
+  /** An error belongs to the step that caused it. */
+  function forgetFailure() { updateMutation.reset(); releaseMutation.reset(); }
+  function close() { step = null; asked = false; draft = { ...EMPTY }; forgetFailure(); load(item); }
   $effect(() => { if (item.id !== read.id) close(); else if (step === null) load(item); });
   const stale = $derived(step !== null && item.version !== read.version);
   const changedFacts = $derived(Object.fromEntries(Object.entries(edited).filter(([key, value]) => value !== read[key as keyof typeof edited])));
-  $effect(() => { dirty = step !== null && (step === "edit" ? Object.keys(changedFacts).length > 0 : Object.entries(draft).some(([key, value]) => key !== "deployment" && value.trim() !== "")); });
+  $effect(() => { dirty = step !== null && (step === "edit" ? Object.keys(changedFacts).length > 0 : Object.entries(draft).some(([key, value]) => key !== "deployment" && value.trim() !== start[key as keyof typeof start])); });
 
   /** What this step cannot be saved without, in words; said at the field once somebody tried (INT-2). */
   let asked = $state(false);
@@ -66,6 +70,8 @@
 
   const closed = $derived(["resolved", "dismissed", "duplicate"].includes(item.status));
   const TITLES: Record<Step, string> = { resolve: "Resolve", note: "Add note", block: "Ask for a decision", dismiss: "Dismiss", duplicate: "Mark as duplicate", edit: "Edit", deploy: "Record deployment", release: "End the agent's claim" };
+  const correcting = $derived(item.status === "resolved");
+  const titleOf = (of: Step) => (of === "resolve" && correcting ? "Correct the outcome" : TITLES[of]);
   const SAVE: Record<Step, string> = { resolve: "Mark as resolved", note: "Save note", block: "Ask for a decision", dismiss: "Dismiss report", duplicate: "Mark as duplicate", edit: "Save changes", deploy: "Save deployment", release: "End claim" };
   // The likeliest step first; a resolved report waits for its deployment.
   const primary = $derived<Step | null>(!closed ? "resolve" : item.status === "resolved" && item.deployment !== "deployed" ? "deploy" : null);
@@ -73,10 +79,15 @@
     ...(item.claim_owner ? (["release"] as const) : []),
     ...(!closed && item.status !== "blocked" ? (["block"] as const) : []),
     ...(!closed ? (["dismiss", "duplicate"] as const) : []),
+    // Reopening for it would forget the deployment too.
+    ...(correcting ? (["resolve"] as const) : []),
     "edit", ...(primary === "deploy" ? [] : (["deploy"] as const)),
   ]);
   async function open(next: Step) {
-    load(item); step = next; asked = false;
+    load(item); step = next; asked = false; forgetFailure();
+    const known = next === "resolve" && correcting ? item.result : null;
+    start = { ...EMPTY, resolution: known?.resolution ?? "", fixRef: known?.fix_ref ?? "", verification: known?.verification ?? "" };
+    draft = { ...start };
     await tick();
     panel?.querySelector<HTMLElement>("input, textarea, [role=combobox]")?.focus();
   }
@@ -123,11 +134,11 @@
 
 <div bind:this={panel} class="sticky bottom-0 z-10 -mx-1 mt-auto border-t bg-popover px-1 pt-4">
   {#if step}
-    <form bind:this={form} class="space-y-4" novalidate aria-label={TITLES[step]} transition:slide={{ duration: motionMs(180) }} onsubmit={(event) => { event.preventDefault(); save(); }}>
+    <form bind:this={form} class="space-y-4" novalidate aria-label={titleOf(step)} transition:slide={{ duration: motionMs(180) }} onsubmit={(event) => { event.preventDefault(); save(); }}>
       {#if stale}
         <div role="alert" class="flex flex-wrap items-center gap-3 rounded-lg bg-warning-muted px-4 py-3 text-body-sm text-warning-muted-foreground">
           <span class="min-w-0 flex-1 basis-48">Somebody changed this report meanwhile. Your draft is kept.</span>
-          <Button type="button" variant="outline" size="sm" onclick={() => load(item)}>Load current version</Button>
+          <Button type="button" variant="outline" size="sm" onclick={() => { forgetFailure(); load(item); }}>Load current version</Button>
         </div>
       {/if}
       {#if step === "resolve"}
@@ -158,7 +169,7 @@
       {#if failure}<p role="alert" class="text-body-sm text-destructive">{failure.message}</p>{/if}
       <div class="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" disabled={busy} onclick={close}>Cancel</Button>
-        <Button type="submit" variant={step === "dismiss" ? "destructive" : "default"} disabled={busy || stale}>{busy ? "Saving…" : SAVE[step]}</Button>
+        <Button type="submit" variant={step === "dismiss" ? "destructive" : "default"} disabled={busy || stale}>{busy ? "Saving…" : step === "resolve" && correcting ? "Save outcome" : SAVE[step]}</Button>
       </div>
     </form>
   {:else}
@@ -169,7 +180,7 @@
           {#snippet child({ props })}<Button {...props} variant="ghost" size="icon" class="-ml-2 mr-auto" aria-label="More steps" title="More steps"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="start" class="w-56">
-          {#each more as next (next)}<DropdownMenu.Item onSelect={() => void open(next)}>{TITLES[next]}…</DropdownMenu.Item>{/each}
+          {#each more as next (next)}<DropdownMenu.Item onSelect={() => void open(next)}>{titleOf(next)}…</DropdownMenu.Item>{/each}
           {#if closed && !item.claim_owner}
             <DropdownMenu.Separator />
             <DropdownMenu.Item class="text-destructive focus:bg-destructive-muted focus:text-destructive" onSelect={() => (confirmDelete = true)}>Delete report…</DropdownMenu.Item>

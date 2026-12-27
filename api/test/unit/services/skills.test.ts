@@ -297,6 +297,40 @@ describe('SkillsService.store upsert', () => {
   });
 });
 
+describe('SkillsService.store with the revision an editor opened', () => {
+  it('stores over that state and refuses once it is gone, also for a change beside the manifest', async () => {
+    const { service } = makeService([skillRow()]);
+    const opened = (await service.find('agentic'))!.revision;
+
+    const renamed = await service.store({ slug: 'agentic', manifest: BODY, display_name: 'Renamed', expected_revision: opened });
+    expect(renamed.status).toBe('updated');
+    expect(renamed.revision).toBe((await service.find('agentic'))!.revision);
+
+    const error = await rejectionOf(service.store({ slug: 'agentic', manifest: 'mine', expected_revision: opened }));
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error).toMatchObject({ code: 'revision_conflict', extra: { expected_revision: opened, current_revision: renamed.revision } });
+    expect((await service.find('agentic'))!.manifest).toBe(BODY);
+  });
+
+  it('refuses a new skill whose name is taken, by a deleted one too', async () => {
+    const { service, db } = makeService([skillRow(), skillRow({ id: 2, slug: 'gone', deletedAt: SEEDED_AT })]);
+    for (const slug of ['agentic', 'gone']) {
+      const error = await rejectionOf(service.store({ slug, manifest: 'new', expected_revision: null }));
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as ConflictError).code).toBe('already_exists');
+    }
+    expect(db.inserts).toEqual([]);
+    expect(db.updates).toEqual([]);
+    await expect(service.store({ slug: 'fresh', manifest: 'new', expected_revision: null })).resolves.toMatchObject({ status: 'created' });
+  });
+
+  it('rejects a revision that is neither a string nor null', async () => {
+    const { service } = makeService([skillRow()]);
+    await expectValidationParam(service.store({ slug: 'agentic', manifest: 'x', expected_revision: 7 }), 'expected_revision');
+    await expectValidationParam(service.store({ slug: 'agentic', manifest: 'x', expected_revision: '' }), 'expected_revision');
+  });
+});
+
 describe('SkillsService.softDelete', () => {
   it('returns false for an unknown slug and for one already soft-deleted', async () => {
     const { service, db } = makeService([skillRow({ deletedAt: '2026-02-02T00:00:00Z' })]);

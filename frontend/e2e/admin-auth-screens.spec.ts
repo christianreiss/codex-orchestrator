@@ -25,7 +25,7 @@ test("the front door forwards to the overview, or to sign-in when signed out", a
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/admin\/login$/);
   await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
-  await expect(page.getByText("Redirecting…")).toHaveCount(0);
+  await expect(page.getByText("Loading…", { exact: true })).toHaveCount(0);
 });
 
 test("the sign-in page downloads none of the signed-in console", async ({ page }) => {
@@ -59,6 +59,22 @@ test("a console page whose shell does not load says so and loads it on retry", a
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
   await expect(page.getByRole("heading", { name: "Console unavailable" })).toHaveCount(0);
+});
+
+test("a slow session check shows the console's frame at once, with the mark where the shell keeps it", async ({ page }) => {
+  await installFixtures(page);
+  let answer!: () => void;
+  const session = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/admin/auth/status", async (route) => { await session; await route.fallback(); });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/dashboard");
+  const mark = page.locator("[data-brand-mark]").filter({ visible: true });
+  await expect(mark).toBeVisible();
+  const place = await mark.boundingBox();
+  await expect(page.getByRole("status").filter({ hasText: "Loading…" })).toBeVisible();
+  answer();
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+  expect(await mark.boundingBox()).toEqual(place);
 });
 
 test("a console left open does not poll for a new release", async ({ page }) => {
@@ -185,6 +201,8 @@ test("what is missing or wrong is said at its field", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Password")).toHaveAccessibleDescription("Invalid username or password");
   await expect(page.getByLabel("Password")).toBeFocused();
+  // Wrong and in focus: the ring has the colour of the border, not that of a field that is fine.
+  await expect.poll(() => page.getByLabel("Password").evaluate((field) => getComputedStyle(field).boxShadow.includes(getComputedStyle(field).borderTopColor))).toBe(true);
   await expectNoSeriousAxeFindings(page);
   // The name can be corrected without a reload.
   await page.getByRole("button", { name: "Not you? Use a different username" }).click();

@@ -4,11 +4,13 @@
    * line of the instruction names the session. A retry after a lost response reuses the request id, so the host
    * never starts the same work twice.
    */
-  import { createMutation } from "@tanstack/svelte-query";
+  import { createMutation, createQuery } from "@tanstack/svelte-query";
+  import { resolve } from "$app/paths";
   import { api } from "#lib/api/client.ts";
   import type { DaemonHost } from "#lib/api/hostDaemons.ts";
+  import { hostsListQueryOptions } from "#lib/api/hosts.ts";
   import type { Engine } from "#lib/portal/types.ts";
-  import { hostBlockReason } from "#lib/agents/daemon.ts";
+  import { hostBlockReason, startHosts } from "#lib/agents/daemon.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
@@ -18,6 +20,7 @@
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { MoreOptions } from "#lib/components/page/index.ts";
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import { focusInvalid } from "#lib/utils/first-focus.ts";
@@ -52,10 +55,12 @@
   let asked = $state(false);
   let form = $state<HTMLFormElement | null>(null);
 
+  const fleetHosts = createQuery(() => ({ ...hostsListQueryOptions(), enabled: open && $authStore.can("hosts.read") }));
+  const offer = $derived(startHosts(hosts, fleetHosts.data?.hosts ?? [], hostId));
   $effect(() => {
     if (!open) { asked = false; return; }
     if (preselected) hostId = preselected;
-    else if (!hostId && hosts.length) hostId = (hosts.find((row) => !hostBlockReason(row)) ?? hosts[0]).host_id;
+    else if (!hostId && offer.listed.length) hostId = (offer.listed.find((row) => !hostBlockReason(row)) ?? offer.listed[0]).host_id;
   });
   const host = $derived(hosts.find((row) => row.host_id === hostId));
   $effect(() => {
@@ -103,13 +108,14 @@
   }
 </script>
 
+<DraftGuard preserveOnSamePath dirty={!!prompt.trim()} />
 <Sheet.Root bind:open>
   <Sheet.Content class="flex w-full flex-col sm:max-w-lg" onOpenAutoFocus={focusInstruction}>
     <Sheet.Header><Sheet.Title>Start agent</Sheet.Title><Sheet.Description class="sr-only">Choose a host and give the agent its first instruction.</Sheet.Description></Sheet.Header>
     <form bind:this={form} id="start-agent" class="space-y-5 pb-5" novalidate onsubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div class="space-y-2">
         <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
-          <FormField id="start-host" label="Host"><SimpleSelect id="start-host" class="w-full" value={String(hostId)} onValueChange={(value) => (hostId = Number(value))} options={[{ value: "0", label: "Choose a host" }, ...hosts.map((row) => ({ value: String(row.host_id), label: `${row.fqdn ?? "Unknown host"}${!row.enabled ? " · Disabled" : ""}` }))]} /></FormField>
+          <FormField id="start-host" label="Host"><SimpleSelect id="start-host" class="w-full" value={String(hostId)} onValueChange={(value) => (hostId = Number(value))} options={[{ value: "0", label: "Choose a host" }, ...offer.listed.map((row) => ({ value: String(row.host_id), label: row.fqdn ?? "Unknown host" }))]} /></FormField>
           <FormField id="start-engine" label="Engine"><SimpleSelect id="start-engine" class="w-full" value={engine} onValueChange={(value) => (engine = value as Engine)} options={$fleet.enabled.map((value) => ({ value, label: engineLabel(value), disabled: !host?.engines?.includes(value as Engine) }))} /></FormField>
         </div>
         {#if startReason}
@@ -117,6 +123,9 @@
             <p role="status" class="min-w-0 flex-1 text-body-sm text-warning">{startReason}</p>
             {#if stale && canManage}<Button type="button" variant="outline" size="sm" aria-disabled={refreshing} onclick={() => { if (!refreshing) onrefresh(); }}>{refreshing ? "Refreshing…" : "Refresh hosts"}</Button>{/if}
           </div>
+        {/if}
+        {#if offer.off.length && !stale}
+          <p class="break-words text-body-sm text-muted-foreground">{#if offer.off.length === 1}<a class="link" href={resolve(`hosts/${offer.off[0].id}#host-remote`)}>{offer.off[0].fqdn}</a> is{:else}{offer.off.length} hosts are{/if} not listed: Remote starts are off there.</p>
         {/if}
       </div>
       <FormField id="start-prompt" label="Instruction" error={asked && !prompt.trim() ? "Say what the agent should do." : undefined}>

@@ -55,6 +55,8 @@
       if (["string", "number", "boolean"].includes(typeof value)) inputs[input.key] = value as Value;
     }
     initialized = true;
+    // These are the server's answers, whatever a form in this place held before.
+    dirty = false;
   });
 
   const client = useQueryClient();

@@ -45,7 +45,8 @@
       <div class="space-y-4">
         {#if owner && task.reason}<p>{task.reason}</p>{/if}
         {#if task.status === "uncertain"}<p>Somebody has to check the old process and what it changed before another attempt can start.</p>{/if}
-        {#if task.attempt_no || settled}<RunTaskDetail runId={run.run_id} taskId={task.task_id} />{/if}
+        <!-- A source that has to be read first is what keeps a task nobody took from starting. -->
+        {#if task.attempt_no || settled || sources.some((source) => source.required_check)}<RunTaskDetail runId={run.run_id} taskId={task.task_id} />{/if}
         {#if plan}
           {#snippet instructions()}
             <div class="space-y-4">

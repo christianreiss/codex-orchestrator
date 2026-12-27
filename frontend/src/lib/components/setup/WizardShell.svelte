@@ -136,11 +136,11 @@
                 <span
                   class={cn(
                     "grid h-5 w-5 shrink-0 place-items-center rounded-full text-caption tabular-nums transition-colors duration-300",
-                    active ? "bg-primary font-semibold text-primary-foreground" : mark === "done" ? "bg-primary/15 text-primary" : mark === "skipped" ? "bg-foreground/5 text-muted-foreground" : "text-muted-foreground ring-1 ring-inset ring-input/60",
+                    active ? "bg-primary font-semibold text-primary-foreground" : mark === "done" ? "bg-primary/15 text-primary" : mark ? "bg-foreground/5 text-muted-foreground" : "text-muted-foreground ring-1 ring-inset ring-input/60",
                   )}
                   aria-hidden="true"
                 >
-                  {#if mark === "done"}<Check class="h-3 w-3" strokeWidth={3} />{:else if mark === "skipped"}<Minus class="h-3 w-3" />{:else}{i + 1}{/if}
+                  {#if mark === "done" || mark === "visited"}<Check class="h-3 w-3" strokeWidth={3} />{:else if mark === "skipped"}<Minus class="h-3 w-3" />{:else}{i + 1}{/if}
                 </span>
                 <span class="min-w-0 flex-1">{step.label}</span>
                 {#if mark === "skipped"}<span class="shrink-0 text-caption font-normal text-muted-foreground" aria-hidden="true">Skipped</span>{/if}

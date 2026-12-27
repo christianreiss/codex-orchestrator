@@ -19,7 +19,7 @@ import { ConflictError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { canonicalSkillUri, normalizeSlug } from './skill-manifest.js';
-import { upsertAuthoredSkill } from './skill-store.js';
+import { skillRevision, upsertAuthoredSkill } from './skill-store.js';
 import { findManagedSkill, isManagedSkillSlug, listManagedSkills, type ManagedSkillManifest } from './managed-skills.js';
 import {
   allowsImplicitSkillInvocation,
@@ -35,6 +35,8 @@ export interface SkillView extends SkillProvenanceView {
   uri: string;
   canonical_uri: string;
   sha256: string;
+  /** Names this stored state; an editor sends it back as `expected_revision`. */
+  revision: string;
   display_name: string | null;
   description: string | null;
   manifest: string;
@@ -57,6 +59,8 @@ export interface StoreSkillInput {
   description?: unknown;
   sha256?: unknown;
   engine?: unknown;
+  /** See document-revision.ts. */
+  expected_revision?: unknown;
 }
 
 export interface StoreSkillResult {
@@ -65,6 +69,7 @@ export interface StoreSkillResult {
   uri: string;
   canonical_uri: string;
   sha256: string;
+  revision: string;
   updated_at: string;
   managed: false;
 }
@@ -84,6 +89,7 @@ function toView(row: typeof skills.$inferSelect): SkillView {
     uri: canonicalSkillUri(slug),
     canonical_uri: canonicalSkillUri(slug),
     sha256: row.sha256,
+    revision: skillRevision(row),
     display_name: row.displayName,
     description: row.description,
     manifest: row.manifest,
@@ -110,6 +116,7 @@ function managedToView(skill: ManagedSkillManifest): SkillView {
     uri: skill.uri,
     canonical_uri: skill.canonical_uri,
     sha256: skill.sha256,
+    revision: skill.sha256,
     display_name: skill.display_name,
     description: skill.description,
     manifest: skill.manifest,
@@ -211,7 +218,7 @@ export class SkillsService {
 
     const outcome = await upsertAuthoredSkill(
       this.db,
-      { slug, manifest, sha256: computedSha, displayName, description, engine, sourceHostId },
+      { slug, manifest, sha256: computedSha, displayName, description, engine, sourceHostId, expectedRevision: input.expected_revision },
       {
         command: {
           kind: 'skill.store',
@@ -233,6 +240,7 @@ export class SkillsService {
       uri: canonicalSkillUri(slug),
       canonical_uri: canonicalSkillUri(slug),
       sha256: outcome.sha256,
+      revision: outcome.revision,
       updated_at: outcome.updatedAt,
       managed: false,
     };

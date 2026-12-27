@@ -334,7 +334,7 @@ test("a switched-off engine hides its provider's keys and a link to them says wh
   await expect(page.locator("#provider-anthropic")).toHaveCount(0);
   await expect(page.getByText("1 item from switched-off engines is hidden.", { exact: false })).toBeVisible();
   await page.goto(`${PAGE}#provider-anthropic`);
-  await expect(page.getByText("Claude is switched off", { exact: true })).toBeVisible();
+  await expect(page.getByText("Claude is off", { exact: true })).toBeVisible();
   await expect(page.getByText("1 stored key is kept.", { exact: false })).toBeVisible();
   await expect(page.locator("#provider-anthropic").getByRole("link", { name: "Open Engines" })).toBeVisible();
   await expect(rowOf(page, "Claude team")).toHaveCount(0);

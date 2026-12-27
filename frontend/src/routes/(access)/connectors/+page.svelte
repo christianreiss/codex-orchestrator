@@ -1,5 +1,6 @@
 <script lang="ts">
   /** Chat apps that use this fleet: who is connected, how to connect one, and the most an app can be given. `?request=` is an app asking for access. */
+  import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
   import { connectorConfig, connectorConnections, createPolicyMutation, type Policy } from "#lib/api/connectors.ts";
@@ -61,11 +62,17 @@
   }
 </script>
 
+<!-- A note above what follows; alone on the page it is the page. -->
+{#snippet notRunning(title: string, description: string, follows: boolean, action?: Snippet)}
+  {#if follows}<Notice {title} {description} {action} />{:else}<StateBlock state="disabled" message={title} {description} {action} />{/if}
+{/snippet}
+{#snippet turnOn()}<Button variant="outline" size="sm" disabled={policy.isPending} onclick={() => void turn(true)}>Turn connectors on</Button>{/snippet}
+
 {#if request && c}
   <ConsentRequest {c} {request} />
 {:else}
   <PageShell
-    title="Connectors" description="Use this fleet from ChatGPT, Claude, Grok or Kimi Code." {verdict} width="narrow" class="connectors"
+    title="Connectors" {verdict} width="narrow" class="connectors"
     toggle={c?.can_manage ? { label: "Chat apps may connect", checked: c.policy.enabled, disabled: policy.isPending || (!c.ready && !c.policy.enabled), disabledReason: c.ready ? undefined : "This server needs a public address first.", hint: "Turning it off ends every connection.", onChange: (next) => void turn(next) } : undefined}
   >
     {#if config.error && !c}
@@ -76,11 +83,9 @@
       <div class="space-y-9">
         {#if switchError}<StateBlock state="error" message={switchError} />{/if}
         {#if !c.ready}
-          <StateBlock state="disabled" message="This server has no public address" description={c.can_manage ? "Chat apps come over the internet: set CONNECTOR_PUBLIC_BASE_URL to a public https address." : "Chat apps come over the internet. An administrator has to set the address up first."} />
+          {@render notRunning("This server has no public address", c.can_manage ? "Chat apps come over the internet: set CONNECTOR_PUBLIC_BASE_URL to a public https address." : "Chat apps come over the internet. An administrator has to set the address up first.", c.can_manage || !!connected?.length)}
         {:else if !c.policy.enabled}
-          <StateBlock state="disabled" message="Connectors are off" description={c.can_manage ? "No chat app can use this fleet." : "No chat app can use this fleet. An administrator can turn them on."}>
-            {#snippet action()}{#if c.can_manage}<Button variant="outline" disabled={policy.isPending} onclick={() => void turn(true)}>Turn connectors on</Button>{/if}{/snippet}
-          </StateBlock>
+          {@render notRunning("Connectors are off", c.can_manage ? "ChatGPT, Claude, Grok and Kimi Code cannot use this fleet." : "No chat app can use this fleet. An administrator can turn them on.", c.can_manage || !!connected?.length, c.can_manage ? turnOn : undefined)}
         {/if}
         {#if running && nothingAllowed}
           <Notice title="Apps may do nothing yet" description={c.can_manage ? "Choose what they may do before you connect one." : "An administrator has to choose first what they may do."}>

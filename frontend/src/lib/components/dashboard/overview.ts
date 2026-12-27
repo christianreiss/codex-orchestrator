@@ -7,7 +7,7 @@
  * Pure and import-free at runtime (relative pure modules only) so `node --test` can load it.
  */
 import type { ProviderAccount } from "../../api/accounts";
-import type { EnginePace } from "../../api/accounts-pace";
+import type { EnginePace, PaceChart } from "../../api/accounts-pace";
 import type { AgentSessionRow } from "../../api/agentSessions";
 import { displayName, loginHealthOf, notSwitchTargetsText, poolResets, resetPassed, type EnginePool } from "../accounts/account-state";
 import { isWorking, liveness } from "../../agents/liveness";
@@ -69,10 +69,19 @@ export function extraWindowsText(extra: readonly EngineWindow[]): string {
   return extra.map((row, index) => `${nameOf(row, index)} ${Math.round(row.value)}%`).join(" · ");
 }
 
-/** How a pool mean is read: "avg of 3", "avg of 2 of 3" (one usable account without a reading), or "" for one account. */
-export function coverageText(window: Pick<PoolQuotaRow, "reporting" | "of">): string {
-  if (window.of <= 1) return "";
-  return window.reporting < window.of ? `avg of ${window.reporting} of ${window.of}` : `avg of ${window.of}`;
+/**
+ * How a pool's figure is read: "average of 3", and the account nearest its limit, which the average
+ * hides. Without a reading of every account it is "average of 2 of 3" or, with one reading, "1 of 3
+ * accounts read". Null for one account and for accounts that all agree.
+ */
+export function coverage(window: Pick<PoolQuotaRow, "value" | "reporting" | "of" | "highest">): { text: string; highest: { percent: number; name: string } | null } | null {
+  const { reporting, of } = window;
+  if (of <= 1) return null;
+  if (reporting === 1) return { text: `1 of ${of} accounts read`, highest: null };
+  const percent = Math.round(window.highest.value);
+  const apart = percent !== Math.round(window.value);
+  if (!apart && reporting === of) return null;
+  return { text: `average of ${reporting < of ? `${reporting} of ${of}` : of}`, highest: apart ? { percent, name: displayName(window.highest.account) } : null };
 }
 
 /** The engine's next reset: when an account gets capacity back first, and which one. */
@@ -149,18 +158,33 @@ export const engineSessions = (pool: Pick<EnginePool, "accounts">): number =>
   pool.accounts.reduce((sum, account) => sum + account.sessions.length, 0);
 
 /**
- * The part of the server's pace headline after its verdict word: "Too hot: dry in 2 d 17 h" with the
- * verdict "Too hot" gives "dry in 2 d 17 h"; a headline that is only the verdict gives "".
+ * What the server's pace headline says after its verdict word, in the words of the bars beside it:
+ * "Too hot: dry in 2 d 17 h" gives "full in 2 d 17 h", for a pool "all accounts full in 2 d 17 h"; a
+ * headline that is only the verdict gives "". Unused quota is a sum over the accounts, so a pool's is
+ * measured against one of them.
  */
-export function paceDetail(pace: Pick<EnginePace, "text"> & { verdict?: EnginePace["verdict"] }, verdictLabel: string, nearQuota = false): string {
+export function paceDetail(pace: Pick<EnginePace, "text" | "accounts"> & { verdict?: EnginePace["verdict"] }, verdictLabel: string, nearQuota = false): string {
   // Near quota beside a pace that fits: the row already says "Near quota" by the bars and explains
   // it once under the verdict ("Resets before it runs out", FR-14), so the headline adds nothing (C-4).
   if (nearQuota && (pace.verdict === "on_course" || pace.verdict === "room")) return "";
   const headline = pace.text?.headline?.trim() ?? "";
   if (!headline || headline === verdictLabel) return "";
   const prefix = `${verdictLabel}:`;
-  // "52 points expire unused" would break in the narrow column; "52 points unused" says the same.
-  return (headline.startsWith(prefix) ? headline.slice(prefix.length).trim() : headline).replace(/ expire unused$/, " unused");
+  const pooled = pace.accounts.length > 1;
+  return (headline.startsWith(prefix) ? headline.slice(prefix.length).trim() : headline)
+    .replace(/^dry\b/, pooled ? "all accounts full" : "full")
+    .replace(/^(\d+) points? expires? unused$/, pooled ? "$1% of one account will go unused" : "$1% will go unused");
+}
+
+/**
+ * The pace pictures on one time axis, so "now" stands in one line through the rows. The server gives
+ * every chart the same span around now; an engine without history, which alone is drawn from a day back,
+ * reaches as far back as the others here.
+ */
+export function onOneAxis<Chart extends Pick<PaceChart, "history">>(charts: Partial<Record<string, Chart | null>> | undefined): Partial<Record<string, Chart>> {
+  const shown = Object.entries(charts ?? {}).filter((entry): entry is [string, Chart] => Boolean(entry[1]));
+  const history = shown.some(([, chart]) => chart.history);
+  return Object.fromEntries(shown.map(([engine, chart]) => [engine, { ...chart, history }]));
 }
 
 /* ---------- fleet tier ---------- */

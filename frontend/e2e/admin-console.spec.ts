@@ -1,4 +1,5 @@
-import { ownerStream } from "./owner-stream";
+import { boardData } from "./board-fixture";
+import { installOwnerUpdates, ownerStream } from "./owner-stream";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
@@ -451,7 +452,7 @@ test("desktop shell lists every destination by name, keeps settings in one menu,
     "Settings", "Hosts", "Agents", "Engines", "Usage limits", "Terminal", "Updates", "Retention",
     "People", "API keys", "Connectors", "External clients", "My account",
   ]);
-  // The Settings page itself lists the same entries with a line each, so it shows no menu beside them.
+  // The Settings page itself lists the same entries and how each one stands, so it shows no menu beside them.
   await page.goto("/admin/settings");
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(settings).toHaveCount(0);
@@ -712,6 +713,30 @@ test("Overview: one outage is said once, with one Retry, and the sections make n
   await expect(page.getByTestId("verdict")).toHaveCount(0);
 });
 
+test("Overview: a row that did load stays above the one outage", async ({ page }) => {
+  const up = new Set(["/admin/auth/status", "/admin/theme", "/admin/ws/info", "/admin/setup/status", "/admin/engines/state", "/admin/insecure-approvals/pending"]);
+  await installFixtures(page, (path) => path === "/admin/insecure-approvals/pending"
+    ? { requests: [{ id: 7, host_id: 1, fqdn: "build-01.example.test", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: new Date(Date.now() + 600_000).toISOString() }] }
+    : undefined);
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
+    const read = request.method() === "GET" || path.startsWith("/admin/board/op/read/");
+    if (!request.headers().accept?.includes("application/json") || !read || up.has(path)) return route.fallback();
+    return route.fulfill({ status: 500, json: { status: "error", message: "The database did not answer in time." } });
+  });
+  await page.goto("/admin/dashboard");
+  const outage = page.getByTestId("overview-outage");
+  await expect(outage).toContainText("Could not load the Overview: The database did not answer in time.");
+  const list = page.getByRole("list", { name: "Needs you" });
+  await expect(list.getByRole("button", { name: "Allow for 8 hours" })).toBeVisible();
+  expect((await list.boundingBox())!.y).toBeLessThan((await outage.boundingBox())!.y);
+  // The cause is not said again above the block or below it.
+  await expect(page.getByTestId("needs-you-failed")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Retry|Refresh/ })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Usage" })).toHaveCount(0);
+});
+
 test("Overview: every read refused for one capability says No access once under the title", async ({ page }) => {
   const shell = new Set(["/admin/auth/status", "/admin/theme", "/admin/ws/info", "/admin/setup/status", "/admin/engines/state"]);
   await installFixtures(page);
@@ -897,20 +922,20 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   const claude = page.getByRole("list", { name: "Usage by engine" }).locator('[data-testid=engine-quota][data-engine="claude"]');
   await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
   await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
-  // The pool is drawn as one meter per window, the mean of its accounts, with its coverage.
+  // The pool is drawn as one meter per window, the mean of its accounts, and names the one the mean hides.
   await expect(claude.getByRole("meter", { name: "Claude 5-hour" })).toHaveAttribute("aria-valuenow", "51");
   await expect(claude.getByRole("meter", { name: "Claude Weekly" })).toHaveAttribute("aria-valuenow", "25");
-  // Both accounts report, so the mean says nothing more; coverage is named only while an account is missing from it.
-  await expect(claude.getByTestId("engine-long")).toHaveText("Weekly 25%");
+  await expect(claude.getByTestId("engine-short").getByTestId("usage-coverage").locator(":scope > span")).toHaveText(["average of 2", "highest 92% (claude-2)"]);
+  await expect(claude.getByTestId("engine-long").getByTestId("usage-coverage").locator(":scope > span")).toHaveText(["average of 2", "highest 40% (claude-2)"]);
   // claude-2 is at 92 %, but claude-3 has headroom: the bars stay calm and nothing says near quota.
   await expect(claude).not.toContainText("Near quota");
   await expect(claude).not.toContainText("No account has room");
   // The next reset names the account that gets capacity back first, in precise relative time.
   await expect(claude.getByTestId("engine-reset")).toContainText(/in (19 h \d+ min|20 h)/);
-  await expect(claude.getByTestId("reset-account")).toHaveText("only claude-2");
+  await expect(claude.getByTestId("reset-account")).toHaveText("claude-2 only");
   // The server's verdict in words, with what follows it in its headline; the waste per account lives on Accounts.
   await expect(claude.getByTestId("engine-pace")).toContainText("Room to spare");
-  await expect(claude.getByTestId("engine-pace")).toContainText("52 points unused");
+  await expect(claude.getByTestId("engine-pace")).toContainText("52% of one account will go unused");
   await expect(claude.getByTestId("engine-pace").getByRole("link")).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
   // The broken Codex login is the row's one badge.
   const codex = page.getByRole("list", { name: "Usage by engine" }).locator('[data-testid=engine-quota][data-engine="codex"]');
@@ -934,8 +959,8 @@ test("Overview Refresh re-reads everything the page shows while live updates are
   const reads = new Map<string, number>();
   await installFixtures(page, (path) => { reads.set(path, (reads.get(path) ?? 0) + 1); return undefined; });
   await page.goto("/admin/dashboard");
-  // Needs you (access requests, agents, stopped sessions), the notices (setup status) and the sections.
-  const paths = ["/admin/insecure-approvals/pending", "/admin/agent-sessions", "/admin/quota-stops", "/admin/setup/status", "/admin/overview", "/admin/accounts", "/admin/runner"];
+  // Needs you (access requests, agents, stopped sessions, fresh starts, wake-ups, project questions), the notices (setup status) and the sections.
+  const paths = ["/admin/insecure-approvals/pending", "/admin/agent-sessions", "/admin/quota-stops", "/admin/agent-messaging/state", "/admin/schedules", "/admin/board/op/read/inbox_get", "/admin/setup/status", "/admin/overview", "/admin/accounts", "/admin/runner"];
   await expect.poll(() => paths.filter((path) => !reads.get(path))).toEqual([]);
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   await expect(refresh).toBeEnabled();
@@ -963,7 +988,7 @@ test("the access box answers no stray key; its key hint shows only while the key
   await expect(answer.getByRole("button")).toHaveText(["Allow for 8 hours", "Deny access", "Allow *.example.test for 8 hours…"]);
   await expect(dialog.getByTestId("access-keys-hint")).toHaveText("Enter allow D deny");
   // The deadline is labelled and counts from the request's own timestamps, never a fixed 5 minutes (P2-1).
-  await expect(dialog).toContainText(/Denied in [34]:\d{2}/);
+  await expect(dialog).toContainText(/Auto-denies in [34] min/);
   await expect(dialog).toContainText("Allowing lets a host fetch the fleet's sign-ins for 8 hours.");
   // On Copy the keys keep Copy's meaning, so no hint.
   await dialog.getByRole("button", { name: "Copy name build-01.example.test" }).focus();
@@ -1107,6 +1132,85 @@ test("Overview answers the only access request and the only short question in pl
   await expect(list.getByRole("alert").locator("svg[data-glyph]")).toHaveAttribute("data-glyph", "cross");
 });
 
+test("Overview: the Deny question stays with the host it was asked about, and a refusal stays in it", async ({ page }) => {
+  const asking = (id: number, fqdn: string) => ({ id, host_id: id, fqdn, request_ip: "203.0.113.9", status: "pending", live: true, requested_at: new Date().toISOString(), expires_at: new Date(Date.now() + 600_000).toISOString() });
+  let requests = [asking(7, "build-01.example.test")];
+  await installFixtures(page, (path) => (path === "/admin/insecure-approvals/pending" ? { requests } : undefined));
+  const emit = await installOwnerUpdates(page);
+  const denied: string[] = [];
+  let answered = true;
+  await page.route("**/admin/insecure-approvals/*/deny", async (route) => {
+    denied.push(new URL(route.request().url()).pathname);
+    if (answered) return route.fulfill({ status: 409, json: { status: "error", message: "Request already resolved" } });
+    requests = [];
+    return route.fulfill({ json: { status: "ok" } });
+  });
+  await page.goto("/admin/dashboard");
+  await page.getByRole("button", { name: "Deny access", exact: true }).click();
+  const question = page.getByRole("dialog", { name: "Deny build-01.example.test?" });
+  await expect(question).toBeVisible();
+  // Somebody else answers that host meanwhile, and another one asks: the row goes on, the question does not.
+  requests = [asking(8, "build-02.example.test")];
+  await emit("insecure.requested");
+  await expect(page.locator("main").getByText("build-02.example.test", { exact: true })).toBeVisible();
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Deny access" }).click();
+  await expect(question.getByRole("alert")).toHaveText("Request already resolved");
+  expect(denied).toEqual(["/admin/insecure-approvals/7/deny"]);
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Asked about the other host, it carries no old refusal, and its answer goes to that host.
+  answered = false;
+  await page.getByRole("button", { name: "Deny access", exact: true }).click();
+  const next = page.getByRole("dialog", { name: "Deny build-02.example.test?" });
+  await expect(next).toBeVisible();
+  await expect(next.getByRole("alert")).toHaveCount(0);
+  await next.getByRole("button", { name: "Deny access" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(denied.at(-1)).toBe("/admin/insecure-approvals/8/deny");
+});
+
+test("Overview says who asks the one project question and takes the answer in its row; of several it names the newest", async ({ page }) => {
+  const [first] = boardData().inbox_get.open_for_me as [{ question: Record<string, unknown> }];
+  const newest = { ...first, question: { ...first.question, id: "q0000000-0000-4000-8000-000000000009", author_id: "agent:2b8f4c71-9e05-4a6d-8c2e-5d1a7f3b9c22", body_preview: "Merge the **cutover** branch today?" } };
+  let open = [first, newest];
+  await installFixtures(page, (path) => path === "/admin/board/op/read/inbox_get"
+    ? { counts: { open_for_me: open.length, decisions_for_me: 0, waiting_for_you: open.length, new_answers: 0 }, open_for_me: open, decisions_for_me: [], new_answers: [], asked_by_me: [] }
+    : undefined);
+  const emit = await installOwnerUpdates(page);
+  const replies: Record<string, unknown>[] = [];
+  let busy = true;
+  await page.route("**/admin/board/op/participate/question_reply", async (route) => {
+    replies.push(route.request().postDataJSON() as Record<string, unknown>);
+    if (busy) return route.fulfill({ status: 503, json: { status: "error", code: "overloaded", message: "The server is busy." } });
+    open = [];
+    return route.fulfill({ json: { result: {}, replayed: false, dry_run: false, request_id: "fixture-request" } });
+  });
+  await page.goto("/admin/dashboard");
+  const list = page.getByRole("list", { name: "Needs you" });
+  await expect(list.getByRole("link")).toHaveText("2 questions wait for your answer");
+  await expect(list.getByText("Newest from Kasimir: Merge the cutover branch today?", { exact: true })).toBeVisible();
+  await expect(list.getByRole("button")).toHaveCount(0);
+
+  open = [first];
+  await emit("project.changed");
+  await expect(list.getByRole("link", { name: "Vivien asks", exact: true })).toHaveAttribute("href", "/admin/project-questions");
+  await expect(list).toContainText("Rotate now, or wait for the Monday window?");
+  const answer = list.getByRole("group", { name: "Answer Vivien" });
+  // The one its author recommends stands first.
+  await expect(answer.getByRole("button")).toHaveText(["Rotate now recommended", "Wait for Monday"]);
+  await answer.getByRole("button", { name: /^Rotate now/ }).click();
+  await expect(list.getByRole("alert")).toContainText("Try again: it is not sent twice.");
+  busy = false;
+  await answer.getByRole("button", { name: /^Rotate now/ }).click();
+  // The last row leaves, and the sentence takes its place.
+  await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
+  await expect(list).toHaveCount(0);
+  expect(replies).toHaveLength(2);
+  expect(replies[0]).toMatchObject({ question_id: "q0000000-0000-4000-8000-000000000001", choice_id: "now" });
+  expect(replies[1]!.request_id).toBe(replies[0]!.request_id);
+});
+
 test("Overview shows each engine's quota pace, links to Accounts, counts Too hot in the lead and keeps it out of the Needs you rows (C-16)", async ({ page }, info) => {
   test.setTimeout(90_000);
   const engines = {
@@ -1131,7 +1235,7 @@ test("Overview shows each engine's quota pace, links to Accounts, counts Too hot
     await expect(section.getByRole("heading", { name: "Usage", level: 2 })).toBeVisible({ timeout: 15_000 });
     // The verdict in words (VIS-4) and what the server's headline adds to it.
     await expect(pace("codex")).toContainText("Too hot");
-    await expect(pace("codex")).toContainText("dry in 2 d 17 h");
+    await expect(pace("codex")).toContainText("all accounts full in 2 d 17 h");
     // Too hot carries its action (D-17).
     await expect(pace("codex").getByTestId("engine-pace-action")).toHaveText("Run about 1-2 fewer agents.");
     await expect(pace("claude")).toContainText("Room to spare");
@@ -1340,20 +1444,25 @@ test("first-run infrastructure can be rechecked after a host repair without leav
   await expect(recheck).toBeFocused();
   await expect(next).toBeDisabled();
   finishRequest!();
-  await expect(page.getByText("Five verified platforms")).toBeVisible();
+  await expect(page.getByText("All required checks passed.")).toBeVisible();
   await expect(next).toBeEnabled();
   expect(probes).toBe(1);
 
   phase = "unavailable";
   await page.keyboard.press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: "Could not refresh infrastructure checks" })).toBeVisible();
-  await expect(page.getByText("Five verified platforms")).toBeVisible();
   await expect(next).toBeDisabled();
   await expect(recheck).toBeFocused();
   phase = "healthy";
   await page.keyboard.press("Space");
   await expect(next).toBeEnabled();
   await expect(page.getByText("Readiness temporarily unavailable")).toHaveCount(0);
+  // What passed waits folded between the two buttons.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: /^Passed checks/ })).toBeFocused();
+  await expect(page.getByText("Five verified platforms")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Five verified platforms")).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(next).toBeFocused();
   await page.keyboard.press("Enter");
@@ -1578,7 +1687,7 @@ test("the generation master switch reaches the effective preview without a butto
 
   // Generation mode lives behind Advanced.
   await page.getByText("Document generation mode", { exact: true }).click();
-  await page.getByRole("button", { name: "Disabled", exact: true }).click();
+  await page.getByRole("button", { name: "Off", exact: true }).click();
   await expect(preview).toContainText("mode=off modules=0", { timeout: 10_000 });
   // The selection is kept and visibly inert, not erased.
   await expect(page.getByRole("switch", { name: "Security and trust boundaries" })).toBeChecked();
@@ -1887,10 +1996,10 @@ test("account sections preserve drafts, deep links and browser history", async (
   await expectNoSeriousAxeFindings(page);
   await page.goto("/admin/account/passkeys");
   await expect(page).toHaveURL(/\/admin\/account#security$/);
-  await expect(page.getByRole("heading", { name: "Sign-in", exact: true })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Passkeys", exact: true })).toBeInViewport();
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    for (const name of ["Sign-in", "Appearance", "Companion devices"]) await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    for (const name of ["Passkeys", "Appearance", "Companion devices"]) await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   // A section that does not exist, and the retired profile section, leave the page at its top.
@@ -1987,8 +2096,8 @@ test("mobile project file errors stay beside Save and preserve the keyboard draf
   const content = dialog.getByLabel("Content (Base64)");
   await expect(content).toHaveValue(file.content);
   await content.fill("invalid!");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  // Past Delete and Cancel.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
   const save = dialog.getByRole("button", { name: "Save file" });
   await expect(save).toBeFocused();
   await page.keyboard.press("Enter");
@@ -2008,12 +2117,10 @@ test("mobile project file errors stay beside Save and preserve the keyboard draf
   await expect(save).toBeInViewport({ ratio: 1 });
   await expect(save).toBeFocused();
   await expect(content).toHaveValue("invalid!");
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+Tab");
   await expect(content).toBeFocused();
   await content.fill("Yg==");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(alert).toHaveText(/Storage temporarily unavailable.*Save not confirmed/);
   await expect(content).not.toHaveAttribute("aria-invalid", "true");
@@ -2065,9 +2172,9 @@ test("project peer views keep records dense, readable, and inspectable", async (
   await expect(page.getByRole("region", { name: "Backlog" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "#1 Refresh the runner image", level: 4 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "#2 Capture the latency baseline", level: 4 })).toBeVisible();
-  // A lane shows the holder of a card and when a disconnected holder's lease lapses —
+  // A lane shows the holder of a card and when a disconnected holder's lease ends —
   // what the board exists to make visible that a todo list could not.
-  await expect(page.getByText(/^Vivien · code · Lapses /)).toBeVisible();
+  await expect(page.getByText(/^Vivien · code · Hold ends /)).toBeVisible();
 
   // Notes and files share one Documents list; the old URLs keep their filter.
   await page.goto("/admin/projects/fleet-console/notes");
@@ -2412,7 +2519,7 @@ test("quota advice settings save centrally and survive reload", async ({ page })
   const age = suggest.getByLabel("Reading no older than (minutes)"), save = suggest.getByRole("button", { name: "Save", exact: true });
   const remember = quotas.getByRole("switch", { name: "Remembered choice", exact: true });
   // Closed, every rule says its value in words; no form lies open and nothing waits to be saved.
-  await expect(quotas.getByRole("combobox", { name: "Action at the limit", exact: true })).toHaveText("Refuse new sessions");
+  await expect(quotas.getByRole("combobox", { name: "Action at the limit", exact: true })).toHaveText("Refuse new Codex sessions");
   await expect(page.locator("#quota-limit")).toContainText("95%");
   await expect(quotas.getByRole("combobox", { name: "Weekly allowance", exact: true })).toHaveText("Not split");
   await expect(quotas).toContainText("Codex only");
@@ -2583,13 +2690,13 @@ test("open access for all hosts stands in the navigation with its end, and leads
     new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(at)),
     new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(new Date(at)),
   ], until);
-  await expect(note).toContainText(/Open to all until /);
+  await expect(note).toContainText(/All hosts open until /);
   await expect(note).toContainText(clock);
   // The title is the contract's sentence with the zone (access.open_fleet, as on Android); the name
   // starts with the visible words (label in name).
   expect(await note.getAttribute("title")).toMatch(/^Open access for all hosts until /);
   expect((await note.getAttribute("title"))!.endsWith(zoned)).toBe(true);
-  await expect(note).toHaveAccessibleName(/^Open to all until .+ Open access for all hosts until /);
+  await expect(note).toHaveAccessibleName(/^All hosts open until .+ Open access for all hosts until /);
   // Plain status, not a warning (C1): no warning or danger tone, and no ticking seconds.
   await expect(note).not.toHaveClass(/warning|destructive|attention/);
   await expect(note).not.toContainText(/\d+m \d{2}s/);
@@ -2607,7 +2714,7 @@ test("open access for all hosts stands in the navigation with its end, and leads
   // Folded, the sidebar keeps the icon with the same name.
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(note).toBeVisible();
-  await expect(note).toHaveAccessibleName(/^Open to all until /);
+  await expect(note).toHaveAccessibleName(/^All hosts open until /);
   // A phone says it in one line above the tab bar.
   await page.setViewportSize({ width: 390, height: 844 });
   const phone = page.getByTestId("shell-fleet-access").locator("visible=true");
@@ -2670,13 +2777,72 @@ test("Host access: open for all hosts, extend or close one host, remove a domain
   await expect(sheet).toContainText("No end");
   await sheet.getByRole("button", { name: "Remove lab.example.test" }).click();
   await expect.poll(() => posts.at(-1)?.[0]).toBe("/admin/insecure-domain-allows/5/revoke");
-  await sheet.getByRole("button", { name: "Open for all" }).click();
-  await page.getByRole("menuitem", { name: "4 hours" }).click();
+  // Letting every host in asks once, and a cancel sends nothing (INT-4).
+  const question = page.getByRole("dialog", { name: "Open access for all hosts?" });
+  const openForAll = async () => {
+    await sheet.getByRole("button", { name: "Open for all" }).click();
+    await page.getByRole("menuitem", { name: "4 hours" }).click();
+    await expect(question).toContainText("gets the fleet's sign-ins without asking, until ");
+  };
+  await openForAll();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  expect(posts.at(-1)?.[0]).toBe("/admin/insecure-domain-allows/5/revoke");
+  await openForAll();
+  await question.getByRole("button", { name: "Open for all" }).click();
   await expect.poll(() => posts.at(-1)).toEqual(["/admin/hosts/insecure/window", { duration_minutes: 240 }]);
   // While every host is let in, closing one would only last until its next request.
   await expect(sheet.getByRole("button", { name: "Close access of build-01.example.test" })).toBeDisabled();
   await sheet.getByRole("button", { name: "Close all access" }).click();
   await expect.poll(() => posts.at(-1)?.[0]).toBe("/admin/hosts/insecure/disable-all");
+});
+
+test("Host access says what happened: a failure stays in its popover, an ended access is gone, Extend all counts", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Notification, "permission", { get: () => "default" }));
+  const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const open = (id: number, fqdn: string, minutes: number) => ({ id, fqdn, active: true, insecure_enabled_until: inMinutes(minutes), secure: false });
+  let extended = 0;
+  let requestsFail = false;
+  let emit: ((data: string) => void) | undefined;
+  await page.routeWebSocket("**/approvals-ws", (ws) => { ownerStream(ws); emit = (data) => ws.send(data); });
+  await installFixtures(page, (path) => {
+    if (path === "/admin/ws/info") return { enabled: true, url: "ws://127.0.0.1:4173/approvals-ws" };
+    if (path === "/admin/hosts/insecure/extend") return { extended };
+    if (path !== "/admin/hosts/insecure") return undefined;
+    return {
+      count: 3, active: 3, domains: [{ id: 5, domain: "lab.example.test", enabled_until: null }], domains_active: 1, fleet_window: { open: false, until: null, opened_at: null },
+      hosts: [open(1, "build-01.example.test", 10), open(2, "build-02.example.test", 20), open(3, "over.example.test", -1)],
+    };
+  });
+  await page.route("**/admin/hosts/1/insecure/enable", (route) => route.fulfill({ status: 409, json: { status: "error", message: "Host is trusted now" } }));
+  await page.route("**/admin/insecure-approvals/pending", (route) => requestsFail
+    ? route.fulfill({ status: 500, json: { status: "error", message: "The database did not answer in time." } })
+    : route.fulfill({ json: { status: "ok", data: { requests: [{ id: 7, host_id: 4, fqdn: "asks.example.test", status: "pending", live: true, requested_at: inMinutes(0), expires_at: inMinutes(5) }] } } }));
+  await page.goto("/admin/hosts?insecure=1");
+  const sheet = page.getByRole("dialog", { name: "Host access" });
+  await expect(sheet).toContainText("build-02.example.test");
+  await expect(sheet).not.toContainText("over.example.test");
+  await expect(sheet.getByRole("button", { name: "Notify me in the background" })).toBeVisible();
+
+  await sheet.getByRole("button", { name: "Extend", exact: true }).first().click();
+  const number = page.getByRole("spinbutton", { name: "Duration in minutes" });
+  await number.fill("90");
+  await page.getByRole("button", { name: "Extend", exact: true }).last().click();
+  await expect(page.getByRole("alert").filter({ hasText: "Host is trusted now" })).toBeVisible();
+  await expect(number).toHaveValue("90");
+  await page.keyboard.press("Escape");
+
+  await sheet.getByRole("button", { name: "Extend all" }).click();
+  await expect(page.getByText("Every host is already open for longer")).toBeVisible();
+  extended = 2;
+  await sheet.getByRole("button", { name: "Extend all" }).click();
+  await expect(page.getByText("Access of 2 hosts extended")).toBeVisible();
+
+  // A failed refresh keeps the request that is waiting, with its answers.
+  requestsFail = true;
+  emit!(JSON.stringify({ type: "insecure.requested", payload: {}, ts: new Date().toISOString() }));
+  await expect(sheet).toContainText("Could not refresh the requests: The database did not answer in time.");
+  await expect(sheet.getByRole("group", { name: "Answer the access request from asks.example.test" }).getByRole("button", { name: "Allow for 8 hours" })).toBeEnabled();
 });
 
 
@@ -2894,13 +3060,13 @@ test("setup saves a Grok-only fleet choice and offers subscription credentials",
     if (path === "/admin/setup/wizard") { writes.push(body); return {}; }
   });
   await page.goto("/admin/setup?step=engines");
-  await page.getByRole("button", { name: "None yet", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Codex", exact: true }).click();
   const grok = page.getByRole("checkbox", { name: "Grok", exact: true });
   await expect(grok).not.toBeChecked();
   await grok.click();
   await expect(grok).toBeChecked();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Add your engines' credentials", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add your accounts", exact: true })).toBeVisible();
   await expect(page.getByText("Grok subscription sign-in JSON", { exact: true })).toBeVisible();
   await expect(page.getByText("xAI API key", { exact: true })).toHaveCount(0);
   expect(writes).toContainEqual({ last_step: "auth", engines: ["grok"] });
@@ -3037,7 +3203,7 @@ test("Access reports disabled and rerouted backends without changing key namespa
   await page.goto("/admin/api-keys");
   await page.getByRole("button", { name: "Addresses", exact: true }).click();
   await expect(page.locator('[data-endpoint="openai"]')).toContainText("Default engine off");
-  await expect(page.locator('[data-endpoint="anthropic"]')).toContainText("Disabled");
+  await expect(page.locator('[data-endpoint="anthropic"]').getByText("Off", { exact: true })).toBeVisible();
   await expect(page.locator('[data-endpoint="grok"]')).toContainText("Default engine off");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -3156,15 +3322,16 @@ test("Access configuration saves routing and backend defaults and supports keybo
   await expect(page.getByRole("button", { name: "CI runner", exact: true })).toHaveCount(0);
 });
 
-test("appearance menu switches light and dark immediately and persists across reload", async ({ page }) => {
-  let savedTheme = "auto";
-  const writes: string[] = [];
+test("the appearance is a choice of this browser: it applies at once, survives a reload and is never sent", async ({ page }) => {
+  const writes: unknown[] = [];
+  const stored = () => page.evaluate(() => localStorage.getItem("codex.theme"));
   const pageErrors: string[] = [];
   page.on("pageerror", error => pageErrors.push(error.message));
   await installFixtures(page, (path, body) => {
     if (path !== "/admin/theme") return;
-    if (body) { savedTheme = (body as { theme: string }).theme; writes.push(savedTheme); }
-    return { theme: savedTheme };
+    if (body) writes.push(body);
+    // What the server keeps for the fleet does not win over a choice made here.
+    return { theme: "auto" };
   });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/admin/dashboard");
@@ -3176,9 +3343,10 @@ test("appearance menu switches light and dark immediately and persists across re
     await expect(page.getByRole("menuitemradio", { name: choice, exact: true })).toBeVisible();
     await page.getByRole("menuitemradio", { name: choice, exact: true }).click();
     await expect.poll(() => page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(choice === "Dark");
-    await expect.poll(() => writes.at(-1)).toBe(choice.toLowerCase());
+    expect(await stored()).toBe(choice.toLowerCase());
     await expect(appearance).toHaveAccessibleName(`Appearance: ${choice}`);
     await page.reload();
+    await expect(appearance).toHaveAccessibleName(`Appearance: ${choice}`);
     await expect.poll(() => page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(choice === "Dark");
   }
   await page.goto("/admin/account#appearance");
@@ -3186,7 +3354,6 @@ test("appearance menu switches light and dark immediately and persists across re
   await appearance.click();
   await page.getByRole("menuitemradio", { name: "Light", exact: true }).click();
   await expect(page.getByRole("radio", { name: /Light/ })).toBeChecked();
-  await expect.poll(() => writes.at(-1)).toBe("light");
   // Selection updates the theme before the closing menu releases its focus
   // scope. Wait for removal before opening it with the keyboard.
   await expect(page.getByRole("menuitemradio", { name: "Light", exact: true })).toHaveCount(0);
@@ -3198,7 +3365,6 @@ test("appearance menu switches light and dark immediately and persists across re
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitemradio", { name: "System", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect.poll(() => writes.at(-1)).toBe("auto");
   await expect(page.getByRole("radio", { name: /System/ })).toBeChecked();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.emulateMedia({ colorScheme: "light" });
@@ -3206,23 +3372,32 @@ test("appearance menu switches light and dark immediately and persists across re
   await page.reload();
   await expect(page.getByRole("radio", { name: /System/ })).toBeChecked();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
+  // The palette's command is the same choice.
+  await page.keyboard.press("Control+K");
+  await page.getByRole("combobox", { name: "Search fleet and commands" }).fill("Dark theme");
+  await page.getByRole("option", { name: /^Dark theme/ }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(writes).toEqual([]);
   expect(pageErrors).toEqual([]);
-
 });
 
-test("appearance menu restores the previous theme when saving fails", async ({ page }) => {
-  await page.route("**/admin/theme", route => route.fulfill({
-    status: route.request().method() === "POST" ? 503 : 200,
-    contentType: "application/json",
-    body: JSON.stringify(route.request().method() === "POST" ? { message: "Theme save unavailable" } : { theme: "dark" }),
-  }));
-  await page.goto("/admin/dashboard");
+test("a browser in which nobody chose an appearance starts with the fleet's, and a viewer may change it", async ({ page }) => {
+  await installFixtures(page, (path) => {
+    if (path === "/admin/theme") return { theme: "dark" };
+    if (path === "/admin/auth/status") return { ...fixture(path), roles: ["viewer"], capabilities: ["admin.read"] };
+    return undefined;
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/admin/account#appearance");
   await expect(page.locator("html")).toHaveClass(/dark/);
-  await page.getByRole("button", { name: /^Appearance: / }).click();
-  await page.getByRole("menuitemradio", { name: "Light", exact: true }).click();
-  await expect(page.getByText("Could not save appearance", { exact: true })).toBeVisible();
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("codex.theme"))).toBe("dark");
+  await expect(page.getByRole("radio", { name: "Dark", exact: true })).toBeChecked();
+  await page.getByRole("radio", { name: "Light", exact: true }).click();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
 });
 
 

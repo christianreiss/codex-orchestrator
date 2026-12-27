@@ -111,7 +111,7 @@
 
   {#if error}<p class="text-body-sm text-destructive" role="alert">{error}</p>{/if}
   <Dialog.Footer>
-    <Button type="button" variant="outline" onclick={onCancel}>Cancel</Button>
+    <Button type="button" variant="outline" disabled={busy} onclick={onCancel}>Cancel</Button>
     <Button type="submit" variant={inReserve ? "destructive" : "default"} disabled={busy || !!issue}>{running ? "Save" : "Start"} {inReserve ? "overdrive drain" : "drain"}</Button>
   </Dialog.Footer>
 </form>

@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 // import needs the ".ts" extension that TypeScript rejects on a static import;
 // hiding it behind a variable keeps both happy. Types come from the cast.
 const schemaModule: string = "./userSchema.ts";
-const { createUserSchema } = (await import(schemaModule)) as typeof import("./userSchema");
+const { createUserSchema, editUserSchema } = (await import(schemaModule)) as typeof import("./userSchema");
 
 type FormValues = Record<string, unknown>;
 
@@ -64,5 +64,23 @@ describe("createUserSchema", () => {
       rejectedFields(payload({ password_confirm: "correct-horse-8" })),
       ["password_confirm"],
     );
+  });
+});
+
+describe("editUserSchema", () => {
+  const edited = (stored: { name: string; email: string }, overrides: FormValues) => {
+    const parsed = editUserSchema(stored).safeParse(payload({ password: "", password_confirm: "", ...overrides }));
+    return parsed.success ? [] : parsed.error.issues.map((issue) => issue.path[0]?.toString() ?? "_");
+  };
+  const ada = { name: "Ada Lovelace", email: "ada@example.com" };
+
+  it("asks for a name or an email that was cleared: the server would keep it and say nothing", () => {
+    assert.deepEqual(edited(ada, {}), []);
+    assert.deepEqual(edited(ada, { name: "  " }), ["name"]);
+    assert.deepEqual(edited(ada, { email: "" }), ["email"]);
+  });
+
+  it("lets somebody without a name or an email keep it that way", () => {
+    assert.deepEqual(edited({ name: "", email: "" }, { name: "", email: "" }), []);
   });
 });

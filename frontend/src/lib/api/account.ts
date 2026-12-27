@@ -30,14 +30,9 @@ export interface ThemeResponse {
   theme: AccountTheme;
 }
 
-/** GET /admin/theme — returns the currently persisted admin theme preference. */
+/** GET /admin/theme — what a browser without a choice of its own starts with. The choice itself stays in the browser. */
 export function getTheme() {
   return api.get<ThemeResponse>("/admin/theme");
-}
-
-/** POST /admin/theme — persist the admin theme preference. */
-export function setTheme(theme: AccountTheme) {
-  return api.post<ThemeResponse>("/admin/theme", { theme });
 }
 
 // ---- Password ----
@@ -97,5 +92,4 @@ export function deletePasskey(id: number | string) {
 
 export const accountKeys = {
   passkeys: ["passkeys"] as const,
-  theme: ["settings", "theme"] as const,
 };

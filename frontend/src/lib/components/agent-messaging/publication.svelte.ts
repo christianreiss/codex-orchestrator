@@ -6,8 +6,10 @@ export class Publication {
   readonly topic: string;
   content = $state("");
   timing = $state<"after_turn" | "immediate">("after_turn");
+  sending = $state(false);
   receipt = $state.raw<AgentPublication | null>(null);
-  error = $state<string | null>(null);
+  /** Why the last attempt did not go through. */
+  error = $state.raw<unknown>(null);
   /** The last request the server has not confirmed. */
   #attempt = $state.raw<AgentPublishInput | null>(null);
 
@@ -18,16 +20,25 @@ export class Publication {
   /** The unchanged message again. It keeps its id, so the server never publishes it twice. */
   get isRetry() { return this.#attempt !== null && this.#attempt.content === this.text && this.#attempt.delivery_timing === this.timing; }
 
-  request(): AgentPublishInput {
+  /** Publishes the message as it stands. The answer comes back into it, whatever is open by then. */
+  async send(publish: (request: AgentPublishInput) => Promise<AgentPublication>): Promise<AgentPublication | null> {
+    if (this.sending) return null;
+    const request = this.isRetry ? this.#attempt! : { topic: this.topic, content: this.text, delivery_timing: this.timing, client_message_id: crypto.randomUUID() };
+    this.#attempt = request;
+    this.sending = true;
     this.error = null;
-    if (!this.isRetry) this.#attempt = { topic: this.topic, content: this.text, delivery_timing: this.timing, client_message_id: crypto.randomUUID() };
-    return this.#attempt!;
-  }
-  sent(request: AgentPublishInput, receipt: AgentPublication) {
-    this.receipt = receipt;
-    // An edit made while the request was under way belongs to the next message.
-    if (this.text === request.content) this.content = "";
-    this.#attempt = null;
+    try {
+      this.receipt = await publish(request);
+      // An edit made while the request was under way belongs to the next message.
+      if (this.text === request.content) this.content = "";
+      this.#attempt = null;
+      return this.receipt;
+    } catch (error) {
+      this.error = error;
+      return null;
+    } finally {
+      this.sending = false;
+    }
   }
 }
 

@@ -27,7 +27,7 @@
       <section aria-label="Leases">
         <h4 class="section-label">{preview ? "Leases that would come along" : "Leases that came along"}</h4>
         <ul class="mt-1 divide-y text-body">
-          {#each report.leases as lease (lease.lease_id)}<li class="py-2 [overflow-wrap:anywhere]"><span class="mr-2 tabular-nums text-muted-foreground">#{lease.number}</span>{nameOf(lease.holder_id)} <span class="text-body-sm text-muted-foreground">{lease.lapses_at ? `· lapses ${formatDateTime(lease.lapses_at)} unless its holder reconnects` : "· connected"}</span></li>{/each}
+          {#each report.leases as lease (lease.lease_id)}<li class="py-2 [overflow-wrap:anywhere]"><span class="mr-2 tabular-nums text-muted-foreground">#{lease.number}</span>{nameOf(lease.holder_id)} <span class="text-body-sm text-muted-foreground">{lease.lapses_at ? `· hold ends ${formatDateTime(lease.lapses_at)} unless its holder reconnects` : "· connected"}</span></li>{/each}
         </ul>
       </section>
     {/if}

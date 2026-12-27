@@ -33,7 +33,7 @@
       {:else if status.isError}
         <StateBlock state="error" message="Chatty's status could not be read." cause={status.error} onRetry={() => void status.refetch()} />
       {:else}
-        <StateBlock state="disabled" message="Chatty is turned off" description="Your past conversations are kept while Chatty is off." action={$authStore.can("chatty.manage") ? settings : undefined} />
+        <StateBlock state="disabled" message="Chatty is off" description="Your past conversations are kept." action={$authStore.can("chatty.manage") ? settings : undefined} />
       {/if}
     </div>
   {/if}

@@ -41,12 +41,12 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
   | `engines` | wizard blob only (`engines`) | no |
   | `auth` | `POST /admin/auth/upload`, `POST /admin/auth/seed-command` | no |
   | `defaults` | `POST /admin/model-defaults/:engine` | no |
-  | `policy` | `POST /admin/agents/store` (house rules appended to the seeded policy) | no |
+  | `policy` | `POST /admin/agents/store` (custom instructions appended to the standard rules; nothing when the rules are written by hand) | no |
   | `modules` | `POST /admin/projects/state`, `POST /admin/secrets/state`, optional `POST /admin/projects` | no |
   | `collaboration` | `POST /admin/agent-portal/state`, `POST /admin/agent-messaging/state` | no |
   | `host` | `POST /admin/hosts/register` | no |
 
-- Only the first two block: infrastructure is not fixable from a browser, and nothing else can be written without the session the owner claim issues. Everything after has **Skip**, because "no" is a complete answer to most of it.
+- Only the first two block: infrastructure is not fixable from a browser, and nothing else can be written without the session the owner claim issues. Everything after has **Skip**, because "no" is a complete answer to most of it. The exception is `defaults`: it is stored whatever way somebody leaves it (its button, Back, the step list), and **Skip** appears there only after a save failed. Leaving another step with something typed or switched asks first.
 - The `auth` step drops out of the step list entirely when the engines answer is `[]`. An empty array is a real answer ("none"); `null` means "not asked yet".
 - `setup_wizard_state` is one JSON blob in the `versions` K/V table — no new table, no migration. Progress writes pass `publish: false`, so they never emit `settings.changed`; anything that changes real state must invalidate `["setup","status"]` itself (`invalidateSetup` in `frontend/src/lib/api/setup.ts`).
 - The setup notice on the Overview is `frontend/src/lib/components/dashboard/OnboardingNotice.svelte`. It appears while the wizard is unfinished and next actions remain, or whenever `fleet_defaults` is incomplete. Resume selects the earliest pending wizard step, falling back to `last_step`. Dismiss marks the wizard dismissed; missing fleet defaults keep the notice visible even after dismissal or completion.
@@ -84,7 +84,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 - **Agent rules** (`/admin/library/agent-rules`) shows the document agents get, with its
   controls beside it. **Document generation mode** is one of them: *Generated* puts the
   text together from the parts and the custom instructions, *Manual* makes the text
-  itself editable, *Disabled* stops serving the parts. The mode is fleet-wide, asks once,
+  itself editable, *Off* stops serving the parts. The mode is fleet-wide, asks once,
   applies at once and saves no version; the chosen parts survive a change of mode. None
   of the three removes the mandatory fleet policy or the host capability guidance from
   what agents read.
@@ -476,7 +476,10 @@ Admin routes:
 - The console holds one socket. An event refreshes only the data it names, through the one map in `frontend/src/lib/ws/events.ts`; `toast` events show a notification. Pages do not poll; only the install progress of a new host reads that host every 5 seconds while it is on screen. While the socket is down for longer than 1.5 seconds the foot of the sidebar says *Reconnecting*; with `ADMIN_WS_ENABLED` off it says *Updates paused*, and new data comes with a reload. A page that says so itself (Agents, or one that could not load) keeps the sidebar quiet. Overview offers *Refresh* only while updates are missing.
 
 ## Page-by-Page (Code-Backed)
-- **Appearance**: System, Light or Dark, from the foot of the sidebar or from Account.
+- **Appearance**: System, Light or Dark, from the foot of the sidebar, from Account or from
+  the command palette. The choice belongs to this browser (`localStorage["codex.theme"]`),
+  for every role. A browser without one starts with the value stored for the fleet
+  (`GET /admin/theme`), which the console never writes.
   The client maps the legacy preferences `auto`, `auto-pink`, `bright-pink` and
   `dark-pink` to System, System, Light and Dark and clears
   `localStorage["codex.theme.palette"]`; the backend continues accepting those
@@ -587,7 +590,7 @@ Admin routes:
   reloading the latest ETag before retrying.
 
 ## Notes & Gotchas
-- **A fresh install has no `client_config_documents` row, and that silently disables every managed feature.** With no row for the engine, `host-agents.ts` reports `config_missing` and resolves skills, memory, projects and secrets to disabled *before their own switches are read* — so enabling Projects on a brand-new install provably does nothing. (Codex is the strict case: a missing Codex row is `config_missing` outright, while Claude falls back to an empty settings object.) `POST /admin/model-defaults/:engine` (and the `/admin/config/store` / `/admin/claude/config/store` writers) create that row, while the matching `GET` cheerfully returns a default that was never persisted, which is how a console can look configured while every managed feature is dark. The wizard's Fleet defaults step therefore saves codex defaults even on **Skip** (catalog defaults), also when no engine was chosen: it is MCP activation, not credentials. Outside the wizard, saving a default model under **Engines → Codex** creates that row — `ModelDefaultsService.set(engine, …)` is per-engine, so saving only Claude defaults leaves Codex hosts in `config_missing`.
+- **A fresh install has no `client_config_documents` row, and that silently disables every managed feature.** With no row for the engine, `host-agents.ts` reports `config_missing` and resolves skills, memory, projects and secrets to disabled *before their own switches are read* — so enabling Projects on a brand-new install provably does nothing. (Codex is the strict case: a missing Codex row is `config_missing` outright, while Claude falls back to an empty settings object.) `POST /admin/model-defaults/:engine` (and the `/admin/config/store` / `/admin/claude/config/store` writers) create that row, while the matching `GET` cheerfully returns a default that was never persisted, which is how a console can look configured while every managed feature is dark. The wizard's Fleet defaults step therefore has no **Skip** and saves codex defaults whatever way somebody leaves it (the catalog defaults if nothing was changed), also when no engine was chosen: it is MCP activation, not credentials. Outside the wizard, saving a default model under **Engines → Codex** creates that row — `ModelDefaultsService.set(engine, …)` is per-engine, so saving only Claude defaults leaves Codex hosts in `config_missing`.
 - `setup_complete` on `GET /admin/setup/status` means `criticalComplete && ownerCreated` only. It is true from step two of nine and says nothing about whether the operator finished the wizard; `wizard.completed_at` / `wizard.dismissed_at` are the flags for that.
 - Installer tokens are single-use and expire after a TTL fixed at `1800` seconds in `api/src/services/host-management.ts`; it is a constant, not an env knob.
 - Insecure host registration opens an initial window:

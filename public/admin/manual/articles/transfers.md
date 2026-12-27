@@ -1,7 +1,7 @@
 ---
 title: Shared files
-section: Admin workspace
-order: 200
+section: Between agents
+order: 330
 summary: The expiring file pool agents hand each other: module switch, limits, the files, downloads, and each file's history.
 tags: [transfers, files, mcp]
 sources: api/src/routes/admin/transfers/index.ts, api/src/services/agent-transfers.ts, api/src/ops/agent-transfers-worker.ts, api/src/db/migrations/0028_add_agent_transfers.sql, api/src/services/mcp-tools.ts, api/src/services/managed-agents-features.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/env.ts, frontend/src/routes/(coordination)/transfers/+page.svelte, frontend/src/lib/components/transfers/TransferLimitsSection.svelte, frontend/src/lib/components/transfers/TransferAuditSheet.svelte, frontend/src/lib/api/transfers.ts, frontend/src/lib/ws/events.ts

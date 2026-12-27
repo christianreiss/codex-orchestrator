@@ -1,4 +1,4 @@
-/** Neutral light, dark, and system theme state with legacy preference migration. */
+/** Light, dark or the system's choice. It belongs to this browser; the server only keeps what a browser without a choice starts with. */
 import { writable } from "svelte/store";
 import { browser } from "$app/env";
 import { setMode } from "mode-watcher";
@@ -16,25 +16,27 @@ export function normalizeThemeChoice(value: string | null | undefined): ThemeCho
   return null;
 }
 
-function readStored(): ThemeChoice {
-  if (!browser) return "system";
+/** What was chosen in this browser, under its present name; null while nobody has. */
+function ownChoice(): ThemeChoice | null {
+  if (!browser) return null;
   try {
-    const direct = normalizeThemeChoice(localStorage.getItem(STORAGE_KEY));
-    const legacyPalette = normalizeThemeChoice(localStorage.getItem(LEGACY_PALETTE_KEY));
-    const resolved = direct ?? legacyPalette ?? "system";
-    if (localStorage.getItem(STORAGE_KEY) !== resolved) localStorage.setItem(STORAGE_KEY, resolved);
-    if (localStorage.getItem(LEGACY_PALETTE_KEY) !== null) localStorage.removeItem(LEGACY_PALETTE_KEY);
-    return resolved;
+    const stored = localStorage.getItem(STORAGE_KEY);
+    const palette = localStorage.getItem(LEGACY_PALETTE_KEY);
+    const choice = normalizeThemeChoice(stored) ?? normalizeThemeChoice(palette);
+    if (choice && stored !== choice) localStorage.setItem(STORAGE_KEY, choice);
+    if (palette !== null) localStorage.removeItem(LEGACY_PALETTE_KEY);
+    return choice;
   } catch {
-    return "system";
+    return null;
   }
 }
 
-const store = writable<ThemeChoice>(readStored());
+const initial = ownChoice() ?? "system";
+const store = writable<ThemeChoice>(initial);
 let changeVersion = 0;
 
 if (browser) {
-  try { setMode(readStored()); } catch { /* ModeWatcher mounts after module evaluation. */ }
+  try { setMode(initial); } catch { /* ModeWatcher mounts after module evaluation. */ }
 }
 
 export function setTheme(value: ThemeChoice): void {
@@ -53,17 +55,15 @@ export function setTheme(value: ThemeChoice): void {
   }
 }
 
-/** Reconciles local state with the server while accepting legacy persisted values. */
+/** Gives a browser without a choice the look the fleet starts with; one that has its own is never asked about. */
 export async function hydrateTheme(): Promise<void> {
-  if (!browser) return;
-  const local = readStored();
-  setTheme(local);
+  if (!browser || ownChoice()) return;
   const version = changeVersion;
   try {
-    const remote = normalizeThemeChoice((await getTheme()).theme);
-    if (remote && version === changeVersion) setTheme(remote);
+    const start = normalizeThemeChoice((await getTheme()).theme);
+    if (start && version === changeVersion) setTheme(start);
   } catch {
-    // Offline startup keeps the local choice.
+    // It follows the system until the next sign-in asks again.
   }
 }
 

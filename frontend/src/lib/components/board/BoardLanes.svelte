@@ -15,7 +15,7 @@
   import BoardCardTile from "./BoardCardTile.svelte";
   import BoardLane from "./BoardLane.svelte";
   import TransitionDialog from "./TransitionDialog.svelte";
-  import { groupCards, newRequestId, refusalSentence } from "./board-model.ts";
+  import { correctionLanes, groupCards, newRequestId, refusalSentence } from "./board-model.ts";
 
   type Props = {
     slug: string;
@@ -26,9 +26,8 @@
     /** Per card number: how many of its questions wait for the operator. */
     questions?: ReadonlyMap<number, number>;
     nameOf: (id: string) => string;
-    canManage: boolean;
-    /** Cards can be lifted: a fine pointer and the right to work on cards. */
-    draggable: boolean;
+    /** Whether this card can be lifted: a fine pointer, and rules that let this person move it. */
+    liftable: (card: CardSummary) => boolean;
     phone: boolean;
     /** The phone's lane; "" picks the first with something to do. */
     lane: string;
@@ -37,7 +36,7 @@
     onOpen: (card: CardSummary) => void;
     onChanged: () => void;
   };
-  let { slug, board, cards, members, me, questions, nameOf, canManage, draggable, phone, lane, onLane, hrefOf, onOpen, onChanged }: Props = $props();
+  let { slug, board, cards, members, me, questions, nameOf, liftable, phone, lane, onLane, hrefOf, onOpen, onChanged }: Props = $props();
 
   const columns = $derived(board.columns);
   const grouped = $derived(groupCards(columns, cards, me));
@@ -70,7 +69,8 @@
   let dialogCorrection = $state(false);
 
   const moveTo = (detail: CardDetail, key: string) => detail.allowed_actions?.find((entry) => entry.to === key && !entry.correction);
-  const correctable = (detail: CardDetail, key: string) => canManage || !!detail.allowed_actions?.some((entry) => entry.to === key && entry.correction && entry.allowed);
+  const corrections = (detail: CardDetail | null) => correctionLanes(columns, detail?.allowed_actions);
+  const correctable = (detail: CardDetail, key: string) => corrections(detail).some((column) => column.key === key);
 
   function dragStart(card: CardSummary, event: DragEvent) {
     event.dataTransfer?.setData("text/x-board-card", String(card.number));
@@ -111,7 +111,7 @@
 {#snippet tiles(list: readonly CardSummary[], showLane = false)}
   {#each list as card (card.id)}
     <div animate:flip={{ duration: motionMs(200), easing: cubicOut }} in:receive={{ key: card.id }} out:send={{ key: card.id }}>
-      <BoardCardTile {card} href={hrefOf(card)} {me} {members} questions={questions?.get(card.number)} {showLane} {draggable} lifted={lifted?.number === card.number} {onOpen} onDragStart={dragStart} onDragEnd={() => (lifted = null)} />
+      <BoardCardTile {card} href={hrefOf(card)} {me} {members} questions={questions?.get(card.number)} {showLane} draggable={liftable(card)} lifted={lifted?.number === card.number} {onOpen} onDragStart={dragStart} onDragEnd={() => (lifted = null)} />
     </div>
   {/each}
 {/snippet}
@@ -142,11 +142,11 @@
           asking={asking(column.key)}
           meaning={column.meaning}
           target={lifted?.lanes?.get(column.key) ?? null}
-          onDropCard={draggable ? (number) => void dropCard(column.key, number) : undefined}
+          onDropCard={(number) => void dropCard(column.key, number)}
         >{@render tiles(inLane(column.key))}</BoardLane>
       {/each}
     </div>
   {/if}
 {/if}
 
-<TransitionDialog bind:open={dialogOpen} {slug} card={dialogCard} action={dialogAction} correction={dialogCorrection} columns={[...columns]} {nameOf} onDone={onChanged} />
+<TransitionDialog bind:open={dialogOpen} {slug} card={dialogCard} action={dialogAction} correction={dialogCorrection} columns={corrections(dialogCard)} {nameOf} onDone={onChanged} />

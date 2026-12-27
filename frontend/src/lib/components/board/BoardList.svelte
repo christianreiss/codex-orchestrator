@@ -27,7 +27,7 @@
   const overdue = (card: CardSummary) => !!card.due_at && Date.parse(card.due_at) < Date.now();
 </script>
 
-<!-- On a phone a card is its title and one line: what waits, its number, priority, lane and due date. The rest is in the card. -->
+<!-- On a phone a card is its title and one line: what waits, its number, holder, priority, lane and due date. The rest is in the card. -->
 <div class="max-sm:[&_[data-group]]:py-0">
   <DataTable items={rows} key={(row) => row.card.id} caption="Cards by lane" reflow group={(row) => ({ id: row.group, label: row.label })} columns={4}>
     {#snippet head()}
@@ -45,7 +45,7 @@
           <a href={hrefOf(card)} class="rounded-sm font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring" onclick={(event) => { if (!event.metaKey && !event.ctrlKey && event.button === 0) { event.preventDefault(); onOpen(card); } }}>{card.title}</a>
           <p class="fact-line text-body-sm text-muted-foreground">
             {#if waiting?.mine}<span class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-warning"><StatusDot state="attention" />{waiting.text}</span>{" "}{/if}<span class="tabular-nums">#{card.number}</span>
-            {#if waiting && !waiting.mine}<span>{waiting.text}</span>{" "}{/if}{#if prio}<span class={card.prio === "urgent" ? "font-medium text-foreground" : undefined}>{prio}</span>{" "}{/if}{#if group === "questions" && card.column_title}<span>{card.column_title}</span>{" "}{/if}{#each card.labels as label (label)}<span class="max-sm:hidden">{label}</span>{" "}{/each}{#if card.due_at}<span class="whitespace-nowrap sm:hidden {overdue(card) ? 'font-medium text-foreground' : ''}">Due <Timestamp value={card.due_at} compact /></span>{/if}
+            {#if !holder.free}<span class="sm:hidden">{holder.text}</span>{" "}{/if}{#if waiting && !waiting.mine}<span>{waiting.text}</span>{" "}{/if}{#if prio}<span class={card.prio === "urgent" ? "font-medium text-foreground" : undefined}>{prio}</span>{" "}{/if}{#if group === "questions" && card.column_title}<span>{card.column_title}</span>{" "}{/if}{#each card.labels as label (label)}<span class="max-sm:hidden">{label}</span>{" "}{/each}{#if card.due_at}<span class="whitespace-nowrap sm:hidden {overdue(card) ? 'font-medium text-foreground' : ''}">Due <Timestamp value={card.due_at} compact /></span>{/if}
           </p>
         </Table.Cell>
         <Table.Cell class="whitespace-nowrap text-body-sm max-sm:hidden!">{#if !holder.free}<span class="flex items-center gap-1.5"><BoardPerson id={card.lease?.holder_id ?? null} {members} />{holder.text}</span>{/if}</Table.Cell>

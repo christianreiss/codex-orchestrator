@@ -59,7 +59,7 @@ const SETTLED: Record<string, string> = {
   relay_instance_lost: "the delivering host was lost",
   session_holder_lost: "the receiving session was lost",
   adapter_upgrade_required: "the agent's cxx is too old",
-  engine_disabled: "the engine is switched off",
+  engine_disabled: "the engine is off",
   conversation_canceled: "the conversation was canceled",
   receiver_generation_changed: "the agent had reconnected",
   quota_native_session_changed: "the session changed during a quota stop",
@@ -177,7 +177,7 @@ export function audiences(groups: readonly AgentGroup[], subscriptions: readonly
 }
 export const matchesAudience = (item: Audience, needle: string) => [item.name, item.about, item.id, ...item.followers.flatMap((follower) => [follower.name, follower.engine])].join(" ").toLowerCase().includes(needle);
 
-const SKIPPED: Record<string, string> = { engine_disabled: "its engine is switched off", offline: "it is offline", address_ineligible: "it cannot be reached", sender: "it is the sender", binding_stale: "its session changed", unavailable: "it is not available" };
+const SKIPPED: Record<string, string> = { engine_disabled: "its engine is off", offline: "it is offline", address_ineligible: "it cannot be reached", sender: "it is the sender", binding_stale: "its session changed", unavailable: "it is not available" };
 export const skippedWords = (reason: string) => SKIPPED[reason] ?? reason;
 
 /** "Release review" becomes "release-review", the short name agents follow a group by. */

@@ -133,10 +133,11 @@ export function holderWords(
   return { text: principalName(lease.holder_id, members, me), lapsesAt: lapses ? lease.expires_at : null, free: false };
 }
 
-/** "4 of 3" with the muted "Over limit": an advisory, never a tone. */
+/** "2 of 3", and over the limit "4 cards, limit 3": an advisory, never a tone. */
 export function wipWords(column: ColumnLike): { text: string; over: boolean } | null {
   if (!column.wip_limit) return null;
-  return { text: `${column.count} of ${column.wip_limit}`, over: column.count > column.wip_limit };
+  const over = column.count > column.wip_limit;
+  return { text: over ? `${column.count} cards, limit ${column.wip_limit}` : `${column.count} of ${column.wip_limit}`, over };
 }
 
 // ─────────────────────────── grouping ─────────────────────────────
@@ -181,10 +182,26 @@ export function nextStep<A extends StepLike & { rule: string }>(columns: readonl
   return (following && following.kind !== "blocked" && possible.find((action) => action.to === following.key)) || null;
 }
 
+/** Whether the board's own rules (`board_rules`) let somebody who only takes part move a card out of this lane at all. */
+export function participantMayMove(rules: { transitions: readonly { from: string | readonly string[]; roles: readonly string[] }[] } | undefined, lane: string | null): boolean {
+  return !!rules?.transitions.some(({ from, roles }) => roles.includes("participate") && [from].flat().some((key) => key === "*" || key === lane));
+}
+
+/** The lanes a manager may put this card in against the rules, with a reason: the server names each. */
+export function correctionLanes<C extends { key: string }>(columns: readonly C[], actions: readonly { to: string; allowed: boolean; correction: boolean }[] | undefined): C[] {
+  return columns.filter((column) => actions?.some((action) => action.correction && action.allowed && action.to === column.key));
+}
+
+/** The newest page of a history before what was already shown, each event once. */
+export function withEarlier<E extends { id: number }>(newest: readonly E[], shown: readonly E[]): E[] {
+  const ids = new Set(newest.map((event) => event.id));
+  return [...newest, ...shown.filter((event) => !ids.has(event.id))];
+}
+
 const EVENT_WORDS: Record<string, string> = {
   "card.created": "created the card", "card.updated": "changed the card", "card.moved": "moved the card", "card.reordered": "reordered the card",
   "card.archived": "archived the card", "card.restored": "restored the card", "card.imported": "imported the card",
-  "claim.acquired": "took the card", "claim.released": "gave the card back", "claim.expired": "lost the card: the lease lapsed", "claim.taken_over": "took the card over",
+  "claim.acquired": "took the card", "claim.released": "gave the card back", "claim.expired": "lost the card: the hold ended", "claim.taken_over": "took the card over",
   "evidence.added": "recorded a check or a decision", "comment.added": "commented", "comment.edited": "edited a comment",
   "question.created": "asked a question", "question.answered": "answered a question", "question.replied": "replied to a question", "question.followup": "asked again",
   "question.message_edited": "edited an answer", "question.closed": "closed a question", "question.answer_handling_recorded": "worked on an answer", "question.answer_decision_recorded": "decided a point",
@@ -271,9 +288,11 @@ export function refusalSentence(error: ErrorLike | null, names?: (id: string) =>
 
 // ─────────────────────────── questions ─────────────────────────────
 
-/** The choices a question can be answered with: every one of them, and none where it wants words. */
-export function answerChoices<C>(question: { answer_mode: string; choices: readonly C[] }): readonly C[] {
-  return question.answer_mode === "text" ? [] : question.choices;
+/** The choices a question can be answered with: every one of them, the recommended one first, and none where it wants words. */
+export function answerChoices<C extends { id: string }>(question: { answer_mode: string; choices: readonly C[]; recommended?: { choice_id: string } | null }): readonly C[] {
+  if (question.answer_mode === "text") return [];
+  const best = question.choices.filter((choice) => choice.id === question.recommended?.choice_id);
+  return [...best, ...question.choices.filter((choice) => !best.includes(choice))];
 }
 
 /** The draft key of a reply composer, per question and signed-in principal. */
@@ -283,13 +302,13 @@ export function draftKey(questionId: string, me: string | null): string {
 
 // ─────────────────────────── card fields ─────────────────────────────
 
-/** The card fields the console edits, with the server's labels (`permissions.ts` FIELD_DEFS). */
+/** The card fields the console edits, in the server's order (`permissions.ts` FIELD_DEFS). */
 export const CARD_FIELDS = [
   { key: "title", label: "Title", type: "text", max: 300 },
   { key: "description", label: "Description", type: "markdown", max: 32_000 },
-  { key: "problem", label: "Problem (current state)", type: "markdown", max: 8_000 },
-  { key: "goal", label: "Goal (target state)", type: "markdown", max: 8_000 },
-  { key: "solution", label: "Solution (what was done)", type: "markdown", max: 8_000 },
+  { key: "problem", label: "Problem", type: "markdown", max: 8_000 },
+  { key: "goal", label: "Goal", type: "markdown", max: 8_000 },
+  { key: "solution", label: "Solution", type: "markdown", max: 8_000 },
   { key: "repro_steps", label: "Steps to reproduce", type: "markdown", max: 8_000 },
   { key: "acceptance_criteria", label: "Acceptance criteria", type: "markdown", max: 8_000 },
   { key: "card_type", label: "Type", type: "card_type", max: null },

@@ -44,6 +44,13 @@ describe('optional host daemon policy', () => {
   });
   it('shows a disconnected transport immediately', () =>
     expect(health(0, { connected: false }).state).toBe('yellow'));
+  it('lets an open connection decide, however long ago it was made', () => {
+    const owned = (patch: Partial<DaemonRuntime> = {}) =>
+      daemonHealth(settings, { ...runtime, ...patch }, null, 0, ['codex'], now + 86_400_000, true);
+    expect(owned()).toMatchObject({ state: 'green', reasons: [], presence_source: 'connection' });
+    expect(owned({ connected: false })).toMatchObject({ state: 'yellow', reasons: ['reconnecting'] });
+    expect(health()).not.toHaveProperty('presence_source');
+  });
   it('allows five minutes for installation', () => {
     const enabled = new Date(now).toISOString();
     expect(daemonHealth(settings, null, enabled, 0, [], now + 299_999).state).toBe('yellow');

@@ -1,4 +1,4 @@
-import { answerDraft, pick } from "./admin-fixtures";
+import { answerDraft, LEAVE, pick } from "./admin-fixtures";
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { FeedbackItem, FeedbackConfiguration } from '../src/lib/api/feedback';
@@ -155,6 +155,65 @@ test('the rarer steps ask for what they need and send only that', async ({ page 
     { expected_version: 3, component: 'installer' },
     { expected_version: 4, status: 'duplicate', duplicate_of: '00000000-0000-4000-8000-000000000012' },
   ]);
+});
+
+test('a refused step keeps its error to itself, and an outcome can be corrected later', async ({ page }) => {
+  const { writes } = await fixture(page);
+  let refuse = true;
+  await page.route(`**/admin/feedback/${id}`, (route) => refuse && route.request().method() === 'POST'
+    ? route.fulfill({ status: 503, json: { status: 'error', message: 'The database did not answer in time.' } })
+    : route.fallback());
+  await page.goto('/admin/reports');
+  await page.getByRole('button', { name: /Wrapper manifest parsing fails/ }).click();
+  const report = page.getByRole('dialog', { name: 'Wrapper manifest parsing fails' });
+  await report.getByRole('button', { name: 'Add note', exact: true }).click();
+  await report.getByLabel('Note', { exact: true }).fill('Seen again');
+  await report.getByRole('button', { name: 'Save note', exact: true }).click();
+  const failure = (step: string) => report.getByRole('form', { name: step, exact: true }).getByText('The database did not answer in time.');
+  await expect(failure('Add note')).toBeVisible();
+  await report.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await report.getByRole('button', { name: 'Resolve', exact: true }).click();
+  await expect(report.getByLabel('Resolution', { exact: true })).toBeFocused();
+  await expect(failure('Resolve')).toHaveCount(0);
+
+  refuse = false;
+  await report.getByLabel('Resolution', { exact: true }).fill('Corrected manifest parser');
+  await report.getByLabel('Fix reference', { exact: true }).fill('commit:abc123');
+  await report.getByLabel('Verification', { exact: true }).fill('Regression test passed');
+  await report.getByRole('button', { name: 'Mark as resolved', exact: true }).click();
+  // Without reopening it, which would forget the deployment too.
+  await report.getByRole('button', { name: 'More steps' }).click();
+  await page.getByRole('menuitem', { name: 'Correct the outcome…' }).click();
+  await expect(report.getByLabel('Resolution', { exact: true })).toHaveValue('Corrected manifest parser');
+  await report.getByLabel('Fix reference', { exact: true }).fill('commit:def456');
+  await report.getByRole('button', { name: 'Save outcome', exact: true }).click();
+  await expect(report.getByLabel('Fix reference', { exact: true })).toHaveCount(0);
+  expect(writes.map((w) => w.body)).toEqual([
+    { expected_version: 1, status: 'resolved', resolution: 'Corrected manifest parser', fix_ref: 'commit:abc123', verification: 'Regression test passed' },
+    { expected_version: 2, status: 'resolved', resolution: 'Corrected manifest parser', fix_ref: 'commit:def456', verification: 'Regression test passed' },
+  ]);
+});
+
+test('leaving the page asks before a new report is dropped', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/admin/reports');
+  await page.getByRole('button', { name: 'New report', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'New report' });
+  await sheet.getByLabel('Title', { exact: true }).fill('Missing MCP feature');
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await answerDraft(page, 'Discard the new report?', 'Keep editing');
+  await expect(sheet.getByLabel('Title', { exact: true })).toHaveValue('Missing MCP feature');
+  // Put aside, the draft is out of sight and still there.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole('link', { name: 'Overview', exact: true }).first().click();
+  await answerDraft(page, LEAVE, 'Keep editing');
+  await expect(page).toHaveURL(/\/admin\/reports$/);
+  await page.getByRole('button', { name: 'New report', exact: true }).click();
+  await expect(sheet.getByLabel('Title', { exact: true })).toHaveValue('Missing MCP feature');
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await answerDraft(page, 'Discard the new report?', 'Discard');
+  await expect(sheet).toHaveCount(0);
 });
 
 test('GitHub settings require explicit engine/model and persist automatic-publication opt-in without returning the token', async ({ page }) => {

@@ -12,8 +12,7 @@
   import MessageSearch from '#lib/components/portal/MessageSearch.svelte';
   import ServerStream from './ServerStream.svelte';
   import { parseKind, roomFilterOf, showsAgents, type KindFilter } from '#lib/agents/kind-filter.ts';
-  import { roomOptions, emptyRoomDraft, type RoomDraft } from '#lib/api/roomChats.ts';
-  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
+  import { roomOptions } from '#lib/api/roomChats.ts';
   import { tick, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import { MediaQuery } from "svelte/reactivity";
@@ -109,9 +108,7 @@
     await goto(url, { reset: false });
     if (!open) await tick().then(() => (document.getElementById('server-stream-row') ?? document.getElementById('shared-room-heading'))?.focus({ preventScroll: true }));
   }
-  $effect(()=>{if(selectedRoom&&!roomDrafts[selectedRoom])roomDrafts[selectedRoom]=emptyRoomDraft();});
   let newRoomOpen = $state(false), messageSearchOpen = $state(false), messageQuery = $state('');
-  let roomDrafts = $state<Record<string,RoomDraft>>({});
   async function selectRoom(id: string | null) {
     const previousRoom = selectedRoom;
     const url = shownUrl(); url.searchParams.delete('session'); url.searchParams.delete('remote'); url.searchParams.delete('stream');
@@ -208,7 +205,6 @@
   const GUTTER = "px-[min(1rem,5vw)] md:px-6 lg:px-8";
   const COLUMNS = "lg:grid-cols-[clamp(min(20rem,45%),26vw,26rem)_minmax(0,1fr)]";
 </script>
-<DraftGuard preserveOnSamePath dirty={conversationState.dirty || Object.values(roomDrafts).some((draft) => draft.text.trim().length > 0 || draft.uploads.length > 0)} />
 
 {#if sessions.isPending && !sessions.data && !roomData?.enabled}
   <div class="grid min-h-0 flex-1 {COLUMNS}">
@@ -280,8 +276,8 @@
       <section class="min-h-0 min-w-0 flex-col {host.selectedId || selectedRoom || streamOpen ? 'flex' : 'hidden lg:flex'}" aria-label="Conversation view">
         {#if streamOpen}
           <ServerStream onclose={() => selectStream(false)} />
-        {:else if selectedRoom && roomDrafts[selectedRoom]}
-          {#key selectedRoom}<RoomConversation id={selectedRoom} bind:draft={roomDrafts[selectedRoom]} onclose={()=>selectRoom(null)}/>{/key}
+        {:else if selectedRoom}
+          {#key selectedRoom}<RoomConversation id={selectedRoom} drafts={host.rooms} onclose={()=>selectRoom(null)}/>{/key}
         {:else if selected && host.shown}
           <DirectConversation
             agent={host.shown}

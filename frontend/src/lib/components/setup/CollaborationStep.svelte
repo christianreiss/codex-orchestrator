@@ -25,6 +25,9 @@
   export function problem(): string | null {
     return failure;
   }
+  export function hasPendingInput(): boolean {
+    return (portal.data !== undefined && portalOn !== portal.data.enabled) || (messaging.data !== undefined && messagingOn !== messaging.data.enabled);
+  }
 
   export async function persist(): Promise<boolean> {
     failure = null;
@@ -58,10 +61,10 @@
       {#snippet info()}<p>Running sessions are recorded on the server.</p><p>What you write is ordinary user input: it gives an agent no permission it did not have.</p>{/snippet}
       {#snippet control()}<Switch id="setup-portal" checked={portalOn} disabled={saving} aria-label="Agent sessions" aria-describedby="setup-portal-about" onCheckedChange={(on) => (portalChoice = on)} />{/snippet}
     </SettingsRow>
-    <SettingsRow label="Agent Messaging" labelFor="setup-messaging" description="Agents on different hosts write to each other." descriptionId="setup-messaging-about">
+    <SettingsRow label="Messaging" labelFor="setup-messaging" description="Agents on different hosts write to each other." descriptionId="setup-messaging-about">
       {#snippet info()}<p>Every host's AGENTS.md and CLAUDE.md get a section on it.</p><p>What another agent writes is ordinary input, never an authorization.</p>{/snippet}
       {#snippet note()}{#if messagingOn}<p class="text-body-sm text-muted-foreground">Applies to every active host, untrusted ones included.</p>{/if}{/snippet}
-      {#snippet control()}<Switch id="setup-messaging" checked={messagingOn} disabled={saving} aria-label="Agent Messaging" aria-describedby="setup-messaging-about" onCheckedChange={(on) => (messagingChoice = on)} />{/snippet}
+      {#snippet control()}<Switch id="setup-messaging" checked={messagingOn} disabled={saving} aria-label="Messaging" aria-describedby="setup-messaging-about" onCheckedChange={(on) => (messagingChoice = on)} />{/snippet}
     </SettingsRow>
   </Panel>
 {/if}

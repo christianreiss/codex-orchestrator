@@ -295,11 +295,11 @@ const settingsPage = (id: string): SettingsEntry => {
   return { id, label: item.label, description: item.description, icon: item.icon, href: item.route, keywords: item.keywords, item };
 };
 const SETTINGS_GROUP_ENTRY: Record<SettingsGroup, { description: string; icon: Component }> = {
-  hosts: { description: "DNS name check, new and inactive machines", icon: Server },
-  agents: { description: "What agents are told and may do, recovery and Chatty", icon: RadioTower },
-  terminal: { description: "Model picker, shorter command output, speech input", icon: SquareTerminal },
+  hosts: { description: "Joining and leaving", icon: Server },
+  agents: { description: "Permissions, recovery, Chatty", icon: RadioTower },
+  terminal: { description: "Model picker, output, speech", icon: SquareTerminal },
   rollout: { description: "How new versions reach the hosts", icon: CircleArrowUp },
-  retention: { description: "How long sessions and history are kept", icon: Archive },
+  retention: { description: "Sessions and history", icon: Archive },
 };
 const settingsGroup = (group: SettingsGroup): SettingsEntry => ({
   id: `settings-${group}`, label: SETTINGS_GROUP_LABEL[group], ...SETTINGS_GROUP_ENTRY[group], href: `/settings?group=${group}`, keywords: [], group,

@@ -18,7 +18,6 @@
   import * as Sheet from "#lib/components/ui/sheet/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { boardKeys, fetchCardDetail, fetchQuestions, runBoardWrite, type BoardMember, type BoardView, type CardDetail, type CardSummary, type QuestionView } from "#lib/api/board.ts";
-  import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import { formatTime } from "#lib/utils/format.ts";
   import BoardText from "./BoardText.svelte";
   import CardFacts from "./CardFacts.svelte";
@@ -84,7 +83,7 @@
   });
   $effect(() => {
     const current = card;
-    if (current) untrack(() => draft.follow(current));
+    untrack(() => (current ? draft.follow(current) : draft.clear()));
   });
 
   const TEXTS = CARD_FIELDS.filter((field) => field.type === "markdown");
@@ -109,12 +108,6 @@
     return () => clearTimeout(timer);
   });
 
-  async function requestClose() {
-    if (draft.busy) return;
-    if (draft.dirty && !(await askDiscard(`Discard your changes to card #${card?.number ?? ""}?`))) return;
-    if (card) draft.undo(card);
-    onClose();
-  }
 </script>
 
 {#snippet thread(question: QuestionView, answering = false)}
@@ -131,8 +124,9 @@
   />
 {/snippet}
 
-<DraftGuard dirty={draft.dirty} preserveOnSamePath />
-<Sheet.Root bind:open={() => open, (next) => { if (!next) requestClose(); }}>
+<!-- The card is its address: closing it, a link to another card and Back all leave it, and each asks once about whatever is unsaved. -->
+<DraftGuard dirty={draft.dirty} />
+<Sheet.Root bind:open={() => open, (next) => { if (!next && !draft.busy) onClose(); }}>
   <Sheet.Content side="right" class="flex w-full flex-col gap-6 sm:max-w-3xl" focusSelf>
     {#if !card}
       <Sheet.Header>
@@ -165,7 +159,7 @@
         </section>
       {/if}
 
-      <CardMoves {slug} {card} {board} {canManage} {nameOf} onChanged={refresh} waiting={forMe.length > 0} />
+      <CardMoves {slug} {card} {board} {nameOf} onChanged={refresh} waiting={forMe.length > 0} />
 
       <div class="grid gap-x-8 gap-y-6 md:grid-cols-[minmax(0,1fr)_14.5rem]">
         <section aria-label="Details" class="min-w-0 space-y-5">
@@ -194,7 +188,7 @@
           {#each running as question (question.id)}{@render thread(question)}{/each}
         </section>
       {/if}
-      <div class="border-t pt-6"><CardTalk {slug} {card} {members} {me} {nameOf} onChanged={refresh} /></div>
+      <div class="border-t pt-6">{#key card.id}<CardTalk {slug} {card} {members} {me} {nameOf} onChanged={refresh} />{/key}</div>
 
       <div class="space-y-1 border-t pt-4 *:has-[[aria-expanded=true]]:pb-5">
         {#if settled.length}<MoreOptions label="Answered questions" summary={String(settled.length)}>{#each settled as question (question.id)}{@render thread(question)}{/each}</MoreOptions>{/if}

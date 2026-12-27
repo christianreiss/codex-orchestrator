@@ -1,7 +1,7 @@
 ---
 title: Activity
-section: Admin workspace
-order: 230
+section: System
+order: 510
 summary: What changed in the fleet and who did it, how to find one change, and what the server records about it.
 sources: frontend/src/routes/(activity)/activity/+page.svelte, frontend/src/lib/components/logs/ActivityTimeline.svelte, frontend/src/lib/components/logs/ActivityEntry.svelte, frontend/src/lib/components/logs/activity-text.ts, frontend/src/lib/legacy-admin-routes.ts, api/src/routes/admin/overview/index.ts, api/src/services/secrets.ts
 ---

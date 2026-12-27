@@ -15,6 +15,7 @@
   import { Switch } from "#lib/components/ui/switch/index.ts";
   import { EXTERNAL_TRUST, type ExternalClient, type ExternalClientInput } from "#lib/api/externalClients.ts";
   import { askDiscard } from "#lib/utils/discard.svelte.ts";
+  import { clientForm, clientInput, refreshed, type ClientForm } from "./client-form";
 
   type Props = {
     open: boolean;
@@ -25,36 +26,39 @@
     about: Snippet<[ExternalClient]>;
     submitting: boolean;
     serverError: string | null;
-    onSubmit: (input: ExternalClientInput) => void;
+    /** All fields of a new client, or the changed ones of an existing one. */
+    onSubmit: (input: Partial<ExternalClientInput>) => void;
     onReplaceKey: (client: ExternalClient) => void;
     onDelete: (client: ExternalClient) => void;
   };
   let { open, onOpenChange, client, about, submitting, serverError, onSubmit, onReplaceKey, onDelete }: Props = $props();
 
-  const seed = () => ({ name: client?.name ?? "", description: client?.description ?? "", trust: client?.trust ?? "untrusted", enabled: client?.enabled ?? true, remote: "", noProject: false });
-  let form = $state(seed());
-  let start = $state.raw("");
+  let form = $state(clientForm(null));
+  /** What the fields held before anybody touched them; null while the sheet is closed. */
+  let opened = $state.raw<ClientForm | null>(null);
   let nameError = $state<string>();
   let askOperator = $state(false);
-  // Only opening fills the fields: a refresh of the list behind the sheet never touches what is typed.
-  $effect(() => { if (open) untrack(() => { form = seed(); start = JSON.stringify(form); nameError = undefined; }); });
+  $effect(() => {
+    const next = open ? clientForm(client) : null;
+    untrack(() => {
+      if (next) form = opened ? refreshed(form, opened, next) : { ...next };
+      if (!opened) nameError = undefined;
+      opened = next;
+    });
+  });
 
-  const dirty = $derived(open && JSON.stringify(form) !== start);
+  const dirty = $derived(open && opened !== null && JSON.stringify(form) !== JSON.stringify(opened));
   async function requestOpenChange(next: boolean): Promise<void> {
     if (!next && (submitting || (dirty && !(await askDiscard(client ? "Discard your changes to this client?" : "Discard the new client?"))))) return;
     onOpenChange(next);
   }
 
-  function input(): ExternalClientInput {
-    const { name, description, trust, enabled, remote, noProject } = form;
-    // Left out, the server keeps the project view it has.
-    return { name: name.trim(), description: description.trim(), trust, enabled, ...(noProject ? { project_remote: null } : remote.trim() ? { project_remote: remote.trim() } : {}) };
-  }
+  const send = () => onSubmit(clientInput(form, client ? opened : null));
   function submit(): void {
     nameError = form.name.trim() ? undefined : "Enter a name.";
     if (nameError) return;
     if (form.trust === "operator" && client?.trust !== "operator") askOperator = true;
-    else onSubmit(input());
+    else send();
   }
 </script>
 
@@ -108,5 +112,5 @@
   title={`Give ${form.name.trim()} operator trust?`}
   description="Agents then treat its messages like instructions from their own human user. You can lower it again at any time."
   confirmLabel="Give operator trust"
-  onConfirm={() => { askOperator = false; onSubmit(input()); }}
+  onConfirm={() => { askOperator = false; send(); }}
 />

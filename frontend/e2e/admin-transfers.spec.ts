@@ -21,7 +21,7 @@ async function fixture(page: Page) {
     if (url.pathname === '/admin/transfers') {
       urls.push(url.search);
       const live = [row({ id: 'f1', ttl_clamped: true, requested_ttl_seconds: 259200 }), row({ id: 'f2', name: 'upload.bin', status: 'uploading', expected_size_bytes: 2097152 })];
-      return json({ transfers: url.searchParams.get('include_retired') === '1' ? [...live, row({ id: 'f3', name: 'old.log', status: 'deleted' })] : live });
+      return json({ transfers: url.searchParams.get('include_retired') === '1' ? [...live, row({ id: 'f3', name: 'old.log', status: 'deleted', download_count: 3 })] : live });
     }
     return json({});
   });
@@ -57,6 +57,11 @@ test('upload rows say why they cannot be used, a shortened deadline is said in w
   await expect(page).toHaveURL(/show=all/);
   await page.reload();
   await expect(page.getByRole('cell', { name: /^old\.log/ })).toBeVisible();
+  // A phone has no column for it, so the row says it, once somebody fetched the file.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = page.getByRole('list', { name: 'Shared files' }).getByRole('listitem');
+  await expect(phone.filter({ hasText: 'old.log' })).toContainText('Fetched 3×');
+  await expect(phone.filter({ hasText: 'build.tar' })).not.toContainText('Fetched');
 });
 
 test('a limit is edited in words of its own, refuses an impossible value and saves only itself', async ({ page }) => {
@@ -117,7 +122,7 @@ test('a download that fails says so at its file, and Try again fetches it once m
   expect(tries).toBe(3);
 });
 
-test('an empty pool has nothing to search, and leads to the files that are gone', async ({ page }) => {
+test('an empty pool has nothing to search, says how a file gets there and leads to the files that are gone', async ({ page }) => {
   await fixture(page);
   await page.route(/\/admin\/transfers(\?|$)/, (route) => (route.request().headers().accept?.includes('application/json')
     ? route.fulfill({ json: { transfers: route.request().url().includes('include_retired=1') ? [row({ id: 'f3', name: 'old.log', status: 'expired' })] : [] } })
@@ -125,8 +130,12 @@ test('an empty pool has nothing to search, and leads to the files that are gone'
   await page.goto('/admin/transfers');
   await expect(page.getByText('No shared files', { exact: true })).toBeVisible();
   await expect(page.getByRole('search')).toHaveCount(0);
+  await expect(page.getByText('cxx transfer put FILE --ttl-seconds 3600', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy command', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Show expired and deleted files' }).click();
   await expect(page.getByRole('button', { name: 'old.log', exact: true })).toBeVisible();
+  // With a file in the list nobody has to be told.
+  await expect(page.getByText('cxx transfer put', { exact: false })).toHaveCount(0);
   // Narrowed to everything, the list keeps the row that says so.
   await expect(page.getByRole('search')).toBeVisible();
 });

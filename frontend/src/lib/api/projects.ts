@@ -97,6 +97,8 @@ export const fetchNotes = (slug: string): Promise<{ project: string; notes: Proj
 export interface NotePayload {
   header: string;
   body: string;
+  /** The note's `updated_at` as it was read: a note changed since is not replaced (409 `project_note_conflict`). */
+  expected_updated_at?: string | null;
 }
 
 export const createNote = (slug: string, payload: NotePayload) =>
@@ -231,6 +233,8 @@ export interface FilePayload {
   mime_type?: string | null;
   description?: string | null;
   content: string;
+  /** The file's `content_sha256` as it was read: contents changed since are not replaced (409 `project_file_conflict`). */
+  expected_sha256?: string | null;
 }
 
 /**

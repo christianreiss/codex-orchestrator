@@ -8,7 +8,7 @@
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import type { BoardColumn } from "#lib/api/board.ts";
   import { BoardSave } from "./board-save.svelte.ts";
-  import { LANE_KINDS, LANE_ROLES, laneKey } from "./setting-words.ts";
+  import { LANE_KINDS, LANE_ROLES, laneEdited, laneKey, type LaneEdit } from "./setting-words.ts";
 
   type Props = {
     slug: string;
@@ -17,22 +17,23 @@
     columns: readonly BoardColumn[];
     /** The board's template fixes everything but title and limit. */
     fixed?: boolean;
-    dirty?: boolean;
+    /** What was typed and what it started from. The list holds it: a folded row has no editor. */
+    edit?: LaneEdit;
     onSaved: () => void;
   };
-  let { slug, column, columns, fixed = false, dirty = $bindable(false), onSaved }: Props = $props();
+  let { slug, column, columns, fixed = false, edit = $bindable(), onSaved }: Props = $props();
   const uid = $props.id();
 
   const stored = $derived({
     title: column?.title ?? "", wip: column?.wip_limit ? String(column.wip_limit) : "", kind: column?.kind ?? "work",
     next: column?.next ?? "", roles: [...(column?.allowed_roles ?? [])], meaning: column?.meaning ?? "", key: "",
   });
-  let draft = $state(untrack(() => structuredClone($state.snapshot(stored))));
-  /** What the draft started from: a change somebody else saves meanwhile is not taken for one's own. */
-  let start = $state.raw(untrack(() => JSON.stringify(stored)));
-  const changed = $derived(JSON.stringify(draft) !== start);
-  $effect(() => { dirty = changed; });
-  function reset() { draft = structuredClone($state.snapshot(stored)); start = JSON.stringify(stored); save.reset(); }
+  /** The draft remembers what it started from: a change somebody else saves meanwhile is not taken for one's own. */
+  const fresh = (): LaneEdit => ({ draft: $state.snapshot(stored), start: JSON.stringify(stored) });
+  untrack(() => { if (!laneEdited(edit)) edit = fresh(); });
+  const draft = $derived(edit!.draft);
+  const changed = $derived(laneEdited(edit));
+  function reset() { edit = fresh(); save.reset(); }
 
   const save = new BoardSave();
   let restOpen = $state(false);
@@ -43,7 +44,7 @@
   const summary = $derived([LANE_KINDS.find((kind) => kind.value === draft.kind)?.label, draft.next && `then ${columns.find((entry) => entry.key === draft.next)?.title ?? draft.next}`, draft.roles.join(", ")].filter(Boolean).join(" · "));
 
   async function submit() {
-    const was = JSON.parse(start) as typeof draft;
+    const was = JSON.parse(edit!.start) as LaneEdit["draft"];
     const input: Record<string, unknown> = column ? { column: column.key } : { key };
     const set = (name: string, now: unknown, before: unknown) => { if (!column || JSON.stringify(now) !== JSON.stringify(before)) input[name] = now; };
     const limit = (text: string) => (String(text ?? "").trim() ? Number(text) : null);
@@ -56,7 +57,7 @@
       set("allowed_roles", draft.roles.length ? draft.roles : null, was.roles.length ? was.roles : null);
     }
     if ((await save.run("board_column_upsert", { slug, ...input })) === null) return;
-    start = JSON.stringify(draft);
+    edit!.start = JSON.stringify(draft);
     onSaved();
   }
 </script>

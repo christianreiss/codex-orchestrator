@@ -44,7 +44,7 @@ The sidebar stays quiet while nothing needs you. Otherwise it shows:
 - An amber number beside **Hosts**, **Agents** or **Projects**: hosts that ask for access, agents, or questions that wait for you. The Overview lists the same things under *Needs you*.
 - A number beside **Feedback**: amber for reports that need your decision, grey for open reports nobody has taken yet.
 - **Reconnecting** at the foot: live updates were interrupted and come back by themselves. **Updates paused** does not: reload the page.
-- **Open to all until 14:30** at the foot: every untrusted host may fetch sign-ins until then. Click it to close access early.
+- **All hosts open until 14:30** at the foot: every untrusted host may fetch sign-ins until then. Click it to close access early.
 
 Below that are **Ask Chatty**, your account menu, this manual and the switch between light, dark and system appearance.
 
@@ -71,7 +71,7 @@ When the console opens it asks `GET /admin/auth/status` who is signed in and goe
 ## Where to start reading
 
 1. [Architecture at a glance](/admin/manual/architecture): how requests flow through the app.
-2. [Installing and bootstrapping](/admin/manual/install): the installer `bin/install.sh`, the nine-step setup wizard and how hosts come online. Read this one first if you are in the middle of setup: it says which two steps block and why you should not skip Fleet defaults.
+2. [Installing and bootstrapping](/admin/manual/install): the installer `bin/install.sh`, the nine-step setup wizard and how hosts come online. Read this one first if you are in the middle of setup: it says which two steps block and why Fleet defaults has no Skip.
 3. [Hosts](/admin/manual/hosts): add your first machine.
 
 After that, read the article of the page you are on. The search finds articles by their name and summary first, then those that only mention your words.

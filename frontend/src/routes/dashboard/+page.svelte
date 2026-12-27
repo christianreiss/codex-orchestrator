@@ -130,22 +130,22 @@
   const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
 
   // One outage, said once (must-fix 7): when every read this page makes has failed and none has data
-  // to show, the server is down for all of them. One page-level failure names it and what is not
-  // shown, with one Retry; the sections make no claims of their own.
+  // to show, the server is down for all of them. One page-level failure names it with one Retry, and
+  // the sections make no claims of their own. What Needs you did load stays above it.
   const failedHard = (q: { isError: boolean; data: unknown; error: unknown }) => q.isError && q.data === undefined && !accessDenied(q.error);
   const outage = $derived.by(() => {
     const reads = [overview, accounts, runner, ...(auth.can("hosts.read") ? [hosts] : []), ...(auth.can("agent_portal.read") ? [sessions] : [])];
-    if (!reads.every(failedHard) || needs.list.rows.length > 0) return null;
+    if (!reads.every(failedHard)) return null;
     return errorText(overview.error) ?? "the server returned no reason";
   });
   // Every read refused for the same capability: "No access" once under the title, not once per
   // section (INT-7). A refusal does not change on retry, so there is no Retry and no Refresh.
   const refused = $derived.by(() => {
-    // "Every read refused": a Needs-you signal that answered keeps the page's sections, each
-    // saying No access where its own read was refused.
-    if (outage || needs.list.rows.length > 0 || needs.list.failed.length > 0 || needs.list.answered > 0 || needs.list.pending) return null;
+    if (outage || needs.list.failed.length > 0 || needs.list.pending) return null;
     return sharedDenial([overview, accounts, runner, ...(auth.can("hosts.read") ? [hosts] : []), ...(auth.can("agent_portal.read") ? [sessions] : [])]);
   });
+  const blocked = $derived(outage !== null || refused !== null);
+  const showWorking = $derived(sessions.data?.enabled || (sessions.isPending && auth.can("agent_portal.read")));
   let retrying = $state(false);
   async function retryAll() {
     retrying = true;
@@ -158,11 +158,11 @@
   }
 </script>
 
-<PageShell title="Overview" verdict={outage || refused ? null : verdict} inlineActions phoneVerdict="lead">
+<PageShell title="Overview" verdict={blocked ? null : verdict} inlineActions phoneVerdict="lead">
   {#snippet actions()}
     <!-- The page keeps itself current. Only while live updates are missing does it offer Refresh; during an outage the
          outage block's Retry is the page's one retry control (INT-7). -->
-    {#if $updatesMissing && !outage && !refused}
+    {#if $updatesMissing && !blocked}
       <IconAction label="Refresh" onclick={refresh} disabled={refreshing}>
         <RefreshCw class={refreshing ? "animate-spin" : ""} aria-hidden="true" />
         {#snippet tip()}{#if refreshing}Refreshing…{:else if updatedAt}Updated <Timestamp value={updatedAt} live />{:else}Refresh{/if}{/snippet}
@@ -175,56 +175,60 @@
     {/if}
   {/snippet}
 
-  {#if outage}
-    <div data-testid="overview-outage">
-      <StateBlock state="error" message={`Could not load the Overview: ${outage.replace(/\.$/, "")}.`} onRetry={retryAll} busy={retrying} />
-      <p class="mt-2 text-body-sm text-muted-foreground">Nothing is shown here until the server answers.</p>
-    </div>
-  {:else if refused}
-    <div data-testid="overview-denied">
-      <StateBlock state="denied" capability={refused.capability} />
-    </div>
-  {:else}
-  <div class="flex flex-col gap-8">
-    <div class="flex flex-col gap-3">
-      <NeedsYou {needs} {hotPaces} />
-      <CapacityNotice />
-      <OnboardingNotice />
-    </div>
-
-    {#if allDisabled}
-      <Section id="usage" title="Usage">
-        <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Turn an engine on to see its usage and run agents.">
-          {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
-        </StateBlock>
-      </Section>
-    {:else}
-      <Section id="usage" title="Usage">
-        {#snippet actions()}
-          {#if !accessDenied(accounts.error)}<MoreLink href={resolve("accounts")} label="All accounts" />{/if}
-        {/snippet}
-        <EngineQuota
-          accounts={accountRows}
-          loading={accounts.isPending}
-          error={accounts.isError ? loadFailure(accounts.error, accountRows ? "Could not refresh accounts" : "Could not load provider accounts") : null}
-          onRetry={() => accounts.refetch()}
-        />
-      </Section>
+  <div class={["flex flex-col", blocked ? "gap-4" : "gap-8"]}>
+    {#if !blocked || needs.list.rows.length || needs.list.notices.length}
+      <div class="flex flex-col gap-3">
+        <NeedsYou {needs} {hotPaces} rowsOnly={blocked} />
+        {#if !blocked}
+          <CapacityNotice />
+          <OnboardingNotice />
+        {/if}
+      </div>
     {/if}
 
-    <div class="grid grid-cols-1 gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:items-start">
-      {#if sessions.data?.enabled || (sessions.isPending && auth.can("agent_portal.read"))}
-        <Section id="working" title="Working now">
-          {#snippet actions()}<MoreLink href={resolve("agents")} label="All agents" />{/snippet}
-          {#if sessions.data}<WorkingNow sessions={sessions.data.sessions ?? []} />
-          {:else}<Panel class="px-4"><StateBlock state="loading" message="Loading the agents" rows={3} lines={2} /></Panel>{/if}
+    {#if outage}
+      <div data-testid="overview-outage">
+        <StateBlock state="error" message={`Could not load the Overview: ${outage.replace(/\.$/, "")}.`} onRetry={retryAll} busy={retrying} />
+      </div>
+    {:else if refused}
+      <div data-testid="overview-denied">
+        <StateBlock state="denied" capability={refused.capability} />
+      </div>
+    {:else}
+      {#if allDisabled}
+        <Section id="usage" title="Usage">
+          <StateBlock state="disabled" message="All engines are off" description="Turn an engine on to see its usage and run agents.">
+            {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
+          </StateBlock>
+        </Section>
+      {:else}
+        <Section id="usage" title="Usage">
+          {#snippet actions()}
+            {#if !accessDenied(accounts.error)}<MoreLink href={resolve("accounts")} label="All accounts" />{/if}
+          {/snippet}
+          <EngineQuota
+            accounts={accountRows}
+            loading={accounts.isPending}
+            error={accounts.isError ? loadFailure(accounts.error, accountRows ? "Could not refresh accounts" : "Could not load provider accounts") : null}
+            onRetry={() => accounts.refetch()}
+          />
         </Section>
       {/if}
-      <Section id="fleet" title="Fleet">
-        <!-- Usage names its own failed accounts read with Retry; the row says "—" for it. The credential check names its own. -->
-        <FleetStrip namedElsewhere={allDisabled ? [] : ["accounts"]} />
-      </Section>
-    </div>
+
+      <!-- Fleet alone takes the whole width: beside nothing it would leave a hole. -->
+      <div class={["grid grid-cols-1 gap-x-8 gap-y-8", showWorking && "lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:items-start"]}>
+        {#if showWorking}
+          <Section id="working" title="Working now">
+            {#snippet actions()}<MoreLink href={resolve("agents")} label="All agents" />{/snippet}
+            {#if sessions.data}<WorkingNow sessions={sessions.data.sessions ?? []} />
+            {:else}<Panel class="px-4"><StateBlock state="loading" message="Loading the agents" rows={3} lines={2} /></Panel>{/if}
+          </Section>
+        {/if}
+        <Section id="fleet" title="Fleet">
+          <!-- Usage names its own failed accounts read with Retry; the row says "—" for it. The credential check names its own. -->
+          <FleetStrip namedElsewhere={allDisabled ? [] : ["accounts"]} />
+        </Section>
+      </div>
+    {/if}
   </div>
-  {/if}
 </PageShell>

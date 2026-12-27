@@ -1,7 +1,7 @@
 ---
 title: Plans
-section: Fleet operations
-order: 385
+section: Automation
+order: 220
 summary: Durable work plans for long agent tasks: switching plans on, what you see, answering decisions and closing a plan.
 tags: [plans, agents, decisions, resources, ledger, coordination]
 sources: api/src/services/plans.ts, api/src/services/plans/, api/src/services/mcp-tools/plans.ts, api/src/routes/admin/plans.ts, frontend/src/routes/(coordination)/plans/+page.svelte, frontend/src/routes/(coordination)/plans/[id]/+page.svelte, docs/plans.md
@@ -66,7 +66,8 @@ The page updates by itself.
 
 ## Steps, checks and reviews
 
-A step opens to its goal, result, branch and commits, checks, review and its own journal.
+A step opens to its goal, result, agent, branch and commits, checks, review and its own
+journal.
 It is done when it is **accepted**: by the coordinator, by a reviewing agent or by you.
 The review says how independent it was: **proven** (a different agent), **declared** (a
 subagent of the coordinator) or **human** (you). A **check** is what an agent says it ran.
@@ -98,7 +99,8 @@ recommendation. Some steps may wait for it.
   another answer in the portal, the decisions stay in the console only.
 
 An answer counts in both places, and the waiting steps go on at once. If a question is
-closed without an answer, the decision goes back to the agent.
+closed without an answer, the decision goes back to the agent. What a closed plan left
+open stays readable under **Never answered**.
 
 ## Resources
 

@@ -4,7 +4,7 @@
   import { toast } from "svelte-sonner";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import type { ArtifactStorePayload, ArtifactView } from "#lib/api/types.ts";
+  import type { ArtifactView } from "#lib/api/types.ts";
   import { Fact, Facts, PageShell, StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
@@ -12,8 +12,10 @@
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { CLAUDE_MODELS, INHERIT_MODEL, SUBAGENT_COLORS } from "#lib/constants/models.ts";
-  import { asString, asStringArray } from "#lib/utils/artifact.ts";
   import DocumentFrame from "./DocumentFrame.svelte";
+  import { isStaleSave } from "./arrival";
+  import { artifactFields, readArtifact, type ArtifactDraft } from "./artifact-draft";
+  import { DocumentDraft } from "./document-draft.svelte";
   import { splitTools, writeHead } from "./frontmatter";
   import { ARTIFACT_APIS, DOC_LISTS, capitalized, libraryListHref, type ArtifactTypeId } from "./library-types";
 
@@ -25,79 +27,61 @@
   const refresh = () => void qc.invalidateQueries({ queryKey: [...cfg.keys.all] });
   const query = createQuery<ArtifactView>(() => ({ queryKey: cfg.keys.detail(slug), queryFn: () => cfg.api.get(slug) }));
 
-  type Draft = { body: string; description: string; model: string; color: string; tools: string; argumentHint: string };
-  let draft = $state<Draft>({ body: "", description: "", model: INHERIT_MODEL, color: "", tools: "", argumentHint: "" });
-  let stored = $state<Draft | null>(null);
-  const dirty = $derived(!!stored && JSON.stringify(draft) !== JSON.stringify(stored));
-
-  // Once: a refresh behind the editor never replaces what is being written.
-  $effect(() => {
-    const data = query.data;
-    if (!data || stored) return;
-    draft = {
-      body: data.body ?? "",
-      description: data.description ?? "",
-      model: data.model || INHERIT_MODEL,
-      color: asString(data.frontmatter?.color),
-      tools: asStringArray(type === "commands" ? data.frontmatter?.allowed_tools : data.frontmatter?.tools).join(", "),
-      argumentHint: asString(data.frontmatter?.argument_hint),
-    };
-    stored = $state.snapshot(draft);
-  });
+  const doc: DocumentDraft<ArtifactDraft> = new DocumentDraft(
+    { body: "", description: "", model: "", color: "", tools: "", argumentHint: "" },
+    () => query.data,
+    (data: ArtifactView) => ({ value: readArtifact(type, data), revision: data.revision }),
+    () => save.isPending || query.isFetching,
+  );
+  const draft = $derived(doc.draft);
 
   const tools = $derived(splitTools(draft.tools));
-  const model = $derived(draft.model === INHERIT_MODEL ? undefined : draft.model);
   const hasModel = $derived(type !== "output-styles");
   const hasTools = $derived(type === "subagents" || type === "commands");
   const head = $derived(
-    type === "subagents" ? writeHead({ name: slug, description: draft.description, model, color: draft.color, tools })
-      : type === "commands" ? writeHead({ description: draft.description, "argument-hint": draft.argumentHint, model, "allowed-tools": tools })
+    type === "subagents" ? writeHead({ name: slug, description: draft.description, model: draft.model, color: draft.color, tools })
+      : type === "commands" ? writeHead({ description: draft.description, "argument-hint": draft.argumentHint, model: draft.model, "allowed-tools": tools })
         : writeHead({ name: slug, description: draft.description }),
   );
-  const modelLabel = $derived(CLAUDE_MODELS.find((entry) => entry.value === draft.model)?.label ?? draft.model);
+  const modelLabel = $derived(CLAUDE_MODELS.find((entry) => entry.value === (draft.model || INHERIT_MODEL))?.label ?? draft.model);
 
-  // Storing a deleted slug revives it, so restoring is a save as well.
   const save = createMutation(() => ({
     mutationFn: async () => {
-      const sent = $state.snapshot(draft);
-      const payload: ArtifactStorePayload = { slug, description: sent.description };
-      if (hasModel) payload.model = model;
-      if (type === "subagents") Object.assign(payload, { color: sent.color || undefined, tools });
-      if (type === "commands") Object.assign(payload, { argument_hint: sent.argumentHint || undefined, allowed_tools: tools });
-      payload.body = sent.body;
-      await cfg.api.store(payload);
-      return sent;
+      const sent = $state.snapshot(doc.draft);
+      const { revision } = await cfg.api.store({ slug, ...artifactFields(type, sent, doc.base?.value ?? sent), expected_revision: doc.base?.revision });
+      return { sent, revision };
     },
-    onSuccess: (sent) => { stored = sent; refresh(); },
+    meta: { inlineError: true },
+    onSuccess: ({ sent, revision }) => { doc.saved(sent, revision); refresh(); },
+    onError: async (error) => { if (isStaleSave(error)) await query.refetch(); },
   }));
+  const restore = createMutation(() => ({ mutationFn: () => DOC_LISTS[type].restore(slug), onSuccess: refresh }));
   const remove = createMutation(() => ({
     mutationFn: () => cfg.api.delete(slug),
     onSuccess: () => {
       toast.success(`${capitalized(singular)} "${slug}" deleted`);
-      stored = $state.snapshot(draft);
+      doc.undo();
       refresh();
       void goto(resolve(libraryListHref(type).slice(1)));
     },
   }));
 </script>
 
-{#if query.isLoading || (query.data && !stored)}
-  <PageShell title={slug}><StateBlock state="loading" message="Loading the {singular}" rows={8} /></PageShell>
-{:else if query.isError}
+{#if !doc.base && query.isError}
   <PageShell title={slug}><StateBlock state="error" cause={query.error} message={`Could not load this ${singular}: ${query.error.message}`} onRetry={() => void query.refetch()} /></PageShell>
+{:else if !doc.base}
+  <PageShell title={slug}><StateBlock state="loading" message="Loading the {singular}" rows={8} tail={false} /></PageShell>
 {:else}
   <DocumentFrame
-    {singular}
+    {singular} {doc} {query} {save}
     title={query.data?.display_name || slug}
     bind:text={draft.body}
     textId="artifact-body"
     textLabel="{capitalized(singular)} body"
+    placeholder="What should it do? Write it in Markdown."
     {head}
     deletedAt={query.data?.deleted_at}
-    {dirty} pending={save.isPending} saved={save.isSuccess} error={save.error}
-    onSave={() => save.mutate()}
-    onUndo={() => { if (stored) draft = $state.snapshot(stored); }}
-    onRestore={() => save.mutate()} restoring={save.isPending}
+    onRestore={() => restore.mutate()} restoring={restore.isPending}
     onDelete={() => remove.mutate()} deleting={remove.isPending}
   >
     {#snippet details({ editable })}
@@ -116,7 +100,7 @@
               </FormField>
             {/if}
             {#if hasModel}
-              <FormField id="fm-model" label="Model"><ModelSelect id="fm-model" class="w-full" bind:value={draft.model} options={CLAUDE_MODELS} label="Model" placeholder="Inherit" fallback={INHERIT_MODEL} /></FormField>
+              <FormField id="fm-model" label="Model"><ModelSelect id="fm-model" class="w-full" bind:value={() => draft.model || INHERIT_MODEL, (model) => (draft.model = model === INHERIT_MODEL ? "" : model)} options={CLAUDE_MODELS} label="Model" placeholder="Inherit" fallback={INHERIT_MODEL} /></FormField>
             {/if}
             {#if type === "subagents"}
               <FormField id="fm-color" label="Color"><SimpleSelect id="fm-color" class="w-full justify-between" bind:value={draft.color} options={[{ value: "", label: "None" }, ...SUBAGENT_COLORS.map((color) => ({ value: color, label: capitalized(color) }))]} /></FormField>

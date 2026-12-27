@@ -193,7 +193,8 @@ test("Overview: a 403 reads No access once per cell, with no Retry and no link t
   await installFixtures(page);
   const deny = (route: import("@playwright/test").Route) =>
     route.request().resourceType() === "document" ? route.fallback() : route.fulfill({ status: 403, json: { status: "error", message: "Forbidden", required_capability: "settings.read" } });
-  for (const path of ["**/admin/hosts", "**/admin/accounts", "**/admin/agent-sessions", "**/admin/overview", "**/admin/runner", "**/admin/accounts/pace*"]) await page.route(path, deny);
+  // One read of the page still answers: with every one refused it would say so once, in place of the sections.
+  for (const path of ["**/admin/hosts", "**/admin/accounts", "**/admin/agent-sessions", "**/admin/runner", "**/admin/accounts/pace*"]) await page.route(path, deny);
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   const band = page.getByTestId("fleet-health");
@@ -256,7 +257,7 @@ async function setupAt(page: Page, step: string) {
 test("Setup credentials: one description, a visible-label hint, plain badge and a subscription default", async ({ page }) => {
   await setupAt(page, "auth");
   const main = page.locator("main");
-  await expect(main.getByRole("heading", { name: "Add your engines' credentials", exact: true })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Add your accounts", exact: true })).toBeVisible();
   // The step description and the intro say different things, not the same sentence twice.
   expect(await main.getByText("One per engine", { exact: false }).count()).toBe(1);
   // The hint names no button the user cannot see yet.

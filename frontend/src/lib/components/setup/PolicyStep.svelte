@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * The operator's own rules for every agent. A complete default policy is installed on every boot, so there
-   * is nothing to assemble here: the text is added to it, and nothing is written unless somebody types.
+   * The operator's own rules for every agent. Complete standard rules are installed on every boot, so there
+   * is nothing to assemble here: the text is added to them, and nothing is written unless somebody types.
+   * Rules that were written by hand have no such place, so the step only says where they are changed.
    */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { agentsApi } from "#lib/api/agents.ts";
@@ -17,17 +18,11 @@
   const composition = $derived(doc.data?.builder_state ?? null);
   /** The builder's own names, so this list and Library › Agent rules agree. */
   const labels = $derived(new Map((doc.data?.builder_catalog?.modules ?? []).map((item) => [item.id, item.label] as const)));
-  const modules = $derived((composition?.enabled_modules ?? []).map((id) => labels.get(id) ?? id.replace(/_/g, " ")));
+  const parts = $derived((composition?.enabled_modules ?? []).map((id) => labels.get(id) ?? id.replace(/_/g, " ")));
 
-  let houseRules = $state("");
-  let loaded = false;
-  $effect(() => {
-    const current = composition?.custom_instructions;
-    if (!loaded && typeof current === "string") {
-      houseRules = current;
-      loaded = true;
-    }
-  });
+  const stored = $derived(composition?.custom_instructions ?? "");
+  /** What the operator typed; `null` follows the server. */
+  let typed = $state<string | null>(null);
 
   let saving = $state(false);
   let failure = $state<string | null>(null);
@@ -37,19 +32,25 @@
   export function problem(): string | null {
     return failure;
   }
+  export function hasPendingInput(): boolean {
+    return typed !== null && typed !== stored;
+  }
+  export function byHand(): boolean {
+    return doc.data !== undefined && !composition;
+  }
 
   /** No-ops unless the operator edited the text. */
   export async function persist(): Promise<boolean> {
     failure = null;
-    if (!composition || !loaded || houseRules === (composition.custom_instructions ?? "")) return true;
+    if (!composition || typed === null || typed === stored) return true;
     saving = true;
     try {
-      const next: AgentPolicyComposition = { ...composition, custom_instructions: houseRules };
+      const next: AgentPolicyComposition = { ...composition, custom_instructions: typed };
       await agentsApi.store({ composition: next });
       void qc.invalidateQueries({ queryKey: ["agents"] });
       return true;
     } catch (err) {
-      failure = err instanceof Error ? err.message : "The policy could not be saved.";
+      failure = err instanceof Error ? err.message : "The agent rules could not be saved.";
       return false;
     } finally {
       saving = false;
@@ -58,19 +59,21 @@
 </script>
 
 {#if doc.isError && !doc.data}
-  <StateBlock state="error" cause={doc.error} message="Could not load the fleet policy: {doc.error.message}" onRetry={() => void doc.refetch()} />
-{:else if doc.isLoading}
-  <StateBlock state="loading" rows={3} message="Loading the fleet policy" />
+  <StateBlock state="error" cause={doc.error} message="Could not load the agent rules: {doc.error.message}" onRetry={() => void doc.refetch()} />
+{:else if !doc.data}
+  <StateBlock state="loading" rows={3} message="Loading the agent rules" />
+{:else if !composition}
+  <p class="text-body">Change them under <a href={resolve("library/agent-rules")} class="link">Library › Agent rules</a>.</p>
 {:else}
   <div class="space-y-4">
     <div class="space-y-1.5">
-      <Label for="setup-house-rules">House rules (optional)</Label>
-      <Textarea id="setup-house-rules" data-first class="h-40 text-body" placeholder="Deploy conventions, naming, which environments are off limits." bind:value={houseRules} />
+      <Label for="setup-custom-instructions">Custom instructions (optional)</Label>
+      <Textarea id="setup-custom-instructions" data-first class="h-40 text-body" placeholder="Deploy conventions, naming, which environments are off limits." bind:value={() => typed ?? stored, (next) => (typed = next ?? "")} />
     </div>
-    {#if modules.length > 0}
-      <MoreOptions label="What it already covers" summary="{modules.length} modules">
-        <ul class="columns-1 gap-6 space-y-1 text-body-sm text-muted-foreground sm:columns-2">{#each modules as label (label)}<li>{label}</li>{/each}</ul>
-        <p class="text-body-sm text-muted-foreground">Edit it any time under <a href={resolve("library/agent-rules")} class="link">Library › Agent rules</a>.</p>
+    {#if parts.length > 0}
+      <MoreOptions label="What is already covered" summary="{parts.length} parts">
+        <ul class="columns-1 gap-6 space-y-1 text-body-sm text-muted-foreground sm:columns-2">{#each parts as label (label)}<li>{label}</li>{/each}</ul>
+        <p class="text-body-sm text-muted-foreground">Edit them any time under <a href={resolve("library/agent-rules")} class="link">Library › Agent rules</a>.</p>
       </MoreOptions>
     {/if}
   </div>

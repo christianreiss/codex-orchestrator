@@ -19,7 +19,7 @@
   type Rules = { hard_fail: boolean; limit_percent: number; week_partition: "off" | "5" | "7"; advice: QuotaAdviceSettings };
   type Threshold = "high_usage_percent" | "projected_usage_percent" | "min_pressure_gap" | "max_age_minutes";
   const ADVICE: QuotaAdviceSettings = { mode: "ask", high_usage_percent: 85, projected_usage_percent: 100, min_pressure_gap: 20, max_age_minutes: 30, remember_day: true };
-  const MODES = [{ value: "refuse", label: "Refuse new sessions" }, { value: "warn", label: "Only warn" }];
+  const MODES = [{ value: "refuse", label: "Refuse new Codex sessions" }, { value: "warn", label: "Only warn" }];
   const WEEKS = [{ value: "off", label: "Not split" }, { value: "5", label: "Split into 5 days" }, { value: "7", label: "Split into 7 days" }];
   const SUGGEST: { value: QuotaAdviceSettings["mode"]; label: string }[] = [{ value: "ask", label: "Ask" }, { value: "hint", label: "Only a hint" }, { value: "off", label: "Off" }];
   const THRESHOLDS: { key: Threshold; id: string; label: string; min: number; max: number }[] = [

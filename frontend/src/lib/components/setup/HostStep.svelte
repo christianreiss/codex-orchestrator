@@ -4,6 +4,7 @@
    * button adds the host while a name is typed and finishes otherwise.
    */
   import { onMount, tick } from "svelte";
+  import type { AgentSessionRow } from "#lib/api/agentSessions.ts";
   import { setupStatusQuery } from "#lib/api/setup.ts";
   import type { HostRegisterResponse } from "#lib/api/types.ts";
   import HostRegisterForm from "#lib/components/hosts/HostRegisterForm.svelte";
@@ -23,6 +24,7 @@
   let form = $state<HostRegisterForm | null>(null);
   let result = $state<HostRegisterResponse | null>(null);
   let ready = $state<string | null>(null);
+  let agent = $state.raw<AgentSessionRow | null>(null);
   const setup = setupStatusQuery();
   const unsynced = $derived(Math.max(0, (setup.data?.hosts?.total ?? 0) - (setup.data?.hosts?.synced ?? 0)));
 
@@ -32,6 +34,10 @@
   /** The name of the host added here, once it has synced. */
   export function readyHost(): string | null {
     return ready;
+  }
+  /** The first agent on that host, while it is there. */
+  export function firstAgent(): AgentSessionRow | null {
+    return agent;
   }
   /** Added here, and its install still has to run. */
   export function installing(): boolean {
@@ -59,7 +65,7 @@
 </script>
 
 {#if result}
-  <FirstAgent added={result} onReady={(fqdn) => (ready = fqdn)} />
+  <FirstAgent added={result} onReady={(fqdn) => (ready = fqdn)} onAgent={(first) => (agent = first)} />
 {:else}
   <div class="space-y-5">
     {#if unsynced > 0}

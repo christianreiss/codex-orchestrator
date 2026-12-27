@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * How one engine's pool shares the work: one row per question with the saved answer in words. A
-   * switch saves at once; a row's editor saves only what it shows, and its draft stays until then
+   * How one engine's pool shares the work: one row per question with the saved answer in words. Who
+   * decides, by which rule and up to which limit stands open; the rest is folded, its line says what is
+   * on. A switch saves at once; a row's editor saves only what it shows, and its draft stays until then
    * (`dirty` lets the page ask before the engine changes). `#account-policy` lands here with the
    * strategy open.
    */
@@ -12,17 +13,17 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { accountsApi, accountsKeys, type AccountPolicyChanges, type PolicySpread } from "#lib/api/accounts.ts";
+  import { accountsApi, accountsKeys, type AccountPolicy as Policy, type AccountPolicyChanges, type PolicySpread } from "#lib/api/accounts.ts";
   import { ENGINE_META, type Engine } from "#lib/constants/engines.ts";
   import { ChoiceCard } from "#lib/components/ui/choice-card/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { RangeSlider } from "#lib/components/ui/slider/index.ts";
   import { Switch } from "#lib/components/ui/switch/index.ts";
-  import { DraftGuard, EditorForm, notSaved, ReadOnly, SegmentedControl, SettingsGroup, SettingsRow } from "#lib/components/page/index.ts";
+  import { DraftGuard, EditorForm, MoreOptions, notSaved, Panel, ReadOnly, SegmentedControl, SettingsGroup, SettingsRow } from "#lib/components/page/index.ts";
   import { scrollToAnchor } from "#lib/utils/anchor.ts";
   import { motionMs } from "#lib/utils/motion.ts";
-  import { ceilingsFrom, policyAnswers, policyIssues, usesCeilings, SPREAD_POINTS, SPREAD_WORDS, STRATEGY_OPTIONS } from "./account-policy";
+  import { ceilingsFrom, policyAnswers, policyIssues, policyRest, usesCeilings, SPREAD_POINTS, SPREAD_WORDS, STRATEGY_OPTIONS } from "./account-policy";
 
   type Props = { engine: Engine; canManage: boolean; dirty?: boolean };
   let { engine, canManage, dirty = $bindable(false) }: Props = $props();
@@ -53,6 +54,10 @@
   $effect(() => { dirty = (Object.keys(FIELDS) as Question[]).some(changed); });
 
   let open = $state<Partial<Record<Question, boolean>>>({});
+  /** The rows always in sight; the others are folded. */
+  const SHOWN = new Set<Row>(["mode", "strategy", "limits", "band"]);
+  let restOpen = $state(false);
+  const restChanged = $derived((Object.keys(FIELDS) as Question[]).some((row) => !SHOWN.has(row) && changed(row)));
   let pending = $state<Partial<Record<Row, boolean>>>({});
   let saved = $state<Partial<Record<Row, boolean>>>({});
   let failed = $state<Partial<Record<Row, unknown>>>({});
@@ -72,7 +77,7 @@
     again[row] = () => void store(row, write);
     pending[row] = true; saved[row] = false; failed[row] = null;
     try { await write(); saved[row] = true; }
-    catch (error) { failed[row] = error; }
+    catch (error) { failed[row] = error; if (!SHOWN.has(row)) restOpen = true; }
     finally { pending[row] = false; void qc.invalidateQueries({ queryKey: accountsKeys.all() }); }
   }
   const send = async (changes: AccountPolicyChanges) => { qc.setQueryData(accountsKeys.policy(engine), await accountsApi.setPolicy(engine, changes)); };
@@ -179,60 +184,69 @@
 {/snippet}
 {#snippet pauseSwitch()}<Switch bind:checked={() => policy?.pause === "on", () => {}} disabled={!canManage || pending.pause} aria-label="Pause sessions for a switch" onCheckedChange={(on) => void setPause(on)} />{/snippet}
 
+{#snippet rest(policy: Policy, answers: ReturnType<typeof policyAnswers>)}
+  {#if !manual}
+    <div class="divide-y" transition:slide={{ duration: motionMs(180) }}>
+      {#if policy.strategy === "reset_aware" && policy.use_up_before_reset_hours !== undefined}
+        {@render question("useUp", "Go past “Prefer below” near a reset", answers.useUp, "Save hours", useUpEditor, { description: "So that an account's weekly quota does not expire unused.", info: useUpInfo })}
+      {/if}
+      {@render question("dwell", "Stay after a switch", answers.dwell, "Save minutes", dwellEditor, { info: dwellInfo })}
+    </div>
+  {/if}
+  {#if policy.reserve_release_hours !== undefined || policy.reserve_floor_percent !== undefined}
+    {@render question("reserve", "Hand your reserve to the fleet", answers.reserve, "Save release", reserveEditor, { description: "What you left unused would expire at the weekly reset.", info: reserveInfo })}
+  {/if}
+  {#if always && policy.pause !== undefined}
+    <SettingsRow testId="policy-pause" label="Pause sessions for a switch" description={answers.pause} info={pauseInfo} control={pauseSwitch}
+      expandable={canManage && policy.pause === "on"} dirty={changed("pause")} {...report("pause")} error={open.pause ? null : report("pause").error} bind:open={() => open.pause ?? false, (next) => (open.pause = next)}>
+      {#if policy.pause === "on"}
+        <EditorForm label="Pause sessions for a switch" saveLabel="Save durations" dirty={changed("pause")} valid={valid("pause")} pending={pending.pause} saved={saved.pause} error={failed.pause} onSave={() => void save("pause")} onReset={() => undo("pause")}>
+          <fieldset class="min-w-0" disabled={pending.pause}>{@render pauseEditor()}</fieldset>
+        </EditorForm>
+      {/if}
+    </SettingsRow>
+  {/if}
+  {#if always && policy.auto_drain !== undefined}
+    <SettingsRow testId="policy-drain" label="Move running sessions to an expiring account" description="Sessions move over by themselves 24 h before the weekly reset, up to 100%." {...report("drain")}>
+      {#snippet note()}{#if manual}<p class="text-body-sm text-muted-foreground">{policy.auto_drain ? "On, but inactive: it" : "It"} needs the automatic mode.</p>{/if}{/snippet}
+      {#snippet control()}<Switch bind:checked={() => policy.auto_drain === true, () => {}} disabled={!canManage || pending.drain || manual} aria-label="Move running sessions to an expiring account" onCheckedChange={(on) => void setDrain(on)} />{/snippet}
+    </SettingsRow>
+  {/if}
+  {#if !always && live.data?.live_switch !== undefined}
+    <SettingsRow testId="policy-live" label="Live switching" description="Running sessions move to another account without a restart." {...report("live")}>
+      {#snippet info()}
+        <p>Needs cxx 0.9.222 or newer: Codex with its receiver attached, Grok, Kimi. When off, or with an older wrapper, the account changes at the next launch.</p>
+        <p>A move that needs a restart happens only when the account cannot carry on or somebody asks. Not yet verified with two real accounts here.</p>
+      {/snippet}
+      {#snippet control()}<Switch bind:checked={() => live.data?.live_switch === true, () => {}} disabled={!canManage || pending.live} aria-label="Live switching" onCheckedChange={(on) => void setLive(on)} />{/snippet}
+    </SettingsRow>
+  {/if}
+  <SettingsRow label="Fleet-wide quota limit" description="From where sessions are warned or refused, whatever the account." value="Usage limits" href={`${resolve("limits")}#quotas`} />
+{/snippet}
+
 {#if policy || query.isPending || query.isError}
-  <SettingsGroup
-    id={ANCHOR}
-    title="How work is shared"
-    loading={query.isPending && "Loading how work is shared"}
-    rows={5}
-    failed={query.isError && !policy ? { message: `Could not load the ${label} policy: ${query.error.message}`, cause: query.error, onRetry: () => void query.refetch(), retryLabel: "Retry policy" } : null}
-  >
+  <div id={ANCHOR} class="scroll-mt-20 space-y-2">
+    <SettingsGroup
+      title="How work is shared"
+      loading={query.isPending && "Loading how work is shared"}
+      failed={query.isError && !policy ? { message: `Could not load the ${label} policy: ${query.error.message}`, cause: query.error, onRetry: () => void query.refetch(), retryLabel: "Retry policy" } : null}
+    >
+      {#if policy && answers}
+        {#if !canManage}<div class="px-4 py-3"><ReadOnly needs="auth.manage" /></div>{/if}
+        {@render question("mode", "Mode", answers.mode, "Save mode", modeEditor)}
+        {#if !manual}
+          <div class="divide-y" transition:slide={{ duration: motionMs(180) }}>
+            {@render question("strategy", "Strategy", answers.strategy, "Save strategy", strategyEditor, { description: open.strategy ? undefined : answers.strategyHint, info: strategyInfo })}
+            {#if usesCeilings(policy.strategy)}{@render question("limits", "Limits per account", answers.limits, "Save limits", limitsEditor, { info: limitsInfo })}
+            {:else}{@render question("band", "Band", answers.band, "Save band", bandEditor, { info: bandInfo })}{/if}
+          </div>
+        {/if}
+      {/if}
+    </SettingsGroup>
     {#if policy && answers}
-      {#if !canManage}<div class="px-4 py-3"><ReadOnly needs="auth.manage" /></div>{/if}
-      {@render question("mode", "Mode", answers.mode, "Save mode", modeEditor)}
-      {#if !manual}
-        <div class="divide-y" transition:slide={{ duration: motionMs(180) }}>
-          {@render question("strategy", "Strategy", answers.strategy, "Save strategy", strategyEditor, { description: open.strategy ? undefined : answers.strategyHint, info: strategyInfo })}
-          {#if usesCeilings(policy.strategy)}
-            {@render question("limits", "Limits per account", answers.limits, "Save limits", limitsEditor, { info: limitsInfo })}
-            {#if policy.strategy === "reset_aware" && policy.use_up_before_reset_hours !== undefined}
-              {@render question("useUp", "Go past “Prefer below” near a reset", answers.useUp, "Save hours", useUpEditor, { description: "So that an account's weekly quota does not expire unused.", info: useUpInfo })}
-            {/if}
-          {:else}
-            {@render question("band", "Band", answers.band, "Save band", bandEditor, { info: bandInfo })}
-          {/if}
-          {@render question("dwell", "Stay after a switch", answers.dwell, "Save minutes", dwellEditor, { info: dwellInfo })}
-        </div>
-      {/if}
-      {#if policy.reserve_release_hours !== undefined || policy.reserve_floor_percent !== undefined}
-        {@render question("reserve", "Hand your reserve to the fleet", answers.reserve, "Save release", reserveEditor, { description: "What you left unused would expire at the weekly reset.", info: reserveInfo })}
-      {/if}
-      {#if always && policy.pause !== undefined}
-        <SettingsRow testId="policy-pause" label="Pause sessions for a switch" description="They wait a moment, the account changes, they go on." info={pauseInfo} control={pauseSwitch}
-          expandable={canManage && policy.pause === "on"} dirty={changed("pause")} {...report("pause")} error={open.pause ? null : report("pause").error} bind:open={() => open.pause ?? false, (next) => (open.pause = next)}>
-          {#if policy.pause === "on"}
-            <EditorForm label="Pause sessions for a switch" saveLabel="Save durations" dirty={changed("pause")} valid={valid("pause")} pending={pending.pause} saved={saved.pause} error={failed.pause} onSave={() => void save("pause")} onReset={() => undo("pause")}>
-              <fieldset class="min-w-0" disabled={pending.pause}>{@render pauseEditor()}</fieldset>
-            </EditorForm>
-          {/if}
-        </SettingsRow>
-      {/if}
-      {#if always && policy.auto_drain !== undefined}
-        <SettingsRow testId="policy-drain" label="Move running sessions to an expiring account" description="A drain starts by itself 24 h before the weekly reset and goes up to 100%." {...report("drain")}>
-          {#snippet note()}{#if manual}<p class="text-body-sm text-muted-foreground">{policy.auto_drain ? "On, but inactive: it" : "It"} needs the automatic mode.</p>{/if}{/snippet}
-          {#snippet control()}<Switch bind:checked={() => policy.auto_drain === true, () => {}} disabled={!canManage || pending.drain || manual} aria-label="Move running sessions to an expiring account" onCheckedChange={(on) => void setDrain(on)} />{/snippet}
-        </SettingsRow>
-      {/if}
-      {#if !always && live.data?.live_switch !== undefined}
-        <SettingsRow testId="policy-live" label="Live switching" description="Running sessions move to another account without a restart." {...report("live")}>
-          {#snippet info()}
-            <p>Needs cxx 0.9.222 or newer: Codex with its receiver attached, Grok, Kimi. When off, or with an older wrapper, the account changes at the next launch.</p>
-            <p>A move that needs a restart happens only when the account cannot carry on or somebody asks. Not yet verified with two real accounts here.</p>
-          {/snippet}
-          {#snippet control()}<Switch bind:checked={() => live.data?.live_switch === true, () => {}} disabled={!canManage || pending.live} aria-label="Live switching" onCheckedChange={(on) => void setLive(on)} />{/snippet}
-        </SettingsRow>
-      {/if}
-      <SettingsRow label="Fleet-wide quota limit" description="From where sessions are warned or refused, whatever the account." value="Usage limits" href={`${resolve("limits")}#quotas`} />
+      <MoreOptions bind:open={restOpen} summary={restChanged ? "Unsaved changes" : policyRest(policy, live.data?.live_switch === true)} testId="policy-more">
+        <Panel>{@render rest(policy, answers)}</Panel>
+      </MoreOptions>
     {/if}
-  </SettingsGroup>
+  </div>
 {/if}

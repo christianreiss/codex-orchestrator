@@ -19,7 +19,7 @@
   const assigned = $derived(hostEngines(host).filter((engine): engine is keyof typeof ENGINE_META => engine in ENGINE_META && $fleet.isEnabled(engine)));
 
   const reasons: Record<HostEngineReadinessReason, string> = {
-    not_assigned: "not assigned", fleet_disabled: "disabled fleet-wide", auth_missing: "auth missing",
+    not_assigned: "not assigned", fleet_disabled: "off", auth_missing: "auth missing",
     cli_unknown: "CLI version or target unknown", cli_outdated: "CLI not at target version",
     wrapper_unknown: "wrapper version or target unknown", wrapper_outdated: "wrapper not at target version",
   };

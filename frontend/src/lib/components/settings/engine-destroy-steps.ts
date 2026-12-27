@@ -67,3 +67,10 @@ export function destroySummary(counts: EngineDestroyProgress["counts"]): string 
   if (counts.failed) parts.push(`${counts.failed} failed`);
   return parts.join(" · ");
 }
+
+/** What a purge took from the server; the request itself stays open and looks as before. */
+export type PurgeResult = { accounts: number; hosts_unassigned: number };
+export function purgeSummary({ accounts, hosts_unassigned: hosts }: PurgeResult, engine: string): string {
+  const deleted = accounts ? `${plural(accounts, `${engine} account`, `${engine} accounts`)} deleted on the server` : `No ${engine} account was left on the server`;
+  return hosts ? `${deleted} · taken off ${plural(hosts, "host", "hosts")}` : deleted;
+}

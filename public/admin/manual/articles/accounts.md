@@ -1,7 +1,7 @@
 ---
 title: Accounts
-section: Fleet operations
-order: 320
+section: Work
+order: 160
 summary: The subscriptions your fleet works with: how much quota each has left, which sign-in needs you, who gets the next session and how work is shared between them.
 sources: api/src/routes/admin/accounts/index.ts, api/src/routes/admin/accounts/drain.ts, api/src/routes/admin/accounts/pace.ts, api/src/routes/admin/quota-stops.ts, api/src/routes/quota.ts, api/src/routes/auth/index.ts, api/src/security/route-capabilities.ts, api/src/services/provider-accounts.ts, api/src/services/account-selection.ts, api/src/services/account-policy.ts, api/src/services/account-drain.ts, api/src/services/account-login-health.ts, api/src/services/account-proof.ts, api/src/services/login-expiry.ts, api/src/services/account-switch.ts, api/src/services/account-switch/pause.ts, api/src/services/quota-exhaustion.ts, api/src/services/quota-pool.ts, api/src/services/quota-pace.ts, api/src/services/quota-stops.ts, api/src/services/quota-policy.ts, api/src/services/pooled-auth-store.ts, wrappers/cxx/internal/accountpool/context.go, wrappers/cxx/internal/accountgate/gate.go, frontend/src/routes/(providers)/accounts/+page.svelte, frontend/src/lib/components/accounts/EngineTabs.svelte, frontend/src/lib/components/accounts/PoolHeading.svelte, frontend/src/lib/components/accounts/AccountRow.svelte, frontend/src/lib/components/accounts/AccountSheet.svelte, frontend/src/lib/components/accounts/AccountDialogs.svelte, frontend/src/lib/components/accounts/PacePanel.svelte, frontend/src/lib/components/accounts/AccountPolicy.svelte, frontend/src/lib/components/accounts/AccountScopes.svelte, frontend/src/lib/components/accounts/QuotaStops.svelte, frontend/src/lib/components/accounts/account-facts.ts, frontend/src/lib/components/accounts/account-state.ts, frontend/src/lib/components/accounts/credential-check.ts
 ---
@@ -107,17 +107,17 @@ This part says whether the quota lasts until the accounts reset.
 |---|---|
 | **Room to spare** | Quota will expire unused. You can run more. |
 | **On course** | Usage and resets fit together. |
-| **Tight** | The pool runs dry, but only after an account has come back. The next readings may still change that. |
-| **Too hot** | The pool runs dry within 24 hours, or before the next weekly reset. The line below says what helps: spend a banked reset, run fewer agents or add an account. |
+| **Tight** | All accounts will be full at once, but only after one has come back. The next readings may still change that. |
+| **Too hot** | All accounts will be full within 24 hours, or before the next weekly reset. The line below says what helps: spend a banked reset, run fewer agents or add an account. |
 | **Usage unavailable** | There is no current reading. |
 
 The chart goes from 7 days back to 7 days ahead: one line for each account, and a dark one for their average. Solid is measured, dashed is the forecast. Point at it, or use the arrow keys, to read a moment. **Resets as a table** lists the same resets in words.
 
-Below it: how fast quota is used now, the target (slower lets quota expire, faster empties the pool), what expires unused on which account, when the pool is empty, and the room in the 5-hour window. The info button explains how it is calculated. **Low confidence** says why the forecast is a rough one.
+Below it: how fast quota is used now, the target (slower lets quota expire, faster fills every account), what expires unused on which account, when all accounts are full, and the room in the 5-hour window. 100% is one account's week; the percentages of several accounts add up, so they can pass 100%. The info button explains how it is calculated. **Low confidence** says why the forecast is a rough one.
 
 ## How work is shared
 
-Each row is one question and shows its present answer. Click it to change it. Every row saves on its own, and a switch saves at once. If you leave the tab with an unsaved answer, the console asks first.
+Each row is one question and shows its present answer. Click it to change it. Every row saves on its own, and a switch saves at once. If you leave the tab with an unsaved answer, the console asks first. Mode, strategy and limits (or the band) are always in sight; the other rows are under **More options**, whose line says what is on there.
 
 | Row | What it decides | At first |
 |---|---|---|
@@ -129,7 +129,7 @@ Each row is one question and shows its present answer. Click it to change it. Ev
 | **Stay after a switch** | How long sessions keep an account before they may move again: 0 to 240 minutes. Every switch rebuilds the prompt cache. | 15 minutes |
 | **Hand your reserve to the fleet** | In the last hours before a weekly reset (0 to 72) your reserve shrinks step by step, down to the points that always stay (0 to 20). | 24 hours, 3 points |
 | **Pause sessions for a switch** | Claude. Helps older versions of `cxx`; see below. | off |
-| **Move running sessions to an expiring account** | Claude, in the automatic mode. The server drains an account by itself in the last 24 hours before its weekly reset, up to 100%. | on |
+| **Move running sessions to an expiring account** | Claude, in the automatic mode. In the last 24 hours before an account's weekly reset, sessions move over to it by themselves, up to 100%. | on |
 | **Live switching** | Codex, Grok and Kimi Code. Running sessions may move without a restart. Needs cxx 0.9.222, and has not been verified with two real accounts yet. While it is off, a session changes its account only at its next launch. | on |
 
 An account counts with the fuller of its two windows. Among equally good accounts the one with the fewest sessions is taken, then the one that has waited longest. An account without a reading gets a first session, so that its usage becomes known. You cannot tie a host to an account, and no engine borrows another engine's account.

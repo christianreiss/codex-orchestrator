@@ -123,14 +123,17 @@ describe("coordinator takeover timing", () => {
 });
 
 describe("decision sections", () => {
-  const decision = (key: string, state: string, batch?: string, group?: string) => ({ decision_key: key, state, batch_key: batch ?? null, batch_group: group ?? null }) as never;
+  const keys = (sections: ReturnType<typeof decisionSections>) => Object.fromEntries(Object.entries(sections).map(([key, value]) => [key, (value as { decision_key: string }[]).map((entry) => entry.decision_key)]));
+  const decision = (key: string, state: string, batch?: string, group?: string) => ({ decision_key: key, state, batch_key: batch ?? null, board_batch_key: batch ? `p1:${batch}` : null, batch_group: group ?? null }) as never;
   it("separates what is asked from what an agent decided", () => {
-    const sections = decisionSections([decision("A1", "asked"), decision("A2", "decided"), decision("A3", "answered"), decision("A4", "open"), decision("A5", "withdrawn")]);
-    assert.deepEqual(Object.fromEntries(Object.entries(sections).map(([key, value]) => [key, (value as { decision_key: string }[]).map((entry) => entry.decision_key)])), { asked: ["A1"], open: ["A4"], decided: ["A2"], answered: ["A3"], withdrawn: ["A5"] });
+    const decisions = [decision("A1", "asked"), decision("A2", "decided"), decision("A3", "answered"), decision("A4", "open"), decision("A5", "withdrawn")];
+    assert.deepEqual(keys(decisionSections(decisions)), { asked: ["A1"], open: ["A4"], decided: ["A2"], answered: ["A3"], withdrawn: ["A5"] });
+    // A plan that ended while a question was out: nobody waits for the answer, and it stays readable.
+    assert.deepEqual(keys(decisionSections(decisions, true)), { asked: [], open: ["A1", "A4"], decided: ["A2"], answered: ["A3"], withdrawn: ["A5"] });
   });
-  it("groups a batch under its label and leaves the unbatched last", () => {
+  it("groups a batch under its label with the board's key for it, and leaves the unbatched last", () => {
     const batches = decisionBatches([decision("D1", "asked"), decision("A1", "asked", "audit", "A. Security"), decision("A2", "asked", "audit")]);
-    assert.deepEqual(batches.map((batch) => [batch.key, batch.label, batch.decisions.length]), [["audit", "A. Security", 2], ["", "", 1]]);
+    assert.deepEqual(batches.map((batch) => [batch.key, batch.boardKey, batch.label, batch.decisions.length]), [["audit", "p1:audit", "A. Security", 2], ["", null, "", 1]]);
   });
 });
 

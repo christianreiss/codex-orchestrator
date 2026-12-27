@@ -8,7 +8,7 @@
   import { toast } from "svelte-sonner";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import SideSheet from "#lib/components/access/SideSheet.svelte";
-  import { DraftGuard, Fact, Facts, Timestamp } from "#lib/components/page/index.ts";
+  import { DraftGuard } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
@@ -25,6 +25,7 @@
   import { keyErrorText } from "#lib/components/provider-keys/provider-key-model.ts";
   import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import BackendPicker from "./BackendPicker.svelte";
+  import KeyFacts from "./KeyFacts.svelte";
   import { BACKEND_LABEL, summaryContext } from "./connection";
   import {
     FOLLOW_API, answerOf, backendSummary, draftRoute, effectiveRoute, keyApiLabel, keyDraft, keyDraftPatch, providerEngine, routingErrorText, sameDraft, startsBilling,
@@ -165,11 +166,7 @@
       <Label for="backend-key-active">Apps can use this key</Label>
       <Switch id="backend-key-active" bind:checked={() => active && !expired, (next) => { active = next; formError = null; }} disabled={expired || saving} />
     </div>
-    <Facts class="border-t">
-      <Fact label="Last used">{#if record.last_used_at}<Timestamp value={record.last_used_at} />{:else}Never{/if}</Fact>
-      <Fact label="Requests" value={record.use_count.toLocaleString("en-US")} />
-      <Fact label={expired ? "Expired" : "Expires"}>{#if record.expires_at}<Timestamp value={record.expires_at} />{:else}Never{/if}</Fact>
-    </Facts>
+    <KeyFacts {record} class="border-t" />
   {/if}
   {#if formError}<p role="alert" class="rounded-lg bg-destructive-muted px-4 py-3 text-body-sm text-destructive-muted-foreground">{formError}</p>{/if}
 

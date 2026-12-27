@@ -11,7 +11,7 @@ import type { RulesDocState } from "./rules-doc.svelte";
 export class RulesHistoryState {
   private doc!: RulesDocState;
   private qc = useQueryClient();
-  private refresh = (): void => void this.qc.invalidateQueries({ queryKey: ["agents"] });
+  private refresh = (): Promise<void> => this.qc.invalidateQueries({ queryKey: ["agents"] });
 
   viewingVersion = $state<AgentsVersion | null>(null);
   versions = $derived<AgentsVersionMeta[]>(this.doc.data?.versions ?? []);
@@ -19,13 +19,15 @@ export class RulesHistoryState {
   /** Hosts stay on one chosen version, whatever is saved. */
   locked = $derived(this.doc.data?.mode === "locked");
   keep = $derived(this.doc.data?.backup_limit ?? null);
+  /** How many versions the limit counts. The list above names only the newest of them. */
+  stored = $derived(this.doc.data?.prunable_count ?? this.versions.length);
 
   private serveStore = createMutation(() => ({
     mutationFn: (payload: { mode: "latest" | "locked"; version_id: number | null }) => agentsApi.serve(payload),
     onSuccess: (_result, payload) => {
       if (payload.mode === "latest") this.doc.savedWhileLockedId = null;
       this.viewingVersion = null;
-      this.refresh();
+      void this.refresh();
     },
   }));
   private retentionStore = createMutation(() => ({
@@ -43,7 +45,7 @@ export class RulesHistoryState {
       // the editor would show the text from before the restore until then.
       this.doc.adopt(result);
       this.viewingVersion = null;
-      this.refresh();
+      void this.refresh();
     },
   }));
 
@@ -63,8 +65,8 @@ export class RulesHistoryState {
   lockTo(id: number): void {
     this.serveStore.mutate({ mode: "locked", version_id: id });
   }
-  saveRetention(limit: number): void {
-    this.retentionStore.mutate(limit);
+  saveRetention(limit: number, onSaved: () => void): void {
+    this.retentionStore.mutate(limit, { onSuccess: onSaved });
   }
   loadVersion(id: number): void {
     this.versionStore.mutate(id);

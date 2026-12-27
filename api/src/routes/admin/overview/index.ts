@@ -30,6 +30,7 @@ import { hosts } from '../../../db/schema.js';
 import { LAUNCH_PICKER_ENABLED_KEY, SettingsService } from '../../../services/settings.js';
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
 import { InsecureWindowAdminService } from '../../../services/insecure-window-admin.js';
+import { insecureWindowActiveAt } from '../../../services/insecure-window.js';
 import { createVersionSnapshotService } from '../../../services/version-snapshot.js';
 import { hostEngineReadiness } from '../../../services/host-engine-readiness.js';
 import { hostCxxUpdateView } from '../../../services/cxx-update.js';
@@ -675,21 +676,14 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
     }> = [];
     let active = 0;
     for (const h of allHosts) {
-      const isSecure = h.secure === 1;
-      if (isSecure) continue;
-      const enabledUntil = h.insecureEnabledUntil ? new Date(h.insecureEnabledUntil).toISOString() : null;
-      const graceUntil = h.insecureGraceUntil ? new Date(h.insecureGraceUntil).toISOString() : null;
-      const ts = enabledUntil ? parseIso(enabledUntil)?.getTime() : null;
-      const graceTs = graceUntil ? parseIso(graceUntil)?.getTime() : null;
-      const isActive = (ts !== null && ts !== undefined && ts > nowMs) ||
-        (graceTs !== null && graceTs !== undefined && graceTs > nowMs);
-      if (!isActive) continue;
+      // The window alone lets a host in; its grace tail grants nothing, so a lapsed window is not listed.
+      if (h.secure === 1 || !insecureWindowActiveAt(h, nowMs)) continue;
       active += 1;
       items.push({
         id: Number(h.id),
         fqdn: h.fqdn,
         active: true,
-        insecure_enabled_until: enabledUntil,
+        insecure_enabled_until: new Date(h.insecureEnabledUntil!).toISOString(),
         secure: false,
       });
     }
@@ -707,9 +701,8 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
     for (const row of domainRows) {
       if (row.revokedAt) continue;
       const enabledUntil = row.enabledUntil ?? null;
-      const ts = enabledUntil ? parseIso(enabledUntil)?.getTime() : null;
-      const isActive = ts !== null && ts !== undefined && ts > nowMs;
-      if (!isActive) continue;
+      // No end is a permanent rule: it lets hosts in until somebody removes it.
+      if (enabledUntil && !((parseIso(enabledUntil)?.getTime() ?? 0) > nowMs)) continue;
       domainsActive += 1;
       domains.push({
         id: Number(row.id),

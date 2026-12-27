@@ -4,33 +4,38 @@
   import { Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { fetchCardHistory, type BoardColumn, type CardDetail, type FeedEvent } from "#lib/api/board.ts";
-  import { eventWords } from "./board-model.ts";
+  import { eventWords, withEarlier } from "./board-model.ts";
 
   type Props = { slug: string; card: CardDetail; columns: readonly BoardColumn[]; nameOf: (id: string) => string };
   let { slug, card, columns, nameOf }: Props = $props();
 
-  let older = $state<FeedEvent[]>([]);
+  /** What was on the page when older entries came, and those: the card's own page moves on without it. */
+  let shown = $state.raw<FeedEvent[]>([]);
   /** Where the next page starts; undefined while only the card's own first page is shown. */
   let cursor = $state<string | null | undefined>(undefined);
   let busy = $state(false);
   let failed = $state(false);
+  // By id: a refresh brings the same card as a new object, and must not drop the older pages.
+  const cardId = $derived(card.id);
   $effect(() => {
-    void card.id;
-    untrack(() => { older = []; cursor = undefined; failed = false; });
+    void cardId;
+    untrack(() => { shown = []; cursor = undefined; failed = false; });
   });
-  const events = $derived([...(card.history?.events ?? []), ...older]);
+  const events = $derived(withEarlier(card.history?.events ?? [], shown));
   const more = $derived(cursor === undefined ? (card.history?.next_cursor ?? null) : cursor);
 
   async function loadOlder() {
     if (!more || busy) return;
     busy = true;
     failed = false;
+    const { id } = card;
     try {
-      const next = (await fetchCardHistory(slug, card.id, more)).cards[0]?.history;
-      older = [...older, ...(next?.events ?? [])];
+      const next = (await fetchCardHistory(slug, id, more)).cards[0]?.history;
+      if (card.id !== id) return;
+      shown = [...events, ...(next?.events ?? [])];
       cursor = next?.next_cursor ?? null;
     } catch {
-      failed = true;
+      failed = card.id === id;
     } finally {
       busy = false;
     }

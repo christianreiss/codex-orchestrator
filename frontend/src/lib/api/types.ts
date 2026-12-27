@@ -403,6 +403,8 @@ export interface SkillRow {
   display_name?: string | null;
   description?: string | null;
   sha256?: string | null;
+  /** Names this stored state; a save sends it back as `expected_revision`. */
+  revision?: string;
   manifest?: string | null;
   uri?: string | null;
   canonical_uri?: string | null;
@@ -432,6 +434,7 @@ export interface SkillStoreResult {
   status: "created" | "updated" | "unchanged" | string;
   slug: string;
   sha256: string;
+  revision?: string;
   updated_at?: string | null;
   managed?: boolean;
   uri?: string;
@@ -535,12 +538,18 @@ export interface AgentsDocument {
   active_id?: number | null;
   served_id?: number | null;
   latest_id?: number | null;
+  /** The version the next save starts from; it is sent back as `expected_revision`. */
+  revision?: string | null;
   backup_limit?: number;
+  /** How many stored versions the limit counts; `versions` lists only the newest. */
+  prunable_count?: number;
   sha256?: string;
   updated_at?: string | null;
   size_bytes?: number;
   content?: string;
   builder_state?: AgentPolicyComposition | null;
+  /** The newest version, only while hosts are locked to an older one: the fields above are theirs. */
+  newest?: { id: number; sha256: string; updated_at: string | null; size_bytes: number; content: string; builder_state: AgentPolicyComposition | null };
   builder_catalog?: AgentPolicyCatalog;
   versions: AgentsVersionMeta[];
   pruned_count?: number;
@@ -618,6 +627,8 @@ export interface ArtifactView {
   kind: string;
   slug: string;
   sha256: string;
+  /** Names this stored state; a save sends it back as `expected_revision`. */
+  revision?: string;
   display_name: string;
   description: string | null;
   model: string | null;
@@ -635,15 +646,18 @@ export interface ArtifactListResponse {
   artifacts: ArtifactView[];
 }
 
+/** A field beside `body` wins over its head, null takes the key out, and one left out keeps what the head says. */
 export interface ArtifactStorePayload {
   slug: string;
   description?: string | null;
   model?: string | null;
   color?: string | null;
   argument_hint?: string | null;
-  tools?: string[];
-  allowed_tools?: string[];
+  tools?: string[] | null;
+  allowed_tools?: string[] | null;
   body?: string | null;
+  /** The `revision` that was opened; null for a name nobody uses yet. */
+  expected_revision?: string | null;
 }
 
 export interface ArtifactStoreResult {
@@ -651,6 +665,7 @@ export interface ArtifactStoreResult {
   kind: string;
   slug: string;
   sha256: string;
+  revision?: string;
   updated_at?: string | null;
 }
 

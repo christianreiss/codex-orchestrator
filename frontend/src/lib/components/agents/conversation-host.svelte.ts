@@ -2,8 +2,9 @@
  * Everything a direct conversation needs, shared by the Chats list and the
  * Graph's conversation drawer: the session and daemon reads, one daemon join,
  * the server-corrected clock, the live feed of the open conversation, local
- * unread and the one `ConversationState`. Constructed once by the Agents page
- * during component init, so drafts survive the Chats/Graph switch.
+ * unread, the one `ConversationState` and the drafts of the rooms. Constructed
+ * once by the Agents page during component init, so everything written here
+ * survives the Chats/Graph switch.
  */
 import { fromStore } from "svelte/store";
 import { useQueryClient } from "@tanstack/svelte-query";
@@ -16,6 +17,7 @@ import { joinDaemon, remoteForAgent, rowForRemote, type DaemonLink } from "#lib/
 import { baseline, markSeen, readSeen, seenKey, unreadAgents, writeSeen, type SeenMap } from "#lib/agents/unread.ts";
 import { createConversationState } from "./conversation-state.svelte";
 import { conversationGate } from "./conversation-gate";
+import { RoomDrafts } from "./room-drafts.svelte";
 import { agentName } from "./session-text";
 
 const storage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -25,6 +27,7 @@ export class ConversationHost {
   readonly #client = useQueryClient();
   readonly sessions = agentSessionsQuery();
   readonly conversation;
+  readonly rooms = new RoomDrafts();
 
   /** Wall clock, ticking once a second only while the page is visible. */
   clock = $state(Date.now());
@@ -143,6 +146,9 @@ export class ConversationHost {
   });
   /** A selection that names no known conversation once the reads have settled. */
   missing = $derived(Boolean(this.selectedId) && this.settled && !this.selected);
+
+  /** Something unsent, in a direct conversation or a room. */
+  get dirty() { return this.conversation.dirty || this.rooms.dirty; }
 
   link(row: AgentSessionRow): DaemonLink | null {
     return this.join.links.get(row.id) ?? null;

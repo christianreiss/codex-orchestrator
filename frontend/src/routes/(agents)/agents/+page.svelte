@@ -7,6 +7,7 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import Plus from "@lucide/svelte/icons/plus";
+  import DraftGuard from "#lib/components/page/DraftGuard.svelte";
   import { PageShell, SegmentedControl } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -45,8 +46,8 @@
       const rows = sessions.data.sessions ?? [];
       return agentsVerdict({ status: "ok", needs: countNeedsOperator(rows), ...agentCounts(rows, host.now), links, list: chats ? listFacts : { roomsFailed: false, notSent: 0, current: $wsStatus === "open" && !sessions.isError } });
     }
-    // Chats shows the failure itself (an error block or the "Couldn't refresh" strip): said once.
-    if (sessions.isError) return accessDenied(sessions.error) ? agentsVerdict({ status: "denied" }) : agentsVerdict({ status: "error", alerted: chats });
+    // Chats shows the failure itself (an error block or the "Couldn't refresh" strip), and a graph that failed too shows its own: said once.
+    if (sessions.isError) return accessDenied(sessions.error) ? agentsVerdict({ status: "denied" }) : agentsVerdict({ status: "error", alerted: chats || agents.topology.isError });
     return agentsVerdict({ status: "pending" });
   });
   const canStart = $derived($authStore.can("agent_messaging.manage"));
@@ -77,6 +78,8 @@
   }
 </script>
 
+<!-- Every draft of both views lives in the host; only leaving Agents asks. -->
+<DraftGuard preserveOnSamePath dirty={host.dirty} />
 <svelte:window onkeydown={(event) => { if (fullscreen && event.key === "Escape" && !event.defaultPrevented) agents.fullscreen = false; }} />
 
 <PageShell

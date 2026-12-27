@@ -19,7 +19,7 @@ import { toStore, type Readable } from "svelte/store";
 import { engineActiveQuery } from "#lib/api/settings.ts";
 import { fleetEngineView, type FleetEngineView } from "./fleet-state";
 
-export { FLEET_DISABLED_TAG, fleetDisabledTitle, type FleetEngineView } from "./fleet-state";
+export { fleetDisabledTitle, type FleetEngineView } from "./fleet-state";
 
 export function useFleetEngines(): Readable<FleetEngineView> {
   const query = engineActiveQuery();

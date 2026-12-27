@@ -422,7 +422,7 @@ export function administrationTools(): ChattyTool[] {
     ),
     define(
       'project_about',
-      'Replace project metadata; first read and preserve unrelated keys.',
+      'Change project metadata: keys left out stay, a key sent as null is removed.',
       'projects.manage',
       { slug, about: z.record(z.string(), z.unknown()) },
       async (c, a) => project(c).updateAbout(a.slug, { about: a.about }),

@@ -1,5 +1,6 @@
 /** What the Git merges page lists and says, from the clone registry. Pure, so `node --test` can load it. */
 import type { GitCloneRow, GitLeaseRow, GitRequestRow, GitStaleWorktreeRow, GitWorktreeRow } from "#lib/api/gitDirector.ts";
+import type { LiveStep } from "#lib/components/page/live-steps.ts";
 import { plural, type Verdict } from "../../verdict/verdict";
 
 export type GitView = "merges" | "worktrees" | "history";
@@ -19,6 +20,9 @@ export type GitRow =
   | { kind: "recent"; id: string; clone: GitCloneRow; request: GitRequestRow }
   | { kind: "stale"; id: string; clone: GitCloneRow; stale: GitStaleWorktreeRow };
 export type GitSelection = Pick<GitRow, "kind" | "id">;
+type LeaseRow = Extract<GitRow, { kind: "lease" }>;
+/** Several open requests for one branch of one checkout: who may merge first, then the others in the order they asked. */
+export interface GitQueue { kind: "queue"; id: string; clone: GitCloneRow; target: string; rows: LeaseRow[] }
 
 export function repoName(path: string): string {
   return path.split("/").filter(Boolean).at(-1) ?? path;
@@ -31,10 +35,11 @@ function requesterOf(clone: GitCloneRow, request: Pick<GitLeaseRow, "worktree_id
   return clone.worktrees.find(own) ?? clone.stale.find(own) ?? null;
 }
 
-/** "feature → main"; a request whose worktree is gone keeps its target. */
-export function mergeName(clone: GitCloneRow, request: Pick<GitLeaseRow, "worktree_id" | "target_branch">): string {
-  return `${requesterOf(clone, request)?.branch ?? "Unknown branch"} → ${request.target_branch}`;
-}
+/** The branch a request brings; once its worktree is gone nobody can say. */
+export const sourceBranch = (clone: GitCloneRow, request: Pick<GitLeaseRow, "worktree_id">): string => requesterOf(clone, request)?.branch ?? "Unknown branch";
+
+/** "feature → main" as plain text, for what cannot be drawn (`Branches.svelte`). */
+export const mergeName = (clone: GitCloneRow, request: Pick<GitLeaseRow, "worktree_id" | "target_branch">): string => `${sourceBranch(clone, request)} → ${request.target_branch}`;
 
 /** A recorded reason as a sentence of its own: the row already says that it waits. */
 export function plainReason(reason: string | null): string | null {
@@ -51,17 +56,21 @@ export interface GitState {
   note?: string | null;
 }
 
+/** The other open requests for the same branch of the same checkout. */
+const rivalsOf = (clone: GitCloneRow, lease: GitLeaseRow) => clone.leases.filter((other) => other.request_id !== lease.request_id && other.target_branch === lease.target_branch);
+/** The merge that holds the branch this one wants. While there is one the server lets nobody else in, not even an operator. */
+export const holderOf = (clone: GitCloneRow, lease: GitLeaseRow): GitLeaseRow | undefined => rivalsOf(clone, lease).find((other) => other.verdict === "allow");
+
 /** Whether an open request may merge, whom it waits for, and who waits for it. One merge at a time holds a target branch. */
 export function mergeState(clone: GitCloneRow, lease: GitLeaseRow): GitState {
-  const rivals = clone.leases.filter((other) => other.request_id !== lease.request_id && other.target_branch === lease.target_branch);
   if (lease.verdict === "allow") {
-    const behind = rivals.filter((other) => other.verdict === "wait").length;
+    const behind = rivalsOf(clone, lease).filter((other) => other.verdict === "wait").length;
     return { dot: "on", words: "May merge", note: behind ? `${plural(behind, "merge waits", "merges wait")} for it` : null };
   }
   const note = plainReason(lease.reason);
   if (lease.verdict === "deny") return { dot: "failed", words: "Denied", note };
   if (lease.verdict !== "wait") return { dot: "off", words: "Decision unknown", note };
-  const holder = rivals.find((other) => other.verdict === "allow");
+  const holder = holderOf(clone, lease);
   const by = holder && requesterOf(clone, holder);
   return by ? { dot: "waiting", words: "Waits for", holder: { id: holder.request_id, name: by.branch ?? agentLabel(by) } } : { dot: "waiting", words: "Waits", note };
 }
@@ -128,6 +137,28 @@ export function buildGitRows(clones: readonly GitCloneRow[], view: GitView, quer
   // Whoever waits comes first, the longest wait on top; everything else reads newest first.
   const waits = (row: GitRow) => row.kind === "lease" && row.lease.verdict === "wait";
   return found.sort((a, b) => Number(waits(b)) - Number(waits(a)) || (waits(a) ? rowTime(a).localeCompare(rowTime(b)) : rowTime(b).localeCompare(rowTime(a))));
+}
+
+/** The open requests with those for the same branch joined into its queue, in the place of the first of them. A request without a rival stays a row. */
+export function withQueues(rows: readonly GitRow[]): (GitRow | GitQueue)[] {
+  const queues = new Map<string, GitQueue>();
+  const queueOf = ({ clone, lease }: LeaseRow): GitQueue => {
+    const id = `${clone.clone_id}:${lease.target_branch}`;
+    if (!queues.has(id)) queues.set(id, { kind: "queue", id, clone, target: lease.target_branch, rows: [] });
+    return queues.get(id)!;
+  };
+  for (const row of rows) if (row.kind === "lease") queueOf(row).rows[row.lease.verdict === "allow" ? "unshift" : "push"](row);
+  return [...new Set(rows.map((row) => (row.kind === "lease" && queueOf(row).rows.length > 1 ? queueOf(row) : row)))];
+}
+
+/** A queue as live steps: who may merge is at it, the others are still to come. */
+export const queueSteps = (queue: GitQueue): LiveStep[] =>
+  queue.rows.map(({ id, clone, lease }) => ({ id, label: mergeName(clone, lease), state: lease.verdict === "allow" ? "active" : "pending" }));
+
+/** `mergeState` inside a queue, where the place already says whom a merge waits for and who waits for it. */
+export function queueState({ clone, lease }: LeaseRow): GitState {
+  const { holder, note, ...state } = mergeState(clone, lease);
+  return holder ? { ...state, words: "Waits" } : state.dot === "on" ? state : { ...state, note };
 }
 
 /** The row behind an open sheet, also after it moved on: a merge that finished, a worktree that was released. */

@@ -65,7 +65,7 @@ test('Merges first, linked tabs, search, details and operator decisions',async({
  // Whatever widens what may happen asks once, and names who else is at it.
  await page.getByRole('button',{name:'Allow anyway',exact:true}).click();
  const allow=page.getByRole('dialog',{name:'Allow this merge anyway?'});
- await expect(allow).toContainText('feature → main may merge at once, although it was told to wait.');
+ await expect(allow).toContainText('feature may merge into main at once, although it was told to wait.');
  await expect(allow.getByRole('list',{name:'Files both change'})).toContainText('frontend/page.svelte');
  await allow.getByRole('button',{name:'Allow merge',exact:true}).click();
  await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -76,8 +76,7 @@ test('Merges first, linked tabs, search, details and operator decisions',async({
  await expect(page.getByRole('button',{name:'Allow anyway',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Deny',exact:true}).click();
  const deny=page.getByRole('dialog',{name:'Deny this merge?'});
- await expect(deny).toContainText('feature → main');
- await expect(deny).toContainText('The agent of Beate must stop merging');
+ await expect(deny).toContainText('The merge of feature into main ends here. The agent of Beate must stop merging.');
  await page.getByRole('button',{name:'Deny merge',exact:true}).click();
  await expect(page.getByRole('dialog')).toHaveCount(0);
  expect(writes[1].body).toEqual({verdict:'deny'});
@@ -111,6 +110,37 @@ test('Merges first, linked tabs, search, details and operator decisions',async({
  await expect(page.getByRole('dialog')).toHaveCount(0);
  await expect(page.getByText('No active worktrees')).toBeVisible();
  expect(writes[2].path).toBe('/admin/git-director/worktrees/work1/release');
+});
+test('several merges into one branch stand as its queue, and nobody is let past the one that may merge',async({page})=>{
+ await fixture(page);
+ const tree=(branch:string,username:string)=>({worktree_id:branch,worktree_path:`/work/repo/${branch}`,username,engine:'codex',branch,target_branch:'main',head_sha:'0123456789abcdef0123',task:`Work on ${branch}`,declared_paths:[],agent_address_bound:true,heartbeat_at:stamp,expires_at:null,status:'active',ownership_mode:'connection'});
+ const ask=(branch:string,verdict:string,time:string,target_branch='main')=>({request_id:branch,worktree_id:branch,target_branch,verdict,decided_by:'policy',reason:verdict==='wait'?'Wait: another worktree holds the lease on this branch.':null,overlap:[],lease_expires_at:null,requested_at:`2026-10-09T${time}:00Z`});
+ let leases=[ask('late','wait','09:30'),ask('early','wait','09:10'),ask('fix','allow','09:20'),ask('hotfix','allow','09:00','release')];
+ await page.route('**/admin/git-director',route=>route.request().headers().accept?.includes('application/json')?route.fulfill({json:{clones:[{clone_id:'clone1',host_id:1,fqdn:'host.example',repo_root:'/work/repo',remote_url:null,remote_key:null,last_seen_at:stamp,worktrees:[tree('fix','Ada'),tree('early','Beate'),tree('late','Cleo'),tree('hotfix','Dora')],leases,stale:[],recent:[]}]}}):route.fallback());
+ await page.goto('/admin/git-director');
+ const queue=page.getByRole('list',{name:'Merges into main of repo'});
+ await expect(queue.getByRole('listitem')).toHaveCount(3);
+ await expect(queue.getByRole('listitem')).toContainText([/fix.*May merge.*Ada/s,/early.*Waits.*Beate/s,/late.*Waits.*Cleo/s]);
+ await expect(queue.getByRole('listitem').first()).toHaveAttribute('aria-current','step');
+ // A branch only one wants into stays a row.
+ await expect(page.getByRole('row',{name:/hotfix → release/})).toContainText('May merge');
+ // While one may merge the server refuses every other: the way there leads over that one. The whole line opens it, its words too.
+ await queue.getByText('Beate',{exact:true}).click({force:true});
+ const sheet=page.getByRole('dialog');
+ await expect(sheet).toContainText('Waits for');
+ await expect(sheet.getByRole('button',{name:'Deny',exact:true})).toBeVisible();
+ await expect(sheet.getByRole('button',{name:'Allow anyway',exact:true})).toHaveCount(0);
+ await sheet.getByRole('button',{name:'fix',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'fix → main'})).toContainText('2 merges wait for it');
+ await page.keyboard.press('Escape');
+ // Once it is through, the next ones wait for nobody: now an operator may decide.
+ leases=leases.filter(lease=>lease.request_id!=='fix');
+ await page.setViewportSize({width:390,height:844});
+ await page.reload();
+ await expect(queue.getByRole('listitem')).toHaveCount(2);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ await queue.getByRole('button',{name:'early → main'}).click();
+ await expect(sheet.getByRole('button',{name:'Allow anyway',exact:true})).toBeVisible();
 });
 test('a refused decision stays in its question, and the next question starts without it',async({page})=>{
  const writes=await fixture(page);

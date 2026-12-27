@@ -338,6 +338,8 @@ export const freeTemplate: BoardTemplate = {
   },
   evaluate,
   list(input) {
+    // As on an evidence board: a move this caller's role never takes is not one of theirs.
+    if (!actsAsManager(input.actor)) return [];
     const columns = [...input.view.table('boardColumns').by('boardId', input.board.id)].sort((a, b) => a.position - b.position);
     const targets = input.card.archivedAt
       ? [RESTORE]

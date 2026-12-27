@@ -84,6 +84,29 @@ test("new changes arrive at the top, and wait while somebody reads", async ({ pa
   await expect(arrived).toHaveCount(0);
 });
 
+test("an empty log has nothing to search or to filter, and a search without a match keeps its field", async ({ page }) => {
+  await installFixtures(page);
+  let log: unknown[] = [];
+  await page.route("**/admin/logs?*", (route) => {
+    const found = new URL(route.request().url()).searchParams.get("q") ? [] : log;
+    return route.fulfill({ json: { status: "ok", data: { logs: found, total: found.length, action_groups: [], oldest_at: null } } });
+  });
+  const search = page.getByPlaceholder("Search changes");
+  await page.goto("/admin/activity");
+  await expect(page.getByText("No changes yet", { exact: true })).toBeVisible();
+  await expect(search).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Filter", exact: true })).toHaveCount(0);
+
+  log = [{ id: 1, host_id: null, action: "host.pruned", details: "{}", created_at: "2026-10-01T00:00:00.000Z" }];
+  await page.reload();
+  await search.fill("nowhere");
+  await expect(page.getByText("Nothing matches “nowhere”", { exact: true })).toBeVisible();
+  await expect(search).toHaveValue("nowhere");
+  await search.fill("");
+  await expect(page.locator("[data-entry]")).toHaveCount(1);
+  await expect(search).toBeVisible();
+});
+
 test("the fleet changelog names the card, picks projects from a list and never draws a fix as an error", async ({ page }) => {
   await installFixtures(page);
   await page.goto("/admin/project-changelog");

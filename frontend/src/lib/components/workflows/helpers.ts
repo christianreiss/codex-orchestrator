@@ -97,6 +97,8 @@ export const answerWords = (value: unknown) => (value === undefined || value ===
 export const displayValue = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "Not recorded";
 export const factLabel = (key: string) => key.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()).replace(/\b(fqdn|ip|ipam|os|ipa|mac|dns|ram|ssh|url|uuid|id|ipv6|vcpus|gib|sha256)\b/gi, word => ({ vcpus: "vCPUs", ipv6: "IPv6", gib: "GiB" }[word.toLowerCase()] ?? word.toUpperCase()));
 export const newWorkflowDocument = (): WorkflowDocument => ({ schema_version: 1, title: "", summary: "", goal: { statement: "", success_criteria: [{ id: "criterion-1", text: "" }] }, inputs: [], tasks: [{ id: "task-1", title: "", instructions: "", acceptance_criteria: [""], depends_on: [], knowledge_ids: [] }], knowledge: [] });
+/** A commit or another digest: hexadecimal, too long to be a word, with letters and digits in it. */
+export const isHash = (value: unknown): boolean => typeof value === "string" && /^(?=.*\d)(?=.*[a-f])[\da-f]{7,64}$/.test(value);
 /** What kind of answer a question takes, for people. */
 export const INPUT_WORDS = { string: "Text", number: "Number", boolean: "Yes or no", enum: "One of a list" } as const;
 /** When a task is done if its author says nothing else; the server wants at least one criterion. */

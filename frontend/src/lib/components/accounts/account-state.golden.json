@@ -500,7 +500,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -536,7 +536,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -598,7 +598,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -634,7 +634,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -696,7 +696,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -732,7 +732,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -1088,7 +1088,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -1114,7 +1114,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -1330,7 +1330,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -1379,7 +1379,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -1450,7 +1450,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -1494,7 +1494,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -1556,7 +1556,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -1592,7 +1592,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -1657,7 +1657,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -1698,7 +1698,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -1768,7 +1768,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -1814,7 +1814,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -1895,7 +1895,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -1941,7 +1941,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -2031,7 +2031,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -2072,7 +2072,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -2153,7 +2153,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -2199,7 +2199,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -2290,7 +2290,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -2336,7 +2336,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -2427,7 +2427,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -2473,7 +2473,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -2564,7 +2564,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -2610,7 +2610,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -2695,7 +2695,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -2736,7 +2736,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -2805,7 +2805,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -2846,7 +2846,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -2913,7 +2913,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -2949,7 +2949,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3011,7 +3011,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3047,7 +3047,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3109,7 +3109,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3145,7 +3145,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3207,7 +3207,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3243,7 +3243,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3297,7 +3297,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3333,7 +3333,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3396,7 +3396,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3432,7 +3432,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3494,7 +3494,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3530,7 +3530,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3592,7 +3592,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3628,7 +3628,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3686,7 +3686,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3722,7 +3722,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3780,7 +3780,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3816,7 +3816,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3870,7 +3870,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3906,7 +3906,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -3960,7 +3960,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -3996,7 +3996,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },
@@ -4058,7 +4058,7 @@
    "statusOff": {
     "tone": "neutral",
     "label": "Engine off",
-    "detail": "Disabled fleet-wide; the account is kept but not used.",
+    "detail": "The engine is off; the account is kept but not used.",
     "times": [],
     "signIn": false
    },
@@ -4094,7 +4094,7 @@
     "login": {
      "tone": "neutral",
      "label": "Engine off",
-     "detail": "Disabled fleet-wide; the account is kept but not used.",
+     "detail": "The engine is off; the account is kept but not used.",
      "times": [],
      "signIn": false
     },

@@ -1,17 +1,17 @@
 <script lang="ts">
   /**
-   * Writes a memory down or corrects one. Who finds it and its key are fixed once it exists. The draft
-   * belongs to the version it began from: a refresh leaves it alone, a newer version on the server is a
-   * conflict the operator decides.
+   * Writes a memory down or corrects one. Who finds it and its key are fixed once it exists. What somebody
+   * else stores meanwhile never replaces a draft: the operator picks one of the two (INT-3).
    */
   import { tick, untrack } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { ApiError } from "#lib/api/client.ts";
   import { hostsListQuery } from "#lib/api/hosts.ts";
   import { memoriesApi, memoriesKeys, type MemoryRecord, type MemoryScope } from "#lib/api/memories.ts";
   import { fetchProjects, projectKeys } from "#lib/api/projects.ts";
   import KeyValueList, { type KeyValueRow } from "#lib/components/authoring/KeyValueList.svelte";
+  import { isStaleSave } from "#lib/components/library/arrival.ts";
+  import { DocumentDraft } from "#lib/components/library/document-draft.svelte.ts";
   import { DraftGuard, MoreOptions, SegmentedControl } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
@@ -22,7 +22,6 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { engineLabel, isEngine } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import { copyTextToClipboard } from "#lib/utils/clipboard.ts";
   import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import { SCOPE_LABEL } from "./atlas-types";
 
@@ -48,10 +47,13 @@
       json: plain ? null : JSON.stringify(record!.metadata, null, 2),
     };
   }
-  let base = $state.raw(untrack(() => memory));
-  let draft = $state(untrack(() => draftOf(memory)));
-  let baseline = $state(untrack(() => JSON.stringify(draftOf(memory))));
-  const dirty = $derived(JSON.stringify(draft) !== baseline);
+  const read = (record?: MemoryRecord) => ({ value: draftOf(record), revision: record?.etag });
+  const doc: DocumentDraft<Draft, MemoryRecord> = new DocumentDraft(draftOf(), () => memory, read, () => save.isPending);
+  // A new one has no answer to wait for: it starts from the empty form.
+  doc.load(untrack(() => read(memory)));
+  const draft = $derived(doc.draft);
+  /** Their version is a clean page, but leaving it would drop the own words. */
+  const unsaved = $derived(doc.dirty || !!doc.mine);
 
   const isNew = untrack(() => !memory);
   const hosts = isNew ? hostsListQuery() : null;
@@ -62,7 +64,6 @@
   type Field = "id" | "owner" | "content" | "json";
   let errors = $state<Partial<Record<Field, string>>>({});
   let more = $state(false);
-  let conflict = $state<string | null>(null);
 
   const tags = () => [...new Set(draft.tags.split(",").map((tag) => tag.trim()).filter(Boolean))];
   /** Values keep the type they were stored with where the new text still fits it. */
@@ -74,7 +75,7 @@
       return parsed as Record<string, unknown> | null;
     }
     const typed = (key: string, value: string) => {
-      const before = typeof base?.metadata?.[key];
+      const before = typeof memory?.metadata?.[key];
       if (before === "number" && value.trim() !== "" && Number.isFinite(Number(value))) return Number(value);
       return before === "boolean" && (value === "true" || value === "false") ? value === "true" : value;
     };
@@ -94,27 +95,26 @@
     mutationFn: () => {
       const body = { content: draft.content, metadata: metadata(), tags: tags() };
       const labels = draft.scope === "project" ? {} : { summary: draft.summary.trim() || null, engine: draft.engine || null, ...(draft.scope === "shared" ? { title: draft.title.trim() || null } : {}) };
-      if (base) return memoriesApi.update(base.scope, base.record_id, { expected_etag: base.etag, ...body, ...labels });
+      if (memory) return memoriesApi.update(memory.scope, memory.record_id, { expected_etag: doc.base!.revision!, ...body, ...labels });
       const owner = draft.scope === "host" ? { host_id: Number(draft.host) } : draft.scope === "project" ? { project_slug: draft.project } : {};
       return memoriesApi.create(draft.scope, { id: draft.id.trim(), ...body, ...labels, ...owner });
     },
     meta: { inlineError: true },
     onSuccess: ({ status, memory: stored }) => {
       toast.success(isNew ? "Memory created" : status === "unchanged" ? "Nothing changed" : "Memory saved");
-      baseline = JSON.stringify(draft);
+      doc.saved($state.snapshot(draft), stored.etag);
       qc.setQueryData(memoriesKeys.detail(stored.scope, stored.record_id), { status: "ok", memory: stored });
       void qc.invalidateQueries({ queryKey: memoriesKeys.all });
       onSaved(stored);
     },
-    onError: (error) => {
-      if (base && error instanceof ApiError && (error.status === 409 || error.code === "memory_conflict")) conflict = error.message;
-    },
+    onError: async (error) => { if (memory && isStaleSave(error)) await qc.invalidateQueries({ queryKey: memoriesKeys.detail(memory.scope, memory.record_id) }); },
   }));
+  // A save that was refused for this has said its part once both versions stand here, or are the same.
+  $effect(() => { if (doc.theirs || (isStaleSave(save.error) && !doc.dirty)) untrack(() => save.reset()); });
 
   const IDS: Record<Field, string> = { id: "memory-id", owner: "memory-owner", content: "memory-content", json: "memory-metadata" };
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    conflict = null;
     errors = check();
     const first = (["owner", "id", "content", "json"] as const).find((field) => errors[field]);
     if (!first) return save.mutate();
@@ -125,34 +125,11 @@
 
   /** Asked by whoever closes the form: a draft is never dropped without a question. */
   export async function mayClose(): Promise<boolean> {
-    return !save.isPending && (!dirty || (await askDiscard(isNew ? "Discard the new memory?" : "Discard your changes to this memory?")));
-  }
-
-  let reloading = $state(false);
-  async function loadLatest() {
-    if (!base) return;
-    reloading = true;
-    try {
-      const latest = await memoriesApi.detail(base.scope, base.record_id);
-      qc.setQueryData(memoriesKeys.detail(base.scope, base.record_id), latest);
-      base = latest.memory;
-      draft = draftOf(latest.memory);
-      baseline = JSON.stringify(draft);
-      conflict = null;
-      save.reset();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not load the memory");
-    } finally {
-      reloading = false;
-    }
-  }
-  async function copyDraft() {
-    if (await copyTextToClipboard(JSON.stringify({ ...draft, tags: tags() }, null, 2))) toast.success("Draft copied");
-    else toast.error("Could not copy the draft");
+    return !save.isPending && (!unsaved || (await askDiscard(isNew ? "Discard the new memory?" : "Discard your changes to this memory?")));
   }
 </script>
 
-<DraftGuard {dirty} />
+<DraftGuard dirty={unsaved} />
 
 {#snippet labels()}
   {#if draft.scope === "shared"}<FormField id="memory-title" label="Title"><Input id="memory-title" bind:value={draft.title} autocomplete="off" /></FormField>{/if}
@@ -213,17 +190,15 @@
   </fieldset>
 
   <Sheet.Footer>
-    {#if conflict}
-      <div role="alert" class="w-full rounded-lg bg-destructive-muted px-4 py-3 text-body text-destructive-muted-foreground">
-        <p class="font-medium">This memory changed elsewhere</p>
-        <p class="text-body-sm">{conflict} Your draft is still here; the latest version would replace it.</p>
-        <div class="mt-2 flex flex-wrap gap-2 text-foreground">
-          <Button size="sm" variant="outline" onclick={() => void copyDraft()}>Copy draft</Button>
-          <Button size="sm" variant="outline" disabled={reloading} onclick={() => void loadLatest()}>{reloading ? "Loading…" : "Load the latest"}</Button>
-        </div>
-      </div>
-    {:else if save.error}<p role="alert" class="mr-auto min-w-0 flex-1 basis-48 text-body-sm text-destructive">{save.error.message}</p>{/if}
-    <Button type="button" variant="outline" disabled={save.isPending} onclick={async () => { if (await mayClose()) onCancel(); }}>Cancel</Button>
-    <Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : isNew ? "Create memory" : "Save memory"}</Button>
+    {#if doc.theirs}
+      <p role="alert" class="min-w-0 flex-1 basis-64 text-body-sm text-warning">Changed by someone else while you edited.</p>
+      <Button type="button" variant="outline" onclick={() => doc.showTheirs()}>Show their version</Button>
+      <Button type="button" onclick={() => doc.keepMine()}>Keep mine</Button>
+    {:else}
+      {#if save.error}<p role="alert" class="mr-auto min-w-0 flex-1 basis-48 text-body-sm text-destructive">{save.error.message}</p>{/if}
+      {#if doc.mine}<Button type="button" variant="outline" class="mr-auto" disabled={save.isPending} onclick={() => doc.backToMine()}>Back to mine</Button>{/if}
+      <Button type="button" variant="outline" disabled={save.isPending} onclick={async () => { if (await mayClose()) onCancel(); }}>Cancel</Button>
+      <Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : isNew ? "Create memory" : "Save memory"}</Button>
+    {/if}
   </Sheet.Footer>
 </form>

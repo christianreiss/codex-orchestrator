@@ -6,8 +6,8 @@ import { plural, type Verdict, type VerdictPart } from "#lib/verdict/verdict.ts"
 const REASON: Record<string, string> = {
   ok: "Agents can ask",
   advisor_host_missing: "The advisor container is not set up",
-  agent_messaging_disabled: "Agent messaging is switched off",
-  advisor_daemon_disabled: "The advisor is switched off",
+  agent_messaging_disabled: "Messaging is off",
+  advisor_daemon_disabled: "The advisor is off",
   advisor_daemon_unhealthy: "The advisor is not working properly",
   advisor_daemon_offline: "The advisor has been offline for more than 6 hours",
   advisor_engine_unavailable: "No engine is active on the advisor",
@@ -44,11 +44,15 @@ export function sessionState(row: Pick<AdvisorSessionRow, "status" | "busy" | "c
   return row.status === "failed" ? { dot: "failed", words: "Failed", note } : { dot: null, words: "Closed", note };
 }
 
-/** "Agents can ask · 1 of 8 places busy · 2 of 8 sessions failed in 24 hours". Failures are over and the caller was told, so they stay quiet and link to their list. */
+/**
+ * "Agents can ask · 1 session answering · 2 of 8 sessions failed in 24 hours". How many can answer at once
+ * is said only when that many do: the next question is refused then. Failures are over and the caller was
+ * told, so they stay quiet and link to their list.
+ */
 export function advisorVerdict(health: AdvisorHealth): Verdict {
   const { availability, daemon, last_24h: day } = health;
   const parts: VerdictPart[] = [];
-  if (daemon?.enabled) parts.push({ text: `${daemon.busy} of ${daemon.max_parallel} places busy`, tone: "muted" });
+  if (daemon?.enabled && daemon.busy > 0) parts.push({ text: `${plural(daemon.busy, "session", "sessions")} answering${daemon.busy >= daemon.max_parallel ? ", no room for more" : ""}`, tone: "muted" });
   if (day.failed > 0) parts.push({ text: `${day.failed} of ${plural(day.opened, "session", "sessions")} failed in 24 hours`, tone: "muted", href: "/advisor?status=failed" });
   else parts.push({ text: `${plural(day.opened, "session", "sessions")} in 24 hours`, tone: "muted" });
   if (!availability.enabled) return { lead: { text: advisorReason(availability.reason), tone: BY_CHOICE.has(availability.reason) ? "muted" : "warning" }, parts };

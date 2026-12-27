@@ -79,7 +79,7 @@
   <Dialog.Content size="lg">
     <Dialog.Header>
       <Dialog.Title>Install command</Dialog.Title>
-      <Dialog.Description>Run it on {fqdn}. Creating it replaces any earlier install command for this host.</Dialog.Description>
+      <Dialog.Description>Creating it replaces any earlier install command for this host.</Dialog.Description>
     </Dialog.Header>
     {#if result}
       <!-- A new command remounts it, so the steps start over. -->

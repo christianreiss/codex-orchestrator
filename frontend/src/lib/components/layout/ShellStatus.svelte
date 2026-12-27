@@ -1,8 +1,7 @@
 <script lang="ts">
   /**
    * What is true for the whole console right now and is not normal: live updates are interrupted, access
-   * requests cannot be checked, access is open for every host, an appearance change could not be saved.
-   * Nothing is rendered while all is well.
+   * requests cannot be checked, access is open for every host. Nothing is rendered while all is well.
    *
    * It stands at the foot of the sidebar and, on a phone, as one line above the tab bar. None of it
    * is a warning unless the operator has to act (operator rule C1): a dropped connection reconnects and
@@ -28,10 +27,9 @@
   import { formatDateTime, formatTime } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { DangerIcon } from "#lib/verdict/tone-icons.ts";
-  import type { AppearanceControl } from "./appearance.svelte";
 
-  type Props = { appearance: AppearanceControl; /** Icons only (the collapsed sidebar). */ rail?: boolean; class?: string };
-  let { appearance, rail = false, class: className }: Props = $props();
+  type Props = { /** Icons only (the collapsed sidebar). */ rail?: boolean; class?: string };
+  let { rail = false, class: className }: Props = $props();
 
   // Open access for all hosts is a state of the whole fleet; a single host's open access shows on
   // Hosts. From the fleet-wide summary, kept current by `host.updated` and `insecure.*`.
@@ -75,7 +73,7 @@
     if ($wsStatus === "open") return null;
     if ($wsStatus === "idle" || $wsStatus === "connecting") return { icon: RefreshCw, warn: false, label: "Connecting", detail: "Connecting to live updates" };
     if ($wsStatus === "closed") return { icon: WifiOff, warn: false, label: "Reconnecting", detail: "Live updates dropped and reconnect by themselves; displayed information may be stale until then" };
-    return { icon: Pause, warn: true, label: "Updates paused", detail: "Live updates are disabled; reload to refresh displayed information" };
+    return { icon: Pause, warn: true, label: "Updates paused", detail: "Live updates are off; reload to refresh displayed information" };
   });
   // `updatesMissing` waits a moment, so a page load or a quick reconnect does not flash a row and move the
   // others. The status region reports the actual state. Silent where the page says it, or could not load for the same reason.
@@ -112,14 +110,8 @@
   {#if fleetWindowEnd}
     <!-- Opens Host access on the row for all hosts, where Close now is. The name starts with the visible
          words and adds the contract's sentence (access.open_fleet, as on Android) with the time zone. -->
-    <a transition:slide={motion} href={resolve("hosts?insecure=fleet")} class={cn(row, "text-foreground hover:bg-foreground/5")} title={fleetOpenText(fleetWindowEnd.zoned)} aria-label="Open to all until {fleetWindowEnd.shown}. {fleetOpenText(fleetWindowEnd.zoned)}" data-testid="shell-fleet-access">
-      <span class={cell}><LockOpen class="h-4 w-4 text-muted-foreground" aria-hidden="true" /></span><span class={cn("min-w-0", rail && "sr-only")}>Open to all until <span class="tabular-nums">{fleetWindowEnd.shown}</span></span>
+    <a transition:slide={motion} href={resolve("hosts?insecure=fleet")} class={cn(row, "text-foreground hover:bg-foreground/5")} title={fleetOpenText(fleetWindowEnd.zoned)} aria-label="All hosts open until {fleetWindowEnd.shown}. {fleetOpenText(fleetWindowEnd.zoned)}" data-testid="shell-fleet-access">
+      <span class={cell}><LockOpen class="h-4 w-4 text-muted-foreground" aria-hidden="true" /></span><span class={cn("min-w-0", rail && "sr-only")}>All hosts open until <span class="tabular-nums">{fleetWindowEnd.shown}</span></span>
     </a>
-  {/if}
-  {#if appearance.failed}
-    <p role="alert" transition:slide={motion} class="px-2.5 py-1.5 text-body-sm text-destructive">
-      {#if rail}<span class="sr-only">Could not save appearance. Previous appearance restored.</span>{:else}Could not save appearance. Previous appearance restored.{/if}
-      <button type="button" class="underline underline-offset-2" onclick={() => appearance.retry()}>Retry<span class="sr-only"> appearance</span></button>
-    </p>
   {/if}
 </div>

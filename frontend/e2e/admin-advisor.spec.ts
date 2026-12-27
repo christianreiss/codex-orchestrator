@@ -8,9 +8,14 @@ test("advisor page says how it stands, lists sessions and reads one as question 
   await expect(page.getByRole("heading", { name: "Advisor", level: 1, exact: true })).toBeVisible();
   const verdict = page.getByTestId("verdict");
   await expect(verdict).toContainText("Agents can ask");
-  await expect(verdict).toContainText("1 of 8 places busy");
+  await expect(verdict).toContainText("1 session answering");
   // The code reads in words, and a failed session names its reason.
   await expect(page.getByRole("table", { name: "Advisor sessions" })).toContainText("did not start in time");
+  // The search finds models, so the row shows which one answered.
+  const search = page.getByRole("textbox", { name: "Search agents, hosts, models" });
+  await search.fill("opus");
+  await expect(page.getByRole("table", { name: "Advisor sessions" }).locator("tbody tr")).toHaveText([/Annika.*Agrees.*claude-opus-5-5/s]);
+  await search.fill("");
   await page.screenshot({ path: testInfo.outputPath("advisor-list.png"), fullPage: true });
 
   await page.getByRole("button", { name: "About the advisor" }).click();

@@ -58,6 +58,6 @@ describe("fleetEngineView", () => {
 
 describe("fleetDisabledTitle", () => {
   it("names the engine and where to turn it back on", () => {
-    assert.equal(fleetDisabledTitle("Claude"), "Claude is disabled fleet-wide. Turn it back on under Engines.");
+    assert.equal(fleetDisabledTitle("Claude"), "Claude is off. Turn it on under Engines.");
   });
 });

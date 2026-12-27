@@ -131,7 +131,7 @@
         {#snippet action()}<CopyButton value={assignment} label="Copy assignment" size="sm" toastMessage="Assignment copied" />{/snippet}
       </Notice>
     {/if}
-    {#if !run.enabled}<Notice title="Workflows are switched off" description="This run can still record results and be evaluated." />{/if}
+    {#if !run.enabled}<Notice title="Workflows are off" description="This run can still record results and be evaluated." />{/if}
     {#if run.status !== "completed"}<WorkflowAvailability />{/if}
 
     <div class="@container pt-2">

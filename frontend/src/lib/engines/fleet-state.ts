@@ -50,10 +50,7 @@ export function fleetEngineView<R extends EngineActiveRow = EngineActiveRow>(dat
   };
 }
 
-/** Short tag for a badge or a disabled option. */
-export const FLEET_DISABLED_TAG = "Disabled fleet-wide";
-
 /** Tooltip for a control that is off because its engine is. */
 export function fleetDisabledTitle(label: string): string {
-  return `${label} is disabled fleet-wide. Turn it back on under Engines.`;
+  return `${label} is off. Turn it on under Engines.`;
 }

@@ -1,6 +1,6 @@
 ---
 title: Agents
-section: Admin workspace
+section: Work
 order: 120
 summary: Who needs you and who works on what; answering, instructing, starting and stopping agents; rooms; the graph; permissions and time limits.
 tags: [clients, sessions, android, afk]
@@ -78,7 +78,7 @@ An ended agent whose transcript is still on its host can go on: write to it and 
 
 ## Rooms
 
-While **Agent coordination** is on (**Settings → Agents**), every project and host with agents has a room. **New conversation** opens another one: a **group**, which has no end date, or a **conference**, which you chair and which ends by itself after 30 minutes to 6 hours.
+While **Agent coordination** is on (**Settings → Agents**), every project and host with agents has a room. **New group chat** opens another one: a **group**, which has no end date, or a **conference** of up to 8 agents, which you chair and which ends by itself after 30 minutes to 6 hours.
 
 - **To: Everyone** in the text field sets who should answer: everyone, chosen agents or nobody.
 - **Deliver during the current turn** (same menu) lets busy agents read the message at their next step. Kimi and older wrappers get it after their turn.

@@ -91,7 +91,7 @@
   }}
 >
   {#snippet actions()}
-    {#if canManage}<Button onclick={() => show(null)}><Plus class="h-4 w-4" aria-hidden="true" />New secret</Button>{/if}
+    {#if canManage}<Button variant={store.data?.enabled === false ? "outline" : "default"} onclick={() => show(null)}><Plus class="h-4 w-4" aria-hidden="true" />New secret</Button>{/if}
   {/snippet}
 
   {#if !canManage && !query.isError}<ReadOnly needs="secrets.manage" />{/if}

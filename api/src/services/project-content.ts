@@ -23,7 +23,7 @@ import {
   coordProjectFiles,
   coordProjectNotes,
 } from '../db/schema.js';
-import { NotFoundError } from '../http/errors.js';
+import { ConflictError, NotFoundError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { ProjectsService, formatFile, type ProjectFileView } from './projects.js';
@@ -34,6 +34,14 @@ import {
   checkProjectNote,
   consoleValue,
 } from './project-rules.js';
+
+/** Notes and feedback go out as they are stored; the clients read their times as `created_at` and `updated_at`. */
+type Timed<T> = T & { created_at: string; updated_at: string };
+const timed = <T extends { createdAt: string; updatedAt: string }>(row: T): Timed<T> => ({
+  ...row,
+  created_at: row.createdAt,
+  updated_at: row.updatedAt,
+});
 
 export class ProjectContentService {
   private event(
@@ -79,7 +87,7 @@ export class ProjectContentService {
 
   async listNotes(
     slug: string,
-  ): Promise<{ project: string; notes: (typeof coordProjectNotes.$inferSelect)[] }> {
+  ): Promise<{ project: string; notes: Timed<typeof coordProjectNotes.$inferSelect>[] }> {
     const project = await this.projects._resolveProject(slug);
     const state = ownerRuntimeFor(this.db).state.snapshot();
     const notes = state
@@ -87,7 +95,7 @@ export class ProjectContentService {
           .by('projectId', project.id)
           .slice()
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-          .map((row) => ({ ...row, body: this.currentBody(state, 'coordProjectNotes', row.id) }));
+          .map((row) => timed({ ...row, body: this.currentBody(state, 'coordProjectNotes', row.id) }));
     return { project: project.slug, notes };
   }
 
@@ -96,7 +104,7 @@ export class ProjectContentService {
     id: number | null,
     payload: Record<string, unknown>,
     sourceHostId: number | null = null,
-  ): Promise<{ project: string; note: typeof coordProjectNotes.$inferSelect }> {
+  ): Promise<{ project: string; note: Timed<typeof coordProjectNotes.$inferSelect> }> {
     const project = await this.projects._resolveProject(slug);
     const { header, body } = consoleValue(checkProjectNote(payload));
     const nowTs = nowIso();
@@ -111,6 +119,10 @@ export class ProjectContentService {
         const old = id === null ? null : ctx.snapshot.table('coordProjectNotes').get(id);
         if (id !== null && old?.projectId !== project.id)
           throw new NotFoundError('Note not found', 'note_not_found');
+        // An editor names the state it read. Left out, a write replaces what is there: agents rely on that.
+        const expected = payload['expected_updated_at'];
+        if (old && expected != null && expected !== old.updatedAt)
+          throw new ConflictError('The note changed since it was read', 'project_note_conflict', { updated_at: old.updatedAt });
         const values = {
           projectId: project.id,
           header,
@@ -138,7 +150,7 @@ export class ProjectContentService {
       note_id: note.id,
     });
     wsPublisher.publish('project.changed', { slug: project.slug });
-    return { project: project.slug, note };
+    return { project: project.slug, note: timed(note) };
   }
 
   async deleteNote(
@@ -212,6 +224,15 @@ export class ProjectContentService {
           .table('coordProjectFiles')
           .all()
           .find((row) => row.projectId === project.id && row.storedName === storedName);
+        // As with a note, only a write that names what it read can come too late.
+        const expected = payload['expected_sha256'];
+        if (expected != null && !old)
+          throw new NotFoundError('The file was deleted since it was read', 'project_file_not_found');
+        if (expected != null && expected !== old?.contentSha256)
+          throw new ConflictError('The file changed since it was read', 'project_file_conflict', {
+            content_sha256: old?.contentSha256,
+            updated_at: old?.updatedAt,
+          });
         const values = {
           projectId: project.id,
           storedName,
@@ -307,7 +328,7 @@ export class ProjectContentService {
 
   async listFeedback(
     slug: string,
-  ): Promise<{ project: string; feedback: (typeof coordProjectFeedback.$inferSelect)[] }> {
+  ): Promise<{ project: string; feedback: Timed<typeof coordProjectFeedback.$inferSelect>[] }> {
     const state = ownerRuntimeFor(this.db).state.snapshot();
     const project = await this.projects._resolveProject(slug);
     const feedback = state
@@ -316,7 +337,7 @@ export class ProjectContentService {
       .filter((row) => row.projectId === project.id)
       .slice()
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map((row) => ({ ...row, body: this.currentBody(state, 'coordProjectFeedback', row.id) }));
+      .map((row) => timed({ ...row, body: this.currentBody(state, 'coordProjectFeedback', row.id) }));
     return { project: project.slug, feedback };
   }
 
@@ -329,7 +350,7 @@ export class ProjectContentService {
     id: number,
     payload: Record<string, unknown>,
     sourceHostId: number | null = null,
-  ): Promise<{ project: string; feedback: typeof coordProjectFeedback.$inferSelect }> {
+  ): Promise<{ project: string; feedback: Timed<typeof coordProjectFeedback.$inferSelect> }> {
     const project = await this.projects._resolveProject(slug);
     const runtime = ownerRuntimeFor(this.db);
     runtime.assertOwner();
@@ -360,14 +381,14 @@ export class ProjectContentService {
     });
     wsPublisher.publish('project.feedback.updated', { slug: project.slug, feedback_id: id });
     wsPublisher.publish('project.changed', { slug: project.slug });
-    return { project: project.slug, feedback };
+    return { project: project.slug, feedback: timed(feedback) };
   }
 
   async createFeedback(
     slug: string,
     payload: Record<string, unknown>,
     sourceHostId: number | null = null,
-  ): Promise<{ project: string; feedback: typeof coordProjectFeedback.$inferSelect }> {
+  ): Promise<{ project: string; feedback: Timed<typeof coordProjectFeedback.$inferSelect> }> {
     const project = await this.projects._resolveProject(slug);
     const { type, title, body } = consoleValue(checkProjectFeedback(payload));
     const nowTs = nowIso();
@@ -409,6 +430,6 @@ export class ProjectContentService {
     });
     wsPublisher.publish('project.feedback.created', { slug: project.slug, feedback_id: feedback.id, type });
     wsPublisher.publish('project.changed', { slug: project.slug });
-    return { project: project.slug, feedback };
+    return { project: project.slug, feedback: timed(feedback) };
   }
 }

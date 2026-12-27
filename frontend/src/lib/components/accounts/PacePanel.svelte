@@ -2,8 +2,8 @@
   /**
    * Quota pace of one engine: whether the quota left lasts until the accounts reset. The server's
    * verdict in one sentence with what to do about it, the chart, then the figures behind it. Every
-   * number and sentence is the server's (`GET /admin/accounts/pace` and its chart); the method sits
-   * behind the info mark.
+   * number is the server's (`GET /admin/accounts/pace` and its chart), in percent of an account's week;
+   * the method sits behind the info mark.
    */
   import { tick, untrack, type Snippet } from "svelte";
   import Info from "@lucide/svelte/icons/info";
@@ -20,11 +20,12 @@
   import { engineLabel, type Engine } from "#lib/constants/engines.ts";
   import { loadFailure } from "#lib/api/access-denied.ts";
   import {
-    VERDICTS, REASON_WORDS, agedReadings, bandLabel, bandRangeText, basisText, ceilingText, excludedRows, floorText, inText,
-    paceBandGeometry, paceEngines, rateText, roomNowText, strategyText, verdictAnnouncement, wasteRows, wasteTotalText,
+    VERDICTS, REASON_WORDS, agedReadings, bandLabel, bandRangeText, basisText, ceilingText, excludedRows, floorText, inPercent, inText,
+    paceBandGeometry, paceEngines, perHour, rateText, roomNowText, strategyText, verdictAnnouncement, wasteRows, wasteTotalText,
   } from "./pace";
 
-  let { engine }: { engine: Engine } = $props();
+  /** `order`: the ids of the engine's accounts as the list above shows them. */
+  let { engine, order }: { engine: Engine; order: readonly number[] } = $props();
 
   const query = paceQuery();
   const charts = paceChartQuery();
@@ -74,7 +75,7 @@
 
 <p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
 
-<!-- The words are the server's ("dry in 5 d 21 h"), here and on the Overview; the exact time is the title. -->
+<!-- A span is counted as in the server's own words ("in 5 d 21 h"), here and on the Overview; the exact time is the title. -->
 {#snippet when(at: string)}{#if p}<time datetime={at} title={formatDateTime(at)}>{inText(at, p.computed_at)}</time>{/if}{/snippet}
 
 {#snippet cell(label: string, testId: string, body: Snippet, tip?: Snippet)}
@@ -110,9 +111,9 @@
             <div class="space-y-2 text-body-sm text-muted-foreground">
               <p class="text-h3 text-foreground">How this is calculated</p>
               <p>Each line is an account's weekly usage (Grok: its reported period): solid as measured, dashed as forecast at the current pace. The dark line is the average of the counted accounts. At a reset a line drops to 0.</p>
-              <p>Points are percentage points of an account's weekly window, added up without weighting: a bigger plan counts the same as a smaller one.</p>
-              <p>The forecast lets new sessions always use the account whose quota expires first. What is left at a reset expires unused; without quota on any counted account the pool is empty.</p>
-              <p>The target runs from the lowest rate that lets nothing expire to the highest that never empties the pool. Linear pace is a straight line from 0 to {p.target_percent}% at the reset.</p>
+              <p>100% is one account's week. The percentages of several accounts add up, so they can pass 100%; a bigger plan counts the same as a smaller one.</p>
+              <p>The forecast lets new sessions always use the account whose quota expires first. What is left at a reset goes unused.</p>
+              <p>The target runs from the lowest rate that lets nothing expire to the highest that never fills every account. Linear pace is a straight line from 0 to {p.target_percent}% at the reset.</p>
               <p>The current pace is measured over the last days, nights and idle time included. An account without a current reading is not counted, never as unused and never as full.</p>
             </div>
           </Popover.Content>
@@ -141,7 +142,7 @@
         </p>
         {#if (p.verdict === "hot" || p.verdict === "tight") && p.text.action}
           <!-- A dry forecast says what to do about it, chart or not (D-17). -->
-          <p class={cn("text-body-sm", p.verdict !== "hot" && "text-muted-foreground")} data-testid="pace-action">{p.text.action}</p>
+          <p class={cn("text-body-sm", p.verdict !== "hot" && "text-muted-foreground")} data-testid="pace-action">{inPercent(p.text.action)}</p>
         {/if}
         <!-- Sent only when the server advises spending a banked reset: the panel's one call to action (D-11). -->
         {#if p.banked?.line}<p class="text-body-sm" data-testid="pace-banked"><span class="font-medium text-warning">Banked reset:</span> {p.banked.line}</p>{/if}
@@ -155,7 +156,7 @@
               <Button size="sm" variant="outline" class="ml-1" onclick={retryChart} aria-disabled={charts.isFetching}>Retry chart</Button>
             </p>
           {/if}
-          <PaceChart {chart} engineName={name} />
+          <PaceChart {chart} {order} engineName={name} />
         {:else if charts.isPending}
           <!-- As tall as the loaded chart with its legend, so nothing jumps when it arrives. -->
           <div role="status" aria-label="Loading the chart"><Skeleton class="h-[21rem] w-full rounded-lg" /></div>
@@ -169,26 +170,27 @@
 
       {#snippet paceTip()}
         <div class="grid gap-1.5" data-testid="pace-sentence-tip">
-          {#if p.demand.per_hour !== null && basisText(p.demand.basis)}<p>{rateText(p.demand.per_hour)} points/h, {basisText(p.demand.basis)}.</p>{/if}
+          {#if p.demand.per_hour !== null && basisText(p.demand.basis)}<p>{perHour(p.demand.per_hour)}, {basisText(p.demand.basis)}.</p>{/if}
           {#if p.demand.recent_per_hour !== null}
-            <p>Last 60 min: {rateText(p.demand.recent_per_hour)} points/h with {p.demand.active_sessions} running {p.demand.active_sessions === 1 ? "session" : "sessions"}{p.demand.per_agent_per_hour !== null ? `, about ${rateText(p.demand.per_agent_per_hour)} per agent` : ""}.</p>
+            <p>Last 60 min: {perHour(p.demand.recent_per_hour)} with {p.demand.active_sessions} running {p.demand.active_sessions === 1 ? "session" : "sessions"}{p.demand.per_agent_per_hour !== null ? `, about ${rateText(p.demand.per_agent_per_hour)}% per agent` : ""}.</p>
           {/if}
-          <p data-testid="pace-sentence">{p.text.sentence}</p>
+          <!-- Known, the figures say it all; unknown, only the server says why. -->
+          {#if p.verdict === "unknown"}<p data-testid="pace-sentence">{p.text.sentence}</p>{/if}
         </div>
       {/snippet}
       {#snippet bandTip()}
         {#if p.band}
-          <p>{floorText(p.band)} uses what expires; {ceilingText(p.band).replace(/^U/, "u").replace(/^S/, "s")} never leaves the pool empty.</p>
-          <p>Slower leaves quota unused at its reset, faster empties the pool before the next reset.</p>
+          <p>{floorText(p.band)}: nothing goes unused.</p>
+          <p>{ceilingText(p.band)}: there is always room.</p>
         {/if}
       {/snippet}
       {#snippet roomTip()}<p>{p.text.right_now}</p>{/snippet}
 
-      {#snippet paceNow()}{#if p.demand.per_hour === null}<span class="text-muted-foreground">Unavailable</span>{:else}<span class="font-medium">{rateText(p.demand.per_hour)} points/h</span>{/if}{/snippet}
+      {#snippet paceNow()}{#if p.demand.per_hour === null}<span class="text-muted-foreground">Unavailable</span>{:else}<span class="font-medium">{perHour(p.demand.per_hour)}</span>{/if}{/snippet}
       {#snippet band()}
         {#if p.band && geometry}
           <span class="font-medium">{bandRangeText(p.band)}</span>
-          <!-- One scale in points per hour: the filled part is the target, the tick is the pace now. -->
+          <!-- One scale in percent per hour: the filled part is the target, the tick is the pace now. -->
           <span class="relative mt-1.5 block h-1.5 max-w-40 rounded-full bg-muted-foreground/15" role="img" aria-label={bandLabel(p)}>
             <span class="absolute inset-y-0 rounded-full bg-primary" style="left: {geometry.floor}%; width: {Math.max(geometry.ceiling - geometry.floor, 0.75)}%"></span>
             {#if geometry.now !== null}<span class="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground ring-1 ring-background" style="left: {geometry.now}%"></span>{/if}
@@ -199,11 +201,11 @@
         <span class={cn("font-medium", p.demand.per_hour === null && "text-muted-foreground")}>{wasteTotalText(p)}</span>
         {#if waste.length}
           <ul class="mt-0.5 space-y-0.5 text-caption text-muted-foreground">
-            {#each waste as row (`${row.account_id}-${row.at}`)}<li>{row.points} on {row.label} {@render when(row.at)}</li>{/each}
+            {#each waste as row (`${row.account_id}-${row.at}`)}<li>{row.points}% on {row.label} {@render when(row.at)}</li>{/each}
           </ul>
         {/if}
       {/snippet}
-      {#snippet empty()}
+      {#snippet full()}
         <span class={cn("font-medium", p.demand.per_hour === null && "text-muted-foreground")}>{#if p.demand.per_hour === null}—{:else if p.dry.length}{@render when(p.dry[0].from)}{:else}No{/if}</span>
         {#if p.dry.length}
           <ul class="mt-0.5 space-y-0.5 text-caption text-muted-foreground">
@@ -217,7 +219,7 @@
         {@render cell("Pace now", "pace-now", paceNow, paceTip)}
         {#if p.band && geometry}{@render cell("Target", "pace-band", band, bandTip)}{/if}
         {@render cell("Expires unused", "pace-waste", expires)}
-        {@render cell("Pool empty", "pace-dry", empty)}
+        {@render cell(p.accounts.length === 1 ? "Account full" : "All accounts full", "pace-dry", full)}
         {@render cell("Room in the 5-hour window", "pace-room", room, p.text.right_now ? roomTip : undefined)}
       </dl>
 

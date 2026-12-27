@@ -55,7 +55,8 @@ describe("card tile words (C1)", () => {
     assert.equal(model.prioWord("normal"), null);
     assert.equal(model.prioWord("urgent"), "Urgent");
     assert.equal(model.prioWord("someday"), "Someday");
-    assert.deepEqual(model.wipWords({ key: "c", title: "Coding", wip_limit: 3, count: 4 }), { text: "4 of 3", over: true });
+    assert.deepEqual(model.wipWords({ key: "c", title: "Coding", wip_limit: 3, count: 3 }), { text: "3 of 3", over: false });
+    assert.deepEqual(model.wipWords({ key: "c", title: "Coding", wip_limit: 3, count: 4 }), { text: "4 cards, limit 3", over: true });
     assert.equal(model.wipWords({ key: "c", title: "Coding", wip_limit: null, count: 4 }), null);
     assert.equal(model.waitsOnWords({ waits_on: [4, 7] }), "Waits on #4, #7");
     assert.equal(model.waitsOnWords({ waits_on: [] }), null);
@@ -103,11 +104,35 @@ describe("a card's next step", () => {
   });
 });
 
+describe("who may move a card", () => {
+  it("somebody who only takes part moves cards out of the lanes a rule names them for", () => {
+    const free = { transitions: [{ from: "*", roles: ["manage", "agent"] }, { from: "archive", roles: ["manage", "agent"] }] };
+    assert.equal(model.participantMayMove(free, "coding"), false);
+    const evidence = { transitions: [{ from: ["open"], roles: ["manage", "agent"] }, { from: ["to_test"], roles: ["manage", "agent", "participate"] }] };
+    assert.deepEqual(["open", "to_test", null].map((lane) => model.participantMayMove(evidence, lane)), [false, true, false]);
+    assert.equal(model.participantMayMove({ transitions: [{ from: "*", roles: ["participate"] }] }, "coding"), true);
+    assert.equal(model.participantMayMove(undefined, "to_test"), false);
+  });
+
+  it("offers a correction only into the lanes the server names", () => {
+    const lanes = [{ key: "open" }, { key: "done" }, { key: "qa" }];
+    const actions = [{ to: "open", allowed: true, correction: false }, { to: "done", allowed: false, correction: true }, { to: "qa", allowed: true, correction: true }];
+    assert.deepEqual(model.correctionLanes(lanes, actions).map((lane) => lane.key), ["qa"]);
+    assert.deepEqual(model.correctionLanes(lanes, undefined), []);
+  });
+});
+
 describe("a card's history", () => {
   it("names the lane a card moved to and keeps an unknown event's own name", () => {
     assert.equal(model.eventWords({ type: "card.moved", data: { to: "coding" } }, [{ key: "coding", title: "Coding" }]), "moved the card to Coding");
-    assert.equal(model.eventWords({ type: "claim.expired", data: {} }, []), "lost the card: the lease lapsed");
+    assert.equal(model.eventWords({ type: "claim.expired", data: {} }, []), "lost the card: the hold ended");
     assert.equal(model.eventWords({ type: "card.folded", data: {} }, []), "card.folded");
+  });
+
+  it("keeps what was shown when a new event pushes it off the newest page", () => {
+    const page = (...ids: number[]) => ids.map((id) => ({ id }));
+    assert.deepEqual(model.withEarlier(page(6, 5, 4), page(5, 4, 3, 2)), page(6, 5, 4, 3, 2));
+    assert.deepEqual(model.withEarlier(page(2, 1), []), page(2, 1));
   });
 });
 
@@ -160,6 +185,12 @@ describe("questions", () => {
     assert.deepEqual(model.answerChoices({ answer_mode: "text", choices }), []);
   });
 
+  it("leads with the recommended answer and keeps the order of the others", () => {
+    const choices = ["a", "b", "c"].map((id) => ({ id }));
+    assert.deepEqual(model.answerChoices({ answer_mode: "choice", choices, recommended: { choice_id: "b" } }).map((choice) => choice.id), ["b", "a", "c"]);
+    assert.deepEqual(model.answerChoices({ answer_mode: "choice", choices, recommended: null }).map((choice) => choice.id), ["a", "b", "c"]);
+  });
+
   it("names console principals", () => {
     assert.equal(model.consolePrincipal({ id: 7 }), "admin:7");
     assert.equal(model.consolePrincipal(null), null);
@@ -193,7 +224,7 @@ describe("the shared status words (docs/contracts/status-terms.json, group board
   it("says what the contract says", () => {
     assert.equal(model.waitingWords({ asking: true, waiting_for: ["admin:1"] }, "admin:1")!.text, terms.waiting_for_you!.en);
     assert.equal(model.waitingWords({ asking: true, waiting_for: ["agent:a"] }, "admin:1", [{ id: "agent:a", name: "Vivien" }])!.text, terms.waiting_for!.en.replace("{who}", "Vivien"));
-    assert.equal(terms.over_limit!.en, "Over limit");
-    assert.equal(terms.lapses!.en.replace(" {time}", ""), "Lapses");
+    assert.equal(terms.lapses!.en, "Hold ends {time}");
+    assert.equal(model.wipWords({ key: "c", title: "Coding", wip_limit: 1, count: 2 })!.text, terms.over_limit!.en.replace("{count}", "2").replace("{limit}", "1"));
   });
 });

@@ -1,6 +1,6 @@
 ---
 title: Projects
-section: Admin workspace
+section: Work
 order: 140
 summary: Shared workspaces for agents and operators: the board and its questions, documents, reports, the changelog, design review and project memories.
 sources: api/src/routes/admin/projects/index.ts, api/src/routes/admin/board/index.ts, api/src/services/projects.ts, api/src/services/project-drafts.ts, api/src/services/project-content.ts, api/src/services/board/index.ts, api/src/services/project-board-roles.ts, api/src/services/host-projects.ts, api/src/services/mcp-tools.ts, api/src/services/mcp-resources.ts, api/src/services/managed-coco-skill.ts, api/src/services/host-skills.ts, api/src/db/schema.ts, api/src/db/migrations/0003_add_coord_project_memories.sql, api/src/db/migrations/0026_add_project_board.sql, api/src/db/migrations/0031_project_file_encoding.sql, api/src/db/migrations/0032_project_card_scheduling.sql, api/src/services/project-file-encoding.ts, api/src/services/shared-memories.ts, api/src/db/migrations/0006_add_shared_memories.sql, frontend/src/routes/projects/+page.svelte, frontend/src/routes/project-questions/+page.svelte, frontend/src/routes/project-changelog/+page.svelte, frontend/src/lib/components/projects/project-modules.ts, frontend/src/lib/components/board/BoardSettings.svelte
@@ -54,7 +54,7 @@ The sheet holds the title, the description and the short name (`title`, `descrip
 
 **AI assist** and **Draft roster** ask the runner for a suggestion (`POST /admin/projects/{slug}/assist`, `ProjectDraftsService.assist`, which calls `POST /projects/assist` on `runner/app.py`). It fills the form; nothing is stored until you save. The request is refused with a structured error while the runner is not configured (`AUTH_RUNNER_URL` and `AUTH_RUNNER_SHARED_SECRET`).
 
-- `POST /admin/projects/{slug}/about` — replaces the about value. Takes the bare object or `{ about: <object> }`.
+- `POST /admin/projects/{slug}/about` — changes the keys it names and keeps the others; a key sent as `null` is removed. Takes the bare object or `{ about: <object> }`; `replace: true` beside `about` stores only what was sent.
 - `POST /admin/projects/{slug}/roster` — replaces the roster. Takes `{ roster_markdown }` or `{ markdown }`.
 
 Agents change both with `project_update` (`about` and `roster_markdown`, backed by `HostProjectsService.updateAbout`/`updateRoster`).
@@ -69,7 +69,7 @@ Agents change both with `project_update` (`about` and `roster_markdown`, backed 
 
 The board is where coordinated work lives: cards in lanes, each with a revision, a lease, questions and evidence.
 
-**In the console.** The board shows lanes or a list; a phone starts with the list and has the choice under **Filter**. Cards with an open question stand in the **Questions** lane on top and keep the name of their own lane. A card opens beside the board (`?card=<number>` links to it): first what needs you, then its next step as one button, the other lanes under **Move to…**. With a mouse you can also drag it. A move that still needs something, such as a solution, asks for it.
+**In the console.** The board shows lanes or a list; a phone starts with the list and has the choice under **Filter**. Cards with an open question stand in the **Questions** lane on top and keep the name of their own lane. A card opens beside the board (`?card=<number>` links to it): first what needs you, then its next step as one button, the other lanes under **Move to…**. With a mouse you can also drag it. Both offer only what the board's rules allow you. A move that still needs something, such as a solution, asks for it.
 
 **Board settings** (the icon at the right of the toolbar, on a phone in **More**; `projects.manage`) holds the title, labels and areas, how long a lease lasts, the lanes with their order, limit and roles, the import and the exports. An evidence board keeps its lanes; only their titles and limits can change.
 
@@ -79,7 +79,7 @@ The board is where coordinated work lives: cards in lanes, each with a revision,
 
 While the board is switched off, the console op routes answer `board_disabled`.
 
-**Templates.** A board is `free` or `evidence`, chosen at creation (`board_template` on `project_create` and `POST /admin/projects`: `software` and `migration` are free boards with those lanes, `evidence` is the strict workflow). On a free board any card may move to any lane; a lane whose `allowed_roles` do not include the mover's role, or a WIP limit exceeded, comes back as an advisory. An evidence board enforces its rules: a solution and verifications before Done, a production-confirmed release before To test, the customer's acceptance, then QA. A project that never had a board gets the default free board on its first board call.
+**Templates.** A board is `free` or `evidence`, chosen at creation (`board_template` on `project_create` and `POST /admin/projects`: `software` and `migration` are free boards with those lanes, `evidence` is the strict workflow). On a free board managers and agents may move any card to any lane; a lane whose `allowed_roles` do not include the mover's role, or a WIP limit exceeded, comes back as an advisory. An evidence board enforces its rules: a solution and verifications before Done, a production-confirmed release before To test, the customer's acceptance, then QA. A project that never had a board gets the default free board on its first board call.
 
 **Leases.** Changing a card needs its lease (`board_claim_acquire` returns `{lease_id, generation}`) and the revision that was read. An agent's lease stays live while its session is attached and lapses an hour after it disconnects; the console takes a short lease inside each change. A card somebody else holds answers `claim_busy`. A manager can take it over on the card, next to its holder.
 
@@ -95,7 +95,7 @@ Console routes (`api/src/routes/admin/board/index.ts`): `POST /admin/board/op/re
 
 ## Documents
 
-Notes and files share one list; `?kind=notes` or `?kind=files` shows one kind. **New** adds either. A document opens to read, with **Edit** and **Delete** at the foot of its sheet. If the server refuses a save, the form keeps the draft.
+Notes and files share one list; `?kind=notes` or `?kind=files` shows one kind. **New** adds either. A document opens to read, with **Edit** and **Delete** at the foot of its sheet. If the server refuses a save, the form keeps the draft. If somebody else saved the document while you were editing, nothing is written over: **Show their version** loads theirs, **Keep mine** lets your next save replace it.
 
 A note needs a title and a text:
 

@@ -10,8 +10,13 @@ export interface QuotaRun {
  id:string; schedule_id:string; target:string; status:string;
  quota:{account_id:number; window:string; reset_at:string|null; attempts:number}; next_attempt_at:string; last_error:string|null;
 }
+interface WatchdogList { watchdogs:Watchdog[]; quota_runs?:QuotaRun[] }
 export function watchdogsQuery(target:()=>string) {
- return createQuery(() => { const v=target(); return {queryKey:['watchdogs',v],enabled:!!v,queryFn:()=>apiFetch<{watchdogs:Watchdog[];quota_runs?:QuotaRun[]}>('/admin/watchdogs?target='+encodeURIComponent(v))}; });
+ return createQuery(() => { const v=target(); return {queryKey:['watchdogs',v],enabled:!!v,queryFn:()=>apiFetch<WatchdogList>('/admin/watchdogs?target='+encodeURIComponent(v))}; });
+}
+/** The newest watchdogs of all agents in one read. */
+export function allWatchdogsQuery() {
+ return createQuery(() => ({queryKey:['watchdogs','all'],queryFn:()=>apiFetch<WatchdogList>('/admin/watchdogs')}));
 }
 export function watchdogMutation() {
  const client=useQueryClient();

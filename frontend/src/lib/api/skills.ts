@@ -19,6 +19,8 @@ export const skillsApi = {
     display_name?: string | null;
     description?: string | null;
     sha256?: string | null;
+    /** The `revision` that was opened; null for a name nobody uses yet. */
+    expected_revision?: string | null;
   }): Promise<SkillStoreResult> {
     return api.post<SkillStoreResult>("/admin/skills/store", payload);
   },

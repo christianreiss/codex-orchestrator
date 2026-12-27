@@ -69,7 +69,7 @@ const taskRow = (page: Page, title: RegExp) => page.getByRole("list", { name: "T
 
 test("catalog distinguishes disabled, empty, filtered, denied and failed states",async({page})=>{
   const {state}=await fixtures(page);await page.goto("/admin/workflows");
-  const workflow=page.getByRole("link",{name:document.title,exact:true}),empty=page.getByText("No workflows created",{exact:true}),off=page.getByText("Workflows are switched off",{exact:true});
+  const workflow=page.getByRole("link",{name:document.title,exact:true}),empty=page.getByText("No workflows created",{exact:true}),off=page.getByText("Workflows are off",{exact:true});
   await expect(workflow).toBeVisible();
   await page.getByRole("textbox",{name:"Search workflows",exact:true}).fill("absent");await expect(page.getByText("Nothing matches “absent”",{exact:true})).toBeVisible();await expect(page).toHaveURL(/[?&]q=absent/);await page.getByRole("button",{name:"Clear filters",exact:true}).click();await expect(workflow).toBeVisible();
   await page.getByRole("button",{name:"Workflows options",exact:true}).click();await page.getByRole("switch",{name:"Workflows",exact:true}).click();await expect(off).toBeVisible();await page.keyboard.press("Escape");
@@ -143,6 +143,22 @@ test("a new workflow needs only its goal and one task; the rest gets a sensible 
   expect(state.calls[0].body).toMatchObject({slug:"artifact-checks",reason:"First version",document:{tasks:[{acceptance_criteria:["Everything the instructions ask for is done."]}]}});expect(state.errors).toEqual([]);
 });
 
+test("a taken address name is said at its field, not as a newer version",async({page})=>{
+  const {state}=await fixtures(page);let taken=true;
+  await page.route("**/admin/workflow-definitions",route=>taken&&route.request().method()==="POST"?route.fulfill({status:409,json:{status:"error",code:"workflow_slug_conflict",message:"Workflow slug already exists"}}):route.fallback());
+  await page.goto("/admin/workflows/new");
+  await page.locator("#title").fill("Artifact checks");await page.getByRole("textbox",{name:"Goal",exact:true}).fill("Verify artifacts");await page.getByRole("textbox",{name:"Success criterion 1",exact:true}).fill("Both hashes match");
+  await editorTask(page,1).getByRole("textbox",{name:"Title",exact:true}).fill("Create files");await editorTask(page,1).getByRole("textbox",{name:"Instructions",exact:true}).fill("Create and hash two files");
+  const slug=page.getByRole("textbox",{name:"Address name",exact:true}),publish=page.getByRole("button",{name:"Publish",exact:true});await expect(slug).toHaveCount(0);await publish.click();
+  // The field was closed: it opens with the reason in it, and the summary leads there.
+  const said="Another workflow has this address name. Choose another one.";
+  await expect(page.locator("#workflow-errors")).toBeFocused();await page.locator("#workflow-errors").getByRole("link",{name:said,exact:true}).click();
+  await expect(slug).toBeFocused();await expect(slug).toHaveAttribute("aria-invalid","true");await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Compare with the published version",exact:true})).toHaveCount(0);
+  taken=false;await slug.fill("artifact-checks-2");await publish.click();await expect(page).toHaveURL(/definitions\/artifact-checks-2/);
+  expect(state.errors).toEqual([]);
+});
+
 test("typed preparation retries a lost response with the same receipt and no agent start",async({page})=>{
   const {state}=await fixtures(page);await page.goto("/admin/workflows/definitions/verify-artifacts?mode=run");await page.getByRole("textbox",{name:"Release name",exact:true}).fill("release-42");await page.getByRole("spinbutton",{name:"Copies",exact:true}).fill("3");await page.getByRole("combobox",{name:"Dry run",exact:true}).click();await page.getByRole("option",{name:"No",exact:true}).click();await page.getByRole("combobox",{name:"Region",exact:true}).click();await page.getByRole("option",{name:"east",exact:true}).click();state.dropPrepare=true;
   await page.getByRole("button",{name:"Prepare run",exact:true}).click();await expect(page.getByRole("alert")).toContainText("Save not confirmed");await expect(page.getByRole("textbox",{name:"Release name",exact:true})).toHaveValue("release-42");await page.getByRole("button",{name:"Prepare run",exact:true}).click();await expect(page).toHaveURL(new RegExp(RUN_ID));await expect(page.getByText("Nothing starts by itself.",{exact:false})).toBeVisible();await expect(page.getByRole("button",{name:"Copy assignment"})).toBeVisible();
@@ -159,7 +175,7 @@ test("closing the sheet of a new run asks before its answers are lost",async({pa
 
 test("live report shows results before evidence and keeps evaluation distinct from completion",async({page})=>{
   const {state}=await fixtures(page);await page.goto(`/admin/workflows/runs/${RUN_ID}`);
-  const waiting=page.getByText("Succeeded, awaiting evaluation",{exact:true});
+  const waiting=page.getByText("Awaiting evaluation (succeeded)",{exact:true});
   await expect(page.getByRole("heading",{name:"Release 42 verification",exact:true})).toBeVisible();await expect(waiting).toBeVisible();await expect(page.getByRole("definition").filter({hasText:"release-42.tar"})).toBeVisible();
   const resultTop=await page.getByRole("heading",{name:"Result",exact:true}).evaluate(el=>el.getBoundingClientRect().top),taskTop=await page.getByRole("heading",{name:"Tasks",exact:true}).evaluate(el=>el.getBoundingClientRect().top);expect(resultTop).toBeLessThan(taskTop);
   await taskRow(page,/^Produce artifacts/).click();await expect(page.getByRole("list",{name:"Attempts"})).toContainText("build01.example.test");await expect(page.getByRole("link",{name:"Artifact hashes",exact:true})).toHaveAttribute("href","https://example.test/hash");await expect(page.getByRole("link",{name:"Open the run's group",exact:true})).toHaveAttribute("href",`/admin/agents?view=live&room=${ROOM_ID}`);
@@ -240,7 +256,7 @@ test("run controls describe external process limits and retain reasons on CAS co
 
 test("runs list names the workflow and the real evaluation state",async({page})=>{
   const {state,report}=await fixtures(page);await page.goto("/admin/workflows/runs");
-  const row=page.getByRole("row",{name:/Release 42 verification/});await expect(row.getByTitle("Verify release artifacts, version 1")).toBeVisible();await expect(row).toContainText("Succeeded, awaiting evaluation");await expect(row).not.toContainText("aaaaaaaa-aaaa");await expect(page.locator('[data-group="active"]')).toContainText("In progress");
+  const row=page.getByRole("row",{name:/Release 42 verification/});await expect(row.getByTitle("Verify release artifacts, version 1")).toBeVisible();await expect(row).toContainText("Awaiting evaluation (succeeded)");await expect(row).not.toContainText("aaaaaaaa-aaaa");await expect(page.locator('[data-group="active"]')).toContainText("In progress");
   report.status="completed";report.evaluation={status:"final",applied_version:undefined};await page.reload();await expect(page.locator('[data-group="finished"]')).toContainText("Finished");await expect(row).toContainText("Succeeded");await expect(row).not.toContainText("evaluation");expect(state.errors).toEqual([]);
 });
 test("a run whose coordinator is not connected says so first, leads to recovery and leads the runs list (D-20)",async({page})=>{
@@ -426,6 +442,21 @@ test("clarification saves incomplete answers, reviews explicit approval, retries
   expect(report.status).toBe("pending");expect(state.errors).toEqual([]);
 });
 
+test("answers that are not saved yet survive closing their step",async({page})=>{
+  const {report,state}=await fixtures(page);report.status="pending";report.summary="";report.coordinator=null;report.results={};
+  report.preparation={phase:"awaiting_confirmation",revision:2,notes:"",questions:[],confirmation:null,summary:{revision:2,title:report.title,goal:document.goal.statement,inputs:report.inputs,questions:[],tasks:document.tasks,notes:""}};
+  await page.goto(`/admin/workflows/runs/${RUN_ID}`);
+  const step=page.getByRole("button",{name:/^Questions answered/}),answer=page.getByRole("textbox",{name:"Release name",exact:true}),confirm=page.getByRole("button",{name:"Confirm summary",exact:true});
+  await step.click();await answer.fill("release-43");await expect(confirm).toBeDisabled();
+  await step.click();await expect(answer).toBeHidden();
+  // What holds the summary back is said where it is, and is still there to be saved.
+  await expect(step).toContainText("changes not saved yet");
+  await step.click();await expect(answer).toHaveValue("release-43");
+  await page.getByRole("button",{name:"Save answers",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Review the summary",exact:true})).toBeEnabled();await expect(answer).toHaveValue("release-43");
+  expect(report.inputs.release).toBe("release-43");expect(state.errors).toEqual([]);
+});
+
 for(const width of [320,1440])for(const theme of ["light","dark"] as const)test(`clarification review accessible ${theme} ${width}`,async({page},info)=>{
   const {report,state}=await fixtures(page);
   report.status="pending";report.summary="";report.coordinator=null;report.results={};
@@ -510,6 +541,29 @@ for (const theme of ["light", "dark"] as const) for (const width of [320, 390, 1
     expect(state.errors).toEqual([]);
   });
 }
+
+test("a task nobody took yet says which source has to be read before it starts", async ({ page }) => {
+  const { report, state } = await fixtures(page);
+  Object.assign(report, { status: "running", outcome: null, evaluation: null, summary: "" });
+  report.document!.knowledge = [{ id: "linux", title: "Linux runbook", reference: { uri: "shared://linux-runbook" }, required_check: { applicability: "Linux hosts only" } }];
+  report.document!.tasks[0].knowledge_ids = ["linux"];
+  for (const task of report.tasks) Object.assign(task, { status: "pending", attempt_no: 0, claim: null });
+  await page.route(`**/admin/workflow-runs/${RUN_ID}/tasks/produce*`, route => route.fulfill({ json: {
+    task: report.tasks[0], attempts: [], next_cursor: null,
+    knowledge: { subject: null, role: null, checks: [{ knowledge_id: "linux", title: "Linux runbook", uri: "shared://linux-runbook", applicability: "Linux hosts only", blocker: "missing_receipt", receipt: null }] },
+  } }));
+  let asked = 0;
+  await page.route(`**/admin/workflow-runs/${RUN_ID}/tasks/verify*`, route => { asked += 1; return route.fallback(); });
+  await page.goto(`/admin/workflows/runs/${RUN_ID}`);
+  await taskRow(page, /^Produce artifacts/).click();
+  const checks = page.getByRole("region", { name: "Required source checks" });
+  await expect(checks).toContainText("Missing receipt");
+  await expect(checks).toContainText("No agent is on this task yet. Each one has to read them itself.");
+  // A task that nothing holds back has nothing to look up.
+  await taskRow(page, /^Verify hashes/).click();
+  await expect(page.getByText("Compare both hashes with the files.", { exact: true })).toBeVisible();
+  expect(asked).toBe(0); expect(state.errors).toEqual([]);
+});
 
 for (const width of [320, 1440]) for (const theme of ["light", "dark"] as const) test(`nested final handover prioritizes follow-up and keeps evidence usable ${theme} ${width}`, async ({page, context, browserName}, info) => {
   if (browserName === "chromium") {

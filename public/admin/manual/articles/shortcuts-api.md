@@ -1,7 +1,7 @@
 ---
 title: Keyboard shortcuts and API reference
-section: Integrations and reference
-order: 520
+section: Reference
+order: 820
 summary: Keyboard shortcuts, the command palette and the inference API surfaces with their keys and routing.
 sources: api/src/routes/v1/index.ts, api/src/routes/anthropic-v1/index.ts, api/src/routes/grok-v1/index.ts, api/src/routes/health.ts, api/src/routes/admin/keys/openai.ts, api/src/routes/admin/keys/claude.ts, api/src/services/api-surfaces.ts, api/src/services/gateway-backends.ts, api/src/services/openai-keys.ts, api/src/routes/admin/keys/gateway-keys.ts, api/src/routes/admin/provider-keys/index.ts, api/src/services/provider-api-keys.ts, api/src/services/gateway-upstream/failover.ts, frontend/src/routes/(access)/api-keys/+page.svelte, frontend/src/lib/components/api-keys/KeysList.svelte, frontend/src/lib/components/api-keys/RoutingPanel.svelte, frontend/src/lib/components/api-keys/BackendSheet.svelte, frontend/src/lib/components/api-keys/gateway-model.ts, frontend/src/lib/components/api-keys/NewKeyDialog.svelte, frontend/src/lib/components/provider-keys/ProviderKeysPanel.svelte, frontend/src/lib/components/provider-keys/ProviderGroup.svelte, frontend/src/lib/components/provider-keys/CreditCell.svelte, frontend/src/lib/components/provider-keys/CreditCorrectionDialog.svelte, frontend/src/lib/components/api-keys/tabs.ts, api/src/services/provider-credit/pricing.ts, api/src/services/gateway-upstream/meter.ts, api/src/services/api-key-routing.ts, frontend/src/lib/components/provider-keys/ProviderKeyDialog.svelte, frontend/src/routes/setup/+page.svelte, frontend/src/lib/utils/shortcuts.ts, frontend/src/routes/+layout.svelte, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte, frontend/src/lib/components/command-palette/commands.ts, docs/interface-api.md
 ---
@@ -12,7 +12,7 @@ Keyboard shortcuts, the API key controls, and a pointer to the full API route re
 
 Shortcuts are bound globally in `frontend/src/routes/+layout.svelte` via `bindGlobalShortcuts()` (`frontend/src/lib/utils/shortcuts.ts`); the list behind `?` is `frontend/src/lib/components/shortcuts/ShortcutsModal.svelte`.
 
-Single-key shortcuts pause while typing in an editable target (`input`, `textarea`, `select`, or `contenteditable`) — except `Esc`, which always fires regardless of focus. `Ctrl`/`Cmd`+`K` is wired by a separate global listener and is **not** suppressed while typing.
+Single-key shortcuts pause while typing in an editable target (`input`, `textarea`, `select`, or `contenteditable`) and while a select, a menu or a dialog has the focus — except `Esc`, which always fires regardless of focus. `Ctrl`/`Cmd`+`K` is wired by a separate global listener and is **not** suppressed while typing.
 
 | Key | Action |
 |-----|--------|
@@ -77,7 +77,7 @@ One row per API (`GET /admin/api/surfaces`): its address with a copy button, who
 - The number of app keys leads to the **App keys** tab, narrowed to that API.
 - The switch turns off this API only (`openai_api_disabled`, `claude_api_disabled`, `grok_api_disabled`, `kimi_api_disabled`): it then returns `503 api_disabled`.
 
-**The editor** opens at the side, for an API here and for a key in the list of app keys. Nothing is saved until you press the button, and closing with changes asks first.
+**The editor** opens at the side, for an API here and for a key in the list of app keys. Nothing is saved until you press the button, and closing with changes asks first. Without `keys.manage` a key opens to look at only: who answers it, when it was last used, its requests and when it expires.
 
 - **Follow the API** (app keys only): the key takes everything from its API, also when that changes. It cannot be chosen while nobody answers that API; the editor says why.
 - **Codex**, **Claude**, **Grok**, **Kimi Code**: that subscription answers and spends its quota, whatever the API. So an app made for OpenAI can be answered by Claude. An engine switched off under **Settings → Engines** is not offered.

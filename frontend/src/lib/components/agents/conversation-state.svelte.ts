@@ -114,11 +114,14 @@ export class ConversationState {
 
   #setLocal(id: string, line: LocalLine | undefined) { this.local = { ...this.local, [id]: line }; }
 
-  /** Clear the unsent draft, uploads and unconfirmed intent; the line offers Undo. */
+  #forget(id: string) { const retained = { ...this.failedSends }; delete retained[id]; this.failedSends = retained; }
+
+  /** Clear the unsent draft, uploads and unconfirmed intent; the line offers Undo. A choice goes alone: the composer holds another message. */
   discard(id: string) {
     const line = this.local[id];
     const failed = this.failedSends[id];
-    const retained = { ...this.failedSends }; delete retained[id]; this.failedSends = retained;
+    this.#forget(id);
+    if ((line?.kind === "not_sent" || line?.kind === "unconfirmed") && line.choice) return this.#setLocal(id, undefined);
     this.#setLocal(id, { kind: "discarded", draft: this.draft(id), uploads: this.uploads[id] ?? [], replyTo: this.replyTargets[id], failed, unconfirmed: line?.kind === "unconfirmed" });
     this.drafts = { ...this.drafts, [id]: "" };
     this.uploads = { ...this.uploads, [id]: [] };
@@ -187,16 +190,17 @@ export class ConversationState {
     }
   }
 
+  /** With `currentQuestion`, `text` is a choice of the open question: an answer of its own, sent without what waits in the composer. */
   async #submit(target: AgentSessionRow, text: string, currentQuestion: boolean): Promise<boolean> {
     // A busy agent holds a plain message and the server delivers it as the answer to the open question.
     const asMessage = canAnswerText(target, this.#options.daemon(target), target.pending_prompt?.answer_mode) && !currentQuestion;
     const { id } = target;
     const prompt = asMessage ? null : target.pending_prompt;
     const actor = this.#options.actor();
-    const items = this.uploads[id] ?? [];
+    const items = currentQuestion ? [] : (this.uploads[id] ?? []);
     if (items.some(i => i.state !== 'ready')) { toast.warning('Finish or remove pending uploads before sending.'); return false; }
     if (!text.trim() && !items.length) return false;
-    const metadata = { attachments: items.map(i => i.id), reply_to: this.replyTargets[id], choice_value: currentQuestion ? text : undefined };
+    const metadata = { attachments: items.map(i => i.id), reply_to: currentQuestion ? undefined : this.replyTargets[id], choice_value: currentQuestion ? text : undefined };
     const previous = this.failedSends[id];
     // A lost answer response may be followed by pending_prompt=null. Retrying
     // unchanged composer text must not turn the original answer into a message.
@@ -206,16 +210,18 @@ export class ConversationState {
     this.#setLocal(id, { kind: "sending", choice });
     try {
       const result = await this.#send.mutateAsync({ id, content: intent.content, prompt: intent.prompt, metadata: intent.metadata });
-      const retained = { ...this.failedSends }; delete retained[id]; this.failedSends = retained;
+      // A choice that went through leaves a typed message whose own answer was lost to its retry.
+      if (!currentQuestion || intent === previous) this.#forget(id);
       const refused = refusedOnArrival(result, agentName(target), Date.now());
       if (refused) {
         this.#setLocal(id, { kind: "not_sent", text: refused, choice });
         return false;
       }
       this.#setLocal(id, undefined);
-      // Preserve any edits made while this request was in flight.
+      // Only what was sent goes: edits made while it was in flight stay, and so does everything a choice did not take.
       if ((this.drafts[id] ?? "").trim() === text.trim()) this.drafts = { ...this.drafts, [id]: "" };
-      this.uploads = { ...this.uploads, [id]: [] }; this.replyTargets = { ...this.replyTargets, [id]: undefined };
+      this.uploads = { ...this.uploads, [id]: (this.uploads[id] ?? []).filter((item) => !metadata.attachments.includes(item.id)) };
+      if (this.replyTargets[id] === metadata.reply_to) this.replyTargets = { ...this.replyTargets, [id]: undefined };
       return true;
     } catch (error) {
       // A later denial cannot prove an earlier ambiguous attempt was rejected.

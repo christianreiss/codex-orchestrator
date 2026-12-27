@@ -46,7 +46,7 @@
   const coordinationWord = $derived.by(() => {
     if (!$authStore.can("agent_messaging.read")) return "access restricted";
     if (coordination.isPending) return "loading…";
-    const word = coordination.data?.enabled ? "Enabled" : "Disabled";
+    const word = coordination.data?.enabled ? "On" : "Off";
     if (coordination.isError) return coordination.data ? `${word} (stale)` : "unavailable";
     return word;
   });

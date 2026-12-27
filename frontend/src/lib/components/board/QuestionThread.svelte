@@ -10,7 +10,7 @@
   import Gavel from "@lucide/svelte/icons/gavel";
   import MessageCircleQuestionMark from "@lucide/svelte/icons/message-circle-question-mark";
   import RowActions, { type RowAction } from "#lib/components/data-table/RowActions.svelte";
-  import { Timestamp } from "#lib/components/page/index.ts";
+  import { DraftGuard, MoreOptions, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
@@ -101,7 +101,12 @@
   const canAnswer = $derived(open && !!onReply && (question.me.can_answer || question.me.can_reply) && (answering || question.me.my_status === "pending"));
   const choices = $derived(answerChoices(question));
   const inWords = $derived(question.answer_mode !== "choice");
-  const recommended = $derived(open ? choiceLabel(question.recommended?.choice_id) : undefined);
+  /** What the author recommends: marked in its button, or said here where the answer is words only. */
+  const recommended = $derived(choices.some((choice) => choice.id === question.recommended?.choice_id) ? undefined : choiceLabel(question.recommended?.choice_id));
+  const advice = $derived([recommended && `Recommended: ${recommended}`, question.recommended?.reason].filter(Boolean).join(" · "));
+  const waits = $derived(waitingFor.length ? `${question.me.my_status === "pending" ? "Also waiting for" : "Waiting for"} ${waitingFor.join(", ")}` : "");
+  /** An answer in words comes back by itself; what is typed for the other three would be gone. */
+  const unsent = $derived(mode === "follow" ? again.body : mode === "decide" ? decided.text + decided.why : mode === "close" ? note : "");
 
   const actions = $derived<RowAction[]>(open ? [
     ...(question.me.can_follow_up && onFollowUp ? [{ label: "Follow up…", icon: MessageCircleQuestionMark, onClick: () => show("follow") }] : []),
@@ -113,6 +118,7 @@
     const to = message.target_ids.map(nameOf).join(", ");
     return message.kind === "followup" ? `asked ${to ? `${to} again` : "again"}` : message.kind === "close" ? "closed it" : message.kind === "reply" ? "replied" : "answered";
   };
+  const RECIPIENT = { pending: "Pending", answered: "Answered", closed: "Not answered" };
   const POINT: Record<HandlingStatus, string> = { in_progress: "In progress", resolved: "Done", waiting_on_other: "Waits for someone else", needs_author_decision: "Needs a decision" };
   const points = (message: QuestionMessage) => (message.handling?.points ?? []).filter((point) => point.id !== pointId);
 
@@ -148,8 +154,10 @@
     }
   }
   const reply = (choiceId: string | null) => {
-    if (!onReply || (!choiceId && !answer.trim())) return;
-    void run("reply", (requestId) => onReply({ body: answer.trim(), choiceId, requestId }), () => remember(""));
+    // Words that were put away again are not sent along with a choice.
+    const body = mode === "words" ? answer.trim() : "";
+    if (!onReply || (!choiceId && !body)) return;
+    void run(`reply ${choiceId ?? ""}`, (requestId) => onReply({ body, choiceId, requestId }), () => remember(""));
   };
   const close = () => void run("close", (requestId) => onClose!({ note: note.trim(), requestId }), () => (note = ""));
   function decide() {
@@ -175,6 +183,7 @@
   </div>
 {/snippet}
 
+<DraftGuard dirty={unsent.trim() !== ""} />
 <section bind:this={box} class="flex min-w-0 gap-3" aria-labelledby="question-{id}">
   <BoardPerson id={question.author_id} members={people} class="max-sm:hidden" />
   <div class="min-w-0 flex-1 space-y-3">
@@ -208,20 +217,26 @@
     {/each}
 
     {#if ending}<p class="text-body-sm text-muted-foreground">{ending}</p>{/if}
-    {#if waitingFor.length}<p class="text-body-sm text-muted-foreground">{question.me.my_status === "pending" ? "Also waiting for" : "Waiting for"} {waitingFor.join(", ")}</p>{/if}
+    {#if question.recipients.length > 1}
+      <MoreOptions label={waits || "Who was asked"} summary={`${question.recipients.filter((recipient) => recipient.status === "answered").length} of ${question.recipients.length} answered`}>
+        <ul class="space-y-1 text-body-sm text-muted-foreground" aria-label="Who was asked">
+          {#each question.recipients as recipient (recipient.id)}<li><span class="text-foreground">{nameOf(recipient.id)}</span>{" · "}{RECIPIENT[recipient.status]}</li>{/each}
+        </ul>
+      </MoreOptions>
+    {:else if waits}<p class="text-body-sm text-muted-foreground">{waits}</p>{/if}
 
     {#if canAnswer}
       <div class="space-y-2" role="group" aria-label="Your answer">
         {#if choices.length || mode !== "words"}
           <div class="flex flex-wrap items-center gap-2">
             {#each choices as choice (choice.id)}
-              <!-- The line below names the recommended one: a tint here would read as already chosen (VIS-4). -->
-              <Button size="sm" variant="outline" class="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left" disabled={busy} onclick={() => reply(choice.id)}>{choice.label}</Button>
+              <!-- Quiet words mark the recommended one: a tint would read as already chosen (VIS-4). -->
+              <Button size="sm" variant="outline" class="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left" disabled={busy} onclick={() => reply(choice.id)}>{choice.label}{#if choice.id === question.recommended?.choice_id}{" "}<span class="font-normal text-muted-foreground">recommended</span>{/if}</Button>
             {/each}
             {#if inWords && mode !== "words"}<Button size="sm" variant={choices.length ? "ghost" : "outline"} onclick={() => void show("words")}>{choices.length ? "Answer in words" : "Answer"}</Button>{/if}
           </div>
         {/if}
-        {#if recommended}<p class="text-body-sm text-muted-foreground">Recommended: {recommended}{question.recommended?.reason ? ` · ${question.recommended.reason}` : ""}</p>{/if}
+        {#if advice}<p class="text-body-sm text-muted-foreground">{advice}</p>{/if}
         {#if inWords && mode === "words"}
           <Label for="words-{id}" class="sr-only">Your answer</Label>
           <Textarea id="words-{id}" rows={3} placeholder="Your answer" value={answer} oninput={(event) => remember(event.currentTarget.value)} disabled={busy} />

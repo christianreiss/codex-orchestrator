@@ -7,7 +7,8 @@ import { resolve } from 'node:path';
  * valid. The console itself deliberately offers only the neutral System,
  * Light, and Dark choices, mapping legacy values before rendering. This test
  * protects both sides of that boundary without requiring a visual picker to
- * continue exposing retired pink palettes.
+ * continue exposing retired pink palettes. The choice belongs to the browser: the
+ * console reads the stored value as a starting point and never writes it.
  */
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
@@ -72,7 +73,11 @@ describe('frontend theme catalog', () => {
     expect(store).toContain('if (value === "auto" || value === "auto-pink") return "system";');
     expect(store).toContain('if (value === "bright-pink") return "light";');
     expect(store).toContain('if (value === "dark-pink") return "dark";');
-    expect(page).toContain('value === "system" ? "auto" : value');
     expect(html).toContain('raw === "auto" || raw === "auto-pink"');
+  });
+
+  it('reads the stored value and never writes it', () => {
+    expect(account).toContain('api.get<ThemeResponse>("/admin/theme")');
+    expect(account).not.toMatch(/api\.(?:post|put|patch)[^;]*\/admin\/theme/);
   });
 });

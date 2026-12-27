@@ -14,10 +14,10 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { runBoardWrite, type AllowedAction, type BoardView, type CardDetail } from "#lib/api/board.ts";
   import TransitionDialog from "./TransitionDialog.svelte";
-  import { newRequestId, nextStep, refusalSentence } from "./board-model.ts";
+  import { correctionLanes, newRequestId, nextStep, refusalSentence } from "./board-model.ts";
 
-  type Props = { slug: string; card: CardDetail; board: BoardView | undefined; canManage: boolean; nameOf: (id: string) => string; onChanged: () => void; /** A question on this card waits for the operator: answering it comes first. */ waiting?: boolean };
-  let { slug, card, board, canManage, nameOf, onChanged, waiting = false }: Props = $props();
+  type Props = { slug: string; card: CardDetail; board: BoardView | undefined; nameOf: (id: string) => string; onChanged: () => void; /** A question on this card waits for the operator: answering it comes first. */ waiting?: boolean };
+  let { slug, card, board, nameOf, onChanged, waiting = false }: Props = $props();
 
   const columns = $derived(board?.columns ?? []);
   const actions = $derived(card.allowed_actions ?? []);
@@ -26,7 +26,7 @@
   const missing = $derived(rules.filter((action) => !action.allowed));
   const next = $derived(card.archived ? null : nextStep(columns, card.column, possible));
   const others = $derived(possible.filter((action) => action !== next));
-  const mayCorrect = $derived(canManage || actions.some((action) => action.correction && action.allowed));
+  const corrections = $derived(correctionLanes(columns, actions));
   const archive = $derived(actions.find((action) => action.to === "archive" && action.allowed && !action.correction));
   const restore = $derived(actions.find((action) => action.to === "restore" && action.allowed && !action.correction));
   const lane = (key: string) => columns.find((column) => column.key === key)?.title ?? key;
@@ -75,12 +75,12 @@
   }
 </script>
 
-{#if next || others.length || missing.length || archive || restore || (mayCorrect && !card.archived)}
+{#if next || others.length || missing.length || corrections.length || archive || restore}
   <section aria-label="Next step" class="space-y-2">
     <div class="flex flex-wrap items-center gap-2">
       {#if restore}<Button disabled={busy} onclick={() => void apply(restore)}>Restore card</Button>{/if}
       {#if next}<Button variant={waiting || next.advisories.length ? "outline" : "default"} disabled={busy} onclick={() => void apply(next)}>{words(next)}</Button>{/if}
-      {#if !card.archived && (others.length || mayCorrect || archive)}
+      {#if !card.archived && (others.length || corrections.length || archive)}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props })}<Button {...props} variant="outline" disabled={busy}>Move to… <ChevronDown class="h-4 w-4 text-muted-foreground" aria-hidden="true" /></Button>{/snippet}
@@ -91,8 +91,8 @@
                 <span class="min-w-0">{action.label === "Move" ? lane(action.to) : action.label}{#each action.advisories as advisory (advisory.code)}<span class="block text-body-sm text-muted-foreground">{advisory.message}</span>{/each}</span>
               </DropdownMenu.Item>
             {/each}
-            {#if others.length && (mayCorrect || archive)}<DropdownMenu.Separator />{/if}
-            {#if mayCorrect}<DropdownMenu.Item onclick={() => ask(null)}>Correct lane…</DropdownMenu.Item>{/if}
+            {#if others.length && (corrections.length || archive)}<DropdownMenu.Separator />{/if}
+            {#if corrections.length}<DropdownMenu.Item onclick={() => ask(null)}>Correct lane…</DropdownMenu.Item>{/if}
             {#if archive}<DropdownMenu.Item onclick={() => { archiveOpen = true; archiveError = null; }}><Archive aria-hidden="true" /> Archive card…</DropdownMenu.Item>{/if}
           </DropdownMenu.Content>
         </DropdownMenu.Root>
@@ -108,7 +108,7 @@
   </section>
 {/if}
 
-<TransitionDialog bind:open={dialogOpen} {slug} {card} action={dialogAction} correction={dialogCorrection} {columns} {nameOf} onDone={onChanged} />
+<TransitionDialog bind:open={dialogOpen} {slug} {card} action={dialogAction} correction={dialogCorrection} columns={corrections} {nameOf} onDone={onChanged} />
 
 <ConfirmDialog
   bind:open={archiveOpen}

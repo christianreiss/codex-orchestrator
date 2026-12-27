@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const modulePath: string = "./schedule-state.ts";
-const { pauseNote, runLine, runReasonWord, scheduleAttention, sortWakes, wakeGroup, wakeVerdict } = (await import(modulePath)) as typeof import("./schedule-state");
+const { nextWake, pauseNote, runLine, runReasonWord, scheduleAttention, sortWakes, wakeChanges, wakeGroup, wakeVerdict } = (await import(modulePath)) as typeof import("./schedule-state");
 const { verdictText } = (await import("#lib/verdict/verdict.ts" as string)) as typeof import("../../verdict/verdict");
 
 const base = { enabled: true, persistent: true };
@@ -44,12 +44,36 @@ describe("a wake-up in the list", () => {
     assert.deepEqual(sortWakes(rows).map((row) => row.id), ["stuck", "soon", "late", "none", "off", "gone"]);
     assert.deepEqual(sortWakes(rows, (row) => row.id === "gone").map((row) => row.id), ["stuck", "soon", "late", "none", "off", "gone"]);
   });
+  it("the next one is the earliest that is on, whatever a paused or stuck one still carries", () => {
+    const soon = "2026-10-08T00:00:00Z", late = "2026-10-09T00:00:00Z", sooner = "2026-10-07T00:00:00Z";
+    assert.equal(nextWake([{ ...base, next_due_at: late }, { ...base, next_due_at: soon }, { ...base, next_due_at: null }, { ...base, enabled: false, next_due_at: sooner }, { ...base, next_due_at: sooner, last_run: { status: "blocked", reason: "native_session_missing", at: "x" } }]), soon);
+    assert.equal(nextWake([{ ...base, enabled: false, next_due_at: soon }]), undefined);
+  });
   it("adds up to one line, which counts what is stuck on other pages too", () => {
     const line = (...input: Parameters<typeof wakeVerdict>) => { const verdict = wakeVerdict(...input); return verdict && verdictText(verdict); };
     assert.equal(line(["needs", "on", "on", "paused"], 1), "1 wake-up needs you");
     assert.equal(line(["on"], 3), "3 wake-ups need you");
     assert.equal(line(["on", "gone"], 0), null);
     assert.equal(line([], 0), null);
+  });
+});
+
+describe("a wake-up somebody else changed while its form was open", () => {
+  type Row = Parameters<typeof wakeChanges>[0];
+  const before: Row = { id: "a", name: "Morning review", target: "agent:1", prompt: "Review", kind: "cron", at: null, cron: "0 9 * * *", interval_minutes: null, timezone: "Europe/Berlin", enabled: true, persistent: false, progress_timeout_seconds: null, version: 4, next_due_at: "2026-10-08T07:00:00Z", created_by: "admin:1", updated_by: "admin:1" };
+  const said = (over: Partial<Row>) => wakeChanges(before, { ...before, version: 5, ...over });
+  it("says what became of it, and why where the server stopped it", () => {
+    assert.equal(said({ enabled: false }), "It was paused while you edited.");
+    assert.equal(said({ enabled: false, pause_reason: "recovery_limit_reached" }), "It stopped (crashed too often) while you edited.");
+    assert.equal(wakeChanges({ ...before, enabled: false, pause_reason: "agent_gone" }, { ...before, pause_reason: null }), "It was turned on while you edited.");
+  });
+  it("names the fields that changed", () => {
+    assert.equal(said({ prompt: "Review it all" }), "Its task changed while you edited.");
+    assert.equal(said({ name: "Evening review", cron: "0 18 * * *", target: "agent:2" }), "Its name, agent and time changed while you edited.");
+    assert.equal(said({ enabled: false, persistent: true, progress_timeout_seconds: 600 }), "It was paused and its crash handling changed while you edited.");
+  });
+  it("does not make a change of the next time or of a missing value", () => {
+    assert.equal(said({ next_due_at: "2026-10-09T07:00:00Z", max_recovery_attempts: null }), "It changed while you edited.");
   });
 });
 
@@ -66,6 +90,9 @@ describe("a past run", () => {
     const line = runLine(run({ status: "capacity_wait", recovery_count: 1, last_error: "schedule_capacity" }));
     assert.deepEqual([line.words, line.notes, line.next], ["Waits for the provider", ["restarted once"], "2026-10-08T12:05:00Z"]);
     assert.equal(words({ status: "recovering", recovery_count: 3 }), "Starts again · restarted 3 times");
+    // The status alone is no reason; a failure that made it start again is one.
+    assert.equal(words({ status: "recovering", recovery_count: 1, last_error: "ambiguous" }), "Starts again · restarted once");
+    assert.equal(words({ status: "recovering", recovery_count: 1, last_error: "native_turn_failed" }), "Starts again · the agent's turn failed · restarted once");
   });
   it("names the reason of a failure once, and keeps a code nobody has words for", () => {
     assert.equal(words({ status: "blocked", last_error: "schedule_host_not_persistent" }), "Did not start · host keeps no agent running");

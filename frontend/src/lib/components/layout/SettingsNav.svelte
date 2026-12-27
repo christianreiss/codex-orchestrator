@@ -2,7 +2,7 @@
   /**
    * The settings menu: every page and group where something is set, in one column beside the page
    * from lg. It is the second level of navigation and the only one: the sidebar keeps "Settings" lit
-   * while it stands here. The Settings index lists the same entries with a line each, so it shows no
+   * while it stands here. The Settings index lists the same entries, so it shows no
    * menu; on narrower windows the index is the menu and each page leads back to it.
    */
   import { page } from "$app/state";

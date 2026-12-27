@@ -3,7 +3,8 @@
    * The model and effort new sessions start with, and the write that turns the shared features on: a fresh
    * server has no client config document, and without one skills, memory, projects and secrets stay off
    * whatever their switches say. Saving the Codex default is the only thing that creates it, so Codex is
-   * saved always, also when it is not one of the engines, and also when the operator skips.
+   * saved whatever way the step is left (the page calls `persist()` for Back too), also when it is not one
+   * of the engines.
    */
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
@@ -94,17 +95,23 @@
   const loading = $derived(targets.some((engine) => queries[engine].isLoading));
   const loadError = $derived(targets.map((engine) => queries[engine].error).find(Boolean) ?? null);
   let failure = $state<string | null>(null);
+  let saving = $state(false);
+  let refusedOnce = $state(false);
 
   export function problem(): string | null {
     return failure;
   }
   export function isBusy(): boolean {
-    return codexMutation.isPending || claudeMutation.isPending || grokMutation.isPending || kimiMutation.isPending;
+    return saving;
+  }
+  /** A save failed here, so the step may be left without one. */
+  export function refused(): boolean {
+    return refusedOnce;
   }
 
   async function save(engine: ModelDefaultsEngine): Promise<void> {
     const query = queries[engine];
-    // Skip can land here before the catalog arrived; fetch it rather than
+    // Back can land here before the catalog arrived; fetch it rather than
     // POSTing an empty model.
     const data = query.data ?? (await query.refetch()).data;
     if (!data) throw new Error(`Could not load ${engineLabel(engine)} models`);
@@ -114,7 +121,7 @@
     const effort = draft.init && draft.model === model ? draft.effort : effortFor(data, model, data.reasoning_effort);
     const mutation = { codex: codexMutation, claude: claudeMutation, grok: grokMutation, kimi: kimiMutation }[engine];
     // A stored Mythos default shown as its fallback (gate closed) is saved as
-    // stored, so Continue or Skip never replaces it with the fallback.
+    // stored, so leaving the step never replaces it with the fallback.
     const fallback = data.gated_fallback;
     await mutation.mutateAsync({
       model: fallback && model === fallback.rendered ? fallback.stored : model,
@@ -125,13 +132,17 @@
   /** Returns false when a write failed, so the wizard can hold position. */
   export async function persist(): Promise<boolean> {
     failure = null;
+    saving = true;
     try {
       for (const engine of targets) await save(engine);
       invalidateSetup(qc);
       return true;
     } catch (err) {
       failure = err instanceof Error ? err.message : "The fleet defaults could not be saved.";
+      refusedOnce = true;
       return false;
+    } finally {
+      saving = false;
     }
   }
 </script>
@@ -163,12 +174,11 @@
               {/if}
             </div>
             {#if engine === "claude"}<div class="basis-full empty:hidden"><GatedFallbackNote fallback={queries.claude.data?.gated_fallback} /></div>{/if}
-            {#if !$fleet.isEnabled(engine)}<p class="basis-full text-body-sm text-muted-foreground">{label} is switched off; this waits until it is back.</p>{/if}
+            {#if !$fleet.isEnabled(engine)}<p class="basis-full text-body-sm text-muted-foreground">{label} is off; this waits until it is back.</p>{/if}
           </div>
         {/each}
       </Panel>
     {/if}
     {#if !shown.includes("codex")}<p class="text-body-sm text-muted-foreground">Codex is not one of your engines; its default is saved so the shared features work.</p>{/if}
-    <p class="text-body-sm text-muted-foreground">Skip saves these too: skills, memory, projects and secrets need them.</p>
   </div>
 {/if}

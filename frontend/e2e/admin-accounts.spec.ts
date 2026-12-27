@@ -60,7 +60,15 @@ async function paceTip(page: Page, panel: Locator, name: string) {
 const figure = (panel: Locator, testId: string) => panel.getByTestId(testId).locator("dd > span").first();
 /** One question of "How work is shared": its row, and its editor opened by the row's own name. */
 const policyRow = (page: Page, row: string) => page.getByTestId(`policy-${row}`);
+/** Opens the fold with the questions rarely asked and returns its button. */
+async function openRest(page: Page) {
+  const more = page.getByTestId("policy-more").getByRole("button", { name: /^More options/ });
+  if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  return more;
+}
 async function openPolicy(page: Page, row: string, name: string) {
+  if (!["mode", "strategy", "limits", "band"].includes(row)) await openRest(page);
   const line = policyRow(page, row), toggle = line.getByRole("button", { name, exact: true });
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -383,6 +391,57 @@ test("a change the server refuses is said where it was asked for: in the dialog,
   await expect(row).not.toContainText("Paused");
 });
 
+test("a question stays until its request is answered: Escape in between takes away neither it nor the refusal (INT-4)", async ({ page }) => {
+  await fixtures(page);
+  let answer = () => {};
+  let held = Promise.resolve();
+  await page.route("**/admin/accounts/*", async (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    await held;
+    await route.fulfill({ status: 409, json: { status: "error", message: "The account changed on the server." } });
+  });
+  await page.goto("/admin/accounts");
+  for (const [item, name, button] of [
+    ["Pause…", "Pause Claude Beta?", "Pause account"],
+    ["Remove account", "Remove “Claude Beta”?", "Remove account"],
+    ["Rename", "Rename account", "Save name"],
+  ] as const) {
+    held = new Promise((resolve) => (answer = resolve));
+    await choose(page, rowOf(page, /Claude Beta/), "Claude Beta", item);
+    const ask = page.getByRole("dialog", { name, exact: true });
+    if (item === "Rename") await ask.getByLabel("Account name").fill("Claude Spare");
+    const sent = page.waitForRequest((request) => request.method() !== "GET" && request.url().endsWith("/admin/accounts/2"));
+    await ask.getByRole("button", { name: button }).click();
+    await sent;
+    await page.keyboard.press("Escape");
+    await expect(ask.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    answer();
+    await expect(ask).toContainText("The account changed on the server.");
+    await page.keyboard.press("Escape");
+    await expect(ask).toHaveCount(0);
+  }
+});
+
+test("credentials that were refused or are not confirmed yet keep their sheet and what was pasted; verified ones close it", async ({ page }) => {
+  await fixtures(page);
+  let state = "failed";
+  await page.route("**/admin/accounts/1/credentials", (route) => route.fulfill({ json: { status: "ok", data: { status: "ok", verification_state: state, account_id: 1 } } }));
+  await page.goto("/admin/accounts");
+  await choose(page, rowOf(page, /Claude Alpha/), "Claude Alpha", "Replace credentials");
+  const sheet = page.getByRole("dialog", { name: "Replace Claude Alpha credentials" });
+  const pasted = '{"claudeAiOauth":{"accessToken":"test"}}';
+  await sheet.locator("textarea").fill(pasted);
+  for (const [answer, words] of [["failed", "The provider refused them."], ["pending", "Stored, but not confirmed yet."]] as const) {
+    state = answer;
+    await sheet.getByRole("button", { name: "Upload credentials" }).click();
+    await expect(sheet.getByRole("alert")).toContainText(words);
+    await expect(sheet.locator("textarea")).toHaveValue(pasted);
+  }
+  state = "verified";
+  await sheet.getByRole("button", { name: "Upload credentials" }).click();
+  await expect(sheet).toHaveCount(0);
+});
+
 test("Grok subscription accounts show unavailable quota and upload full OIDC credentials", async ({ page }) => {
   const grok = { ...account(5, "grok", "Grok Primary", null), refresh_state: "login_required" };
   const writes = await fixtures(page, true, [grok]);
@@ -483,12 +542,20 @@ test("sets an account's quota reserve and marks it on the meters", async ({ page
   await expect(dialog.getByText("A whole number from 0 to 50.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Save reserve" })).toBeDisabled();
   await field.fill("30");
+  // A draft in the dialog is not lost to Escape: it asks first (INT-3).
+  await page.keyboard.press("Escape");
+  const ask = page.getByRole("dialog", { name: "Discard the changes to the quota policy of Claude Delta?" });
+  await ask.getByRole("button", { name: "Keep editing" }).click();
+  await expect(field).toHaveValue("30");
   await dialog.getByRole("button", { name: "Save reserve" }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "Reserve saved: 30%" })).toBeVisible();
   expect(writes).toContainEqual({ method: "PATCH", path: "/admin/accounts/4", body: { reserve_percent: 30 } });
   const { default: AxeBuilder } = await import("@axe-core/playwright");
   const axe = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   expect(axe.violations).toEqual([]);
+  // Saved: nothing is left to ask about.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 for (const engine of ["codex", "claude", "grok", "kimi"] as const) {
@@ -542,6 +609,10 @@ test("how work is shared: the strategy is chosen on cards, the limits on one two
   await expect(policyRow(page, "mode")).toContainText("Automatic");
   await expect(policyRow(page, "strategy")).toContainText("Balanced");
   await expect(policyRow(page, "band")).toContainText("Normal, 20 points");
+  // The rest is folded; its line says what is on there, and only what this strategy has.
+  await expect(page.getByTestId("policy-more")).toHaveText(/^\s*More options\s*stays 15 min after a switch\s*$/);
+  await expect(policyRow(page, "dwell")).toHaveCount(0);
+  await openRest(page);
   await expect(policyRow(page, "dwell")).toContainText("At least 15 min");
   // D-19: the fleet limit is one link away.
   await expect(page.locator("#account-policy").getByRole("link", { name: "Fleet-wide quota limit" })).toHaveAttribute("href", "/admin/limits#quotas");
@@ -629,6 +700,10 @@ test("an answer nobody saved is kept, marked on its row, and leaving the engine 
   // Closing the row keeps the draft and says so.
   await dwell.getByRole("button", { name: "Stay after a switch", exact: true }).click();
   await expect(dwell).toContainText("Unsaved changes");
+  // So does closing the fold around it.
+  await (await openRest(page)).click();
+  await expect(dwell).toHaveCount(0);
+  await expect(page.getByTestId("policy-more")).toContainText("Unsaved changes");
   await page.getByRole("tab", { name: /^Codex/ }).click();
   const ask = page.getByRole("dialog", { name: "Discard policy changes?" });
   await ask.getByRole("button", { name: "Keep editing" }).click();
@@ -639,8 +714,42 @@ test("an answer nobody saved is kept, marked on its row, and leaving the engine 
   await ask.getByRole("button", { name: "Discard changes" }).click();
   await expect(page.getByRole("tab", { name: /^Codex/ })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: /^Claude/ }).click();
+  await expect(page.getByRole("tab", { name: /^Claude/ })).toHaveAttribute("aria-selected", "true");
+  await openRest(page);
   await expect(policyRow(page, "dwell")).toContainText("At least 15 min");
   expect(posts).toEqual([]);
+});
+
+test("the sidebar and Back ask before they open another engine over an unsaved answer", async ({ page }) => {
+  await fixtures(page, true, [account(4, "codex", "Codex One", 10)]);
+  await page.route("**/admin/accounts/policy/*", (route) =>
+    route.fulfill({ json: { status: "ok", data: { mode: "auto", strategy: "balanced", spread: "normal", spread_points: 20, soft_ceiling: 90, hard_ceiling: 96, min_dwell_minutes: 15 } } }));
+  await page.goto("/admin/accounts?engine=claude");
+  const sidebar = page.getByRole("navigation", { name: "Primary navigation", exact: true }).getByRole("link", { name: "Accounts", exact: true });
+  const ask = page.getByRole("dialog", { name: "Leave without saving your changes?" });
+  // Claude is the tab without a choice in the address too: the link stays on it, so the draft stays and nothing asks.
+  let dwell = await openPolicy(page, "dwell", "Stay after a switch");
+  await dwell.getByLabel("Minutes").fill("30");
+  await sidebar.click();
+  await expect(page).toHaveURL(/\/admin\/accounts$/);
+  await expect(ask).toHaveCount(0);
+  await expect(dwell.getByLabel("Minutes")).toHaveValue("30");
+  await dwell.getByRole("button", { name: "Undo changes" }).click();
+  await page.getByRole("tab", { name: /^Codex/ }).click();
+  await expect(page).toHaveURL(/engine=codex/);
+  dwell = await openPolicy(page, "dwell", "Stay after a switch");
+  await dwell.getByLabel("Minutes").fill("45");
+  for (const leave of [() => sidebar.click(), () => page.goBack()]) {
+    await leave();
+    await ask.getByRole("button", { name: "Keep editing" }).click();
+    await expect(page.getByRole("tab", { name: /^Codex/ })).toHaveAttribute("aria-selected", "true");
+    await expect(dwell.getByLabel("Minutes")).toHaveValue("45");
+  }
+  await sidebar.click();
+  await ask.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByRole("tab", { name: /^Claude/ })).toHaveAttribute("aria-selected", "true");
+  await openRest(page);
+  await expect(policyRow(page, "dwell")).toContainText("At least 15 min");
 });
 
 test("draining before the weekly reset is a Claude switch that saves at once", async ({ page }) => {
@@ -656,25 +765,46 @@ test("draining before the weekly reset is a Claude switch that saves at once", a
     await route.fulfill({ json: { status: "ok", data: policy } });
   });
   await page.goto("/admin/accounts");
+  await expect(page.getByTestId("policy-more")).toContainText("moves sessions before a reset");
+  await openRest(page);
   const toggle = page.getByRole("switch", { name: "Move running sessions to an expiring account" });
   await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await expect(policyRow(page, "drain")).toContainText("A drain starts by itself 24 h before the weekly reset and goes up to 100%.");
+  await expect(policyRow(page, "drain")).toContainText("Sessions move over by themselves 24 h before the weekly reset, up to 100%.");
   await toggle.click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toEqual({ auto_drain: false });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
 });
 
-test("a policy switch the server refuses stays as it was and says why beside it", async ({ page }) => {
+test("a policy switch the server refuses stays as it was and says why beside it, also when its fold was closed meanwhile", async ({ page }) => {
   await fixtures(page);
-  await page.route("**/admin/accounts/policy/claude", (route) => route.request().method() === "POST"
-    ? route.fulfill({ status: 503, json: { status: "error", message: "Policy store unavailable" } })
-    : route.fulfill({ json: { status: "ok", data: { mode: "auto", strategy: "reset_aware", spread: "normal", spread_points: 20, soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, auto_drain: true } } }));
+  let refuse = () => {};
+  const asked = new Promise<void>((resolve) => { refuse = resolve; });
+  await page.route("**/admin/accounts/policy/claude", async (route) => {
+    if (route.request().method() !== "POST")
+      return route.fulfill({ json: { status: "ok", data: { mode: "auto", strategy: "reset_aware", spread: "normal", spread_points: 20, soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, auto_drain: true } } });
+    await asked;
+    return route.fulfill({ status: 503, json: { status: "error", message: "Policy store unavailable" } });
+  });
   await page.goto("/admin/accounts");
+  const more = await openRest(page);
   const toggle = page.getByRole("switch", { name: "Move running sessions to an expiring account" });
   await toggle.click();
+  await more.click();
+  await expect(toggle).toHaveCount(0);
+  refuse();
   await expect(policyRow(page, "drain")).toContainText("Not saved: Policy store unavailable");
   await expect(toggle).toHaveAttribute("aria-checked", "true");
+});
+
+test("somebody who may only look still reads how long a switch pauses sessions", async ({ page }) => {
+  await fixtures(page, false);
+  await page.route("**/admin/accounts/policy/claude", (route) =>
+    route.fulfill({ json: { status: "ok", data: { mode: "auto", strategy: "balanced", spread: "normal", spread_points: 20, soft_ceiling: 90, hard_ceiling: 96, min_dwell_minutes: 15, pause: "on", pause_after_seconds: 120, pause_hold_seconds: 90 } } }));
+  await page.goto("/admin/accounts");
+  await openRest(page);
+  await expect(page.getByRole("switch", { name: "Pause sessions for a switch" })).toBeDisabled();
+  await expect(policyRow(page, "pause")).toContainText("After 120 s without a natural gap they wait, 90 s at most.");
 });
 
 test("auto-drain stored on under the Manual policy is called inactive, and its switch is off", async ({ page }) => {
@@ -682,6 +812,7 @@ test("auto-drain stored on under the Manual policy is called inactive, and its s
   await page.route("**/admin/accounts/policy/claude", (route) =>
     route.fulfill({ json: { status: "ok", data: { mode: "manual", strategy: "reset_aware", spread: "normal", spread_points: 20, soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, auto_drain: true } } }));
   await page.goto("/admin/accounts");
+  await openRest(page);
   await expect(page.getByRole("switch", { name: "Move running sessions to an expiring account" })).toBeDisabled();
   await expect(policyRow(page, "drain")).toContainText("On, but inactive: it needs the automatic mode.");
 });
@@ -728,6 +859,7 @@ for (const mobile of [false, true]) {
     );
     await page.goto("/admin/accounts");
     await expect(policyRow(page, "mode")).toContainText("Manual");
+    await openRest(page);
 
     // Off: one switch and no durations. Manual offers it too: an operator's own switch is paused for as well.
     const pausing = policyRow(page, "pause");
@@ -739,6 +871,7 @@ for (const mobile of [false, true]) {
     await expect.poll(() => posts.length).toBe(1);
     expect(posts[0]).toEqual({ pause: "on", pause_after_seconds: 120, pause_hold_seconds: 90 });
     await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(pausing).toContainText("After 120 s without a natural gap they wait, 90 s at most.");
     await durations.click();
     const wait = pausing.getByLabel("Wait for a natural gap first (seconds)");
     const hold = pausing.getByLabel("Hold a session at most (seconds)");
@@ -814,23 +947,24 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     await expect(panel.getByRole("heading", { name: "Quota pace", level: 2 })).toBeVisible();
     await expect(panel.getByText("Room to spare", { exact: true })).toBeVisible();
     // At a glance (no chart served here): the verdict and one row of figures.
-    await expect(figure(panel, "pace-now")).toHaveText("0.67 points/h");
-    await expect(figure(panel, "pace-waste")).toHaveText("52 points");
+    await expect(figure(panel, "pace-now")).toHaveText("0.67% per hour");
+    await expect(figure(panel, "pace-waste")).toHaveText("52%");
     await expect(figure(panel, "pace-dry")).toHaveText("No");
     await expect(figure(panel, "pace-room")).toHaveText("3 of 3 accounts");
-    await expect(panel.getByRole("img", { name: "Current pace 0.67 points/h. 1.1–2.7 points/h uses what expires without emptying the pool." })).toBeVisible();
+    await expect(panel.getByRole("img", { name: "Current pace 0.67% per hour. At 1.1–2.7% per hour nothing goes unused and there is always room." })).toBeVisible();
     // What expires is listed under its figure: a loss stays visible, not only in a tooltip.
-    await expect(panel.getByTestId("pace-waste").getByRole("listitem")).toHaveText(["4 on Claude Beta in 3 d", "48 on Claude Gamma in 5 d"]);
+    await expect(panel.getByTestId("pace-waste").getByRole("listitem")).toHaveText(["4% on Claude Beta in 3 d", "48% on Claude Gamma in 5 d"]);
     await expect(panel.getByTestId("pace-waste").locator("time").first()).toHaveAttribute("datetime", "2026-12-01T12:00:00.000Z");
     await expect(panel.getByTestId("pace-excluded")).toHaveText("Claude Spare: no reading");
-    // The figures' labels explain them: the basis and the server's sentence, the band's ends, the 5-hour room.
+    // The figures' labels explain them: how the pace is measured, the target's ends, the 5-hour room.
     const now = await paceTip(page, panel, "Pace now");
-    await expect(now.getByTestId("pace-sentence")).toHaveText(/^Room to spare: at 0\.67 points\/h \(last 24 h\) 52 points expire unused, 4 on Claude Beta in 3 d and 48 on Claude Gamma in 5 d\./);
-    await expect(now).toContainText("0.67 points/h, measured over the last 24 h");
-    await expect(now).toContainText("Last 60 min: 1.2 points/h with 2 running sessions, about 0.60 per agent");
+    await expect(now).toContainText("0.67% per hour, measured over the last 24 h");
+    await expect(now).toContainText("Last 60 min: 1.2% per hour with 2 running sessions, about 0.60% per agent");
+    // The server's sentence for agents and the terminal would say all of it again, in points.
+    await expect(now.getByTestId("pace-sentence")).toHaveCount(0);
     const target = await paceTip(page, panel, "Target");
-    await expect(target).toContainText("At least 1.1 points/h (+0.43, about 1 more agent running continuously) uses what expires");
-    await expect(target).toContainText("up to 2.7 points/h (+2.0) never leaves the pool empty");
+    await expect(target).toContainText("At least 1.1% per hour (+0.43, about 1 more agent running continuously): nothing goes unused.");
+    await expect(target).toContainText("Up to 2.7% per hour (+2.0): there is always room.");
     const room = await paceTip(page, panel, "Room in the 5-hour window");
     await expect(room).toHaveText("5 h: Claude Beta 16 % has room; Claude Alpha and Claude Gamma have no 5-hour reading (not counted for right now).");
     // Low confidence is explained, the routing assumption holds (Expiring first), so no strategy note.
@@ -838,7 +972,7 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     await expect(confidence.getByTestId("pace-confidence")).toContainText("judged on the counted accounts only");
     await expect(panel.getByTestId("pace-strategy-note")).toHaveCount(0);
     // The server's mark per counted account is in the account's sheet; an account that is not counted has none.
-    await expect((await details(page, "Claude Gamma")).getByTestId("pace-mark")).toContainText("Behind linear pace by 12 points · 48 points expire at reset");
+    await expect((await details(page, "Claude Gamma")).getByTestId("pace-mark")).toContainText("Behind linear pace by 12% · 48% will go unused");
     await expect((await details(page, "Claude Alpha")).getByTestId("pace-mark").locator("dd")).toHaveText("On linear pace");
     await expect((await details(page, "Claude Spare")).getByTestId("pace-mark").filter({ hasText: "Pace" })).toHaveCount(0);
     await closeDetails(page);
@@ -891,7 +1025,8 @@ test("quota pace: Too hot names the dry spans, and a non-expiring-first policy s
   // Too hot carries its action in the visible line, never in a tooltip (D-17).
   await expect(panel.getByTestId("pace-action")).toHaveText("Run about 1-2 fewer agents.");
   await expect(panel.getByTestId("pace-action")).toBeVisible();
-  // The span is the server's own ("dry in 2 d 17 h"), so this page and the Overview say the same.
+  // The span is counted as the server counts it ("dry in 2 d 17 h"), so this page and the Overview say the same.
+  await expect(panel.getByTestId("pace-dry").locator("dt")).toHaveText("All accounts full");
   await expect(figure(panel, "pace-dry")).toHaveText("in 2 d 17 h");
   await expect(figure(panel, "pace-dry").locator("time")).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
   // The policy caveat is one visible line.
@@ -900,12 +1035,11 @@ test("quota pace: Too hot names the dry spans, and a non-expiring-first policy s
   await expect(panel.getByTestId("pace-banked")).toBeVisible();
   await expect(panel.getByTestId("pace-banked")).toHaveText(`Banked reset: ${line}`);
   await expect(panel.getByTestId("pace-banked").locator(".text-warning")).toHaveText("Banked reset:");
-  const now = await paceTip(page, panel, "Pace now");
-  await expect(now.getByTestId("pace-sentence")).toHaveText("Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Claude Beta resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).");
+  await expect(figure(panel, "pace-now")).toHaveText("3.5% per hour");
   const target = await paceTip(page, panel, "Target");
-  await expect(target).toContainText("1.1 points/h, already reached at the current pace");
-  await expect(target).toContainText("stay below 2.7 points/h (−0.82)");
-  // The agents range is the server sentence's alone; the band adds no second figure.
+  await expect(target).toContainText("1.1% per hour, already reached at the current pace: nothing goes unused.");
+  await expect(target).toContainText("Stay below 2.7% per hour (−0.82): there is always room.");
+  // The agents range is the action's alone; the band adds no second figure.
   await expect(target).not.toContainText("agent");
   await page.keyboard.press("Escape");
   // The empty spans are listed under their figure, visible.
@@ -1004,8 +1138,7 @@ test("quota pace: a failed load offers Retry, keeps the last result as stale and
   await expect(stale).toHaveClass(/text-muted-foreground/);
   await expect(stale.locator('svg[data-glyph="info"]')).toHaveCount(1);
   await expect(panel.getByText(/^Stale · Updated /)).toBeVisible();
-  await expect((await paceTip(page, panel, "Pace now")).getByTestId("pace-sentence")).toContainText("Too hot: at 3.5 points/h");
-  await page.keyboard.press("Escape");
+  await expect(figure(panel, "pace-now")).toHaveText("3.5% per hour");
   answer = { engines: { claude: pace("hot") } };
   await stale.getByRole("button", { name: "Retry quota pace" }).click();
   await expect(page.getByTestId("pace-stale")).toHaveCount(0);

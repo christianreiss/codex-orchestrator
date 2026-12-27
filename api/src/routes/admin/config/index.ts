@@ -261,16 +261,16 @@ export async function registerAdminConfigRoutes(app: FastifyInstance, ctx: Route
     },
   );
 
-  app.post<{ Body: { content?: unknown; body?: unknown; sha256?: unknown; engine?: unknown; composition?: unknown } }>(
+  app.post<{ Body: { content?: unknown; body?: unknown; sha256?: unknown; engine?: unknown; composition?: unknown; expected_revision?: unknown } }>(
     '/admin/agents/store',
     { preHandler: app.requireAdmin },
     async (req) => {
       const payload = req.body && typeof req.body === 'object' ? req.body : {};
       if (payload.composition !== undefined) {
-        return await agents.storeComposition(payload.composition, null, payload.engine ?? ENGINE_CODEX);
+        return await agents.storeComposition(payload.composition, null, payload.engine ?? ENGINE_CODEX, payload.expected_revision);
       }
       const content = typeof payload.content === 'string' ? payload.content : typeof payload.body === 'string' ? payload.body : '';
-      return await agents.store(content, payload.sha256 ?? null, null, payload.engine ?? ENGINE_CODEX);
+      return await agents.store(content, payload.sha256 ?? null, null, payload.engine ?? ENGINE_CODEX, payload.expected_revision);
     },
   );
 

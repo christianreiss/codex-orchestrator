@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 const modulePath: string = "./helpers.ts";
-const {newWorkflowDocument, validateDraft, moveTask, safeWorkflowUrl, dropBlankLines, mapServerIssues, canceledBeforeExecution, afterWords, slugFrom, recheckAt, formatDuration, controlErrorText, WORKFLOW_SLUG, WORKFLOW_LIMITS} = await import(modulePath) as typeof import("./helpers");
+const {newWorkflowDocument, validateDraft, moveTask, safeWorkflowUrl, dropBlankLines, mapServerIssues, canceledBeforeExecution, afterWords, slugFrom, recheckAt, formatDuration, controlErrorText, isHash, WORKFLOW_SLUG, WORKFLOW_LIMITS} = await import(modulePath) as typeof import("./helpers");
 const valid = () => { const d = newWorkflowDocument(); d.title = "Verify"; d.goal.statement = "Produce a verified artifact"; d.goal.success_criteria[0].text = "Hash matches"; d.tasks[0].title = "Build"; d.tasks[0].instructions = "Build and hash"; d.tasks[0].acceptance_criteria = ["Hash recorded"]; return d; };
 describe("workflow editing", () => {
   it("accepts no knowledge and one task, while requiring one verifiable goal", () => { assert.deepEqual(validateDraft(valid()), {}); const d=valid(); d.goal.success_criteria=[]; assert.ok(validateDraft(d).criteria); d.tasks=[]; assert.ok(validateDraft(d).tasks); });
@@ -39,6 +39,10 @@ describe("workflow editing", () => {
   it("derives a slug the server accepts from any title", () => {
     assert.equal(slugFrom("  Prüfe & signiere: Release v2.4 "), "prufe-signiere-release-v2-4"); assert.equal(slugFrom("…"), "");
     const long = slugFrom("a very long title ".repeat(10)); assert.ok(long.length <= 64 && WORKFLOW_SLUG.test(long) && !long.endsWith("-"));
+  });
+  it("knows a commit or another digest from a word and a number", () => {
+    for (const hash of ["8c7d0cc", "0123456789abcdef0123456789abcdef01234567", "a1".repeat(32)]) assert.ok(isHash(hash), hash);
+    for (const other of ["1234567", "defaced", "8c7d0c", "8C7D0CC", "a1".repeat(33), "release-42", "8c7d0cc is live", "", 1234567, null]) assert.equal(isHash(other), false, String(other));
   });
   it("formats an execution time in hours and minutes", () => { assert.equal(formatDuration(45), "45 sec"); assert.equal(formatDuration(125), "2 min 5 sec"); assert.equal(formatDuration(7500), "2 h 5 min"); });
   it("advises a reload only for a version conflict", () => {

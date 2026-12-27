@@ -224,6 +224,25 @@ test('creation failures preserve the draft and disabled engines are not offered'
   expect(writes).toHaveLength(1);
 });
 
+test('a new key with something typed asks before it closes, an untouched form closes at once', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/admin/api-keys?dialog=new');
+  const form = page.getByRole('dialog', { name: 'New app key', exact: true });
+  const name = form.getByLabel('Name', { exact: true });
+  await name.fill('Half typed');
+  await page.keyboard.press('Escape');
+  await answerDraft(page, 'Discard the new key?', 'Keep editing');
+  await expect(name).toHaveValue('Half typed');
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await answerDraft(page, 'Discard the new key?', 'Discard');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'New key', exact: true }).click();
+  await expect(name).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('in-flight creation blocks dismissal and duplicate submission', async ({ page }) => {
   const state = await fixture(page, { hold: true });
   await page.goto('/admin/api-keys?dialog=new');
@@ -521,7 +540,7 @@ test('a key whose engine is switched off stays listed, says so and can be moved 
   await fixture(page, { disabledEngine: 'grok', sources: { openai: 'emulated' }, keys: { openai: [KEY] } });
   await page.goto('/admin/api-keys');
   const row = page.getByRole('row').filter({ hasText: 'sk-cdx-0123' });
-  await expect(row).toContainText('Grok is switched off fleet-wide. Requests get no answer.');
+  await expect(row).toContainText('Grok is off. Requests get no answer.');
   await expect(row.getByRole('link', { name: 'Open Engines' })).toHaveAttribute('href', '/admin/engines');
   await expect(page.getByText(/from switched-off engines/)).toHaveCount(0);
   await openKey(page, 'CI').click();
@@ -626,7 +645,7 @@ test('Edit key: a refusal stays in the editor with the draft', async ({ page }) 
   await openKey(page, 'CI').click();
   await chooseEngine(page);
   await save(page);
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Claude is switched off fleet-wide');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Claude is off');
   await expect(engine(page)).toBeChecked();
 });
 
@@ -634,7 +653,6 @@ test('answers are plain text without keys.manage; settings.manage alone still mo
   const { writes } = await fixture(page, { sources: {}, usable: { openai: 1 }, keys: { openai: [KEY] }, capabilities: CAPABILITIES.filter(c => c !== 'keys.manage') });
   await page.goto('/admin/api-keys');
   await expect(page.locator('#key-backend-openai-7')).toContainText('Grok');
-  await expect(openKey(page, 'CI')).toHaveCount(0);
   await expect(page.locator('#api-keys')).toContainText('keys.manage');
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
   await backend(page, '/v1').click();
@@ -664,7 +682,7 @@ test('the addresses judge each API by its answer', async ({ page }) => {
   await expect(page.locator('[data-endpoint="openai"]')).toContainText('OpenAI API key answers');
   await expect(page.locator('[data-endpoint="grok"]')).toContainText('No usable provider key');
   // No Anthropic key, but the subscription answers instead.
-  await expect(page.locator('[data-endpoint="anthropic"]')).toContainText('Enabled, subscription answers');
+  await expect(page.locator('[data-endpoint="anthropic"]')).toContainText('On, subscription answers');
 });
 
 test('read-only roles see no control they may not use, and the page names the missing capability', async ({ page }) => {
@@ -672,7 +690,7 @@ test('read-only roles see no control they may not use, and the page names the mi
   await page.goto('/admin/api-keys');
   await expect(page.locator('#key-backend-openai-7')).toContainText('Grok');
   await expect(page.locator('#api-keys')).toContainText('keys.manage');
-  for (const name of ['New key', 'More actions', 'CI', 'Turn off CI', 'Revoke CI']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  for (const name of ['New key', 'More actions', 'Turn off CI', 'Revoke CI']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
   // The addresses are for everybody who may read the page.
   await expect(page.getByRole('button', { name: 'Addresses', exact: true })).toBeVisible();
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
@@ -683,10 +701,24 @@ test('read-only roles see no control they may not use, and the page names the mi
   await expect(page.getByRole('switch', { name: /^API traffic/ })).toBeDisabled();
 });
 
+test('without keys.manage a key opens to look at: how much it is used and when it ends, nothing to change', async ({ page }) => {
+  await fixture(page, { sources: {}, keys: { openai: [{ ...KEY, use_count: 1204, expires_at: '2099-01-02T00:00:00Z' }] }, capabilities: CAPABILITIES.filter(c => c !== 'keys.manage') });
+  await page.goto('/admin/api-keys');
+  await openKey(page, 'CI').click();
+  const sheet = page.getByRole('dialog', { name: 'CI', exact: true });
+  await expect(sheet).toContainText('OpenAI API · sk-cdx-0123…');
+  await expect(sheet.locator('dt')).toHaveText(['Answered by', 'Last used', 'Requests', 'Expires']);
+  await expect(sheet.locator('dd')).toHaveText([/Grok/, 'Never', '1,204', /^in \d+ years$/]);
+  for (const role of ['textbox', 'radio', 'switch'] as const) await expect(sheet.getByRole(role)).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: /Save|Revoke/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('an engine the operator switched off raises no alarm, a missing provider key does', async ({ page }) => {
   await fixture(page, { disabledEngine: 'grok' });
   await page.goto('/admin/api-keys?tab=routing');
-  await expect(answer(page, 'openai')).toContainText('Grok is switched off fleet-wide. Requests get no answer.');
+  await expect(answer(page, 'openai')).toContainText('Grok is off. Requests get no answer.');
   await expect(page.locator('#exposed-apis').getByRole('link')).toHaveCount(0);
   await expect(page.getByText('1 API answers', { exact: true })).toBeVisible();
   await expect(page.getByText(/needs? you$/)).toHaveCount(0);
@@ -712,7 +744,7 @@ test('a dead key is one click and a save away from an engine that is on', async 
   await expect(engine(page, 'Codex')).toBeChecked();
   // The saved backend stays offered although nobody answers it, and says so.
   await expect(radio(page, /^Follow the API/)).toBeEnabled();
-  await expect(radio(page, /^Follow the API/)).toHaveAccessibleDescription(/Grok is switched off fleet-wide\. Requests get no answer\./);
+  await expect(radio(page, /^Follow the API/)).toHaveAccessibleDescription(/Grok is off\. Requests get no answer\./);
   expect(writes).toEqual([]);
   await chooseEngine(page);
   await save(page);
@@ -775,7 +807,7 @@ test('Set all to…: previews every listed key, writes only the ticked ones and 
 
   await dialog.getByRole('button', { name: 'Set 2 keys to Claude', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('1 of 2 keys changed. 1 key could not be changed');
-  await expect(dialog.getByRole('listitem').filter({ hasText: 'Old Grok' })).toContainText('Claude is switched off fleet-wide');
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'Old Grok' })).toContainText('Claude is off');
   const body = { source: 'emulated', fallback: null, backend_engine: 'claude', provider_key_id: null };
   expect(writes).toEqual([
     { method: 'PATCH', path: '/admin/openai/keys/7', body },
@@ -804,7 +836,7 @@ test('Set all to…: takes the filtered list, blocks an API without an answer an
   await setAll(page).getByRole('radio', { name: /^Follow the API/ }).click();
   // /v1 is answered by Grok, which is off.
   await expect(setAll(page).getByRole('checkbox', { name: 'CI', exact: true })).toBeDisabled();
-  await expect(setAll(page).getByRole('listitem').filter({ hasText: 'CI' })).toContainText('Grok is switched off fleet-wide. Requests get no answer.');
+  await expect(setAll(page).getByRole('listitem').filter({ hasText: 'CI' })).toContainText('Grok is off. Requests get no answer.');
   await expect(setAll(page).getByRole('button', { name: 'Let 1 key follow its API and start billing', exact: true })).toBeInViewport({ ratio: 1 });
   await assertNoOverflow(page);
   await page.keyboard.press('Escape');
@@ -830,7 +862,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // Switched off by default: the row says what that means and raises no alarm about its engine.
     const kimi = page.locator('[data-api="kimi"]');
     await expect(kimi).toContainText('Off: apps that use it get an error.');
-    await expect(kimi).not.toContainText('switched off fleet-wide');
+    await expect(kimi).not.toContainText('is off');
     await expect(page.locator('#claude-proxy')).toContainText('Answers the Anthropic API');
     // A switched-off engine has no row (INT-1), and the page says so.
     await expect(page.locator('#kimi-proxy')).toHaveCount(0);

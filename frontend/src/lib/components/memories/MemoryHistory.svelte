@@ -5,12 +5,14 @@
   import Info from "@lucide/svelte/icons/info";
   import { ApiError } from "#lib/api/client.ts";
   import { memoriesApi, memoriesKeys, type MemoryActivity, type MemoryRecord } from "#lib/api/memories.ts";
+  import { listUsers, USERS_QUERY_KEY } from "#lib/api/users.ts";
   import EngineMark from "#lib/components/engines/EngineMark.svelte";
   import { StateBlock, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   let { memory }: { memory: MemoryRecord } = $props();
   const qc = useQueryClient();
@@ -19,33 +21,45 @@
   let cursors = $state<Array<string | null>>([null]);
   const cursor = $derived(cursors.at(-1) ?? null);
   const history = createQuery(() => ({ queryKey: memoriesKeys.audit(memory.node_id, cursor), queryFn: () => memoriesApi.audit(memory.node_id, 50, cursor) }));
+  /** The history knows operators by number; whoever may see the people reads their names. */
+  const people = createQuery(() => ({ queryKey: USERS_QUERY_KEY, queryFn: listUsers, enabled: $authStore.can("users.read") && !!history.data?.activities.some((item) => item.admin_id) }));
 
   const WORDS: Record<string, string> = {
     create: "Created", created: "Created", store: "Saved", write: "Text replaced", append: "Text added",
     update: "Edited", updated: "Edited", unchanged: "Saved without a change", restore: "Earlier text restored", delete: "Deleted",
   };
   const what = (item: MemoryActivity) => (item.details?.["revision"] === 1 ? "Created" : WORDS[item.action.split(/[._]/).at(-1) ?? ""] ?? item.action.replace(/[._]/g, " "));
-  const who = (item: MemoryActivity) => (item.source_engine ? engineLabel(item.source_engine) : item.admin_id ? "An operator" : item.actor_type === "host" ? "A host" : "The server");
+  const operator = (id: number) => people.data?.find((person) => person.id === id)?.username ?? `Operator #${id}`;
+  const who = (item: MemoryActivity) => (item.source_engine ? engineLabel(item.source_engine) : item.admin_id ? operator(item.admin_id) : item.actor_type === "host" ? "A host" : "The server");
   const facts = (item: MemoryActivity) => [
     who(item),
     typeof item.details?.["revision"] === "number" ? `revision ${item.details["revision"]}` : "",
     item.delta_length ? `${item.delta_length > 0 ? "+" : "−"}${Math.abs(item.delta_length).toLocaleString()} characters` : "",
   ].filter(Boolean).join(" · ");
 
-  // Undoing writes the kept text back over what is on screen (its ETag), so a later write is never lost.
+  // Undoing writes the kept text back over what was on screen when it was asked for (its ETag), so a later write is never lost.
   const undoable = (item: MemoryActivity) => memory.capabilities.update && item.source === "shared_revision" && item.details?.["restorable"] === true && typeof item.details["revision"] === "number";
   let revision = $state<number | null>(null);
+  let etag = "";
   let asking = $state(false);
+  function ask(item: MemoryActivity) {
+    restore.reset();
+    revision = item.details!["revision"] as number;
+    etag = memory.etag;
+    asking = true;
+  }
   const restore = createMutation(() => ({
-    mutationFn: () => memoriesApi.restoreShared(memory.record_id, revision!, memory.etag),
+    mutationFn: () => memoriesApi.restoreShared(memory.record_id, revision!, etag),
     onSuccess: () => {
       toast.success(`The text from before revision ${revision} is back`);
       asking = false;
       void qc.invalidateQueries({ queryKey: memoriesKeys.all });
     },
+    // The history behind the question then shows the change that got in the way.
+    onError: () => void qc.invalidateQueries({ queryKey: memoriesKeys.all }),
   }));
   const failure = $derived(
-    restore.error instanceof ApiError && restore.error.code === "memory_conflict" ? "The memory changed since you opened it. Close it, open it again and try once more." : restore.error?.message ?? null,
+    restore.error instanceof ApiError && restore.error.code === "memory_conflict" ? "The memory changed while this question was open. Cancel, look at the new text, then try again." : restore.error?.message ?? null,
   );
 </script>
 
@@ -64,7 +78,7 @@
             <p class="font-medium">{what(item)}</p>
             <p class="flex items-center gap-1.5 text-body-sm text-muted-foreground">{#if item.source_engine}<EngineMark engine={item.source_engine} class="h-3.5 w-3.5" />{/if}{facts(item)}</p>
           </div>
-          {#if undoable(item)}<Button size="sm" variant="outline" onclick={() => { restore.reset(); revision = item.details!["revision"] as number; asking = true; }}>Undo this change</Button>{/if}
+          {#if undoable(item)}<Button size="sm" variant="outline" onclick={() => ask(item)}>Undo this change</Button>{/if}
           <Timestamp value={item.created_at} fallback="—" class="shrink-0 text-body-sm text-muted-foreground" />
         </li>
       {/each}

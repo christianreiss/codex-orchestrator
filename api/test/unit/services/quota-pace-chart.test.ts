@@ -226,10 +226,23 @@ describe('quota pace chart: the operator pool of 30.11.', () => {
     expect(chart.summary[0]).toEqual({ text: 'Lasts until ' });
     expect(chart.summary[1]).toEqual({ at: pace.dry[0]!.from });
     expect(pace.demand.per_hour).toBeCloseTo(2.5, 6);
-    expect(text(chart)).toBe(
-      `Lasts until {${pace.dry[0]!.from}}, 9 h before Private resets. At up to ${(Math.round(pace.band!.ceiling_per_hour * 10) / 10).toFixed(1)} points/h it lasts through; the pool now uses 2.5 points/h.`,
-    );
+    // The rates stand beside the chart as figures of their own, so the sentence leaves them out.
+    expect(text(chart)).toBe(`Lasts until {${pace.dry[0]!.from}}, 9 h before Private resets.`);
     expect(pace.dry[0]!.from.slice(0, 16)).toBe('2026-12-06T05:48');
+  });
+
+  it('says what goes unused, where first, and when every account is full already', () => {
+    const slow = chartOf(productionPool({ icsGain: 4, dlsGain: 3 }));
+    expect(text(slow.chart)).toBe('Lasts through. 108% of one account will go unused, the first 23% on Bay at its reset {2026-12-04T11:00:00.000Z}.');
+    const one: PaceInput = {
+      engine: 'codex', now: NOW, target_percent: 100, mode: 'auto', strategy: 'reset_aware', rate_basis: FLAT_24H_RATE,
+      accounts: [account(1, 'Solo', 20, iso(h(24)), [row(iso(h(-30)), 10, iso(h(24))), row(iso(h(-1)), 20, iso(h(24)))])],
+    };
+    expect(text(chartOf(one).chart)).toMatch(/^Lasts through\. \d+% will go unused on Solo at its reset \{2026-12-01T09:00:00\.000Z\}\./);
+    const full = (accounts: PaceAccountInput[]) => text(chartOf({ ...one, accounts }).chart);
+    const spent = (id: number, label: string, hours: number) => account(id, label, 100, iso(h(hours)), [row(iso(h(-30)), 60, iso(h(hours))), row(iso(h(-1)), 100, iso(h(hours)))]);
+    expect(full([spent(1, 'Solo', 24)])).toMatch(/^Full until Solo resets \{2026-12-01T09:00:00\.000Z\}\./);
+    expect(full([spent(1, 'Solo', 24), spent(2, 'Duo', 48)])).toMatch(/^All accounts are full until Solo resets \{2026-12-01T09:00:00\.000Z\}\./);
   });
 
   it('keeps the pace numbers whether the history covers 24 hours or seven days', () => {
@@ -335,7 +348,7 @@ describe('quota pace chart: honest states', () => {
     const { chart, pace } = chartOf(input);
     expect(pace.dry).toEqual([]);
     expect(chart.dry[0]).toMatchObject({ beyond_horizon: true });
-    expect(text(chart)).toContain('Kept up past the next resets, the pool would run empty {');
+    expect(text(chart)).toContain('Kept up past the next resets, the account would be full {');
   });
 });
 

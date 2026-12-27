@@ -11,7 +11,7 @@ registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^
 const fixturesModule: string = "./test-fixtures.ts";
 const daemonModule: string = "./daemon.ts";
 const { agent, host, remote } = (await import(fixturesModule)) as typeof import("./test-fixtures");
-const { daemonLadder, daemonLink, daemonLiveness, daemonSleeping, hostStartable, joinDaemon, remoteForAgent, remoteState, resumeBlockReason, rowForRemote } = (await import(daemonModule)) as typeof import("./daemon");
+const { daemonLadder, daemonLink, daemonLiveness, daemonSleeping, hostStartable, joinDaemon, remoteForAgent, remoteState, resumeBlockReason, rowForRemote, startHosts } = (await import(daemonModule)) as typeof import("./daemon");
 const livenessModule: string = "./liveness.ts";
 const { agentState, sendability } = (await import(livenessModule)) as typeof import("./liveness");
 
@@ -31,6 +31,21 @@ describe("daemon conversations", () => {
     // Queued sessions take a slot, as on the server (health.used_slots leaves them out).
     assert.equal(hostStartable(host([remote("a", { status: "queued" }), remote("b", { status: "running" })], { max_parallel: 2 })), false);
     assert.equal(hostStartable(host([remote("a", { status: "queued" }), remote("b", { status: "closed" })], { max_parallel: 2 })), true);
+  });
+
+  it("offers the hosts that take remote starts and names the ones that do not", () => {
+    const on = host([]);
+    const off = host([], { host_id: 3, fqdn: "off.example.test", enabled: false });
+    const over = host([], { host_id: 4, fqdn: "over.example.test", deadline_expired: true });
+    // A host nobody turned remote starts on for has no daemon row: only the fleet's list knows it.
+    const fleet = [{ id: 2, fqdn: on.fqdn! }, { id: 3, fqdn: "off.example.test" }, { id: 5, fqdn: "never.example.test" }];
+    const offer = startHosts([on, off, over], fleet, 0);
+    assert.deepEqual(offer.listed.map((row) => row.host_id), [2]);
+    assert.deepEqual(offer.off, [{ id: 3, fqdn: "off.example.test" }, { id: 4, fqdn: "over.example.test" }, { id: 5, fqdn: "never.example.test" }]);
+    // The host a link asked for stays, so its reason can stand under it.
+    assert.deepEqual(startHosts([on, off], fleet, 3), { listed: [on, off], off: [{ id: 5, fqdn: "never.example.test" }] });
+    // Every host takes them, or the fleet's list may not be read: nothing is missing.
+    assert.deepEqual(startHosts([on], [], 0).off, []);
   });
 
   it("sleeps when idle or waiting, addressed, bound with an upstream session, on a startable host with the engine", () => {
@@ -127,7 +142,7 @@ describe("daemon conversations", () => {
     assert.match(resumeBlockReason(remote("d", { status: "queued" }), host([])), /current work/);
     assert.match(resumeBlockReason(remote("d", { status: "unknown" }), host([])), /unknown/);
     assert.match(resumeBlockReason(remote("d", { addressId: null }), host([])), /No native transcript/);
-    assert.match(resumeBlockReason(remote("d"), host([], { enabled: false })), /disabled on this host/);
+    assert.match(resumeBlockReason(remote("d"), host([], { enabled: false })), /off on this host/);
   });
 
   it("walks the resume ladder from the daemon status, not from S6", () => {

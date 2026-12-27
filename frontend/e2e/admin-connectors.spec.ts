@@ -246,6 +246,35 @@ test("authorization freezes the reviewed selection until failure or redirect", a
   await expect(hostsAccess(page)).toBeEnabled();
 });
 
+test("an allowed app stays connected on the page although its request is gone by then", async ({ page }) => {
+  await fixture(page, true, oneHost);
+  const emit = await installOwnerUpdates(page);
+  await page.route("**/admin/connectors/preview", (route) => route.fulfill({ json: { status: "ok", data: { scope: route.request().postDataJSON(), operations: ["hosts_list"] } } }));
+  // The app's own page takes its time; until it is there, this one stays on screen.
+  await page.route("https://claude.example/**", (route) => route.fulfill({ status: 204 }));
+  let answered = false;
+  let refused = 0;
+  await page.route("**/admin/connectors/consent/example", (route) => {
+    if (route.request().method() === "POST") {
+      answered = true;
+      return route.fulfill({ json: { status: "ok", data: { redirect: "https://claude.example/callback" } } });
+    }
+    if (!answered) return route.fallback();
+    refused += 1;
+    return route.fulfill({ status: 404, json: { status: "error", message: "This request has expired" } });
+  });
+  await page.goto("/admin/connectors?request=example");
+  await allow(page).click();
+  const connected = page.getByText("Claude is connected", { exact: true });
+  await expect(connected).toBeVisible();
+  await emit("connector.changed");
+  // It is asked for twice before it counts as failed.
+  await expect.poll(() => refused, { timeout: 15_000 }).toBeGreaterThan(1);
+  await expect(page.getByText("Could not load this request")).toHaveCount(0);
+  await expect(connected).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Claude" })).toHaveAttribute("href", "https://claude.example/callback");
+});
+
 test("navigation preserves an unsaved policy when discard is declined", async ({
   page,
 }) => {

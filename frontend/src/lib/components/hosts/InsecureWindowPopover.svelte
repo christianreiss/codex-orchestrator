@@ -19,6 +19,7 @@
     endLabel?: string;
     heading?: string;
     confirmLabel?: string;
+    /** A failure stays in the popover, with the length that was chosen. */
     onConfirm: (durationMinutes: number) => void | Promise<void>;
     class?: string;
     icon?: Snippet;
@@ -35,7 +36,12 @@
   let value = $state<number | null>(10);
   let clock = $state(Date.now());
   let busy = $state(false);
-  $effect(() => { if (open) value = Math.min(MAX, Math.max(MIN, initial)); });
+  let error = $state<string | null>(null);
+  $effect(() => {
+    if (!open) return;
+    value = Math.min(MAX, Math.max(MIN, initial));
+    error = null;
+  });
   $effect(() => {
     if (!open) return;
     clock = Date.now();
@@ -55,7 +61,9 @@
   async function apply(): Promise<void> {
     if (minutes === null || busy) return;
     busy = true;
+    error = null;
     try { await onConfirm(minutes); open = false; }
+    catch (err) { error = err instanceof Error ? err.message : "The server returned no reason"; }
     finally { busy = false; }
   }
 </script>
@@ -69,6 +77,7 @@
       <p class="text-body font-semibold">{heading}</p>
       <DurationPicker bind:value min={MIN} max={MAX} describedby="{uid}-end" />
       <p id="{uid}-end" class={end ? "text-body-sm text-muted-foreground" : "text-body-sm text-destructive"} data-testid="window-end">{end ? `${endLabel} ${end}` : `Enter ${MIN} to ${MAX} minutes.`}</p>
+      {#if error}<p class="text-body-sm text-destructive" role="alert">{error}</p>{/if}
       <div class="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onclick={() => (open = false)} disabled={busy}>Cancel</Button>
         <Button type="submit" size="sm" disabled={busy || minutes === null}>{busy ? "Working…" : confirmLabel}</Button>

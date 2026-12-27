@@ -114,8 +114,8 @@ describe("provider key model", () => {
       assert.ok(text.length > 20, code);
       assert.doesNotMatch(text, /^server text$/, code);
     }
-    assert.match(keyErrorText({ code: "engine_disabled" }, "xAI", "Grok"), /^Grok is switched off fleet-wide/);
-    assert.match(keyErrorText({ code: "engine_disabled" }, "Moonshot AI", "Kimi Code"), /^Kimi Code is switched off fleet-wide/);
+    assert.match(keyErrorText({ code: "engine_disabled" }, "xAI", "Grok"), /^Grok is off\./);
+    assert.match(keyErrorText({ code: "engine_disabled" }, "Moonshot AI", "Kimi Code"), /^Kimi Code is off\./);
     assert.equal(keyErrorText({ code: "other", message: "Plain failure" }), "Plain failure");
   });
 

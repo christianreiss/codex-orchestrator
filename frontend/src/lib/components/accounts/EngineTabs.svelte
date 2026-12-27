@@ -15,10 +15,10 @@
 
 <Tabs.List class="-mx-3 flex max-w-full items-stretch justify-start gap-1 max-sm:mx-0 max-sm:grid max-sm:grid-cols-[repeat(auto-fit,minmax(min(4.75rem,100%),1fr))]" aria-label="Engines">
   {#each tabs as { engine, count, state } (engine)}
-    <Tabs.Trigger value={engine} class="min-w-0 items-start justify-start gap-2.5 px-3 py-2 text-left max-sm:flex-col max-sm:items-center max-sm:gap-1 max-sm:whitespace-normal max-sm:px-1 max-sm:text-center" data-engine={engine}>
+    <Tabs.Trigger value={engine} class="min-w-0 items-start justify-start gap-2.5 px-3 py-2 text-left max-sm:flex-col max-sm:items-center max-sm:gap-1 max-sm:whitespace-normal max-sm:px-0 max-sm:text-center" data-engine={engine}>
       <EngineMark {engine} class="mt-px h-[1.125rem] w-[1.125rem]" />
       <span class="grid min-w-0 gap-0.5">
-        <span class="leading-tight">{ENGINE_META[engine].label}{#if count}<span class="ml-1.5 font-normal tabular-nums text-muted-foreground">{count}</span>{/if}</span>
+        <span class="leading-tight">{ENGINE_META[engine].label}{#if count}<span class="ml-1.5 font-normal tabular-nums text-muted-foreground max-sm:ml-1">{count}</span>{/if}</span>
         {#if !state}
           <!-- The line to come keeps its room, so the page below does not move when it arrives. -->
           <span class="hidden h-[1lh] text-caption sm:block" aria-hidden="true"></span>

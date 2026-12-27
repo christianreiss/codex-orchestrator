@@ -2,8 +2,8 @@
   /**
    * One lane: a quiet tinted column with its title and count always in view and its cards scrolling
    * under it. The count is every card of the lane, also those up in Questions, and a line says how many
-   * that are. With a WIP limit it reads "4 of 3" and a plain "Over limit" (an advisory, never a tone). A
-   * card dropped here is only offered to the page, whose rules decide.
+   * that are. With a WIP limit it reads "2 of 3", over it "4 cards, limit 3" (an advisory, never a tone).
+   * A card dropped here is only offered to the page, whose rules decide.
    */
   import type { Snippet } from "svelte";
   import Info from "@lucide/svelte/icons/info";
@@ -66,7 +66,7 @@
   <!-- On a phone the select above the lane already names it. -->
   <header class={cn("flex min-h-10 min-w-0 items-center gap-2 px-3 pt-1", shape === "page" && !wip && !meaning && "sr-only")}>
     <h3 id="lane-{id}" class={cn("min-w-0 truncate text-body font-semibold", shape === "page" && "sr-only")} {title}>{title}</h3>
-    {#if wip}<span class="whitespace-nowrap text-body-sm text-muted-foreground"><span class="tabular-nums">{wip.text}</span>{#if wip.over}<span class="ml-2 font-medium text-foreground">Over limit</span>{/if}</span>
+    {#if wip}<span class={cn("whitespace-nowrap text-body-sm tabular-nums", wip.over ? "font-medium" : "text-muted-foreground")}>{wip.text}</span>
     {:else}<span class={cn("text-body-sm tabular-nums text-muted-foreground", shape === "page" && "sr-only")} aria-label={`${count} ${count === 1 ? "card" : "cards"}`} role="img">{count}</span>{/if}
     {#if meaning}<InfoTip label="About {title}" class="-ml-1 min-h-7 min-w-7 shrink-0 justify-center text-muted-foreground hover:text-foreground"><Info class="h-3.5 w-3.5" aria-hidden="true" />{#snippet content()}<p class="text-body-sm">{meaning}</p>{/snippet}</InfoTip>{/if}
   </header>

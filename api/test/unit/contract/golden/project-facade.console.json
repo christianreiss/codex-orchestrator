@@ -55,10 +55,13 @@
       "result": {
         "project": {
           "slug": "golden",
-          "title": "golden",
+          "title": "Golden",
           "name": "golden",
           "description": "d",
           "about": {
+            "title": "Golden",
+            "n": 1,
+            "keep": true,
             "description": "d"
           },
           "latest_seq": 2,
@@ -67,6 +70,9 @@
           "archived_at": null
         },
         "about": {
+          "title": "Golden",
+          "n": 1,
+          "keep": true,
           "description": "d"
         }
       }
@@ -78,9 +84,12 @@
           "slug": "golden",
           "title": "T",
           "name": "golden",
-          "description": "",
+          "description": "d",
           "about": {
-            "title": "T"
+            "title": "T",
+            "n": 1,
+            "keep": true,
+            "description": "d"
           },
           "latest_seq": 3,
           "created_at": "<ts>",
@@ -88,7 +97,10 @@
           "archived_at": null
         },
         "about": {
-          "title": "T"
+          "title": "T",
+          "n": 1,
+          "keep": true,
+          "description": "d"
         }
       }
     },
@@ -99,9 +111,12 @@
           "slug": "golden",
           "title": "T",
           "name": "golden",
-          "description": "",
+          "description": "d",
           "about": {
-            "title": "T"
+            "title": "T",
+            "n": 1,
+            "keep": true,
+            "description": "d"
           },
           "latest_seq": 4,
           "created_at": "<ts>",
@@ -118,9 +133,12 @@
           "slug": "golden",
           "title": "T",
           "name": "golden",
-          "description": "",
+          "description": "d",
           "about": {
-            "title": "T"
+            "title": "T",
+            "n": 1,
+            "keep": true,
+            "description": "d"
           },
           "latest_seq": 5,
           "created_at": "<ts>",
@@ -137,9 +155,12 @@
           "slug": "golden",
           "title": "T",
           "name": "golden",
-          "description": "",
+          "description": "d",
           "about": {
-            "title": "T"
+            "title": "T",
+            "n": 1,
+            "keep": true,
+            "description": "d"
           },
           "latest_seq": 6,
           "created_at": "<ts>",
@@ -156,9 +177,12 @@
           "slug": "golden",
           "title": "T",
           "name": "golden",
-          "description": "",
+          "description": "d",
           "about": {
-            "title": "T"
+            "title": "T",
+            "n": 1,
+            "keep": true,
+            "description": "d"
           },
           "latest_seq": 6,
           "created_at": "<ts>",
@@ -175,9 +199,12 @@
           "slug": "golden",
           "title": "T",
           "name": "golden",
-          "description": "",
+          "description": "d",
           "about": {
-            "title": "T"
+            "title": "T",
+            "n": 1,
+            "keep": true,
+            "description": "d"
           },
           "latest_seq": 7,
           "created_at": "<ts>",
@@ -198,7 +225,9 @@
           "sourceHostId": null,
           "createdAt": "<ts>",
           "updatedAt": "<ts>",
-          "id": 1
+          "id": 1,
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
         }
       }
     },
@@ -213,7 +242,9 @@
           "sourceHostId": null,
           "createdAt": "<ts>",
           "updatedAt": "<ts>",
-          "id": 1
+          "id": 1,
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
         }
       }
     },
@@ -231,7 +262,9 @@
             "updatedAt": "<ts>",
             "bodyPreview": "B2",
             "bodyLength": 2,
-            "body": "B2"
+            "body": "B2",
+            "created_at": "<ts>",
+            "updated_at": "<ts>"
           }
         ]
       }
@@ -312,7 +345,9 @@
           "sourceHostId": null,
           "createdAt": "<ts>",
           "updatedAt": "<ts>",
-          "id": 1
+          "id": 1,
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
         }
       }
     },
@@ -329,7 +364,9 @@
           "sourceHostId": null,
           "createdAt": "<ts>",
           "updatedAt": "<ts>",
-          "body": "B"
+          "body": "B",
+          "created_at": "<ts>",
+          "updated_at": "<ts>"
         }
       }
     },
@@ -347,7 +384,9 @@
             "sourceHostId": null,
             "createdAt": "<ts>",
             "updatedAt": "<ts>",
-            "body": "B"
+            "body": "B",
+            "created_at": "<ts>",
+            "updated_at": "<ts>"
           }
         ]
       }
@@ -388,6 +427,9 @@
             "entityId": "1",
             "payloadJson": {
               "about": {
+                "title": "Golden",
+                "n": 1,
+                "keep": true,
                 "description": "d"
               }
             },
@@ -404,7 +446,10 @@
             "entityId": "1",
             "payloadJson": {
               "about": {
-                "title": "T"
+                "title": "T",
+                "n": 1,
+                "keep": true,
+                "description": "d"
               }
             },
             "sourceHostId": null,
@@ -1012,6 +1057,9 @@
       "entityId": "1",
       "payloadJson": {
         "about": {
+          "title": "Golden",
+          "n": 1,
+          "keep": true,
           "description": "d"
         }
       },
@@ -1028,7 +1076,10 @@
       "entityId": "1",
       "payloadJson": {
         "about": {
-          "title": "T"
+          "title": "T",
+          "n": 1,
+          "keep": true,
+          "description": "d"
         }
       },
       "sourceHostId": null,

@@ -15,14 +15,21 @@ type Listener = (event: unknown) => void;
 class FakeElement {
   tagName: string;
   isContentEditable: boolean;
+  /** The nearest role around the element, its own included. */
+  role: string | null;
 
-  constructor(tagName: string, isContentEditable = false) {
+  constructor(tagName: string, isContentEditable = false, role: string | null = null) {
     this.tagName = tagName;
     this.isContentEditable = isContentEditable;
+    this.role = role;
+  }
+
+  closest(selector: string): FakeElement | null {
+    return this.role !== null && selector.split(",").includes(`[role="${this.role}"]`) ? this : null;
   }
 
   get label(): string {
-    return this.isContentEditable ? `${this.tagName}[contenteditable]` : this.tagName;
+    return `${this.tagName}${this.isContentEditable ? "[contenteditable]" : ""}${this.role ? `[role=${this.role}]` : ""}`;
   }
 }
 
@@ -58,21 +65,26 @@ class FakeKeydown {
   }
 }
 
-const ALL_KEYS = ["?", "/", "n", "Escape"] as const;
-const TYPING_KEYS = ["?", "/", "n"] as const;
+const ALL_KEYS = ["?", "/", "n", "c", "Escape"] as const;
+const TYPING_KEYS = ["?", "/", "n", "c"] as const;
 type Modifier = "metaKey" | "ctrlKey" | "altKey";
 const MODIFIERS: Modifier[] = ["metaKey", "ctrlKey", "altKey"];
 
-/** Every focus the handler must read as "the user is typing". */
+/** Every focus that keeps a letter to itself: a field, or a select, list, menu or dialog around it. */
 const TYPING_TARGETS = [
   new FakeElement("INPUT"),
   new FakeElement("TEXTAREA"),
   new FakeElement("SELECT"),
   new FakeElement("DIV", true),
+  new FakeElement("BUTTON", false, "combobox"),
+  new FakeElement("DIV", false, "listbox"),
+  new FakeElement("DIV", false, "menu"),
+  new FakeElement("BUTTON", false, "dialog"),
+  new FakeElement("BUTTON", false, "alertdialog"),
 ];
 
-/** Focus that leaves the shortcuts live: no element at all, or a plain one. */
-const IDLE_TARGETS: (FakeElement | null)[] = [null, new FakeElement("DIV")];
+/** Focus that leaves the shortcuts live: no element at all, a plain one, or one in a landmark (Chatty beside the page). */
+const IDLE_TARGETS: (FakeElement | null)[] = [null, new FakeElement("DIV"), new FakeElement("BUTTON", false, "complementary")];
 
 function describeTarget(target: FakeElement | null): string {
   return target ? target.label : "no target";
@@ -125,7 +137,7 @@ afterEach(() => {
 });
 
 describe("bindGlobalShortcuts", () => {
-  it("runs '?', '/' and 'n' and suppresses the browser default when nothing is being typed in", () => {
+  it("runs '?', '/', 'n' and 'c' and suppresses the browser default when nothing is being typed in", () => {
     for (const key of TYPING_KEYS) {
       for (const target of IDLE_TARGETS) {
         const event = new FakeKeydown(key, { target });
@@ -137,7 +149,7 @@ describe("bindGlobalShortcuts", () => {
     }
   });
 
-  it("leaves '?', '/' and 'n' to the field the user is typing in", () => {
+  it("leaves '?', '/', 'n' and 'c' to the field, list, menu or dialog that has the focus", () => {
     for (const key of TYPING_KEYS) {
       for (const target of TYPING_TARGETS) {
         const event = new FakeKeydown(key, { target });

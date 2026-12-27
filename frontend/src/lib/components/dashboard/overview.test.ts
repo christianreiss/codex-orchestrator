@@ -39,7 +39,8 @@ describe("engine windows", () => {
     assert.equal(windows.long?.value, 50);
     assert.equal(windows.long?.reset, at(20));
     assert.deepEqual(windows.extra, []);
-    assert.equal(overview.coverageText(windows.long!), "avg of 2");
+    // The mean hides that one of them is further on: it is named beside it.
+    assert.deepEqual(overview.coverage(windows.long!), { text: "average of 2", highest: { percent: 60, name: "claude-2" } });
   });
 
   it("keeps Kimi's monthly windows out of the columns, in one caption", () => {
@@ -51,7 +52,7 @@ describe("engine windows", () => {
     assert.equal(windows.short?.value, 0);
     assert.equal(windows.long?.short, "Weekly");
     assert.equal(overview.extraWindowsText(windows.extra), "Monthly 24% · code 18%");
-    assert.equal(overview.coverageText(windows.long!), "");
+    assert.equal(overview.coverage(windows.long!), null);
     // poolResets does not read Kimi's window list: the pool's own weekly window gives the reset, unnamed.
     assert.deepEqual(overview.engineNextReset(pool([kimi]), windows, NOW), { at: at(50), window: "Weekly", account: null });
   });
@@ -79,12 +80,20 @@ describe("engine windows", () => {
       account(2, "codex", {}),
     ]), noElapsed, NOW);
     assert.equal(windows.long?.value, 40);
-    assert.equal(overview.coverageText(windows.long!), "avg of 1 of 2");
+    assert.deepEqual(overview.coverage(windows.long!), { text: "1 of 2 accounts read", highest: null });
     assert.equal(windows.short, null);
     assert.equal(overview.noUsageText(pool([account(3, "codex", { supported: false })])), "Quota not reported");
     assert.equal(overview.noUsageText(pool([account(4, "codex")])), "No quota windows reported");
     assert.equal(overview.noUsageText(pool([account(5, "codex", { fetched_at: null })])), "No reading yet");
     assert.equal(overview.noUsageText(pool([account(6, "codex", { weekly_used_percent: 40, weekly_resets_at: at(-1) })])), "Not read since its reset");
+  });
+
+  it("names the fullest account only where the accounts differ, and says when one was not read", () => {
+    const read = (...used: (number | null)[]) => overview.coverage(overview.engineWindows(pool(used.map((value, index) => account(index + 1, "codex", { weekly_used_percent: value }))), noElapsed, NOW).long!);
+    assert.deepEqual(read(95, 40, 12), { text: "average of 3", highest: { percent: 95, name: "codex-1" } });
+    assert.equal(read(40, 40.2), null);
+    assert.deepEqual(read(40, 60, null), { text: "average of 2 of 3", highest: { percent: 60, name: "codex-2" } });
+    assert.deepEqual(read(40, 40, null), { text: "average of 2 of 3", highest: null });
   });
 
   it("names the account that resets first, also one waiting for a sign-in", () => {
@@ -123,15 +132,31 @@ describe("engine logins", () => {
 });
 
 describe("pace headline", () => {
-  it("keeps what follows the verdict word", () => {
-    assert.equal(overview.paceDetail({ text: { headline: "Too hot: dry in 2 d 17 h" } } as never, "Too hot"), "dry in 2 d 17 h");
-    assert.equal(overview.paceDetail({ text: { headline: "On course" } } as never, "On course"), "");
-    assert.equal(overview.paceDetail({ text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare"), "52 points unused");
+  const said = (headline: string, verdictLabel: string, counted = 1, verdict = "", nearQuota = false) =>
+    overview.paceDetail({ verdict, accounts: Array(counted), text: { headline } } as never, verdictLabel, nearQuota);
+  it("keeps what follows the verdict word, in the words of the bars", () => {
+    assert.equal(said("Too hot: dry in 2 d 17 h", "Too hot"), "full in 2 d 17 h");
+    assert.equal(said("Too hot: dry in 2 d 17 h", "Too hot", 3), "all accounts full in 2 d 17 h");
+    assert.equal(said("Too hot: dry now", "Too hot", 3), "all accounts full now");
+    assert.equal(said("On course", "On course"), "");
+    assert.equal(said("Room to spare: 52 points expire unused", "Room to spare"), "52% will go unused");
+    // The server adds the accounts up, so a pool can lose more than one account's whole quota.
+    assert.equal(said("Room to spare: 108 points expire unused", "Room to spare", 3), "108% of one account will go unused");
     // C-4: near quota beside a pace that fits is explained once, by the row's "Resets before it runs
     // out"; the headline does not say it a second (or third) time.
-    assert.equal(overview.paceDetail({ verdict: "on_course", text: { headline: "On course" } } as never, "On course", true), "");
-    assert.equal(overview.paceDetail({ verdict: "room", text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare", true), "");
-    assert.equal(overview.paceDetail({ verdict: "hot", text: { headline: "Too hot: dry in 2 d" } } as never, "Too hot", true), "dry in 2 d");
+    assert.equal(said("On course", "On course", 1, "on_course", true), "");
+    assert.equal(said("Room to spare: 52 points expire unused", "Room to spare", 1, "room", true), "");
+    assert.equal(said("Too hot: dry in 2 d", "Too hot", 1, "hot", true), "full in 2 d");
+  });
+});
+
+describe("pace pictures", () => {
+  it("reach equally far back, so now stands in one line", () => {
+    const [codex, grok] = [{ engine: "codex", history: true }, { engine: "grok", history: false }];
+    assert.deepEqual(overview.onOneAxis({ codex, grok, kimi: null }), { codex, grok: { engine: "grok", history: true } });
+    // Alone, an engine without history keeps its shorter span: nothing stands beside it.
+    assert.deepEqual(overview.onOneAxis({ grok }), { grok });
+    assert.deepEqual(overview.onOneAxis(undefined), {});
   });
 });
 

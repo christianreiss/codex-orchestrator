@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { answerDraft } from "./admin-fixtures";
+import { installOwnerUpdates } from "./owner-stream";
 
 const target = "agent:11111111-1111-4111-8111-111111111111";
 const id = "22222222-2222-4222-8222-222222222222";
@@ -10,9 +11,12 @@ type Call = { method: string; body: any };
 /** The page's own address and its JSON share a path: only a request for JSON is answered here. */
 const asksJson = (route: import("@playwright/test").Route) => !!route.request().headers().accept?.includes("application/json");
 
-async function fixture(page: Page, options: { manage?: boolean; seed?: Wake; list?: Wake[]; needs?: number; messaging?: boolean; addresses?: unknown[] } = {}) {
+/** What the server has stored. A test that is somebody else changes it here. */
+type Store = { wake: Wake | null };
+
+async function fixture(page: Page, options: { manage?: boolean; seed?: Wake; store?: Store; list?: Wake[]; needs?: number; messaging?: boolean; addresses?: unknown[] } = {}) {
   const calls: Call[] = [];
-  let schedule: Wake | null = options.seed ?? null;
+  const store: Store = options.store ?? { wake: options.seed ?? null };
   // Like the server: the list carries neither the prompt nor the runs.
   const listed = (row: Wake) => { const { prompt: _prompt, ...rest } = row; return rest; };
   await page.route("**/admin/**", (route) => {
@@ -24,20 +28,22 @@ async function fixture(page: Page, options: { manage?: boolean; seed?: Wake; lis
     if (path === "/admin/ws/info") return json({ enabled: false });
     if (path === "/admin/agent-messaging/state") return json({ enabled: options.messaging !== false });
     if (path === "/admin/agent-messaging/addresses") return json({ addresses: options.addresses ?? [{ id: target.slice(6), address: target, name: "Beate", alias: "Review agent", engine: "codex", username: "ada", fqdn: "host.example", host_id: 1 }] });
-    if (path === "/admin/schedules" && request.method() === "GET") return json({ schedules: options.list ?? (schedule ? [listed(schedule)] : []), needs_operator: options.needs ?? 0, next_cursor: null });
+    if (path === "/admin/schedules" && request.method() === "GET") return json({ schedules: options.list ?? (store.wake ? [listed(store.wake)] : []), needs_operator: options.needs ?? 0, next_cursor: null });
     if (path === "/admin/schedules" && request.method() === "POST") {
       calls.push({ method: "POST", body: request.postDataJSON() });
-      schedule = { ...SEED, ...request.postDataJSON(), id, version: 1 };
-      return json({ schedule, runs: [] });
+      store.wake = { ...SEED, ...request.postDataJSON(), id, version: 1 };
+      return json({ schedule: store.wake, runs: [] });
     }
-    if (path === `/admin/schedules/${id}` && request.method() === "GET") return json({ schedule, runs: [{ id: "run", due_at: "2026-10-08T12:00:00Z", status: "capacity_wait", recovery_count: 1, last_error: "schedule_capacity", next_attempt_at: "2099-10-08T12:05:00Z" }] });
-    if (path === `/admin/schedules/${id}` && request.method() === "PATCH") {
+    if (path === `/admin/schedules/${id}` && ["PATCH", "DELETE"].includes(request.method())) {
       const body = request.postDataJSON();
-      calls.push({ method: "PATCH", body });
-      schedule = { ...schedule, ...body, version: Number(schedule!.version) + 1 };
-      return json({ schedule, runs: [] });
+      calls.push({ method: request.method(), body });
+      // Like the server: a change that has not seen the newest version is refused.
+      if (body.version !== store.wake!.version) return json({ status: "error", code: "schedule_version_conflict", message: "Schedule changed; retrieve again" }, 409);
+      if (request.method() === "DELETE") { store.wake = null; return json({ deleted: true }); }
+      store.wake = { ...store.wake, ...body, version: Number(store.wake!.version) + 1 };
+      return json({ schedule: store.wake, runs: [] });
     }
-    if (path === `/admin/schedules/${id}` && request.method() === "DELETE") { calls.push({ method: "DELETE", body: request.postDataJSON() }); schedule = null; return json({ deleted: true }); }
+    if (path === `/admin/schedules/${id}` && request.method() === "GET") return json({ schedule: store.wake, runs: [{ id: "run", due_at: "2026-10-08T12:00:00Z", status: "capacity_wait", recovery_count: 1, last_error: "schedule_capacity", next_attempt_at: "2099-10-08T12:05:00Z" }] });
     return json({});
   });
   return calls;
@@ -89,7 +95,7 @@ test("a wake-up is created in words, read, paused, changed and deleted", async (
   expect(calls[2]).toEqual({ method: "DELETE", body: { version: 2 } });
 });
 
-test("editing from the list keeps the prompt, and leaves the clock alone when the time did not change", async ({ page }) => {
+test("editing from the list sends what was changed, and leaves the clock alone when the time did not change", async ({ page }) => {
   const calls = await fixture(page, { seed: SEED });
   await page.goto("/admin/schedules");
   await row(page, "Morning review").getByRole("button", { name: "Edit Morning review" }).click();
@@ -99,7 +105,7 @@ test("editing from the list keeps the prompt, and leaves the clock alone when th
   await panel.getByLabel("Name (optional)").fill("Morning check");
   await panel.getByRole("button", { name: "Save changes" }).click();
   await expect(row(page, "Morning check")).toBeVisible();
-  expect(calls[0]!.body).toEqual({ version: 4, name: "Morning check", target, prompt: "Review the open changes", enabled: true, persistent: false, progress_timeout_seconds: null, max_recovery_attempts: null });
+  expect(calls[0]!.body).toEqual({ version: 4, name: "Morning check" });
 
   await row(page, "Morning check").getByRole("button", { name: "Edit Morning check" }).click();
   await panel.getByRole("button", { name: "Every", exact: true }).click();
@@ -108,7 +114,65 @@ test("editing from the list keeps the prompt, and leaves the clock alone when th
   await page.getByRole("option", { name: "hours" }).click();
   await panel.getByRole("button", { name: "Save changes" }).click();
   await expect(row(page, "Morning check")).toContainText("Every 2 hours");
-  expect(calls[1]!.body).toMatchObject({ version: 5, kind: "interval", interval_minutes: 120, cron: null, at: null });
+  expect(calls[1]!.body).toEqual({ version: 5, kind: "interval", interval_minutes: 120, cron: null, at: null, timezone: "Europe/Berlin" });
+});
+
+test("what somebody else changes under an open form is said there, and is not undone by saving", async ({ page }) => {
+  const store: Store = { wake: SEED };
+  const calls = await fixture(page, { store });
+  const updated = await installOwnerUpdates(page);
+  await page.goto("/admin/schedules");
+  await row(page, "Morning review").getByRole("button", { name: "Edit Morning review" }).click();
+  const panel = page.getByRole("dialog"), task = panel.getByLabel("What it should do");
+  await task.fill("Review the closed changes");
+  // The server stops it after too many crashes. The page learns of it by itself, and the draft stays.
+  store.wake = { ...SEED, version: 5, enabled: false, pause_reason: "recovery_limit_reached" };
+  await updated("schedules.changed");
+  await expect(panel.getByRole("alert")).toHaveText("It stopped (crashed too often) while you edited.");
+  await expect(panel.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  await expect(task).toHaveValue("Review the closed changes");
+  await panel.getByRole("button", { name: "Keep mine" }).click();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Save changes" }).click();
+  await expect(panel).toBeHidden();
+  // Only the task was changed here: the wake-up stays stopped.
+  expect(calls).toEqual([{ method: "PATCH", body: { version: 5, prompt: "Review the closed changes" } }]);
+  await expect(row(page, "Morning review")).toContainText("Crashed too often");
+});
+
+test("a save that comes second is refused, and both versions are offered", async ({ page }) => {
+  const store: Store = { wake: SEED };
+  const calls = await fixture(page, { store });
+  await page.goto("/admin/schedules");
+  await row(page, "Morning review").getByRole("button", { name: "Edit Morning review" }).click();
+  const panel = page.getByRole("dialog"), task = panel.getByLabel("What it should do");
+  await task.fill("Mine");
+  store.wake = { ...SEED, version: 5, prompt: "Theirs", cron: "0 18 * * 1-5" };
+  await panel.getByRole("button", { name: "Save changes" }).click();
+  await expect(panel.getByRole("alert")).toHaveText("Its task and time changed while you edited.");
+  await expect(task).toHaveValue("Mine");
+  await panel.getByRole("button", { name: "Show their version" }).click();
+  await expect(task).toHaveValue("Theirs");
+  await expect(panel.getByLabel("Time", { exact: true })).toHaveValue("18:00");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(calls.map((call) => call.body.version)).toEqual([4]);
+});
+
+test("a wake-up that changed under the question can still be deleted, at the second try", async ({ page }) => {
+  const store: Store = { wake: SEED };
+  const calls = await fixture(page, { store });
+  await page.goto("/admin/schedules");
+  await row(page, "Morning review").getByRole("button", { name: "Delete Morning review" }).click();
+  const question = page.getByRole("dialog", { name: "Delete this wake-up?" }), sure = question.getByRole("button", { name: "Delete wake-up" });
+  store.wake = { ...SEED, version: 5, name: "Evening review" };
+  await sure.click();
+  await expect(question.getByRole("alert")).toHaveText("Somebody changed it in the meantime");
+  // It names what it would delete now.
+  await expect(question).toContainText("Evening review no longer wakes Beate.");
+  await sure.click();
+  await expect(page.getByText("No wake-ups yet")).toBeVisible();
+  expect(calls).toEqual([{ method: "DELETE", body: { version: 4 } }, { method: "DELETE", body: { version: 5 } }]);
 });
 
 test("carrying on after a crash is off until asked for, and then needs a time without progress", async ({ page }) => {
@@ -205,16 +269,18 @@ test("an agent nobody knows any more stays the one that is woken until another i
   await panel.getByRole("textbox", { name: "Name" }).fill("Legacy review");
   await panel.getByRole("button", { name: "Save changes" }).click();
   await expect(panel).toBeHidden();
-  expect(calls[0]!.body).toMatchObject({ name: "Legacy review", target: unknown, version: 4, persistent: false });
+  expect(calls[0]!.body).toEqual({ version: 4, name: "Legacy review" });
 });
 
 test("wake-ups whose agent is gone are out of the way until All is chosen", async ({ page }) => {
-  await fixture(page, { list: [wake({ id: "a", name: "Live review" }), wake({ id: "b", name: "Dead review", enabled: false, pause_reason: "agent_gone", next_due_at: null })] });
+  await fixture(page, { list: [wake({ id: "a", name: "Live review" }), wake({ id: "b", name: "Dead review", enabled: false, pause_reason: "agent_gone", next_due_at: null, updated_at: new Date(Date.now() - 3 * 86_400_000).toISOString() })] });
   await page.goto("/admin/schedules");
   await expect(row(page, "Live review")).toBeVisible();
   await expect(row(page, "Dead review")).toHaveCount(0);
+  // The line under the title says when somebody is woken next, not what the page is for.
+  await expect(page.getByTestId("page-status")).toContainText("Next in");
   await page.getByRole("group", { name: "Wake-ups shown" }).getByRole("button", { name: /^All/ }).click();
-  await expect(row(page, "Dead review")).toContainText("Its agent has been gone for a day");
+  await expect(row(page, "Dead review")).toContainText("Paused 3 days ago");
   await expect(page.getByRole("row", { name: "Agent gone 1" })).toBeVisible();
 });
 
@@ -252,4 +318,5 @@ test("with Messaging off the page says that nobody is woken, and shows no next t
   await expect(page.getByText("Messaging is off")).toBeVisible();
   await expect(page.getByRole("link", { name: "Messaging options" })).toHaveAttribute("href", /agent-messaging#service-state$/);
   await expect(row(page, "Review")).toContainText("On hold");
+  await expect(page.getByTestId("page-status")).toHaveCount(0);
 });

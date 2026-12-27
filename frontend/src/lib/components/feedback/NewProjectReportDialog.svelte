@@ -2,7 +2,7 @@
   /** A new report for one project, in a side sheet: what kind, a title and what it is about. A closed sheet keeps its draft. */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
-  import { SaveState, SegmentedControl } from "#lib/components/page/index.ts";
+  import { DraftGuard, SaveState, SegmentedControl } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
@@ -10,6 +10,7 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { createFeedback, projectKeys } from "#lib/api/projects.ts";
   import type { ProjectFeedbackType } from "#lib/api/types.ts";
+  import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import { focusInvalid } from "#lib/utils/first-focus.ts";
   import { sentence } from "./report-model";
 
@@ -24,6 +25,13 @@
   /** Sent with something missing. */
   let asked = $state(false);
   $effect(() => { if (!open) asked = false; });
+  const dirty = $derived(!!(title || body));
+  function clear() { type = "feature"; title = ""; body = ""; open = false; }
+  async function cancel() {
+    if (dirty && !(await askDiscard("Discard the new report?"))) return;
+    mutation.reset();
+    clear();
+  }
   function send(event: SubmitEvent) {
     event.preventDefault();
     if (mutation.isPending) return;
@@ -34,7 +42,7 @@
 
   const mutation = createMutation(() => ({
     mutationFn: () => createFeedback(slug, { type, title: title.trim(), body: body.trim() }),
-    onSuccess: () => { toast.success("Report added"); type = "feature"; title = ""; body = ""; open = false; onCreated?.(); },
+    onSuccess: () => { toast.success("Report added"); clear(); onCreated?.(); },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: projectKeys.feedback(slug) });
       void qc.invalidateQueries({ queryKey: projectKeys.detail(slug) });
@@ -42,6 +50,7 @@
   }));
 </script>
 
+<DraftGuard {dirty} />
 <Sheet.Root bind:open>
   <Sheet.Content side="right" class="flex w-full flex-col sm:max-w-lg">
     <Sheet.Header>
@@ -59,7 +68,7 @@
       {#if mutation.isError}<SaveState error={mutation.error} />{/if}
     </form>
     <Sheet.Footer>
-      <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
+      <Button type="button" variant="outline" disabled={mutation.isPending} onclick={() => void cancel()}>Cancel</Button>
       <Button type="submit" form="new-project-report" disabled={mutation.isPending}>{mutation.isPending ? "Adding…" : "Add report"}</Button>
     </Sheet.Footer>
   </Sheet.Content>

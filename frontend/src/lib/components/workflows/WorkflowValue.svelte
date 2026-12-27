@@ -1,6 +1,6 @@
 <script lang="ts">
   /** One value an agent wrote down, whatever its shape: text, a link, a list or named parts. */
-  import { LONE_LINK, factLabel, safeWorkflowUrl } from "./helpers";
+  import { LONE_LINK, factLabel, isHash, safeWorkflowUrl } from "./helpers";
   let { value }: { value: unknown } = $props();
 </script>
 
@@ -14,7 +14,7 @@
   {:else if safeWorkflowUrl(item)}
     <a class="{LONE_LINK} break-all" href={safeWorkflowUrl(item)!} rel="noopener noreferrer" target="_blank">{String(item)}</a>
   {:else}
-    <span class={["whitespace-pre-wrap", (item == null || item === "") && "text-muted-foreground"]}>{item == null || item === "" ? "Not recorded" : typeof item === "boolean" ? (item ? "Yes" : "No") : String(item)}</span>
+    <span class={["whitespace-pre-wrap", (item == null || item === "") && "text-muted-foreground", isHash(item) && "font-mono text-body-sm"]}>{item == null || item === "" ? "Not recorded" : typeof item === "boolean" ? (item ? "Yes" : "No") : String(item)}</span>
   {/if}
 {/snippet}
 <div class="min-w-0 [overflow-wrap:anywhere]">{@render readable(value)}</div>

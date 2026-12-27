@@ -6,6 +6,7 @@
   import { transferStatusLabel, type TransferRow } from "#lib/api/transfers.ts";
   import { DataTable, IconAction, RowFailure, Timestamp } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import * as Table from "#lib/components/ui/table/index.ts";
   import { sizeOf, sizeWords } from "./transfer-words";
 
@@ -14,7 +15,8 @@
     loading: boolean;
     error: Error | null;
     filtered: boolean;
-    emptyDescription: string;
+    /** The module is off: nobody can put a file here. */
+    off: boolean;
     onRetry: () => void;
     onClear: () => void;
     onOpen: (row: TransferRow) => void;
@@ -29,9 +31,10 @@
     /** Opens the files that are gone, from an empty list. */
     onHistory?: () => void;
   };
-  let { rows, loading, error, filtered, emptyDescription, onRetry, onClear, onOpen, onDownload, onCopy, onDelete, downloadBlocked, deleteBlocked, failure, onHistory }: Props = $props();
+  let { rows, loading, error, filtered, off, onRetry, onClear, onOpen, onDownload, onCopy, onDelete, downloadBlocked, deleteBlocked, failure, onHistory }: Props = $props();
   const gone = (row: TransferRow) => row.status === "expired" || row.status === "deleted";
   const size = (row: TransferRow) => (row.status === "uploading" && row.expected_size_bytes ? sizeOf(row.size_bytes, row.expected_size_bytes) : sizeWords(row.size_bytes));
+  const PUT = "cxx transfer put FILE --ttl-seconds 3600";
   const NAME = "min-w-0 rounded-sm text-left font-medium outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
 </script>
 
@@ -39,9 +42,20 @@
 {#snippet from(row: TransferRow)}{row.uploaded_by ?? "Not stated"}{#if row.uploaded_from}{" "}<span class="text-muted-foreground" title={row.uploaded_from}>on {row.uploaded_from.split(".")[0]}</span>{/if}{/snippet}
 
 {#snippet refused(row: TransferRow)}{@const text = failure(row)}{#if text}<RowFailure {text} onRetry={() => onDownload(row)} class="relative z-10 mt-1.5" />{/if}{/snippet}
-{#snippet history()}<Button variant="outline" onclick={onHistory}>Show expired and deleted files</Button>{/snippet}
+<!-- An empty pool says how a file gets here; a list with files does not. -->
+{#snippet next()}
+  <div class="flex flex-col items-center gap-3">
+    {#if !off}
+      <div class="flex items-center gap-2 rounded-lg bg-muted py-1 pl-3 pr-1">
+        <code class="min-w-0 text-left font-mono text-caption [overflow-wrap:anywhere]">{PUT}</code>
+        <CopyButton value={PUT} subject="command" variant="ghost" size="icon-sm" toastMessage="Command copied" />
+      </div>
+    {/if}
+    {#if onHistory}<Button variant="outline" onclick={onHistory}>Show expired and deleted files</Button>{/if}
+  </div>
+{/snippet}
 
-<DataTable items={rows} {loading} {error} {onRetry} key={(row) => row.id} emptyTitle="No shared files" {emptyDescription} emptyAction={onHistory ? history : undefined} {filtered} onClearFilters={onClear} caption="Shared files" columns={6}>
+<DataTable items={rows} {loading} {error} {onRetry} key={(row) => row.id} emptyTitle="No shared files" emptyDescription={off ? "Agents can't share any while this is off." : "Agents leave files here for each other. From a host's terminal you can too:"} emptyAction={off && !onHistory ? undefined : next} {filtered} onClearFilters={onClear} caption="Shared files" columns={6}>
   {#snippet head()}
     <Table.Head class="w-[38%]">File</Table.Head>
     <Table.Head>From</Table.Head>
@@ -78,6 +92,7 @@
       {#if item.status === "uploading"}<span class="text-foreground">Uploading</span>{/if}
       <span class="tabular-nums">{size(item)}</span>
       <span>{@render from(item)}</span>
+      {#if item.download_count > 0}<span class="tabular-nums">Fetched {item.download_count}×</span>{/if}
       <span>{gone(item) ? "" : "Gone "}{@render leaves(item)}</span>
     </div>
     {@render refused(item)}

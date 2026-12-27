@@ -29,9 +29,9 @@ test("the install timeline marks the step it waits on and announces each step th
   const { host, emit, list } = await addHost(page, { installer_used_at: ago(4) });
   const steps = list.getByRole("listitem");
   await expect(steps).toHaveCount(3);
-  await expect(steps.nth(0)).toContainText(/Installer fetched\s*\(done\)/);
+  await expect(steps.nth(0)).toContainText(/Installer download\s*\(done\)/);
   await expect(steps.nth(1)).toHaveAttribute("aria-current", "step");
-  await expect(steps.nth(1)).toContainText(/Host agent installed\s*\(in progress\)/);
+  await expect(steps.nth(1)).toContainText(/Host agent install\s*\(in progress\)/);
   await expect(steps.nth(2)).toContainText(/First sync\s*\(pending\)/);
   await expect(steps.nth(2)).not.toHaveAttribute("aria-current", /.*/);
   // Silent on the first render: nothing moved yet.
@@ -41,7 +41,7 @@ test("the install timeline marks the step it waits on and announces each step th
   host.last_cron_check = ago(1);
   await emit("host.updated", { id: 7 });
   await expect(steps.nth(2)).toHaveAttribute("aria-current", "step");
-  await expect(live).toHaveText("Host agent installed: done. First sync: in progress.");
+  await expect(live).toHaveText("Host agent install: done. First sync: in progress.");
 });
 
 test("the active step spins, and stops spinning under reduced motion", async ({ page }) => {
@@ -51,6 +51,42 @@ test("the active step spins, and stops spinning under reduced motion", async ({ 
   expect(await spin()).not.toBe("none");
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(await spin()).toBe("none");
+});
+
+test("a host that is installed again starts from the first step, and its old times never count", async ({ page }) => {
+  const detail = fixture("/admin/hosts/1/detail") as { host: Record<string, unknown> };
+  const host: Record<string, unknown> = { ...detail.host, id: 7, fqdn: "again.example.test", presence: "offline", last_contact_at: ago(600), last_cron_check: ago(600), last_refresh: ago(601), installer_used_at: ago(620), installer_expires_at: ago(600) };
+  let lifetime = 30;
+  await installFixtures(page, (path) => {
+    if (path === "/admin/hosts/7/detail") return { host };
+    if (path !== "/admin/hosts/7/installer") return undefined;
+    host.installer_used_at = null;
+    host.installer_expires_at = ago(-lifetime);
+    return { installer: { token: "t", mode: "single", label: "Codex installer", url: "https://orchestrator.example.test/install/t", command: `printf 'again ${lifetime}'`, expires_at: host.installer_expires_at } };
+  });
+  const emit = await installOwnerUpdates(page);
+  await page.goto("/admin/hosts/7");
+  await page.getByRole("button", { name: "More host actions" }).click();
+  await page.getByRole("menuitem", { name: "Reinstall…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Install command" });
+  const steps = dialog.getByRole("list", { name: "Install progress" }).getByRole("listitem");
+  await expect(steps).toContainText([/Installer download\s*\(in progress\)/, /Host agent install\s*\(pending\)/, /First sync\s*\(pending\)/]);
+  await expect(dialog).not.toContainText("is set up and syncing");
+  await expect(dialog.getByRole("button", { name: "New command" })).toHaveCount(0);
+
+  host.installer_used_at = ago(1);
+  await emit("host.updated", { id: 7 });
+  await expect(steps).toContainText([/Installer download\s*\(done\)/, /Host agent install\s*\(in progress\)/, /First sync\s*\(pending\)/]);
+  host.last_cron_check = ago(0);
+  await emit("host.updated", { id: 7 });
+  await expect(steps.nth(2)).toContainText(/First sync\s*\(done\)/);
+  await expect(dialog).toContainText("again.example.test is set up and syncing.");
+
+  // A command that lapsed unused says so, on a host that was installed before too.
+  lifetime = -1;
+  await dialog.getByRole("button", { name: "Create a new one" }).click();
+  await expect(dialog).toContainText("This command has expired");
+  await expect(dialog.getByRole("button", { name: "New command" })).toBeVisible();
 });
 
 const destroyHost = (id: number, fqdn: string, status: string, residue: string[] = []) =>
@@ -74,6 +110,7 @@ async function destroyFixture(page: Page) {
     if (path === "/admin/engines/state") {
       return { engines: (["codex", "claude", "grok", "kimi"] as const).map((engine) => ({ engine, label: engine, enabled: engine !== "grok", updated_at: null, updated_by: null, assigned_hosts: 1 })) };
     }
+    if (path === "/admin/engines/grok/destroy/purge") return { purged: true, payloads: 4, accounts: 3, hosts_unassigned: 2 };
     if (path === "/admin/engines/grok/destroy") {
       return { engine: "grok", request: { request_id: "r1", requested_at: ago(30), requested_by: "operator" }, counts: counts(), hosts };
     }
@@ -126,4 +163,18 @@ test("an owner commit to the destroy table re-reads the progress too", async ({ 
   await emit("control_state.changed", { tables: ["engineDestroyHosts"] });
   await expect(zone).toContainText("7 of 10 hosts removed · 1 removing · 2 waiting for their next sync");
   await expect(zone).not.toContainText("Left behind:");
+});
+
+test("purging an engine's server data asks for the engine's name and says what went", async ({ page }) => {
+  const { zone } = await destroyFixture(page);
+  await zone.getByRole("button", { name: "Force purge server data" }).click();
+  const ask = page.getByRole("dialog", { name: "Force purge Grok server data?" });
+  await expect(ask).toContainText("4 hosts have not finished removing Grok.");
+  await expect(ask.getByRole("button", { name: "Force purge" })).toBeDisabled();
+  await ask.getByRole("textbox").fill("grok");
+  const sent = page.waitForRequest((request) => request.url().endsWith("/admin/engines/grok/destroy/purge"));
+  await ask.getByRole("button", { name: "Force purge" }).click();
+  expect((await sent).postDataJSON()).toEqual({ force: true });
+  await expect(ask).toHaveCount(0);
+  await expect(zone.getByRole("status").filter({ hasText: "3 Grok accounts deleted on the server · taken off 2 hosts" })).toBeVisible();
 });

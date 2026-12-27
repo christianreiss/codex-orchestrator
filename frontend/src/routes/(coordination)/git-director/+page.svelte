@@ -7,7 +7,7 @@
   import { page } from "$app/state";
   import GitDetail from "#lib/components/git-director/GitDetail.svelte";
   import GitTable from "#lib/components/git-director/GitTable.svelte";
-  import { buildGitRows, findRow, gitVerdict, mergeName, mergeState, parseGitView, rowAgent, type GitRow, type GitSelection, type GitView } from "#lib/components/git-director/git-rows.ts";
+  import { buildGitRows, findRow, gitVerdict, parseGitView, rowAgent, sourceBranch, type GitRow, type GitSelection, type GitView } from "#lib/components/git-director/git-rows.ts";
   import TabNav from "#lib/components/layout/TabNav.svelte";
   import { IconAction, Notice, PageShell, rowReport, StateBlock, Toolbar } from "#lib/components/page/index.ts";
   import GitCommitSettingsSection from "#lib/components/settings/GitCommitSettingsSection.svelte";
@@ -80,11 +80,10 @@
     const who = rowAgent(row)?.username ?? "the agent";
     if (row.kind === "worktree") return { kind: "release", id: row.id, text: `${row.worktree.worktree_path} is no longer reserved for ${who}. Its open merge requests are withdrawn.` };
     if (row.kind !== "lease") return null;
-    const { clone, lease } = row;
-    const name = mergeName(clone, lease);
-    if (kind === "deny") return { kind, id: row.id, text: `${name} ends here. The agent of ${who} ${lease.verdict === "allow" ? "must stop merging" : "is told"}.` };
-    const holder = mergeState(clone, lease).holder?.name;
-    return { kind: "allow", id: row.id, files: lease.overlap, text: `${name} may merge at once${holder ? `, although ${holder} is still merging into ${lease.target_branch}` : ", although it was told to wait"}.${!lease.overlap.length ? "" : holder ? " Both change:" : " Another merge changes the same files:"}` };
+    const { lease } = row;
+    const branch = sourceBranch(row.clone, lease);
+    if (kind === "deny") return { kind, id: row.id, text: `The merge of ${branch} into ${lease.target_branch} ends here. The agent of ${who} ${lease.verdict === "allow" ? "must stop merging" : "is told"}.` };
+    return { kind: "allow", id: row.id, files: lease.overlap, text: `${branch} may merge into ${lease.target_branch} at once, although it was told to wait.${lease.overlap.length ? " Another merge changes the same files:" : ""}` };
   }
   function confirmFirst(row: GitRow, kind: Ask["kind"]) {
     decide.reset();

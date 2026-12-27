@@ -16,7 +16,7 @@
 
   const KIND: Record<string, string> = { conference: "Conference", group: "Group", host: "Host room", project: "Project room" };
   // A room that no longer takes messages says so; live counts beside "ended" would contradict it.
-  const ENDED: Record<string, string> = { adjourned: "Ended", closed: "Closed", disabled: "Disabled" };
+  const ENDED: Record<string, string> = { adjourned: "Ended", closed: "Closed", disabled: "Off" };
   const ended = $derived(room && !isLiveRoomStatus(room.status) ? (ENDED[room.status] ?? room.status) : null);
 </script>
 

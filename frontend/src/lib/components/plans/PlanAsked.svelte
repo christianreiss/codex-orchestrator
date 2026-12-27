@@ -9,6 +9,7 @@
   import { newRequestId } from "#lib/components/board/board-model.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import PlanChoices from "./PlanChoices.svelte";
   import PlanQuestion from "./PlanQuestion.svelte";
   import { decisionBatches, optionLabel, type DecisionBatch } from "./plan-model.ts";
   import { refusal } from "./plans-actions.ts";
@@ -19,7 +20,7 @@
   const batches = $derived(decisionBatches(decisions));
   const recommended = (items: PlanDecision[]) => items.filter((decision) => decision.recommendation && decision.question_ref);
 
-  let batch = $state.raw<DecisionBatch>({ key: "", label: "", decisions: [] });
+  let batch = $state.raw<DecisionBatch>({ key: "", boardKey: null, label: "", decisions: [] });
   let open = $state(false);
   let requestId: string | null = null;
   let busy = $state(false);
@@ -36,7 +37,7 @@
     requestId ??= newRequestId();
     busy = true;
     error = null;
-    const result = await runBoardWrite("question_answer_group", { slug: project, batch_key: batch.key, question_ids: batch.decisions.map((decision) => decision.question_ref!.question_id) }, requestId);
+    const result = await runBoardWrite("question_answer_group", { slug: project, batch_key: batch.boardKey, question_ids: batch.decisions.map((decision) => decision.question_ref!.question_id) }, requestId);
     busy = false;
     if (!result.ok) { error = refusal({ ok: false, message: result.message, uncertain: !!result.uncertain }); return; }
     open = false;
@@ -63,6 +64,7 @@
             <PlanQuestion questionId={decision.question_ref.question_id} {project} {me} answering={canAnswer} />
           {:else}
             <p class="max-w-[65ch] [overflow-wrap:anywhere]">{decision.question}</p>
+            <PlanChoices {decision} />
             <p class="text-body-sm text-muted-foreground">Answer it where it was asked: on the board or in the portal.</p>
           {/if}
         </article>

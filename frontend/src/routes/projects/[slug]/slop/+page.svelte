@@ -8,6 +8,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { StateBlock, StatusDot, Timestamp } from "#lib/components/page/index.ts";
+  import { PROJECT_MODULES } from "#lib/components/projects/project-modules.ts";
   import ReviewDetail from "#lib/components/projects/reviews/ReviewDetail.svelte";
   import { resultWords, running } from "#lib/components/projects/reviews/review-text.ts";
   import { accessDenied, errorText } from "#lib/api/access-denied.ts";
@@ -21,6 +22,8 @@
   $effect(() => { void slug; open = null; });
 
   const query = createQuery(() => ({ queryKey: projectKeys.slop(slug), queryFn: () => fetchSlopJobs(slug), enabled: slug.length > 0 }));
+  // While design review is off, the notice above the tab says why there is none.
+  const module = createQuery(() => ({ queryKey: PROJECT_MODULES.slop.key, queryFn: PROJECT_MODULES.slop.load }));
   const jobs = $derived(query.data?.jobs ?? []);
   const denied = $derived(accessDenied(query.error));
 </script>
@@ -29,7 +32,7 @@
 {:else}
   {#if query.isError}<StateBlock state={query.data ? "stale" : "error"} cause={query.error} message={query.data ? undefined : `Could not load design reviews: ${errorText(query.error)}`} onRetry={() => void query.refetch()} />{/if}
   {#if query.isLoading}<StateBlock state="loading" message="Loading design reviews" />
-  {:else if query.data && !jobs.length}<StateBlock state="empty" message="No design is under review" description="Agents put their designs up here. A finished review stays for a day." />
+  {:else if query.data && !jobs.length}{#if module.data?.enabled !== false}<StateBlock state="empty" message="No design is under review" description="Agents put their designs up here. A finished review stays for a day." />{/if}
   {:else if jobs.length}
     <ul class="-mx-3 divide-y" aria-label="Design reviews">
       {#each jobs as job, i (job.job_id)}

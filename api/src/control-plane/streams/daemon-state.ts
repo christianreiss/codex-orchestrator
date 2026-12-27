@@ -218,7 +218,7 @@ export class DaemonState {
         const current = c.snapshot.daemons.get(id);
         if (current?.runtime?.connected && current.runtime.generation === generation)
           stageUpdate(c, 'hostDaemons', id, {
-            runtime: { ...current.runtime, connected: false },
+            runtime: { ...current.runtime, connected: false, heartbeat_at: now() },
             updatedAt: now(),
           });
         return null;

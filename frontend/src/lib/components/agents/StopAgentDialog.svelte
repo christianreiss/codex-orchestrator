@@ -82,9 +82,9 @@
 
   const copy = $derived(
     mechanism === "daemon"
-      ? { title: "Stop this session?", confirm: "Stop session", pending: "Stopping…", effects: ["The host daemon stops the process it launched, on its next sweep.", "The session record stays; the conversation can be read afterwards."] }
+      ? { title: "Stop this session?", confirm: "Stop session", pending: "Stopping…", effects: ["The host ends the process; a running turn stops.", "The conversation can still be read."] }
       : mechanism === "native"
-        ? { title: "Stop this agent?", confirm: "Stop agent", pending: "Stopping…", effects: ["The wrapper that owns the process sends TERM, then KILL after five seconds if needed.", "You get its exit receipt here; if it sends none, nothing is assumed."] }
+        ? { title: "Stop this agent?", confirm: "Stop agent", pending: "Stopping…", effects: ["The host asks the process to end, and forces it after five seconds.", "You see here when it has ended."] }
         : closeBlocked
           ? { title: "Can't ask this agent to close", confirm: "Ask to close", pending: "Asking…", effects: blockedLines }
           : { title: "Ask this agent to close?", confirm: "Ask to close", pending: "Asking…", effects: ["The request reaches the agent while it is listening.", "Nothing is stopped by force."] },

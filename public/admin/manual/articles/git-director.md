@@ -1,7 +1,7 @@
 ---
 title: Git merges
-section: Admin workspace
-order: 190
+section: Between agents
+order: 320
 summary: Fleet commit preferences, clone and worktree registry, merge leases and verdicts, the judge, and operator overrides.
 tags: [git, merge, worktree, coordination]
 sources: api/src/services/git-commit-settings.ts, api/src/services/managed-agents-features.ts, frontend/src/lib/components/settings/GitCommitSettingsSection.svelte, api/src/routes/admin/git-director/index.ts, api/src/services/git-director.ts, api/src/services/git-director-judge.ts, api/src/services/mcp-tools.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/env.ts, frontend/src/routes/(coordination)/git-director/+page.svelte, frontend/src/lib/components/git-director/GitDetail.svelte, frontend/src/lib/api/gitDirector.ts
@@ -13,7 +13,7 @@ Several agents work this fleet's repositories at once, often in separate worktre
 
 One line under the title says how many merges wait and how many may go ahead. Three tabs hold the registry, each with its own address:
 
-- **Merges**: every open request as `branch → target`, those that wait first. Its state says **May merge**, **Waits for** the branch that holds the target, **Waits** with the reason, or **Denied**.
+- **Merges**: every open request as `branch → target`, those that wait first. Its state says **May merge**, **Waits for** the branch that holds the target, **Waits** with the reason, or **Denied**. Where several want into the same branch they stand together as its queue: the one that may merge on top, the others below it in the order they asked.
 - **Worktrees** (`?view=worktrees`): where agents work now, named after their task.
 - **History** (`?view=history`): finished requests and ended worktrees, by day.
 
@@ -42,7 +42,7 @@ The page reads `GET /admin/git-director` (`git_director.read`) and follows the `
 The actions in a sheet need `git_director.manage`. Each asks first and says what follows; a refused one stays in that question with its reason:
 
 - **Release worktree** (`POST /admin/git-director/worktrees/{id}/release`) withdraws every live merge request the worktree holds (`verdict: 'withdrawn'`), marks it released, and frees any branch lease it held immediately instead of waiting out the TTL. Use it when an agent stopped without calling `git_release`.
-- **Allow anyway** / **Deny** (`POST /admin/git-director/requests/{id}/decide` with `{ verdict: 'allow' | 'deny', reason? }`) overrides a verdict. Before an allow, the question names who is still merging into the same branch and the files both change. The decision is recorded as made by an operator; an allow hands out a normal lease, and the reason — or the default *"Forced allow by an operator from the console."* — is what the waiting agent reads on its next status poll.
+- **Allow anyway** / **Deny** (`POST /admin/git-director/requests/{id}/decide` with `{ verdict: 'allow' | 'deny', reason? }`) overrides a verdict. **Allow anyway** is offered while nobody else may merge into that branch; otherwise the way there is to deny that merge first. Before an allow, the question names the files both change. The decision is recorded as made by an operator; an allow hands out a normal lease, and the reason — or the default *"Forced allow by an operator from the console."* — is what the waiting agent reads on its next status poll.
 
 **History** keeps ended registrations beside the finished requests: **Released**, **Session ended** (`abandoned`), **Went quiet** (`expired`) or **Reassigned** (`superseded`). Merge requests, registrations and clones leave 90 days after their last use; active or uncertain registrations and open requests always stay.
 

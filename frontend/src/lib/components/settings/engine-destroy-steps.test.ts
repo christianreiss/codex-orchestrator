@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { destroyGroups, destroyHostSteps, destroySummary, type DestroyHost } from "./engine-destroy-steps.ts";
+import { destroyGroups, destroyHostSteps, destroySummary, purgeSummary, type DestroyHost } from "./engine-destroy-steps.ts";
 
 const host = (fqdn: string, status: string, residue: string[] = []): DestroyHost =>
   ({ host_id: fqdn.length, fqdn, status, residue, reported_at: status === "pending" ? null : "2026-12-15T11:58:00Z" });
@@ -65,5 +65,13 @@ describe("destroySummary", () => {
   });
   it("says so when no host carries the engine", () => {
     assert.equal(destroySummary({ pending: 0, running: 0, done: 0, failed: 0 }), "No host carries this engine.");
+  });
+});
+
+describe("purgeSummary", () => {
+  it("names what the server deleted, and says when there was nothing", () => {
+    assert.equal(purgeSummary({ accounts: 3, hosts_unassigned: 2 }, "Grok"), "3 Grok accounts deleted on the server · taken off 2 hosts");
+    assert.equal(purgeSummary({ accounts: 1, hosts_unassigned: 0 }, "Grok"), "1 Grok account deleted on the server");
+    assert.equal(purgeSummary({ accounts: 0, hosts_unassigned: 1 }, "Grok"), "No Grok account was left on the server · taken off 1 host");
   });
 });

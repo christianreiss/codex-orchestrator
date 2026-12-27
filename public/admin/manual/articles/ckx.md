@@ -1,8 +1,7 @@
 ---
 title: Kimi Code (ckx)
-section: Fleet operations
-order: 370
-category: Fleet operations
+section: On the hosts
+order: 750
 summary: Dedicated device login, centralized renewal, quota windows, hook reception and opt-in gateway.
 sources: docs/interface-ckx.md
 ---

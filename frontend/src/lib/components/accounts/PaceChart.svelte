@@ -2,9 +2,9 @@
   /**
    * The quota pace chart: each account's usage from 7 days back to 7 days ahead and the pool's average
    * in ink. Solid is measured, dashed the server's forecast; the marks above the plot are the resets,
-   * amber the time the pool is empty. Pointer, finger or arrow keys read every line at one instant;
-   * the legend picks one line out. The server sends every point (`GET /admin/accounts/pace/chart`);
-   * this view only scales them (`pace-chart.ts`).
+   * amber the time every account is full. Pointer, finger or arrow keys read every line at one instant;
+   * the legend picks one line out, in the order of the accounts above (`order`). The server sends every
+   * point (`GET /admin/accounts/pace/chart`); this view only scales them (`pace-chart.ts`).
    */
   import { MoreOptions, Timestamp } from "#lib/components/page/index.ts";
   import * as Table from "#lib/components/ui/table/index.ts";
@@ -14,10 +14,11 @@
   import { cn } from "#lib/utils/cn.ts";
   import { EXCLUSION_WORDS } from "./pace";
   import {
-    HEADER, PERCENT_TICKS, chartFrame, chartHasLines, chartHasUnobserved, currentValue, dayStep, dayTicks, drySpans, headerWords, labelSpan, linePaths, readout, resetMarks, resetRows,
+    HEADER, PERCENT_TICKS, chartFrame, chartHasLines, chartHasUnobserved, currentValue, dayStep, dayTicks, drySpans, headerWords, inListOrder, labelSpan, linePaths, readout, resetMarks, resetRows,
   } from "./pace-chart";
 
-  let { chart, engineName }: { chart: PaceChart; engineName: string } = $props();
+  let { chart: sent, engineName, order }: { chart: PaceChart; engineName: string; order: readonly number[] } = $props();
+  const chart = $derived(inListOrder(sent, order));
 
   let width = $state(0);
   const drawable = $derived(chartHasLines(chart));
@@ -37,6 +38,7 @@
 
   const counted = $derived(chart.accounts.filter((account) => account.counted));
   const pooled = $derived(counted.length > 1);
+  const allFull = $derived(pooled ? "All accounts full" : "Account full");
   const averageNow = $derived((chart.average.forecast[0] ?? chart.average.measured.at(-1))?.used ?? null);
 
   // One line can be picked out: the pointer on a legend entry shows it, a click keeps it.
@@ -76,7 +78,7 @@
   const pct = (value: number | null) => (value === null ? "—" : `${Math.round(value)}%`);
   const readoutText = $derived(
     shown
-      ? `${formatDateTime(shown.at)}${shown.forecast ? ", forecast" : ""}${shown.empty ? ", pool empty" : ""}: ${shown.rows.map((row) => `${row.label} ${pct(row.value)}`).join(", ")}${shown.resets.length ? `. Reset: ${shown.resets.map((reset) => reset.text).join(", ")}` : ""}`
+      ? `${formatDateTime(shown.at)}${shown.forecast ? ", forecast" : ""}${shown.empty ? `, ${allFull.toLowerCase()}` : ""}: ${shown.rows.map((row) => `${row.label} ${pct(row.value)}`).join(", ")}${shown.resets.length ? `. Reset: ${shown.resets.map((reset) => reset.text).join(", ")}` : ""}`
       : "",
   );
   const TIP = 208;
@@ -97,7 +99,7 @@
       );
     }
     if (pooled && averageNow !== null) parts.push(`Average ${pct(averageNow)} now.`);
-    for (const span of chart.dry) parts.push(`Pool empty from ${formatDateTime(span.from)} to ${formatDateTime(span.until)}.`);
+    for (const span of chart.dry) parts.push(`${allFull} from ${formatDateTime(span.from)} to ${formatDateTime(span.until)}.`);
     return parts.join(" ");
   });
 
@@ -228,7 +230,7 @@
             data-testid="pace-chart-tip"
           >
             <p class="font-medium"><Timestamp value={shown.at} absolute /></p>
-            {#if shown.forecast || shown.empty}<p class="text-muted-foreground">{shown.forecast ? "Forecast" : ""}{shown.forecast && shown.empty ? " · " : ""}{#if shown.empty}<span class="font-medium text-warning">Pool empty</span>{/if}</p>{/if}
+            {#if shown.forecast || shown.empty}<p class="text-muted-foreground">{shown.forecast ? "Forecast" : ""}{shown.forecast && shown.empty ? " · " : ""}{#if shown.empty}<span class="font-medium text-warning">{allFull}</span>{/if}</p>{/if}
             <ul class="mt-1.5 grid gap-1">
               {#each shown.rows as row (row.key)}
                 <li class="flex items-center gap-2">
@@ -270,7 +272,7 @@
               <Table.Head class="whitespace-nowrap">Account</Table.Head>
               <Table.Head class="whitespace-nowrap">Reset</Table.Head>
               <Table.Head class="whitespace-nowrap text-right">Used at reset</Table.Head>
-              <Table.Head class="whitespace-nowrap text-right">Points expiring</Table.Head>
+              <Table.Head class="whitespace-nowrap text-right">Expires unused</Table.Head>
               <Table.Head class="min-w-48">Basis</Table.Head>
             </Table.Row>
           </Table.Header>

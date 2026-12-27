@@ -59,8 +59,8 @@
   const now = $derived(plan ? planState(plan.list) : null);
   const steps = $derived(plan?.list.steps ?? { accepted: 0, total: 0 });
   const done = $derived(plan?.plan.state === "completed");
-  const sections = $derived(decisionSections(plan?.decisions ?? []));
-  const asks = $derived(done ? 0 : sections.asked.length);
+  const sections = $derived(decisionSections(plan?.decisions ?? [], done));
+  const asks = $derived(sections.asked.length);
   const settled = $derived(sections.decided.length + sections.open.length + sections.answered.length + sections.withdrawn.length > 0);
   const complaints = $derived(plan?.complaints ?? []);
   const open = $derived(complaints.filter((complaint) => complaint.state === "open"));
@@ -125,7 +125,7 @@
             {#key plan.plan.id}<PlanSteps {plan} {agentOf} {canReview} />{/key}
           </Section>
           {#if plan.target}<Section title="Goal" id="target"><PlanGoal target={plan.target} /></Section>{/if}
-          {#if settled}<Section title="Decisions" id="decisions"><PlanDecisions planId={plan.plan.id} {sections} canReview={canReview && !done} /></Section>{/if}
+          {#if settled}<Section title="Decisions" id="decisions"><PlanDecisions planId={plan.plan.id} {sections} closed={done} {canReview} /></Section>{/if}
           {#if open.length}<Section title="Complaints" id="complaints"><PlanComplaints complaints={open} label="Complaints" /></Section>{/if}
           <div>
             <div id="base" class="scroll-mt-20"><MoreOptions label="What was asked" bind:open={unfolded.order} summary={plan.base.requester?.display ? `by ${plan.base.requester.display}` : undefined}><div class="space-y-4 pb-6"><PlanOrder base={plan.base} /></div></MoreOptions></div>

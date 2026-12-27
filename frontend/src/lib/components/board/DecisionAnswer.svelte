@@ -5,7 +5,7 @@
    */
   import { tick } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { StatusDot } from "#lib/components/page/index.ts";
+  import { DraftGuard, StatusDot } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
@@ -49,6 +49,7 @@
   }
 </script>
 
+<DraftGuard dirty={open && answer.trim() !== ""} />
 <form class="space-y-2" onsubmit={send} novalidate>
   <p class="flex items-baseline gap-2 text-body"><StatusDot state="attention" /><span class="min-w-0"><span class="font-medium">To decide:</span> {summary}</span></p>
   {#if open}

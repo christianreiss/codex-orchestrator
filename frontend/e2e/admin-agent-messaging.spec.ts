@@ -143,7 +143,7 @@ test("publication retries reuse the receipt ID and expose each scoped recipient"
   await expect(receipt.getByRole("listitem").filter({ hasText: "codex-review" })).toContainText(/queued\s+codex-message/);
   await expect(receipt.getByRole("listitem").filter({ hasText: "claude-review" })).toContainText(/queued\s+claude-message/);
   await expect(receipt).not.toContainText("grok-review");
-  await expect(receipt.getByRole("listitem").filter({ hasText: "kimi-review" })).toContainText("left out: its engine is switched off");
+  await expect(receipt.getByRole("listitem").filter({ hasText: "kimi-review" })).toContainText("left out: its engine is off");
   expect(state.calls.some((call) => call.includes("/reveal"))).toBe(false);
 });
 
@@ -369,6 +369,57 @@ test('work waiting for a fresh start can be discarded one by one or all at once,
   await expect(page.getByRole('button',{name:/^Discard/})).toHaveCount(0);
 });
 
+test('a task that changed meanwhile is decided again about what it is now',async({page})=>{
+  const state=await fixtures(page),now=new Date().toISOString();
+  state.messages=[{id:CODEX,conversation_id:CLAUDE,sequence:1,kind:'request',work_kind:'request',status:'dead',execution_version:1,task_result_status:null,last_error_code:'native_transcript_missing',content_bytes:5,attempts:1,created_at:now,sender:peer(CLAUDE,'claude'),target:peer(GROK,'grok'),needs_fresh_start:true,redrivable:false}];
+  const sent:string[]=[];
+  // The server refuses whatever names another version than the task has.
+  await page.route(/\/messages\/[^/]+\/(fresh-start|discard)$/,async route=>{
+    const {version}=route.request().postDataJSON();sent.push(`${new URL(route.request().url()).pathname.split('/').at(-1)} ${version}`);
+    return version===state.messages[0].execution_version && state.messages[0].needs_fresh_start ? route.fallback() : route.fulfill({status:409,json:{message:'Message changed; retrieve it again',code:'agent_execution_version_conflict'}});
+  });
+  await page.goto('/admin/agent-messaging?view=deliveries');
+  const dialog=page.getByRole('dialog'),alert=dialog.getByRole('alert');
+  await page.getByRole('button',{name:'Approve fresh start',exact:true}).click();
+  await dialog.getByLabel('Why is a fresh start authorized?').fill('Replacement approved');
+  state.messages[0]={...state.messages[0],execution_version:3};
+  const approve=dialog.getByRole('button',{name:'Approve fresh start',exact:true});
+  await approve.click();
+  await expect(alert).toHaveText('The task changed in the meantime. Confirm again to go on.');
+  await expect(dialog.getByLabel('Why is a fresh start authorized?')).toHaveValue('Replacement approved');
+  // Meanwhile somebody else decided: nothing is left to confirm.
+  state.messages[0]={...state.messages[0],execution_version:4,needs_fresh_start:false};
+  await approve.click();
+  await expect(alert).toHaveText('The task no longer waits for a fresh start.');
+  await expect(approve).toBeDisabled();
+  expect(sent).toEqual(['fresh-start 1','fresh-start 3']);
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  // The same for a discard, up to the end.
+  state.messages[0]={...state.messages[0],needs_fresh_start:true};
+  await page.reload();
+  await page.getByRole('button',{name:'Discard',exact:true}).click();
+  await dialog.getByLabel('Why is the work discarded?').fill('Stale task');
+  state.messages[0]={...state.messages[0],execution_version:5};
+  const discard=dialog.getByRole('button',{name:'Discard task',exact:true});
+  await discard.click();
+  await expect(alert).toHaveText('The task changed in the meantime. Confirm again to go on.');
+  await discard.click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent.slice(2)).toEqual(['discard 4','discard 5']);
+});
+
+test('a link to a related message closes the sheet and shows that message',async({page})=>{
+  const state=await fixtures(page),now=new Date().toISOString();
+  const message={conversation_id:CLAUDE,sequence:1,kind:'message',status:'completed',execution_version:1,content_bytes:5,attempts:1,created_at:now,sender:peer(CLAUDE,'claude'),target:peer(GROK,'grok')};
+  state.messages=[{...message,id:CODEX,superseded_by_id:GROK}];
+  await page.goto('/admin/agent-messaging?view=deliveries');
+  await page.getByRole('button',{name:'claude-review → grok-review',exact:true}).click();
+  await page.getByRole('dialog').getByRole('link',{name:'Show the newer message'}).click();
+  await expect(page).toHaveURL(new RegExp(`message_id=${GROK}`));
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('One message and what belongs to it')).toBeVisible();
+});
+
 test("watchdog operator controls protect all four engines and show authoritative metadata", async ({page})=>{
   const state=await fixtures(page);await page.goto("/admin/agent-messaging?view=addresses");
   const panel=page.getByTestId("watchdog-panel");
@@ -381,6 +432,8 @@ test("watchdog operator controls protect all four engines and show authoritative
     await expect(panel.getByLabel("No progress for (minutes)")).toHaveValue("10");
     await panel.getByRole("button",{name:"Turn on watchdog"}).click();
     await expect(panel).toContainText("Watching");await expect(panel).toContainText(`task-${i}`);
+    // The list behind the sheet says which agents are covered; one of them now.
+    await expect(page.getByRole("row",{includeHidden:true}).filter({hasText:"Recovery on"})).toHaveCount(1);
     const body=state.bodies.at(-1)!.body;expect(body.duration_seconds).toBe(7200);expect(body.progress_timeout_seconds).toBe(600);expect(body.target).toBe(`agent:${state.peers[i].id}`);
     await panel.getByRole("button",{name:"About Watchdog"}).click();await expect(page.getByText("The agent reports every 15 seconds",{exact:false})).toBeVisible();await panel.getByRole("button",{name:"About Watchdog"}).click();
     await panel.getByRole("button",{name:"Turn off watchdog"}).click();await expect(panel).toContainText("Off");await expect(panel).not.toContainText("Watching");expect(state.bodies.at(-1)!.body).toEqual({version:1});
@@ -508,6 +561,8 @@ test("service traffic is hidden by default and the agent search covers both side
   });
   await page.goto("/admin/agent-messaging");
   await expect(page.getByRole("button", { name: "Ada ↔ Therese" })).toBeVisible();
+  // Here agents write to each other; the operator's own way to one is the page of agents.
+  await expect(page.getByRole("link", { name: "Write to an agent" })).toHaveCount(0);
   expect(urls.at(-1)).not.toContain("include_service");
   await page.getByRole("button", { name: "Filter", exact: true }).click();
   await page.getByLabel("Messages of the server").click();
@@ -517,6 +572,22 @@ test("service traffic is hidden by default and the agent search covers both side
   await page.getByRole("textbox", { name: "Search agents" }).fill("Alissa");
   await expect.poll(() => urls.at(-1)).toContain("participant=Alissa");
   await expect(page).toHaveURL(/participant=Alissa/);
+});
+
+test("messages of the server can be shown where nobody else has written yet", async ({ page }) => {
+  await fixtures(page);
+  const { conversation } = transcriptFixture(true);
+  await page.route("**/admin/agent-messaging/conversations*", (route) => route.fulfill({ json: { conversations: new URL(route.request().url()).searchParams.get("include_service") === "1" ? [conversation] : [] } }));
+  await page.goto("/admin/agent-messaging");
+  await expect(page.getByText("No conversations", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Write to an agent" })).toHaveAttribute("href", "/admin/agents");
+  await expect(page.getByRole("textbox", { name: "Search agents" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show messages of the server" }).click();
+  await expect(page.getByRole("button", { name: "Ada ↔ Therese" })).toBeVisible();
+  // The way back is where the switch always is.
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  await page.getByLabel("Messages of the server").click();
+  await expect(page.getByText("No conversations", { exact: true })).toBeVisible();
 });
 
 test("a state that cannot be read is said once and never shown as switched off", async ({ page }) => {

@@ -268,6 +268,9 @@
   .fact-line { @apply flex flex-wrap overflow-x-clip; }
   .fact-line > * { position: relative; left: -1em; padding-left: 1em; }
   .fact-line > *::before { content: "·"; content: "·" / ""; position: absolute; left: 0.375em; font-weight: 400; color: hsl(var(--muted-foreground)); }
+  /* Positioned for their dots, the facts would lie above a link that covers its row: the pointer goes through to it. */
+  li.relative:has(.after\:inset-0) .fact-line { pointer-events: none; }
+  li.relative:has(.after\:inset-0) .fact-line :is(a, button) { pointer-events: auto; }
 
   /* A strip that scrolls sideways fades at the edge where more follows (`use:edgeFade` sets the marks). */
   .edge-fade[data-more-end] { mask-image: linear-gradient(to left, transparent, black 2.5rem); } /* slop-ok: a mask that hides an edge, not a coloured surface */

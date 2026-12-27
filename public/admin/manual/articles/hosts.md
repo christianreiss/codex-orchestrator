@@ -1,7 +1,7 @@
 ---
 title: Hosts
-section: Fleet operations
-order: 310
+section: Work
+order: 150
 summary: Adding machines, letting them fetch sign-ins, setting one up, renewing its key, and what removes a host by itself.
 sources: api/src/routes/admin/hosts/index.ts, api/src/routes/auth/index.ts, api/src/routes/communicator.ts, api/src/routes/admin/overview/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/host-management.ts, api/src/services/host-auth.ts, api/src/services/host-pruning.ts, api/src/services/insecure-window.ts, api/src/services/insecure-window-admin.ts, api/src/services/insecure-fleet-window.ts, api/src/ops/insecure-fleet-window-worker.ts, api/src/security/route-capabilities.ts, api/src/db/schema.ts, frontend/src/routes/hosts/+page.svelte, frontend/src/routes/hosts/[id]/+page.svelte, frontend/src/lib/components/hosts/HostsTable.svelte, frontend/src/lib/components/hosts/HostsFilters.svelte, frontend/src/lib/components/hosts/hostsListState.svelte.ts, frontend/src/lib/components/hosts/HostsActions.svelte, frontend/src/lib/components/hosts/hostAttention.ts, frontend/src/lib/components/hosts/HostRegisterForm.svelte, frontend/src/lib/components/hosts/QuickVmDialog.svelte, frontend/src/lib/components/hosts/InsecureApprovalsDialog.svelte, frontend/src/lib/components/hosts/InsecureApprovalsAutoPopup.svelte, frontend/src/lib/components/hosts/AccessRequestList.svelte, frontend/src/lib/components/hosts/AccessSheet.svelte, frontend/src/lib/api/hosts.ts, frontend/src/lib/api/insecure.ts
 ---
@@ -42,7 +42,7 @@ Press **Add host** or the key `n`. Owners and admins can do this.
 2. Leave **Trusted host** on, or switch it off for a machine you do not fully control.
 3. Switch on **Remote starts** if you want to start agents on it from the console. This works on Linux, with Agent Messaging on, and needs root. Without root, run `sudo cxx daemon install` on the machine afterwards.
 4. **More options** has three rare ones. **Temporary**: the host is removed 2 hours after its last contact. **VIP host**: usage limits only warn there, and while *Host setup by agents* is on (Settings, Hosts), its agents may do that. **Skip TLS check**: for a server with a self-signed certificate.
-5. **Add host** copies the install command. Run it on the machine and watch the steps: installer fetched, host agent installed, first sync.
+5. **Add host** copies the install command. Run it on the machine and watch the steps: installer download, host agent install, first sync.
 
 The command works once and until the time shown; **New command** makes another one for the same host. A host that is not installed within 30 minutes is removed again. A new untrusted host has open access for its first 30 minutes, so that the installer can fetch its sign-ins.
 
@@ -102,7 +102,7 @@ These are in the **More** menu at the top.
 
 An untrusted host asks for access when somebody starts a session or a sync there while its access is closed. The terminal waits for your answer.
 
-The request opens a box on every page, with a short sound, and counts in amber beside **Hosts** in the menu. On the Overview it stands under *Needs you* instead. If you close the box, **Review request** in the host's row brings it back. **Notify me in the background** adds a desktop notification for a hidden tab. A paired Android app and the KDE panel widget can answer as well. Answering needs `hosts.activate_insecure`.
+The request opens a box on every page, with a short sound, and counts in amber beside **Hosts** in the menu. On the Overview it stands under *Needs you* instead. If you close the box, **Review request** in the host's row brings it back. **Notify me in the background**, there and in **Host access**, adds a desktop notification for a hidden tab. A paired Android app and the KDE panel widget can answer as well. Answering needs `hosts.activate_insecure`.
 
 | Button | What happens |
 |---|---|
@@ -119,11 +119,11 @@ Only something a person waits for asks. Background work, such as the nightly syn
 
 ### Host access: who is in right now
 
-The shield beside **Add host** opens **Host access**: the waiting requests, every host with open access and the allowed domains. There you can
+**Host access** at the top of the page lists the waiting requests, every host with open access and the allowed domains. On a phone it is in the menu beside **Add host**. There you can
 
 - extend or close the access of one host, or **Extend all**;
-- **Open for all** for 1, 4 or 8 hours or until tonight, when you do not want to be asked for a while. Waiting requests are allowed too. Meanwhile hosts also skip the DNS name check, may change their address and can use Agent Messaging. Choosing another length replaces the end, it does not add to it. The foot of the sidebar shows *Open to all until …* as long as it lasts;
-- remove an allowed domain;
+- **Open for all** for 1, 4 or 8 hours or until tonight, when you do not want to be asked for a while. It asks once before it opens. Waiting requests are allowed too. Meanwhile hosts also skip the DNS name check, may change their address and can use Agent Messaging. Choosing another length replaces the end, it does not add to it. The foot of the sidebar shows *All hosts open until …* as long as it lasts;
+- remove an allowed domain, also one with **No end**;
 - **Close all access**: every host, all domains and the access for all, at once.
 
 When you close the access for all, the access of every single host and the allowed domains end with it. When its time runs out the same happens; only a host you extended beyond that keeps its own access.

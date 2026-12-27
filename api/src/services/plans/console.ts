@@ -15,6 +15,7 @@ import { isReady, waitingOn } from './steps.js';
 import { operatorAttention, stepCounts } from './admin.js';
 import { hasBlockers, planBlockers } from './completion.js';
 import { renderPlanBrief } from './brief.js';
+import { boardBatchKey } from './questions.js';
 
 export const adminListQuery = z.object({
   project: z.string().trim().min(1).max(191).optional(),
@@ -190,7 +191,8 @@ export function detail(snapshot: OwnerStateSnapshot, view: PlanView, order: stri
     target: plan.target,
     coordinator: coordinatorView(snapshot, plan, now),
     steps: view.steps.map((step) => ({ ...stepView(step, view.handoffs), ready: isReady(step, view.steps, view.decisions), waiting_on: waitingOn(step, view.steps, view.decisions) })),
-    decisions: view.decisions.map(decisionView),
+    // The board stores the group under a key of its own; a group answer has to name that one.
+    decisions: view.decisions.map((decision) => ({ ...decisionView(decision), board_batch_key: boardBatchKey(plan, decision.batchKey) })),
     complaints: view.complaints.map((complaint) => complaintView(complaint, view.steps)),
     ledger: view.ledger.map((entry) => ledgerView(entry, view.steps)),
     handoffs: view.handoffs.map(handoffView),

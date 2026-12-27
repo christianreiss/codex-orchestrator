@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { headOf, splitTools, startsOnItsOwn, writeHead } from "./frontmatter.ts";
+import { headOf, isBlank, splitTools, startsOnItsOwn, writeHead } from "./frontmatter.ts";
 
 test("headOf reads only a closed block at the very start", () => {
   assert.equal(headOf("---\nname: tdd\ndescription: Red, green\n---\n\n# TDD\n"), "name: tdd\ndescription: Red, green");
   assert.equal(headOf("---\r\nname: tdd\r\n---\r\n# TDD"), "name: tdd");
   assert.equal(headOf("# TDD\n\n---\nname: no\n---\n"), "");
   assert.equal(headOf("---\nnever closed"), "");
+});
+
+test("isBlank finds a document of which only the head stands", () => {
+  // What the server stores for a new document, with and without a purpose.
+  for (const text of ["", "---\ndescription: Short\n---\n\n\n", "---\n---\n\n\n"]) assert.equal(isBlank(text), true);
+  assert.equal(isBlank("---\ndescription: Short\n---\n\nBe brief.\n"), false);
+  assert.equal(isBlank("---\n---\n\nBe brief.\n\n---\n"), false);
 });
 
 test("writeHead leaves out what is not set", () => {

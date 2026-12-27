@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { goto } from "$app/navigation";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
   import Plus from "@lucide/svelte/icons/plus";
@@ -40,6 +40,7 @@
   import {
     displayName, drainUnavailable, enginePools, isDraining, matchesSearch, needsAttention, poolAtLimit, poolCoveredIds, signInName, sortAccounts, switchesLive, unprovenMoveMessage, drainRefusedMessage, usageCells, verifyOutcome,
   } from "#lib/components/accounts/account-state.ts";
+  import { holdNavigation } from "#lib/utils/discard.svelte.ts";
   import { periodElapsedPercent } from "#lib/utils/format.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
   import { loginKeys, loginsApi } from "#lib/api/logins.ts";
@@ -78,7 +79,8 @@
       ?? null,
   );
   // A switched-off engine is not part of the fleet: no tab, no rows; its URL falls back to the default.
-  const tab = $derived<Engine | null>(isEngine(filterState.values.engine) && $fleet.isEnabled(filterState.values.engine) ? filterState.values.engine : defaultTab);
+  const tabOf = (engine: string): Engine | null => (isEngine(engine) && $fleet.isEnabled(engine) ? engine : defaultTab);
+  const tab = $derived(tabOf(filterState.values.engine));
   // A tab holds its engine's policy editors: leaving one with unsaved changes asks first.
   let policyDirty = $state(false);
   let leaveFor = $state<Engine | null>(null);
@@ -88,6 +90,11 @@
     if (policyDirty) leaveFor = next;
     else showTab(next);
   };
+  // An address of this page that opens another tab (the sidebar, Back) would take the draft along: it asks too.
+  beforeNavigate((navigation) => {
+    const to = navigation.to?.url;
+    if (policyDirty && to && !navigation.willUnload && to.pathname === navigation.from?.url.pathname && tabOf(to.searchParams.get("engine") ?? "") !== tab) holdNavigation(navigation);
+  });
   const engineAccounts = (engine: Engine) => accounts.filter((a) => a.engine === engine);
   const tabAccounts = $derived(tab ? engineAccounts(tab) : []);
   // The tab's engine judged as one pool: the list's heading, and whether another account has room.
@@ -96,7 +103,8 @@
   const SEARCH_FROM = 9;
   const searchable = $derived(tabAccounts.length >= SEARCH_FROM);
   const filtersOn = $derived(searchable && search.trim() !== "");
-  const shown = $derived(sortAccounts(tabAccounts.filter((a) => !filtersOn || matchesSearch(a, search))));
+  const sorted = $derived(sortAccounts(tabAccounts));
+  const shown = $derived(sorted.filter((a) => !filtersOn || matchesSearch(a, search)));
   const clearFilters = () => { filterState.values.q = ""; };
   // What the marks on the bars mean, said once under the list as on the Overview.
   const legend = $derived.by(() => {
@@ -226,6 +234,8 @@
     onError: (error, input) => { drainError = unprovenMoveMessage(error, displayName(input.account)) ?? drainRefusedMessage(error, displayName(input.account)) ?? error.message; },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
   }));
+  // The open dialog waits for the answer to its own request, so a refusal always has a place.
+  const sending = $derived(drain.isPending || (dialog !== null && "account" in dialog && pending[dialog.account.id] === dialog.kind));
   const openDialog = (next: AccountDialog) => {
     drainError = failed = null;
     // A sign-in is a sheet of its own: the account's sheet makes room for it.
@@ -309,7 +319,7 @@
 
 <PageShell title="Accounts" {verdict} phoneVerdict="lead" inlineActions>
   {#snippet actions()}
-    {#if canManage}<Button disabled={addDisabled} title={addDisabled ? "Enable an engine under Engines before adding an account." : undefined} onclick={() => openDialog({ kind: "add" })}><Plus class="h-4 w-4" aria-hidden="true" />Add account</Button>{/if}
+    {#if canManage}<Button disabled={addDisabled} title={addDisabled ? "Turn an engine on under Engines before adding an account." : undefined} onclick={() => openDialog({ kind: "add" })}><Plus class="h-4 w-4" aria-hidden="true" />Add account</Button>{/if}
   {/snippet}
 
   {#if adds.length > 0}
@@ -340,7 +350,7 @@
         {/each}
       </Tabs.Root>
     {:else if query.data}
-      <StateBlock state="disabled" message="All engines are disabled fleet-wide" description="Enable an engine under Engines to manage its accounts. Stored accounts are kept.">
+      <StateBlock state="disabled" message="All engines are off" description="Turn an engine on to manage its accounts. Stored accounts are kept.">
         {#snippet action()}<Button variant="outline" href={resolve("engines")}>Configure engines</Button>{/snippet}
       </StateBlock>
     {/if}
@@ -415,7 +425,7 @@
       {/if}
     </div>
 
-    <PacePanel {engine} />
+    <PacePanel {engine} order={sorted.map((account) => account.id)} />
     {#key engine}<AccountPolicy {engine} {canManage} bind:dirty={policyDirty} />{/key}
     {#if liveEngines.includes(engine)}
       <AccountScopes {engine} accounts={accounts} {canManage} {canLogin} onSignIn={(account) => openDialog({ kind: "renew", account })} />
@@ -457,6 +467,7 @@
   {dialog}
   defaultEngine={tab ?? undefined}
   busy={(dialog !== null && "account" in dialog && busyFor(dialog.account)) || drain.isPending}
+  {sending}
   {drainError}
   error={dialogError}
   {accounts}
@@ -466,5 +477,9 @@
   onRename={(account, label) => change.mutate({ account, action: "rename", label })}
   onRemove={(account) => change.mutate({ account, action: "remove" })}
   onPause={(account) => change.mutate({ account, action: "pause" })}
-  onStored={() => { dialog = null; void qc.invalidateQueries({ queryKey: accountsKeys.all() }); }}
+  onStored={(outcome) => {
+    // Refused or not confirmed yet: the sheet stays with what was pasted and says why.
+    if (outcome === "verified") dialog = null;
+    void qc.invalidateQueries({ queryKey: accountsKeys.all() });
+  }}
 />

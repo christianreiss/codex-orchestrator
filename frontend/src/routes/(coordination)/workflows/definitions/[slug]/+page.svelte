@@ -99,13 +99,15 @@
 {#if mode === "edit" && canManage && !selected && head}
   {#key slug}<WorkflowEditor definition={head} stale={current.isError} onCancel={() => setView({ mode: "" })} />{/key}
 {:else}
-  <PageShell title={doc?.title ?? "Workflow"} description={doc?.summary}>
+  <PageShell title={doc?.title ?? "Workflow"} description={doc?.summary} inlineActions>
     {#snippet actions()}
       {#if head}
-        {#if canManage && !old}<IconAction label="Edit workflow" variant="outline" onclick={() => setView({ mode: "edit" })}><Pencil aria-hidden="true" /></IconAction>{/if}
+        <!-- On a phone it moves into the menu: three actions leave the name no room. -->
+        {#if canManage && !old}<IconAction label="Edit workflow" class="max-sm:hidden" onclick={() => setView({ mode: "edit" })}><Pencil aria-hidden="true" /></IconAction>{/if}
         <DropdownMenu.Root>
-          <DropdownMenu.Trigger>{#snippet child({ props })}<Button {...props} variant="outline" size="icon" class="pointer-coarse:h-11 pointer-coarse:w-11" aria-label="More workflow actions" title="More"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}</DropdownMenu.Trigger>
+          <DropdownMenu.Trigger>{#snippet child({ props })}<Button {...props} variant="ghost" size="icon" class="text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11" aria-label="More workflow actions" title="More"><Ellipsis class="h-4 w-4" aria-hidden="true" /></Button>{/snippet}</DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-56">
+            {#if canManage && !old}<DropdownMenu.Item class="sm:hidden" onSelect={() => void setView({ mode: "edit" })}><Pencil />Edit workflow</DropdownMenu.Item>{/if}
             <DropdownMenu.Item onSelect={() => (versionsOpen = true)}><History />Versions…</DropdownMenu.Item>
             {#if canManage}
               <DropdownMenu.Item onSelect={() => void goto(resolve(`workflows/new?from=${encodeURIComponent(slug)}`))}><Copy />Copy as new workflow</DropdownMenu.Item>
@@ -136,7 +138,7 @@
         </Notice>
       {/if}
       {#if head.status === "archived"}<Notice title="This workflow is archived" description="No new run can start from it." icon={Archive} />{/if}
-      {#if !head.enabled}<Notice title="Workflows are switched off" description="No new run can start." />{:else}<WorkflowAvailability />{/if}
+      {#if !head.enabled}<Notice title="Workflows are off" description="No new run can start." />{:else}<WorkflowAvailability />{/if}
 
       <div class="@container pt-2">
         <div class="grid grid-cols-1 gap-x-12 gap-y-8 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
@@ -144,14 +146,14 @@
             <Section title="Goal" hideTitle>
               <WorkflowMarkdown text={doc.goal.statement} reading />
               <h2 class="section-label mb-1.5 mt-5">Reached when</h2>
-              <ul class="space-y-1.5" aria-label="Success criteria">
+              <ul class="space-y-1.5 text-body" aria-label="Success criteria">
                 {#each doc.goal.success_criteria as criterion (criterion.id)}<li class="flex items-start gap-2.5"><Check class="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="min-w-0">{criterion.text}</span></li>{/each}
               </ul>
             </Section>
             <Section title="Tasks"><TaskSequence document={doc} /></Section>
             {#if doc.inputs.length}
               <Section title="Asked before a run">
-                <ul class="divide-y">
+                <ul class="divide-y text-body">
                   {#each doc.inputs as input (input.key)}
                     <li class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 py-2.5 first:pt-0">
                       <span class="min-w-0"><span class="block">{input.label}</span>{#if input.description}<span class="block text-body-sm text-muted-foreground">{input.description}</span>{/if}</span>
@@ -184,7 +186,7 @@
         <Sheet.Content class="flex w-full flex-col sm:max-w-xl">
           <Sheet.Header><Sheet.Title>New run</Sheet.Title><Sheet.Description>Preparing it starts no agent. Secret values belong in Secrets.</Sheet.Description></Sheet.Header>
           {#if canStart}<WorkflowRunForm definition={shown} allowed bind:dirty={runDirty} onCancel={closeRun} />
-          {:else}<StateBlock state={canRun ? "disabled" : "denied"} message="No run can start from this workflow" description={canRun ? "It is archived, or workflows are switched off." : undefined} capability="workflows.run" />{/if}
+          {:else}<StateBlock state={canRun ? "disabled" : "denied"} message="No run can start from this workflow" description={canRun ? "It is archived, or workflows are off." : undefined} capability="workflows.run" />{/if}
         </Sheet.Content>
       </Sheet.Root>
       <ConfirmDialog

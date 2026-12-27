@@ -25,6 +25,7 @@ import {
   serializeFrontmatter,
   validateForKind,
 } from './claude-frontmatter.js';
+import { assertExpectedRevision, documentRevision } from './document-revision.js';
 import { normalizeSlug } from './skill-manifest.js';
 import { sha256Hex } from '../security/hash.js';
 
@@ -33,6 +34,8 @@ export interface ArtifactView {
   kind: ArtifactKind;
   slug: string;
   sha256: string;
+  /** Names this stored state; an editor sends it back as `expected_revision`. */
+  revision: string;
   display_name: string | null;
   description: string | null;
   model: string | null;
@@ -51,7 +54,7 @@ export interface StoreArtifactInput {
   body?: unknown;
   content?: unknown;
   frontmatter?: unknown;
-  // Structured frontmatter fields (override anything parsed from `body`):
+  // Structured frontmatter fields (override anything parsed from `body`; null takes the key out):
   name?: unknown;
   description?: unknown;
   model?: unknown;
@@ -62,6 +65,8 @@ export interface StoreArtifactInput {
   disallowed_tools?: unknown;
   sha256?: unknown;
   engine?: unknown;
+  /** See document-revision.ts. */
+  expected_revision?: unknown;
 }
 
 export interface StoreArtifactResult {
@@ -69,6 +74,7 @@ export interface StoreArtifactResult {
   kind: ArtifactKind;
   slug: string;
   sha256: string;
+  revision: string;
   updated_at: string;
 }
 
@@ -91,12 +97,16 @@ function asTrimmedString(v: unknown): string | undefined {
   return s === '' ? undefined : s;
 }
 
+/** The canonical body holds every field, so its digest and the deletion are the whole state. */
+const artifactRevision = (row: Pick<ClaudeArtifact, 'sha256' | 'deletedAt'>): string => documentRevision(row.sha256, row.deletedAt);
+
 function toView(row: ClaudeArtifact): ArtifactView {
   return {
     id: row.id,
     kind: row.kind as ArtifactKind,
     slug: row.slug,
     sha256: row.sha256,
+    revision: artifactRevision(row),
     display_name: row.displayName,
     description: row.description,
     model: row.model,
@@ -112,7 +122,8 @@ function toView(row: ClaudeArtifact): ArtifactView {
 
 /**
  * Build the canonical frontmatter object from a (possibly frontmatter-bearing)
- * raw body plus explicit structured fields. Explicit fields win.
+ * raw body plus explicit structured fields. Explicit fields win, and null takes
+ * the key out; a field left out keeps what the body says.
  */
 function buildArtifact(
   kind: ArtifactKind,
@@ -128,17 +139,19 @@ function buildArtifact(
     Object.assign(fm, input.frontmatter as Record<string, unknown>);
   }
 
-  const setIf = (key: string, v: unknown) => {
-    if (v !== undefined) fm[key] = v;
+  const apply = (key: string, raw: unknown, read: (raw: unknown) => unknown) => {
+    const value = read(raw);
+    if (raw === null) delete fm[key];
+    else if (value !== undefined) fm[key] = value;
   };
-  setIf('name', asTrimmedString(input.name));
-  setIf('description', asTrimmedString(input.description));
-  setIf('model', asTrimmedString(input.model));
-  setIf('color', asTrimmedString(input.color));
-  setIf('argument-hint', asTrimmedString(input.argument_hint));
-  setIf('tools', asStringList(input.tools));
-  setIf('allowed-tools', asStringList(input.allowed_tools));
-  setIf('disallowed-tools', asStringList(input.disallowed_tools));
+  apply('name', input.name, asTrimmedString);
+  apply('description', input.description, asTrimmedString);
+  apply('model', input.model, asTrimmedString);
+  apply('color', input.color, asTrimmedString);
+  apply('argument-hint', input.argument_hint, asTrimmedString);
+  apply('tools', input.tools, asStringList);
+  apply('allowed-tools', input.allowed_tools, asStringList);
+  apply('disallowed-tools', input.disallowed_tools, asStringList);
 
   // Subagents are identified by their `name`; default it to the slug so the
   // file the wrapper writes (`<slug>.md`) and the agent identity stay aligned.
@@ -232,6 +245,7 @@ export class ClaudeArtifactsService {
             .by('kind', kind)
             .find((row) => row.slug === slug),
           now = nowIso();
+        assertExpectedRevision(input.expected_revision, existing ? artifactRevision(existing) : null);
         const status = !existing
           ? 'created'
           : existing.sha256 === computedSha &&
@@ -271,6 +285,7 @@ export class ClaudeArtifactsService {
           kind,
           slug,
           sha256: computedSha,
+          revision: artifactRevision({ sha256: computedSha, deletedAt: null }),
           updated_at: status === 'unchanged' ? existing!.updatedAt : now,
         };
       },

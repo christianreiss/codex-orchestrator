@@ -11,9 +11,9 @@
   import PlanReview, { type Verdict } from "./PlanReview.svelte";
   import { checksWords, reviewWords, shortSha } from "./plan-model.ts";
 
-  /** `live`: work on the step can still go on, so it can wait and be judged. */
-  type Props = { planId: string; step: PlanStep; live: boolean; complaints: PlanComplaint[]; journalSeq: number; canReview: boolean };
-  let { planId, step, live, complaints, journalSeq, canReview }: Props = $props();
+  /** `live`: work on the step can still go on, so it can wait and be judged; its row names the `agent` then. */
+  type Props = { planId: string; step: PlanStep; live: boolean; agent: string | null; complaints: PlanComplaint[]; journalSeq: number; canReview: boolean };
+  let { planId, step, live, agent, complaints, journalSeq, canReview }: Props = $props();
 
   const waits = $derived(live ? [...step.waiting_on.steps, ...step.waiting_on.decisions] : []);
   const shas = $derived(step.result?.shas ?? []);
@@ -27,11 +27,12 @@
   {#if step.blocked_reason}<p class="[overflow-wrap:anywhere]"><span class="text-muted-foreground">Blocked:</span> {step.blocked_reason.text}</p>{/if}
   {#if waits.length}<p class="text-body-sm text-muted-foreground">Waits for {waits.join(", ")}</p>{/if}
   {#if step.drop_reason}<p class="[overflow-wrap:anywhere]"><span class="text-muted-foreground">Reason:</span> {step.drop_reason}</p>{/if}
-  {#if step.result?.summary || shas.length || step.branch}
+  {#if step.result?.summary || shas.length || step.branch || agent}
     <div>
       {#if step.result}<h3 class="section-label mb-1">Result</h3>{/if}
       {#if step.result?.summary}<WorkflowMarkdown text={step.result.summary} />{/if}
-      <ul class="fact-line mt-1 gap-y-1 text-body-sm text-muted-foreground" aria-label="Branch and commits">
+      <ul class="fact-line mt-1 gap-y-1 text-body-sm text-muted-foreground" aria-label="Agent, branch and commits">
+        {#if agent}<li class="[overflow-wrap:anywhere]">Agent {agent}</li>{/if}
         {#if step.branch}<li class="break-all">Branch <span class="font-mono text-caption">{step.branch}</span></li>{/if}
         {#each shas as sha (sha)}<li class="flex items-center gap-1">Commit <span class="font-mono text-caption">{shortSha(sha)}</span><CopyButton value={sha} variant="ghost" size="icon" class="-my-1 h-7 w-7" aria-label={`Copy ${shortSha(sha)}`} /></li>{/each}
       </ul>

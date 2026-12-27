@@ -119,6 +119,14 @@ describe("formatDateTime / formatTime", () => {
     assert.equal(formatRange(null, "2026-12-10T04:00:00Z", berlin), "");
   });
 
+  it("writes the date once when a span ends on the day it starts, as the reader's clock counts days", () => {
+    const berlin = { locale: "en-GB", timeZone: "Europe/Berlin" };
+    assert.equal(formatRange("2026-12-06T05:48:00Z", "2026-12-06T15:00:00Z", berlin), "6 Dec, 06:48 – 16:00 CET");
+    assert.equal(formatRange("2026-12-06T22:30:00Z", "2026-12-06T23:30:00Z", berlin), "6 Dec, 23:30 – 7 Dec, 00:30 CET");
+    assert.equal(formatRange("2026-10-24T23:00:00Z", "2026-10-25T05:00:00Z", berlin), "25 Oct, 01:00 CEST – 06:00 CET");
+    assert.equal(formatRange("2025-12-06T05:48:00Z", "2026-12-06T15:00:00Z", berlin), "6 Dec, 06:48 – 6 Dec, 16:00 CET");
+  });
+
   it("formats a time of day with its zone", () => {
     assert.equal(formatTime(AT, { locale: "en-GB", timeZone: "UTC" }), "20:18 UTC");
     assert.equal(formatTime(1_793_909_884, { locale: "en-GB", timeZone: "UTC" }), "20:18 UTC");

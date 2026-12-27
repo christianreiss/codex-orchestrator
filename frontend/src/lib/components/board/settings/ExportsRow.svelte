@@ -6,7 +6,6 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { CopyButton } from "#lib/components/ui/copy-button/index.ts";
   import { boardKeys, fetchExports } from "#lib/api/board.ts";
-  import { base } from "#lib/utils/base-path.ts";
   import { formatBytes } from "#lib/utils/format.ts";
   import { BoardSave } from "./board-save.svelte.ts";
 
@@ -30,7 +29,7 @@
         <li class="flex items-center gap-1 py-1" data-row>
           <p class="min-w-0 flex-1 text-body"><Timestamp value={row.created_at} /> <span class="text-body-sm text-muted-foreground">· {formatBytes(row.size_bytes)} · kept until <Timestamp value={row.expires_at} absolute /></span></p>
           <CopyButton value={row.sha256} variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground" aria-label="Copy SHA-256" title={`SHA-256 ${row.sha256}`} toastMessage="SHA-256 copied" />
-          <a class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`${base}${row.download}`} download aria-label="Download export" title="Download"><Download class="h-4 w-4" aria-hidden="true" /></a>
+          <a class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" href={row.download} download aria-label="Download export" title="Download"><Download class="h-4 w-4" aria-hidden="true" /></a>
         </li>
       {/each}
     </ul>

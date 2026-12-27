@@ -1,7 +1,7 @@
 ---
 title: Agent rules
-section: Admin workspace
-order: 160
+section: Knowledge
+order: 420
 summary: The AGENTS.md / CLAUDE.md every agent starts from: how far agents may go, what goes in, how they answer, and which version the hosts get.
 tags: [agents.md, claude.md, policy, instructions]
 sources: api/src/routes/admin/config/index.ts, api/src/routes/admin/settings/index.ts, api/src/services/agents.ts, api/src/services/agents-generation-mode.ts, api/src/services/agent-policy-profiles.ts, api/src/services/agent-security-levels.ts, api/src/services/agent-response-style.ts, api/src/services/agent-address-form.ts, api/src/services/model-tiers.ts, api/src/services/host-agents.ts, api/src/services/managed-agents-features.ts, api/src/security/route-capabilities.ts, frontend/src/routes/(library)/library/agent-rules/+page.svelte, frontend/src/lib/components/library/agent-rules/rules-doc.svelte.ts, frontend/src/lib/api/agents.ts, frontend/src/lib/api/agentPolicyProfiles.ts, frontend/src/lib/components/library/agent-rules/RulesControls.svelte, frontend/src/lib/components/library/agent-rules/RulesBehaviour.svelte, frontend/src/lib/components/library/agent-rules/RulesText.svelte, frontend/src/lib/components/library/agent-rules/HistorySheet.svelte
@@ -9,7 +9,7 @@ sources: api/src/routes/admin/config/index.ts, api/src/routes/admin/settings/ind
 
 **Agent rules** (`/library/agent-rules`, a tab of the **Library**) is the document every agent starts from. Codex hosts get it as `AGENTS.md`, Claude hosts as `CLAUDE.md`, Grok hosts as `~/.grok/AGENTS.md` and Kimi Code hosts as `AGENTS.md` in their private `KIMI_CODE_HOME`. The wrappers fetch it with `POST /sync/bootstrap`.
 
-The page shows the document as one host gets it. Beside it stands everything that shapes it; on a narrow window one line above the text sums that up and opens it. Point at a control and its text lights up. Point at a passage and the control behind it lights up. **Save agent rules** stores whatever you changed; the arrow beside it undoes what is not saved yet.
+The page shows the document as one host gets it. Beside it stands everything that shapes it; on a narrow window one line above the text sums that up and opens it. Point at a control and its text lights up. Point at a passage and the control behind it lights up. **Save agent rules** stores whatever you changed; the arrow beside it undoes what is not saved yet. If somebody else saved in the meantime, your draft stays and a line above the text offers **Show their version** and **Keep mine**.
 
 ## The document
 
@@ -43,7 +43,7 @@ Rules for one host only stand on that host's page as **Extra instructions**; see
 |---|---|
 | **Generated** (`managed`) | The parts you chose and your own instructions. |
 | **Manual** (`manual`) | The text you write yourself, starting from the one hosts get today. **Preview** shows how it reads. |
-| **Disabled** (`off`) | Only what is always part of it, your own instructions and what the server adds per host. |
+| **Off** (`off`) | Only what is always part of it, your own instructions and what the server adds per host. |
 
 Your choice of parts is kept and comes back when you switch back.
 
@@ -54,9 +54,9 @@ Every save is kept as a version (`POST /admin/agents/store`). **History & publis
 - **Make current** (`POST /admin/agents/revert`) stores it again as the newest version. If hosts were locked to another one, they get the latest again; the dialog says so.
 - **Lock hosts to #N** (`POST /admin/agents/serve`) keeps them on this version, whatever you save later.
 
-While hosts are locked, a line above the text says so and offers **Serve latest**. If you save in the meantime, it says which version was stored and which one hosts still get.
+While hosts are locked, a line above the text says so and offers **Serve latest**. The page keeps showing the newest version, and the info icon names both. If you save in the meantime, the line says which version was stored and which one hosts still get.
 
-**Versions to keep** (`POST /admin/agents/retention`) deletes the oldest ones beyond that number for good; 0 keeps every version. `AgentsService` (`api/src/services/agents.ts`) holds serve mode, latest version and the checksum hosts compare against together. The API can also delete a single version (`DELETE /admin/agents/versions/{id}`) and pin one host to a version (`POST /admin/hosts/{id}/agents-version`). The console offers neither, but the page of a pinned host says so and lets you clear the pin.
+**Versions to keep** (`POST /admin/agents/retention`) deletes the oldest ones beyond that number for good, and says how many before it does; 0 keeps every version. What hosts are locked to always stays. `AgentsService` (`api/src/services/agents.ts`) holds serve mode, latest version and the checksum hosts compare against together. The API can also delete a single version (`DELETE /admin/agents/versions/{id}`) and pin one host to a version (`POST /admin/hosts/{id}/agents-version`). The console offers neither, but the page of a pinned host says so and lets you clear the pin.
 
 ## Related settings
 

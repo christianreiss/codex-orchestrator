@@ -223,8 +223,8 @@ export function turnMeta(turn: Extract<Turn, { type: "chatty" }>, events: readon
 }
 
 const REASONS: Record<string, string> = {
-  chatty_disabled: "Chatty is switched off",
-  engine_disabled: "this engine is switched off",
+  chatty_disabled: "Chatty is off",
+  engine_disabled: "this engine is off",
   verified_account_required: "no verified account",
   credential_expired: "its sign-in has expired",
   canonical_auth_unavailable: "no usable sign-in",

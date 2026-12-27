@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { QuotaStop } from "../../api/quota-stops";
 
 const mod: string = "./quota-stops.ts";
-const { quotaStopLastError, quotaStopLimit, quotaStopWindowText, quotaStopResumePlan } = (await import(mod)) as typeof import("./quota-stops");
+const { quotaStopFolder, quotaStopLastError, quotaStopLimit, quotaStopWindowText, quotaStopResumePlan } = (await import(mod)) as typeof import("./quota-stops");
 
 const stop = (patch: Partial<QuotaStop> = {}): QuotaStop => ({
   id: "s1", state: "open", version: 1, engine: "claude", host: { id: 1, fqdn: "h.example" }, agent: { address: "agent:x", launch_name: null },
@@ -23,6 +23,11 @@ describe("quota stops in words", () => {
     assert.equal(quotaStopLimit(stop({ window: "long", account: null })), "the weekly limit");
     assert.equal(quotaStopWindowText(stop()), "5-hour limit: the provider refused a turn");
     assert.equal(quotaStopWindowText(stop({ window: "long", proof: "reading" })), "weekly limit: the reading was at 100%");
+  });
+  it("names the folder it worked in, and nothing where none is known", () => {
+    assert.equal(quotaStopFolder(stop({ cwd: "/home/ada/projects/shop/" })), "shop");
+    assert.equal(quotaStopFolder(stop({ cwd: "/" })), "");
+    assert.equal(quotaStopFolder(stop({ cwd: null })), "");
   });
   it("tells a remote resume from a command to run by hand", () => {
     assert.equal(quotaStopResumePlan(stop()).remote, true);

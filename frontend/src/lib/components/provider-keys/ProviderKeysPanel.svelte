@@ -273,7 +273,7 @@
     {#if query.isError}<StateBlock state="stale" cause={query.error} message="Could not refresh the provider keys" onRetry={() => void query.refetch()} busy={query.isFetching} />{/if}
     {#if off}
       <section id={`provider-${off.provider}`} class="scroll-mt-20" aria-label={`${off.label} keys`}>
-        <StateBlock state="disabled" message={`${engineLabel(off.engine)} is switched off`} description={`So no ${off.label} key can be used.${storedOff ? ` ${storedOff} stored ${storedOff === 1 ? "key is" : "keys are"} kept.` : ""}`}>
+        <StateBlock state="disabled" message={`${engineLabel(off.engine)} is off`} description={`So no ${off.label} key can be used.${storedOff ? ` ${storedOff} stored ${storedOff === 1 ? "key is" : "keys are"} kept.` : ""}`}>
           {#snippet action()}<Button variant="outline" href={resolve("engines")}>Open Engines</Button>{/snippet}
         </StateBlock>
       </section>

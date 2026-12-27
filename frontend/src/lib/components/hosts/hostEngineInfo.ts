@@ -54,7 +54,7 @@ export function hostEngineInfo(host: HostDetail, disabledEngines: readonly strin
   }
 
   for (const engine of assigned.filter((e) => disabledEngines.includes(e))) {
-    notes.push({ id: `${engine}-fleet-off`, text: `${engineLabel(engine)} is switched off fleet-wide, so this host does not run or sync it` });
+    notes.push({ id: `${engine}-fleet-off`, text: `${engineLabel(engine)} is off, so this host does not run or sync it` });
   }
   return notes;
 }

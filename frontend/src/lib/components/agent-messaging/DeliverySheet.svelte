@@ -29,8 +29,10 @@
   const report = $derived(message && taskReport(message));
   const actions = $derived(!!message && (message.needs_fresh_start === true || message.redrivable === true));
   const ended = $derived(message && (message.completed_at ?? message.dead_at ?? message.ambiguous_at ?? message.expired_at ?? message.canceled_at));
-  const related = (id: string) => resolve(`agent-messaging?view=deliveries&message_id=${id}`);
 </script>
+
+<!-- The other message opens in the list behind the sheet. -->
+{#snippet related(id: string, text: string)}<a class="link" href={resolve(`agent-messaging?view=deliveries&message_id=${id}`)} onclick={onClose}>{text}</a>{/snippet}
 
 <Sheet.Root {open} onOpenChange={(next) => { if (!next) onClose(); }}>
   <Sheet.Content side="right" class="flex w-full flex-col gap-6 sm:max-w-xl">
@@ -59,9 +61,9 @@
         <Fact label="Kind">{kindWords(message.kind)}<span class="text-muted-foreground">, {message.delivery_class ?? "information"}, {formatBytes(message.content_bytes)}</span></Fact>
         {#if message.kind === "presence_notice"}<Fact label="Meant for">The sender's current session; it asks for no reply</Fact>{/if}
         {#if message.last_error_code}<Fact label="Error code"><span class="font-mono text-body-sm [overflow-wrap:anywhere]">{#each message.last_error_code.split(/(?<=_)/) as part, index (index)}{part}<wbr />{/each}</span></Fact>{/if}
-        {#if message.kind === "digest"}<Fact label="Digest"><a class="link" href={related(message.id)}>Show the original messages</a></Fact>{/if}
-        {#if message.digest_id}<Fact label="Digest"><a class="link" href={related(message.digest_id)}>Show the digest it came in</a><span class="block text-body-sm text-muted-foreground">Delivered in a digest does not mean read.</span></Fact>{/if}
-        {#if message.superseded_by_id}<Fact label="Replaced by"><a class="link" href={related(message.superseded_by_id)}>Show the newer message</a></Fact>{/if}
+        {#if message.kind === "digest"}<Fact label="Digest">{@render related(message.id, "Show the original messages")}</Fact>{/if}
+        {#if message.digest_id}<Fact label="Digest">{@render related(message.digest_id, "Show the digest it came in")}<span class="block text-body-sm text-muted-foreground">Delivered in a digest does not mean read.</span></Fact>{/if}
+        {#if message.superseded_by_id}<Fact label="Replaced by">{@render related(message.superseded_by_id, "Show the newer message")}</Fact>{/if}
         <Fact label="Conversation">Message {message.sequence}{" · "}<button type="button" class="link" onclick={() => onConversation(message.conversation_id)}>Show all its messages</button></Fact>
         <Fact label="Message id"><span class="flex items-start gap-1"><span class="min-w-0 break-all font-mono text-body-sm">{message.id}</span><CopyButton value={message.id} variant="ghost" size="icon-sm" class="-my-1.5 shrink-0" aria-label="Copy message id" toastMessage="Message id copied" /></span></Fact>
       </Facts>

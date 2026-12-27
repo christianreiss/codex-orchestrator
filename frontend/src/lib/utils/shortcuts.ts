@@ -16,12 +16,14 @@ export interface ShortcutMap {
   Escape?: ShortcutHandler;
 }
 
-function isTypingInField(target: EventTarget | null): boolean {
+/** A letter picks an entry in a select, a list or a menu, and a dialog keeps its keys to itself. */
+const OWN_KEYS = ["combobox", "listbox", "menu", "dialog", "alertdialog"].map((role) => `[role="${role}"]`).join(",");
+
+function takesKeys(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (target.isContentEditable) return true;
-  return false;
+  return target.isContentEditable || target.closest(OWN_KEYS) !== null;
 }
 
 export function bindGlobalShortcuts(map: ShortcutMap): () => void {
@@ -33,7 +35,7 @@ export function bindGlobalShortcuts(map: ShortcutMap): () => void {
       map.Escape?.(event);
       return;
     }
-    if (isTypingInField(event.target)) return;
+    if (takesKeys(event.target)) return;
     if (event.key === "?" && map["?"]) {
       event.preventDefault();
       map["?"](event);
