@@ -1328,8 +1328,9 @@ Git Director registrations require absolute worktree, repository and common-dire
 
 With Agent Messaging enabled, each new managed Codex, Claude, Grok or Kimi launch
 gets a random free German female given name from the server's pre-filled pool
-of 664 names (including Claudia, Tanja, Jessica and Paula). Allocation is
-transactional and idempotent for a launch ID. The session title is
+of 664 names (including Claudia, Tanja, Jessica and Paula).
+A new name is not one that could be mistaken, by eye or ear, for a name another agent holds (Rosalie and Rosalia), unless no other free name is left.
+Allocation is transactional and idempotent for a launch ID. The session title is
 `(Claudia) Task title`; the task title is preserved separately.
 
 New conversations receive a name; resuming the same native transcript restores

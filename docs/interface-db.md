@@ -259,6 +259,7 @@ Git Director worktree status `superseded` retains an obsolete host/path-to-clone
 `agent_name_pool` holds 664 pre-filled German names, an ASCII normalized
 `name_key` and the most recent assigned launch ID. Allocation runs inside the owner command
 that registers the session or address.
+A new name is not one that could be mistaken, by eye or ear, for a name another agent holds (Rosalie and Rosalia), unless no other free name is left.
 `agent_name_leases` preserves each name assignment, agent address UUID, start,
 end and 24-hour quarantine deadline independently of session retention.
 `agent_sessions.launch_name` keeps historical titles stable;

@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { agentNameLeases } from '../../db/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
+import { confusableNames } from '../../services/agent-messaging/name-distinctness.js';
 import { AGENT_NAME_COOLDOWN_SECONDS, agentNameKey } from '../../services/agent-messaging/names.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
 import { EXTERNAL_ROLE } from '../../services/internal-hosts.js';
@@ -86,6 +87,8 @@ export function stageLaunchName(
   now: string,
   outcome?: { renamedFrom?: string },
   fixedName?: string | null,
+  /** A name taken earlier in this mutation that the draft does not show yet. */
+  justTaken?: string,
 ): string | null {
   const { draft } = context;
   const session = draft.table('agentSessions').get(sessionId);
@@ -161,7 +164,34 @@ export function stageLaunchName(
       return owner && !stateOf(owner).reserved;
     });
     if (!free.length) return null;
-    slot = free[randomInt(free.length)]!;
+    // Prefer a name nobody can mistake for one another agent holds: first among
+    // all reserved names, then among those in use now; never fail because of it.
+    const held: { name: string; active: boolean }[] = [
+      ...pool.flatMap((row) => {
+        const owner = ownerOf(row);
+        if (!owner || owner.sessionId === sessionId || owner.addressId === addressId) return [];
+        const state = stateOf(owner);
+        return state.reserved ? [{ name: owner.name, active: !state.endedAt }] : [];
+      }),
+      ...[
+        ...addresses
+          .filter((row) => row.id !== addressId && row.displayAlias)
+          .map((row) => row.displayAlias!.replace(/^agent:/, '')),
+        ...externalNameHolders(addresses)
+          .filter((row) => row.id !== addressId)
+          .map((row) => row.launchName!),
+        ...standingNameHolders(draft)
+          .filter((row) => row.addressId !== addressId)
+          .map((row) => row.name),
+        ...(justTaken ? [justTaken] : []),
+      ].map((name) => ({ name, active: true })),
+    ];
+    const unlike = (names: typeof held) =>
+      free.filter((candidate) => !names.some((other) => confusableNames(candidate.name, other.name)));
+    let choice = unlike(held);
+    if (!choice.length) choice = unlike(held.filter((other) => other.active));
+    if (!choice.length) choice = free;
+    slot = choice[randomInt(choice.length)]!;
   }
   const previous = ownerOf(slot!);
   if (previous) {
@@ -285,7 +315,7 @@ function stageFixedName(
   if (renamed) {
     // The pool slot already points at the client, so the holder's resume logic
     // sees its name taken and picks a fresh one (or none when the pool is dry).
-    const replacement = stageLaunchName(context, renamed.sessionId, renamed.addressId, now, {});
+    const replacement = stageLaunchName(context, renamed.sessionId, renamed.addressId, now, {}, null, name);
     stageUpdate(context, 'agentSessions', renamed.sessionId, { launchName: replacement });
     stageUpdate(context, 'agentBusAddresses', renamed.addressId, { launchName: replacement });
   }
