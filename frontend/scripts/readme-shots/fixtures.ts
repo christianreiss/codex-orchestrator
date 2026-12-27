@@ -957,9 +957,9 @@ export function adminFixture(pathname: string, search: URLSearchParams, options:
       return { engine: "grok", model: "grok-4.7", reasoning_effort: null, catalog: [{ model: "grok-4.7", persistent_efforts: [], default_effort: null }] };
     case "/admin/model-defaults/kimi":
       return { engine: "kimi", model: "k3", reasoning_effort: "high", catalog: [{ model: "k3", persistent_efforts: ["low", "high", "max"], default_effort: "high" }] };
-    case "/admin/versions/check":
+    case "/admin/versions":
       return {
-        available_client: { version: CODEX, updated_at: ago(720), source: "github" },
+        available_client: { version: CODEX, fetched_at: ago(720) },
         versions: { client_version: CODEX, client_version_enforce_exact: false },
         kimi_available_client: { version: KIMI },
         kimi_versions: { client_version: KIMI, client_version_enforce_exact: false },

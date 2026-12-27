@@ -554,7 +554,7 @@ Admin routes:
     - `week_partition` one of `off|5|7` (stored as `0|5|7`, default `0`).
   - Prune policy: `POST /admin/prune-policy` (`inactivity_days` clamped `0..60`); `POST /admin/prune-policy/preview` counts the hosts a shorter window would remove, and the console asks with it first.
   - Fleet codex version lock: `POST /admin/codex-version` (`latest|auto` clears lock, or strict `x.y.z`).
-  - Version refresh: `POST /admin/versions/check`.
+  - Fleet versions and newest releases: `GET /admin/versions`. Version refresh: `POST /admin/versions/check`.
 - **Runner**:
   - Status: `GET /admin/runner` (enabled/url/base/timeout, last check/ok/fail, state, boot id, 24h counts, last validation/store log, canonical auth metadata).
   - Manual run: `POST /admin/runner/run` for Codex, `run-claude`, `run-grok` and `run-kimi` for the others (no body fields; runs the canonical verification pipeline and reports `verdict` / `applied` / digests).

@@ -28,7 +28,7 @@ export function useQueryClient() {
       invalidations.push(filters.queryKey);
     },
     setQueryData(queryKey, update) {
-      stored.push([queryKey, update({ enabled: false, kept: true })]);
+      stored.push([queryKey, typeof update === "function" ? update({ enabled: false, kept: true }) : update]);
     },
   };
 }
@@ -128,7 +128,7 @@ const KEYS = {
   claudeSettings: ["settings", "claude-settings"],
   modelDefaultsCodex: ["settings", "model-defaults", "codex"],
   modelDefaultsClaude: ["settings", "model-defaults", "claude"],
-  versionsCheck: ["settings", "versions-check"],
+  versions: ["settings", "versions"],
   reverseDns: ["settings", "reverse-dns"],
   autoUpdate: ["settings", "auto-update"],
   launchPicker: ["settings", "launch-picker"],
@@ -230,9 +230,9 @@ const QUERY_CASES: QueryCase[] = [
   {
     name: "versionsQuery",
     build: () => asQuery(settings.versionsQuery()),
-    queryKey: KEYS.versionsCheck,
-    method: "POST",
-    path: "/admin/versions/check",
+    queryKey: KEYS.versions,
+    method: "GET",
+    path: "/admin/versions",
   },
   {
     name: "reverseDnsQuery",
@@ -426,7 +426,7 @@ const MUTATION_CASES: MutationCase[] = [
     build: (opts) => asMutation(settings.versionsCheckMutation(opts)),
     variables: undefined,
     request: { method: "POST", path: "/admin/versions/check", body: undefined },
-    invalidates: [KEYS.versionsCheck],
+    invalidates: [KEYS.versions],
   },
   {
     name: "engineVersionMutation",
@@ -438,7 +438,7 @@ const MUTATION_CASES: MutationCase[] = [
       path: "/admin/claude/version",
       body: { selection: "1.2.3" },
     },
-    invalidates: [KEYS.versionsCheck],
+    invalidates: [KEYS.versions],
   },
   {
     name: "engineVersionMutation",
@@ -450,7 +450,7 @@ const MUTATION_CASES: MutationCase[] = [
       path: "/admin/grok/version",
       body: { selection: "1.0.46" },
     },
-    invalidates: [KEYS.versionsCheck],
+    invalidates: [KEYS.versions],
   },
   {
     name: "engineVersionMutation",
@@ -462,7 +462,7 @@ const MUTATION_CASES: MutationCase[] = [
       path: "/admin/kimi/version",
       body: { selection: "2.5.3" },
     },
-    invalidates: [KEYS.versionsCheck],
+    invalidates: [KEYS.versions],
   },
   {
     name: "reverseDnsMutation",
@@ -557,7 +557,7 @@ const MUTATION_CASES: MutationCase[] = [
       path: "/admin/codex-version",
       body: { selection: "latest" },
     },
-    invalidates: [KEYS.versionsCheck],
+    invalidates: [KEYS.versions],
   },
 ];
 
@@ -579,10 +579,8 @@ describe("query builders", () => {
     });
   }
 
-  it("reads every engine's version under the one shared key", () => {
-    // The shared key is only safe because the read does not re-trigger the
-    // forced upstream probe on a stale remount.
-    assert.equal(asQuery(settings.versionsQuery()).staleTime, Infinity);
+  it("only reads: a query that stores something is announced as a change and starts itself again", () => {
+    for (const { name, method } of QUERY_CASES) assert.equal(method, "GET", name);
   });
 });
 
@@ -618,6 +616,15 @@ describe("an on/off setting", () => {
     stored.length = 0;
     asMutation(settings.autoUpdateMutation({})).onSuccess?.({ enabled: true }, true, undefined);
     assert.deepEqual(stored, [[["settings", "auto-update"], { enabled: true, kept: true }]]);
+  });
+});
+
+describe("the update check", () => {
+  it("shows what it found at once", () => {
+    stored.length = 0;
+    const found = { available_client: { version: "0.181.0" } };
+    asMutation(settings.versionsCheckMutation({})).onSuccess?.(found, undefined, undefined);
+    assert.deepEqual(stored, [[KEYS.versions, found]]);
   });
 });
 
@@ -699,8 +706,8 @@ describe("module surface", () => {
     "subagentModelSelectionQueryKey",
     "engineVersionMutation",
     "versionsCheckMutation",
-    "versionsCheckQueryKey",
     "versionsQuery",
+    "versionsQueryKey",
   ];
 
   it("exports exactly the documented surface", () => {

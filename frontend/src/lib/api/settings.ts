@@ -245,24 +245,19 @@ export function modelDefaultsMutation(
 
 /* ─────────────────── 3c. Engine versions ─────────────────── */
 
-// `/admin/versions/check` is a side-effecting POST that force-probes every
-// engine's upstream release in a single call (bypassing the 1h settings
-// cache), so every engine's version section reads one query under one key and
-// a long staleTime -- otherwise each would independently re-trigger the same
-// forced upstream lookup on every stale remount. An explicit re-check
-// refetches it; versionsCheckMutation is for callers that do not read it.
-export const versionsCheckQueryKey = ["settings", "versions-check"] as const;
+// One answer for all four engines: the fleet's version choice and the newest release the server knows.
+// The query only reads. It runs again whenever a setting changes, and a check stores its result as one:
+// while the query itself was the check, an open Engines page checked without end (2026-12-27).
+export const versionsQueryKey = ["settings", "versions"] as const;
 
-/** Asks the release sources, so the server allows it to `settings.manage` only; everybody else reads the overview's copy. */
-export function versionsQuery(allowed: () => boolean = () => true) {
+export function versionsQuery() {
   return createQuery<CodexVersionsCheckResult>(() => ({
-    queryKey: versionsCheckQueryKey,
-    queryFn: () => api.post<CodexVersionsCheckResult>("/admin/versions/check"),
-    staleTime: Infinity,
-    enabled: allowed(),
+    queryKey: versionsQueryKey,
+    queryFn: () => api.get<CodexVersionsCheckResult>("/admin/versions"),
   }));
 }
 
+/** Asks every engine's release source now. The answer has the shape of the read, so it is on screen at once. */
 export function versionsCheckMutation(
   opts: MutationOpts<CodexVersionsCheckResult, void> = {},
 ) {
@@ -270,8 +265,12 @@ export function versionsCheckMutation(
   return createMutation<CodexVersionsCheckResult, Error, void>(() => ({
     mutationFn: () => api.post<CodexVersionsCheckResult>("/admin/versions/check"),
     ...opts,
+    onSuccess: (found, ...rest) => {
+      qc.setQueryData<CodexVersionsCheckResult>(versionsQueryKey, found);
+      return opts.onSuccess?.(found, ...rest);
+    },
     onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: versionsCheckQueryKey });
+      void qc.invalidateQueries({ queryKey: versionsQueryKey });
       opts.onSettled?.(...args);
     },
   }));
@@ -297,7 +296,7 @@ export function engineVersionMutation(
       api.post<ClaudeVersionLockValue>(ENGINE_VERSION_ENDPOINT[engine], { selection }),
     ...opts,
     onSettled: (...args) => {
-      void qc.invalidateQueries({ queryKey: versionsCheckQueryKey });
+      void qc.invalidateQueries({ queryKey: versionsQueryKey });
       opts.onSettled?.(...args);
     },
   }));

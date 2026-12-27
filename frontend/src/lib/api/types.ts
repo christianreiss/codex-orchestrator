@@ -1290,29 +1290,29 @@ export interface CodexVersionsSummary {
   [key: string]: unknown;
 }
 
+/** An engine's newest release as the server knows it. */
+export interface KnownRelease {
+  version?: string | null;
+  url?: string | null;
+  /** When the release source last answered. */
+  fetched_at?: string | null;
+  /** In the answer to a check: the source gave none, so this is what was known before. */
+  cached?: boolean;
+  /** The source has not answered for hours. */
+  stale?: boolean;
+  [key: string]: unknown;
+}
+
+/** The fleet's version choice and the newest release of every engine; null while a source never answered. */
 export interface CodexVersionsCheckResult {
-  available_client: {
-    version?: string | null;
-    updated_at?: string | null;
-    source?: string | null;
-    /** The last lookup that answered; `cached` says that a later one did not. */
-    fetched_at?: string | null;
-    cached?: boolean;
-    [key: string]: unknown;
-  };
+  available_client: KnownRelease | null;
   versions: CodexVersionsSummary;
-  claude_available_client?: {
-    version?: string | null;
-    url?: string | null;
-    fetched_at?: string | null;
-    cached?: boolean;
-    [key: string]: unknown;
-  } | null;
+  claude_available_client?: KnownRelease | null;
   claude_versions?: CodexVersionsSummary | null;
-  grok_versions?: CodexVersionsCheckResult["claude_versions"];
-  kimi_versions?: CodexVersionsCheckResult["claude_versions"];
-  grok_available_client?: CodexVersionsCheckResult["claude_available_client"];
-  kimi_available_client?: CodexVersionsCheckResult["claude_available_client"];
+  grok_available_client?: KnownRelease | null;
+  grok_versions?: CodexVersionsSummary | null;
+  kimi_available_client?: KnownRelease | null;
+  kimi_versions?: CodexVersionsSummary | null;
 }
 
 // users feature ↓

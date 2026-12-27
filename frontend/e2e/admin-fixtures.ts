@@ -506,9 +506,10 @@ export function fixture(pathname: string): Record<string, unknown> {
         reasoning_effort: "high",
         catalog: [{ model: "claude-opus-4-1", persistent_efforts: ["medium", "high"], default_effort: "high" }],
       };
+    case "/admin/versions":
     case "/admin/versions/check":
       return {
-        available_client: { version: "0.125.0", updated_at: "2026-08-01T08:00:00Z", source: "github" },
+        available_client: { version: "0.125.0", fetched_at: "2026-08-01T08:00:00Z" },
         versions: {
           client_version: "0.125.0",
           client_version_enforce_exact: false,

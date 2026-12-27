@@ -223,6 +223,7 @@ GET /admin/transfers/:id/events
 GET /admin/transfers/state
 GET /admin/users
 GET /admin/users/roles
+GET /admin/versions
 GET /admin/watchdogs
 GET /admin/watchdogs/:id
 GET /admin/workflow-definitions
@@ -491,6 +492,7 @@ HEAD /admin/transfers/:id/events
 HEAD /admin/transfers/state
 HEAD /admin/users
 HEAD /admin/users/roles
+HEAD /admin/versions
 HEAD /admin/watchdogs
 HEAD /admin/watchdogs/:id
 HEAD /admin/workflow-definitions

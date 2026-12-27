@@ -7,18 +7,16 @@ export interface EngineVersionConfig {
   example: string;
   /** Oldest version the fleet accepts, when the engine has one; an older saved pin is raised to it. */
   minVersion?: string;
-  /** Where `POST /admin/versions/check` reports the stored choice and the newest release. */
+  /** Where `GET /admin/versions` reports the stored choice and the newest release. */
   summary: Extract<keyof CodexVersionsCheckResult, `${string}versions`>;
   available: Extract<keyof CodexVersionsCheckResult, `${string}available_client`>;
-  /** Prefix of the engine's fields in the overview's `versions`. */
-  overview: string;
 }
 
 export const ENGINE_VERSION_CONFIG: Record<VersionEngine, EngineVersionConfig> = {
-  codex: { example: "0.180.0", summary: "versions", available: "available_client", overview: "cdx" },
-  claude: { example: "2.1.358", summary: "claude_versions", available: "claude_available_client", overview: "claude" },
-  grok: { example: "1.0.50", minVersion: "1.0.50", summary: "grok_versions", available: "grok_available_client", overview: "grok" },
-  kimi: { example: "2.5.3", minVersion: "2.5.3", summary: "kimi_versions", available: "kimi_available_client", overview: "kimi" },
+  codex: { example: "0.180.0", summary: "versions", available: "available_client" },
+  claude: { example: "2.1.358", summary: "claude_versions", available: "claude_available_client" },
+  grok: { example: "1.0.50", minVersion: "1.0.50", summary: "grok_versions", available: "grok_available_client" },
+  kimi: { example: "2.5.3", minVersion: "2.5.3", summary: "kimi_versions", available: "kimi_available_client" },
 };
 
 export type VersionPolicy = {

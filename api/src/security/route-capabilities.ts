@@ -382,6 +382,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/reverse-dns': cap('settings.manage'),
   'POST /admin/theme': cap('settings.manage'),
   'POST /admin/toasts': cap('settings.manage'),
+  'GET /admin/versions': cap('settings.read'),
   'POST /admin/versions/check': cap('settings.manage'),
   'GET /admin/communicator/api-version': cap('settings.read'),
   'POST /admin/communicator/api-version': cap('settings.manage'),

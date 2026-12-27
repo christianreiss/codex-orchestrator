@@ -5,9 +5,9 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { resolve } from "$app/paths";
   import { engineInstallCounts, overviewQuery } from "#lib/api/overview.ts";
-  import { autoUpdateQuery, engineVersionMutation, versionsCheckQueryKey, versionsQuery, type VersionEngine } from "#lib/api/settings.ts";
+  import { autoUpdateQuery, engineVersionMutation, versionsCheckMutation, versionsQuery, versionsQueryKey, type VersionEngine } from "#lib/api/settings.ts";
   import type { CodexVersionsCheckResult } from "#lib/api/types.ts";
-  import { DraftGuard, EditorForm, IconAction, ListRow, RowList, SegmentedControl, SettingsGroup, SettingsRow, Timestamp } from "#lib/components/page/index.ts";
+  import { DraftGuard, EditorForm, IconAction, ListRow, ReadOnly, RowList, SegmentedControl, SettingsGroup, SettingsRow, Timestamp } from "#lib/components/page/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
@@ -22,7 +22,8 @@
   const label = engineLabel(which);
   const canManage = $derived($authStore.can("settings.manage"));
   const qc = useQueryClient();
-  const query = versionsQuery(() => canManage);
+  const query = versionsQuery();
+  const check = versionsCheckMutation();
   const overview = overviewQuery();
   const autoUpdate = autoUpdateQuery();
 
@@ -47,24 +48,20 @@
 
   const save = engineVersionMutation(which, {
     onSuccess: (lock) => {
-      // On screen at once: the read that confirms it asks the release sources first and takes a while.
+      // On screen at once, not only with the read that confirms it.
       const pin = lock?.locked_version ?? null;
-      qc.setQueryData<CodexVersionsCheckResult>(versionsCheckQueryKey, (data) => data && {
+      qc.setQueryData<CodexVersionsCheckResult>(versionsQueryKey, (data) => data && {
         ...data, [cfg.summary]: { ...data[cfg.summary], client_version_lock: pin, client_version_enforce_exact: pin !== null, ...(pin ? {} : { client_version: "latest" }) },
       });
       adopt(pin ?? "latest");
     },
   });
 
-  const release = $derived.by(() => {
-    const checked = query.data?.[cfg.available];
-    if (checked?.version) return { version: checked.version, at: checked.fetched_at ?? checked.updated_at as string | null | undefined, failing: Boolean(checked.cached) };
-    const known = overview.data?.versions;
-    return {
-      version: known?.[`${cfg.overview}_version_available`] as string | null | undefined,
-      at: known?.[`${cfg.overview}_version_checked_at`] as string | null | undefined,
-      failing: Boolean(known?.[`${cfg.overview}_version_stale`]),
-    };
+  const release = $derived(query.data?.[cfg.available] ?? null);
+  /** The source has not answered for hours, or not to the check pressed here: an answer would have moved the time. */
+  const unanswered = $derived.by(() => {
+    const found = check.data?.[cfg.available];
+    return Boolean(release?.stale || (found?.cached && found.fetched_at === release?.fetched_at));
   });
 
   const hosts = (n: number) => `${n} ${n === 1 ? "host" : "hosts"}`;
@@ -74,7 +71,7 @@
   const coverage = $derived(installed === null || total === null ? (overview.isPending ? "Loading…" : "Not available") : total ? `On ${installed} of ${hosts(total)}` : "No hosts yet");
   /** The versions they report, most hosts first. */
   const reports = $derived(overview.data?.version_distribution?.[which]?.filter((item) => item.version !== "unknown") ?? []);
-  const target = $derived(policy?.mode === "latest" ? release.version : policy?.version);
+  const target = $derived(policy?.mode === "latest" ? release?.version : policy?.version);
   const behind = (reported: string) => Boolean(target) && (policy?.mode === "exact" ? reported !== target : !supportsCli(reported, target));
   const off = $derived(reports.filter((item) => behind(item.version)).reduce((sum, item) => sum + item.count, 0));
   const word = $derived(policy?.mode === "exact" ? "on another version" : "behind");
@@ -93,6 +90,7 @@
 
 {#snippet editor()}
   {#if policy}
+    {#if !canManage}<ReadOnly needs="settings.manage" />{/if}
     <EditorForm label="{label} fleet version" onSave={() => save.mutate(draft)} onReset={() => { adopt(stored ?? ""); save.reset(); }} {dirty} {valid} conflict={dirty && stored !== baseline}
       disabled={!canManage} pending={save.isPending} saved={save.isSuccess} error={save.error}>
       <SegmentedControl label="Fleet version" value={mode ?? ""} options={[{ value: "latest", label: "Latest" }, { value: "exact", label: "Pinned" }]}
@@ -109,9 +107,9 @@
 <DraftGuard {dirty} preserveOnSamePath />
 <SettingsGroup id="{which}-version" title="Version">
   <SettingsRow
-    label="Fleet version" value={policy?.text ?? (!canManage ? "No access" : query.isLoading ? "Loading…" : "Not available")} {dirty} disabled={!policy}
+    label="Fleet version" value={policy?.text ?? (query.isPending ? "Loading…" : "Not available")} {dirty} disabled={!policy}
     error={query.isError && !policy ? `Could not load the fleet version: ${query.error.message}` : null} onRetry={() => void query.refetch()} retryLabel="Retry version selection"
-    children={canManage || policy ? editor : undefined}
+    children={editor}
   >
     {#snippet info()}
       <p>Latest installs every new release. A pinned version is installed exactly, also over a newer one.</p>
@@ -128,16 +126,16 @@
     children={reports.length ? versions : undefined}
   />
 
-  <SettingsRow label="Newest release" error={query.isError && policy ? `The check failed: ${query.error.message}` : null}>
+  <SettingsRow label="Newest release" error={check.isError ? `The check failed: ${check.error.message}` : null}>
     {#snippet note()}
       <p class="text-body-sm text-muted-foreground" aria-live="polite">
-        {#if query.isFetching}Checking…{:else if release.at}{release.failing ? "Found" : "Checked"} <Timestamp value={release.at} live />{release.failing ? "; the last check got no answer" : ""}{:else if !overview.isPending}Not checked yet{/if}
+        {#if check.isPending}Checking…{:else if release?.fetched_at}{unanswered ? "Found" : "Checked"} <Timestamp value={release.fetched_at} live />{unanswered ? "; the last check got no answer" : ""}{:else if query.isSuccess}{check.isSuccess ? "The check got no answer" : "Not checked yet"}{/if}
       </p>
     {/snippet}
     {#snippet control()}
-      <span class="font-mono text-body-sm text-muted-foreground">{release.version ?? "—"}</span>
+      <span class="font-mono text-body-sm text-muted-foreground">{release?.version ?? "—"}</span>
       {#if canManage}
-        <IconAction label="Check for updates" size="sm" onclick={() => { if (!query.isFetching) void query.refetch(); }}><RefreshCw class={query.isFetching ? "animate-spin" : ""} aria-hidden="true" /></IconAction>
+        <IconAction label="Check for updates" size="sm" onclick={() => { if (!check.isPending) check.mutate(); }}><RefreshCw class={check.isPending ? "animate-spin" : ""} aria-hidden="true" /></IconAction>
       {/if}
     {/snippet}
   </SettingsRow>

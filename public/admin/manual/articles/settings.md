@@ -98,7 +98,7 @@ New managed starts and API requests that name an older model get the newest of i
 
 **Fleet version** is **Latest** or a **Pinned** version. **Installed** says what the hosts report, **Newest release** what the provider offers, and **Check for updates** asks the provider now.
 
-A pin is set with `POST /admin/codex-version`, `POST /admin/claude/version`, `POST /admin/grok/version` or `POST /admin/kimi/version` and `{ selection }`: a version, or `latest` to remove the pin. The answer holds `locked_version` and `locked_at`. A Codex pin below 0.125.0 is raised to it; Grok needs at least 1.0.50 and Kimi Code at least 2.5.3. `POST /admin/versions/check` asks all providers for new releases. None of these has a GET.
+A pin is set with `POST /admin/codex-version`, `POST /admin/claude/version`, `POST /admin/grok/version` or `POST /admin/kimi/version` and `{ selection }`: a version, or `latest` to remove the pin. The answer holds `locked_version` and `locked_at`. A Codex pin below 0.125.0 is raised to it; Grok needs at least 1.0.50 and Kimi Code at least 2.5.3. `GET /admin/versions` returns the choice and the newest known release of every engine, `POST /admin/versions/check` asks all providers for new releases.
 
 ### Codex options
 

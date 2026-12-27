@@ -194,6 +194,7 @@
       "GET /admin/transfers/:id/content",
       "GET /admin/transfers/:id/events",
       "GET /admin/transfers/state",
+      "GET /admin/versions",
       "PATCH /admin/memories/:scope/:recordId",
       "PATCH /admin/secrets/:id",
       "POST /admin/accounts",

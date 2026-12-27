@@ -24,10 +24,12 @@ import {
   coerceCodexVersionToMinimum,
   GROK_MIN_CLIENT_VERSION,
   KIMI_MIN_CLIENT_VERSION,
+  isClientVersionStale,
   isSemanticVersion,
   isSupportedGrokVersion,
   isSupportedKimiVersion,
   normalizeVersion,
+  type AvailableRelease,
 } from '../../../services/client-versions.js';
 import {
   COMMUNICATOR_API_VERSION,
@@ -621,29 +623,36 @@ export async function registerAdminSettingsRoutes(
     return ok(state);
   });
 
-  // ── versions/check ────────────────────────────────────────────────────────
-  app.post('/admin/versions/check', { preHandler: app.requireAdmin }, async () => {
+  // ── versions ──────────────────────────────────────────────────────────────
+  /** Every engine's stored version choice and the newest release known; `ask` goes to the release sources first. */
+  const versionsReport = async (ask: boolean) => {
     const [availableCodex, availableClaude, availableGrok, availableKimi, summaryCodex, summaryClaude, summaryGrok, summaryKimi] = await Promise.all([
-      clientVersions.availableClientVersion(true, 'codex'),
-      clientVersions.availableClientVersion(true, 'claude'),
-      clientVersions.availableClientVersion(true, 'grok'),
-      clientVersions.availableClientVersion(true, 'kimi'),
+      clientVersions.availableClientVersion(ask, 'codex'),
+      clientVersions.availableClientVersion(ask, 'claude'),
+      clientVersions.availableClientVersion(ask, 'grok'),
+      clientVersions.availableClientVersion(ask, 'kimi'),
       clientVersions.versionSummary('codex'),
       clientVersions.versionSummary('claude'),
       clientVersions.versionSummary('grok'),
       clientVersions.versionSummary('kimi'),
     ]);
+    // `cached` says where this answer came from, `stale` that the source has not answered for hours.
+    const release = (found: AvailableRelease | null) => found && { ...found, stale: isClientVersionStale(found.fetched_at) };
     return ok({
-      available_client: availableCodex,
+      available_client: release(availableCodex),
       versions: summaryCodex,
-      claude_available_client: availableClaude,
+      claude_available_client: release(availableClaude),
       claude_versions: summaryClaude,
-      grok_available_client: availableGrok,
-kimi_available_client: availableKimi,
+      grok_available_client: release(availableGrok),
       grok_versions: summaryGrok,
-kimi_versions: summaryKimi,
+      kimi_available_client: release(availableKimi),
+      kimi_versions: summaryKimi,
     });
-  });
+  };
+  // Two routes on purpose: the console reads again whenever a setting changes, and a check stores its
+  // result as one. Reading through the check made every open Engines page check without end.
+  app.get('/admin/versions', { preHandler: app.requireAdmin }, () => versionsReport(false));
+  app.post('/admin/versions/check', { preHandler: app.requireAdmin }, () => versionsReport(true));
 
   app.post('/admin/claude/version', { preHandler: app.requireAdmin }, versionLockPost(ENGINE_CLAUDE));
   app.post('/admin/grok/version', { preHandler: app.requireAdmin }, versionLockPost(ENGINE_GROK));

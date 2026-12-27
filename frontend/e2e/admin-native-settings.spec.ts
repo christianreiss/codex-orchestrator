@@ -59,6 +59,7 @@ async function fixture(page: Page, shared: ReturnType<typeof state>, manage = tr
     if (path === "/admin/ws/info") return json({ enabled: true, url: new URL("/native-settings-ws", req.url()).href.replace(/^http/, "ws") });
     if (path === "/admin/chatty/status") return json({ visible: false, engines: [] });
     if (path.startsWith("/admin/model-defaults/")) return json({ model: "current", reasoning_effort: null, catalog: [] });
+    if (path === "/admin/versions") return json(adminFixture(path));
     const match = path.match(/^\/admin\/(?:(claude|grok|kimi)\/)?config(?:\/(render|store))?$/);
     if (match) {
       const engine = (match[1] ?? "codex") as Engine;
@@ -404,10 +405,11 @@ test("read-only operators can view native settings but cannot edit or save", asy
     await expect(card.getByRole("button", { name: "Save native settings" })).toBeDisabled();
   }
   await selectEngine(page, "claude");
-  // Reading the version policy itself needs settings.manage: the row says so and offers nothing to open or check.
+  // The stored version is there to read; changing it and asking the provider need settings.manage.
   const fleet = versionRow(page, "claude", "Fleet version");
-  await expect(fleet).toContainText("No access");
-  await expect(fleet.getByRole("button", { name: "Fleet version", exact: true })).toHaveCount(0);
+  await openRow(fleet, "Fleet version");
+  await expect(fleet).toContainText("settings.manage");
+  await expect(fleet.getByRole("button", { name: "Pinned", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
   for (const [id, name] of [["claude-permission-mode", "Permission mode"], ["claude-permissions", "Permission rules"], ["claude-env", "Environment variables"], ["claude-status-line", "Status line"]] as const) {
     const row = page.locator(`#claude-client #${id}`);
@@ -505,7 +507,7 @@ const codexVersionCases = [
 
 for (const entry of codexVersionCases) {
   test(`Codex version reads ${entry.name} independently from host reports and releases`, async ({ page }, info) => {
-    await installFixtures(page, path => path === "/admin/versions/check" ? {
+    await installFixtures(page, path => path === "/admin/versions" ? {
       ...adminFixture(path),
       available_client: { version: "0.155.0" },
       versions: {
@@ -532,6 +534,58 @@ for (const entry of codexVersionCases) {
     await expect(page).toHaveURL(/\/admin\/hosts\?q=0\.125\.0$/);
   });
 }
+
+test("the providers are asked once per press of the button, whatever else changes meanwhile", async ({ page }) => {
+  let checks = 0, reads = 0;
+  let known = { version: "2.1.358", fetched_at: new Date(Date.now() - 25 * 60_000).toISOString() };
+  const answer = (cached: boolean) => ({ ...adminFixture("/admin/versions"), claude_available_client: { ...known, cached, stale: false } });
+  await installFixtures(page, path => {
+    if (path === "/admin/versions") { reads++; return answer(true); }
+    if (path !== "/admin/versions/check") return;
+    checks++;
+    known = { version: "2.1.360", fetched_at: new Date().toISOString() };
+    return answer(false);
+  });
+  // What a check finds is stored like a setting, so the server announces it as a change of the settings.
+  const announce = await installOwnerUpdates(page);
+  const settingsChanged = async () => {
+    const before = reads;
+    await announce("control_state.changed", { tables: ["versions"], authorization_mode_changed: false });
+    await expect.poll(() => reads).toBeGreaterThan(before);
+  };
+  await page.goto("/admin/engines?engine=claude");
+  const newest = versionRow(page, "claude", "Newest release");
+  await expect(newest).toContainText("Checked 25 minutes ago");
+  await settingsChanged();
+  await expect(newest).toContainText("Checked 25 minutes ago");
+  expect(checks).toBe(0);
+
+  await newest.getByRole("button", { name: "Check for updates" }).click();
+  await expect(newest).toContainText("2.1.360");
+  await expect(newest).toContainText(/Checked \d+ seconds? ago/);
+  await settingsChanged();
+  await settingsChanged();
+  await expect(newest).toContainText(/Checked \d+ seconds? ago/);
+  expect(checks).toBe(1);
+});
+
+test("a check without an answer says so and keeps the release it had", async ({ page }) => {
+  const at = new Date(Date.now() - 25 * 60_000).toISOString();
+  const known = { ...adminFixture("/admin/versions"), claude_available_client: { version: "2.1.358", fetched_at: at, cached: true, stale: false }, kimi_available_client: null };
+  await installFixtures(page, path => path.startsWith("/admin/versions") ? known : undefined);
+  await page.goto("/admin/engines?engine=claude");
+  const newest = versionRow(page, "claude", "Newest release");
+  await expect(newest).toContainText("Checked 25 minutes ago");
+  await newest.getByRole("button", { name: "Check for updates" }).click();
+  await expect(newest).toContainText("Found 25 minutes ago; the last check got no answer");
+  await expect(newest).toContainText("2.1.358");
+  // A source that never answered: nothing is known, before the check and after it.
+  await selectEngine(page, "kimi");
+  const kimi = versionRow(page, "kimi", "Newest release");
+  await expect(kimi).toContainText("Not checked yet");
+  await kimi.getByRole("button", { name: "Check for updates" }).click();
+  await expect(kimi).toContainText("The check got no answer");
+});
 
 /** What the hosts report, as `/admin/overview` sends it; without counts the server sent no distribution at all. */
 const overview = (hosts: number, counts: Partial<Record<Engine, number>> | null, versions: Partial<Record<Engine, { version: string; count: number }[]>> = {}) => ({
