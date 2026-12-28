@@ -125,6 +125,9 @@ const schema = z
     // folder its host socket appears in. Compose sets neither; the defaults fit.
     BROWSER_LOCAL_URL: z.string().optional(),
     BROWSER_HOST_SOCKET: z.string().optional(),
+    // Its network, set by Compose: never a trusted proxy (http/proxy-trust.ts).
+    BROWSER_SUBNET: z.string().optional(),
+    BROWSER_GATEWAY: z.string().optional(),
     // Iris Chat runner sidecar (docs/chat.md). It takes AUTH_RUNNER_SHARED_SECRET.
     // CHAT_TOOLS_URL is how that sidecar reaches this API's /internal/chat/mcp.
     CHAT_RUNNER_URL: z.string().optional(),

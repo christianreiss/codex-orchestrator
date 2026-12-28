@@ -8,8 +8,12 @@ import type { Env } from '../env.js';
  * the client address (`req.clientIp`), and through Fastify's `trustProxy` also
  * `req.protocol` and `req.host`. Nothing else may read an `X-Forwarded-*`
  * header. `req.ip` picks another hop than `req.clientIp`; do not use it.
+ *
+ * The bundled browser opens foreign websites and runs agents' scripts, so it
+ * never speaks for a client, however wide the list is. The gateway of its
+ * network is the server itself, where a reverse proxy may run.
  */
-type ProxyEnv = Pick<Env, 'TRUST_X_FORWARDED' | 'TRUSTED_PROXY_CIDRS'>;
+type ProxyEnv = Pick<Env, 'TRUST_X_FORWARDED' | 'TRUSTED_PROXY_CIDRS'> & Partial<Pick<Env, 'BROWSER_SUBNET' | 'BROWSER_GATEWAY'>>;
 type Cidr = [ipaddr.IPv4 | ipaddr.IPv6, number];
 
 export interface ProxyTrust {
@@ -35,7 +39,14 @@ export function proxyTrust(env: ProxyEnv): ProxyTrust {
       : invalid.length > 0
         ? `TRUSTED_PROXY_CIDRS entries ignored because they are not networks in CIDR form: ${invalid.join(', ')}`
         : null;
-  return { trusts: (peer) => ipMatches(normaliseIp(peer ?? ''), cidrs), problem };
+  const browser = env.BROWSER_SUBNET ? [ipaddr.parseCIDR(env.BROWSER_SUBNET) as Cidr] : [];
+  return {
+    trusts: (peer) => {
+      const ip = normaliseIp(peer ?? '');
+      return ipMatches(ip, cidrs) && (ip === env.BROWSER_GATEWAY || !ipMatches(ip, browser));
+    },
+    problem,
+  };
 }
 
 /** Fastify's `trustProxy`: only the peer on the socket is ever asked about. */

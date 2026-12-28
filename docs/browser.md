@@ -108,6 +108,8 @@ operator receives. The first answer of a task carries the link to it (`console_u
   and shares its network (`172.31.251.0/24`, `BROWSER_SUBNET`) with no other container than the API.
   MySQL and the runners are not on it. Processes on the server itself can still reach it, as Docker
   routes them to every container: where others have a shell on that server, use a machine of its own.
+  The API never takes forwarded headers from that network, even when `TRUSTED_PROXY_CIDRS` covers it.
+  A browser on a machine of its own must not be on that list.
 - **The browser reaches what the server reaches.** Websites on your internal network work, which is
   often wanted. An agent, or a hostile page, can also reach unprotected internal services from there.
   Use a machine of its own to draw that line yourself.

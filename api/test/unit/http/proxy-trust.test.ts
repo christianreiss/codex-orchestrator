@@ -38,6 +38,8 @@ describe('one proxy rule for address, protocol and host', () => {
     ['a client inside the own network', PROXY, { 'x-forwarded-for': '10.7.7.7' }, on, direct('10.7.7.7')],
     ['switch off', PROXY, FORWARDED, { ...on, TRUST_X_FORWARDED: false }, direct(PROXY)],
     ['no network configured', PROXY, FORWARDED, { ...on, TRUSTED_PROXY_CIDRS: '' }, direct(PROXY)],
+    ['the bundled browser inside a wide list', '10.9.0.2', FORWARDED, { ...on, BROWSER_SUBNET: '10.9.0.0/24', BROWSER_GATEWAY: '10.9.0.1' }, direct('10.9.0.2')],
+    ['a proxy on the server, seen through the browser network', '10.9.0.1', FORWARDED, { ...on, BROWSER_SUBNET: '10.9.0.0/24', BROWSER_GATEWAY: '10.9.0.1' }, forwarded],
   ])('%s', async (_name, peer, headers, settings, expected) => {
     expect(await seen(peer, headers as Record<string, string>, settings)).toEqual(expected);
   });

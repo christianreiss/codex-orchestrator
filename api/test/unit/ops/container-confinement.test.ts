@@ -63,6 +63,8 @@ describe('container confinement', () => {
     const together = Object.entries(compose.services).filter(([, other]) => other.networks?.some((network) => browser.networks!.includes(network))).map(([name]) => name);
     expect(together.sort()).toEqual(['api', 'browser']);
     expect(browser.profiles).toEqual(['browser']);
+    // The API knows that network, so it never believes forwarded headers from there.
+    expect(service('api').environment).toMatchObject({ BROWSER_SUBNET: '${BROWSER_SUBNET:-172.31.251.0/24}', BROWSER_GATEWAY: '${BROWSER_GATEWAY:-172.31.251.1}' });
     // Its agent port has no login, so it is never published, not even on loopback.
     expect(browser.ports).toBeUndefined();
     expect(browser.cap_drop).toEqual(['ALL']);
