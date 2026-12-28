@@ -717,10 +717,12 @@ POST /admin/browser/takeovers
 POST /admin/browser/takeovers/:id/release
 POST /admin/browser/tasks/:id/close
 POST /admin/cdx-silent
+POST /admin/chat/actions/:id/decision
 POST /admin/chat/conversations
 POST /admin/chat/conversations/:id/branch
 POST /admin/chat/conversations/:id/messages
 POST /admin/chat/conversations/:id/messages/:mid/retry
+POST /admin/chat/conversations/:id/seen
 POST /admin/chat/files
 POST /admin/chat/memories
 POST /admin/chat/runs/:id/stop

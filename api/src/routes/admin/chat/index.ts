@@ -10,6 +10,7 @@ import {
   branchSchema,
   CHAT_ENABLED_FLAG,
   createSchema,
+  decisionSchema,
   FILE_BYTES,
   idSchema,
   listSchema,
@@ -64,7 +65,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     });
   });
   app.get('/admin/chat/module', { preHandler: app.requireAdmin }, async () =>
-    ok({ enabled: await new SettingsService(ctx.db).getFlag(CHAT_ENABLED_FLAG) }));
+    ok({ enabled: await new SettingsService(ctx.db).getFlag(CHAT_ENABLED_FLAG, true) }));
   app.put('/admin/chat/module', { preHandler: app.requireAdmin }, async (req) => {
     const { enabled } = parse(moduleSchema, req.body);
     await new SettingsService(ctx.db).set(CHAT_ENABLED_FLAG, enabled ? '1' : '0');
@@ -103,6 +104,13 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   });
   app.post('/admin/chat/conversations/:id/branch', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
     ok(await store.show(user(req), id(req), parse(branchSchema, req.body).message_id)));
+
+  app.post('/admin/chat/conversations/:id/seen', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    await store.seen(user(req), id(req));
+    return ok({ seen: true });
+  });
+  app.post('/admin/chat/actions/:id/decision', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
+    ok(await chat.decide(user(req), id(req), parse(decisionSchema, req.body).approve)));
 
   app.post('/admin/chat/runs/:id/stop', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const run = store.ownRun(user(req), id(req));
@@ -193,7 +201,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
 
   app.get('/admin/chat/memories', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok({ memories: await store.memories(user(req)) }));
   app.post('/admin/chat/memories', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
-    await store.remember(user(req), parse(memorySchema, req.body).text, 'user');
+    await store.remember(user(req), [parse(memorySchema, req.body).text], 'user');
     return ok({ memories: await store.memories(user(req)) });
   });
   app.patch('/admin/chat/memories/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => {

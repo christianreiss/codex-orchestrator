@@ -93,6 +93,17 @@ export class ExternalCallError extends ApiError {
   }
 }
 
+export interface DirectoryEntry {
+  id: string;
+  name: string | null;
+  engine: string;
+  fqdn: string;
+  cwd: string | null;
+  task_title: string | null;
+  presence: string;
+  last_seen_at: string;
+}
+
 interface Virtual {
   /** The client's stored row, read fresh by `ensure`: trust and description are never stale. */
   client: ExternalClient;
@@ -269,7 +280,7 @@ export class ExternalBridge {
    * The new attachment comes first, so back-to-back polls never show the session
    * disconnected (each such edge was a `heartbeat_at` write).
    */
-  private attach(client: ExternalClient, v: Virtual): { signal: AbortSignal; release(): void } {
+  private attach(client: ExternalClient, v: Virtual, graceMs = PRESENCE_GRACE_MS): { signal: AbortSignal; release(): void } {
     const previous = this.presence.get(client.id);
     const session = v.runtime.state.snapshot().sessions.get(v.sessionId)!;
     const handle = ownerPresence(v.runtime).attach({
@@ -298,18 +309,22 @@ export class ExternalBridge {
         entry.timer = setTimeout(() => {
           if (this.presence.get(client.id) === entry) this.presence.delete(client.id);
           entry.detach();
-        }, PRESENCE_GRACE_MS);
+        }, graceMs);
         entry.timer.unref?.();
       },
     };
   }
 
-  /** Keep presence alive between polls without opening one. */
-  async heartbeat(client: ExternalClient): Promise<void> {
+  /**
+   * Keep presence alive between polls without opening one. A client this process
+   * answers for itself (Iris Chat) holds it longer: it is there as long as the process is.
+   */
+  async heartbeat(client: ExternalClient, graceMs = PRESENCE_GRACE_MS): Promise<{ addressId: string }> {
     const v = await this.ensure(client);
-    const held = this.attach(client, v);
+    const held = this.attach(client, v, graceMs);
     held.release();
     await this.touch(client);
+    return { addressId: v.addressId };
   }
 
   private async touch(client: ExternalClient): Promise<void> {
@@ -425,13 +440,15 @@ export class ExternalBridge {
       deliveryClass?: string;
       relatedWorkId?: string | null;
       ttlSeconds?: number | null;
+      /** Server code only: what this one message is and which trust it carries, instead of the client's own. */
+      stamp?: Pick<ExternalClient, 'description' | 'trust'>;
     },
   ): Promise<Record<string, unknown>> {
     this.assertSize(body.content);
     const v = await this.ensure(client);
     return sendOwnedMessage(this.db, v.runtime, this.keyring, v.sessionId, v.token, {
       to: body.to,
-      content: stampExternalContent(v.client, body.content),
+      content: stampExternalContent({ ...v.client, ...body.stamp }, body.content),
       kind: body.kind,
       connector: body.connector,
       clientMessageId: body.clientMessageId,
@@ -543,6 +560,13 @@ export class ExternalBridge {
       next_offset: found.next_offset ?? null,
       server_time: nowIso(),
     };
+  }
+
+  /** The agents as a managed agent sees them, hosts and tasks included. Not for a client outside this server. */
+  async directory(client: ExternalClient, filters: { name?: string; includeOffline: boolean; limit: number }): Promise<DirectoryEntry[]> {
+    const v = await this.ensure(client);
+    const found = await discoverOwnedAddresses(v.runtime, v.sessionId, v.token, { scope: 'fleet', ...filters });
+    return found.addresses as DirectoryEntry[];
   }
 
   // ── Shared chat rooms (docs/external-clients.md → Chat rooms) ──────────────

@@ -27,9 +27,10 @@ export class LiveRun {
     else this.parts.push({ type, text });
     this.push('delta', { part: this.parts.length - 1, type, text });
   }
-  /** Adds a search or tool, or replaces the one with the same id. */
-  put(part: Extract<Part, { type: 'search' | 'tool' }>): void {
-    const at = this.parts.findIndex((other) => other.type === part.type && 'id' in other && other.id === part.id);
+  /** Adds a search, tool or card, or replaces the one with the same id. */
+  put(part: Extract<Part, { type: 'search' | 'tool' | 'action' }>): void {
+    if (this.finished) return;
+    const at = this.parts.findIndex((other) => other.type === part.type && idOf(other) === idOf(part));
     const index = at < 0 ? this.parts.push(part) - 1 : at;
     this.parts[index] = part;
     this.push('part', { part: index, value: part });
@@ -60,6 +61,8 @@ export class LiveRun {
     for (const listener of [...this.listeners]) listener(entry);
   }
 }
+
+const idOf = (part: Part) => (part.type === 'action' ? part.action.id : 'id' in part ? part.id : undefined);
 
 /** A finished answer stays readable for late subscribers, then only the stored message remains. */
 const KEEP_MS = 60_000;

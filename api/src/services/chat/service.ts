@@ -6,26 +6,33 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RouteContext } from '../../routes/index.js';
-import { createOwnerWorker } from '../../ops/owner-worker.js';
-import { ApiError } from '../../http/errors.js';
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import { createOwnerWorker, type OwnerWorkObligation, type OwnerWorkResult } from '../../ops/owner-worker.js';
+import { ApiError, ConflictError, ForbiddenError } from '../../http/errors.js';
+import { PRODUCT_NAME } from '../../util/product.js';
 import { wsPublisher } from '../../ws/publisher.js';
+import { AdminEventsService } from '../admin-events.js';
 import {
   MAX_RUNS,
   TURN_SECONDS,
   textOf,
+  type Action,
   type ChatSelection,
   type FileRef,
   type MessageBody,
   type MessageStatus,
   type TurnError,
 } from './contracts.js';
+import { ChatAgents, RENEW_MS } from './agents.js';
+import type { StoredAction } from './actions.js';
 import { ChatEngines } from './engines.js';
 import { ChatFileBytes, turnBudget } from './files.js';
+import { ChatKnowledge } from './knowledge.js';
 import { LiveRuns, type LiveRun } from './live.js';
-import { cleanTitle, historyText, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
+import { cleanTitle, historyText, newText, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
 import { ChatRunner, type TurnRequest } from './runner.js';
 import { ChatStore, type ChatRun, type StoredMessage } from './store.js';
-import { ChatTools, linkKey, linksIn, toolLabel, type ToolSession } from './tools.js';
+import { ChatTools, linkKey, linksIn, type ToolSession } from './tools.js';
 
 const CHECKPOINT_MS = 10_000;
 const TITLE_MS = 30_000;
@@ -53,9 +60,15 @@ export class ChatService {
   readonly runner: ChatRunner;
   readonly engines: ChatEngines;
   readonly bytes: ChatFileBytes;
+  readonly agents: ChatAgents;
+  readonly knowledge: ChatKnowledge;
   readonly tools: ChatTools;
   readonly live = new LiveRuns();
   private readonly active = new Map<string, { run: ChatRun; controller: AbortController; done: Promise<void> }>();
+  /** When each user's address was last renewed. */
+  private readonly held = new Map<number, number>();
+  /** Decisions this process is carrying out. */
+  private readonly performing = new Map<string, Promise<void>>();
   private worker: ReturnType<typeof createOwnerWorker> | undefined;
   private unsubscribe: (() => void) | undefined;
   private closing = false;
@@ -69,7 +82,9 @@ export class ChatService {
     this.runner = new ChatRunner(ctx.env, request);
     this.engines = new ChatEngines(ctx, this.runner);
     this.bytes = new ChatFileBytes(ctx.env.DATA_ROOT);
-    this.tools = new ChatTools(this.store, this.runner);
+    this.agents = new ChatAgents(ctx, this.store);
+    this.knowledge = new ChatKnowledge(ctx);
+    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge);
   }
 
   // --- lifecycle
@@ -77,7 +92,7 @@ export class ChatService {
   start(): void {
     this.worker = createOwnerWorker(this.store.owner, {
       name: 'chat',
-      tables: ['chatRuns', 'chatFiles', 'versions'],
+      tables: ['chatRuns', 'chatFiles', 'chatArrivals', 'chatThreads', 'chatPeers', 'chatActions', 'agentBusMessages', 'hostDaemonOperations', 'adminUsers', 'versions'],
       select: (snapshot) => {
         const runs = this.store.runs(snapshot);
         const due = runs.some((run) => run.status === 'queued') || runs.some((run) => !this.active.has(run.id));
@@ -85,11 +100,14 @@ export class ChatService {
         return [
           ...(due ? [{ key: 'runs', dueAt: 0, revision: JSON.stringify([this.store.enabled(snapshot), runs.map((run) => [run.id, run.status])]) }] : []),
           ...(files === null ? [] : [{ key: 'files', dueAt: files, revision: String(files) }]),
+          ...this.agentWork(snapshot),
         ];
       },
-      run: async (work) => {
-        if (work.key === 'files') await this.bytes.remove(await this.store.dropUnsent(null));
-        else await this.admit();
+      run: async ({ key }) => {
+        const [kind, id = ''] = key.split(':');
+        if (kind === 'files') await this.bytes.remove(await this.store.dropUnsent(null));
+        else if (kind === 'runs') await this.admit();
+        else return this.agentTurn(kind!, id);
         return { observed: true };
       },
       error: (error) => this.log.error({ err: error }, 'chat worker failed'),
@@ -119,6 +137,120 @@ export class ChatService {
     const entries = [...this.active.values()].filter((entry) => entry.run.conversationId === conversationId);
     for (const { controller } of entries) controller.abort();
     await Promise.race([Promise.all(entries.map((entry) => entry.done)), sleep(8000, undefined, { ref: false })]);
+  }
+
+  // --- the agents
+
+  private agentWork(snapshot: OwnerStateSnapshot): OwnerWorkObligation[] {
+    const now = (key: string, revision = key) => ({ key, dueAt: 0, revision });
+    const work = this.store.actions.running().filter((card) => !this.performing.has(card.id)).map((card) => now(`card:${card.id}`));
+    if (this.store.enabled(snapshot)) {
+      work.push(...this.store.due(snapshot).map((place) => now(`place:${place.conversationId}`, place.revision)));
+      work.push(...this.agents.ended(snapshot).map((thread) => now(`ended:${thread}`)));
+    }
+    for (const { userId, clientId, addressId } of this.store.threads.peers(snapshot)) {
+      const at = this.held.get(userId);
+      if (!snapshot.table('adminUsers').has(userId)) work.push(now(`retire:${userId}`, clientId));
+      else if (!this.store.allowed(userId, snapshot) || !this.agents.enabled(snapshot)) {
+        if (at !== undefined) work.push(now(`release:${userId}`, String(at)));
+      } else {
+        work.push({ key: `hold:${userId}`, dueAt: at === undefined ? 0 : at + RENEW_MS, revision: String(at) });
+        const mail = addressId && this.agents.mail(addressId, snapshot);
+        if (mail) work.push(now(`mail:${userId}`, mail));
+      }
+    }
+    return work;
+  }
+  private async agentTurn(kind: string, id: string): Promise<OwnerWorkResult> {
+    const { threads, actions } = this.store, userId = Number(id);
+    if (kind === 'place') {
+      const placed = await this.store.place(id);
+      if (placed) this.changed({ conversationId: id, userId: placed.userId });
+    } else if (kind === 'ended') await this.agents.finished(id);
+    else if (kind === 'card') {
+      const card = actions.running().find((row) => row.id === id);
+      if (card) await this.perform(await actions.get(card.userId, id), true);
+    } else {
+      const peer = threads.peer(userId);
+      if (!peer) return { observed: true };
+      if (kind === 'mail') {
+        const open = await this.agents.receive(userId);
+        // What could not be fetched yet is tried again; everything else changed its state.
+        return this.agents.mail(peer.addressId ?? '') ? { retryAfterMs: open ? 5000 : 60_000 } : { observed: true };
+      }
+      if (kind === 'hold') {
+        await this.agents.hold(userId);
+        this.held.set(userId, Date.now());
+        return { observed: true };
+      }
+      if (kind === 'retire') await this.agents.retire(userId, peer.clientId);
+      else this.agents.release(peer.clientId);
+      this.held.delete(userId);
+    }
+    return { observed: true };
+  }
+
+  /** The user's click. Only the first decision counts, and an approval runs once. */
+  async decide(userId: number, id: string, approve: boolean): Promise<Action> {
+    const { actions } = this.store, { kind } = (await actions.get(userId, id)).action;
+    if (approve && !this.tools.permitted(userId, kind)) throw new ForbiddenError('You may not do this');
+    // A second click waits for the first and sees what became of it.
+    let deciding = this.performing.get(id);
+    if (!deciding) {
+      deciding = this.decideOnce(userId, id, approve).finally(() => this.performing.delete(id));
+      this.performing.set(id, deciding);
+    }
+    await deciding;
+    return (await actions.get(userId, id)).action;
+  }
+  private async decideOnce(userId: number, id: string, approve: boolean): Promise<void> {
+    const { actions } = this.store, { mine, decided, ...card } = await actions.decide(userId, id, approve);
+    if (!decided) return;
+    this.showCard(card);
+    await new AdminEventsService(this.ctx.db).record({ type: 'chat.action', payload: { user_id: userId, action_id: id, kind: card.action.kind, approved: mine } });
+    if (mine) {
+      await this.perform(card);
+      this.showCard(await actions.get(userId, id));
+    }
+    this.changed(card);
+  }
+  private showCard({ messageId, action }: StoredAction): void {
+    this.live.get(messageId)?.put({ type: 'action', action });
+  }
+  /** Carries out an approved card. `again`: the process that began it is gone. */
+  private async perform(card: StoredAction, again = false): Promise<void> {
+    const { action: { id, kind, text }, userId, conversationId } = card;
+    const args = card.args as { to: string; hostId: number; engine: string; directory: string | null; title: string; slug: string; facts: string[] };
+    let state: 'done' | 'failed' = 'done', result: string;
+    try {
+      switch (kind) {
+        case 'request_work': {
+          const agent = this.agents.find(args.to);
+          await this.agents.request(userId, conversationId, agent, text, id);
+          result = `Sent to ${agent.name}. The result appears here by itself.`;
+          break;
+        }
+        case 'start_agent':
+          await this.agents.start(userId, conversationId, { hostId: args.hostId, engine: args.engine, directory: args.directory, title: args.title, task: text }, id);
+          result = 'Started. The result appears here by itself.';
+          break;
+        case 'save_knowledge':
+          // The one effect that is not safe to repeat.
+          if (again) throw new ConflictError(`${PRODUCT_NAME} restarted while saving. Look at the document before you try again.`);
+          await this.knowledge.append(args.slug, args.title, text);
+          result = `Saved in ${args.slug}.`;
+          break;
+        case 'remember':
+          await this.store.remember(userId, args.facts, 'chat');
+          result = 'Saved to your memory.';
+      }
+    } catch (error) {
+      state = 'failed';
+      result = error instanceof ApiError ? error.message : 'It could not be done.';
+      this.log.warn({ err: error, action: id }, 'chat card failed');
+    }
+    await this.store.actions.settle(id, state, result);
+    if (again) this.changed({ conversationId, userId });
   }
 
   private async admit(): Promise<void> {
@@ -163,7 +295,7 @@ export class ChatService {
     try {
       const loaded = await this.store.turn(run);
       messages = loaded.messages;
-      session = this.toolSession(run, messages, signal);
+      session = this.toolSession(run, messages, live, signal);
       ({ turn, accountId } = await this.answer(run, messages, loaded.accountId, session, live, signal));
     } catch (error) {
       if (!signal.aborted) this.log.warn({ err: error, run: run.id }, 'chat turn failed');
@@ -176,8 +308,9 @@ export class ChatService {
     else if (turn.error) await this.settle(run, live, 'failed', { body: body(turn.error), accountId });
     else {
       await this.settle(run, live, 'complete', { body: body(), accountId, nativeSession: turn.nativeSession });
-      const selection = selectionOf(messages.at(-1));
-      if (messages.length === 2 && selection) void this.name(run, selection, textOf(messages[0]!.body.parts), textOf(live.parts), accountId);
+      const selection = selectionOf(messages.at(-1)), question = messages.findLast((message) => message.role === 'user');
+      const first = messages.filter((message) => message.role === 'assistant').length === 1;
+      if (first && selection && question) void this.name(run, selection, textOf(question.body.parts), textOf(live.parts), accountId);
     }
   }
   private async settle(
@@ -194,32 +327,41 @@ export class ChatService {
     wsPublisher.publish('chat.changed', { conversation_id: run.conversationId, user_id: run.userId });
   }
 
-  private toolSession(run: ChatRun, messages: readonly StoredMessage[], signal: AbortSignal): ToolSession {
+  private toolSession(run: ChatRun, messages: readonly StoredMessage[], live: LiveRun, signal: AbortSignal): ToolSession {
     const links = new Set<string>();
-    for (const message of messages) {
-      if (message.role === 'user') for (const link of linksIn(textOf(message.body.parts), { domains: true })) links.add(link);
-      for (const link of message.body.links ?? []) links.add(link);
-      for (const part of message.body.parts)
+    let foreign = false;
+    for (const { role, body } of messages) {
+      if (role !== 'assistant') for (const link of linksIn(textOf(body.parts), { domains: role === 'user' })) links.add(link);
+      for (const link of body.links ?? []) links.add(link);
+      for (const part of body.parts)
         if (part.type === 'search') for (const hit of part.results) links.add(linkKey(hit.url) ?? '');
+      if (role === 'agent' || body.links || body.parts.some((part) => part.type === 'search')) foreign = true;
     }
     links.delete('');
-    return { userId: run.userId, memory: true, signal, links, sawWeb: false };
+    return {
+      answer: { id: run.id, conversationId: run.conversationId, userId: run.userId }, memory: true, signal, links, sawWeb: false, foreign, asked: 0, cards: 0,
+      show: (action) => live.put({ type: 'action', action }),
+    };
   }
 
   private async answer(run: ChatRun, messages: readonly StoredMessage[], lastAccount: number | null, session: ToolSession, live: LiveRun, signal: AbortSignal) {
-    const answer = messages.at(-1), question = messages.at(-2), selection = selectionOf(answer);
-    if (!answer || !question || !selection) throw new Error('The question of this answer is gone');
+    const answer = messages.at(-1), selection = selectionOf(answer), before = messages.slice(0, -1);
+    // Everything since the last answer is new: a question, what agents wrote, or both.
+    const from = before.findLastIndex((message) => message.role === 'assistant') + 1, fresh = before.slice(from), earlier = before.slice(0, from);
+    if (!answer || !fresh.length || !selection) throw new Error('The question of this answer is gone');
     const [settings, user] = [await this.store.settings(run.userId), this.store.owner.state.snapshot().table('adminUsers').get(run.userId)];
     session.memory = settings.memory_enabled;
+    const tools = this.tools.names(session), previous = earlier.at(-1);
+    const cards = await this.store.actions.of(run.conversationId);
     const system = systemPrompt({
       day: new Date().toISOString().slice(0, 10), userName: user?.name || user?.username || 'the user', instructions: settings.instructions,
-      memories: settings.memory_enabled ? await this.store.memories(run.userId) : null, webSearch: run.webSearch === 1, tools: true,
+      memories: settings.memory_enabled ? await this.store.memories(run.userId) : null, webSearch: run.webSearch === 1, tools,
     });
-    const earlier = messages.slice(0, -2), previous = earlier.at(-1);
-    const own = await this.bytes.forTurn(question.body.files, turnBudget());
+    const own = await this.bytes.forTurn(fresh.flatMap((message) => message.body.files), turnBudget());
+    const decided = previous ? [...cards.values()].filter((card) => card.decidedAt && card.decidedAt > previous.createdAt && before.some((message) => message.id === card.messageId)) : [];
     const request: Omit<TurnRequest, 'auth_json' | 'mcp' | 'resume' | 'history' | 'history_attachments'> = {
       ...selection, system, conversation: run.conversationId, attachments: own.attachments, web_search: run.webSearch === 1,
-      prompt: [...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), textOf(question.body.parts)].filter(Boolean).join('\n\n'),
+      prompt: [...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), newText(fresh, decided.map((card) => card.action))].filter(Boolean).join('\n\n'),
     };
     let resume = previous?.engine === selection.engine && previous.status === 'complete' ? previous.nativeSession : null;
     let history: Pick<TurnRequest, 'history' | 'history_attachments'> | undefined;
@@ -230,7 +372,7 @@ export class ChatService {
       const access = this.tools.open(session);
       let turn: Turn;
       try {
-        if (!resume) history ??= await this.history(earlier, own.attachments);
+        if (!resume) history ??= await this.history(earlier, own.attachments, cards);
         turn = await this.follow(
           { ...request, auth_json: lease.auth, resume, ...(resume ? { history: '', history_attachments: [] } : history!), mcp: { url: this.ctx.env.CHAT_TOOLS_URL, token: access.token, tools: access.names } },
           session, live, signal,
@@ -240,7 +382,8 @@ export class ChatService {
         await lease.release();
       }
       const accountId = lease.accountId;
-      if (!turn.error || live.wroteText) return { turn, accountId };
+      // A second attempt would ask the agents and prepare the cards again.
+      if (!turn.error || live.wroteText || session.asked || session.cards) return { turn, accountId };
       if (resume && ['session_missing', 'invalid_input', 'provider_error'].includes(turn.error.code)) {
         // The transcript is a shortcut. Without it the turn starts from the history in Iris.
         resume = null;
@@ -265,7 +408,7 @@ export class ChatService {
           live.append(event.type, event.text);
           break;
         case 'search':
-          session.sawWeb = true;
+          session.sawWeb = session.foreign = true;
           for (const hit of event.results) {
             const key = linkKey(hit.url);
             if (key) session.links.add(key);
@@ -273,7 +416,7 @@ export class ChatService {
           live.put({ type: 'search', id: event.id, query: event.query, results: event.results.slice(0, 20) });
           break;
         case 'tool_start': {
-          const tool = { name: event.name, label: toolLabel(event.name, event.input) };
+          const tool = { name: event.name, label: this.tools.label(event.name, event.input) };
           tools.set(event.id, tool);
           live.put({ type: 'tool', id: event.id, ...tool, state: 'running' });
           break;
@@ -298,7 +441,7 @@ export class ChatService {
   }
 
   /** The earlier turns as text with their files, newest files first in the budget. */
-  private async history(earlier: readonly StoredMessage[], own: TurnRequest['attachments']) {
+  private async history(earlier: readonly StoredMessage[], own: TurnRequest['attachments'], cards: ReadonlyMap<string, StoredAction>) {
     const budget = turnBudget();
     budget.files -= own.length;
     budget.bytes -= own.reduce((sum, file) => sum + (file.data.length * 3) / 4, 0);
@@ -311,7 +454,7 @@ export class ChatService {
       if (loaded.texts[0]) texts.set(file.id, loaded.texts[0]);
       if (loaded.omitted.length) texts.set(file.id, `(The file ${file.name} is no longer attached.)`);
     }
-    return { history: historyText(earlier, texts), history_attachments: attachments };
+    return { history: historyText(earlier, texts, cards), history_attachments: attachments };
   }
 
   /** A short name from the smallest model. The first question stays the name when this fails. */

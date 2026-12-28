@@ -21,7 +21,9 @@
   import { copyTextToClipboard } from "#lib/utils/copy-text.ts";
   import { formatDateTime } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
+  import ActionCard from "./ActionCard.svelte";
   import Activity from "./Activity.svelte";
+  import AgentMessage from "./AgentMessage.svelte";
   import ChatMarkdown from "./ChatMarkdown.svelte";
   import SourceList from "./SourceList.svelte";
   import { ending } from "./text.ts";
@@ -42,7 +44,7 @@
   const running = $derived(message.status === "running");
   const text = $derived(message.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n\n"));
   const branch = $derived(branchOf(message));
-  const ended = $derived(user ? null : ending(message));
+  const ended = $derived(message.role === "assistant" ? ending(message) : null);
   const sources = $derived.by(() => {
     const seen = new Map<string, SearchResult>();
     for (const part of message.parts) if (part.type === "search") for (const r of part.results) if (!seen.has(r.url)) seen.set(r.url, r);
@@ -87,8 +89,11 @@
   {/if}
 {/snippet}
 
-<article class="group min-w-0" aria-label={user ? "You" : "Answer"} data-message={message.id}>
-  {#if user}
+<article class="group min-w-0" aria-label={user ? "You" : message.role === "agent" ? `Message from ${message.from?.name ?? "an agent"}` : "Answer"} data-message={message.id}>
+  {#if message.role === "agent"}
+    <AgentMessage {message} />
+    {#if branch}<div class={cn(actions, "mt-1")}>{@render branches()}</div>{/if}
+  {:else if user}
     {#if message.files.length}
       <ul class="mb-1.5 flex flex-wrap justify-end gap-2" aria-label="Files">
         {#each message.files as file (file.id)}
@@ -132,6 +137,8 @@
           <Activity label={`Searched the web for “${part.query}”`}>
             {#if part.results.length}<SourceList results={part.results} />{:else}<p class="text-body-sm text-muted-foreground">Nothing found.</p>{/if}
           </Activity>
+        {:else if part.type === "action"}
+          <ActionCard action={part.action} />
         {:else}
           <Activity label={part.state === "failed" ? `${part.label}: failed` : part.label} live={running && part.state === "running"} failed={part.state === "failed"} />
         {/if}

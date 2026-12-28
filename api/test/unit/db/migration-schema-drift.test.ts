@@ -337,6 +337,11 @@ describe('migrations against the test baseline', () => {
       'chat_files',
       'chat_memories',
       'chat_user_settings',
+      // 0235: Iris Chat and the agents.
+      'chat_peers',
+      'chat_threads',
+      'chat_arrivals',
+      'chat_actions',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',
@@ -555,6 +560,9 @@ describe('migrations against the test baseline', () => {
       'provider_account_sessions.model',
       // 0233: whether agents on the host may use the built-in browser.
       'hosts.browser_access',
+      'chat_conversations.web_search',
+      'chat_conversations.unread',
+      'chat_conversations.auto_turns',
     ]);
   });
 

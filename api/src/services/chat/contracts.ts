@@ -18,7 +18,15 @@ export const TURN_FILE_BYTES = 32 * 1024 * 1024;
 export const TEXT_FILE_CHARS = 200_000;
 export const MAX_MEMORIES = 200;
 export const MEMORY_CHARS = 500;
+/** Facts one call of `remember` may save: an import from another assistant is one call. */
+export const MAX_FACTS = 100;
 export const PAGE = 50;
+/** Answers in a row that agent messages may start by themselves. */
+export const MAX_AUTO_TURNS = 10;
+export const ACTION_MS = 24 * 3_600_000;
+/** Questions to agents and cards one answer may produce. */
+export const MAX_ASKS = 8;
+export const MAX_CARDS = 8;
 export const UNSENT_FILE_MS = 24 * 3_600_000;
 
 export interface ChatSelection {
@@ -35,7 +43,28 @@ export type Part =
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'search'; id: string; query: string; results: SearchHit[] }
-  | { type: 'tool'; id: string; name: string; label: string; state: 'running' | 'ok' | 'failed' };
+  | { type: 'tool'; id: string; name: string; label: string; state: 'running' | 'ok' | 'failed' }
+  | { type: 'action'; action: Action };
+export type ActionKind = 'request_work' | 'start_agent' | 'save_knowledge' | 'remember';
+export type ActionState = 'pending' | 'running' | 'done' | 'failed' | 'declined' | 'expired';
+/** A card: what the user approves is exactly what it shows. */
+export interface Action {
+  id: string;
+  kind: ActionKind;
+  title: string;
+  detail: Array<{ label: string; value: string }>;
+  text: string;
+  confirm: string;
+  state: ActionState;
+  result: string | null;
+}
+export interface AgentRef {
+  address: string;
+  name: string;
+  engine: string;
+  kind: 'reply' | 'result' | 'progress' | 'message';
+  status: 'succeeded' | 'failed' | 'blocked' | 'unknown' | null;
+}
 export interface FileRef {
   id: string;
   name: string;
@@ -60,11 +89,14 @@ export interface MessageBody {
   error: TurnError | null;
   /** Addresses of the pages this answer opened and the links they carried (`tools.ts`). */
   links?: string[];
+  /** Who wrote it, on a message of the role `agent`. */
+  from?: AgentRef;
 }
+export type MessageRole = 'user' | 'assistant' | 'agent';
 export interface MessageView {
   id: string;
   parent_id: string | null;
-  role: 'user' | 'assistant';
+  role: MessageRole;
   created_at: string;
   status: MessageStatus;
   parts: Part[];
@@ -73,6 +105,7 @@ export interface MessageView {
   usage: Usage | null;
   error: TurnError | null;
   siblings: string[];
+  from: AgentRef | null;
 }
 export interface ConversationView {
   id: string;
@@ -83,6 +116,8 @@ export interface ConversationView {
   created_at: string;
   updated_at: string;
   running: boolean;
+  unread: boolean;
+  waiting_for: string[];
 }
 export interface RunView {
   id: string;
@@ -131,6 +166,7 @@ export const settingsSchema = z
     selection: selectionSchema.nullable().default(null),
   })
   .strict();
+export const decisionSchema = z.object({ approve: z.boolean() }).strict();
 export const moduleSchema = z.object({ enabled: z.boolean() }).strict();
 export const listSchema = z
   .object({

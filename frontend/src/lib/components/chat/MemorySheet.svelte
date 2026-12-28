@@ -12,6 +12,7 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { chatApi, chatKeys, type ChatSettings, type Memories, type Memory, type Selection } from "#lib/api/chat.ts";
   import { resolveSelection } from "#lib/chat/selection.ts";
+  import ImportDialog from "./ImportDialog.svelte";
   import ModelChip from "./ModelChip.svelte";
   import { chatUi } from "./state.svelte.ts";
 
@@ -57,6 +58,7 @@
     const change = editing!;
     if (change.text.trim() && (await memory(change.id, () => chatApi.editMemory(change.id, change.text.trim())))) editing = null;
   }
+  let importing = $state(false);
   let deleting = $state<Memory | null>(null);
   let asking = $state(false);
 </script>
@@ -75,7 +77,10 @@
       <section class="mt-3 space-y-2" aria-labelledby="chat-memory-title">
         <div class="flex items-center justify-between gap-3">
           <h3 id="chat-memory-title" class="text-h2">What the chat knows about you</h3>
-          <Switch aria-label="Use memory" checked={settings.data.memory_enabled} disabled={saving === "memory"} onCheckedChange={(next) => void save("memory", { memory_enabled: Boolean(next) })} />
+          <span class="flex items-center gap-2">
+            {#if status.data}<Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => (importing = true)}>Import</Button>{/if}
+            <Switch aria-label="Use memory" checked={settings.data.memory_enabled} disabled={saving === "memory"} onCheckedChange={(next) => void save("memory", { memory_enabled: Boolean(next) })} />
+          </span>
         </div>
         {#if !settings.data.memory_enabled}<p class="text-body-sm text-muted-foreground">Memory is off: answers do not use these.</p>{/if}
         {#if failure?.at === "memory"}<p class="text-body-sm text-destructive" role="alert">{failure.text}</p>{/if}
@@ -128,5 +133,9 @@
     {/if}
   </Sheet.Content>
 </Sheet.Root>
+
+{#if status.data && settings.data && memories.data}
+  <ImportDialog bind:open={importing} status={status.data} {selection} memoryOn={settings.data.memory_enabled} entries={memories.data.memories.length} />
+{/if}
 
 <ConfirmDialog bind:open={asking} title="Delete this memory?" description={deleting ? `“${deleting.text}”` : ""} confirmLabel="Delete memory" destructive onConfirm={async () => { asking = false; await memory(deleting!.id, () => chatApi.deleteMemory(deleting!.id)); }} />

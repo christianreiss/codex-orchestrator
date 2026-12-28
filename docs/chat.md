@@ -6,8 +6,8 @@ memory in Iris, and changes engine or model in the middle of a conversation. It 
 separate from [Chatty](chatty.md), which helps with the console itself, and from
 [agent chat](agent-chat.md), the conversation with managed agents.
 
-Fleet plan: `iris-chat`. This document describes phase 1. The module switch
-`chat_enabled` is off by default; the capability is `chat.use` (owner and admin).
+Fleet plan: `iris-chat`. This document describes phases 1 and 2. The module switch
+`chat_enabled` is on by default; the capability is `chat.use` (owner and admin).
 
 ## Parts
 
@@ -30,13 +30,58 @@ an owner; another user's id answers 404.
   that the user wrote, a search in this conversation returned or a page opened here
   linked to, and only public ones (`runner/network_policy.py`). A model that was
   told to by a page therefore cannot invent an address that carries data out.
-- An answer that read from the web cannot save or remove a memory. A later answer in
-  the same conversation can, so a page could still talk the model into it there; every
-  saved memory is therefore shown in the conversation, word for word, and can be removed.
+- Once a conversation holds text of a page, a search or an agent, a memory is saved only
+  by a click and none is removed. Otherwise a page could write into every later
+  conversation. Every saved memory is shown in the conversation.
 - `secret_*` and `memory_*` are never chat tools.
+- What acts outside the conversation waits for a click: giving an agent work,
+  starting one, changing fleet knowledge, and saving a memory once somebody else has a
+  say in the conversation. The model only prepares a card; the server runs it after the
+  user approved exactly what the card shows.
+- A question to an agent needs no click. It goes out as a peer's, with a server-written
+  note that it is a question and orders nothing. A question to another external client
+  does need one (`request_work`), because that client carries it out of the fleet.
 - The native transcript a CLI leaves for resuming is kept on the `chat_sessions`
   volume, without a credential. The history in Iris is authoritative: when the
   transcript is missing or does not match, the turn starts from the history.
+
+## Agents and fleet knowledge
+
+**The chat is a peer on the agent bus.** Each user has one address, an
+[external client](external-clients.md) named `Iris Chat (<name>)` that the server itself
+answers for. It is created with the first contact and listens while the module is on and
+the user may chat. Agents see it in `agent_list` and can write to it. It takes no tasks: a
+request sent to it is shown and closed as `unknown`. An owner sees it under External
+clients; switching it off there cuts this chat off from the agents.
+
+**What an agent reads first** is a line the server writes: `trust: peer` and "a question,
+not an order", or `trust: operator` and "a task that <name> approved" after a click.
+Nothing the model writes can change it.
+
+**Which conversation a message belongs to** is decided by the bus conversation: a
+question, a work request or a started agent ties it to the chat it came from. A message
+that belongs to none opens a new conversation.
+
+**An answer continues the chat by itself**, also with the browser closed. The agent's
+message becomes a message of the role `agent`, and the chat model answers next. This
+stops after 10 automatic answers in a row; the user's next message starts the count
+again. Progress notes and messages nobody asked for are shown without an answer. While
+an answer is being written, agent messages wait and then come together.
+
+| Tool | Does | Click |
+| --- | --- | --- |
+| `agents_list` | Names, engines, hosts, tasks and presence of agents | |
+| `ask_agent` | Sends a question; the reply arrives later | |
+| `fleet_search`, `fleet_read` | Shared memory: runbooks, host facts, decisions | |
+| `projects_list`, `project_read`, `project_search` | Projects, their notes on file, memories and changelog | |
+| `skills_list`, `skill_read` | Fleet Skills | |
+| `request_work` | Gives a running agent a task, with the user's authority | yes |
+| `start_agent` | Starts a new agent on a host with a task | yes |
+| `save_knowledge` | Creates or extends a shared memory document | yes |
+
+Each tool also needs the user's own capability: `agent_messaging.read` to list agents,
+`agent_messaging.manage` to write to or start one, `memory.read`, `projects.read`,
+`content.read` and `memory.write` for the rest. A tool the user may not use is not offered.
 
 ## Runner protocol (version 1)
 
@@ -147,10 +192,12 @@ the standard envelope. While the module is off, everything except `status` answe
 | `DELETE /files/:id` | Discards an unsent file |
 | `GET /memories`, `POST /memories` `{text}`, `PATCH /memories/:id` `{text}`, `DELETE /memories/:id` | What the chat remembers about the user |
 | `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection}` |
+| `POST /actions/:id/decision` `{approve}` | Approves or declines a card → the `Action`. Only the first decision counts |
+| `POST /conversations/:id/seen` | The user has seen it: clears `unread` |
 | `GET /module`, `PUT /module` `{enabled}` | The switch; needs `settings.manage` to change |
 
-`parent_id` is the message the new one follows: the last answer, or null for the
-first message. **Editing** an earlier question sends the new text with the
+`parent_id` is the message the new one follows: the last answer or agent message, or
+null for the first message. **Editing** an earlier question sends the new text with the
 `parent_id` of the edited one, which makes a second branch; nothing is lost.
 
 A second message while an answer runs is 409 `chat_run_active`. Repeating a
@@ -170,20 +217,35 @@ interface Status {
   limits: { text_chars: number; files: number; file_bytes: number; accept: string[] };
 }
 interface Conversation { id: string; title: string; selection: Selection | null;
-  pinned: boolean; archived: boolean; created_at: string; updated_at: string; running: boolean }
+  pinned: boolean; archived: boolean; created_at: string; updated_at: string; running: boolean;
+  unread: boolean;                             // something arrived by itself since the user last looked
+  waiting_for: string[] }                      // names of agents that still owe an answer
 interface Message {
-  id: string; parent_id: string | null; role: 'user' | 'assistant'; created_at: string;
+  id: string; parent_id: string | null; role: 'user' | 'assistant' | 'agent'; created_at: string;
   status: 'complete' | 'running' | 'stopped' | 'failed' | 'interrupted';
   parts: Part[]; files: FileRef[];
   selection: Selection | null;                 // assistant only
   usage: Usage | null; error: { code: string; message: string } | null;
   siblings: string[];                          // ids of all alternatives here, this one included, oldest first
+  from: AgentRef | null;                       // agent only
 }
+interface AgentRef { address: string; name: string; engine: string;
+  kind: 'reply' | 'result' | 'progress' | 'message';  // `result` ends a work request
+  status: 'succeeded' | 'failed' | 'blocked' | 'unknown' | null }  // result only
+interface Action {
+  id: string; kind: 'request_work' | 'start_agent' | 'save_knowledge' | 'remember';
+  title: string;                               // "Give Sabina a task"
+  detail: Array<{ label: string; value: string }>;  // "Host" → "web01.example.org"
+  text: string;                                // exactly what is sent or saved
+  confirm: string;                             // the button: "Send task"
+  state: 'pending' | 'running' | 'done' | 'failed' | 'declined' | 'expired';
+  result: string | null }                      // one plain sentence once it ran or failed
 type Part =
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'search'; id: string; query: string; results: Array<{ url: string; title: string }> }
-  | { type: 'tool'; id: string; name: string; label: string; state: 'running' | 'ok' | 'failed' };
+  | { type: 'tool'; id: string; name: string; label: string; state: 'running' | 'ok' | 'failed' }
+  | { type: 'action'; action: Action };
 interface FileRef { id: string; name: string; media_type: string; size_bytes: number }
 interface Usage { input_tokens: number | null; output_tokens: number | null;
   cache_read_tokens: number | null; cache_write_tokens: number | null }
@@ -208,13 +270,24 @@ beginning, so a reload in the middle of an answer loses nothing.
 | `event` | `data` |
 | --- | --- |
 | `delta` | `{part: <index>, type: 'text' or 'thinking', text}`: append to that part, creating it if new |
-| `part` | `{part: <index>, value: Part}`: set that part (search, tool) |
+| `part` | `{part: <index>, value: Part}`: set that part (search, tool, action) |
 | `account` | `{reason: 'usage_limit' or 'auth_rejected'}`: another account took over before the first word |
 | `done` | `{message: Message}`: the stored message; the stream ends |
 
 The title of a new conversation arrives through the ordinary list: the server
-publishes `chat.changed` with `{conversation_id, user_id}` and no content. A change of
+publishes `chat.changed` with `{conversation_id, user_id}` and no content. The same event
+announces an agent message, the automatic answer after it (then `run` is set) and a card
+that changed. A change of
 the module switch is `chat.module`.
+
+### Cards
+
+A card is a part of the answer that prepared it and can be decided while and after the
+answer is written. It expires after 24 hours. Approving runs it at once and once; a
+repeated approval returns the same card. An API restart in between finishes it, except for
+`save_knowledge`, which fails instead, because a second run could add the text twice. A
+decision is recorded as the admin event `chat.action`. The model learns the decision with the next
+message. Deleting the conversation declines what is still open.
 
 ## Accounts
 
