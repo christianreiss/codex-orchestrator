@@ -31,6 +31,8 @@ const CHECKPOINT_MS = 10_000;
 const TITLE_MS = 30_000;
 /** Accounts tried before the first word. */
 const MAX_ACCOUNTS = 4;
+/** What another account may still answer. */
+const NEXT_ACCOUNT = new Set(['usage_limit', 'auth_rejected']);
 const MESSAGES: Record<string, string> = {
   usage_limit: 'The usage limit of the account is reached.',
   auth_rejected: 'The provider rejected the account sign-in.',
@@ -244,9 +246,9 @@ export class ChatService {
         resume = null;
         continue;
       }
-      if (turn.error.code === 'usage_limit' && accountId !== null && refused.length + 1 < MAX_ACCOUNTS) {
+      if (NEXT_ACCOUNT.has(turn.error.code) && accountId !== null && refused.length + 1 < MAX_ACCOUNTS) {
         refused.push(accountId);
-        live.account('usage_limit');
+        live.account(turn.error.code);
         continue;
       }
       return { turn, accountId };

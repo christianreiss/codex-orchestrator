@@ -606,3 +606,27 @@ Fixtures: `runner/fixtures/login/` holds the recorded pre-authentication
 output of the pinned CLIs and the synthesized post-authentication lines
 (provenance in its `README.md`); `runner/test_login_adapters.py` parses them.
 Re-record them whenever a CLI pin moves.
+
+## Chat runner (`chat-runner` service)
+
+Iris Chat's answers come from the same image, started with `entrypoint.sh chat`
+(`runner/chat_app.py`). Its routes and event stream are the "Runner protocol" in
+[chat.md](chat.md); this section says how each CLI is driven.
+
+| Engine | Transport | Iris tools | Resumes from |
+| --- | --- | --- | --- |
+| Claude | `--print`, stream-json in and out | MCP | the session JSONL |
+| Codex | `app-server` (experimental API) | the client's own dynamic tools | the rollout JSONL; another tool set is `session_missing` |
+| Grok | headless `stream-json`, prompt file with content blocks | MCP through `search_tool` / `use_tool`; `Read(**)` denied | `chat_history.jsonl`, `summary.json` |
+| Kimi | `acp` | MCP, cut to the turn's list by `[tools] enabled` | `state.json`, the wire log and media; other instructions are `session_missing` |
+
+- No CLI gets the Iris bearer token. It gets a loopback address of the turn
+  (`runner/chat_mcp.py`) which lists and forwards only the tools in `mcp.tools`,
+  and reports `tool_start` / `tool_end` for all four engines.
+- Attachments: images are native everywhere, PDFs native for Claude; for the
+  others the text is extracted (pypdf) in a child process with time and memory
+  limits.
+- Settings: `RUNNER_SHARED_SECRET` (required), `CHAT_MAX_TURNS` (6),
+  `CHAT_SESSIONS_DIR` (`/sessions`), `RUNNER_HOME_PARENT` (run homes).
+- `probe_no_tools.py` also runs chat turns of all four CLIs against its stand-in
+  provider (`probe_chat.py`): run it after every CLI pin change.

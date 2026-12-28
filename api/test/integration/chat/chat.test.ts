@@ -192,6 +192,9 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     expect(events.some((event) => event.event === 'account')).toBe(true);
     expect(message.status).toBe('complete');
     expect(leases.slice(0, 2).map((lease) => lease.exclude)).toEqual([[], [7]]);
+    tries = 0;
+    reply = (turn, signal) => (tries++ === 0 ? Response.json({ detail: 'credential_expiring' }, { status: 409 }) : says('auch da')(turn, signal));
+    expect((await ask(await start(), 'Hallo')).status).toBe('complete');
     reply = async function* () { yield { type: 'text', text: 'halb' }; yield { type: 'error', code: 'usage_limit', message: '' }; };
     const failed = await ask(id, 'Weiter', message.id);
     expect(failed).toMatchObject({ status: 'failed', error: { code: 'usage_limit' } });

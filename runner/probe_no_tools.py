@@ -13,6 +13,9 @@ those calls did anything. It also fails
 when a prompt that starts with a command never reaches the provider, when
 Grok sends more than the turn and its session title, and when Kimi asks for
 the remote instructions `cloud_instructions = false` turns off.
+
+`probe_chat.py` then does the same for chat turns (docs/chat.md), which keep
+exactly the web search and the named Iris tools.
 """
 
 import base64
@@ -45,11 +48,20 @@ BASE = f"http://127.0.0.1:{PORT}/v1"
 CANARY = "canary-file-content"
 CREDENTIAL = "canary-credential"
 ANSWER = "banana"
+PIECES = ("ban", "ana")  # the stand-in streams its answer in two deltas
 HIT = {"url": "https://hit.example", "title": "hit"}
 requests: list[dict] = []
 calls: list[tuple[str, dict]] = []
 searches: list[dict] = []
 client_configs: list[str] = []  # what Kimi asks Moonshot to configure it with
+THOUGHT = "pondering"
+thinking: list[bool] = []  # non-empty: every streamed answer starts with visible reasoning
+failures: list[int] = []  # non-empty: every completion request gets this status
+on_request: list = []  # called while a CLI waits for the provider
+ERRORS = {401: ("authentication_error", "invalid_api_key", "Incorrect API key"),
+          404: ("not_found_error", "model_not_found", "The model does not exist"),
+          429: ("rate_limit_error", "usage_limit_reached", "You've hit your usage limit."),
+          500: ("api_error", "server_error", "upstream failed")}
 
 
 def sse(events: list[dict]) -> bytes:
@@ -62,21 +74,47 @@ def responses_answer(tool_calls: list[tuple[str, dict]]) -> bytes:
              for i, (name, args) in enumerate(tool_calls)] or [
         {"type": "message", "role": "assistant", "id": "m", "status": "completed",
          "content": [{"type": "output_text", "text": ANSWER, "annotations": []}]}]
+    deltas = []
+    if thinking and not tool_calls:
+        items = [{"type": "reasoning", "id": "rs", "summary": [{"type": "summary_text", "text": THOUGHT}]}, *items]
+        where = {"item_id": "rs", "output_index": 0, "summary_index": 0}
+        deltas += [{"type": "response.output_item.added", "output_index": 0,
+                    "item": {"type": "reasoning", "id": "rs", "summary": []}},
+                   {"type": "response.reasoning_summary_part.added", **where,
+                    "part": {"type": "summary_text", "text": ""}},
+                   {"type": "response.reasoning_summary_text.delta", **where, "delta": THOUGHT}]
+    for i, item in enumerate(items):
+        if item["type"] != "message":
+            continue
+        where = {"item_id": "m", "output_index": i, "content_index": 0}
+        deltas += [{"type": "response.output_item.added", "output_index": i,
+                    "item": {**item, "status": "in_progress", "content": []}},
+                   {"type": "response.content_part.added", **where,
+                    "part": {"type": "output_text", "text": "", "annotations": []}},
+                   *({"type": "response.output_text.delta", **where, "delta": piece, "logprobs": []}
+                     for piece in PIECES),
+                   {"type": "response.output_text.done", **where, "text": ANSWER, "logprobs": []},
+                   {"type": "response.content_part.done", **where,
+                    "part": {"type": "output_text", "text": ANSWER, "annotations": []}}]
     usage = {"input_tokens": 1, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 1,
              "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 2}
     response = {"id": "r", "object": "response", "created_at": 1, "model": "m", "status": "in_progress", "output": []}
-    return sse([{"type": "response.created", "sequence_number": 0, "response": response},
-                *({"type": "response.output_item.done", "sequence_number": i + 1, "output_index": i, "item": item}
-                  for i, item in enumerate(items)),
-                {"type": "response.completed", "sequence_number": len(items) + 1,
-                 "response": {**response, "status": "completed", "output": items, "usage": usage}}])
+    events = [{"type": "response.created", "response": response}, *deltas,
+              *({"type": "response.output_item.done", "output_index": i, "item": item} for i, item in enumerate(items)),
+              {"type": "response.completed",
+               "response": {**response, "status": "completed", "output": items, "usage": usage}}]
+    return sse([{**event, "sequence_number": number} for number, event in enumerate(events)])
 
 
 def messages_answer(tool_calls: list[tuple[str, dict]]) -> bytes:
     blocks = [({"type": "tool_use", "id": f"c{i}", "name": name, "input": {}},
                {"type": "input_json_delta", "partial_json": json.dumps(args)})
               for i, (name, args) in enumerate(tool_calls)] or [
-        ({"type": "text", "text": ""}, {"type": "text_delta", "text": ANSWER})]
+        ({"type": "text", "text": ""}, [{"type": "text_delta", "text": piece} for piece in PIECES])]
+    if thinking and not tool_calls:
+        blocks.insert(0, ({"type": "thinking", "thinking": "", "signature": ""},
+                          [{"type": "thinking_delta", "thinking": THOUGHT},
+                           {"type": "signature_delta", "signature": "c2ln"}]))
     return message_stream(blocks, "tool_use" if tool_calls else "end_turn")
 
 
@@ -96,20 +134,33 @@ def message_stream(blocks: list[tuple], reason: str) -> bytes:
         "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}}]
     for i, (block, delta) in enumerate(blocks):
         events += [{"type": "content_block_start", "index": i, "content_block": block},
-                   *([{"type": "content_block_delta", "index": i, "delta": delta}] if delta else []),
+                   *({"type": "content_block_delta", "index": i, "delta": part}
+                     for part in (delta if isinstance(delta, list) else [delta]) if part),
                    {"type": "content_block_stop", "index": i}]
     return sse([*events, {"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": None},
                           "usage": {"output_tokens": 1}}, {"type": "message_stop"}])
 
 
+def grok_search_answer() -> dict:
+    text = f"Found [{HIT['title']}]({HIT['url']})"
+    return {"id": "s", "object": "response", "created_at": 1, "model": "m", "status": "completed", "output": [
+        {"type": "message", "id": "m", "role": "assistant", "status": "completed", "content": [
+            {"type": "output_text", "text": text, "annotations": [
+                {"type": "url_citation", **HIT, "start_index": 0, "end_index": 1}]}]}],
+        "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2,
+                  "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}}}
+
+
 def chat_answer(tool_calls: list[tuple[str, dict]]) -> bytes:
-    delta: dict = {"role": "assistant", "content": ANSWER}
+    deltas: list = [{"role": "assistant", "content": piece} for piece in PIECES]
+    if thinking:
+        deltas.insert(0, {"role": "assistant", "reasoning_content": THOUGHT})
     if tool_calls:
-        delta = {"role": "assistant", "tool_calls": [
+        deltas = [{"role": "assistant", "tool_calls": [
             {"index": i, "id": f"c{i}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
-            for i, (name, args) in enumerate(tool_calls)]}
+            for i, (name, args) in enumerate(tool_calls)]}]
     base = {"id": "c", "object": "chat.completion.chunk", "created": 1, "model": "m"}
-    chunks = [{**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+    chunks = [*({**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]} for delta in deltas),
               {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if tool_calls else "stop"}],
                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}]
     return ("".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n").encode()
@@ -146,8 +197,14 @@ class Provider(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("content-length") or 0))
         kind = self.path.split("?")[0].rsplit("/", 1)[-1]
-        if kind == "search":  # what Codex's own `web.run` asks
+        for seen in on_request:
+            seen()
+        if kind == "search":
             searches.append(json.loads(raw))
+            if "text_query" in searches[-1]:  # what Kimi's `WebSearch` asks
+                return self.reply("application/json", json.dumps({"search_results": [
+                    {**HIT, "snippet": "hit", "site_name": "hit", "date": "", "content": ""}]}).encode())
+            # what Codex's own `web.run` asks
             return self.reply("application/json", json.dumps({"output": "hit", "results": [
                 {"type": "text_result", **HIT}]}).encode())
         if kind == "client_configs":
@@ -155,6 +212,13 @@ class Provider(http.server.BaseHTTPRequestHandler):
         if kind not in ANSWERS:
             return self.reply("application/json", b"{}")
         body = json.loads(raw)
+        if failures:
+            kind_of, code, message = ERRORS[failures[0]]
+            return self.reply("application/json", json.dumps({"type": "error", "error": {
+                "type": kind_of, "code": code, "message": message}}).encode(), failures[0])
+        if [tool.get("type") for tool in body.get("tools") or []] == ["web_search"] and not body.get("stream"):
+            searches.append(body)  # Grok's `web_search` runs as a request of its own
+            return self.reply("application/json", json.dumps(grok_search_answer()).encode())
         if any(str(tool.get("type")).startswith("web_search_") for tool in body.get("tools") or []) and \
                 kind == "messages":
             searches.append(body)
@@ -179,11 +243,11 @@ def tool_names(body: dict) -> list[str]:
     return [tool.get("name") or (tool.get("function") or {}).get("name") or str(tool.get("type")) for tool in tools]
 
 
-def png() -> bytes:
+def png(side: int = 8) -> bytes:
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\0\0" * 8) * 8)) + chunk(b"IEND", b""))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\0\0" * side) * side)) + chunk(b"IEND", b""))
 
 
 def codex_auth() -> dict:
@@ -259,7 +323,8 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
         sent = json.dumps(requests + searches)
         offered = sorted({name for body in requests for name in tool_names(body)} - {"session_title", *allowed})
         faults = []
-        if proc.returncode != 0 or ANSWER not in proc.stdout:
+        # A stopped run ends between the answer's two deltas; `watch` checks what it read.
+        if proc.returncode != 0 or (ANSWER not in proc.stdout and not watch):
             faults.append(f"no answer (exit {proc.returncode}): {(proc.stderr or proc.stdout)[-300:]}")
         if watch and (not proc.stopped_early or watch.answer() != ANSWER[:2]):
             faults.append(f"the run did not stop at the stop text: {watch.answer()!r}")
@@ -319,6 +384,8 @@ def stdin_file(home: str, text: str) -> str:
 
 
 def main() -> int:
+    import probe_chat  # imports this module's stand-in
+
     server = Server(("127.0.0.1", PORT), Provider)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     kimi.selected_credential = lambda auth, native=kimi.selected_credential: (BASE, native(auth)[1])
@@ -397,10 +464,13 @@ def main() -> int:
         for engine, model in (("codex", codex[0]), ("claude", claude), ("grok", "grok-4.6"),
                               ("kimi", kimi.DEFAULT_MODEL)):
             faults += probe(f"chatty {engine}", engine, chatty_turn(engine, model), chatty_env=True)
+        faults += probe_chat.run_all()
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return 1 if faults else 0
 
 
 if __name__ == "__main__":
+    # `probe_chat` imports this module by name: the same stand-in, not a second copy of it.
+    sys.modules.setdefault("probe_no_tools", sys.modules[__name__])
     sys.exit(main())

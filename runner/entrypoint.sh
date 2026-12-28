@@ -25,6 +25,12 @@ if [ "${1:-}" = "login" ]; then
   exec uvicorn login_app:app --host 0.0.0.0 --port 8080
 fi
 
+# `chat` serves the chat-runner (chat_app.py): the same pinned CLIs again, one
+# process per chat turn.
+if [ "${1:-}" = "chat" ]; then
+  exec uvicorn chat_app:app --host 0.0.0.0 --port 8080
+fi
+
 # Keep the service simple; all configuration flows through request payloads
 # or environment variables consumed by app.py.
 exec uvicorn app:app --host 0.0.0.0 --port 8080

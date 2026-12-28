@@ -66,6 +66,11 @@ export interface FetchedPage {
 const REFUSED: Record<string, TurnError> = {
   session_missing: { code: 'session_missing', message: '' },
   credential_expiring: { code: 'auth_rejected', message: 'The account sign-in is about to expire.' },
+  invalid_file: { code: 'invalid_input', message: 'A file could not be read.' },
+  unsupported_file: { code: 'invalid_input', message: 'A file has a type this chat cannot read.' },
+  too_many_files: { code: 'invalid_input', message: 'There are too many files in this conversation for one answer.' },
+  files_too_large: { code: 'invalid_input', message: 'The files are too large for one answer.' },
+  body_too_large: { code: 'invalid_input', message: 'The files are too large for one answer.' },
   chat_runner_busy: { code: 'busy', message: 'Too many answers are being written right now.' },
 };
 

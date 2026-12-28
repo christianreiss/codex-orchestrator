@@ -114,7 +114,8 @@ SIGTERM, then SIGKILL. A session stopped this way is not offered for `resume`.
 ### `POST /fetch`
 
 `{ "url": "https://…" }` → `{ "url", "title", "text", "truncated" }`, `url` being the
-final address. Text only, at most 100 000 characters, public addresses only, every
+final address. Text only, with the first link to each address as a Markdown link
+(at most 200), at most 100 000 characters, public addresses only, every
 redirect checked again. Refused: 422 `url_refused`; unreachable: 502 `fetch_failed`.
 
 ### `DELETE /sessions/{conversation}`
@@ -208,7 +209,7 @@ beginning, so a reload in the middle of an answer loses nothing.
 | --- | --- |
 | `delta` | `{part: <index>, type: 'text' or 'thinking', text}`: append to that part, creating it if new |
 | `part` | `{part: <index>, value: Part}`: set that part (search, tool) |
-| `account` | `{reason: 'usage_limit'}`: another account took over before the first word |
+| `account` | `{reason: 'usage_limit' or 'auth_rejected'}`: another account took over before the first word |
 | `done` | `{message: Message}`: the stored message; the stream ends |
 
 The title of a new conversation arrives through the ordinary list: the server
@@ -219,15 +220,21 @@ the module switch is `chat.module`.
 
 The service leases an account per turn through `acquireServerAccount` and prefers
 the one that answered last in this conversation, which keeps the provider's prompt
-cache. A usage limit before the first word moves the turn to the next account;
+cache. A usage limit or a rejected sign-in before the first word moves the turn to the
+next account;
 after the first word the answer ends as failed and keeps its text.
 
 ## Engine notes
 
 | | Claude | Codex | Grok | Kimi |
 | --- | --- | --- | --- | --- |
-| Transport | `--print`, stream-json with partial messages | `codex app-server` over stdio | headless streaming JSON or ACP | `kimi acp` |
+| Transport | `--print`, stream-json with partial messages | `codex app-server` over stdio | headless `stream-json` | `kimi acp` |
+| PDF | read by the provider | extracted text | extracted text | extracted text |
+| Effort | yes | yes | yes | no |
+| Iris tools | MCP | its own dynamic tools | MCP | MCP |
+| Continues a session after a changed memory | yes | yes | yes | no, starts from the history |
 | Checked with a real account | 2026-12-28 | no | no | no |
 
 Codex, Grok and Kimi were switched off in the reference installation when this was
-built. Their adapters are checked with the pinned CLIs against a stand-in provider.
+built. Their adapters ran with the pinned CLIs against a stand-in provider
+(`runner/probe_chat.py`), which cannot show how they report limits or word a refusal.

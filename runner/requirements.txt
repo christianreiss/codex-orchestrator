@@ -5,3 +5,4 @@ starlette==1.10.0
 pydantic==2.14.4
 httpx==0.29.0
 uvicorn[standard]==0.56.0
+pypdf==7.4.2
