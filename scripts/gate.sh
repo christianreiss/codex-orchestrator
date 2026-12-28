@@ -97,7 +97,7 @@ gate_runner() {
   local -a python=(uv run --no-project --python 3.12
     --with-requirements requirements.txt --with-requirements requirements-dev.txt --)
   if command -v uv >/dev/null 2>&1; then
-    check "runner lint" runner "${python[@]}" ruff check . ../chat-sandbox
+    check "runner lint" runner "${python[@]}" ruff check . ../chat-sandbox ../chat-voice
     check "runner tests" runner "${python[@]}" pytest -q
   else
     echo "[gate] FAIL  runner: uv is missing (https://docs.astral.sh/uv/)"

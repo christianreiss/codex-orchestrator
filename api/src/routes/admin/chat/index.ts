@@ -1,9 +1,10 @@
 /** Iris Chat, docs/chat.md "Console API". Everything is scoped to the caller. */
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
-import { ApiError, ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
+import { ApiError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
 import { ok, raw } from '../../../http/reply.js';
 import { AdminEventsService } from '../../../services/admin-events.js';
 import {
@@ -29,15 +30,19 @@ import {
   taskSchema,
   timingSchema,
   TEXT_CHARS,
+  VOICE_ENABLED_FLAG,
 } from '../../../services/chat/contracts.js';
 import { fileName, IMAGE_TYPES, kindOf, newestByName, PDF_TYPE, TEXT_TYPE } from '../../../services/chat/files.js';
 import type { LiveEvent } from '../../../services/chat/live.js';
 import { ChatService } from '../../../services/chat/service.js';
 import { answerMcp } from '../../../services/chat/tools.js';
+import { startSchema, Talk } from '../../../services/chat/talk.js';
 import { zip } from '../../../services/chat/zip.js';
 import { upcoming } from '../../../services/chat/tasks.js';
 import { PRODUCT_NAME } from '../../../util/product.js';
 import { SettingsService } from '../../../services/settings.js';
+import { sameOrigin, whileSignedIn } from '../../../ws/guard.js';
+import { registerWebsocketTransport } from '../../../ws/transport.js';
 
 function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(value);
@@ -49,6 +54,8 @@ const user = (req: FastifyRequest) => req.admin!.user.id;
 const id = (req: FastifyRequest) => parse(idSchema, req.params).id;
 /** One part of an import. */
 const IMPORT_BYTES = 40 * 1024 * 1024;
+/** Microphones and loudspeakers of one user at the same time. */
+const MAX_TALKS = 3;
 /** Open live answers of one user, over all tabs. */
 const MAX_STREAMS = 12;
 
@@ -79,16 +86,21 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     const reason = !on ? 'disabled' : !engines.length ? 'no_engine' : chosen ? null : (engines[0]!.reason ?? 'no_engine');
     return ok({
       enabled: on, available: !reason, reason, engines, default: chosen,
+      voice: await chat.voice.state(),
       limits: { text_chars: TEXT_CHARS, files: MAX_FILES, file_bytes: FILE_BYTES, accept: (await chat.workspace.sandbox.available()) ? ['*/*'] : [...IMAGE_TYPES, PDF_TYPE, TEXT_TYPE] },
     });
   });
-  app.get('/admin/chat/module', { preHandler: app.requireAdmin }, async () =>
-    ok({ enabled: await new SettingsService(ctx.db).getFlag(CHAT_ENABLED_FLAG, true) }));
+  const switches = async () => {
+    const settings = new SettingsService(ctx.db);
+    return ok({ enabled: await settings.getFlag(CHAT_ENABLED_FLAG, true), voice: await settings.getFlag(VOICE_ENABLED_FLAG, true) });
+  };
+  app.get('/admin/chat/module', { preHandler: app.requireAdmin }, switches);
   app.put('/admin/chat/module', { preHandler: app.requireAdmin }, async (req) => {
-    const { enabled } = parse(moduleSchema, req.body);
-    await new SettingsService(ctx.db).set(CHAT_ENABLED_FLAG, enabled ? '1' : '0');
-    await new AdminEventsService(ctx.db).record({ type: 'chat.module', payload: { user_id: user(req), enabled } });
-    return ok({ enabled });
+    const { enabled, voice } = parse(moduleSchema, req.body), settings = new SettingsService(ctx.db);
+    await settings.set(CHAT_ENABLED_FLAG, enabled ? '1' : '0');
+    if (voice !== undefined) await settings.set(VOICE_ENABLED_FLAG, voice ? '1' : '0');
+    await new AdminEventsService(ctx.db).record({ type: 'chat.module', payload: { user_id: user(req), enabled, ...(voice === undefined ? {} : { voice }) } });
+    return switches();
   });
 
   app.get('/admin/chat/conversations', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
@@ -269,6 +281,54 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
       unfollow = live.follow(after, send);
       if (closed) unfollow();
     } else send({ id: after + 1, event: 'done', data: { message: stored } });
+  });
+
+  app.post('/admin/chat/voice/prepare', { preHandler: [app.requireAdmin, enabled] }, async () => ok(await chat.voice.prepare()));
+  await registerWebsocketTransport(app);
+  const talks = new Map<number, number>();
+  app.get('/admin/chat/voice/session', {
+    websocket: true,
+    preHandler: [app.requireAdmin, enabled, async (req: FastifyRequest) => {
+      if (!sameOrigin(req.headers.origin, req.headers.host, ctx.env.PUBLIC_BASE_URL)) throw new ForbiddenError('Origin not allowed', 'origin_not_allowed');
+    }],
+  }, (socket: WebSocket, req: FastifyRequest) => {
+    const userId = user(req);
+    let talk: Talk | undefined, unwatch: (() => void) | null = null, closed = false;
+    const end = (code = 1000, reason = '') => {
+      if (closed) return;
+      closed = true;
+      unwatch?.();
+      streams.delete(end);
+      talks.set(userId, Math.max(0, (talks.get(userId) ?? 1) - 1));
+      talk?.end();
+      try { socket.close(code, reason.slice(0, 120)); } catch { /* already gone */ }
+    };
+    const failed = (error: unknown) => {
+      if (!(error instanceof ApiError)) req.log.error({ err: error }, 'chat voice failed');
+      end(4003, error instanceof ApiError ? error.code : 'voice_failed');
+    };
+    talks.set(userId, (talks.get(userId) ?? 0) + 1);
+    streams.add(end);
+    socket.on('close', () => end());
+    socket.on('error', () => end());
+    unwatch = whileSignedIn(ctx, req, 'chat.use', () => end(4001, 'signed out'), () => store.voiceEnabled());
+    if (!unwatch) return;
+    if (talks.get(userId)! > MAX_TALKS) return end(4003, 'voice_busy');
+    socket.on('message', (data: Buffer, binary: boolean) => {
+      try {
+        if (binary) return talk?.microphone(data);
+        const order: unknown = JSON.parse(data.toString('utf8'));
+        if (talk) return talk.order(order);
+        talk = new Talk(chat, userId, parse(startSchema, order), {
+          json: (event) => { if (!closed) socket.send(JSON.stringify(event)); },
+          sound: (bytes) => { if (!closed) socket.send(bytes, { binary: true }); },
+          close: (code, reason) => (code === 1000 ? end() : end(4003, reason)),
+        }, failed);
+        talk.open().catch(failed);
+      } catch (error) {
+        failed(error instanceof SyntaxError ? new ValidationError('Not JSON') : error);
+      }
+    });
   });
 
   // The file is the body itself, whatever its type; `sniff` decides what it is.

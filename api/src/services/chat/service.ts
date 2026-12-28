@@ -34,7 +34,7 @@ import { ChatFileBytes, turnBudget } from './files.js';
 import { ChatKnowledge } from './knowledge.js';
 import { LiveRuns, type LiveRun } from './live.js';
 import { ChatProjects } from './projects.js';
-import { cleanTitle, HISTORY_CHARS, historyText, newText, SUMMARY_SYSTEM, summaryPrompt, moment, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
+import { cleanTitle, HISTORY_CHARS, historyText, newText, SPOKEN, SUMMARY_SYSTEM, summaryPrompt, moment, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
 import { ChatResearch, RESEARCH_SECONDS, ResearchFailed, type ResearchState } from './research.js';
 import { ChatRunner, type TurnRequest } from './runner.js';
 import { ChatSandbox } from './sandbox.js';
@@ -43,6 +43,7 @@ import { SideTurnError, SideTurns } from './side.js';
 import { ChatStore, type ChatRun, type StoredMessage } from './store.js';
 import { ChatTasks } from './tasks.js';
 import { ChatTools, linkKey, linksIn, type ToolSession } from './tools.js';
+import { ChatVoice } from './voice.js';
 import { ChatWorkspace } from './workspace.js';
 
 const CHECKPOINT_MS = 10_000;
@@ -78,6 +79,7 @@ export class ChatService {
   readonly projects: ChatProjects;
   readonly tasks: ChatTasks;
   readonly push: ChatPush;
+  readonly voice: ChatVoice;
   readonly tools: ChatTools;
   private readonly side: SideTurns;
   private readonly researcher: ChatResearch;
@@ -103,7 +105,8 @@ export class ChatService {
     this.agents = new ChatAgents(ctx, this.store);
     this.knowledge = new ChatKnowledge(ctx);
     const sandbox = new ChatSandbox(ctx.env);
-    this.workspace = new ChatWorkspace(this.store, this.bytes, sandbox);
+    this.voice = new ChatVoice(ctx.env, () => this.store.voiceEnabled());
+    this.workspace = new ChatWorkspace(this.store, this.bytes, sandbox, this.voice);
     this.projects = new ChatProjects(ctx.db, ctx.keyring, this.store.owner);
     this.documents = new ChatDocuments(ctx.db, ctx.keyring, this.store.owner, sandbox);
     this.tasks = new ChatTasks(ctx.db, ctx.keyring, this.store.owner, this.store, async (userId, wanted) => {
@@ -167,7 +170,8 @@ export class ChatService {
   /** Waits for the answers of a conversation that is about to go. */
   async stopConversation(conversationId: string): Promise<void> {
     const entries = [...this.active.values()].filter((entry) => entry.run.conversationId === conversationId);
-    for (const { controller } of entries) controller.abort();
+    // Also one that has not begun yet, so that the next message finds the conversation free.
+    for (const run of this.store.runs()) if (run.conversationId === conversationId) await this.stop(run);
     await Promise.race([Promise.all(entries.map((entry) => entry.done)), sleep(8000, undefined, { ref: false })]);
   }
 
@@ -430,10 +434,12 @@ export class ChatService {
   }
 
   private async answer(run: ChatRun, messages: readonly StoredMessage[], lastAccount: number | null, session: ToolSession, live: LiveRun, signal: AbortSignal) {
-    const answer = messages.at(-1), selection = selectionOf(answer), before = messages.slice(0, -1);
+    const answer = messages.at(-1), before = messages.slice(0, -1), voice = run.mode === 'voice';
+    let selection = selectionOf(answer);
     // Everything since the last answer is new: a question, what agents wrote, or both.
     const from = before.findLastIndex((message) => message.role === 'assistant') + 1, fresh = before.slice(from), earlier = before.slice(0, from);
     if (!answer || !fresh.length || !selection) throw new Error('The question of this answer is gone');
+    if (voice) selection = this.engines.quick(selection);
     const [settings, user] = [await this.store.settings(run.userId), this.store.owner.state.snapshot().table('adminUsers').get(run.userId)];
     const temporary = this.store.isTemporary(run.conversationId), projectId = this.store.projectOf(run.conversationId);
     session.memory = settings.memory_enabled && !temporary;
@@ -454,7 +460,7 @@ export class ChatService {
     const changed = previous ? await this.documents.changedByUser(session.answer, previous.createdAt) : [];
     const request: Omit<TurnRequest, 'auth_json' | 'mcp' | 'resume' | 'history' | 'history_attachments'> = {
       ...selection, system, conversation: run.conversationId, attachments: own.attachments, web_search: run.webSearch === 1,
-      prompt: [`(It is ${moment(new Date().toISOString(), zone)}.)`, ...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), newText(fresh, decided.map((card) => card.action), changed)].filter(Boolean).join('\n\n'),
+      prompt: [`(It is ${moment(new Date().toISOString(), zone)}.)`, ...(voice ? [SPOKEN] : []), ...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), newText(fresh, decided.map((card) => card.action), changed)].filter(Boolean).join('\n\n'),
     };
     let resume = previous?.engine === selection.engine && previous.status === 'complete' ? previous.nativeSession : null;
     let history: Pick<TurnRequest, 'history' | 'history_attachments'> | undefined;

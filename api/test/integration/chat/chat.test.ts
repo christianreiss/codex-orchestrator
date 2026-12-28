@@ -1,11 +1,12 @@
 import { createECDH, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { eq, inArray, like } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   adminSessions, adminUsers, agentBusAddresses, agentNamePool, agentNativeControls, chatConversations, chatDocumentVersions, chatMessages, chatPeers, chatRuns, externalClients, hosts, sharedMemories, versions,
 } from '../../../src/db/schema.js';
@@ -92,7 +93,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       (req as unknown as { admin: unknown }).admin = { user: { id: acting }, session: { id: session.id } };
     });
     vi.stubGlobal('fetch', runner);
-    await registerAdminChatRoutes(app, { db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root, CHAT_SANDBOX_SOCKET: join(root, 'sandbox.sock'), CHAT_RUNNER_URL: 'http://runner', AUTH_RUNNER_SHARED_SECRET: 's' }, keyring: testKeyring() } as never);
+    await registerAdminChatRoutes(app, { db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root, CHAT_SANDBOX_SOCKET: join(root, 'sandbox.sock'), CHAT_VOICE_SOCKET: join(root, 'voice.sock'), CHAT_RUNNER_URL: 'http://runner', AUTH_RUNNER_SHARED_SECRET: 's' }, keyring: testKeyring() } as never);
     await app.ready();
   }
   const call = async (method: string, url: string, body?: unknown) => {
@@ -122,10 +123,11 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   };
   const text = (message: MessageView) => message.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
 
-  async function account(role: string) {
+  const cookie = randomUUID();
+  async function account(role: string, token = randomUUID()) {
     const username = `chat-test-${randomUUID().slice(0, 8)}`;
     const [user] = await db.insert(adminUsers).values({ username, email: `${username}@example.invalid`, name: username, passwordHash: 'unused', accessLevel: role, active: 1, createdAt: at(), updatedAt: at() }).$returningId();
-    await db.insert(adminSessions).values({ userId: user!.id, tokenHash: randomUUID().replaceAll('-', '').padEnd(64, '0'), createdAt: at(), lastSeenAt: at(), expiresAt: at(3_600_000) });
+    await db.insert(adminSessions).values({ userId: user!.id, tokenHash: sha256Hex(token), createdAt: at(), lastSeenAt: at(), expiresAt: at(3_600_000) });
     return user!.id;
   }
   const leases: Array<{ prefer: number | null; exclude: readonly number[] }> = [];
@@ -139,7 +141,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     await db.insert(agentNamePool).values([0, 1, 2].map((n) => ({ nameKey: `chat-${hostId}-${n}`, name: `Chat-${hostId}-${n}`, currentSessionId: null })));
     await db.insert(versions).values({ name: 'agent_messaging_enabled', version: '1', updatedAt: at() }).onDuplicateKeyUpdate({ set: { version: '1' } });
     owner = await sqlOwner(db);
-    [me, other, third] = [await account('owner'), await account('admin'), await account('admin')];
+    [me, other, third] = [await account('owner', cookie), await account('admin'), await account('admin')];
     await db.insert(versions).values({ name: 'chat_enabled', version: '1', updatedAt: at() }).onDuplicateKeyUpdate({ set: { version: '1' } });
     await owner.sync();
     vi.spyOn(ChatSandbox.prototype, 'available').mockImplementation(async () => sandboxUp);
@@ -171,7 +173,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     await db.delete(chatPeers);
     await db.delete(hosts).where(eq(hosts.id, hostId));
     await db.delete(agentNamePool).where(like(agentNamePool.nameKey, `chat-${hostId}-%`));
-    await db.delete(versions).where(inArray(versions.name, ['chat_enabled', 'chat_push_key']));
+    await db.delete(versions).where(inArray(versions.name, ['chat_enabled', 'chat_voice_enabled', 'chat_push_key']));
     await handle!.pool.end();
   });
 
@@ -948,6 +950,203 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       await vi.waitFor(async () => expect((await there()).map((row) => row.id)).not.toContain(peer.addressId));
       await call('PUT', '/module', { enabled: true });
       await vi.waitFor(async () => expect((await there()).map((row) => row.id)).toContain(peer.addressId));
+    });
+  });
+
+  describe('speaking', () => {
+    let service: Server, sockets: WebSocketServer, page: string, state = 'ready';
+    const orders: Array<Record<string, unknown> & { type: string }> = [], recordings: Buffer[] = [];
+    const open: WebSocket[] = [];
+    let heard: (event: object) => void = () => {};
+    /** The service as the API sees it: speaks every piece at once and hears what the test says. */
+    beforeAll(async () => {
+      service = createServer((req, res) => {
+        const parts: Buffer[] = [];
+        req.on('data', (part: Buffer) => parts.push(part)).on('end', () => {
+          if (req.url === '/hear') recordings.push(Buffer.concat(parts));
+          res.setHeader('content-type', 'application/json');
+          if (req.url === '/prepare') state = 'downloading';
+          res.end(JSON.stringify(req.url === '/hear' ? { text: 'Milch kaufen' } : { state, bytes: 10, done: 4, error: '', voices: ['F1', 'F2'] }));
+        });
+      });
+      sockets = new WebSocketServer({ server: service, path: '/session' });
+      sockets.on('connection', (socket) => {
+        heard = (event) => socket.send(JSON.stringify(event));
+        heard({ type: 'ready' });
+        socket.on('message', (data: Buffer, binary) => {
+          if (binary) return;
+          const order = JSON.parse(data.toString()) as (typeof orders)[number];
+          orders.push(order);
+          if (order.type === 'finish') heard({ type: 'finished' });
+          if (order.type !== 'say') return;
+          heard({ type: 'audio', id: order.id, rate: 22050 });
+          socket.send(Buffer.from([1, 0, 2, 0]), { binary: true });
+        });
+      });
+      await new Promise<void>((resolve) => service.listen(join(root, 'voice.sock'), resolve));
+      page = new URL(await app.listen({ port: 0, host: '127.0.0.1' })).host;
+    });
+    beforeEach(() => {
+      state = 'ready';
+      orders.length = 0;
+    });
+    afterEach(async () => {
+      for (const socket of open.splice(0)) socket.terminate();
+      await vi.waitFor(() => expect(sockets.clients.size).toBe(0));
+    });
+    afterAll(async () => {
+      sockets.close();
+      service.closeAllConnections();
+      await new Promise((resolve) => service.close(resolve));
+    });
+    const connect = async (first: object, headers: Record<string, string> = {}) => {
+      const env = loadTestEnv(), events: Array<Record<string, unknown> & { type: string }> = [];
+      const socket = new WebSocket(`ws://${page}/admin/chat/voice/session`, { headers: { origin: `http://${page}`, cookie: `${env.ADMIN_SESSION_COOKIE}=${cookie}`, ...headers } });
+      open.push(socket);
+      const closed = new Promise<{ code: number; reason: string }>((resolve) => socket.on('close', (code, reason) => resolve({ code, reason: reason.toString() })));
+      let plays = true;
+      socket.on('message', (data: Buffer, binary) => {
+        if (binary) return void events.push({ type: 'sound', bytes: data.length });
+        const event = JSON.parse(data.toString()) as (typeof events)[number];
+        events.push(event);
+        if (event.type === 'audio' && plays) socket.send(JSON.stringify({ type: 'played', id: event.id }));
+      });
+      const seen = (type: string) => vi.waitFor(() => {
+        const found = events.filter((event) => event.type === type).at(-1);
+        expect(found, JSON.stringify(events)).toBeDefined();
+        return found!;
+      });
+      await new Promise((resolve, reject) => socket.on('open', resolve).on('error', reject));
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'start', ...first }));
+      return { socket, events, closed, seen, pause: () => { plays = false; }, spoken: () => events.filter((event) => event.type === 'audio').map((event) => event.text) };
+    };
+
+    it('turns what was said into a message and speaks the answer sentence by sentence', async () => {
+      const id = await start();
+      reply = says('Etwa fünf Minuten, wenn es kalt ist. **Danach** abschrecken.');
+      const talk = await connect({ mode: 'talk', conversation_id: id, selection });
+      await talk.seen('ready');
+      heard({ type: 'heard', text: 'Wie lange', final: false });
+      heard({ type: 'heard', text: 'Wie lange kocht das Ei?', final: true });
+      await talk.seen('end');
+      expect(talk.spoken()).toEqual(['Etwa fünf Minuten,', 'wenn es kalt ist.', 'Danach abschrecken.']);
+      expect(talk.events.filter((event) => event.type === 'end')).toHaveLength(1);
+      expect(talk.events.filter((event) => event.type === 'sound')).toHaveLength(3);
+      expect(orders.filter((order) => order.type === 'say').map((order) => [order.lang, order.voice])).toEqual([['de', 'F2'], ['de', 'F2'], ['de', 'F2']]);
+      // It is an ordinary conversation, only answered for the ear.
+      const { messages } = (await call('GET', `/conversations/${id}`)).data as { messages: MessageView[] };
+      expect(messages.map(text)).toEqual(['Wie lange kocht das Ei?', 'Etwa fünf Minuten, wenn es kalt ist. **Danach** abschrecken.']);
+      expect(turns[0]!.prompt).toContain('The user is talking to you');
+      expect(turns[0]!.system).not.toContain('The user is talking to you');
+      reply = says('Gern.');
+      await ask(id, 'Danke', messages[1]!.id);
+      expect(turns[1]!.prompt).not.toContain('The user is talking to you');
+    });
+
+    it('falls silent when somebody speaks, goes on after a nod and stops for a word', async () => {
+      const id = await start();
+      reply = async function* (_turn, signal) {
+        yield { type: 'text', text: 'Das erkläre ich dir gern. Zuerst kommt der Teig. ' };
+        await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+      };
+      const talk = await connect({ mode: 'talk', conversation_id: id, selection });
+      await talk.seen('ready');
+      talk.pause();
+      heard({ type: 'heard', text: 'Wie geht Brot?', final: true });
+      await vi.waitFor(() => expect(talk.spoken()).toHaveLength(2));
+      heard({ type: 'speech' });
+      heard({ type: 'heard', text: 'Mhm.', final: true });
+      await talk.seen('resume');
+      expect(turns).toHaveLength(1);
+      reply = says('Dann ohne Hefe.');
+      heard({ type: 'heard', text: 'Ja, aber ohne Hefe.', final: true });
+      await vi.waitFor(() => expect(talk.spoken()).toContain('Dann ohne Hefe.'));
+      expect(talk.events.map((event) => event.type).lastIndexOf('hush')).toBeLessThan(talk.events.map((event) => event.type).lastIndexOf('answer'));
+      expect(turns).toHaveLength(2);
+      const { messages } = (await call('GET', `/conversations/${id}`)).data as { messages: MessageView[] };
+      expect(messages.map((message) => message.status)).toEqual(['complete', 'stopped', 'complete', 'complete']);
+    });
+
+    it('takes the next words even before the answer to the last ones has begun', async () => {
+      const id = await start();
+      reply = says('Gut.');
+      const talk = await connect({ mode: 'talk', conversation_id: id, selection });
+      await talk.seen('ready');
+      heard({ type: 'heard', text: 'Eins.', final: true });
+      heard({ type: 'heard', text: 'Und zwei.', final: true });
+      await talk.seen('end');
+      expect(talk.events.filter((event) => event.type === 'error')).toEqual([]);
+      const { messages } = (await call('GET', `/conversations/${id}`)).data as { messages: MessageView[] };
+      expect(messages.filter((message) => message.role === 'user').map(text)).toEqual(['Eins.', 'Und zwei.']);
+    });
+
+    it('takes "yes" after a question as the answer', async () => {
+      const id = await start();
+      reply = says('Soll ich weitermachen?');
+      const talk = await connect({ mode: 'talk', conversation_id: id, selection });
+      await talk.seen('ready');
+      talk.pause();
+      heard({ type: 'heard', text: 'Erzähl.', final: true });
+      await vi.waitFor(() => expect(talk.spoken()).toHaveLength(1));
+      await vi.waitFor(async () => expect((await call('GET', `/conversations/${id}`)).data.run).toBeNull());
+      heard({ type: 'heard', text: 'Ja.', final: true });
+      await vi.waitFor(() => expect(turns).toHaveLength(2));
+      expect(turns[1]!.prompt).toContain('Ja.');
+    });
+
+    it('reads one answer out, and dictates without a conversation', async () => {
+      const id = await start();
+      reply = says('Kurz:\n\n- Teig kneten\n- Backen');
+      const message = await ask(id, 'Brot?');
+      const reading = await connect({ mode: 'read', conversation_id: id, message_id: message.id, voice: 'M1', speed: 1.2 });
+      await reading.seen('end');
+      expect(reading.spoken().join(' ')).toBe('Kurz: Teig kneten. Backen.');
+      const dictation = await connect({ mode: 'dictate' });
+      dictation.socket.send(Buffer.alloc(1024), { binary: true });
+      dictation.socket.send(JSON.stringify({ type: 'finish' }));
+      await dictation.seen('ready');
+      heard({ type: 'heard', text: 'Liebe Anna,', final: true });
+      expect(await dictation.seen('heard')).toMatchObject({ text: 'Liebe Anna,', final: true });
+      await dictation.seen('finished');
+      expect(turns).toHaveLength(1);
+    });
+
+    it('is only for its user, from its own page, while it is switched on', async () => {
+      const id = await start(), foreign = await (async () => { acting = other; return start(); })();
+      acting = me;
+      await expect(connect({ mode: 'dictate' }, { origin: 'https://evil.example' })).rejects.toThrow();
+      expect(await (await connect({ mode: 'talk', conversation_id: foreign, selection })).closed).toEqual({ code: 4003, reason: 'not_found' });
+      expect((await (await connect({ mode: 'dictate' }, { cookie: 'x=y' })).closed).code).toBe(4001);
+      state = 'missing';
+      expect(await (await connect({ mode: 'talk', conversation_id: id, selection })).closed).toEqual({ code: 4003, reason: 'voice_missing' });
+      expect((await call('POST', '/voice/prepare')).data).toEqual({ state: 'downloading', bytes: 10, done: 4, error: null, voices: ['F1', 'F2'] });
+      state = 'ready';
+      const talk = await connect({ mode: 'talk', conversation_id: id, selection });
+      await talk.seen('ready');
+      await call('PUT', '/module', { enabled: true, voice: false });
+      expect((await talk.closed).code).toBe(4001);
+      expect((await call('GET', '/status')).data.voice.state).toBe('off');
+      expect((await call('PUT', '/module', { enabled: true, voice: true })).data).toEqual({ enabled: true, voice: true });
+    });
+
+    it('writes a recording down and keeps only the words', async () => {
+      const id = await start(), ogg = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(64)]);
+      const upload = async () => {
+        const response = await app.inject({ method: 'POST', url: `/admin/chat/files?conversation_id=${id}&name=memo.ogg`, headers: { 'content-type': 'application/octet-stream' }, payload: ogg });
+        return { ...(response.json().data ?? response.json()), status: response.statusCode };
+      };
+      expect(await upload()).toMatchObject({ status: 409, code: 'chat_file_type' });
+      sandboxUp = true;
+      const sound = vi.spyOn(ChatSandbox.prototype, 'sound').mockResolvedValue(Buffer.from([1, 2]));
+      try {
+        expect(await upload()).toMatchObject({ status: 200, name: 'memo.ogg.txt', kind: 'text' });
+        expect(recordings.at(-1)).toEqual(Buffer.from([1, 2]));
+        sound.mockResolvedValue('too_long');
+        expect(await upload()).toMatchObject({ status: 409, code: 'chat_recording_long' });
+      } finally {
+        sandboxUp = false;
+        sound.mockRestore();
+      }
     });
   });
 

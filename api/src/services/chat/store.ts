@@ -23,6 +23,7 @@ import { searchMessages } from './search.js';
 import { ChatThreads } from './threads.js';
 import {
   CHAT_ENABLED_FLAG,
+  VOICE_ENABLED_FLAG,
   firstTitle,
   MAX_AUTO_TURNS,
   MAX_CONVERSATIONS,
@@ -104,6 +105,9 @@ export class ChatStore {
 
   // --- the module and its users
 
+  voiceEnabled(): boolean {
+    return this.enabled() && isTruthyFlagValue(this.snapshot.setting(VOICE_ENABLED_FLAG), true);
+  }
   enabled(snapshot = this.snapshot): boolean {
     return snapshot.setting('api_disabled') !== '1' && isTruthyFlagValue(snapshot.setting(CHAT_ENABLED_FLAG), true);
   }

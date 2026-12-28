@@ -356,6 +356,8 @@ describe('the exceptions are exceptions, not holes', () => {
       'POST /admin/chat/push',
       'DELETE /admin/chat/push',
       'POST /admin/chat/push/test',
+      'POST /admin/chat/voice/prepare',
+      'GET /admin/chat/voice/session',
       'GET /admin/chat/files/:id/preview',
       'GET /admin/chat/files/:id/pages/:page',
       'POST /admin/chat/actions/:id/decision',

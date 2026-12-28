@@ -6987,7 +6987,9 @@ answers 503 `chat_disabled`. A conversation, message, file or memory of somebody
 | Endpoint | Contract |
 | --- | --- |
 | `GET /admin/chat/status` | Availability, engines with models and efforts, the caller's default, limits. |
-| `GET /admin/chat/module`, `PUT /admin/chat/module` | `{enabled}`; changing it needs `settings.manage` and stops running answers when off. |
+| `GET /admin/chat/module`, `PUT /admin/chat/module` | `{enabled, voice}`; changing it needs `settings.manage` and stops running answers, or speaking, when off. |
+| `POST /admin/chat/voice/prepare` | Downloads the speech models into `chat-voice`, once; `status` shows the progress. |
+| `GET /admin/chat/voice/session` | WebSocket for talking, dictation and reading out; same origin, and a session with `chat.use` for as long as it is open. Protocol in chat.md, "Speaking". |
 | `GET /admin/chat/conversations`, `POST /admin/chat/conversations` | List (`archived`, `query`, `cursor`; 50 a page) and create with a client UUID. |
 | `GET /admin/chat/conversations/:id`, `PATCH /admin/chat/conversations/:id`, `DELETE /admin/chat/conversations/:id` | The branch on show with its running answer; title, pin, archive, selection; delete with messages, files and native sessions. |
 | `POST /admin/chat/conversations/:id/messages` | Sends a message, 202 with question, answer and run; 409 `chat_run_active` while an answer runs; deduplicated by `client_message_id`. |

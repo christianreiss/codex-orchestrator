@@ -5,6 +5,7 @@ import type { Engine } from '../../util/engine.js';
 import type { ResearchState } from './research.js';
 
 export const CHAT_ENABLED_FLAG = 'chat_enabled';
+export const VOICE_ENABLED_FLAG = 'chat_voice_enabled';
 export const RUNNER_PROTOCOL = 1;
 /** One turn may think, search and write for this long. */
 export const TURN_SECONDS = 1200;
@@ -293,7 +294,7 @@ export const documentSchema = z
   .object({ base_version: z.number().int().min(1), content: z.string().max(DOCUMENT_CHARS), title: z.string().trim().min(1).max(200).optional() })
   .strict();
 export const decisionSchema = z.object({ approve: z.boolean() }).strict();
-export const moduleSchema = z.object({ enabled: z.boolean() }).strict();
+export const moduleSchema = z.object({ enabled: z.boolean(), voice: z.boolean().optional() }).strict();
 export const listSchema = z
   .object({
     archived: z.enum(['0', '1']).default('0'),
@@ -303,7 +304,8 @@ export const listSchema = z
   })
   .strict();
 export const idSchema = z.object({ id }).passthrough();
-export type SendInput = z.output<typeof sendSchema>;
+/** `voice` comes only from the socket for speaking (`talk.ts`). */
+export type SendInput = Omit<z.output<typeof sendSchema>, 'mode'> & { mode: 'chat' | 'research' | 'voice' };
 export type RetryInput = z.output<typeof retrySchema>;
 export type ChatSettings = z.output<typeof settingsSchema>;
 

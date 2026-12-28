@@ -10,7 +10,7 @@
 #   api/Dockerfile      — node base image digest
 #   runner/Dockerfile   — python base image digest, Codex asset SHA256s,
 #                         Node tarball SHA256s
-#   media-worker/Dockerfile, slop-worker/Dockerfile, chat-sandbox/Dockerfile, advisor/Dockerfile
+#   media-worker/Dockerfile, slop-worker/Dockerfile, chat-sandbox/Dockerfile, chat-voice/Dockerfile, advisor/Dockerfile
 #                       — base image digest
 #
 # Requires: skopeo (or docker/podman with `manifest inspect`), curl, jq.
@@ -87,6 +87,7 @@ repin_image media-worker/Dockerfile PYTHON_IMAGE "python:3.12-slim-bookworm" "$M
 SLOP_NODE_DIGEST="$(index_digest "$SLOP_NODE_IMAGE_REF")"
 repin_image slop-worker/Dockerfile NODE_IMAGE "node:22-bookworm-slim" "$SLOP_NODE_DIGEST"
 repin_image chat-sandbox/Dockerfile PYTHON_IMAGE "python:3.12-slim-bookworm" "$MEDIA_PYTHON_DIGEST"
+repin_image chat-voice/Dockerfile PYTHON_IMAGE "python:3.12-slim-bookworm" "$MEDIA_PYTHON_DIGEST"
 repin_image chat-sandbox/Dockerfile NODE_IMAGE "node:22-bookworm-slim" "$SLOP_NODE_DIGEST"
 ADVISOR_DEBIAN_DIGEST="$(index_digest "$ADVISOR_DEBIAN_IMAGE_REF")"
 repin_image advisor/Dockerfile DEBIAN_IMAGE "debian:bookworm-slim" "$ADVISOR_DEBIAN_DIGEST"

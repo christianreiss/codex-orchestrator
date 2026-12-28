@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { sameOrigin } from '../../../src/routes/admin/browser/display.js';
+import { sameOrigin } from '../../../src/ws/guard.js';
 import { parseCa, parseRemoteUrl } from '../../../src/services/browser/config.js';
 import { parseRpcBody, readReply, unreachableReason, type NeoReply } from '../../../src/services/browser/neo-client.js';
 import { MAX_INLINE_IMAGE_BYTES, replyContent } from '../../../src/services/browser/reply.js';

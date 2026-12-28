@@ -89,6 +89,11 @@ export class ChatSandbox {
     const answer = await this.job<{ count: number }>('pages', { first, last }, [file]);
     return answer.error ? null : { count: answer.count, pages: answer.output.map((page) => ({ page: Number.parseInt(page.name, 10), bytes: page.bytes })) };
   }
+  /** A recording as 16-bit sound, one channel, 16 kHz; null when it is none. */
+  async sound(file: SandboxFile): Promise<Buffer | 'too_long' | null> {
+    const answer = await this.job<{ too_long?: boolean }>('sound', {}, [file]);
+    return answer.too_long ? 'too_long' : (answer.output[0]?.bytes ?? null);
+  }
   /** Markdown as a Word document or PDF; null when it could not be converted. */
   async export(markdown: string, format: 'docx' | 'pdf'): Promise<Buffer | null> {
     const answer = await this.job('export', { format }, [{ name: 'text.md', bytes: Buffer.from(markdown) }]);

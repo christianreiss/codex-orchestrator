@@ -117,6 +117,12 @@ export class ChatEngines {
     return { engine: selection.engine, model, effort: registryEntry(selection.engine, model)?.efforts?.includes('medium') ? 'medium' : null };
   }
 
+  /** For a spoken answer: the same model with as little thinking as it takes. */
+  quick(selection: ChatSelection): ChatSelection {
+    const efforts = registryEntry(selection.engine, selection.model)?.efforts ?? [];
+    return { ...selection, effort: ['none', 'minimal', 'low'].find((effort) => (efforts as readonly string[]).includes(effort)) ?? selection.effort };
+  }
+
   /** A model for small side jobs: the cheapest one this engine offers. */
   async smallest(engine: Engine): Promise<string | null> {
     const models = await this.backends.get(engine).models.catalog();

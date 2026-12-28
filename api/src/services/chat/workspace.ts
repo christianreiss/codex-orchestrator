@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { ConflictError, NotFoundError } from '../../http/errors.js';
 import { CONVERSATION_BYTES, PROJECT_BYTES, PROJECT_TEXT_CHARS, type FileRef } from './contracts.js';
 import { excerpt, wordsOf } from './search.js';
-import { type ChatFileBytes, fileName, kindOf, newestByName, PDF_TYPE, readable, sniff, TEXT_TYPE } from './files.js';
+import { type ChatFileBytes, fileName, isRecording, kindOf, newestByName, PDF_TYPE, readable, sniff, TEXT_TYPE } from './files.js';
 import type { ChatSandbox, SandboxFile } from './sandbox.js';
 import { WORKSPACE_BYTES } from './sandbox.js';
 import type { ChatStore } from './store.js';
+import type { ChatVoice } from './voice.js';
 
 export interface Owner {
   userId: number;
@@ -28,10 +29,12 @@ export class ChatWorkspace {
     private readonly store: ChatStore,
     private readonly bytes: ChatFileBytes,
     readonly sandbox: ChatSandbox,
+    private readonly voice: ChatVoice,
   ) {}
 
   /** Stores one file; what the sandbox can read gets its text beside it. `owner.conversationId` is null until it is sent. */
   async add(userId: number, conversationId: string | null, name: string, bytes: Buffer, projectId: string | null = null): Promise<FileRef> {
+    if (isRecording(bytes)) return this.add(userId, conversationId, `${fileName(name)}.txt`, Buffer.from(await this.written(bytes)), projectId);
     const clean = fileName(name), media_type = sniff(bytes, clean);
     const sandbox = readable(media_type) ? false : await this.sandbox.available();
     if (!readable(media_type) && !sandbox) throw new ConflictError('Only images, PDF and text files can be read right now', 'chat_file_type');
@@ -48,6 +51,18 @@ export class ChatWorkspace {
       throw error;
     }
     return file;
+  }
+  /** What a recording says. The recording itself is not kept. */
+  private async written(bytes: Buffer): Promise<string> {
+    if (!(await this.sandbox.available())) throw new ConflictError('Recordings cannot be read right now', 'chat_file_type');
+    const { state } = await this.voice.state();
+    if (state !== 'ready') throw new ConflictError(state === 'missing' || state === 'downloading' ? 'Recordings need the speech models. Set up speaking first.' : 'Recordings cannot be read right now', 'voice_missing');
+    const sound = await this.sandbox.sound({ name: 'recording', bytes });
+    if (!sound) throw new ConflictError('This recording cannot be read', 'chat_file_type');
+    if (sound === 'too_long') throw new ConflictError('A recording may have at most 15 minutes', 'chat_recording_long');
+    const text = await this.voice.hear(sound);
+    if (!text) throw new ConflictError('Nothing was understood in this recording', 'chat_recording_empty');
+    return text;
   }
   /** The files of the project and of the conversation; of two with one name the conversation's. */
   async files(owner: Owner): Promise<FileRef[]> {

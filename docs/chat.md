@@ -457,7 +457,8 @@ interface SearchResult { conversation_id: string; message_id: string; title: str
 interface ImportedConversation { key: string;  // its id in the export
   title: string; created_at: string; updated_at: string; archived?: boolean; project_id?: string | null;
   messages: Array<{ role: 'user' | 'assistant'; text: string; created_at?: string | null;
-    files?: Array<{ name: string; text: string }> }> }  // files the export holds as text
+    files?: Array<{ name: string; text: string }> }> }  // files the export holds as text; at most 5,000 messages,
+    // 200,000 characters each, 20 files a message and 2,000,000 characters a file: the page cuts what is longer
 interface Timing { kind: 'once' | 'cron' | 'interval';
   at: string | null; cron: string | null; interval_minutes: number | null; time_zone: string }
 interface TaskInput { name: string; prompt: string; timing: Timing; selection: Selection | null;  // null: the default

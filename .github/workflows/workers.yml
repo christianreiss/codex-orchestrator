@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        directory: [runner, advisor, media-worker, slop-worker, chat-sandbox]
+        directory: [runner, advisor, media-worker, slop-worker, chat-sandbox, chat-voice]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: docker build -t ${{ matrix.directory }}:ci ${{ matrix.directory }}
@@ -27,3 +27,5 @@ jobs:
       # Programs a model wrote run here: the limits are proved with break-out attempts.
       - if: matrix.directory == 'chat-sandbox'
         run: scripts/test-chat-sandbox.sh docker chat-sandbox:ci
+      - if: matrix.directory == 'chat-voice'
+        run: docker run --rm --network none chat-voice:ci python selftest.py

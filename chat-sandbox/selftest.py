@@ -13,6 +13,9 @@ import time
 import unittest
 import zipfile
 
+import av
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import supervisor  # noqa: E402
 
@@ -38,6 +41,18 @@ def call(job: str, files: dict[str, bytes] | None = None, **head) -> tuple[dict,
 
 def python(code: str, files: dict[str, bytes] | None = None) -> tuple[dict, dict[str, bytes]]:
     return call("run", files, language="python", code=code)
+
+
+def recording(kind: str, codec: str, rate: int, layout: str, seconds: int) -> bytes:
+    file = io.BytesIO()
+    with av.open(file, "w", format=kind) as target:
+        stream = target.add_stream(codec, rate=rate, layout=layout)
+        tone = (np.sin(2 * np.pi * 440 * np.arange(seconds * rate) / rate) * 12_000).astype(np.int16)
+        frame = av.AudioFrame.from_ndarray(np.repeat(tone, 2 if layout == "stereo" else 1)[None], format="s16", layout=layout)
+        frame.sample_rate = rate
+        for packet in [*stream.encode(frame), *stream.encode(None)]:
+            target.mux(packet)
+    return file.getvalue()
 
 
 def setUpModule():
@@ -199,6 +214,16 @@ subprocess.run(['soffice','--headless','--convert-to','odt','a.docx'], check=Tru
                 meta, images = call("pages", {name: files[name]}, first=1, last=4)
                 self.assertEqual((meta["count"], len(images)), (count, count))
                 self.assertTrue(images["0001.png"].startswith(b"\x89PNG"))
+
+    def test_turns_a_recording_into_raw_sound(self):
+        for kind, codec, rate, layout in (("wav", "pcm_s16le", 44_100, "stereo"), ("ogg", "libopus", 48_000, "mono"), ("mp4", "aac", 44_100, "mono")):
+            with self.subTest(kind):
+                _, files = call("sound", {"recording": recording(kind, codec, rate, layout, 2)})
+                sound = np.frombuffer(files["sound.pcm"], np.int16)
+                self.assertAlmostEqual(sound.size / 16_000, 2, delta=0.1)
+                self.assertEqual(round(np.abs(np.fft.rfft(sound[:16_000])).argmax(), -1), 440)
+        self.assertEqual(call("sound", {"recording": recording("wav", "pcm_s16le", 8000, "mono", 901)})[0].get("too_long"), True)
+        self.assertEqual(call("sound", {"recording": b"OggS no sound"})[1], {})
 
     def test_exports_a_text(self):
         text = "# Titel\n\nGrößer: **fett** und $a^2$\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n![x](/etc/passwd)".encode()

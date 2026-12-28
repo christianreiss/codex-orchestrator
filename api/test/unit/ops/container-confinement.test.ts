@@ -28,7 +28,7 @@ const compose = yaml.load(readFileSync(new URL('../../../../docker-compose.yml',
 const service = (name: string): Service => compose.services[name]!;
 
 describe('container confinement', () => {
-  it.each(['api', 'media-worker', 'slop-worker', 'auth-runner', 'auth-login', 'chat-runner'])(
+  it.each(['api', 'media-worker', 'slop-worker', 'auth-runner', 'auth-login', 'chat-runner', 'chat-voice'])(
     '%s has a read-only root, no capabilities and no way to gain privileges',
     (name) => {
       expect(service(name).read_only).toBe(true);
@@ -85,6 +85,15 @@ describe('container confinement', () => {
     expect([sandbox.mem_limit, sandbox.cpus, sandbox.pids_limit].every(Boolean)).toBe(true);
     const sharing = Object.entries(compose.services).filter(([, other]) => other.volumes?.some((volume) => volume.startsWith('chat_sandbox_run:'))).map(([name]) => name);
     expect(sharing.sort()).toEqual(['api', 'chat-sandbox']);
+  });
+
+  it('keeps the voice apart from everything but its socket', () => {
+    const voice = service('chat-voice'), all = Object.entries(compose.services);
+    expect(voice).toMatchObject({ networks: ['chat_voice'], volumes: ['chat_voice_run:/run/voice', 'chat_voice_models:/models'] });
+    expect([voice.environment, voice.ports, voice.cap_add]).toEqual([undefined, undefined, undefined]);
+    expect([voice.mem_limit, voice.pids_limit].every(Boolean)).toBe(true);
+    expect(all.filter(([, other]) => other.networks?.includes('chat_voice')).map(([name]) => name)).toEqual(['chat-voice']);
+    expect(all.filter(([, other]) => other.volumes?.some((volume) => volume.startsWith('chat_voice_run:'))).map(([name]) => name).sort()).toEqual(['api', 'chat-voice']);
   });
 
   it('tells the API the networks of browser and chat, so it never believes forwarded headers from there', () => {

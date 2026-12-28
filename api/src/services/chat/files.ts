@@ -46,6 +46,13 @@ export function sniff(bytes: Buffer, name = ''): string {
     return OTHER_TYPE;
   }
 }
+/** A recording, by its first bytes. A film counts too: its sound is what can be written down. */
+export function isRecording(bytes: Buffer): boolean {
+  return (
+    starts(bytes, 'OggS') || starts(bytes, 'fLaC') || starts(bytes, 'ID3') || starts(bytes, '#!AMR') || starts(bytes, '\x1a\x45\xdf\xa3') || (starts(bytes, 'RIFF') && starts(bytes, 'WAVE', 8)) ||
+    (starts(bytes, 'ftyp', 4) && !/^(heic|heix|mif1|avif)/.test(bytes.subarray(8, 12).toString('latin1'))) || (bytes[0] === 0xff && [0xe3, 0xf1, 0xf2, 0xf3, 0xf9, 0xfa, 0xfb].includes(bytes[1]!))
+  );
+}
 export function kindOf(name: string, mediaType: string): FileKind {
   if ((IMAGE_TYPES as readonly string[]).includes(mediaType)) return 'image';
   if (mediaType === PDF_TYPE) return 'pdf';

@@ -28,7 +28,7 @@ MIB = 1024 * 1024
 
 MAX_PARALLEL = 2
 WAIT_SECONDS = 60
-SECONDS = {"run": 120, "read": 60, "sheets": 60, "pages": 90, "build": 60, "export": 90}
+SECONDS = {"run": 120, "read": 60, "sheets": 60, "pages": 90, "build": 60, "export": 90, "sound": 90}
 MAX_HEAD_BYTES = 2 * MIB
 MAX_INPUT_BYTES = 300 * MIB
 MAX_FILES_IN = 200

@@ -96,6 +96,9 @@ function agentText(message: StoredMessage): string {
 const cardText = ({ title, state, result }: Action) =>
   `(Card "${title}": ${state === 'pending' ? 'not decided yet' : state === 'declined' ? 'the user declined it' : state === 'expired' ? 'expired without a decision' : `the user approved it; ${state}`}${result ? `. ${result}` : ''})`;
 
+/** Goes with every spoken turn, not into the instructions: those stay the same when the user types again. */
+export const SPOKEN = `(The user is talking to you and will hear your answer. Speak as in a conversation: begin with the answer, one to three short sentences, more only when they want it, in their language. No Markdown, lists, links, code, emoji or symbols; write numbers, units and abbreviations as they are said. Before you search or use a tool, say in one short sentence that you will. What is better read than heard belongs in a document or a file; say that it is there. Their words come from speech recognition, so read past a misheard word.)`;
+
 /** What is new for the model since its last answer. */
 export function newText(messages: readonly StoredMessage[], decided: readonly Action[], changed: readonly DocumentRef[] = []): string {
   const said = messages.map((message) => (message.role === 'agent' ? agentText(message) : textOf(message.body.parts)));

@@ -109,6 +109,8 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/chat/push': cap('chat.use'),
   'DELETE /admin/chat/push': cap('chat.use'),
   'POST /admin/chat/push/test': cap('chat.use'),
+  'POST /admin/chat/voice/prepare': cap('chat.use'),
+  'GET /admin/chat/voice/session': cap('chat.use'),
   'GET /admin/chat/files/:id/preview': cap('chat.use'),
   'GET /admin/chat/files/:id/pages/:page': cap('chat.use'),
   'POST /admin/chat/actions/:id/decision': cap('chat.use'),

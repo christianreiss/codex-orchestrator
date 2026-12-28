@@ -88,7 +88,7 @@ Twelve, in order, each independently re-runnable:
 | `datatier` | Builds images, starts `mysql` and `auth-runner`, waits for both to be healthy. |
 | `schema` | `migrate.js --init-schema` — creates the schema on an empty database, then migrates. |
 | `signer` | Imports the private signing key encrypted into the database, then deletes the plaintext copy. |
-| `apptier` | Starts `api`, `media-worker`, `slop-worker` and configured `caddy`, waiting for health when Compose supports it, then `auth-login` (console sign-in), `chat-runner` (Iris Chat) and `chat-sandbox` (its files and programs), which may fail without stopping the install. Provider usage runs inside the API owner. Starts only — image building happens in `datatier`. |
+| `apptier` | Starts `api`, `media-worker`, `slop-worker` and configured `caddy`, waiting for health when Compose supports it, then `auth-login` (console sign-in), `chat-runner` (Iris Chat), `chat-sandbox` (its files and programs) and `chat-voice` (speaking), which may fail without stopping the install. Provider usage runs inside the API owner. Starts only — image building happens in `datatier`. |
 | `owner` | Creates the first owner through the one-time claim and signs it in. |
 | `verify` | `/healthz`, all six critical `/readyz` checks, and the public URL. |
 
@@ -159,8 +159,8 @@ bin/install.sh print-env    # resolved configuration, secrets masked
 
 `doctor` works with the stack down: it reports what it can reach and names the
 API as unreachable rather than failing inside it. It checks every container (a
-stopped `auth-login`, `chat-runner` or `chat-sandbox` is a warning: only console
-sign-in, the chat or its files and programs are missing) and warns
+stopped `auth-login`, `chat-runner`, `chat-sandbox` or `chat-voice` is a warning: only console
+sign-in, the chat, its files and programs or speaking are missing) and warns
 when a database password is still the published default.
 
 ### Locked-out owner
@@ -442,7 +442,7 @@ data root and wrapper matrix already exist:
 docker compose up -d --wait mysql auth-runner
 docker compose run --rm -T api node migrate.js --init-schema
 docker compose up -d --wait --wait-timeout 420 api media-worker slop-worker
-docker compose up -d auth-login chat-runner chat-sandbox
+docker compose up -d auth-login chat-runner chat-sandbox chat-voice
 ```
 
 These commands do not generate secrets, build or sign the wrapper matrix, or
@@ -514,7 +514,7 @@ if wrapper sources changed since the served binary's commit without a
 `VERSION` bump it warns and continues. `--skip-wrappers` opts out, and the step
 refuses to run while a signing-key rotation leaves more than one active key.
 
-- Starts `api`, `auth-runner`, `auth-login`, `chat-runner`, `chat-sandbox`, `mysql`, `media-worker` and `slop-worker`. Add `--profile caddy`
+- Starts `api`, `auth-runner`, `auth-login`, `chat-runner`, `chat-sandbox`, `chat-voice`, `mysql`, `media-worker` and `slop-worker`. Add `--profile caddy`
   for the TLS proxy.
 - API defaults to `http://localhost:8488`.
 - Setup wizard: `/admin/setup`. Nine steps from a bare console to a configured

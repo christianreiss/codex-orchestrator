@@ -89,6 +89,8 @@ services:
       - browser_run:/run/neo
       # The socket of chat-sandbox. Only bytes pass it, never a path.
       - chat_sandbox_run:/run/sandbox
+      # The socket of chat-voice.
+      - chat_voice_run:/run/voice
     # auth_login is shared with the auth-login sidecar only (console sign-in),
     # browser with the browser container only, chat with chat-runner only.
     networks:
@@ -178,6 +180,37 @@ services:
     cpus: ${CHAT_SANDBOX_CPUS:-2}
     healthcheck:
       test: ["CMD", "python", "-I", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.settimeout(4); s.connect('/run/sandbox/sandbox.sock'); s.sendall(b'GET /health HTTP/1.1\\r\\nhost: x\\r\\n\\r\\n'); raise SystemExit(0 if b' 200 ' in s.recv(64) else 1)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # Iris Chat (docs/chat.md, "Speaking"): hears and speaks. It gets raw sound and
+  # text over its socket, holds no secret, and has a network only to download its
+  # models once, after a click.
+  chat-voice:
+    logging: *bounded-logging
+    build: ./chat-voice
+    init: true
+    volumes:
+      - chat_voice_run:/run/voice
+      - chat_voice_models:/models
+    networks:
+      - chat_voice
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: ${CHAT_VOICE_MEMORY:-4g}
+    # It uses at most four threads per model. Beside a build it gets the smaller
+    # share; a fixed limit would make every answer wait on a host with cores to spare.
+    cpu_shares: 512
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.settimeout(4); s.connect('/run/voice/voice.sock'); s.sendall(b'GET /health HTTP/1.1\\r\\nhost: x\\r\\n\\r\\n'); raise SystemExit(0 if b' 200 ' in s.recv(64) else 1)"]
       interval: 20s
       timeout: 5s
       retries: 3
@@ -453,6 +486,8 @@ volumes:
   advisor_home:
   advisor_work:
   chat_sandbox_run:
+  chat_voice_run:
+  chat_voice_models:
   browser_run:
   chat_sessions:
 
@@ -485,3 +520,6 @@ networks:
       config:
         - subnet: ${CHAT_SUBNET:-172.31.252.0/24}
           gateway: ${CHAT_GATEWAY:-172.31.252.1}
+  # chat-voice alone: only its one download leaves here.
+  chat_voice:
+    driver: bridge

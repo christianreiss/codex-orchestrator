@@ -6,6 +6,7 @@ usage: tasks.py <job> <file in the working directory> <output directory> <option
 import csv
 import glob
 import io
+import itertools
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import zipfile
 MAX_CHARS = 2_000_000
 SHEET_ROWS, SHEET_COLUMNS, SHEETS = 200, 40, 20
 MAX_PAGES = 200
+MAX_SOUND_SECONDS = 15 * 60
 OFFICE = {".doc", ".docx", ".odt", ".rtf", ".xls", ".xlsx", ".xlsm", ".ods", ".ppt", ".pptx", ".odp", ".csv", ".tsv", ".epub", ".html"}
 
 
@@ -204,6 +206,23 @@ def export(name: str, out: str, target: str) -> dict:
     return {}
 
 
+def sound(name: str, out: str) -> dict:
+    """A recording as raw 16-bit sound, one channel, 16 kHz."""
+    import av
+    seen = 0
+    with av.open(name) as source, open(os.path.join(out, "sound.pcm"), "wb") as target:
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=16_000)
+        for frame in itertools.chain(source.decode(audio=0), [None]):
+            for piece in resampler.resample(frame):
+                raw = bytes(piece.planes[0])[: piece.samples * 2]
+                seen += len(raw)
+                if seen > MAX_SOUND_SECONDS * 32_000:
+                    target.truncate(0)
+                    return {"too_long": True}
+                target.write(raw)
+    return {}
+
+
 def main() -> None:
     job, name, out, options = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
     name = os.path.join(os.getcwd(), name)
@@ -211,6 +230,7 @@ def main() -> None:
         "read": lambda: read(name),
         "sheets": lambda: sheets(name),
         "pages": lambda: pages(name, out, int(options.get("first") or 1), int(options.get("last") or 1)),
+        "sound": lambda: sound(name, out),
         "build": lambda: build(name, str(options.get("kind"))),
         "export": lambda: export(name, out, "pdf" if options.get("format") == "pdf" else "docx"),
     }[job]()
