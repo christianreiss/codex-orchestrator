@@ -19,11 +19,12 @@ import { AgentMessagingService } from '../../../src/services/agent-messaging.js'
 import type { AgentDiscoveryFilters } from '../../../src/services/agent-messaging/discovery.js';
 import type { WorkspaceInput } from '../../../src/services/agent-messaging/workspace.js';
 import { nowIso } from '../../../src/util/timestamp.js';
-import { getTestDb } from '../../helpers/test-db.js';
+import { createIsolatedTestDb, isolatedDbTeardownTimeoutMs, readDbConfig } from '../../helpers/test-db.js';
 import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
-const handle = await getTestDb();
+// Its own database: a list of the whole fleet also counts sessions other suites leave behind.
+const handle = readDbConfig() ? await createIsolatedTestDb('messaging') : null;
 const workspace = (
   cwd = '/repo',
   root = '/repo',
@@ -106,8 +107,8 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
           testHosts.map((h) => h.id),
         ),
       );
-    await handle?.pool.end();
-  });
+    await handle?.close();
+  }, isolatedDbTeardownTimeoutMs);
   async function launch(
     ws: WorkspaceInput | undefined = workspace(),
     host = testHosts[0]!,
