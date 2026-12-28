@@ -25,6 +25,7 @@ async function seen(peer: string, headers: Record<string, string>, settings: Par
 
 describe('one proxy rule for address, protocol and host', () => {
   const on = { TRUST_X_FORWARDED: true, TRUSTED_PROXY_CIDRS: '10.0.0.0/8' };
+  const sidecars = { SIDECAR_SUBNETS: '10.9.0.0/24,10.9.1.0/24', SIDECAR_GATEWAYS: '10.9.0.1,10.9.1.1' };
   const direct = (ip: string) => ({ ip, base: 'http://internal:8080' });
   const forwarded = { ip: '198.51.100.9', base: 'https://fleet.example.test' };
   it.each([
@@ -38,8 +39,9 @@ describe('one proxy rule for address, protocol and host', () => {
     ['a client inside the own network', PROXY, { 'x-forwarded-for': '10.7.7.7' }, on, direct('10.7.7.7')],
     ['switch off', PROXY, FORWARDED, { ...on, TRUST_X_FORWARDED: false }, direct(PROXY)],
     ['no network configured', PROXY, FORWARDED, { ...on, TRUSTED_PROXY_CIDRS: '' }, direct(PROXY)],
-    ['the bundled browser inside a wide list', '10.9.0.2', FORWARDED, { ...on, BROWSER_SUBNET: '10.9.0.0/24', BROWSER_GATEWAY: '10.9.0.1' }, direct('10.9.0.2')],
-    ['a proxy on the server, seen through the browser network', '10.9.0.1', FORWARDED, { ...on, BROWSER_SUBNET: '10.9.0.0/24', BROWSER_GATEWAY: '10.9.0.1' }, forwarded],
+    ['the bundled browser inside a wide list', '10.9.0.2', FORWARDED, { ...on, ...sidecars }, direct('10.9.0.2')],
+    ['the chat runner inside a wide list', '10.9.1.2', FORWARDED, { ...on, ...sidecars }, direct('10.9.1.2')],
+    ['a proxy on the server, seen through the browser network', '10.9.0.1', FORWARDED, { ...on, ...sidecars }, forwarded],
   ])('%s', async (_name, peer, headers, settings, expected) => {
     expect(await seen(peer, headers as Record<string, string>, settings)).toEqual(expected);
   });

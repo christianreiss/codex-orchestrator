@@ -9,11 +9,11 @@ import type { Env } from '../env.js';
  * `req.protocol` and `req.host`. Nothing else may read an `X-Forwarded-*`
  * header. `req.ip` picks another hop than `req.clientIp`; do not use it.
  *
- * The bundled browser opens foreign websites and runs agents' scripts, so it
- * never speaks for a client, however wide the list is. The gateway of its
- * network is the server itself, where a reverse proxy may run.
+ * The bundled browser and the chat runner do what websites, agents and models
+ * decide, so they never speak for a client, however wide the list is. The
+ * gateway of their networks is the server itself, where a reverse proxy may run.
  */
-type ProxyEnv = Pick<Env, 'TRUST_X_FORWARDED' | 'TRUSTED_PROXY_CIDRS'> & Partial<Pick<Env, 'BROWSER_SUBNET' | 'BROWSER_GATEWAY'>>;
+type ProxyEnv = Pick<Env, 'TRUST_X_FORWARDED' | 'TRUSTED_PROXY_CIDRS'> & Partial<Pick<Env, 'SIDECAR_SUBNETS' | 'SIDECAR_GATEWAYS'>>;
 type Cidr = [ipaddr.IPv4 | ipaddr.IPv6, number];
 
 export interface ProxyTrust {
@@ -22,11 +22,13 @@ export interface ProxyTrust {
   problem: string | null;
 }
 
+const list = (value: string | undefined): string[] => (value ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+
 export function proxyTrust(env: ProxyEnv): ProxyTrust {
   if (!env.TRUST_X_FORWARDED) return { trusts: () => false, problem: null };
   const cidrs: Cidr[] = [];
   const invalid: string[] = [];
-  for (const entry of env.TRUSTED_PROXY_CIDRS.split(',').map((part) => part.trim()).filter(Boolean)) {
+  for (const entry of list(env.TRUSTED_PROXY_CIDRS)) {
     try {
       cidrs.push(ipaddr.parseCIDR(entry) as Cidr);
     } catch {
@@ -39,11 +41,12 @@ export function proxyTrust(env: ProxyEnv): ProxyTrust {
       : invalid.length > 0
         ? `TRUSTED_PROXY_CIDRS entries ignored because they are not networks in CIDR form: ${invalid.join(', ')}`
         : null;
-  const browser = env.BROWSER_SUBNET ? [ipaddr.parseCIDR(env.BROWSER_SUBNET) as Cidr] : [];
+  const sidecars = list(env.SIDECAR_SUBNETS).map((entry) => ipaddr.parseCIDR(entry) as Cidr);
+  const gateways = list(env.SIDECAR_GATEWAYS);
   return {
     trusts: (peer) => {
       const ip = normaliseIp(peer ?? '');
-      return ipMatches(ip, cidrs) && (ip === env.BROWSER_GATEWAY || !ipMatches(ip, browser));
+      return ipMatches(ip, cidrs) && (gateways.includes(ip) || !ipMatches(ip, sidecars));
     },
     problem,
   };

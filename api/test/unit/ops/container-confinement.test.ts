@@ -63,8 +63,6 @@ describe('container confinement', () => {
     const together = Object.entries(compose.services).filter(([, other]) => other.networks?.some((network) => browser.networks!.includes(network))).map(([name]) => name);
     expect(together.sort()).toEqual(['api', 'browser']);
     expect(browser.profiles).toEqual(['browser']);
-    // The API knows that network, so it never believes forwarded headers from there.
-    expect(service('api').environment).toMatchObject({ BROWSER_SUBNET: '${BROWSER_SUBNET:-172.31.251.0/24}', BROWSER_GATEWAY: '${BROWSER_GATEWAY:-172.31.251.1}' });
     // Its agent port has no login, so it is never published, not even on loopback.
     expect(browser.ports).toBeUndefined();
     expect(browser.cap_drop).toEqual(['ALL']);
@@ -74,6 +72,12 @@ describe('container confinement', () => {
     // The token and the agents' files are read-only for it, and it sees nothing else of the store.
     expect(browser.volumes!.filter((volume) => volume.includes('/store'))).toEqual([expect.stringMatching(/\/store\/browser:\/run\/iris:ro$/)]);
     expect(browser.image).toMatch(/^ghcr\.io\/browseros-ai\/neo-sdk:[\w.-]+@sha256:[0-9a-f]{64}$/);
+  });
+
+  it('tells the API the networks of browser and chat, so it never believes forwarded headers from there', () => {
+    const { networks } = yaml.load(readFileSync(new URL('../../../../docker-compose.yml', import.meta.url), 'utf8')) as { networks: Record<string, { ipam: { config: Array<{ subnet: string; gateway: string }> } }> };
+    const [browser, chat] = ['browser', 'chat'].map((name) => networks[name]!.ipam.config[0]!);
+    expect(service('api').environment).toMatchObject({ SIDECAR_SUBNETS: `${browser!.subnet},${chat!.subnet}`, SIDECAR_GATEWAYS: `${browser!.gateway},${chat!.gateway}` });
   });
 
   it('runs the browser sandboxed, without the image\'s CAPTCHA keys and without a record of what was typed', () => {
