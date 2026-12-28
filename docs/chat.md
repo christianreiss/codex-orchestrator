@@ -142,6 +142,54 @@ they fit into 120,000 characters together; the others are named and read with
 `read_file`, `search_files` or a program. A file of the conversation covers a project
 file with the same name. What the model remembers in a project stays in the project.
 
+**`save_to_project`** keeps a text or a document of the conversation as a file of the
+project. It writes at once, like `remember`, and prepares a card in the same case: when
+somebody else had a say in the conversation. A new text for the instructions always is a
+card. The document beside the chat has a button of its own; the user's click needs no card.
+
+### Shared with agents
+
+A project can be connected to a fleet project ("Projects" in the console). The two then
+have **one store, the fleet project's**, which every agent on every host reads and writes
+with the tools it has (`project_files`, `project_file_read`, `project_file_upsert`,
+`project_file_delete`) or with `cxx project file put`:
+
+- The files are the fleet project's files, up to 4 MiB each. A `/` in a name stays, only
+  a program finds `docs/plan.md` as `docs_plan.md`.
+- The instructions are its file `INSTRUCTIONS.md`; without one there are none. The page
+  shows the file as the instructions and not in the list. An answer takes the first
+  20,000 characters.
+- Both are read again for every answer, so what an agent wrote a second ago counts.
+- Conversations and what the chat remembers stay private with the chat. The fleet
+  project's own memories, notes and changelog are open to the model with `project_read`.
+
+**Connecting** moves the project's files and instructions into an existing fleet project
+or a new one, in one transaction, up to 50 MiB. What is there stays: a file whose name is
+taken comes as `plan (chat).md`, one that says the same is not moved twice, and existing
+instructions stay in force while the chat's become `INSTRUCTIONS (chat).md`. The page says
+what got another name. **Disconnecting** copies files and instructions back and leaves the
+fleet project alone. Both can be repeated.
+
+**Two writers.** Nobody overwrites what they have not seen. A change of the instructions
+names the version it was made on, a file that replaces another names that one, and a card
+holds only for what stood there when it was made. Otherwise the answer is 409 with what is
+there now, and the page shows it and asks.
+
+**Trust.** Agents have a say in such a project, so every conversation in it counts as one
+that somebody else wrote in: `remember` prepares a card, `save_to_project` always does,
+and web previews start on a click. The model is told that the instructions come from the
+user and their agents and approve nothing that a card is there for.
+
+**When the fleet project is gone.** The chat stores its id, not its name, so another
+project that takes the name later is not mistaken for it. A deleted one leaves the project
+without files until it is disconnected; an archived one works on and the page says so.
+While projects are switched off or the user may not read them, nothing of it is shown or
+used, and disconnecting waits, because there would be nothing to copy.
+
+Reading needs `projects.read`; connecting and writing also need `projects.manage`. An
+agent that gets a question, a task or a start from such a conversation is told in the line
+the server writes which fleet project has the material.
+
 ## History
 
 - **Search**: `GET /search` and the tool `search_chats` look through all conversations
@@ -186,7 +234,8 @@ nor the answer's.
 
 - **A conversation** (`talk`): the page streams the microphone. The service notices when
   the user is done, their words become an ordinary message with the mode `voice`, and the
-  answer is spoken from its first half sentence on, while the rest is still being written.
+  answer is spoken from its first half sentence on, while the rest is still being written:
+  first a few words, then longer and longer pieces, so that the next is ready in time.
   Speaking over it stops the answer; a "mhm" or a cough does not. What an agent's reply
   starts meanwhile is spoken too.
 - **Dictation** (`dictate`): only the words, for the input field.
@@ -198,7 +247,8 @@ nor the answer's.
 A spoken answer uses the conversation's model at its lowest effort, with the same tools and
 the same clicks; what is better read than heard goes into a document. The pause is about:
 0.2 s of silence, understanding (0.5 to 1 s), the model's first words (about 1 s) and the
-first half sentence as sound (0.5 to 1 s).
+first half sentence as sound (0.5 to 1 s). A long speech is cut at a breath after six seconds
+and understood while the speaker goes on, so the pause stays about the same.
 
 **The models are not part of Iris.** `chat-voice` downloads them (1.1 GB) after a click on
 the page, pinned and checked by hash: Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), Supertonic
@@ -239,7 +289,7 @@ Binary messages of the page are its microphone: 16-bit little-endian samples, on
 | `{type: 'finished'}` | Answers `finish`, after the last `heard` |
 | `{type: 'error', code, message}` | The answer failed; the conversation goes on |
 
-It closes with 4001 (signed out), 4003 (`voice_missing`, `voice_unreachable` or another
+It closes with 4001 (signed out), 4003 (`voice_missing`, `voice_unreachable`, `voice_off` or another
 `code` as the reason) or 1000.
 
 ## Agents and fleet knowledge
@@ -276,6 +326,15 @@ an answer is being written, agent messages wait and then come together.
 | `start_agent` | Starts a new agent on a host with a task | yes |
 | `save_knowledge` | Creates or extends a shared memory document | yes |
 | `schedule_task` | Prepares a task (above) | yes |
+| `save_to_project` | Keeps a file in the project, or changes its instructions ("Projects") | when shared, or like `remember` |
+
+**A document goes to an agent word for word.** `request_work` and `start_agent` take the id
+of a document of the conversation, and the page has the same as a button on the document.
+The card shows the task and the whole text at the version that was handed over; a later
+change does not touch it. From the button the user's click is the approval, so its card is
+already carried out; it stands under the newest finished answer and keeps the id the page
+gave it, which is why a second click sends nothing twice. A running agent takes 31 KB in
+one message, a new one 95,000 characters; more is refused with `chat_handover_long`.
 
 Each tool also needs the user's own capability: `agent_messaging.read` to list agents,
 `agent_messaging.manage` to write to or start one, `memory.read`, `projects.read`,
@@ -381,10 +440,12 @@ the standard envelope. While the module is off, everything except `status` answe
 | `PATCH /conversations/:id` | `{title?, pinned?, archived?, selection?, project_id?, temporary?: false}` |
 | `GET /conversations/:id/export?format=` | `md`, `docx` or `pdf` |
 | `GET /search?query=&project=` | `{results: SearchResult[], complete}`: at most 40, one per conversation |
-| `GET /projects`, `POST /projects` `{name, instructions?}` | `{projects: Project[]}`; a `Project` |
-| `GET /projects/:id` | `{project, files: FileRef[], memories}` |
-| `PATCH /projects/:id` `{name?, instructions?}`, `DELETE /projects/:id` | |
-| `POST /files?name=&project=` | Raw body → a file of the project |
+| `GET /projects`, `POST /projects` `{name, instructions?}` | `{projects: Project[], can_connect}`; a `ProjectView`. `can_connect`: this user may share a project with agents |
+| `GET /projects/:id` | `{project: ProjectView, files: ProjectFile[], memories}` |
+| `PATCH /projects/:id` `{name?, instructions?, instructions_version?}`, `DELETE /projects/:id` | 409 `chat_project_changed` with `instructions` and `instructions_version` when they are no longer at that version. Deleting leaves a fleet project alone |
+| `POST /projects/:id/fleet` `{slug}` or `{create: true}` | Shares it with agents → `{project, renamed: [{from, to}]}`; 409 `chat_project_connected`, `chat_project_file_size` |
+| `DELETE /projects/:id/fleet` | Takes a copy back and stops sharing → `{project}` |
+| `POST /files?name=&project=&replaces=` | Raw body → a file of the project, null when it became the instructions; 409 `chat_project_file_exists` with `file: {id, name}`, which `replaces` then names |
 | `DELETE /projects/:id/files/:file` | |
 | `POST /import` | `{source: 'claude' or 'chatgpt', conversations: ImportedConversation[]}` → `{imported, skipped}` |
 | `POST /import/known` `{source, keys}` | `{keys}`: those that were imported before |
@@ -409,6 +470,9 @@ the standard envelope. While the module is off, everything except `status` answe
 | `PUT /documents/:id` `{base_version, content, title?}` | A new version by the user → `Document`; 409 `chat_document_changed` when `base_version` is not the newest |
 | `GET /documents/:id/view?version=` | The isolated preview (`html`, `svg`, `react`, `mermaid`) |
 | `GET /documents/:id/download?version=&format=` | `source`; for `markdown` also `docx` and `pdf` |
+| `POST /documents/:id/project` `{version?, replaces?}` | Keeps the document as a file of its conversation's project → `{name, project_id, project}`; 409 as for a file, `chat_no_project` |
+| `GET /agents` | `{agents, hosts}`: who can take work now, and where a new agent can start |
+| `POST /documents/:id/handover` `{id, version, task, to}` or `{…, start: {host_id, engine, title, directory?}}` | Gives the document to an agent → the `Action`, already carried out |
 | `DELETE /files/:id` | Discards an unsent file |
 | `GET /memories`, `POST /memories` `{text}`, `PATCH /memories/:id` `{text}`, `DELETE /memories/:id` | What the chat remembers about the user |
 | `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection, time_zone}`; the page stores the browser's IANA time zone |
@@ -450,8 +514,15 @@ interface Conversation { id: string; title: string; selection: Selection | null;
   waiting_for: string[];                       // names of agents that still owe an answer
   project_id: string | null;
   temporary_until: string | null }             // a temporary chat is deleted then
-interface Project { id: string; name: string; instructions: string;
-  conversations: number; files: number; created_at: string; updated_at: string }
+interface Project { id: string; name: string;
+  conversations: number; files: number; created_at: string; updated_at: string;
+  fleet: FleetLink | null;                     // null: private
+  writable: boolean }                          // this user may change its files and instructions
+interface ProjectView extends Project { instructions: string; instructions_version: string }
+interface FleetLink { slug: string | null; title: string | null;  // null: it cannot be read
+  state: 'connected' | 'archived' | 'missing' | 'off' }  // missing: deleted; off: projects are off or not this user's to read
+interface ProjectFile extends FileRef { updated_at: string;
+  host: string | null }                        // where the agent works that wrote it last; null: the console or the chat
 interface SearchResult { conversation_id: string; message_id: string; title: string;
   role: 'user' | 'assistant' | 'agent'; excerpt: string; created_at: string }
 interface ImportedConversation { key: string;  // its id in the export
@@ -478,7 +549,7 @@ interface AgentRef { address: string; name: string; engine: string;
   kind: 'reply' | 'result' | 'progress' | 'message';  // `result` ends a work request
   status: 'succeeded' | 'failed' | 'blocked' | 'unknown' | null }  // result only
 interface Action {
-  id: string; kind: 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task';
+  id: string; kind: 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task' | 'save_to_project';
   title: string;                               // "Give Sabina a task"
   detail: Array<{ label: string; value: string }>;  // "Host" → "web01.example.org"
   text: string;                                // exactly what is sent or saved

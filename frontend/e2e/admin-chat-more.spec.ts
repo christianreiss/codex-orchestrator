@@ -2,7 +2,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installFixtures } from "./admin-fixtures";
-import { CHAT_ID, OTHER_ID, PROJECT, DETAIL, action, answerMessage, chatServer, conversation, sse, task, userMessage, type ChatServer } from "./chat-fixtures";
+import { CHAT_ID, FILES, OTHER_ID, PROJECT, DETAIL, action, answerMessage, chatServer, conversation, projectFile, sse, task, userMessage, type ChatServer } from "./chat-fixtures";
 import type { ConversationDetail } from "../src/lib/api/chat";
 
 const OTHER: ConversationDetail = {
@@ -39,13 +39,19 @@ test("a project's name, instructions, files and memories are changed on its page
   await main.getByLabel("Instructions").fill("Debian 13.");
   await main.getByRole("button", { name: "Save changes" }).click();
   await expect(main.getByRole("button", { name: "Save changes" })).toBeDisabled();
-  expect(sent(server, "PATCH", `/projects/${PROJECT.id}`)).toEqual([{ instructions: "Debian 13." }]);
+  expect(sent(server, "PATCH", `/projects/${PROJECT.id}`)).toEqual([{ instructions: "Debian 13.", instructions_version: "v1" }]);
 
   await page.getByTestId("project-files").setInputFiles({ name: "hosts.txt", mimeType: "text/plain", buffer: Buffer.from("web01") });
   await expect(main.getByRole("button", { name: "hosts.txt", exact: true })).toBeVisible();
   const data = await page.evaluateHandle(() => { const d = new DataTransfer(); d.items.add(new File(["x"], "dropped.txt", { type: "text/plain" })); return d; });
   await main.getByLabel("Instructions").dispatchEvent("drop", { dataTransfer: data });
   await expect(main.getByRole("button", { name: "dropped.txt", exact: true })).toBeVisible();
+  await page.getByTestId("project-files").setInputFiles({ name: "hosts.txt", mimeType: "text/plain", buffer: Buffer.from("web02") });
+  const replace = page.getByRole("dialog", { name: "Replace this file?" });
+  await expect(replace).toContainText("“hosts.txt” is in the project already.");
+  await replace.getByRole("button", { name: "Replace file" }).click();
+  await expect(replace).toBeHidden();
+  await expect(main.getByRole("button", { name: "hosts.txt", exact: true })).toHaveCount(1);
   await main.getByRole("button", { name: "Remove hosts.txt" }).click();
   await page.getByRole("button", { name: "Remove file" }).click();
   await expect(main.getByRole("button", { name: "hosts.txt", exact: true })).toHaveCount(0);
@@ -56,6 +62,66 @@ test("a project's name, instructions, files and memories are changed on its page
   await dialog.getByRole("button", { name: "Delete project" }).click();
   await expect(page).toHaveURL(/\/admin\/chat$/);
   expect(sent(server, "DELETE", `/projects/${PROJECT.id}`)).toHaveLength(1);
+});
+
+test("a project is shared with agents and taken back, and what an agent wrote meanwhile is shown before it is replaced", async ({ page }) => {
+  const server = await serve(page);
+  await page.goto(`/admin/chat/project/${PROJECT.id}`);
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Share with agents…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Share this project with agents?" });
+  await expect(dialog).toContainText("Agents on every host can read and change its files and instructions.");
+  await dialog.getByRole("combobox", { name: "Fleet project" }).click();
+  await page.getByRole("option", { name: "Fleet console" }).click();
+  await dialog.getByRole("button", { name: "Share project" }).click();
+  await expect(dialog).toBeHidden();
+  expect(sent(server, "POST", `/projects/${PROJECT.id}/fleet`)).toEqual([{ slug: "fleet-console" }]);
+  await expect(main.getByRole("link", { name: "Fleet console" })).toHaveAttribute("href", "/admin/projects/fleet-console");
+  await expect(main.getByRole("status")).toContainText("cleanup.py is now cleanup (chat).py");
+  await expect(list(page).getByRole("link", { name: "Home server shared with agents" })).toBeVisible();
+
+  // An agent is faster: the page keeps what was typed, shows the other text and asks.
+  await main.getByLabel("Instructions", { exact: true }).fill("Mine.");
+  const entry = server.projects[0]!;
+  Object.assign(entry.project, { instructions: "The agent's.", instructions_version: "v9" });
+  await main.getByRole("button", { name: "Save changes" }).click();
+  await expect(main.getByRole("region", { name: "The instructions now" })).toHaveText("The agent's.");
+  await expect(main.getByLabel("Instructions", { exact: true })).toHaveValue("Mine.");
+  await main.getByRole("button", { name: "Replace it with mine" }).click();
+  await expect(main.getByRole("region", { name: "The instructions now" })).toHaveCount(0);
+  expect(entry.project.instructions).toBe("Mine.");
+
+  await main.getByRole("button", { name: "Delete project…" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Its files and instructions stay in the fleet project “Fleet console”. Its 1 memory are deleted.");
+  await page.keyboard.press("Escape");
+  await main.getByRole("button", { name: "Stop sharing…" }).click();
+  await page.getByRole("dialog", { name: "Stop sharing with agents?" }).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(main.getByRole("button", { name: "Share with agents…" })).toBeVisible();
+  expect(sent(server, "DELETE", `/projects/${PROJECT.id}/fleet`)).toHaveLength(1);
+});
+
+test("a project whose fleet project is gone says so and offers nothing that cannot work", async ({ page }) => {
+  const server = await serve(page);
+  Object.assign(server.projects[0]!, { files: [] });
+  Object.assign(server.projects[0]!.project, { fleet: { slug: null, title: null, state: "missing" }, writable: false, instructions: "", instructions_version: "" });
+  await page.goto(`/admin/chat/project/${PROJECT.id}`);
+  const main = page.getByRole("main");
+  await expect(main.getByText("The fleet project was deleted")).toBeVisible();
+  await expect(main.getByRole("button", { name: "Stop sharing…" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Upload" })).toHaveCount(0);
+  await expect(main.getByLabel("Instructions")).toHaveCount(0);
+});
+
+test("a project can be shared with agents from the start", async ({ page }) => {
+  const server = await serve(page);
+  await page.goto("/admin/chat");
+  await list(page).getByRole("button", { name: "New project" }).click();
+  await page.getByRole("textbox", { name: "Project name" }).fill("Taxes");
+  await list(page).getByRole("checkbox", { name: "Share with agents" }).click();
+  await expect(list(page).getByText("Agents on every host can read and change its files and instructions.")).toBeVisible();
+  await list(page).getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("main").getByText("Shared with agents")).toBeVisible();
+  expect(sent(server, "POST", "/projects/88888888-8888-4888-8888-888888888888/fleet")).toEqual([{ create: true }]);
 });
 
 test("a new project is made from the list, and a conversation is moved into one from its menu", async ({ page }) => {
@@ -108,7 +174,7 @@ test("a temporary chat says when it goes and can be kept", async ({ page }) => {
   expect(sent(server, "POST", "/conversations")[0].temporary).toBe(true);
   await expect(list(page).getByRole("link", { name: /Just between us/ })).toHaveCount(0);
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Chat actions" }).click();
   await page.getByRole("menuitem", { name: "Markdown" }).click();
   expect((await download).suggestedFilename()).toBe("Just between us.md");
   await page.getByRole("button", { name: "Keep", exact: true }).click();
@@ -294,6 +360,24 @@ for (const [colorScheme, width] of [["light", 1440], ["dark", 390]] as const) {
     await page.goto(`/admin/chat/project/${PROJECT.id}`);
     await expect(page.getByRole("heading", { level: 1, name: "Home server" })).toBeVisible();
     await check("project");
+    const shared = server.projects[0]!;
+    shared.project.fleet = { slug: "home-server", title: "Home server of the family", state: "connected" };
+    shared.files = [projectFile(FILES[3]!.ref, "web01.example.org"), projectFile({ ...FILES[1]!.ref, name: "costs/a-rather-long-name-of-a-table-that-an-agent-chose.xlsx" }, "build.example.org"), projectFile(FILES[0]!.ref)];
+    await page.goto(`/admin/chat/project/${PROJECT.id}`);
+    await expect(page.getByRole("link", { name: "Home server of the family" })).toBeVisible();
+    await check("project-shared");
+    await page.getByLabel("Instructions", { exact: true }).fill("Mine.");
+    Object.assign(shared.project, { instructions: "Written by an agent.\n\nIt has two paragraphs.", instructions_version: "v9" });
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("region", { name: "The instructions now" })).toBeVisible();
+    await check("project-overtaken");
+    await page.getByRole("button", { name: "Use this text" }).click();
+    shared.project.fleet = null;
+    await page.goto(`/admin/chat/project/${PROJECT.id}`);
+    await page.getByRole("button", { name: "Share with agents…" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await check("project-share");
+    shared.project.fleet = { slug: "home-server", title: null, state: "connected" };
     await page.goto("/admin/chat/scheduled");
     await expect(page.getByText("Water the plants")).toBeVisible();
     await check("scheduled");
@@ -304,6 +388,10 @@ for (const [colorScheme, width] of [["light", 1440], ["dark", 390]] as const) {
     if (width < 768) await page.getByRole("button", { name: "All conversations" }).click();
     await list(page).getByRole("button", { name: "Conversations of Home server" }).click();
     await list(page).getByRole("searchbox", { name: "Search chats" }).fill("");
+    await list(page).getByRole("button", { name: "New project" }).click();
+    await list(page).getByRole("checkbox", { name: "Share with agents" }).click();
+    await check("list-new-project");
+    await list(page).getByRole("button", { name: "New project" }).click();
     await check("list");
     await list(page).getByRole("searchbox", { name: "Search chats" }).fill("heating");
     await expect(list(page).locator("mark")).toBeVisible();

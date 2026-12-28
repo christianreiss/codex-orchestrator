@@ -18,10 +18,12 @@ async function scan() {
 }
 
 async function send(keys: Set<string>, project: string | null) {
+  let cut = 0;
   const picked = async function* () {
-    for await (const { conversation } of readExport(file!, (key) => keys.has(key))) {
+    for await (const { conversation, shortened } of readExport(file!, (key) => keys.has(key))) {
       // A key that stands twice in the export is sent once.
       if (!keys.delete(conversation.key)) continue;
+      if (shortened) cut++;
       yield project ? { ...conversation, project_id: project } : conversation;
     }
   };
@@ -31,7 +33,7 @@ async function send(keys: Set<string>, project: string | null) {
     post({ type: "part", conversations });
     await next;
   }
-  post({ type: "sent", tooLarge });
+  post({ type: "sent", tooLarge, shortened: cut });
 }
 
 scope.onmessage = ({ data }) => {

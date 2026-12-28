@@ -34,11 +34,13 @@ const CLAUSE = /[,;:–—](?=\s)/gu;
 const BLOCK = /```[\s\S]*?```|\$\$[\s\S]*?\$\$/g;
 /** The voice takes a sentence at a time; a longer one is cut at a comma or a space. */
 const LONGEST = 280;
+/** Where a comma may cut the first pieces, from and up to. Making one takes half as long as hearing it, so each may be about twice the one before. */
+const FIRST: ReadonlyArray<[from: number, to: number]> = [[12, 12], [25, 55], [40, 110]];
 
-/** Cuts a text that is still being written into sentences. The first piece may be half a one, so that the voice begins early. */
+/** Cuts a text that is still being written into sentences. The first pieces may be parts of one, so that the voice begins early and never waits for the next. */
 export class Sentences {
   private rest = '';
-  private begun = false;
+  private said = 0;
 
   feed(text: string): string[] {
     // A program or a formula is not read out, and what follows waits until it is closed.
@@ -58,17 +60,21 @@ export class Sentences {
   private say(raw: string): string[] {
     const text = spoken(raw).replace(/\n/g, ' ');
     if (!/[\p{L}\p{N}]/u.test(text)) return [];
-    this.begun = true;
-    return fitting(text);
+    const pieces = fitting(text);
+    this.said += pieces.length;
+    return pieces;
   }
   private boundary(text: string): number {
-    const comma = this.begun ? undefined : [...text.matchAll(CLAUSE)].find((match) => match.index >= 12);
+    const [from, to] = FIRST[this.said] ?? [LONGEST, LONGEST];
+    let sentence = 0;
     for (const match of text.matchAll(END)) {
-      if (comma && comma.index < match.index) break;
       if (!text.slice(0, match.index).trim() || (match[0].startsWith('.') && SHORT.test(text.slice(0, match.index + 1)))) continue;
-      return match.index + match[0].length;
+      sentence = match.index + match[0].length;
+      break;
     }
-    return comma ? comma.index + 1 : 0;
+    if (sentence ? sentence <= to : text.length <= to) return sentence;
+    const commas = [...text.slice(0, sentence || undefined).matchAll(CLAUSE)].map((match) => match.index + 1).filter((at) => at > from);
+    return commas.findLast((at) => at <= to) ?? commas[0] ?? sentence;
   }
 }
 function fitting(text: string): string[] {

@@ -130,7 +130,9 @@ describe('tools of a turn', () => {
     change: vi.fn(async () => ({ ...document, version: 2 })),
   };
   const tasks = { list: vi.fn(async () => [{ id: 'ABCDEF99-0000'.toLowerCase(), name: 'Alt', prompt: 'x', timing: { kind: 'cron', at: null, cron: '0 6 * * *', interval_minutes: null, time_zone: 'Europe/Berlin' }, selection: null, web_search: false, mode: 'chat', project_id: null, same_chat: true, enabled: true, next_at: null, last_at: null, conversation_id: null, created_at: '' }]) };
-  const tools = new ChatTools(store as never, runner as never, bus as never, knowledge as never, workspace as never, documents as never, tasks as never);
+  const kept = { writable: true, at: vi.fn(async (name: string) => (name === 'da.md' ? 'old' : '')), save: vi.fn(async () => null) };
+  const projects = { store: () => kept, get: vi.fn(async () => ({ id: 'p', name: 'Haus', fleet: null as { slug: string; title: string | null } | null })) };
+  const tools = new ChatTools(store as never, runner as never, bus as never, knowledge as never, workspace as never, documents as never, tasks as never, projects as never);
   const parts: Part[] = [], shown: Action[] = [];
   const session = (over: Partial<ToolSession> = {}): ToolSession => ({
     answer: { id: 'a', conversationId: 'c', userId: 1 }, memory: true, code: true, signal: new AbortController().signal, links: new Set(['a.example/x']),
@@ -145,6 +147,25 @@ describe('tools of a turn', () => {
     expect(turn.links.has('a.example/more')).toBe(true);
     // The page may name an address, but not have one built with data in it.
     expect(await tools.call(turn, 'open_page', { url: 'https://evil.example/?d=other' })).toMatchObject({ isError: true });
+  });
+  it('keeps a text in the project at once, and asks where agents or later chats would read it', async () => {
+    const inside = session({ projectId: 'p' }), keep = (args: object, turn = inside) => tools.call(turn, 'save_to_project', args);
+    expect(tools.names(session())).not.toContain('save_to_project');
+    expect(await keep({ name: 'neu.md', content: 'Text' })).toEqual({ text: 'Saved.' });
+    expect((await keep({ name: 'da.md', document: 'abcdef12' })).text).toContain('replaces the da.md');
+    expect(kept.save.mock.calls).toEqual([['neu.md', Buffer.from('Text'), ''], ['da.md', Buffer.from('Hallo Welt'), 'old']]);
+    expect(await keep({ name: 'neu.md' })).toMatchObject({ isError: true });
+    shown.length = 0;
+    await keep({ name: 'instructions.md', content: 'Neue Regeln' });
+    await keep({ name: 'neu.md', content: 'Text' }, session({ projectId: 'p', foreign: true }));
+    projects.get.mockResolvedValueOnce({ id: 'p', name: 'Haus', fleet: { slug: 'haus', title: null } });
+    await keep({ name: 'da.md', content: 'Text' });
+    expect(kept.save).toHaveBeenCalledTimes(2);
+    expect(shown.map((card) => card.title)).toEqual(['Change the instructions of the project', 'Save neu.md to the project', 'Save da.md to the project']);
+    expect(shown[2]).toMatchObject({ kind: 'save_to_project', text: 'Text', detail: [{ value: 'Haus' }, { label: 'Shared with agents', value: 'haus' }, { value: 'da.md' }, { value: 'Replaces what is there' }], args: { project: 'p', name: 'da.md', replaces: 'old' } });
+    kept.writable = false;
+    expect(tools.names(inside)).not.toContain('save_to_project');
+    kept.writable = true;
   });
   it('asks the user before it remembers anything once somebody else has a say in the conversation', async () => {
     expect(await tools.call(session(), 'remember', { facts: ['Mag blaue Schuhe'] })).toEqual({ text: 'Saved.' });
@@ -333,8 +354,12 @@ describe('what a turn is told', () => {
     expect(systemPrompt(input)).toBe(systemPrompt({ ...input }));
     expect(systemPrompt(input)).toContain('- [abcdef12] Mag Tee');
     expect(systemPrompt({ ...input, memories: null })).not.toContain('memory');
-    const project = { name: 'Haus', instructions: 'Rechne in Euro', texts: ['<file name="a.md">\nx\n</file>'], others: ['plan.pdf'], memories: [{ id: '12345678-0', text: 'Baujahr 1968' }] };
+    const project = { name: 'Haus', instructions: 'Rechne in Euro', fleet: null, texts: ['<file name="a.md">\nx\n</file>'], others: ['plan.pdf'], memories: [{ id: '12345678-0', text: 'Baujahr 1968' }] };
     for (const part of ['"Haus"', 'Rechne in Euro', 'Baujahr 1968', '<file name="a.md">', 'plan.pdf']) expect(systemPrompt({ ...input, project })).toContain(part);
+    expect(systemPrompt({ ...input, project })).not.toContain('agents');
+    const shared = systemPrompt({ ...input, project: { ...project, instructions: 'x'.repeat(30_000), fleet: { slug: 'haus', title: null, state: 'connected' } }, tools: ['save_to_project'] });
+    for (const part of ['fleet project "haus"', 'project_read', "not the user's approval", 'They go on', 'prepares a card']) expect(shared).toContain(part);
+    expect(systemPrompt({ ...input, project: { ...project, instructions: '', fleet: { slug: null, title: null, state: 'missing' } } })).toContain('cannot be read right now');
     expect(systemPrompt(input)).not.toContain('ask_agent');
     expect(systemPrompt({ ...input, tools: ['ask_agent'] })).toContain('<agent> tags');
   });

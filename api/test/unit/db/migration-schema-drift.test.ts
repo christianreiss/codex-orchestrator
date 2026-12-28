@@ -579,6 +579,7 @@ describe('migrations against the test baseline', () => {
       'chat_files.project_id',
       'chat_memories.project_id',
       'chat_user_settings.time_zone',
+      'chat_projects.fleet_project_id',
     ]);
   });
 

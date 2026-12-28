@@ -7,5 +7,5 @@ export type FromReader =
   | { type: "found"; items: Found[] }
   | { type: "scanned" }
   | { type: "part"; conversations: ImportedConversation[] }
-  | { type: "sent"; tooLarge: number }
+  | { type: "sent"; tooLarge: number; shortened: number }
   | { type: "failed"; message: string };

@@ -13,10 +13,13 @@ import { sha256Hex } from '../../security/hash.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
 import type { ActionDraft } from './actions.js';
 import type { ChatAgents } from './agents.js';
-import { DOCUMENT_CHARS, DOCUMENT_KINDS, MAX_ASKS, MAX_CARDS, MAX_FACTS, MAX_PROGRAMS, MEMORY_CHARS, taskSchema, textOf, type DocumentRef, type Part } from './contracts.js';
+import { directorySchema, DOCUMENT_CHARS, DOCUMENT_KINDS, INSTRUCTIONS_CHARS, MAX_ASKS, MAX_CARDS, MAX_FACTS, MAX_PROGRAMS, MEMORY_CHARS, MESSAGE_CHARS, taskSchema, textOf, type DocumentRef, type DocumentView, type Part } from './contracts.js';
 import { moment } from './prompt.js';
 import { applyEdits, type ChatDocuments } from './documents.js';
+import { startCard, workCard } from './handover.js';
 import type { ChatKnowledge } from './knowledge.js';
+import { isInstructions, projectName } from './project-store.js';
+import type { ChatProjects } from './projects.js';
 import type { ChatRunner } from './runner.js';
 import type { ChatStore } from './store.js';
 import { upcoming, type ChatTasks } from './tasks.js';
@@ -84,8 +87,6 @@ export function linksIn(text: string, options: { domains?: boolean } = {}): stri
 
 /** Room for a tool's answer. */
 const RESULT_CHARS = 60_000;
-/** Below the bus's 32 KiB, with room for the header the server writes. */
-const MESSAGE_CHARS = 20_000;
 const refuse = (text: string): ToolResult => ({ text, isError: true });
 const data = (value: unknown): ToolResult => {
   const text = JSON.stringify(value);
@@ -106,6 +107,7 @@ interface Tool<S extends z.ZodObject = z.ZodObject> {
   run(input: z.output<S>, session: ToolSession): Promise<ToolResult>;
 }
 const tool = <S extends z.ZodObject>(definition: Tool<S>): Tool => definition as unknown as Tool;
+const carried = z.string().max(36).optional().describe('Id of a document of this conversation that goes along word for word, for example the plan');
 const line = (max: number) => z.string().trim().min(1).max(max);
 
 export class ChatTools {
@@ -119,6 +121,7 @@ export class ChatTools {
     private readonly workspace: ChatWorkspace,
     private readonly documents: ChatDocuments,
     private readonly tasks: ChatTasks,
+    private readonly projects: ChatProjects,
   ) {
     const memory = (session: ToolSession) => session.memory, bus = () => agents.enabled(), code = (session: ToolSession) => session.code, past = (session: ToolSession) => !session.temporary;
     this.tools = {
@@ -239,6 +242,14 @@ export class ChatTools {
           return { text: `${title}, version ${version}\n\n${content.slice(offset, end)}${end < content.length ? `\n\n(Goes on at offset ${end} of ${content.length}.)` : ''}` };
         },
       }),
+      save_to_project: tool({
+        description: 'Keep a text as a file of the project of this conversation, for all its chats: written out in content, or a document of this conversation by its id. A file of that name is replaced. The name INSTRUCTIONS.md changes the instructions of the project.',
+        input: z.object({ name: line(200).describe('With its ending, like plan.md'), content: z.string().min(1).max(DOCUMENT_CHARS).optional(), document: line(36).optional() }).strict()
+          .refine((value) => !value.content !== !value.document, { message: 'Give either content or document' }),
+        on: ({ projectId, answer }) => !!projectId && projects.store(answer.userId, projectId).writable,
+        label: ({ name }) => `Wrote ${short(name)} for the project`,
+        run: (input, session) => this.keep(session, input),
+      }),
       remember: tool({
         description: 'Save lasting facts or preferences of the user for later conversations. Several at once in one call.',
         input: z.object({ facts: z.array(line(MEMORY_CHARS)).min(1).max(MAX_FACTS).describe('One short sentence each') }).strict(),
@@ -272,16 +283,13 @@ export class ChatTools {
       }),
       request_work: tool({
         description: 'Prepare a task for an agent that already runs. The user sees a card with your exact text and decides; the result comes back by itself.',
-        input: z.object({ to: line(96).describe('The name of the agent'), task: line(MESSAGE_CHARS).describe('Complete in itself: goal, limits, how to tell it is done') }).strict(),
+        input: z.object({ to: line(96).describe('The name of the agent'), task: line(MESSAGE_CHARS).describe('Complete in itself: goal, limits, how to tell it is done'), document: carried }).strict(),
         needs: 'agent_messaging.manage',
         on: bus,
         label: ({ to }) => `Prepared a task for ${this.agentName(to)}`,
-        run: async ({ to, task }, session) => {
+        run: async ({ to, task, document }, session) => {
           const agent = agents.find(to);
-          return this.card(session, {
-            kind: 'request_work', title: `Give ${agent.name} a task`, text: task, confirm: 'Send task', args: { to: agent.id },
-            detail: [{ label: 'Agent', value: `${agent.name} (${agent.engine})` }, { label: 'Host', value: agent.host }, ...(agent.task ? [{ label: 'Working on', value: agent.task }] : []), { label: 'Presence', value: agent.presence }],
-          });
+          return this.card(session, workCard(agent, task, await this.carried(session, document)));
         },
       }),
       start_agent: tool({
@@ -289,7 +297,8 @@ export class ChatTools {
         input: z.object({
           host: line(255).describe('A host from agents_list, start_hosts'), engine: z.enum(['claude', 'codex', 'grok', 'kimi']),
           title: line(120).describe('A few words'), task: line(MESSAGE_CHARS).describe('Complete in itself: goal, limits, how to tell it is done'),
-          directory: z.string().trim().max(1024).startsWith('/').optional().describe('Absolute working directory; the host has a default'),
+          directory: directorySchema.optional().describe('Absolute working directory, for a project the one its agents work in (agents_list, recent); the host has a default'),
+          document: carried,
         }).strict(),
         needs: 'agent_messaging.manage',
         on: bus,
@@ -298,13 +307,7 @@ export class ChatTools {
           const hosts = await agents.hosts(), wanted = input.host.toLowerCase();
           const matches = hosts.filter((host) => host.name.toLowerCase() === wanted || host.name.toLowerCase().split('.')[0] === wanted);
           if (matches.length !== 1) return refuse(`No agent can be started on "${input.host}". Possible hosts: ${hosts.map((host) => host.name).join(', ') || 'none'}.`);
-          const [host] = matches as [(typeof hosts)[number]], directory = input.directory ?? host.directory;
-          if (!host.engines.includes(input.engine)) return refuse(`${host.name} can start: ${host.engines.join(', ')}.`);
-          return this.card(session, {
-            kind: 'start_agent', title: `Start an agent on ${host.name}`, text: input.task, confirm: 'Start agent',
-            args: { hostId: host.id, engine: input.engine, directory: input.directory ?? null, title: input.title },
-            detail: [{ label: 'Host', value: host.name }, { label: 'Engine', value: input.engine }, { label: 'Title', value: input.title }, ...(directory ? [{ label: 'Directory', value: directory }] : [])],
-          });
+          return this.card(session, startCard(matches[0]!, input, await this.carried(session, input.document)));
         },
       }),
       fleet_search: tool({
@@ -472,6 +475,23 @@ export class ChatTools {
     const end = Math.min(text.length, offset + RESULT_CHARS);
     return { text: `${text.slice(offset, end)}${end < text.length ? `\n\n(Goes on at offset ${end} of ${text.length}.)` : ''}` };
   }
+  /** Agents read a shared project, and the instructions speak in every later chat: both only with the user's click. */
+  private async keep(session: ToolSession, input: { name: string; content?: string; document?: string }): Promise<ToolResult> {
+    const { userId } = session.answer, project = await this.projects.get(userId, session.projectId!), store = this.projects.store(userId, project.id), name = projectName(input.name);
+    const text = input.content ?? (await this.carried(session, input.document))!.content, replaces = await store.at(name), rules = isInstructions(name);
+    if (rules && text.length > INSTRUCTIONS_CHARS) return refuse(`Instructions hold at most ${INSTRUCTIONS_CHARS} characters. Keep the rest in a file of its own.`);
+    if (!project.fleet && !rules && !session.foreign) {
+      await store.save(name, Buffer.from(text), replaces);
+      return { text: replaces ? `Saved; it replaces the ${name} that was there.` : 'Saved.' };
+    }
+    return this.card(session, {
+      kind: 'save_to_project', title: rules ? 'Change the instructions of the project' : `Save ${name} to the project`, text, confirm: 'Save', args: { project: project.id, name, replaces },
+      detail: [
+        { label: 'Project', value: project.name }, ...(project.fleet ? [{ label: 'Shared with agents', value: project.fleet.title ?? project.fleet.slug ?? '' }] : []), { label: 'File', value: name },
+        { label: 'Change', value: replaces ? 'Replaces what is there' : 'New file' },
+      ],
+    });
+  }
   private async remember(session: ToolSession, facts: string[]): Promise<ToolResult> {
     // A page or an agent must not be able to write into every later conversation.
     if (session.foreign)
@@ -525,6 +545,9 @@ export class ChatTools {
         { label: 'Result', value: parsed.data.same_chat ? 'Always in one chat' : 'A new chat each time' },
       ],
     });
+  }
+  private async carried({ answer }: ToolSession, id?: string): Promise<DocumentView | undefined> {
+    return id === undefined ? undefined : this.documents.get(answer.userId, (await this.documents.find(answer, id)).id);
   }
   private async card(session: ToolSession, draft: ActionDraft): Promise<ToolResult> {
     if (session.cards >= MAX_CARDS) return refuse(`One answer can prepare at most ${MAX_CARDS} cards.`);

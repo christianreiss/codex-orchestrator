@@ -14,7 +14,8 @@
   import { folded } from "#lib/chat/agents.ts";
   import { decisions } from "./state.svelte.ts";
 
-  let { action }: { action: Action } = $props();
+  /** `compact`: in the talk view, where it stands among little else. */
+  let { action, compact = false }: { action: Action; compact?: boolean } = $props();
   const qc = useQueryClient();
   const shown = $derived(latestAction(action, decisions[action.id]));
   const line = $derived(actionLine(shown));
@@ -42,9 +43,10 @@
   }
 </script>
 
-<section bind:this={section} tabindex="-1" aria-label={shown.title} class="my-3 min-w-0 rounded-xl border p-4 text-body outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+<section bind:this={section} tabindex="-1" aria-label={shown.title} data-action={action.id} class={["min-w-0 rounded-xl border text-body outline-hidden focus-visible:ring-2 focus-visible:ring-ring", compact ? "w-full shrink-0 p-3 text-left" : "my-3 p-4"]}>
   {#if !line}<p class="mb-1 flex items-center gap-1.5 text-body-sm font-medium text-warning"><StatusDot state="attention" />Needs your OK</p>{/if}
-  <h3 class="break-words text-h2">{shown.title}</h3>
+  <!-- In the talk view no heading stands between the page's first and this one. -->
+  <svelte:element this={compact ? "h2" : "h3"} class="break-words text-h2">{shown.title}</svelte:element>
   {#if shown.detail.length}
     <dl class="mt-2 grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-sm">
       {#each shown.detail as row (row.label)}<dt class="text-muted-foreground">{row.label}</dt><dd class="break-words">{row.value}</dd>{/each}
@@ -52,7 +54,8 @@
   {/if}
   {#if shown.text}
     <div class="mt-3 rounded-lg bg-muted px-3 py-2">
-      <p class="whitespace-pre-wrap text-body-sm [overflow-wrap:anywhere]">{short && !all ? short : shown.text}</p>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- a box that scrolls must be reachable by keyboard -->
+      <p class={["whitespace-pre-wrap text-body-sm [overflow-wrap:anywhere]", short && all && "max-h-72 overflow-y-auto rounded-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"]} tabindex={short && all ? 0 : undefined} role={short && all ? "region" : undefined} aria-label={short && all ? "Full text" : undefined}>{short && !all ? short : shown.text}</p>
       {#if short}<button type="button" class="link min-h-6 text-body-sm pointer-coarse:min-h-11" aria-expanded={all} onclick={() => (all = !all)}>{all ? "Show less" : "Show all"}</button>{/if}
     </div>
   {/if}

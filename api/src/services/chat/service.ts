@@ -20,19 +20,22 @@ import {
   type Action,
   type ChatSelection,
   type FileRef,
+  type HandoverInput,
   type MessageBody,
   type MessageStatus,
   type Part,
   type TaskInput,
   type TurnError,
 } from './contracts.js';
-import { ChatAgents, RENEW_MS } from './agents.js';
+import { ChatAgents, RENEW_MS, type FoundAgent, type StartHost } from './agents.js';
 import type { StoredAction } from './actions.js';
 import { ChatDocuments } from './documents.js';
 import { ChatEngines } from './engines.js';
 import { ChatFileBytes, turnBudget } from './files.js';
+import { FleetProjects } from './fleet-store.js';
 import { ChatKnowledge } from './knowledge.js';
 import { LiveRuns, type LiveRun } from './live.js';
+import { ProjectConnection } from './project-connection.js';
 import { ChatProjects } from './projects.js';
 import { cleanTitle, HISTORY_CHARS, historyText, newText, SPOKEN, SUMMARY_SYSTEM, summaryPrompt, moment, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
 import { ChatResearch, RESEARCH_SECONDS, ResearchFailed, type ResearchState } from './research.js';
@@ -43,6 +46,7 @@ import { SideTurnError, SideTurns } from './side.js';
 import { ChatStore, type ChatRun, type StoredMessage } from './store.js';
 import { ChatTasks } from './tasks.js';
 import { ChatTools, linkKey, linksIn, type ToolSession } from './tools.js';
+import { startCard, workCard } from './handover.js';
 import { ChatVoice } from './voice.js';
 import { ChatWorkspace } from './workspace.js';
 
@@ -77,6 +81,7 @@ export class ChatService {
   readonly workspace: ChatWorkspace;
   readonly documents: ChatDocuments;
   readonly projects: ChatProjects;
+  readonly connection: ProjectConnection;
   readonly tasks: ChatTasks;
   readonly push: ChatPush;
   readonly voice: ChatVoice;
@@ -101,13 +106,15 @@ export class ChatService {
     this.store = new ChatStore(ctx.db, ctx.keyring);
     this.runner = new ChatRunner(ctx.env, request);
     this.engines = new ChatEngines(ctx, this.runner);
-    this.bytes = new ChatFileBytes(ctx.env.DATA_ROOT);
+    const fleet = new FleetProjects(ctx.db, this.store.owner);
+    this.bytes = new ChatFileBytes(ctx.env.DATA_ROOT, fleet);
     this.agents = new ChatAgents(ctx, this.store);
     this.knowledge = new ChatKnowledge(ctx);
     const sandbox = new ChatSandbox(ctx.env);
     this.voice = new ChatVoice(ctx.env, () => this.store.voiceEnabled());
-    this.workspace = new ChatWorkspace(this.store, this.bytes, sandbox, this.voice);
-    this.projects = new ChatProjects(ctx.db, ctx.keyring, this.store.owner);
+    this.projects = new ChatProjects(ctx.db, ctx.keyring, this.store.owner, this.store, this.bytes, fleet);
+    this.connection = new ProjectConnection(ctx.keyring, this.store.owner, this.bytes, this.projects);
+    this.workspace = new ChatWorkspace(this.store, this.bytes, sandbox, this.voice, this.projects);
     this.documents = new ChatDocuments(ctx.db, ctx.keyring, this.store.owner, sandbox);
     this.tasks = new ChatTasks(ctx.db, ctx.keyring, this.store.owner, this.store, async (userId, wanted) => {
       const selection = wanted ?? (await this.engines.preferred(await this.engines.status(), (await this.store.settings(userId)).selection));
@@ -115,7 +122,7 @@ export class ChatService {
       return this.engines.resolve(selection);
     });
     this.push = new ChatPush(ctx.db, ctx.keyring, this.store.owner, log, request);
-    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents, this.tasks);
+    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents, this.tasks, this.projects);
     this.side = new SideTurns(ctx.env, this.engines, this.runner, this.tools);
     this.researcher = new ChatResearch(this.side);
   }
@@ -245,6 +252,40 @@ export class ChatService {
     return { observed: true };
   }
 
+  /** Who can take work: agents that are there, and hosts that can start one. */
+  async takers(userId: number): Promise<{ agents: FoundAgent[]; hosts: StartHost[] }> {
+    if (!this.tools.permitted(userId, 'request_work')) throw new ForbiddenError('You may not do this');
+    const [agents, hosts] = await Promise.all([this.agents.list(userId, { offline: false }), this.agents.hosts()]);
+    return { agents, hosts };
+  }
+  /** A document goes to an agent by the user's own click, so the card it leaves behind is already approved. */
+  async handOver(userId: number, documentId: string, { id, version, task, to, start }: HandoverInput): Promise<Action> {
+    if (!this.tools.permitted(userId, 'request_work')) throw new ForbiddenError('You may not do this');
+    const document = await this.documents.get(userId, documentId, version), { conversationId } = this.store.owner.state.snapshot().table('chatDocuments').get(documentId)!;
+    let card;
+    if (to) card = workCard(this.agents.find(to), task, document);
+    else {
+      const host = (await this.agents.hosts()).find((entry) => entry.id === start!.host_id);
+      if (!host) throw new ConflictError('No agent can be started on this host right now', 'chat_host_unavailable');
+      card = startCard(host, { ...start!, task }, document);
+    }
+    await this.store.cardUnder(userId, conversationId, card, id);
+    return this.decide(userId, id, true);
+  }
+
+  /** A document becomes a file of the conversation's project. The user's own click: only a name that is taken is asked about. */
+  async keep(userId: number, documentId: string, { version, replaces }: { version?: number; replaces?: string }): Promise<{ name: string; project_id: string; project: string }> {
+    const { name, bytes } = await this.documents.download(userId, documentId, version, 'source'), { conversationId } = this.store.owner.state.snapshot().table('chatDocuments').get(documentId)!;
+    const project = this.store.projectOf(conversationId);
+    if (!project) throw new ConflictError('This conversation belongs to no project', 'chat_no_project');
+    await this.projects.store(userId, project).save(name, bytes, replaces);
+    return { name, project_id: project, project: (await this.projects.get(userId, project)).name };
+  }
+  /** One of the user's files, or one of a fleet project that a project of theirs is connected to. */
+  async file(userId: number, id: string): Promise<FileRef> {
+    return this.projects.fleet.file(userId, id) ?? (await this.store.files(userId, [id]))[0]!;
+  }
+
   /** The user's click. Only the first decision counts, and an approval runs once. */
   async decide(userId: number, id: string, approve: boolean): Promise<Action> {
     const { actions } = this.store, { kind } = (await actions.get(userId, id)).action;
@@ -275,7 +316,7 @@ export class ChatService {
   /** Carries out an approved card. `again`: the process that began it is gone. */
   private async perform(card: StoredAction, again = false): Promise<void> {
     const { action: { id, kind, text }, userId, conversationId } = card;
-    const args = card.args as { to: string; hostId: number; engine: string; directory: string | null; title: string; slug: string; facts: string[]; id: string; existing: boolean; task: TaskInput };
+    const args = card.args as { to: string; hostId: number; engine: string; directory: string | null; title: string; slug: string; facts: string[]; id: string; existing: boolean; task: TaskInput; project: string; name: string; replaces: string };
     let state: 'done' | 'failed' = 'done', result: string;
     try {
       switch (kind) {
@@ -303,7 +344,11 @@ export class ChatService {
           // The card's id is the task's, so approving it again after a restart creates nothing twice.
           const task = await this.tasks.save(userId, args.id || id, args.task, args.existing);
           result = task.next_at ? `Scheduled. Next: ${moment(task.next_at, task.timing.time_zone)}.` : 'Paused.';
+          break;
         }
+        case 'save_to_project':
+          await this.projects.store(userId, args.project).save(args.name, Buffer.from(text), args.replaces);
+          result = `Saved in "${(await this.projects.get(userId, args.project)).name}".`;
       }
     } catch (error) {
       state = 'failed';
@@ -343,7 +388,7 @@ export class ChatService {
     const signal = AbortSignal.any([stopped, AbortSignal.timeout((research ? RESEARCH_SECONDS : TURN_SECONDS + 30) * 1000)]);
     let session: ToolSession | undefined, progress: ResearchState | null = saved;
     const body = (error: TurnError | null = null): MessageBody => ({
-      parts: live.parts, files: [], usage: live.usage, error, ...(session?.sawWeb ? { links: [...session.links].slice(0, 2000) } : {}),
+      parts: live.parts, files: [], usage: live.usage, error, ...(session?.foreign ? { links: [...session.links].slice(0, 2000) } : {}),
       ...(progress ? { research: progress } : {}),
     });
     let written = 0;
@@ -444,6 +489,9 @@ export class ChatService {
     const temporary = this.store.isTemporary(run.conversationId), projectId = this.store.projectOf(run.conversationId);
     session.memory = settings.memory_enabled && !temporary;
     session.projectId = projectId;
+    const project = projectId ? await this.projects.get(run.userId, projectId) : null;
+    // Agents write there too.
+    if (project?.fleet) session.foreign = true;
     session.temporary = temporary;
     const zone = settings.time_zone ?? 'UTC';
     session.timeZone = zone;
@@ -453,7 +501,7 @@ export class ChatService {
     const system = systemPrompt({
       day: new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(new Date()), timeZone: zone, userName: user?.name || user?.username || 'the user', instructions: settings.instructions,
       memories: session.memory ? await this.store.memories(run.userId) : null,
-      project: projectId ? { ...(await this.projects.get(run.userId, projectId)), ...(await this.workspace.projectText(run.userId, projectId)), memories: session.memory ? await this.store.memories(run.userId, projectId) : [] } : null, webSearch: run.webSearch === 1, tools,
+      project: project && { ...project, ...(await this.workspace.projectText(run.userId, project.id)), memories: session.memory ? await this.store.memories(run.userId, project.id) : [] }, webSearch: run.webSearch === 1, tools,
     });
     const own = await this.bytes.forTurn(fresh.flatMap((message) => message.body.files), turnBudget());
     const decided = previous ? [...cards.values()].filter((card) => card.decidedAt && card.decidedAt > previous.createdAt && before.some((message) => message.id === card.messageId)) : [];

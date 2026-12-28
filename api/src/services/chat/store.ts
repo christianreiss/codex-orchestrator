@@ -16,7 +16,7 @@ import { sha256Hex } from '../../security/hash.js';
 import type { Keyring } from '../../security/keyring.js';
 import { isEngine } from '../../util/engine.js';
 import { isTruthyFlagValue } from '../settings.js';
-import { ChatActions, type StoredAction } from './actions.js';
+import { ChatActions, type ActionDraft, type StoredAction } from './actions.js';
 import { kindOf } from './files.js';
 import { seal, unseal } from './sealed.js';
 import { searchMessages } from './search.js';
@@ -42,6 +42,7 @@ import {
   type MessageRole,
   type MessageStatus,
   type MessageView,
+  type ProjectFile,
   type RetryInput,
   type RunView,
   type SendInput,
@@ -663,6 +664,18 @@ export class ChatStore {
     });
     return resumed;
   }
+  /** A card the user set off themselves stands under the newest finished answer. */
+  async cardUnder(userId: number, conversationId: string, draft: ActionDraft, id: string): Promise<void> {
+    this.conversation(userId, conversationId);
+    const [run] = this.snapshot.table('chatRuns').by('conversationId', conversationId);
+    const answer = branchOf(await this.nodes(conversationId), this.headOf(conversationId)).findLast((node) => node.role === 'assistant' && node.id !== run?.id);
+    if (!answer) throw new ConflictError('Wait until the answer is complete', 'chat_run_active');
+    await this.actions.add({ id: answer.id, conversationId, userId }, draft, id, async (tx, action) => {
+      const [row] = await tx.select({ bodyEnc: chatMessages.bodyEnc }).from(chatMessages).where(eq(chatMessages.id, answer.id));
+      const body = this.open<MessageBody>(row!.bodyEnc);
+      await tx.update(chatMessages).set({ bodyEnc: this.seal({ ...body, parts: [...body.parts, { type: 'action', action }] }) }).where(eq(chatMessages.id, answer.id));
+    });
+  }
   /** What is written so far, so a crash loses seconds and not the answer. */
   async checkpoint(run: ChatRun, body: MessageBody): Promise<void> {
     await mutateOwnerState(this.owner, {
@@ -746,10 +759,10 @@ export class ChatStore {
     const name = this.open<string>(row.nameEnc);
     return { id: row.id, name, media_type: row.mediaType, size_bytes: row.sizeBytes, kind: kindOf(name, row.mediaType) };
   }
-  async projectFiles(userId: number, projectId: string): Promise<FileRef[]> {
+  async projectFiles(userId: number, projectId: string): Promise<ProjectFile[]> {
     this.assertProject(userId, projectId);
     const rows = await this.db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.projectId, projectId)));
-    return rows.sort(byAge).map((row) => this.fileRef(row));
+    return rows.sort(byAge).map((row) => ({ ...this.fileRef(row), updated_at: row.createdAt, host: null }));
   }
   async dropProjectFile(userId: number, projectId: string, id: string): Promise<void> {
     await mutateOwnerState(this.owner, {

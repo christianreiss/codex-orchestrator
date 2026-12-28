@@ -9,13 +9,18 @@
   import Info from "@lucide/svelte/icons/info";
   import Pencil from "@lucide/svelte/icons/pencil";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
+  import Square from "@lucide/svelte/icons/square";
+  import Volume2 from "@lucide/svelte/icons/volume-2";
+  import { page } from "$app/state";
+  import { voicePrefs } from "#lib/chat/voice-prefs.ts";
+  import { startVoice, stopVoice, voice } from "./voice.svelte.ts";
   import { toast } from "svelte-sonner";
   import { IconAction } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import * as Popover from "#lib/components/ui/popover/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import { fileUrl, zipUrl, type ChatEngine, type Message, type SearchResult, type Selection } from "#lib/api/chat.ts";
+  import { fileUrl, zipUrl, type ChatEngine, type Voice, type Message, type SearchResult, type Selection } from "#lib/api/chat.ts";
   import { branchOf } from "#lib/chat/branch.ts";
   import { modelOf } from "#lib/chat/selection.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
@@ -45,8 +50,9 @@
     onBranch: (messageId: string) => void;
     onRetry: (message: Message, selection?: Selection) => void;
     onEdit: (message: Message, text: string) => Promise<boolean>;
+    speaking?: Voice["state"];
   };
-  let { conversation, message, engines, last, locked, onBranch, onRetry, onEdit }: Props = $props();
+  let { conversation, message, engines, last, locked, onBranch, onRetry, onEdit, speaking = "off" }: Props = $props();
 
   const user = $derived(message.role === "user");
   const running = $derived(message.status === "running");
@@ -63,6 +69,18 @@
   let allSources = $state(false);
   const model = $derived(modelOf(engines, message.selection)?.model.label ?? message.selection?.model);
   const others = $derived(engines.filter((e) => e.available).flatMap((e) => e.models.map((m) => ({ engine: e.engine, model: m }))));
+
+  const reading = $derived(voice.run?.mode === "read" && voice.run.message === message.id);
+  function read() {
+    if (reading) return stopVoice();
+    if (speaking !== "ready") { chatUi.voiceSetup = true; return; }
+    const at = conversation, of = message.id;
+    startVoice({
+      mode: "read", path: page.url.pathname, message: of,
+      start: () => ({ type: "start", mode: "read", conversation_id: at, message_id: of, ...voicePrefs() }),
+      ended: (problem) => { if (problem) toast.error(problem); },
+    });
+  }
 
   let copied = $state(false);
   async function copy() {
@@ -183,9 +201,12 @@
       </div>
     {/if}
     {#if !running}
-      <div class={cn(actions, "-ml-2 mt-1")}>
+      <div class={cn(actions, "-ml-2 mt-1", reading && "opacity-100")}>
         {@render branches()}
         {#if text}<IconAction label={copied ? "Copied" : "Copy"} size="sm" onclick={copy}>{#if copied}<Check aria-hidden="true" />{:else}<Copy aria-hidden="true" />{/if}</IconAction>{/if}
+        {#if text && message.status === "complete" && speaking !== "off" && speaking !== "unreachable"}
+          <IconAction label={reading ? "Stop reading" : "Read aloud"} size="sm" onclick={read}>{#if reading}<Square class="fill-current" aria-hidden="true" />{:else}<Volume2 aria-hidden="true" />{/if}</IconAction>
+        {/if}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger disabled={locked} class="grid h-8 w-8 place-items-center rounded-md outline-hidden transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Retry" title="Retry"><RotateCw class="h-4 w-4" aria-hidden="true" /></DropdownMenu.Trigger>
           <DropdownMenu.Content align="start" class="max-h-80 w-64">

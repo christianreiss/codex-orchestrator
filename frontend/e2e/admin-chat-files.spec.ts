@@ -2,7 +2,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installFixtures } from "./admin-fixtures";
-import { CHAT_ID, FILES, STATUS, answerMessage, chatServer, conversation, documentOf, refOf, sse, userMessage } from "./chat-fixtures";
+import { CHAT_ID, FILES, PROJECT, STATUS, TAKERS, answerMessage, chatServer, conversation, documentOf, refOf, sse, userMessage } from "./chat-fixtures";
 import type { ChatDocument, ConversationDetail, Part } from "../src/lib/api/chat";
 
 const PLAN = documentOf("plan", "markdown", "Backup plan", ["# Plan\n\nBack up nightly.", "# Plan\n\nBack up **every night** at three."]);
@@ -281,6 +281,105 @@ for (const [colorScheme, width] of [["light", 1440], ["dark", 390]] as const) {
   });
 }
 
+const handovers = (server: Awaited<ReturnType<typeof open>>) => server.calls.filter((c) => c.path.endsWith("/handover"));
+const give = async (page: Page) => {
+  await card(page).click();
+  await panel(page).getByRole("button", { name: "Give to an agent" }).click();
+  return page.getByRole("dialog", { name: "Give to an agent" });
+};
+
+test("gives the version on screen to an agent, keeps the text on an error, and the conversation goes to the card", async ({ page }) => {
+  const server = await open(page);
+  const dialog = await give(page);
+  await expect(dialog).toContainText("Goes along word for word: “Backup plan”, version 2.");
+  await expect(dialog.getByRole("button", { name: "Give to an agent" })).toBeDisabled();
+  await expect(dialog.getByRole("radio")).toHaveCount(3);
+  await dialog.getByRole("searchbox", { name: "Search agents" }).fill("backup web01");
+  await expect(dialog.getByRole("radio")).toHaveCount(2);
+  await dialog.getByRole("radio", { name: /Sabina/ }).click();
+  const task = dialog.getByRole("textbox", { name: "What should happen with it?" });
+  await expect(task).toHaveValue("Carry out this plan. Ask me when something is unclear, and report at the end what you did.");
+  await task.fill("Carry out step one.");
+  server.refuse = ["chat_handover_long", "This is too long for a message to a running agent."];
+  await dialog.getByRole("button", { name: "Give to Sabina" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("This is too long for a message to a running agent.");
+  await expect(task).toHaveValue("Carry out step one.");
+  await dialog.getByRole("button", { name: "Give to Sabina" }).click();
+  await expect(dialog).toBeHidden();
+  const [first, second] = handovers(server).map((c) => c.body);
+  expect(second).toEqual({ id: first.id, version: 2, task: "Carry out step one.", to: TAKERS.agents[0]!.id });
+
+  const made = page.locator(`[data-action="${second.id}"]`);
+  await expect(made).toBeFocused();
+  await expect(made).toBeInViewport();
+  await expect(made).toContainText("Backup plan, version 2");
+  await made.getByRole("button", { name: "Show all" }).click();
+  const full = made.getByRole("region", { name: "Full text" });
+  expect(await full.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+  // A new dialog has a new id and remembers who it went to.
+  if (!(await panel(page).isVisible())) await card(page).click();
+  await panel(page).getByRole("button", { name: "Give to an agent" }).click();
+  await expect(dialog.getByRole("button", { name: "Give to Sabina" })).toBeEnabled();
+});
+
+test("starts a new agent with the host's directory and the document's title", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const server = await open(page);
+  const dialog = await give(page);
+  await dialog.getByText("Start a new agent").click();
+  await expect(dialog.getByLabel("Directory")).toHaveValue("/home/deploy");
+  await expect(dialog.getByLabel("Title")).toHaveValue("Backup plan");
+  await dialog.getByLabel("Directory").fill("srv");
+  await expect(dialog.getByRole("button", { name: "Start agent" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "/srv/shop", exact: true }).click();
+  await dialog.getByRole("button", { name: "Start agent" }).click();
+  await expect(dialog).toBeHidden();
+  expect(handovers(server)[0]!.body.start).toEqual({ host_id: 1, engine: "claude", title: "Backup plan", directory: "/srv/shop" });
+  // On a phone the document makes way for the card.
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator("[data-action]")).toBeInViewport();
+});
+
+test("a card that could not be carried out keeps the dialog open with the reason", async ({ page }) => {
+  const server = await open(page);
+  server.outcome = "failed";
+  const dialog = await give(page);
+  await dialog.getByRole("radio", { name: /Sabina/ }).click();
+  await dialog.getByRole("button", { name: "Give to Sabina" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Sabina is not running any more.");
+});
+
+test("unsaved changes are saved before a document is given away", async ({ page }) => {
+  await open(page);
+  await card(page).click();
+  await panel(page).getByRole("button", { name: "Edit" }).click();
+  await panel(page).getByRole("textbox", { name: "Source of the document" }).fill("# Other");
+  await expect(panel(page).getByRole("button", { name: /Give to an agent/ })).toHaveAttribute("aria-disabled", "true");
+});
+
+for (const [colorScheme, width] of [["light", 1440], ["dark", 1440], ["light", 390], ["dark", 390]] as const) {
+  test(`giving a document away has no axe violations ${colorScheme} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await open(page);
+    const check = async (name: string) => {
+      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+      expect(results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })), name).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`${name}.png`) });
+    };
+    const dialog = await give(page);
+    await dialog.getByRole("radio", { name: /Sabina/ }).click();
+    await check("give");
+    await dialog.getByText("Start a new agent").click();
+    await check("start");
+    await dialog.getByRole("button", { name: "Start agent" }).click();
+    await expect(page.locator("[data-action]")).toBeInViewport();
+    await check("card");
+  });
+}
+
 for (const colorScheme of ["light", "dark"] as const) {
   for (const width of [1440, 390]) {
     test(`files and documents have no axe violations ${colorScheme} ${width}`, async ({ page }, info) => {
@@ -308,3 +407,26 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("a document of a project's conversation is kept in the project, and a taken name is asked about", async ({ page }) => {
+  const inside = detail(ALL);
+  inside.conversation.project_id = PROJECT.id;
+  const server = await chatServer(page, { details: { [CHAT_ID]: inside }, documents: [PLAN] });
+  await page.goto(`/admin/chat/${CHAT_ID}`);
+  await card(page).click();
+  await panel(page).getByRole("button", { name: "Save to project" }).click();
+  await expect(panel(page).getByRole("status")).toHaveText("Backup plan.md is in Home server");
+  await panel(page).getByRole("combobox", { name: "Version" }).click();
+  await page.getByRole("option", { name: /Version 1/ }).click();
+  await panel(page).getByRole("button", { name: "Save to project" }).click();
+  await page.getByRole("dialog", { name: "Replace the file in the project?" }).getByRole("button", { name: "Replace file" }).click();
+  await expect(panel(page).getByRole("status")).toHaveText("Backup plan.md is in Home server");
+  expect(server.calls.filter((c) => c.path === "/documents/plan/project").map((c) => c.body.version)).toEqual([2, 1, 1]);
+});
+
+test("a document outside a project has no place to be kept", async ({ page }) => {
+  await open(page);
+  await card(page).click();
+  await expect(panel(page).getByRole("button", { name: "Edit" })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Save to project" })).toHaveCount(0);
+});

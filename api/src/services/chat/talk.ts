@@ -217,7 +217,7 @@ export class Talk {
       const piece = this.queue.shift()!, { start } = this;
       if (start.mode === 'dictate') return;
       this.unplayed.set(piece.id, piece.text);
-      this.send({ type: 'say', ...piece, voice: start.voice, speed: start.speed, lang: this.language, quick: this.unplayed.size === 1 });
+      this.send({ type: 'say', ...piece, voice: start.voice, speed: start.speed, lang: this.language, quick: this.unplayed.size < AHEAD });
     }
     if (this.awaited && !this.speaking && !this.answering) {
       this.awaited = false;

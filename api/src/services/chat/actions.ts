@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { chatActions } from '../../db/schema.js';
+import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import { mutateOwnerState, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { NotFoundError } from '../../http/errors.js';
@@ -43,10 +44,11 @@ export class ChatActions {
       args, userId: row.userId, conversationId: row.conversationId, messageId: row.messageId, decidedAt: row.decidedAt,
     };
   }
-  async add(answer: { id: string; conversationId: string; userId: number }, draft: ActionDraft): Promise<Action> {
+  /** `also` writes in the same transaction; an `id` that is there already changes nothing. */
+  async add(answer: { id: string; conversationId: string; userId: number }, draft: ActionDraft, id: string = randomUUID(), also?: (tx: PersistenceTransaction, card: Action) => Promise<void>): Promise<Action> {
     const now = Date.now();
     const row: Row = {
-      id: randomUUID(), conversationId: answer.conversationId, messageId: answer.id, userId: answer.userId, kind: draft.kind, state: 'pending',
+      id, conversationId: answer.conversationId, messageId: answer.id, userId: answer.userId, kind: draft.kind, state: 'pending',
       bodyEnc: seal(draft, this.keyring), resultEnc: null, decidedAt: null, expiresAt: new Date(now + ACTION_MS).toISOString(), createdAt: new Date(now).toISOString(),
     };
     await mutateOwnerState(this.owner, {
@@ -54,8 +56,12 @@ export class ChatActions {
       payload: { id: row.id },
       prepare: (c) => {
         if (!c.draft.table('chatConversations').has(row.conversationId)) throw new NotFoundError('Conversation not found');
+        if (c.draft.table('chatActions').has(id)) return null;
         c.draft.upsert('chatActions', row);
-        c.write((tx) => tx.insert(chatActions).values(row));
+        c.write(async (tx) => {
+          await tx.insert(chatActions).values(row);
+          await also?.(tx, this.open(row).action);
+        });
         return null;
       },
     });

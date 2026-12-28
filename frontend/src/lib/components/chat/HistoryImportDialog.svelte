@@ -29,7 +29,7 @@
   let shown = $state(100);
   let project = $state("");
   let total = $state(0);
-  let result = $state({ imported: 0, skipped: 0, tooLarge: 0 });
+  let result = $state({ imported: 0, skipped: 0, tooLarge: 0, shortened: 0 });
   let stopped = $state(false);
   let file: File | null = null;
   let worker: Worker | null = null;
@@ -115,7 +115,7 @@
     stopped = false;
     problem = "";
     total = keys.length;
-    result = { imported: 0, skipped: 0, tooLarge: 0 };
+    result = { imported: 0, skipped: 0, tooLarge: 0, shortened: 0 };
     abort = new AbortController();
     const post = start((message) => {
       if (message.type === "failed") fail(message.message);
@@ -124,7 +124,7 @@
         post({ type: "next" });
       }, (cause) => { if (!stopped) fail(`Not all was imported: ${cause instanceof Error ? cause.message : "the server refused"}`); });
       else if (message.type === "sent") {
-        result = { ...result, tooLarge: message.tooLarge };
+        result = { ...result, tooLarge: message.tooLarge, shortened: message.shortened };
         worker?.terminate();
         step = "done";
         void qc.invalidateQueries({ queryKey: chatKeys.all });
@@ -199,6 +199,7 @@
       <div class="space-y-1 text-body" role="status">
         <p>{stopped ? "Cancelled. " : ""}{result.imported.toLocaleString("en")} imported, {result.skipped.toLocaleString("en")} skipped because they were here already.</p>
         {#if result.tooLarge}<p>{result.tooLarge} too large to be sent.</p>{/if}
+        {#if result.shortened}<p>Something was cut in {result.shortened}: a text, a file or a very long history was over the import's limit.</p>{/if}
       </div>
       {#if problem}<p class="text-body-sm text-destructive" role="alert">{problem}</p>{/if}
     {/if}

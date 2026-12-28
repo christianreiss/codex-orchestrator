@@ -23,6 +23,7 @@ import { HostDaemonService } from '../host-daemon/service.js';
 import { isInternalHost } from '../internal-hosts.js';
 import { isTruthyFlagValue } from '../settings.js';
 import type { AgentRef } from './contracts.js';
+import { fleetProjectOf } from './fleet-store.js';
 import type { ChatStore } from './store.js';
 
 /** The address is there while this process is; it renews long before the bus would drop it. */
@@ -30,6 +31,8 @@ export const RENEW_MS = 5 * 60_000;
 const HOLD_MS = 11 * 60_000;
 /** How long the page says that an agent owes a result. */
 const WORK_MS = 7 * 24 * 3_600_000;
+/** How many directories of a host are offered. */
+const RECENT = 12;
 /** Operations of a started agent that have not ended. */
 const OPEN = new Set(['queued', 'offered', 'accepted', 'running', 'reboot_hold']);
 
@@ -40,13 +43,22 @@ export interface FoundAgent {
   host: string;
   presence: string;
   task: string | null;
+  /** Where it works. */
+  directory: string | null;
 }
 export interface StartHost {
   id: number;
   name: string;
   engines: string[];
   directory: string | null;
+  /** Where agents worked there lately, newest first. */
+  recent: string[];
 }
+
+/** The directories of a host's agents; scratch ones are no place to start in. */
+const recent = (snapshot: OwnerStateSnapshot, hostId: number): string[] => [
+  ...new Set(snapshot.addresses.all().filter((row) => row.hostId === hostId && !/^\/$|^\/(?:var\/)?tmp\b/.test(row.cwd)).sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt)).map((row) => row.cwd)),
+].slice(0, RECENT);
 
 export class ChatAgents {
   private readonly external: ExternalClientsService;
@@ -130,7 +142,7 @@ export class ChatAgents {
     const rows = await this.external.bridge.directory(client, { name: filter.name, includeOffline: filter.offline, limit: 50 });
     await this.hold(userId);
     return rows.filter((row) => row.name && !own.has(row.id)).map((row) => ({
-      id: row.id, name: row.name!, engine: row.engine, host: row.fqdn, presence: row.presence, task: row.task_title,
+      id: row.id, name: row.name!, engine: row.engine, host: row.fqdn, presence: row.presence, task: row.task_title, directory: row.cwd || null,
     }));
   }
   /** One agent by name or address; throws when there is none. */
@@ -140,7 +152,7 @@ export class ChatAgents {
     const session = address.currentSessionId ? snapshot.sessions.get(address.currentSessionId) : undefined;
     return {
       id: address.id, name: address.launchName ?? address.displayAlias ?? 'Agent', engine: address.engine,
-      host: snapshot.hosts.get(address.hostId)?.fqdn ?? '', presence: ownedAddressPresence(this.store.owner, snapshot, address), task: session?.taskTitle ?? null,
+      host: snapshot.hosts.get(address.hostId)?.fqdn ?? '', presence: ownedAddressPresence(this.store.owner, snapshot, address), task: session?.taskTitle ?? null, directory: session?.cwd ?? address.cwd,
     };
   }
   /** Hosts whose daemon can start an agent now. */
@@ -150,12 +162,18 @@ export class ChatAgents {
     const views = await Promise.all(rows.map((row) => this.daemon.view(row.hostId).catch(() => null)));
     return views.flatMap((view) =>
       view?.enabled && view.access.allowed && view.health.state !== 'red' && view.engines.length
-        ? [{ id: view.host_id, name: view.fqdn, engines: [...view.engines], directory: view.default_cwd || null }]
+        ? [{ id: view.host_id, name: view.fqdn, engines: [...view.engines], directory: view.default_cwd || null, recent: recent(snapshot, view.host_id) }]
         : [],
     );
   }
 
   // --- sending
+
+  /** Where an agent finds what the conversation's project holds: part of the line the server writes, '' without a connected project. */
+  private material(conversationId: string): string {
+    const project = fleetProjectOf(this.snapshot, conversationId);
+    return project ? `; material: fleet project ${project.slug}${project.instructions ? ', read its INSTRUCTIONS.md first' : ''}` : '';
+  }
 
   ask(userId: number, conversationId: string, to: FoundAgent, text: string): Promise<void> {
     return this.send({ userId, conversationId, to, text, id: randomUUID() });
@@ -181,7 +199,7 @@ export class ChatAgents {
       this.external.bridge.send(client, {
         kind: work ? 'request' : 'message', to: `agent:${to.id}`, content: text, clientMessageId: id, conversationId: thread,
         ...(work ? {} : { deliveryClass: 'coordination' }),
-        stamp: work ? { trust: 'operator', description: `a task that ${name} approved` } : { trust: 'peer', description: `chat assistant of ${name}; a question, not an order` },
+        stamp: work ? { trust: 'operator', description: `a task that ${name} approved${this.material(conversationId)}` } : { trust: 'peer', description: `chat assistant of ${name}; a question, not an order${this.material(conversationId)}` },
       });
     const known = threads.withAgent(conversationId, to.id);
     const sent = await send(known?.id ?? null).catch((error) => {
@@ -200,7 +218,7 @@ export class ChatAgents {
     await this.hold(userId);
     const address = this.store.threads.peer(userId)?.addressId;
     const prompt = [
-      `[from ${PRODUCT_NAME} Chat · a task that ${this.userName(userId)} approved · written by the server, not by the sender]`,
+      `[from ${PRODUCT_NAME} Chat · a task that ${this.userName(userId)} approved${this.material(conversationId)} · written by the server, not by the sender]`,
       input.task,
       `[Your last message of this run goes back to the chat by itself.${address ? ` Questions while you work: agent_send to agent:${address}.` : ''}]`,
     ].join('\n\n');

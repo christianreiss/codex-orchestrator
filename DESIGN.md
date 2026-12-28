@@ -206,8 +206,8 @@ All paths under `/admin`. Add a row in the change that adds a page.
 | `/people`, `/api-keys`, `/connectors`, `/external-clients` | List; Settings | Who and what may get in? |
 | `/account` | Settings | My sign-in, my look, my devices |
 | `/assistant` (Chatty) | Workspace | Ask and look back |
-| `/chat`, `/chat/[id]` (Iris Chat, its own frame) | Workspace | Ask anything, and pick up an earlier conversation |
-| `/chat/project/[id]` (Iris Chat) | Detail | What do these conversations share? |
+| `/chat`, `/chat/[id]` (Iris Chat, its own frame; the talk view lies over the conversation; the first use of speaking and giving a document to an agent are dialogs, the latter a sheet on a phone) | Workspace | Ask anything, by typing or by voice, and pick up an earlier conversation |
+| `/chat/project/[id]` (Iris Chat; sharing with agents is a dialog) | Detail | What do these conversations share, and do agents share it? |
 | `/chat/scheduled` (Iris Chat) | List | What does the chat ask by itself, and when? |
 | `/manual`, `/manual/[slug]` | Reading | How does this work? |
 | `/login`, `/password/reset`, `/setup` | One task | Get in, get started |
@@ -234,5 +234,6 @@ A deviation is entered here with its rule, reason, owner and when to look again 
 | EX-4 | INT-1 | gateway keys | A key on a switched-off engine stays listed, because an application still calls it and it must be movable | 2026-12-22 / if dead keys pile up |
 | EX-5 | INT-4 | the box of an access request | Enter allows, D denies: somebody waits at a terminal for exactly this answer. The keys work only for a single request, from 0.7 s after that request came on screen, never for somebody who was writing or pressed a key in the three seconds before, and are shown while they work | 2026-12-27 / if a request is ever allowed by accident |
 | EX-6 | INT-1 | Agents: engine, status and host | Remembered on this device instead of in the address: whoever watches one engine or host does so every day. The page says that it is narrowed and offers the way back; the search word is in the address | 2026-12-27 / when operators share views |
+| EX-7 | No polling (live views) | Iris Chat: the dialog that downloads the speech models | A download sends no events. The status is asked again two seconds after each answer, only while the dialog is open and the download runs | 2026-12-28 / when the server reports the progress |
 
 EX-1 was removed on 2026-12-14.

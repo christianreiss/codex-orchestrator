@@ -64,11 +64,19 @@ export function kindOf(name: string, mediaType: string): FileKind {
 /** What the chat takes without the sandbox. */
 export const readable = (mediaType: string) => mediaType === PDF_TYPE || mediaType === TEXT_TYPE || (IMAGE_TYPES as readonly string[]).includes(mediaType);
 
+/** Without what a name could hide or break a line with. */
+// eslint-disable-next-line no-control-regex
+export const printable = (name: string) => name.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '').trim();
 /** A plain file name: no path, no control characters. */
 export function fileName(value: string | undefined): string {
-  // eslint-disable-next-line no-control-regex
-  const name = basename((value ?? '').replaceAll('\\', '/')).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '').trim();
-  return name.slice(0, 200) || 'file';
+  return printable(basename((value ?? '').replaceAll('\\', '/'))).slice(0, 200) || 'file';
+}
+/** The name of a file in the one directory a program has: agents file under paths, and longer names than a disk takes. */
+export function plainName(name: string): string {
+  const flat = name.replaceAll('/', '_');
+  if (Buffer.byteLength(flat) <= 250) return flat;
+  const end = extname(flat).slice(0, 20);
+  return `${Buffer.from(flat).subarray(0, 200).toString('utf8').replace(/\ufffd+$/, '')}${end}`;
 }
 /** One file per name, the newest; what a program finds in its directory. */
 export function newestByName<T extends { name: string }>(files: readonly T[]): T[] {
@@ -78,7 +86,11 @@ export function newestByName<T extends { name: string }>(files: readonly T[]): T
 const ID = /^[0-9a-f-]{36}$/;
 export class ChatFileBytes {
   private readonly root: string;
-  constructor(dataRoot: string | undefined) {
+  constructor(
+    dataRoot: string | undefined,
+    /** Files that a fleet project keeps. */
+    private readonly fleet?: { read(id: string): Buffer | null; ids(): string[] },
+  ) {
     this.root = join(dataRoot ?? '/app/storage', 'chat');
   }
   private path(id: string): string {
@@ -91,10 +103,11 @@ export class ChatFileBytes {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     await writeFile(this.path(id), bytes, { mode: 0o600, flag: 'wx' });
   }
-  read(id: string): Promise<Buffer> {
-    return readFile(this.path(id));
+  async read(id: string): Promise<Buffer> {
+    return this.fleet?.read(id) ?? readFile(this.path(id));
   }
   async writeText(id: string, text: string): Promise<void> {
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
     await writeFile(`${this.path(id)}.text`, text, { mode: 0o600 });
   }
   /** The text of a file: its own, or what was taken out of it. Null when there is none. */
@@ -108,7 +121,8 @@ export class ChatFileBytes {
   /** Bytes whose row is gone: a deleted user, or a crash between the two. */
   async sweep(known: ReadonlySet<string>): Promise<void> {
     const present = new Set((await readdir(this.root).catch(() => [] as string[])).map((entry) => entry.replace(/\.text$/, '')));
-    await this.remove([...present].filter((id) => ID.test(id) && !known.has(id)));
+    const kept = new Set(this.fleet?.ids());
+    await this.remove([...present].filter((id) => ID.test(id) && !known.has(id) && !kept.has(id)));
   }
 
   /**

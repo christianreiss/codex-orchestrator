@@ -21,6 +21,7 @@ const PARTIAL: Readonly<Record<string, { engines: readonly Engine[]; why: string
   'api/src/services/account-policy.ts#SWITCH_TARGET_RULES': { engines: ['claude', 'grok'], why: 'only these engines restrict switch targets: Claude Mythos to CVP-verified accounts, Grok by plan' },
   'api/src/services/account-task.ts#draftEngine': { engines: ['codex', 'claude'], why: 'drafts take a stored login; Grok and Kimi need their renewal owner' },
   'api/src/services/account-live-proof.ts#AccountLiveProofDeps': { engines: ['grok', 'kimi'], why: 'the server refreshes only these logins' },
+  'api/src/services/chat/contracts.ts#importSchema': { engines: ['codex', 'claude'], why: 'chat exports of ChatGPT and claude.ai; the others offer none' },
   'api/src/services/chatty/contracts.ts#settingsSchema': { engines: ['codex', 'claude', 'grok'], why: 'recognizes the stored three-engine order and appends Kimi' },
   'api/src/services/host-daemon/permission-mode.ts#PLAN_ENGINES': { engines: ['claude', 'grok'], why: 'only these CLIs take --permission-mode plan with a prompt' },
   'api/src/services/guidance/rules.ts#MCP_SKILL_ENGINES': { engines: ['codex', 'claude'], why: 'the Skills paragraph these engines are served names skill_list; Grok and Kimi read Skills from disk' },

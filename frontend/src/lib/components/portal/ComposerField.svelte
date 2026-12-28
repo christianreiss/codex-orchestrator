@@ -46,13 +46,23 @@
     below?: Snippet;
     /** Hide the keys, while nothing can be sent. */
     quiet?: boolean;
+    /** Stands where Send is while there is nothing to send (a conversation by voice). */
+    idle?: Snippet;
+    /** Text that may still change (dictation), underlined where it stands; `null` while there is none. */
+    provisional?: { from: number; to: number } | null;
   };
   let {
     id, label, formLabel, value, oninput, onsend, canSend, busy = false, sendLabel = "Send", placeholder, describedBy, maxlength,
-    modifierOnly = false, readonly = false, disabled = false, input = $bindable(null), attachments, context, tools, note, noteId, below, quiet = false, onstop,
+    modifierOnly = false, readonly = false, disabled = false, input = $bindable(null), attachments, context, tools, note, noteId, below, quiet = false, onstop, idle, provisional,
   }: Props = $props();
 
   const coarse = new MediaQuery("(pointer: coarse)");
+  let marks = $state<HTMLElement>();
+  // A field that has grown to its limit scrolls; the underline goes with it.
+  $effect(() => {
+    void value;
+    if (marks && input) marks.scrollTop = input.scrollTop = provisional && provisional.to >= value.length ? input.scrollHeight : input.scrollTop;
+  });
   const arrow = $derived(busy || sendLabel === "Send");
   function onkeydown(event: KeyboardEvent) {
     const send = modifierOnly ? event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing : isSendKey(event, coarse.current);
@@ -67,6 +77,11 @@
     {#if context}<div class="order-first col-span-full">{@render context()}</div>{/if}
     {#if !tools}{@render attachments?.()}{/if}
     <label class="sr-only" for={id}>{label}</label>
+    <!-- No box of its own unless something is underlined: the text field keeps its place in the grid. -->
+    <div class={provisional ? cn("relative min-w-0", tools && "col-span-full") : "contents"}>
+    {#if provisional}
+      <div bind:this={marks} class={cn("pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-1.5 py-1.5 text-body-lg leading-6 text-transparent pointer-coarse:py-2.5", tools && "px-3")} aria-hidden="true">{value.slice(0, provisional.from)}<mark class="bg-transparent text-transparent underline decoration-primary decoration-dotted decoration-2 underline-offset-4" data-testid="provisional">{value.slice(provisional.from, provisional.to)}</mark>{value.slice(provisional.to)}</div>
+    {/if}
     <!-- slop-ok: chat composer; grows with its content and sends on a key, unlike the form Textarea --><textarea
       bind:this={input}
       {id}
@@ -82,9 +97,12 @@
       aria-describedby={describedBy}
       class={cn("chat-input block max-h-48 min-h-9 w-full resize-none bg-transparent px-1.5 py-1.5 text-body-lg leading-6 outline-hidden [field-sizing:content] placeholder:text-muted-foreground pointer-coarse:py-2.5", tools && "col-span-full px-3")}
     ></textarea>
+    </div>
     {#if tools}<div class="flex min-w-0 flex-wrap items-center gap-1">{@render attachments?.()}{@render tools()}</div>{/if}
     {#if onstop}
       <Button type="button" size="icon" class="rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Stop" title="Stop" onclick={onstop}><SquareIcon class="h-3.5 w-3.5 fill-current" aria-hidden="true" /></Button>
+    {:else if idle}
+      {@render idle()}
     {:else}
       <Button type="submit" size={arrow ? "icon" : "default"} class="rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={busy ? "Sending…" : arrow ? sendLabel : undefined} title={arrow && !busy ? sendLabel : undefined} disabled={busy || !canSend}>
         {#if busy}<LoaderCircleIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{:else if arrow}<ArrowUpIcon class="h-4 w-4" aria-hidden="true" />{:else}{sendLabel}{/if}

@@ -7,6 +7,12 @@ export const decisions = $state<Record<string, Action>>({});
 export const chatUi = $state({
   list: false,
   memory: false,
+  /** The dialog of the first use of speaking. */
+  voiceSetup: false,
+  /** The document that is being given to an agent: the version that was on screen at the click. */
+  handover: null as { conversation: string; id: string; version: number; title: string } | null,
+  /** A card to scroll to once the conversation shows it. */
+  reveal: null as string | null,
   /** The list of a conversation's documents and files. */
   files: false,
   preview: null as FileRef | null,

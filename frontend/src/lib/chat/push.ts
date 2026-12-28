@@ -44,6 +44,20 @@ export async function turnPushOn(): Promise<void> {
   remember(true);
 }
 
+/**
+ * On an explicit sign-out: this browser stops getting this person's notifications. Each half is tried on its own,
+ * and neither a failure nor a server that does not answer keeps anybody signed in.
+ */
+export async function forgetPush(waitMs = 3000): Promise<void> {
+  const forget = async () => {
+    if (!pushSupported()) return;
+    const subscription = await (await registration())?.pushManager.getSubscription();
+    if (subscription) await Promise.allSettled([chatApi.unsubscribePush(subscription.endpoint), subscription.unsubscribe()]);
+    remember(false);
+  };
+  await Promise.race([forget().catch(() => {}), new Promise((resolve) => setTimeout(resolve, waitMs))]);
+}
+
 export async function turnPushOff(): Promise<void> {
   const subscription = await (await registration())?.pushManager.getSubscription();
   if (subscription) {

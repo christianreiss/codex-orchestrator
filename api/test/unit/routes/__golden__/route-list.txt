@@ -11,6 +11,7 @@ DELETE /admin/chat/files/:id
 DELETE /admin/chat/memories/:id
 DELETE /admin/chat/projects/:id
 DELETE /admin/chat/projects/:id/files/:file
+DELETE /admin/chat/projects/:id/fleet
 DELETE /admin/chat/push
 DELETE /admin/chat/tasks/:id
 DELETE /admin/chatty/conversations/:generation
@@ -104,6 +105,7 @@ GET /admin/browser/display
 GET /admin/browser/state
 GET /admin/browser/tasks
 GET /admin/cdx-silent
+GET /admin/chat/agents
 GET /admin/chat/conversations
 GET /admin/chat/conversations/:id
 GET /admin/chat/conversations/:id/export
@@ -399,6 +401,7 @@ HEAD /admin/browser/display
 HEAD /admin/browser/state
 HEAD /admin/browser/tasks
 HEAD /admin/cdx-silent
+HEAD /admin/chat/agents
 HEAD /admin/chat/conversations
 HEAD /admin/chat/conversations/:id
 HEAD /admin/chat/conversations/:id/export
@@ -754,11 +757,14 @@ POST /admin/chat/conversations/:id/branch
 POST /admin/chat/conversations/:id/messages
 POST /admin/chat/conversations/:id/messages/:mid/retry
 POST /admin/chat/conversations/:id/seen
+POST /admin/chat/documents/:id/handover
+POST /admin/chat/documents/:id/project
 POST /admin/chat/files
 POST /admin/chat/import
 POST /admin/chat/import/known
 POST /admin/chat/memories
 POST /admin/chat/projects
+POST /admin/chat/projects/:id/fleet
 POST /admin/chat/push
 POST /admin/chat/push/test
 POST /admin/chat/runs/:id/stop

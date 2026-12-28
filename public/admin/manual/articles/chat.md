@@ -2,8 +2,8 @@
 title: Chat
 section: Work
 order: 170
-summary: Iris Chat, a general assistant with its own conversations and memory: asking, files, projects, scheduled tasks, notifications and what it remembers.
-sources: frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte, frontend/src/lib/components/chat/ProjectPage.svelte, frontend/src/lib/components/chat/ScheduledPage.svelte, frontend/src/lib/components/chat/HistoryImportDialog.svelte, frontend/src/lib/components/chat/NotifySetting.svelte, frontend/src/lib/chat/history-reader.ts, frontend/static/chat-sw.js
+summary: Iris Chat, a general assistant with its own conversations and memory: asking, speaking, files, projects, scheduled tasks, notifications and what it remembers.
+sources: frontend/src/lib/components/chat/HandOver.svelte, api/src/services/chat/handover.ts, frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte, frontend/src/lib/components/chat/ProjectPage.svelte, frontend/src/lib/components/chat/ProjectSharing.svelte, frontend/src/lib/components/chat/SaveToProject.svelte, api/src/services/chat/project-connection.ts, frontend/src/lib/components/chat/ScheduledPage.svelte, frontend/src/lib/components/chat/HistoryImportDialog.svelte, frontend/src/lib/components/chat/NotifySetting.svelte, frontend/src/lib/chat/history-reader.ts, frontend/static/chat-sw.js, frontend/src/lib/components/chat/TalkView.svelte, frontend/src/lib/components/chat/VoiceSetup.svelte, frontend/src/lib/components/chat/VoiceSettings.svelte, frontend/src/lib/components/chat/voice.svelte.ts, frontend/src/lib/chat/voice.ts, frontend/static/chat-voice-worklet.js, api/src/services/chat/talk.ts
 ---
 
 **Iris Chat** is a general assistant beside the console. It answers on the
@@ -29,6 +29,25 @@ what was written.
 
 A draft stays with its conversation in this browser until you send it.
 
+## Speaking
+
+Iris listens and speaks on your own server; no sound is kept. The first time,
+a dialog asks you to **Download** the speech models (1.1 GB, once). The browser
+asks for the microphone and needs an https address.
+
+- **Talk:** the button where Send is, while the field is empty. Say something and
+  pause: your words become a message and the answer is read to you. Speak over it
+  to cut in. **Mute** stops listening, **Interrupt** stops the voice (the answer
+  is still written), **End** or **Escape** goes back to the conversation.
+- **Dictate:** the microphone button. The words appear at the cursor, underlined
+  while they may still change. Click it again, or press **Enter** or **Escape**.
+- **Read aloud:** under a finished answer; the same button stops it.
+- **A recording** you attach (up to 15 minutes) becomes its text. That can take
+  up to two minutes.
+
+Voice and speed are in **Chat settings** and belong to this browser. Owners and
+admins find the switch **Speaking** there.
+
 ## Answers
 
 "Thought about it" and searches are folded to one line each; select one to open
@@ -46,6 +65,19 @@ agent's answer arrives in the same conversation, marked with the agent's name,
 and the chat carries on by itself, also while the page is closed. Until then a
 line says whom it waits for; you can keep writing. A dot in the list and a number
 in the tab's title mark what arrived while you were away.
+
+## From a plan to an agent
+
+Plan something with the chat until the plan stands as a document. Open it and
+press **Give to an agent**. Pick an agent that is there, or **Start a new agent**
+with host, engine and directory, say what should happen with the plan, and press
+the button. The document goes along word for word, in the version shown. That
+click is your OK: the card in the conversation says what became of it, and the
+agent's answer arrives in the same chat.
+
+In a talk, documents and cards that wait for your OK show in the talk view. A
+card is decided by a click, never by voice. This needs the right to manage agent
+messaging.
 
 ## Cards
 
@@ -99,7 +131,7 @@ page says so when there was no time for all of them.
 
 Switch on **Temporary** above a new chat. It is not listed, not searched, not
 remembered and cannot look into other chats. It is deleted 24 hours after it
-started; press **Keep** to keep it.
+started; press **Keep** to keep it, or **Delete now** in the menu above it.
 
 ## Projects
 
@@ -109,6 +141,18 @@ conversations, and move a conversation into one with **Move to project** in its
 menu. On the project's page you write the instructions, upload or drop files,
 change what the chat remembers there and start a new chat. Deleting a project
 deletes its files and memories; its conversations stay.
+
+Ask the chat to keep a text in the project, or press **Save to project** on a
+document.
+
+**Share with agents…** on the project's page puts its files and instructions into
+a project of the fleet, a new one or one you have. Agents on every host can then
+read and change them, and every answer reads what is there at that moment. The
+instructions are the file `INSTRUCTIONS.md`; a file may have up to 4 MiB. Your
+conversations and what the chat remembers stay yours. When an agent changed the
+instructions while you were writing, the page shows both texts and asks. In such
+a project the chat saves a file only after your click on a card. **Stop
+sharing…** copies files and instructions back and leaves the fleet project as it is.
 
 ## Scheduled tasks
 
@@ -124,7 +168,8 @@ it or delete it; its conversations stay.
 In **Chat settings** switch on **Notify me on this device** and allow
 notifications when the browser asks. You are told when an answer is finished and
 nobody is looking. A notification carries the conversation's title, never the
-answer. On an iPhone or iPad add the chat to the home screen first.
+answer. On an iPhone or iPad add the chat to the home screen first. Signing out
+ends them for this browser.
 
 ## Memory and instructions
 

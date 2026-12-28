@@ -4,7 +4,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import type { Action, AgentRef, ChatDocument, ChatStatus, DocumentRef, FileRef, Preview, Conversation, ConversationDetail, Message, Part, Selection, ImportedConversation, Memory, MessageHit, Project, Task } from "../src/lib/api/chat";
+import type { Action, AgentRef, ChatDocument, ChatStatus, DocumentRef, FileRef, Preview, Conversation, ConversationDetail, Message, Part, Selection, ImportedConversation, Memory, MessageHit, Project, ProjectDetail, ProjectFile, Task } from "../src/lib/api/chat";
 
 export const CHAT_ID = "11111111-1111-4111-8111-111111111111";
 export const OTHER_ID = "22222222-2222-4222-8222-222222222222";
@@ -22,6 +22,8 @@ export const STATUS: ChatStatus = {
     { engine: "codex", available: true, reason: null, images: true, documents: false, web_search: true, models: [{ id: "gpt-terra", label: "GPT Terra", efforts: [], default_effort: null }] },
   ],
   default: { engine: "claude", model: "claude-sonnet", effort: "medium" },
+  // Off here: the other specs look at the composer without it. admin-chat-voice.spec.ts switches it on.
+  voice: { state: "off", bytes: 0, done: 0, error: null, voices: [] },
   limits: { text_chars: 100_000, files: 5, file_bytes: 10 * 1024 * 1024, accept: ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain"] },
 };
 
@@ -105,7 +107,9 @@ export const MEMORIES = { memories: [
 ] };
 export const SETTINGS = { instructions: "Answer briefly.", memory_enabled: true, selection: null as Selection | null, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone as string | null };
 
-export const PROJECT: Project = { id: "99999999-9999-4999-8999-999999999999", name: "Home server", instructions: "The server runs Debian.", conversations: 1, files: 1, created_at: ago(5), updated_at: ago(1) };
+export const PROJECT: Project = { id: "99999999-9999-4999-8999-999999999999", name: "Home server", conversations: 1, files: 1, created_at: ago(5), updated_at: ago(1), fleet: null, writable: true };
+export const projectFile = (ref: FileRef, host: string | null = null): ProjectFile => ({ ...ref, updated_at: ago(0.1), host });
+const PROJECT_DETAIL: ProjectDetail = { project: { ...PROJECT, instructions: "The server runs Debian.", instructions_version: "v1" }, files: [projectFile(FILES[3]!.ref)], memories: [MEMORIES.memories[0]!] };
 export const task = (extra: Partial<Task> = {}): Task => ({
   id: "task-1", name: "Morning news", prompt: "What happened overnight?", timing: { kind: "cron", at: null, cron: "0 7 * * 1-5", interval_minutes: null, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
   selection: null, web_search: true, mode: "chat", project_id: null, same_chat: false, enabled: true, next_at: "2027-01-04T06:00:00.000Z", last_at: "2027-01-01T06:00:00.000Z", conversation_id: CHAT_ID, created_at: ago(9), ...extra,
@@ -120,13 +124,24 @@ export const action = (extra: Partial<Action> = {}): Action => ({
   text: "Check why the backup on web01 failed last night and report the cause.", confirm: "Send task", state: "pending", result: null, ...extra,
 });
 
+export const TAKERS = {
+  agents: [
+    { id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Sabina", engine: "claude", host: "web01.example.org", presence: "listening", task: "Watching the nightly backup", directory: "/srv/shop" },
+    { id: "aaaaaaaa-0000-4000-8000-000000000002", name: "Theo", engine: "codex", host: "build.example.org", presence: "offline", task: null, directory: null },
+  ],
+  hosts: [
+    { id: 1, name: "web01.example.org", engines: ["claude", "codex"], directory: "/home/deploy", recent: ["/srv/shop", "/srv/shop/worktrees/a-rather-long-branch-name-that-has-to-wrap-somewhere"] },
+    { id: 2, name: "build.example.org", engines: ["grok"], directory: null, recent: [] },
+  ],
+};
+
 export function chatFixture(pathname: string): unknown {
   if (pathname === "/admin/chat/status") return STATUS;
   if (pathname === "/admin/chat/conversations") return { conversations: LIST, next_cursor: null };
   if (pathname === `/admin/chat/conversations/${CHAT_ID}`) return DETAIL;
   if (pathname === "/admin/chat/memories") return MEMORIES;
-  if (pathname === "/admin/chat/projects") return { projects: [PROJECT] };
-  if (pathname === `/admin/chat/projects/${PROJECT.id}`) return { project: PROJECT, files: [FILES[3]!.ref], memories: [MEMORIES.memories[0]] };
+  if (pathname === "/admin/chat/projects") return { projects: [PROJECT], can_connect: true };
+  if (pathname === `/admin/chat/projects/${PROJECT.id}`) return PROJECT_DETAIL;
   if (pathname === "/admin/chat/tasks") return { tasks: [task()] };
   if (pathname === "/admin/chat/settings") return SETTINGS;
   return undefined;
@@ -143,7 +158,7 @@ export interface ChatServer {
   calls: Array<{ method: string; path: string; body: any }>;
   /** `Last-Event-ID` of every request for a live answer. */
   streams: Array<string | null>;
-  projects: Array<{ project: Project; files: FileRef[]; memories: Memory[] }>;
+  projects: ProjectDetail[];
   tasks: Task[];
   search: { results: MessageHit[]; complete: boolean };
   /** Keys the server has from an earlier import, and what was sent now. */
@@ -152,6 +167,8 @@ export interface ChatServer {
   timeZone: string | null;
   /** What deciding a card ends in; `failed` for a card the server could not carry out. */
   outcome: "done" | "failed";
+  /** Refuses the next handover with this code and message. */
+  refuse?: [string, string];
   /** Answers the next (or the waiting) request for the live answer with these events. */
   feed: (body: string) => Promise<void>;
   /** Forgets the requests of a page that is about to be left, so `feed` cannot answer one nobody reads. */
@@ -168,7 +185,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     details: structuredClone(initial.details ?? { [CHAT_ID]: DETAIL }),
     calls: [],
     outcome: "done",
-    projects: [{ project: structuredClone(PROJECT), files: [FILES[3]!.ref], memories: [{ ...MEMORIES.memories[0]! }] }],
+    projects: [structuredClone(PROJECT_DETAIL)],
     tasks: [task()],
     search: { results: [], complete: true },
     known: [],
@@ -217,6 +234,11 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     try { body = request.postDataJSON(); } catch { body = undefined; }
     if (method !== "GET") server.calls.push({ method, path, body });
     if (path === "/status") return ok(server.status);
+    if (path === "/module") return ok({ enabled: true, voice: method === "PUT" ? body.voice : server.status.voice.state !== "off" });
+    if (path === "/voice/prepare") {
+      server.status = { ...server.status, voice: { ...server.status.voice, state: "downloading", done: server.status.voice.bytes / 4, error: null } };
+      return ok(server.status.voice);
+    }
     if (path === "/search") return ok(server.search);
     if (path === "/import/known") return ok({ keys: body.keys.filter((key: string) => server.known.includes(key)) });
     if (path === "/import") {
@@ -224,17 +246,33 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
       return ok({ imported: body.conversations.length, skipped: 0 });
     }
     if (path === "/projects") {
-      if (method === "GET") return ok({ projects: server.projects.map((p) => p.project) });
-      const made = { ...PROJECT, id: "88888888-8888-4888-8888-888888888888", name: body.name, instructions: "", conversations: 0, files: 0 };
+      if (method === "GET") return ok({ projects: server.projects.map((p) => p.project), can_connect: true });
+      const made = { ...PROJECT, id: "88888888-8888-4888-8888-888888888888", name: body.name, instructions: "", instructions_version: "", conversations: 0, files: 0 };
       server.projects.push({ project: made, files: [], memories: [] });
       return ok(made);
+    }
+    const sharing = /^\/projects\/([^/]+)\/fleet$/.exec(path);
+    if (sharing) {
+      const { project } = server.projects.find((p) => p.project.id === sharing[1])!;
+      project.fleet = method === "DELETE" ? null : { slug: body.slug ?? "home-server", title: body.slug ? "Fleet console" : project.name, state: "connected" };
+      return ok({ project, renamed: body?.slug ? [{ from: "cleanup.py", to: "cleanup (chat).py" }] : [] });
+    }
+    const kept = /^\/documents\/([^/]+)\/project$/.exec(path);
+    if (kept) {
+      const entry = server.projects[0]!, there = entry.files.find((f) => f.name === "Backup plan.md");
+      if (there && body.replaces !== there.id) return ok({ status: "error", code: "chat_project_file_exists", message: "Backup plan.md is in the project already", file: { id: there.id, name: there.name } }, 409);
+      entry.files = [...entry.files.filter((f) => f !== there), projectFile(fileRef(`file-${++next}`, "Backup plan.md", "text"))];
+      return ok({ name: "Backup plan.md", project_id: entry.project.id, project: entry.project.name });
     }
     const inProject = /^\/projects\/([^/]+)(?:\/files\/([^/]+))?$/.exec(path);
     if (inProject) {
       const entry = server.projects.find((p) => p.project.id === inProject[1]);
       if (!entry) return fail(404, "not_found", "Project not found");
       if (inProject[2]) entry.files = entry.files.filter((f) => f.id !== inProject[2]);
-      else if (method === "PATCH") Object.assign(entry.project, body);
+      else if (method === "PATCH") {
+        if (body.instructions !== undefined && body.instructions_version !== entry.project.instructions_version) return fail(409, "chat_project_changed", "The instructions have changed meanwhile");
+        Object.assign(entry.project, body, body.instructions === undefined ? {} : { instructions_version: `v${++next}` });
+      }
       else if (method === "DELETE") server.projects = server.projects.filter((p) => p !== entry);
       return ok(method === "GET" ? entry : entry.project);
     }
@@ -280,6 +318,20 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     if (path === "/conversations") {
       server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null, project_id: body.project_id ?? null, temporary_until: body.temporary ? "2027-01-02T12:00:00.000Z" : null }), messages: [], run: null, documents: [] };
       return ok(server.details[body.id].conversation);
+    }
+    if (path === "/agents") return ok(TAKERS);
+    const handover = /^\/documents\/([^/]+)\/handover$/.exec(path);
+    if (handover) {
+      if (server.refuse) { const [code, message] = server.refuse; server.refuse = undefined; return fail(409, code, message); }
+      const doc = server.documents[handover[1]!]!.doc;
+      const card = action({
+        id: body.id, kind: body.to ? "request_work" : "start_agent", title: body.to ? "Give Sabina a task" : "Start an agent on web01.example.org",
+        detail: [{ label: "Document", value: `${doc.title}, version ${body.version}` }], text: `${body.task}\n\n${"A long step of the plan.\n".repeat(60)}`,
+        confirm: "Send task", state: server.outcome, result: server.outcome === "done" ? "Sabina has the task." : "Sabina is not running any more.",
+      });
+      const detail = Object.values(server.details).find((d) => d.documents.some((entry) => entry.id === doc.id))!;
+      detail.messages.findLast((m) => m.role === "assistant" && m.status === "complete")!.parts.push({ type: "action", action: card });
+      return ok(card);
     }
     const decision = /^\/actions\/([^/]+)\/decision$/.exec(path);
     if (decision) {
@@ -344,8 +396,10 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     if (/^\/runs\/[^/]+\/stop$/.test(path)) return ok({ stopped: true });
     const forProject = path === "/files" ? server.projects.find((p) => p.project.id === url.searchParams.get("project")) : undefined;
     if (forProject) {
-      const made = fileRef(`file-${++next}`, url.searchParams.get("name")!, "text", 10, "text/plain");
-      forProject.files.push(made);
+      const name = url.searchParams.get("name")!, there = forProject.files.find((f) => f.name === name);
+      if (there && url.searchParams.get("replaces") !== there.id) return ok({ status: "error", code: "chat_project_file_exists", message: `${name} is in the project already`, file: { id: there.id, name } }, 409);
+      const made = projectFile(fileRef(`file-${++next}`, name, "text", 10, "text/plain"));
+      forProject.files = [...forProject.files.filter((f) => f !== there), made];
       return ok(made);
     }
     if (path === "/files" && url.searchParams.get("name")?.endsWith(".zip")) return fail(422, "unsupported_file", "The chat cannot read this kind of file.");

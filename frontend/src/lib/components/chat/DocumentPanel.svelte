@@ -6,7 +6,10 @@
   import Copy from "@lucide/svelte/icons/copy";
   import Check from "@lucide/svelte/icons/check";
   import Download from "@lucide/svelte/icons/download";
+  import Mic from "@lucide/svelte/icons/mic";
+  import MicOff from "@lucide/svelte/icons/mic-off";
   import Pencil from "@lucide/svelte/icons/pencil";
+  import RadioTower from "@lucide/svelte/icons/radio-tower";
   import X from "@lucide/svelte/icons/x";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { tick, untrack } from "svelte";
@@ -26,7 +29,10 @@
   import { formatDateTime } from "#lib/utils/format.ts";
   import ChatMarkdown from "./ChatMarkdown.svelte";
   import CodeView from "./CodeView.svelte";
+  import SaveToProject from "./SaveToProject.svelte";
   import { chatUi, offered } from "./state.svelte.ts";
+  import { muteVoice, voice } from "./voice.svelte.ts";
+  import { authStore } from "#lib/stores/auth.ts";
 
   type Props = { open: { conversation: string; id: string; version: number | null }; latestKnown: number; available: number };
   let { open, latestKnown, available }: Props = $props();
@@ -157,6 +163,9 @@
       <h2 class="truncate text-h3">{doc?.title ?? "Document"}</h2>
       {#if doc}<p class="truncate text-caption text-muted-foreground">{DOCUMENT_LABELS[doc.kind]}</p>{/if}
     </div>
+    {#if doc && $authStore.can("agent_messaging.manage")}
+      <IconAction label="Give to an agent" blocked={dirty ? "save your changes first" : undefined} onclick={() => (chatUi.handover = { conversation: open.conversation, id: doc.id, version: doc.version, title: doc.title })}><RadioTower aria-hidden="true" /></IconAction>
+    {/if}
     {#if doc && !draft}
       <IconAction label="Edit" onclick={edit} blocked={old ? "restore this version first" : undefined}><Pencil aria-hidden="true" /></IconAction>
     {/if}
@@ -180,6 +189,16 @@
     <IconAction label="Close the document" onclick={() => void close()}><X aria-hidden="true" /></IconAction>
   </header>
 
+  <!-- Covering the page, it hides the talk view: the microphone stays on, and this says so. -->
+  {#if narrow.current && voice.run?.mode === "talk" && !voice.run.broken}
+    <div class="flex shrink-0 items-center gap-2 border-b bg-accent px-3 py-1.5 text-body-sm text-accent-foreground">
+      <span class="min-w-0 flex-1" role="status">{voice.run.muted ? "Talk is on, microphone muted" : "Talk is on, listening"}</span>
+      <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" aria-pressed={voice.run.muted} onclick={() => muteVoice(!voice.run?.muted)}>
+        {#if voice.run.muted}<MicOff class="h-4 w-4" aria-hidden="true" />{:else}<Mic class="h-4 w-4" aria-hidden="true" />{/if}Mute
+      </Button>
+    </div>
+  {/if}
+
   {#if query.isError && !doc}
     <div class="p-3"><StateBlock state="error" message="Could not load the document" cause={query.error} onRetry={() => void query.refetch()} /></div>
   {:else if !doc}
@@ -189,6 +208,7 @@
       {#if !draft && doc.kind !== "code"}
         <SegmentedControl label="View" value={mode} options={[{ value: "preview", label: "Preview" }, { value: "source", label: "Source" }]} onChange={(next) => (mode = next)} />
       {/if}
+      {#if !draft}<SaveToProject conversation={open.conversation} id={doc.id} version={doc.version} />{/if}
       {#if doc.versions.length > 1}
         <SimpleSelect aria-label="Version" class="ml-auto w-auto" value={String(doc.version)} onValueChange={(next) => void show(Number(next))}
           options={[...doc.versions].sort((a, b) => b.version - a.version).map((v) => ({ value: String(v.version), label: `Version ${v.version} · ${v.by === "user" ? "you" : "assistant"} · ${formatDateTime(v.created_at, { zone: false })}` }))} />

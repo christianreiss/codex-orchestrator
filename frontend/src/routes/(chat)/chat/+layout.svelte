@@ -15,6 +15,11 @@
   import FilePreview from "#lib/components/chat/FilePreview.svelte";
   import ConversationList from "#lib/components/chat/ConversationList.svelte";
   import MemorySheet from "#lib/components/chat/MemorySheet.svelte";
+  import HandOver from "#lib/components/chat/HandOver.svelte";
+  import VoiceSetup from "#lib/components/chat/VoiceSetup.svelte";
+  import { stopVoice, voice } from "#lib/components/chat/voice.svelte.ts";
+  import { onDestroy, untrack } from "svelte";
+  import { page } from "$app/state";
   import { chatUi } from "#lib/components/chat/state.svelte.ts";
   import DiscardQuestion from "#lib/components/layout/DiscardQuestion.svelte";
 
@@ -24,7 +29,14 @@
   // Below lg a document covers the page: nothing behind it takes the keyboard.
   const narrow = new MediaQuery("max-width: 1023px");
   const covered = $derived(narrow.current && !!chatUi.document);
-  $effect(() => () => { chatUi.list = false; chatUi.memory = false; chatUi.files = false; chatUi.preview = null; chatUi.document = null; });
+  $effect(() => () => { chatUi.list = false; chatUi.memory = false; chatUi.files = false; chatUi.voiceSetup = false; chatUi.handover = chatUi.reveal = null; chatUi.preview = null; chatUi.document = null; });
+
+  // Microphone and loudspeaker belong to the page they were started on.
+  $effect(() => {
+    const path = page.url.pathname;
+    untrack(() => { if (voice.run && voice.run.path !== path) stopVoice(); });
+  });
+  onDestroy(stopVoice);
 
   // The server writes dates and runs tasks in the user's zone: told once a page load, when it differs.
   const qc = useQueryClient();
@@ -67,5 +79,7 @@
   </svelte:element>
 </div>
 <MemorySheet />
+<VoiceSetup />
+<HandOver />
 <FilePreview />
 <DiscardQuestion />

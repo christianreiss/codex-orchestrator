@@ -6,7 +6,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY --chmod=0644 models.json speech.py ear.py server.py selftest.py ./
 # Docker hands the owner of these two on to the volumes that are mounted there.
-RUN useradd --system --uid 10003 --user-group --no-create-home voice && mkdir -p /models /run/voice && chown voice:voice /models /run/voice
+RUN useradd --system --uid 10003 --user-group --no-create-home irisvoice && mkdir -p /models /run/voice && chown irisvoice:irisvoice /models /run/voice
 ENV HOME=/tmp
 USER 10003:10003
 # The models are downloaded on the user's click (docs/chat.md, "Speaking").

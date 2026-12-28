@@ -2,6 +2,7 @@
   /** The projects in the list: each opens to its conversations, and its name leads to its page. */
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Plus from "@lucide/svelte/icons/plus";
+  import RadioTower from "@lucide/svelte/icons/radio-tower";
   import SquarePen from "@lucide/svelte/icons/square-pen";
   import { createQueries, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { SvelteSet } from "svelte/reactivity";
@@ -9,9 +10,12 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { IconAction } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { chatApi, chatKeys } from "#lib/api/chat.ts";
   import { cn } from "#lib/utils/cn.ts";
+  import ShareTarget from "./ShareTarget.svelte";
   import { chatUi } from "./state.svelte.ts";
 
   const qc = useQueryClient();
@@ -27,6 +31,8 @@
 
   let adding = $state(false);
   let name = $state("");
+  let shared = $state(false);
+  let target = $state("");
   let busy = $state(false);
   let problem = $state("");
   async function create(event: Event) {
@@ -38,8 +44,12 @@
       const made = await chatApi.createProject(name.trim());
       adding = false;
       name = "";
+      // It exists now, and its page offers sharing again.
+      if (shared) await chatApi.shareProject(made.id, target).catch((cause: unknown) => (problem = `Created, but not shared: ${cause instanceof Error ? cause.message : "the server refused"}`));
+      shared = false;
+      target = "";
       await qc.invalidateQueries({ queryKey: chatKeys.projects });
-      chatUi.list = false;
+      chatUi.list = !!problem;
       await goto(resolve(`chat/project/${made.id}`));
     } catch (cause) {
       problem = `Not created: ${cause instanceof Error ? cause.message : "the server refused"}`;
@@ -56,9 +66,14 @@
     <IconAction label="New project" size="sm" onclick={() => { adding = !adding; problem = ""; }}><Plus aria-hidden="true" /></IconAction>
   </div>
   {#if adding}
-    <form onsubmit={create} class="pb-1" novalidate>
+    <form onsubmit={create} class="space-y-2 pb-2" novalidate>
       <Input {@attach (node: HTMLInputElement) => node.focus()} aria-label="Project name" placeholder="Project name" maxlength={200} bind:value={name}
         onkeydown={(event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); adding = false; } }} />
+      {#if projects.data?.can_connect}
+        <label class="flex min-h-8 items-center gap-2.5 px-2.5 text-body pointer-coarse:min-h-11"><Checkbox bind:checked={shared} />Share with agents</label>
+        {#if shared}<ShareTarget bind:value={target} />{/if}
+        <div class="flex justify-end"><Button type="submit" variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={busy}>Create project</Button></div>
+      {/if}
     </form>
   {/if}
   {#if problem}<p class="px-2.5 text-body-sm text-destructive" role="alert">{problem}</p>{/if}
@@ -73,7 +88,7 @@
             aria-expanded={open.has(project.id)} aria-label={`Conversations of ${project.name}`} onclick={() => { if (!open.delete(project.id)) open.add(project.id); }}>
             <ChevronRight class={cn("h-4 w-4 transition-transform duration-operator", open.has(project.id) && "rotate-90")} aria-hidden="true" />
           </button>
-          <a class={link} href={resolve(`chat/project/${project.id}`)} aria-current={here === project.id ? "page" : undefined} onclick={close}><span class="min-w-0 truncate">{project.name}</span></a>
+          <a class={link} href={resolve(`chat/project/${project.id}`)} aria-current={here === project.id ? "page" : undefined} onclick={close}><span class="min-w-0 truncate">{project.name}</span>{#if project.fleet}<RadioTower class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="sr-only">shared with agents</span>{/if}</a>
         </div>
         {#if open.has(project.id)}
           {@const list = listOf(project.id)}

@@ -155,15 +155,24 @@ function time(value: unknown): string | null {
   const date = typeof value === "number" ? new Date(value * 1000) : typeof value === "string" && value ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) && date.getUTCFullYear() > 1970 && date.getUTCFullYear() < 9999 ? date.toISOString() : null;
 }
+/** Set by every cut; one conversation is converted at a time, without a pause in between. */
+let shortened = false;
+/** The first or the last `max` entries of a list, noting that some were left out. */
+function most<T>(list: T[], max: number, from: "start" | "end" = "start"): T[] {
+  if (list.length <= max) return list;
+  shortened = true;
+  return from === "start" ? list.slice(0, max) : list.slice(-max);
+}
 const cut = (text: string, max: number) => {
   if (text.length <= max) return text;
+  shortened = true;
   // Never half a character.
   const code = text.charCodeAt(max - 1);
   return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
 };
 
 function finish(key: string, title: string, created: string | null, updated: string | null, messages: ImportedMessage[], archived = false): ImportedConversation | null {
-  const kept = messages.filter((m) => m.text.trim() || m.files?.length).slice(-LIMITS.messages);
+  const kept = most(messages.filter((m) => m.text.trim() || m.files?.length), LIMITS.messages, "end");
   if (!key || key.length > LIMITS.key || !kept.length) return null;
   const start = created ?? kept[0]!.created_at ?? updated ?? new Date(0).toISOString();
   return {
@@ -178,9 +187,8 @@ export function claudeConversation(raw: Raw): ImportedConversation | null {
     if (!isObject(message) || (message.sender !== "human" && message.sender !== "assistant")) continue;
     const blocks = Array.isArray(message.content) && message.content.length ? message.content : [{ type: "text", text: message.text }];
     const text = blocks.filter((block: unknown) => isObject(block) && block.type === "text").map((block: Raw) => str(block.text)).filter(Boolean).join("\n\n");
-    const files = (Array.isArray(message.attachments) ? message.attachments : [])
-      .filter((file: unknown) => isObject(file) && str(file.extracted_content))
-      .slice(0, LIMITS.files)
+    const files = most<Raw>((Array.isArray(message.attachments) ? message.attachments : [])
+      .filter((file: unknown) => isObject(file) && str(file.extracted_content)), LIMITS.files)
       .map((file: Raw) => ({ name: cut(str(file.file_name) || "attachment.txt", 500), text: cut(file.extracted_content, LIMITS.fileText) }));
     messages.push({ role: message.sender === "human" ? "user" : "assistant", text: cut(text, LIMITS.text), created_at: time(message.created_at), ...(files.length ? { files } : {}) });
   }
@@ -230,7 +238,8 @@ export function chatgptConversation(raw: Raw): ImportedConversation | null {
   return finish(str(raw.conversation_id) || str(raw.id), str(raw.title), time(raw.create_time), time(raw.update_time), messages, raw.is_archived === true);
 }
 
-export interface Read { source: ImportSource; conversation: ImportedConversation }
+/** `shortened`: something in it was longer than the server takes and was cut. */
+export interface Read { source: ImportSource; conversation: ImportedConversation; shortened: boolean }
 
 /**
  * Every conversation of the export, one at a time. `keep` leaves out those nobody asked for before they are
@@ -247,8 +256,9 @@ export async function* readExport(file: Blob, keep?: (key: string) => boolean): 
       if (!kind || (source && kind !== source)) continue;
       source = kind;
       if (keep && !keep(str(kind === "claude" ? raw.uuid : raw.conversation_id || raw.id))) continue;
+      shortened = false;
       const conversation = kind === "claude" ? claudeConversation(raw) : chatgptConversation(raw);
-      if (conversation) yield { source: kind, conversation };
+      if (conversation) yield { source: kind, conversation, shortened };
     }
   }
   if (!source) throw new ImportError("No conversations of claude.ai or ChatGPT were found in this file.");

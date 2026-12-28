@@ -274,9 +274,10 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   // Board tables (OWNED_TABLE_EVENTS) arrive as project.changed: it refreshes the board views
   // and the questions inbox with its badges and the questions row of the Overview (lib/api/board.ts keys).
   "project.changed": [["projects"], ["board"], ["board-inbox"]],
+  // A project of Iris Chat can keep its files in one of these ("chat" keys).
   "project.updated": [["projects"]],
   "project.created": [["projects"]],
-  "project.deleted": [["projects"]],
+  "project.deleted": [["projects"], ["chat", "projects"], ["chat", "project"]],
   "project.note.created": [["projects"]],
   "project.note.updated": [["projects"]],
   "project.note.deleted": [["projects"]],
@@ -285,14 +286,14 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "project.changelog.deleted": [["projects"]],
   "project.todo.created": [["projects"]],
   "project.todo.updated": [["projects"]],
-  "project.file.upserted": [["projects"]],
-  "project.file.updated": [["projects"]],
-  "project.file.deleted": [["projects"]],
+  "project.file.upserted": [["projects"], ["chat", "projects"], ["chat", "project"]],
+  "project.file.updated": [["projects"], ["chat", "projects"], ["chat", "project"]],
+  "project.file.deleted": [["projects"], ["chat", "projects"], ["chat", "project"]],
   "project.feedback.created": [["projects"]],
   "project.feedback.updated": [["projects"]],
   "project.slop.changed": [["projects"]],
-  "project.archived": [["projects"]],
-  "project.unarchived": [["projects"]],
+  "project.archived": [["projects"], ["chat", "projects"], ["chat", "project"]],
+  "project.unarchived": [["projects"], ["chat", "projects"], ["chat", "project"]],
   "project_board.module_toggled": [["projects"], ["projects", "board", "state"]],
   // The strict board (card #3): a card, question or inbox changed. The console
   // board and inbox keys arrive with the new board pages.
@@ -398,7 +399,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "quota.pace.updated": [["accounts", "pace"]],
   "host.spawn.state_changed": [["settings", "host-spawn"], ["hosts"]],
   "server_retention.changed": [["settings", "server-retention"]],
-  "settings.changed": [["browser"], ["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["chat", "status"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
+  "settings.changed": [["browser"], ["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["chat", "status"], ["chat", "projects"], ["chat", "project"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
   // Fleet engine master switch. Settings covers the switch rows and the
   // exposed API surfaces; hosts, overview, accounts, setup, messaging and the
   // runner card all render per-engine state that the switch suspends.

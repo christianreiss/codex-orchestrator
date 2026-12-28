@@ -6996,20 +6996,24 @@ answers 503 `chat_disabled`. A conversation, message, file or memory of somebody
 | `POST /admin/chat/conversations/:id/messages/:mid/retry` | Another answer to the same question, 202. |
 | `POST /admin/chat/conversations/:id/branch` | Shows the branch with `message_id`. |
 | `POST /admin/chat/conversations/:id/seen` | Clears `unread`. |
-| `POST /admin/chat/actions/:id/decision` | `{approve}`: decides a card and returns it. The first decision counts; an approval also needs the capability of what it does (`agent_messaging.manage`, `memory.write`), and is recorded as `chat.action`. |
+| `POST /admin/chat/actions/:id/decision` | `{approve}`: decides a card and returns it. The first decision counts; an approval also needs the capability of what it does (`agent_messaging.manage`, `memory.write`, `projects.manage` in a shared project), and is recorded as `chat.action`. |
 | `GET /admin/chat/runs/:id/events` | The answer as server-sent events; continues after `Last-Event-ID`. |
 | `POST /admin/chat/runs/:id/stop` | Ends it; the text so far stays. |
 | `POST /admin/chat/files`, `GET /admin/chat/files/:id`, `DELETE /admin/chat/files/:id` | Raw body up to 30 MiB of any type while `chat-sandbox` answers, otherwise images, PDF and text (409 `chat_file_type`), `?name=`; download; discard before sending. |
 | `GET /admin/chat/files/:id/preview`, `GET /admin/chat/files/:id/pages/:page` | What a file shows: a table, pages as PNG, text; drawn by `chat-sandbox`. |
 | `GET /admin/chat/conversations/:id/files.zip` | Files the assistant made, `?message=` for those of one answer. |
 | `GET /admin/chat/documents/:id`, `PUT /admin/chat/documents/:id` | A document beside the chat, `?version=`; the user's change is a new version, 409 `chat_document_changed` when somebody was faster. |
+| `GET /admin/chat/agents` | Who can take work: `agents` that are there, and `hosts` that can start one, with `recent` directories. Needs `agent_messaging.manage`. |
+| `POST /admin/chat/documents/:id/handover` | `{id, version, task, to}` for a running agent, or `start: {host_id, engine, title, directory?}` instead of `to`: sends the document word for word and returns the card, already carried out. The same `id` sends nothing twice. Needs `agent_messaging.manage`; 409 `chat_handover_long`, `chat_run_active`, `chat_host_unavailable`. |
 | `GET /admin/chat/documents/:id/view` | Its isolated preview, for the console's own frame only: opaque origin, no network, no cookie. |
 | `GET /admin/chat/documents/:id/download` | `?format=source`, for a text also `docx` and `pdf`. |
 | `GET /admin/chat/conversations/:id/export` | The branch on show: `?format=md`, `docx` or `pdf`. |
 | `GET /admin/chat/search` | `?query=`, `?project=`: messages that hold every word, one per conversation, at most 40; `complete` is false when the 15 seconds were over. |
 | `POST /admin/chat/import`, `POST /admin/chat/import/known` | Conversations of claude.ai or ChatGPT, read by the page, up to 100 or 40 MiB at a time; what came in before is skipped. |
-| `GET /admin/chat/projects`, `POST /admin/chat/projects`, `GET /admin/chat/projects/:id`, `PATCH /admin/chat/projects/:id`, `DELETE /admin/chat/projects/:id` | Instructions, files and memories shared by conversations. Deleting one keeps its conversations. |
-| `DELETE /admin/chat/projects/:id/files/:file` | Removes a file of a project; `POST /admin/chat/files?project=` adds one. |
+| `GET /admin/chat/projects`, `POST /admin/chat/projects`, `GET /admin/chat/projects/:id`, `PATCH /admin/chat/projects/:id`, `DELETE /admin/chat/projects/:id` | Instructions, files and memories shared by conversations. Deleting one keeps its conversations. A change of the instructions names `instructions_version`; 409 `chat_project_changed` carries the text that is there now. |
+| `DELETE /admin/chat/projects/:id/files/:file` | Removes a file of a project; `POST /admin/chat/files?project=` adds one, and `?replaces=` names the file it may replace (409 `chat_project_file_exists`). |
+| `POST /admin/chat/projects/:id/fleet`, `DELETE /admin/chat/projects/:id/fleet` | Shares the files and instructions with agents through a fleet project, `{slug}` or `{create: true}`, and returns `project` and what was `renamed`; `DELETE` copies them back and leaves the fleet project alone. Needs `projects.read` and, to connect, `projects.manage`; 409 `chat_project_connected`, `chat_project_file_size`, `chat_project_fleet_gone`. |
+| `POST /admin/chat/documents/:id/project` | `{version?, replaces?}`: keeps the document as a file of its conversation's project. |
 | `GET /admin/chat/tasks`, `POST /admin/chat/tasks`, `PUT /admin/chat/tasks/:id`, `DELETE /admin/chat/tasks/:id`, `POST /admin/chat/tasks/:id/run`, `POST /admin/chat/tasks/preview` | Texts the chat sends as its user at set times, at least 15 minutes apart; `run` sends one now, `preview` names the next times. |
 | `GET /admin/chat/push`, `POST /admin/chat/push`, `DELETE /admin/chat/push`, `POST /admin/chat/push/test` | Web Push for the user's own browsers; only the push services of browser vendors are accepted. |
 | `GET /admin/chat/memories`, `POST /admin/chat/memories`, `PATCH /admin/chat/memories/:id`, `DELETE /admin/chat/memories/:id` | What the chat remembers about the caller; every change returns the list. |

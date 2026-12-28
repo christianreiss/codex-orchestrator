@@ -4,7 +4,7 @@
    * conversation; the first message creates it under an id made here, so an uncertain send is safe to repeat.
    */
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
-  import Download from "@lucide/svelte/icons/download";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import List from "@lucide/svelte/icons/panel-left";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { tick, untrack } from "svelte";
@@ -27,6 +27,10 @@
   import { PRODUCT_NAME } from "#lib/product.ts";
   import ChatComposer from "./ChatComposer.svelte";
   import ChatMessage from "./ChatMessage.svelte";
+  import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
+  import TalkView from "./TalkView.svelte";
+  import { startVoice, stopVoice, voice } from "./voice.svelte.ts";
+  import { voicePrefs } from "#lib/chat/voice-prefs.ts";
   import DocumentPanel from "./DocumentPanel.svelte";
   import FilesSheet from "./FilesSheet.svelte";
   import Files from "@lucide/svelte/icons/files";
@@ -127,6 +131,8 @@
   // --- documents and files -------------------------------------------------
   const documents = $derived(id ? detail.data?.documents ?? [] : []);
   const files = $derived(conversationFiles(messages));
+  const cards = $derived(messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "action" ? [p.action] : []))));
+  const written = $derived(messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "document" ? [p.document] : []))));
   const panel = $derived(id && chatUi.document?.conversation === id ? chatUi.document : null);
   /** The newest version of the open document that the conversation knows of. */
   const panelVersion = $derived(!panel ? 0 : Math.max(0, ...documents.filter((d) => d.id === panel.id).map((d) => d.version),
@@ -139,6 +145,8 @@
     const found = newDocument(shown, answer, offered);
     if (!found) return;
     offered.add(found.id);
+    // On a small screen it would cover a talk; there it shows as a chip.
+    if (untrack(() => narrow.current && voice.run?.mode === "talk")) return;
     if (!untrack(() => chatUi.unsaved)) chatUi.document = { conversation: at, id: found.id, version: null };
   }
   let row = $state(0);
@@ -205,6 +213,19 @@
     }
     keeping = false;
   }
+  let discarding = $state(false);
+  async function discard() {
+    discarding = false;
+    failure = "";
+    try {
+      await chatApi.remove(id!);
+      await goto(resolve("chat"), { reset: false });
+      qc.removeQueries({ queryKey: chatKeys.conversation(id!) });
+      void qc.invalidateQueries({ queryKey: chatKeys.lists });
+    } catch (cause) {
+      failure = `Not deleted: ${words(cause)}`;
+    }
+  }
   async function save(format: ExportFormat) {
     failure = "";
     try { await exportConversation(id!, title, format); }
@@ -237,6 +258,22 @@
     // Picking the same hit again finds it again.
     await goto(resolve(`chat/${id}`), { replace: true, reset: false });
   }
+
+  // A document handed over leaves a card under the newest answer: the conversation goes to it.
+  $effect(() => {
+    const card = chatUi.reveal;
+    if (!card || !cards.some((a) => a.id === card)) return;
+    chatUi.reveal = null;
+    // On a small screen the document covers the conversation.
+    if (narrow.current) chatUi.document = null;
+    atEnd = false;
+    void tick().then(() => {
+      const node = scroller?.querySelector<HTMLElement>(`[data-action="${CSS.escape(card)}"]`);
+      node?.scrollIntoView({ block: "nearest" });
+      // After the dialog has given the keyboard back.
+      setTimeout(() => node?.focus({ preventScroll: true }), 100);
+    });
+  });
 
   // --- sending -------------------------------------------------------------
   let busy = $state(false);
@@ -335,6 +372,40 @@
   }
   $effect(() => { void id; untrack(() => { atEnd = !page.url.searchParams.has("message"); picked = null; failure = ""; }); });
 
+  // --- talking ---------------------------------------------------------------
+  const talking = $derived(voice.run?.mode === "talk" && voice.run.path === page.url.pathname);
+  /** Called in the click. The messages arrive in the conversation as always; this only starts and ends. */
+  function talk() {
+    if (!selection) return;
+    const chosen = selection;
+    const web = searching(chosen.engine);
+    const options = { project_id: wanted, temporary };
+    let at = id;
+    let made = !!id;
+    failure = "";
+    startVoice({
+      mode: "talk", path: page.url.pathname,
+      start: async (move) => {
+        at ??= crypto.randomUUID();
+        if (!made) {
+          await chatApi.create(at, chosen, options);
+          made = true;
+          void qc.invalidateQueries({ queryKey: chatKeys.all });
+          const to = resolve(`chat/${at}`);
+          if (move(to)) await goto(to, { reset: false });
+        }
+        return { type: "start", mode: "talk", conversation_id: at, selection: chosen, web_search: web, ...voicePrefs() };
+      },
+      answer: () => void qc.invalidateQueries({ queryKey: chatKeys.all }),
+    });
+  }
+  async function endTalk() {
+    stopVoice();
+    void qc.invalidateQueries({ queryKey: chatKeys.all });
+    await tick();
+    (document.querySelector<HTMLElement>('[aria-label="Talk"]') ?? field)?.focus();
+  }
+
   // --- module ---------------------------------------------------------------
   let turning = $state(false);
   let turnFailed = $state("");
@@ -382,9 +453,11 @@
     {/if}
     {#if conversation?.temporary_until}
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Export" title="Export"><Download class="h-4 w-4" aria-hidden="true" /></DropdownMenu.Trigger>
+        <DropdownMenu.Trigger class="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Chat actions" title="Chat actions"><Ellipsis class="h-4 w-4" aria-hidden="true" /></DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" class="w-40">
           {#each EXPORTS as entry (entry.format)}<DropdownMenu.Item onSelect={() => void save(entry.format)}>{entry.label}</DropdownMenu.Item>{/each}
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item class="text-destructive" onSelect={() => (discarding = true)}>Delete now</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     {/if}
@@ -393,6 +466,8 @@
     {/if}
   </header>
 
+  <div class="relative flex min-h-0 flex-1 flex-col">
+  <div class="contents" inert={talking}>
   {#if !may}
     <StateBlock state="denied" capability="chat.use" />
   {:else if status.isError && !status.data}
@@ -429,7 +504,7 @@
             </p>
           {/if}
           {#each messages as message, i (message.id)}
-            <ChatMessage conversation={id!} {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} />
+            <ChatMessage conversation={id!} {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} speaking={status.data.voice.state} />
           {/each}
           {#if waiting}<p class="text-body-sm text-muted-foreground" role="status">{waiting}</p>{/if}
           {#if run && connection === "reconnecting"}<p class="text-body-sm text-muted-foreground" role="status">Reconnecting…</p>{/if}
@@ -441,7 +516,7 @@
         <Button variant="outline" size="icon" class="absolute -top-11 left-1/2 -translate-x-1/2 rounded-full shadow-pop pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Scroll to the latest message" onclick={() => { atEnd = true; toEnd(); }}><ArrowDown class="h-4 w-4" aria-hidden="true" /></Button>
       {/if}
       {#if ready}
-        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} onstop={run ? stop : undefined} {busy} {onsend} error={failure} project={fresh && project ? { name: project.name, onleave: () => void goto(resolve("chat"), { reset: false }) } : null} />
+        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} onstop={run ? stop : undefined} {busy} {onsend} error={failure} ontalk={talk} project={fresh && project ? { name: project.name, onleave: () => void goto(resolve("chat"), { reset: false }) } : null} />
       {:else}
         <div class="mb-4 flex flex-wrap items-center justify-center gap-3 rounded-lg bg-muted px-4 py-3 text-body" role="status">
           <span>{reasonText(status.data.reason)}</span>
@@ -454,6 +529,9 @@
     </div>
     {#if fresh}<div class="min-h-0 flex-[1.4]"></div>{/if}
   {/if}
+  </div>
+  {#if talking}<TalkView conversation={id} actions={cards} documents={written} onend={() => void endTalk()} />{/if}
+  </div>
 
   <p class="sr-only" role="status">{announce}</p>
   {#if dragging}
@@ -464,4 +542,5 @@
   {#key panel.id}<DocumentPanel open={panel} latestKnown={panelVersion} available={row} />{/key}
 {/if}
 </div>
+<ConfirmDialog bind:open={discarding} title="Delete this chat now?" description="Its messages and files are removed. This cannot be undone." confirmLabel="Delete now" destructive onConfirm={discard} />
 {#if id}<FilesSheet conversation={id} {documents} {files} />{/if}

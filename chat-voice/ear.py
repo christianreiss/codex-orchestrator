@@ -14,12 +14,17 @@ STEP = FRAME / HEAR_RATE
 GUESS_AFTER = 0.2
 #: So much silence, and the speaker is done. Longer after a word that asks for more.
 SETTLE, UNFINISHED = 0.45, 1.4
-#: A pause cuts a long speech here, so that each part is understood once.
-LONG = 12.0
+#: From here on a breath cuts the speech. The part is understood while the speaker goes on, so little is left at the end.
+LONG, BREATH = 6.0, 0.12
 MAX_SECONDS = 28.0
 _MORE = re.compile(
     r"\b(?:und|oder|aber|weil|dass|denn|also|wenn|ob|äh|ähm|hm|der|die|das|ein|eine|einen|mit|für|von|zu|im|in|am|an|"
     r"and|or|but|because|that|so|if|uh|um|the|a|an|with|for|of|to|in|at)[\s,.…]*$", re.IGNORECASE)
+
+
+def _joined(parts: list[str]) -> str:
+    """A breath in the middle of a sentence is no full stop."""
+    return re.sub(r"\.(?=\n[^\W\d_A-ZÄÖÜ])", "", "\n".join(filter(None, parts))).replace("\n", " ")
 
 
 class Ear:
@@ -35,11 +40,14 @@ class Ear:
     def _clear(self) -> None:
         self._speaking, self._voiced, self._quiet = False, 0, 0.0
         self._sound: list[np.ndarray] = []
-        self._parts: list[str] = []
-        self._drop_guess()
+        self._parts: list[asyncio.Task] = []
+        self._guess: asyncio.Task | None = None
+        self._told = False
 
-    def _drop_guess(self) -> None:
-        self._guess, self._text = None, None
+    def _understand(self) -> asyncio.Task:
+        task = asyncio.create_task(self.speech.hear(np.concatenate(self._sound)))
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        return task
 
     async def feed(self, data: bytes) -> None:
         samples = np.concatenate([self._rest, np.frombuffer(data[: len(data) & ~1], "<i2").astype(np.float32) / 32768])
@@ -60,8 +68,9 @@ class Ear:
             return await self.tell({"type": "speech"})
         self._sound.append(frame)
         if likely >= 0.35:
-            self._quiet = 0.0
-            self._drop_guess()
+            if self._guess and self._guess not in self._parts:
+                self._guess.cancel()
+            self._quiet, self._guess, self._told = 0.0, None, False
             if len(self._sound) * STEP < MAX_SECONDS:
                 return
         else:
@@ -70,42 +79,31 @@ class Ear:
 
     async def _pause(self) -> None:
         """Called for every quiet frame, and when somebody speaks without a pause."""
-        long, full = len(self._sound) * STEP >= LONG, len(self._sound) * STEP >= MAX_SECONDS
-        if self._guess is None and (self._quiet >= GUESS_AFTER or full):
-            guess = self._guess = asyncio.create_task(self.speech.hear(np.concatenate(self._sound)))
-            guess.add_done_callback(lambda task: task.cancelled() or task.exception())
-        if self._guess is None:
+        seconds = len(self._sound) * STEP
+        if self._guess is None and (self._quiet >= (BREATH if seconds >= LONG else GUESS_AFTER) or seconds >= MAX_SECONDS):
+            self._guess = self._understand()
+            if seconds >= LONG:
+                self._parts.append(self._guess)
+                self._sound = []
+        if self._guess is None or not all(part.done() for part in self._heard()):
             return
-        if full:
-            await self._guess
-        if not self._guess.done():
-            return
-        if self._text is None:
-            self._text = self._guess.result()
-            await self.tell({"type": "heard", "text": self._all(), "final": False})
-        if self._quiet >= self._wait():
-            text = self._all()
-            self._clear()
-            await self.tell({"type": "heard", "text": text, "final": True} if text else {"type": "nothing"})
-        elif long:
-            # Understood once and for all; what follows is a new piece of the same speech.
-            self._parts.append(self._text)
-            self._sound, self._text = [], ""
-            self._guess = asyncio.get_running_loop().create_future()
-            self._guess.set_result("")
+        text = _joined([part.result() for part in self._heard()])
+        if not self._told:
+            self._told = True
+            await self.tell({"type": "heard", "text": text, "final": False})
+        if self._quiet >= max(self.patience, UNFINISHED if _MORE.search(text) else SETTLE):
+            await self._done(text)
+
+    def _heard(self) -> list[asyncio.Task]:
+        return [*self._parts, *([self._guess] if self._guess not in (None, *self._parts) else [])]
+
+    async def _done(self, text: str) -> None:
+        self._clear()
+        await self.tell({"type": "heard", "text": text, "final": True} if text else {"type": "nothing"})
 
     async def finish(self) -> None:
         """The microphone goes off: what was said until now is all."""
         if self._speaking:
-            if self._guess is None:
-                self._guess = asyncio.create_task(self.speech.hear(np.concatenate(self._sound)))
-            self._text = await self._guess
-            text = self._all()
-            self._clear()
-            await self.tell({"type": "heard", "text": text, "final": True} if text else {"type": "nothing"})
-
-    def _all(self) -> str:
-        return " ".join(filter(None, [*self._parts, self._text]))
-
-    def _wait(self) -> float:
-        return max(self.patience, UNFINISHED if _MORE.search(self._all()) else SETTLE)
+            if self._guess is None and self._sound:
+                self._guess = self._understand()
+            await self._done(_joined(await asyncio.gather(*self._heard())))

@@ -32,6 +32,7 @@ export const MAX_CONVERSATIONS = 20_000;
 export const PROJECT_BYTES = 500 * 1024 * 1024;
 /** Text of project files that goes into every answer; more is read with the tools. */
 export const PROJECT_TEXT_CHARS = 120_000;
+export const INSTRUCTIONS_CHARS = 20_000;
 export const TEMPORARY_MS = 24 * 3_600_000;
 /** Programs one answer may run. */
 export const MAX_PROGRAMS = 40;
@@ -46,6 +47,8 @@ export const ACTION_MS = 24 * 3_600_000;
 /** Questions to agents and cards one answer may produce. */
 export const MAX_ASKS = 8;
 export const MAX_CARDS = 8;
+/** A question or a task for an agent, without the document that goes along. */
+export const MESSAGE_CHARS = 20_000;
 export const UNSENT_FILE_MS = 24 * 3_600_000;
 
 export interface ChatSelection {
@@ -91,7 +94,7 @@ export interface DocumentView extends DocumentRef {
   trusted: boolean;
   versions: Array<{ version: number; by: 'assistant' | 'user'; created_at: string }>;
 }
-export type ActionKind = 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task';
+export type ActionKind = 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task' | 'save_to_project';
 export type ActionState = 'pending' | 'running' | 'done' | 'failed' | 'declined' | 'expired';
 /** A card: what the user approves is exactly what it shows. */
 export interface Action {
@@ -172,14 +175,34 @@ export interface ConversationView {
   /** When a temporary chat goes; null for an ordinary one. */
   temporary_until: string | null;
 }
-export interface ProjectView {
+/** The fleet project that keeps a chat project's files and instructions. */
+export interface FleetLink {
+  slug: string | null;
+  title: string | null;
+  /** `missing`: it was deleted. `off`: projects are off, or this user may not read them. */
+  state: 'connected' | 'archived' | 'missing' | 'off';
+}
+export interface ProjectHead {
   id: string;
   name: string;
-  instructions: string;
   conversations: number;
   files: number;
   created_at: string;
   updated_at: string;
+  /** Null for a private project. */
+  fleet: FleetLink | null;
+  /** This user may change its files and instructions. */
+  writable: boolean;
+}
+export interface ProjectView extends ProjectHead {
+  instructions: string;
+  /** Names the state of the instructions a change was made on. */
+  instructions_version: string;
+}
+export interface ProjectFile extends FileRef {
+  updated_at: string;
+  /** The host an agent last wrote it from; null: the console or the chat. */
+  host: string | null;
 }
 export interface SearchResult {
   conversation_id: string;
@@ -248,8 +271,13 @@ export const settingsSchema = z
     time_zone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').nullable().default(null),
   })
   .strict();
-export const projectSchema = z.object({ name: z.string().trim().min(1).max(200), instructions: z.string().max(20_000).default('') }).strict();
-export const projectPatchSchema = z.object({ name: z.string().trim().min(1).max(200).optional(), instructions: z.string().max(20_000).optional() }).strict();
+export const projectSchema = z.object({ name: z.string().trim().min(1).max(200), instructions: z.string().max(INSTRUCTIONS_CHARS).default('') }).strict();
+export const projectPatchSchema = z
+  .object({ name: z.string().trim().min(1).max(200).optional(), instructions: z.string().max(INSTRUCTIONS_CHARS).optional(), instructions_version: z.string().max(64).optional() })
+  .strict();
+/** The slug of a fleet project that exists, or a new one under the project's name. */
+export const connectSchema = z.union([z.object({ slug: z.string().trim().min(1).max(255) }).strict(), z.object({ create: z.literal(true) }).strict()]);
+export const keepSchema = z.object({ version: z.number().int().min(1).optional(), replaces: z.string().max(64).optional() }).strict();
 export const timingSchema = z
   .object({
     kind: z.enum(['once', 'cron', 'interval']), at: wireOffsetDateTime.nullable().default(null), cron: z.string().trim().max(120).nullable().default(null),
@@ -293,6 +321,17 @@ export type ImportInput = z.output<typeof importSchema>;
 export const documentSchema = z
   .object({ base_version: z.number().int().min(1), content: z.string().max(DOCUMENT_CHARS), title: z.string().trim().min(1).max(200).optional() })
   .strict();
+export const directorySchema = z.string().trim().max(1024).startsWith('/');
+/** A document for an agent that runs (`to`), or for a new one on a host. The id is the card's, so a second click sends nothing twice. */
+export const handoverSchema = z
+  .object({
+    id: z.guid().transform((value) => value.toLowerCase()), version: z.number().int().min(1), task: z.string().trim().min(1).max(MESSAGE_CHARS),
+    to: z.guid().optional(),
+    start: z.object({ host_id: z.number().int().min(1), engine: z.enum(['claude', 'codex', 'grok', 'kimi']), title: z.string().trim().min(1).max(120), directory: directorySchema.optional() }).strict().optional(),
+  })
+  .strict()
+  .refine(({ to, start }) => !to !== !start, 'Either an agent or a host');
+export type HandoverInput = z.output<typeof handoverSchema>;
 export const decisionSchema = z.object({ approve: z.boolean() }).strict();
 export const moduleSchema = z.object({ enabled: z.boolean(), voice: z.boolean().optional() }).strict();
 export const listSchema = z

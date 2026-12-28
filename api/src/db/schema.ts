@@ -3243,6 +3243,8 @@ export const chatProjects = mysqlTable('chat_projects', {
   instructionsEnc: longtext('instructions_enc').notNull(),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  /** 0240: the coord_projects row that keeps its files and instructions; null for a private one. */
+  fleetProjectId: bigint('fleet_project_id', { mode: 'number', unsigned: true }),
 }, t => [index('idx_chat_projects_user').on(t.userId)]);
 /** 0239: a text the chat sends as its user at set times. */
 export const chatTasks = mysqlTable('chat_tasks', {

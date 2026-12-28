@@ -104,9 +104,23 @@ class EarTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("Eins. Zwei. Drei.", events[-1]["text"])
         self.assertEqual(3, len(ear.speech.heard))
         self.assertLess(max(ear.speech.heard), 15)
+        ear, events = self.ear("Der Strom.", "weil es eng ist.", "Dann das Licht.")
+        await self.play(ear, (0.5, 0), (7, 0.9), (0.2, 0), (7, 0.9), (0.2, 0), (2, 0.9), (0.6, 0))
+        self.assertEqual("Der Strom weil es eng ist. Dann das Licht.", events[-1]["text"])
         ear, events = self.ear("Eins", "zwei.")
         await self.play(ear, (0.5, 0), (40, 0.9), (0.6, 0))
         self.assertEqual("Eins zwei.", events[-1]["text"], "without any pause it is cut")
+
+    async def test_a_part_is_understood_while_the_speaker_goes_on(self):
+        ear, events = self.ear("Eins.", "Zwei.")
+        ear.speech.slow = 0.05
+        await self.play(ear, (0.5, 0), (7, 0.9), (0.25, 0), (2, 0.9))
+        self.assertEqual(["speech"], [event["type"] for event in events], "the breath was shorter than the understanding")
+        await self.play(ear, (0.3, 0))
+        await asyncio.sleep(0.12)
+        await self.play(ear, (0.3, 0))
+        self.assertEqual({"type": "heard", "text": "Eins. Zwei.", "final": True}, events[-1])
+        self.assertLess(ear.speech.heard[1], 3, "only the rest was left to do")
 
     async def test_switching_off_hands_over_what_was_said(self):
         ear, events = self.ear("Bis hier", patience=5)

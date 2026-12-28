@@ -22,7 +22,12 @@ import { HostDaemonService } from '../../../src/services/host-daemon/service.js'
 import { registerAdminChatRoutes } from '../../../src/routes/admin/chat/index.js';
 import { ChatEngines } from '../../../src/services/chat/engines.js';
 import { ChatSandbox } from '../../../src/services/chat/sandbox.js';
-import type { Action, ConversationView, DocumentRef, DocumentView, FileRef, MessageView } from '../../../src/services/chat/contracts.js';
+import { FleetProjects } from '../../../src/services/chat/fleet-store.js';
+import { HostProjectsService } from '../../../src/services/host-projects.js';
+import { projectTools } from '../../../src/services/mcp-tools/projects.js';
+import { ProjectsService } from '../../../src/services/projects.js';
+import { SettingsService } from '../../../src/services/settings.js';
+import type { Action, ConversationView, DocumentRef, DocumentView, FileRef, MessageView, ProjectFile, ProjectView } from '../../../src/services/chat/contracts.js';
 import type { TurnRequest } from '../../../src/services/chat/runner.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { getTestDb } from '../../helpers/test-db.js';
@@ -173,7 +178,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     await db.delete(chatPeers);
     await db.delete(hosts).where(eq(hosts.id, hostId));
     await db.delete(agentNamePool).where(like(agentNamePool.nameKey, `chat-${hostId}-%`));
-    await db.delete(versions).where(inArray(versions.name, ['chat_enabled', 'chat_voice_enabled', 'chat_push_key']));
+    await db.delete(versions).where(inArray(versions.name, ['chat_enabled', 'chat_voice_enabled', 'chat_push_key', 'projects_module_enabled']));
     await handle!.pool.end();
   });
 
@@ -617,6 +622,251 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       expect(tasks).toMatchObject([{ id: card.id, name: 'Müll', prompt: 'Erinnere mich an den Müll', enabled: true }]);
       await call('DELETE', `/tasks/${card.id}`);
     });
+
+    describe('shared with agents', () => {
+      const flag = (on: boolean) => new SettingsService(owner.db).set('projects_module_enabled', on ? '1' : '0');
+      /** What an agent on the host does with the tools it has. */
+      const agent = async (name: string, args: object) => {
+        const [host] = await db.select().from(hosts).where(eq(hosts.id, hostId));
+        return (await projectTools({ projects: new HostProjectsService(owner.db) } as never).find((tool) => tool.definition.name === name)!.handler(args as never, host!)) as { file: { id: number; content: string }; files: Array<{ id: number; stored_name: string }> };
+      };
+      const upload = async (project: string, name: string, body: string | Buffer, replaces = '') => {
+        const response = await app.inject({ method: 'POST', url: `/admin/chat/files?name=${encodeURIComponent(name)}&project=${project}${replaces && `&replaces=${replaces}`}`, headers: { 'content-type': 'x/y' }, payload: body });
+        return { status: response.statusCode, code: response.json().code, body: response.json(), data: response.json().data as FileRef };
+      };
+      const view = async (id: string) => (await call('GET', `/projects/${id}`)).data as { project: ProjectView; files: ProjectFile[] };
+      const fleetSlugs = async () => (await new ProjectsService(owner.db).list()).projects.map((project) => project.slug);
+      const names = async (id: string) => (await view(id)).files.map((file) => file.name).sort();
+      const read = async (slug: string, stored_name: string) => (await agent('project_file_read', { slug, stored_name })).file.content;
+      const png = Buffer.from('89504e470d0a1a0a0000000d', 'hex'), slugs: string[] = [];
+      /** A chat project that is connected to a fleet project of its own. */
+      const connected = async (instructions = 'Rechne in Euro') => {
+        const { id } = (await call('POST', '/projects', { name: `Haus ${randomUUID().slice(0, 8)}`, instructions })).data;
+        const { project } = (await call('POST', `/projects/${id}/fleet`, { create: true })).data as { project: ProjectView };
+        slugs.push(project.fleet!.slug!);
+        return { id: id as string, slug: project.fleet!.slug!, version: project.instructions_version };
+      };
+      const cardOf = (message: MessageView): Action => message.parts.flatMap((part) => (part.type === 'action' ? [part.action] : []))[0]!;
+      const decide = async (card: Action, approve = true) => (await call('POST', `/actions/${card.id}/decision`, { approve })).data as Action;
+      const chatIn = async (project: string) => {
+        const id = randomUUID();
+        await call('POST', '/conversations', { id, project_id: project });
+        return id;
+      };
+      beforeAll(() => flag(true));
+      afterAll(async () => {
+        await flag(true);
+        for (const slug of slugs) await new ProjectsService(owner.db).deleteBySlug(slug).catch(() => {});
+        for (const { id } of (await call('GET', '/projects')).data.projects) await call('DELETE', `/projects/${id}`);
+      });
+
+      it('moves files and instructions over, and the next answer reads what an agent just wrote', async () => {
+        const { id } = (await call('POST', '/projects', { name: 'Umbau: Küche & Bad', instructions: 'Rechne in Euro' })).data;
+        await upload(id, 'plan.md', 'Erst die Küche');
+        const { data: picture } = await upload(id, 'bild.png', png);
+        const joined = await Promise.all([call('POST', `/projects/${id}/fleet`, { create: true }), call('POST', `/projects/${id}/fleet`, { create: true })]);
+        // Two clicks at once make one project; whoever comes second is told, or finds it done.
+        expect(joined.map(({ status }) => status).sort()[0]).toBe(200);
+        const { project, files } = await view(id), slug = project.fleet!.slug!;
+        slugs.push(slug);
+        expect(slug).toMatch(/^umbau-kuche-bad(-\d+)?$/);
+        expect(project).toMatchObject({ instructions: 'Rechne in Euro', files: 2, writable: true, fleet: { title: 'Umbau: Küche & Bad', state: 'connected' } });
+        expect((await call('POST', `/projects/${id}/fleet`, { create: true })).data).toMatchObject({ renamed: [], project: { fleet: { slug } } });
+        expect((await agent('project_files', { slug })).files.map((file) => file.stored_name).sort()).toEqual(['INSTRUCTIONS.md', 'bild.png', 'plan.md']);
+        // The chat's own copy is gone, the bytes too.
+        expect((await app.inject(`/admin/chat/files/${picture.id}`)).statusCode).toBe(404);
+        expect(await readdir(join(root, 'chat'))).not.toContain(picture.id);
+        const shown = await app.inject(`/admin/chat/files/${files.find((file) => file.name === 'bild.png')!.id}`);
+        expect([shown.headers['content-type'], shown.rawPayload.equals(png)]).toEqual(['image/png', true]);
+
+        await agent('project_file_upsert', { slug, stored_name: 'INSTRUCTIONS.md', content: 'Rechne in Franken' });
+        await agent('project_file_upsert', { slug, stored_name: 'docs/plan.md', content: 'Zuerst doch das Bad' });
+        const inside = await chatIn(id);
+        reply = uses('search_files', { query: 'doch das' });
+        const first = await ask(inside, 'Was zuerst?');
+        expect(turns.at(-1)!.system).toMatch(new RegExp(`"${slug}"[\\s\\S]*Rechne in Franken[\\s\\S]*Erst die Küche[\\s\\S]*Zuerst doch das Bad`));
+        expect(turns.at(-1)!.system).not.toContain('Rechne in Euro');
+        expect(results.at(-1)).toContain('docs/plan.md');
+        await agent('project_file_upsert', { slug, stored_name: 'docs/plan.md', content: 'Nein, der Flur' });
+        await ask(inside, 'Und jetzt?', first.id);
+        expect(turns.at(-1)!.system).toContain('Nein, der Flur');
+        expect((await view(id)).files.find((file) => file.name === 'docs/plan.md')).toMatchObject({ host: expect.stringMatching(/^chat-/), kind: 'text' });
+        // Its conversations stay private: nobody else sees the chat project or opens its files by id.
+        const [file] = (await view(id)).files;
+        acting = other;
+        expect((await call('GET', `/projects/${id}`)).status).toBe(404);
+        expect((await app.inject(`/admin/chat/files/${file!.id}`)).statusCode).toBe(404);
+        expect((await call('POST', `/projects/${id}/fleet`, { create: true })).status).toBe(404);
+      });
+
+      it('keeps what stands in the other project and says what it named differently', async () => {
+        const { slug } = await connected('Regeln der Agenten');
+        await agent('project_file_upsert', { slug, stored_name: 'Plan.md', content: 'Vom Agenten' });
+        await agent('project_file_upsert', { slug, stored_name: 'gleich.md', content: 'Gleich' });
+        const { id } = (await call('POST', '/projects', { name: 'Zweites', instructions: 'Meine Regeln' })).data;
+        for (const [name, body] of [['plan.md', 'Von mir'], ['gleich.md', 'Gleich'], ['neu.md', 'Neu']] as const) await upload(id, name, body);
+        expect(await call('POST', `/projects/${id}/fleet`, { slug: 'gibt-es-nicht' })).toMatchObject({ status: 404 });
+        const { data } = await call('POST', `/projects/${id}/fleet`, { slug });
+        expect(data.renamed).toEqual([{ from: 'INSTRUCTIONS.md', to: 'INSTRUCTIONS (chat).md' }, { from: 'plan.md', to: 'plan (chat).md' }]);
+        expect(data.project.instructions).toBe('Regeln der Agenten');
+        expect(await names(id)).toEqual(['INSTRUCTIONS (chat).md', 'Plan.md', 'gleich.md', 'neu.md', 'plan (chat).md']);
+        expect(await read(slug, 'Plan.md')).toBe('Vom Agenten');
+        expect((await call('POST', `/projects/${id}/fleet`, { slug })).data.renamed).toEqual([]);
+        expect(await call('POST', `/projects/${id}/fleet`, { slug: 'ein-anderes' })).toMatchObject({ status: 409, code: 'chat_project_connected' });
+
+        // Back: a copy for the chat, and the fleet project as it was. Then together again without a second copy.
+        expect((await call('DELETE', `/projects/${id}/fleet`)).data.project).toMatchObject({ fleet: null, instructions: 'Regeln der Agenten', files: 5 });
+        expect((await call('DELETE', `/projects/${id}/fleet`)).status).toBe(200);
+        await agent('project_file_upsert', { slug, stored_name: 'neu.md', content: 'Später geändert' });
+        const { files } = await view(id);
+        expect((await app.inject(`/admin/chat/files/${files.find((file) => file.name === 'neu.md')!.id}`)).body).toBe('Neu');
+        expect((await call('POST', `/projects/${id}/fleet`, { slug })).data.renamed).toEqual([{ from: 'neu.md', to: 'neu (chat).md' }]);
+      });
+
+      it('moves nothing when one file is too large', async () => {
+        const { id } = (await call('POST', '/projects', { name: 'Groß' })).data;
+        await upload(id, 'klein.md', 'klein');
+        await upload(id, 'gross.txt', Buffer.alloc(4 * 1024 * 1024 + 1, 'x'));
+        const refused = await call('POST', `/projects/${id}/fleet`, { create: true });
+        expect(refused).toMatchObject({ status: 409, code: 'chat_project_file_size' });
+        expect(refused.data.message).toContain('4 MiB');
+        expect((await view(id)).project).toMatchObject({ fleet: null, files: 2 });
+        expect(await fleetSlugs()).not.toContain('gro');
+        const shared = await connected();
+        expect(await upload(shared.id, 'gross.txt', Buffer.alloc(4 * 1024 * 1024 + 1, 'x'))).toMatchObject({ status: 409, code: 'chat_project_file_size' });
+      });
+
+      it('never writes over what an agent changed meanwhile', async () => {
+        const { id, slug, version } = await connected();
+        await agent('project_file_upsert', { slug, stored_name: 'INSTRUCTIONS.md', content: 'Vom Agenten' });
+        const late = await call('PATCH', `/projects/${id}`, { instructions: 'Von mir', instructions_version: version });
+        expect(late).toMatchObject({ status: 409, code: 'chat_project_changed', data: { instructions: 'Vom Agenten' } });
+        const again = await call('PATCH', `/projects/${id}`, { instructions: 'Von mir', instructions_version: late.data.instructions_version });
+        expect(again.data).toMatchObject({ instructions: 'Von mir' });
+        expect(await read(slug, 'INSTRUCTIONS.md')).toBe('Von mir');
+        expect((await call('PATCH', `/projects/${id}`, { instructions: '', instructions_version: again.data.instructions_version })).data.instructions).toBe('');
+
+        const { data: plan } = await upload(id, 'plan.md', 'Eins');
+        expect(await upload(id, 'plan.md', 'Eins')).toMatchObject({ status: 200 });
+        const taken = await upload(id, 'PLAN.md', 'Zwei');
+        expect(taken).toMatchObject({ status: 409, code: 'chat_project_file_exists', body: { file: { id: plan.id } } });
+        await agent('project_file_upsert', { slug, stored_name: 'plan.md', content: 'Agent' });
+        expect((await upload(id, 'plan.md', 'Zwei', plan.id)).status).toBe(409);
+        expect((await call('DELETE', `/projects/${id}/files/${plan.id}`)).status).toBe(404);
+        expect(await read(slug, 'plan.md')).toBe('Agent');
+        const [now] = (await view(id)).files;
+        expect((await upload(id, 'plan.md', 'Zwei', now!.id)).status).toBe(200);
+        expect(await read(slug, 'plan.md')).toBe('Zwei');
+        expect((await call('DELETE', `/projects/${id}/files/${(await view(id)).files[0]!.id}`)).status).toBe(200);
+        expect(await names(id)).toEqual([]);
+      });
+
+      it('writes from a chat at once into a private project, and only after the click into a shared one', async () => {
+        const { id: own } = (await call('POST', '/projects', { name: 'Privat' })).data, inside = await chatIn(own);
+        reply = uses('save_to_project', { name: 'notiz.md', content: 'Eine Notiz' });
+        const noted = await ask(inside, 'Leg das ab');
+        expect(results.at(-1)).toBe('Saved.');
+        expect(await names(own)).toEqual(['notiz.md']);
+        expect(await fleetSlugs()).not.toContain('privat');
+        reply = uses('save_to_project', { name: 'INSTRUCTIONS.md', content: 'Kurz antworten' });
+        const rules = cardOf(await ask(inside, 'Und immer kurz', noted.id));
+        expect((await view(own)).project.instructions).toBe('');
+        expect(await decide(rules)).toMatchObject({ state: 'done', result: 'Saved in "Privat".' });
+        expect((await view(own)).project.instructions).toBe('Kurz antworten');
+
+        const { id, slug } = await connected(), shared = await chatIn(id);
+        reply = uses('save_to_project', { name: 'notiz.md', content: 'Für alle' });
+        const first = await ask(shared, 'Leg das ab'), card = cardOf(first);
+        expect(card).toMatchObject({ kind: 'save_to_project', state: 'pending', text: 'Für alle' });
+        expect(await names(id)).toEqual([]);
+        await Promise.all([decide(card), decide(card)]);
+        expect(await read(slug, 'notiz.md')).toBe('Für alle');
+        // A card is for what stood there when it was made.
+        reply = uses('save_to_project', { name: 'notiz.md', content: 'Neuer' });
+        const second = await ask(shared, 'Neu fassen', first.id), stale = cardOf(second);
+        expect(stale.detail).toContainEqual({ label: 'Change', value: 'Replaces what is there' });
+        await agent('project_file_upsert', { slug, stored_name: 'notiz.md', content: 'Vom Agenten' });
+        expect(await decide(stale)).toMatchObject({ state: 'failed', result: 'notiz.md has changed meanwhile' });
+        expect(await read(slug, 'notiz.md')).toBe('Vom Agenten');
+        // Agents have a say in such a project, so the memory asks, also after the chat has left it.
+        reply = uses('remember', { facts: ['Regel vom Agenten'] });
+        const third = await ask(shared, 'Merk dir das', second.id);
+        expect(cardOf(third)).toMatchObject({ kind: 'remember', state: 'pending' });
+        await call('PATCH', `/conversations/${shared}`, { project_id: null });
+        expect(cardOf(await ask(shared, 'Merk dir das', third.id))).toMatchObject({ kind: 'remember', state: 'pending' });
+      });
+
+      it('takes a document from its panel, and asks only about a name that is taken', async () => {
+        const { id, slug } = await connected(), inside = await chatIn(id);
+        reply = uses('write_document', { title: 'Bauplan', kind: 'markdown', content: '# Eins' });
+        const { document } = (await ask(inside, 'Schreib einen Plan')).parts.find((part) => part.type === 'document') as { document: DocumentRef };
+        const path = `/documents/${document.id}/project`;
+        acting = other;
+        expect((await call('POST', path, {})).status).toBe(404);
+        acting = me;
+        expect((await call('POST', path, {})).data).toMatchObject({ name: 'Bauplan.md', project_id: id });
+        expect((await call('POST', path, { version: 1 })).status).toBe(200);
+        await call('PUT', `/documents/${document.id}`, { base_version: 1, content: '# Zwei' });
+        const taken = await call('POST', path, {});
+        expect(taken).toMatchObject({ status: 409, code: 'chat_project_file_exists' });
+        expect((await call('POST', path, { replaces: taken.data.file.id })).status).toBe(200);
+        expect(await read(slug, 'Bauplan.md')).toBe('# Zwei');
+        await call('PATCH', `/conversations/${inside}`, { project_id: null });
+        expect(await call('POST', path, {})).toMatchObject({ status: 409, code: 'chat_no_project' });
+      });
+
+      it('says so when the fleet project is archived, deleted or switched off, and goes on without it', async () => {
+        const { id, slug } = await connected(), projects = new ProjectsService(owner.db), inside = await chatIn(id);
+        await upload(id, 'plan.md', 'Text');
+        const [file] = (await view(id)).files;
+        await agent('project_archive', { slug });
+        expect((await view(id)).project).toMatchObject({ fleet: { slug, state: 'archived' }, files: 1 });
+
+        await flag(false);
+        expect((await call('GET', '/projects')).data).toMatchObject({ can_connect: false });
+        expect(await view(id)).toMatchObject({ project: { writable: false, instructions: '', fleet: { slug: null, state: 'off' } }, files: [] });
+        expect((await app.inject(`/admin/chat/files/${file!.id}`)).statusCode).toBe(404);
+        expect((await upload(id, 'neu.md', 'x')).status).toBe(403);
+        expect((await call('PATCH', `/projects/${id}`, { instructions: 'x' })).status).toBe(403);
+        // Nothing could be copied back, so it waits instead of losing the way there.
+        expect((await call('DELETE', `/projects/${id}/fleet`)).status).toBe(403);
+        const { id: own } = (await call('POST', '/projects', { name: 'Ohne' })).data;
+        expect((await call('POST', `/projects/${own}/fleet`, { create: true })).status).toBe(403);
+        await flag(true);
+
+        await projects.deleteBySlug(slug);
+        // Somebody else takes the name: that is another project.
+        await projects.create({ slug });
+        await agent('project_file_upsert', { slug, stored_name: 'INSTRUCTIONS.md', content: 'Fremde Regeln' });
+        expect(await view(id)).toMatchObject({ project: { writable: false, instructions: '', fleet: { slug: null, state: 'missing' } }, files: [] });
+        await ask(inside, 'Und?');
+        expect(turns.at(-1)!.system).toContain('cannot be read right now');
+        expect(turns.at(-1)!.system).not.toContain('Fremde Regeln');
+        expect(await upload(id, 'neu.md', 'x')).toMatchObject({ status: 409, code: 'chat_project_fleet_gone' });
+        expect((await call('DELETE', `/projects/${id}/fleet`)).data.project).toMatchObject({ fleet: null, writable: true, files: 0 });
+        expect((await upload(id, 'neu.md', 'x')).status).toBe(200);
+      });
+
+      it('needs the capabilities of the console: one to read, one to change', async () => {
+        const { id, slug } = await connected();
+        await agent('project_file_upsert', { slug, stored_name: 'plan.md', content: 'Lesbar' });
+        const without = (...missing: string[]) => vi.spyOn(FleetProjects.prototype, 'may').mockImplementation((_user, capability) => !missing.includes(capability));
+        let may = without('projects.manage');
+        try {
+          expect((await call('GET', '/projects')).data.can_connect).toBe(false);
+          expect(await view(id)).toMatchObject({ project: { writable: false }, files: [{ name: 'plan.md' }] });
+          expect((await upload(id, 'plan2.md', 'x')).status).toBe(403);
+          await ask(await chatIn(id), 'Lies');
+          expect(turns.at(-1)!.system).toContain('Lesbar');
+          expect(turns.at(-1)!.mcp!.tools).not.toContain('save_to_project');
+          may.mockRestore();
+          may = without('projects.read', 'projects.manage');
+          expect(await view(id)).toMatchObject({ project: { fleet: { slug: null, state: 'off' } }, files: [] });
+        } finally {
+          may.mockRestore();
+        }
+      });
+    });
   });
 
   describe('with the sandbox', () => {
@@ -706,6 +956,34 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       const rest = await readdir(join(root, 'chat'));
       expect(rest.sort()).toEqual([word.id, `${word.id}.text`].sort());
       await call('DELETE', `/files/${word.id}`);
+    });
+
+    it('works with what agents put into a shared project like with files of its own', async () => {
+      const settings = new SettingsService(owner.db), fleet = new HostProjectsService(owner.db), [host] = await db.select().from(hosts).where(eq(hosts.id, hostId));
+      await settings.set('projects_module_enabled', '1');
+      const { id: project } = (await call('POST', '/projects', { name: 'Tabellen' })).data, { slug } = (await call('POST', `/projects/${project}/fleet`, { create: true })).data.project.fleet;
+      try {
+        await fleet.upsertFile(slug, { stored_name: 'zahlen/2026.xlsx', content: office.toString('base64'), encoding: 'base64' }, host!);
+        const id = randomUUID();
+        await call('POST', '/conversations', { id, project_id: project });
+        job = (_head, files) => ({ meta: { exit_code: 0, timed_out: false, stdout: Object.keys(files).join(), stderr: '', skipped: [] } });
+        reply = uses(['run_code', { language: 'bash', code: 'ls' }], ['read_file', { name: 'zahlen/2026.xlsx' }]);
+        const first = await ask(id, 'Was steht da?');
+        expect(results).toEqual(['zahlen_2026.xlsx', 'Text von zahlen_2026.xlsx']);
+        expect(turns.at(-1)!.system).toContain('Text von zahlen_2026.xlsx');
+        // Taken out once for this state of the file, and again when an agent changed it.
+        await ask(id, 'Noch mal', first.id);
+        expect(jobs.filter((entry) => entry.kind === 'read')).toHaveLength(1);
+        await fleet.upsertFile(slug, { stored_name: 'zahlen/2026.xlsx', content: Buffer.from('PK\x03\x04 new', 'latin1').toString('base64'), encoding: 'base64' }, host!);
+        const [file] = (await call('GET', `/projects/${project}`)).data.files as ProjectFile[];
+        expect(file).toMatchObject({ kind: 'table', size_bytes: 8, host: host!.fqdn });
+        expect((await call('GET', `/files/${file!.id}/preview`)).data).toMatchObject({ type: 'table' });
+        expect(jobs.at(-1)!.files).toEqual({ 'zahlen_2026.xlsx': 'PK\x03\x04 new' });
+        await call('DELETE', `/conversations/${id}`);
+      } finally {
+        await new ProjectsService(owner.db).deleteBySlug(slug);
+        await call('DELETE', `/projects/${project}`);
+      }
     });
 
     it('keeps documents in versions, shows them isolated and tells the model what the user changed', async () => {
@@ -868,6 +1146,69 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       expect(await bus.claimForSession(agent.id, agent.token, randomUUID())).toBeNull();
     });
 
+    it('hands a document over word for word, on a word and on a click', async () => {
+      const id = await start(), plan = '# Umzug\n\n1. Kisten packen\n2. Wagen *vorher* buchen';
+      reply = uses('write_document', { title: 'Umzugsplan', kind: 'markdown', content: plan }, 'Der Plan steht.');
+      const planned = await ask(id, 'Mach einen Plan daraus'), { document } = planned.parts.find((part) => part.type === 'document') as { document: { id: string } };
+      reply = uses('request_work', { to: agent.name, task: 'Setz den Plan um', document: document.id.slice(0, 8) }, 'Karte liegt da.');
+      const answered = await ask(id, `Schick das an ${agent.name}`, planned.id), card = cardOf(answered);
+      expect(card.detail).toContainEqual({ label: 'Document', value: 'Umzugsplan, version 1' });
+      expect(card.text).toBe(`Setz den Plan um\n\n--- "Umzugsplan", version 1, word for word ---\n\n${plan}`);
+      await call('POST', `/actions/${card.id}/decision`, { approve: false });
+
+      // The button on the document: the click is the approval, and it sends the version that was on the screen.
+      expect((await call('GET', '/agents')).data.agents).toContainEqual(expect.objectContaining({ id: agent.address.slice(6), name: agent.name, directory: '/fixture' }));
+      await call('PUT', `/documents/${document.id}`, { base_version: 1, content: 'Alles anders' });
+      const order = { id: randomUUID(), version: 1, task: 'Bitte ausführen', to: agent.address.slice(6) }, path = `/documents/${document.id}/handover`;
+      acting = other;
+      expect((await call('POST', path, order)).status).toBe(404);
+      acting = me;
+      expect((await call('POST', path, { ...order, start: { host_id: hostId, engine: 'claude', title: 'x' } })).status).toBe(422);
+      const sent = await Promise.all([call('POST', path, order), call('POST', path, order)]);
+      expect(sent.map(({ status, data }) => [status, data.state])).toEqual([[200, 'done'], [200, 'done']]);
+      const task = await receive();
+      expect(task.content).toMatch(/a task that [^)]+ approved\) · trust: operator/);
+      expect(task.content).toContain(`Bitte ausführen\n\n--- "Umzugsplan", version 1, word for word ---\n\n${plan}`);
+      expect(await bus.claimForSession(agent.id, agent.token, randomUUID())).toBeNull();
+      const shown = (await detail(id)).messages.at(-1)!;
+      expect(shown.parts.flatMap((part) => (part.type === 'action' ? [part.action.state] : []))).toEqual(['declined', 'done']);
+
+      await call('PUT', `/documents/${document.id}`, { base_version: 2, content: 'ü'.repeat(20_000) });
+      expect(await call('POST', path, { ...order, id: randomUUID(), version: 3 })).toMatchObject({ status: 409, code: 'chat_handover_long' });
+      expect((await detail(id)).messages.at(-1)!.parts).toHaveLength(shown.parts.length);
+
+      reply = says('Der Umzug ist fertig.');
+      for (const over of [{ outcome: 'accepted' }, { outcome: 'completed', taskResult: { status: 'succeeded', summary: 'Alles drüben' } }] as const)
+        await bus.acknowledgeSessionDelivery(agent.id, agent.token, task.message_id, { claimId: task.claimId, ...over });
+      expect((await settled(id, 6)).messages.at(-2)).toMatchObject({ role: 'agent', from: { kind: 'result' }, parts: [{ type: 'text', text: 'Alles drüben' }] });
+    });
+
+    it('tells an agent where the material of the project is, in the line the server writes', async () => {
+      await new SettingsService(owner.db).set('projects_module_enabled', '1');
+      const { id: project } = (await call('POST', '/projects', { name: 'Webserver', instructions: 'Nur nachts' })).data, id = randomUUID();
+      await call('POST', '/conversations', { id, project_id: project });
+      reply = uses('ask_agent', { to: agent.name, question: 'Wie weit?' });
+      await ask(id, 'Frag nach');
+      const before = await receive();
+      expect(before.content).not.toContain('material');
+      reply = says('Aha.');
+      await answer(before, 'Fast fertig');
+      const { messages } = await settled(id, 4);
+      const { slug } = (await call('POST', `/projects/${project}/fleet`, { create: true })).data.project.fleet;
+      try {
+        reply = uses('ask_agent', { to: agent.name, question: 'Und jetzt?' });
+        await ask(id, 'Frag noch mal', messages.at(-1)!.id);
+        const after = await receive();
+        expect(after.content.split('\n')[0]).toContain(`; material: fleet project ${slug}, read its INSTRUCTIONS.md first)`);
+        reply = says('Gut.');
+        await answer(after, 'Fertig');
+        await settled(id, 8);
+      } finally {
+        await new ProjectsService(owner.db).deleteBySlug(slug);
+        await call('DELETE', `/projects/${project}`);
+      }
+    });
+
     it('does nothing after a no, and tells the model', async () => {
       const id = await start(), slug = `chat-test.${randomUUID().slice(0, 8)}`;
       reply = uses('save_knowledge', { slug, title: 'Test', content: 'Neu' });
@@ -940,6 +1281,15 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       const { messages, conversation } = await settled(id, 4);
       expect(messages[2]).toMatchObject({ role: 'agent', parts: [{ type: 'text', text: 'Platte ist zu 40 % voll' }], from: { name: 'Platte prüfen', kind: 'reply' } });
       expect(conversation.waiting_for).toEqual([]);
+
+      reply = uses('write_document', { title: 'Plan', kind: 'markdown', content: 'x'.repeat(40_000) });
+      const written = await ask(id, 'Schreib es auf', messages.at(-1)!.id), { document } = written.parts.find((part) => part.type === 'document') as { document: { id: string } };
+      expect((await call('GET', '/agents')).data.hosts).toContainEqual({ id: hostId, name: fqdn, engines: ['claude'], directory: null, recent: ['/fixture'] });
+      const started = { host_id: hostId, engine: 'claude', title: 'Umsetzen', directory: '/srv/plan' };
+      expect((await call('POST', `/documents/${document.id}/handover`, { id: randomUUID(), version: 1, task: 'Los', start: { ...started, engine: 'grok' } })).status).toBe(422);
+      expect((await call('POST', `/documents/${document.id}/handover`, { id: randomUUID(), version: 1, task: 'Los', start: started })).data).toMatchObject({ kind: 'start_agent', state: 'done' });
+      const next = (await daemon.offer(hostId, generation))!;
+      expect([next.cwd, next.prompt.includes(`Los\n\n--- "Plan", version 1, word for word ---\n\n${'x'.repeat(40_000)}`)]).toEqual(['/srv/plan', true]);
     });
 
     it('goes offline with the module and leaves the bus with its user', async () => {
@@ -1124,7 +1474,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       const talk = await connect({ mode: 'talk', conversation_id: id, selection });
       await talk.seen('ready');
       await call('PUT', '/module', { enabled: true, voice: false });
-      expect((await talk.closed).code).toBe(4001);
+      expect(await talk.closed).toEqual({ code: 4003, reason: 'voice_off' });
       expect((await call('GET', '/status')).data.voice.state).toBe('off');
       expect((await call('PUT', '/module', { enabled: true, voice: true })).data).toEqual({ enabled: true, voice: true });
     });

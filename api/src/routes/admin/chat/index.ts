@@ -9,13 +9,16 @@ import { ok, raw } from '../../../http/reply.js';
 import { AdminEventsService } from '../../../services/admin-events.js';
 import {
   branchSchema,
+  connectSchema,
   CHAT_ENABLED_FLAG,
   createSchema,
   decisionSchema,
   documentSchema,
   FILE_BYTES,
+  handoverSchema,
   idSchema,
   importSchema,
+  keepSchema,
   listSchema,
   MAX_FILES,
   memorySchema,
@@ -176,14 +179,15 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     }
   });
   app.post('/admin/chat/import/known', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
-    const { source, keys } = parse(z.object({ source: z.enum(['claude', 'chatgpt']), keys: z.array(z.string().max(200)).max(25_000) }).strict(), req.body);
+    const { source, keys } = parse(z.object({ source: importSchema.shape.source, keys: z.array(z.string().max(200)).max(25_000) }).strict(), req.body);
     return ok({ keys: store.imported(user(req), source, keys) });
   });
 
-  app.get('/admin/chat/projects', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok({ projects: await chat.projects.list(user(req)) }));
+  app.get('/admin/chat/projects', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
+    ok({ projects: await chat.projects.list(user(req)), can_connect: chat.connection.offered(user(req)) }));
   app.post('/admin/chat/projects', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await chat.projects.create(user(req), parse(projectSchema, req.body))));
   app.get('/admin/chat/projects/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
-    ok({ project: await chat.projects.get(user(req), id(req)), files: await store.projectFiles(user(req), id(req)), memories: await store.memories(user(req), id(req)) }));
+    ok({ project: await chat.projects.get(user(req), id(req)), files: await chat.projects.store(user(req), id(req)).files(), memories: await store.memories(user(req), id(req)) }));
   app.patch('/admin/chat/projects/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await chat.projects.patch(user(req), id(req), parse(projectPatchSchema, req.body))));
   app.delete('/admin/chat/projects/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     await chat.bytes.remove(await chat.projects.delete(user(req), id(req)));
@@ -191,9 +195,16 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   });
   app.delete('/admin/chat/projects/:id/files/:file', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const { file } = parse(z.object({ file: z.guid() }).passthrough(), req.params);
-    await store.dropProjectFile(user(req), id(req), file.toLowerCase());
-    await chat.bytes.remove([file.toLowerCase()]);
+    await chat.projects.store(user(req), id(req)).drop(file.toLowerCase());
     return ok({ deleted: true });
+  });
+  app.post('/admin/chat/projects/:id/fleet', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    const renamed = await chat.connection.connect(user(req), id(req), parse(connectSchema, req.body));
+    return ok({ project: await chat.projects.get(user(req), id(req)), renamed });
+  });
+  app.delete('/admin/chat/projects/:id/fleet', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    await chat.connection.disconnect(user(req), id(req));
+    return ok({ project: await chat.projects.get(user(req), id(req)) });
   });
 
   app.get('/admin/chat/tasks', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok({ tasks: await chat.tasks.list(user(req)) }));
@@ -311,7 +322,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     streams.add(end);
     socket.on('close', () => end());
     socket.on('error', () => end());
-    unwatch = whileSignedIn(ctx, req, 'chat.use', () => end(4001, 'signed out'), () => store.voiceEnabled());
+    unwatch = whileSignedIn(ctx, req, 'chat.use', () => (store.voiceEnabled() ? end(4001, 'signed out') : end(4003, 'voice_off')), () => store.voiceEnabled());
     if (!unwatch) return;
     if (talks.get(userId)! > MAX_TALKS) return end(4003, 'voice_busy');
     socket.on('message', (data: Buffer, binary: boolean) => {
@@ -336,33 +347,32 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     app.removeAllContentTypeParsers();
     app.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: FILE_BYTES }, (_req, body, done) => done(null, body));
     app.post('/admin/chat/files', { preHandler: [app.requireAdmin, enabled], bodyLimit: FILE_BYTES }, async (req) => {
-      const { name, project } = parse(z.object({ name: z.string().max(500).optional(), project: z.guid().optional() }), req.query);
+      const { name, project, replaces } = parse(z.object({ name: z.string().max(500).optional(), project: z.guid().optional(), replaces: z.string().max(64).optional() }), req.query);
       if (!Buffer.isBuffer(req.body)) throw new ValidationError('Send the file as the request body');
-      return ok(await chat.workspace.add(user(req), null, name ?? '', req.body, project?.toLowerCase() ?? null));
+      if (project) return ok(await chat.workspace.addTo(chat.projects.store(user(req), project.toLowerCase()), name ?? '', req.body, replaces));
+      return ok(await chat.workspace.add(user(req), null, name ?? '', req.body));
     });
   });
   app.get('/admin/chat/files/:id', { preHandler: [app.requireAdmin, enabled] }, async (req, reply) => {
-    const [file] = await store.files(user(req), [id(req)]);
-    const bytes = await chat.bytes.read(file!.id).catch(() => {
+    const file = await chat.file(user(req), id(req));
+    const bytes = await chat.bytes.read(file.id).catch(() => {
       throw new NotFoundError('File not found');
     });
-    const image = (IMAGE_TYPES as readonly string[]).includes(file!.media_type);
+    const image = (IMAGE_TYPES as readonly string[]).includes(file.media_type);
     return raw(reply)
-      .header('content-type', file!.media_type === TEXT_TYPE ? 'text/plain; charset=utf-8' : file!.media_type)
-      .header('content-disposition', `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file!.name)}`)
+      .header('content-type', file.media_type === TEXT_TYPE ? 'text/plain; charset=utf-8' : file.media_type)
+      .header('content-disposition', `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(fileName(file.name))}`)
       .header('content-security-policy', "default-src 'none'; sandbox")
       .header('x-content-type-options', 'nosniff')
       .header('cache-control', 'private, max-age=3600')
       .send(bytes);
   });
   app.get('/admin/chat/files/:id/preview', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
-    const [file] = await store.files(user(req), [id(req)]);
-    return ok(await chat.workspace.preview(file!));
+    return ok(await chat.workspace.preview(await chat.file(user(req), id(req))));
   });
   app.get('/admin/chat/files/:id/pages/:page', { preHandler: [app.requireAdmin, enabled] }, async (req, reply) => {
     const { page } = parse(z.object({ page: z.coerce.number().int().min(1).max(1000) }).passthrough(), req.params);
-    const [file] = await store.files(user(req), [id(req)]);
-    const drawn = await chat.workspace.page(file!, page);
+    const drawn = await chat.workspace.page(await chat.file(user(req), id(req)), page);
     if (!drawn) throw new NotFoundError('Page not found');
     return raw(reply).header('content-type', 'image/png').header('cache-control', 'private, max-age=3600').send(drawn.bytes);
   });
@@ -385,6 +395,9 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     await chat.documents.change(user(req), id(req), base_version, 'user', { ...change, trusted: true });
     return ok(await chat.documents.get(user(req), id(req)));
   });
+  app.post('/admin/chat/documents/:id/handover', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await chat.handOver(user(req), id(req), parse(handoverSchema, req.body))));
+  app.get('/admin/chat/agents', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await chat.takers(user(req))));
+  app.post('/admin/chat/documents/:id/project', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await chat.keep(user(req), id(req), parse(keepSchema, req.body))));
   app.get('/admin/chat/documents/:id/view', { preHandler: [app.requireAdmin, enabled] }, async (req, reply) => {
     // Only as the frame of the console, which keeps it from navigating elsewhere (`frame-src`).
     if ((req.headers['sec-fetch-dest'] ?? 'iframe') !== 'iframe') throw new NotFoundError('Document not found');

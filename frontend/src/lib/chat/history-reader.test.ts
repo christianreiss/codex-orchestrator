@@ -105,3 +105,11 @@ test("keeps the server's limits", async () => {
   assert.deepEqual(sent.map((part) => part.map((c) => c.key)), [["1", "2"], ["3"], ["4"]]);
   assert.deepEqual(skipped, ["big"]);
 });
+
+test("says when something was cut to the server's limits, and only then", async () => {
+  const chat = (uuid: string, text: string) => ({ uuid, name: uuid, chat_messages: [{ sender: "human", text, created_at: "2026-01-01T00:00:00Z" }] });
+  const file = new Blob([JSON.stringify([chat("long", "a".repeat(200_001)), chat("short", "hello")])]);
+  const read: Array<[string, boolean]> = [];
+  for await (const { conversation, shortened } of readExport(file)) read.push([conversation.key, shortened]);
+  assert.deepEqual(read, [["long", true], ["short", false]]);
+});

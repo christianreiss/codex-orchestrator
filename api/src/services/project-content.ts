@@ -7,6 +7,7 @@ import {
 } from '../control-plane/state/runtime.js';
 import { stageUpdate, stageDelete } from '../control-plane/state/rows.js';
 import { stageProjectEvent } from '../control-plane/state/projects.js';
+import { stageProjectFile } from './project-mutations.js';
 import type { Json } from '../control-plane/commands.js';
 /**
  * Sub-resource handlers for a project: notes, todos, files, feedback.
@@ -207,16 +208,13 @@ export class ProjectContentService {
     sourceHostId: number | null = null,
   ): Promise<{ project: string; file: ProjectFileView }> {
     const project = await this.projects._resolveProject(slug);
-    const { storedName, description, content, mimeType, encoding, sha256: sha } = consoleValue(checkProjectFile(payload), {
-      exposeParam: true,
-    });
-    const nowTs = nowIso();
+    const input = consoleValue(checkProjectFile(payload), { exposeParam: true }), { storedName } = input;
     const owner = ownerRuntimeFor(this.db);
-    let saved!: typeof coordProjectFiles.$inferSelect;
+    let saved!: ReturnType<typeof stageProjectFile>;
     let action = 'create';
     await mutateOwnerState(owner, {
       kind: 'project.file.upsert',
-      payload: { projectId: project.id, storedName, sha },
+      payload: { projectId: project.id, storedName, sha: input.sha256 },
       prepare: (ctx) => {
         if (!ctx.snapshot.table('coordProjects').has(project.id))
           throw new NotFoundError('Project not found');
@@ -224,50 +222,27 @@ export class ProjectContentService {
           .table('coordProjectFiles')
           .all()
           .find((row) => row.projectId === project.id && row.storedName === storedName);
-        // As with a note, only a write that names what it read can come too late.
+        // As with a note, only a write that names what it read can come too late. '' names "no such file yet".
         const expected = payload['expected_sha256'];
-        if (expected != null && !old)
+        if (expected && !old)
           throw new NotFoundError('The file was deleted since it was read', 'project_file_not_found');
-        if (expected != null && expected !== old?.contentSha256)
+        if (expected != null && expected !== (old?.contentSha256 ?? ''))
           throw new ConflictError('The file changed since it was read', 'project_file_conflict', {
             content_sha256: old?.contentSha256,
             updated_at: old?.updatedAt,
           });
-        const values = {
-          projectId: project.id,
-          storedName,
-          description,
-          content,
-          contentEncoding: encoding,
-          contentSha256: sha,
-          mimeType,
-          sourceHostId,
-          createdAt: old?.createdAt ?? nowTs,
-          updatedAt: nowTs,
-        };
-        const audit = { stored_name: storedName, description, content_sha256: sha, mime_type: mimeType };
-        if (old) {
-          action = 'update';
-          saved = { ...values, id: old.id };
-          stageUpdate(ctx, 'coordProjectFiles', old.id, values);
-          this.event(ctx, project.id, 'file', 'update', 'file', old.id, audit, sourceHostId);
-        } else
-          ctx.write(async (tx) => {
-            const ids = await tx.insert(coordProjectFiles).values(values);
-            saved = { ...values, id: Number(ids[0].insertId) };
-            ctx.draft.upsert('coordProjectFiles', saved);
-            this.event(ctx, project.id, 'file', 'create', 'file', saved.id, audit, sourceHostId);
-          });
-        return () => ({ id: saved.id });
+        if (old) action = 'update';
+        saved = stageProjectFile(ctx, project.id, input, old, sourceHostId, this.event);
+        return () => ({ id: saved.row.id });
       },
     });
     wsPublisher.publish(action === 'create' ? 'project.file.upserted' : 'project.file.updated', {
       slug: project.slug,
-      file_id: saved.id,
+      file_id: saved.row.id,
       stored_name: storedName,
     });
     wsPublisher.publish('project.changed', { slug: project.slug });
-    return { project: project.slug, file: formatFile(saved) };
+    return { project: project.slug, file: formatFile(saved.row) };
   }
 
   /**
@@ -289,6 +264,7 @@ export class ProjectContentService {
     slug: string,
     id: number,
     sourceHostId: number | null = null,
+    expectedSha256?: string,
   ): Promise<{ project: string; deleted: number }> {
     const project = await this.projects._resolveProject(slug);
     const owner = ownerRuntimeFor(this.db);
@@ -300,6 +276,8 @@ export class ProjectContentService {
         const old = ctx.snapshot.table('coordProjectFiles').get(id);
         if (old?.projectId !== project.id)
           throw new NotFoundError('Project file not found', 'project_file_not_found');
+        if (expectedSha256 !== undefined && expectedSha256 !== old.contentSha256)
+          throw new ConflictError('The file changed since it was read', 'project_file_conflict', { content_sha256: old.contentSha256, updated_at: old.updatedAt });
         storedName = old.storedName;
         stageDelete(ctx, 'coordProjectFiles', id);
         this.event(

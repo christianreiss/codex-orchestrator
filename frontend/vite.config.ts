@@ -84,6 +84,7 @@ export default defineConfig({
     proxy: {
       "/admin/ws": { target: "ws://127.0.0.1:8488", ws: true },
       "/admin/browser/display": { target: "ws://127.0.0.1:8488", ws: true },
+      "/admin/chat/voice/session": { target: "ws://127.0.0.1:8488", ws: true },
       "/admin": adminProxy,
     },
   },

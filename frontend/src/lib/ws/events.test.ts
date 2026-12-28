@@ -216,6 +216,8 @@ describe("mapped events", () => {
 });
 
 describe("project-scoped events", () => {
+  /** What a project of Iris Chat shows of a fleet project it is shared through. */
+  const chat = [["chat", "projects"], ["chat", "project"]];
   it("adds the detail sub-key and the changes key for each child collection", () => {
     for (const [type, subKey] of [
       ["project.note.created", "notes"],
@@ -232,7 +234,7 @@ describe("project-scoped events", () => {
       emit(type, { slug: "acme" });
       assert.deepEqual(
         qc.keys,
-        [["projects"], ["project", "acme", subKey], ["project", "acme", "changes"], ["projects"]],
+        [["projects"], ...(subKey === "files" ? chat : []), ["project", "acme", subKey], ["project", "acme", "changes"], ["projects"]],
         type,
       );
     }
@@ -246,7 +248,7 @@ describe("project-scoped events", () => {
     ]) {
       qc.keys = [];
       emit(type, { slug: "acme" });
-      assert.deepEqual(qc.keys, [["projects"], ["project", "acme"], ["projects"]], type);
+      assert.deepEqual(qc.keys, [["projects"], ...(type === "project.deleted" ? chat : []), ["project", "acme"], ["projects"]], type);
     }
     // project.changed also carries the board tables, so it refreshes the board and the questions inbox.
     qc.keys = [];

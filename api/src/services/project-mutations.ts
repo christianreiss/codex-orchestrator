@@ -13,8 +13,9 @@ import type { OwnerMutationContext } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { stageProjectEvent } from '../control-plane/state/projects.js';
 import type { Database } from '../db/client.js';
-import { coordProjectEvents, coordProjects } from '../db/schema.js';
+import { coordProjectEvents, coordProjectFiles, coordProjects } from '../db/schema.js';
 import { nowIso } from '../util/timestamp.js';
+import type { ProjectFileInput } from './project-rules.js';
 
 /** How many change events one feed read returns. */
 export const PROJECT_CHANGES_PAGE = 200;
@@ -99,6 +100,35 @@ export function stageProjectArchived(
     { archived_at: archivedAt, ...detail },
     sourceHostId,
   );
+}
+
+/**
+ * Write one file of a project, new or over `old`, and record it with `event`.
+ * `row.id` of a new one is known once the write has run.
+ */
+export function stageProjectFile(
+  ctx: OwnerMutationContext,
+  projectId: number,
+  file: ProjectFileInput,
+  old: { id: number; createdAt: string } | undefined,
+  sourceHostId: number | null,
+  event: (...args: Parameters<typeof stageProjectEvent>) => unknown = stageProjectEvent,
+): { row: typeof coordProjectFiles.$inferSelect } {
+  const { sha256, encoding, ...rest } = file, now = nowIso();
+  const values = { ...rest, projectId, contentEncoding: encoding, contentSha256: sha256, sourceHostId, createdAt: old?.createdAt ?? now, updatedAt: now };
+  const audit = { stored_name: file.storedName, description: file.description, content_sha256: sha256, mime_type: file.mimeType };
+  const saved = { row: { ...values, id: old?.id ?? 0 } };
+  if (old) {
+    stageUpdate(ctx, 'coordProjectFiles', old.id, values);
+    event(ctx, projectId, 'file', 'update', 'file', old.id, audit, sourceHostId);
+  } else
+    ctx.write(async (tx) => {
+      const [inserted] = await tx.insert(coordProjectFiles).values(values);
+      saved.row = { ...values, id: Number(inserted.insertId) };
+      ctx.draft.upsert('coordProjectFiles', saved.row);
+      event(ctx, projectId, 'file', 'create', 'file', saved.row.id, audit, sourceHostId);
+    });
+  return saved;
 }
 
 /** The change events after `since`, oldest first, one page at most. */
