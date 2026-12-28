@@ -521,7 +521,7 @@ provider API key stored server-side in `provider_api_keys` (see
   `400 unsupported_generation_control`.
 - **Refused app keys.** When this server itself refuses a request of a gateway key
   (402, any 5xx of its own, or a 4xx after a fallback, also inside a begun stream),
-  the key row of `GET /admin/{openai|claude|grok|kimi}/keys` carries
+  the key row of `GET /admin/openai/keys` (and its Claude, Grok and Kimi twins) carries
   `refusal: {at, code, message}`, otherwise null. An answer of the provider, a
   client that left, a restart and the client's own 4xx do not count. It goes away
   when a request of the same kind (route and tool types) is answered, or after a
