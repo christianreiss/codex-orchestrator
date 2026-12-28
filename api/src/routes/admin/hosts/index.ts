@@ -129,7 +129,7 @@ const secureSchema = z.object({
 });
 const vipSchema = z.object({ vip: booleanish });
 const temporarySchema = z.object({ temporary: booleanish });
-const browserOsMcpSchema = z.object({ browseros_mcp: booleanish });
+const browserAccessSchema = z.object({ browser_access: booleanish });
 const autoUpdateSchema = z.object({ override: optionalBooleanishOrNull.optional() });
 const launchPickerSchema = z.object({ override: optionalBooleanishOrNull });
 const insecureEnableSchema = z.object({ duration_minutes: durationMinutesSchema });
@@ -212,7 +212,7 @@ function hostToWire(h: Omit<Host, 'apiKey' | 'apiKeyEnc'>): Record<string, unkno
     vip: h.vip === 1,
     allow_roaming_ips: h.allowRoamingIps === 1,
     curl_insecure: h.curlInsecure === 1,
-    browseros_mcp_enabled: h.browserosMcpEnabled === 1,
+    browser_access: h.browserAccess !== 0,
     wrapper_canary: h.wrapperCanary === 1,
     auto_update_override:
       h.autoUpdateOverride === null || h.autoUpdateOverride === undefined ? null : h.autoUpdateOverride === 1,
@@ -707,15 +707,15 @@ export async function registerAdminHostsRoutes(
     },
   });
 
-  // ─── #20 POST /admin/hosts/:id/browseros-mcp ───
+  // ─── #20 POST /admin/hosts/:id/browser ───
   app.route({
     method: 'POST',
-    url: '/admin/hosts/:id/browseros-mcp',
+    url: '/admin/hosts/:id/browser',
     preHandler: [app.requireAdmin],
     handler: async (req) => {
       const id = parseId((req.params as { id: string }).id);
-      const body = parseZod(browserOsMcpSchema, req.body);
-      const host = await hostService.setBrowserOsMcp(id, body.browseros_mcp);
+      const body = parseZod(browserAccessSchema, req.body);
+      const host = await hostService.setBrowserAccess(id, body.browser_access);
       return { host: hostToWire(host) };
     },
   });

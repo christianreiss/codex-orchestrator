@@ -195,6 +195,7 @@ export const TABLE_POLICY = {
   planChecks: 'cold',
   planJournal: 'cold',
   planRevisions: 'cold',
+  browserTasks: 'cold',
 } as const;
 
 type Tables = typeof schema;

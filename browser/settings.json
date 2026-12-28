@@ -1,0 +1,15 @@
+{
+  "tabs": {
+    "scope": "task"
+  },
+  "trace": {
+    "values": "off",
+    "screenshots": "off"
+  },
+  "files": {
+    "readDirs": [
+      "/data/downloads",
+      "/run/iris/files"
+    ]
+  }
+}

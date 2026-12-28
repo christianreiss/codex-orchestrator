@@ -68,12 +68,16 @@
  * ("Dangerous rm operation") for `cd … && rm -rf ./*`, which no allow rule, hook or mode can
  * approve, so agents keep each command to one directory with absolute paths. Core because the
  * prompt is hit mid-run with no tool response or Skill in front of it. fleet/claude 31,046 B.
+ * 2026-12-28: `all-on` and `all-on-standard` raised by 100 B on Codex and 300 B on the others for the Browser section
+ * (rules BR-SKILL, BR-LOGINS, operator decision): the built-in browser replaces the Codex-only BrowserOS
+ * sentence and reaches every engine. Core because an agent that does not know of it opens a local browser
+ * without any call that could tell it. Served only while the browser is on, so `fleet` is unchanged.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   fleet: { codex: 31_200, claude: 31_100, grok: 30_700, kimi: 30_700 },
   'fleet-vip': { codex: 32_100, claude: 31_900, grok: 31_500, kimi: 31_400 },
-  'all-on': { codex: 33_400, claude: 33_200, grok: 32_800, kimi: 32_800 },
-  'all-on-standard': { codex: 34_300, claude: 34_100, grok: 33_700, kimi: 33_600 },
+  'all-on': { codex: 33_500, claude: 33_500, grok: 33_100, kimi: 33_100 },
+  'all-on-standard': { codex: 34_400, claude: 34_400, grok: 34_000, kimi: 33_900 },
 };

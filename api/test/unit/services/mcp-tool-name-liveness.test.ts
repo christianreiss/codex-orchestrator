@@ -159,7 +159,7 @@ const CONTENT: Array<{ source: string; text: string }> = [
       skills: { ...enabled, count: 1 },
       memory: enabled,
       projects: enabled,
-      browseros: enabled,
+      browser: enabled,
       secrets: { ...enabled, count: 1 },
       apiKeysInChat: enabled,
       agentMessaging: enabled,

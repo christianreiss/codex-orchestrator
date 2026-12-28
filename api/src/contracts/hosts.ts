@@ -86,7 +86,7 @@ export interface HostRowCommon<Time = string> extends HostPresence {
   vip: boolean;
   allow_roaming_ips: boolean;
   curl_insecure: boolean;
-  browseros_mcp_enabled: boolean;
+  browser_access: boolean;
   wrapper_canary: boolean;
   insecure_enabled_until: Time | null;
   last_cron_check: string | null;

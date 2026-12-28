@@ -24,13 +24,12 @@ type ScreenInput struct {
 	EngineTone    Tone
 	EngineTarget  string
 
-	HostFQDN  string
-	Insecure  bool
-	BrowserOS bool
-	Model     string
-	Effort    string
-	Lane      string
-	APICalls  int64
+	HostFQDN string
+	Insecure bool
+	Model    string
+	Effort   string
+	Lane     string
+	APICalls int64
 
 	Concurrent     bool
 	ConcurrentNote string
@@ -445,9 +444,6 @@ func renderContext(in ScreenInput) []string {
 	} else if effort != "" {
 		parts = append(parts, "effort "+effort)
 	}
-	if in.BrowserOS {
-		parts = append(parts, "BrowserOS")
-	}
 	if in.APICalls > 0 {
 		parts = append(parts, CompactNumber(in.APICalls)+" calls")
 	}
@@ -585,9 +581,6 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	}
 	if session := PlainInline(in.Launch.Session); session != "" {
 		fields = append(fields, "session="+session)
-	}
-	if in.BrowserOS {
-		fields = append(fields, "browseros=enabled")
 	}
 	if in.Insecure {
 		fields = append(fields, "security=insecure")

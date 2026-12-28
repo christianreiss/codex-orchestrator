@@ -122,7 +122,6 @@ function diffAgainstSchema(wrapper: string, tagsFor: (type: string) => string[])
 describe('wrapper config structs against host-config-v1.json', () => {
   it('extracts the tags and schema properties it is meant to compare', () => {
     // A scan that read nothing would pass the comparisons below on both sides.
-    expect(goTags(CXX_CONFIG, 'Host')).toContain('browseros_mcp_enabled');
     expect(goTags(CXX_CONFIG, 'Host')).toContain('agent_messaging_enabled');
     expect(goTags(CXX_CONFIG, 'EngineOptions')).toContain('reasoning_effort_override');
     expect(goTags(CXX_CONFIG, 'EngineOptions')).toContain('claude_model_override');

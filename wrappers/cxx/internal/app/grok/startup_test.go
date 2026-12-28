@@ -33,7 +33,7 @@ func startupFixture(t *testing.T) startupInput {
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[models]\ndefault='grok-4.6'\ndefault_reasoning_effort='high'\n[mcp_servers.cgx]\nurl='https://fleet.invalid/mcp'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{Engine: config.EngineGrok, Host: config.Host{FQDN: "signed.example", Secure: true, BrowserOSMCPEnabled: true}, EngineOptions: config.EngineOptions{AdminThemeHint: textPointer("dark")}}
+	cfg := &config.Config{Engine: config.EngineGrok, Host: config.Host{FQDN: "signed.example", Secure: true}, EngineOptions: config.EngineOptions{AdminThemeHint: textPointer("dark")}}
 	auth := &startupAuth{Projection: native.Projection{Status: "outdated", VerificationState: "verified", CanonicalGeneration: 8}, APICalls: 12345, Host: &startupHost{FQDN: "current.example", APICalls: 9, Secure: false}, Versions: &orchestrator.VersionSummary{ClientVersion: textPointer("1.0.47"), WrapperVersion: textPointer("0.9.13"), RunnerState: textPointer("ok")}}
 	return startupInput{Config: cfg, Auth: auth, Home: home, EffectiveHome: true, EngineVersion: "1.0.46", WrapperVersion: "0.9.12", Sync: managedSyncSummary{Skills: resourceSync{Checked: true}, Config: resourceSync{Checked: true, Updated: true}, Sessions: &orchestrator.FleetSessions{Now: 2, Today: 43, Month: 87}}}
 }
@@ -53,7 +53,7 @@ func TestStartupScreenUsesActualLaunchAndServerEvidence(t *testing.T) {
 	if tone, needs := terminalui.Verdict(ui); tone != terminalui.ToneOK || len(needs) != 0 {
 		t.Fatalf("self-repairing state raised the verdict: %q %+v", tone, needs)
 	}
-	if ui.BrowserOS || len(ui.QuotaRows) != 0 || ui.QuotaWarn != "" || ui.QuotaBlock != "" || ui.QuotaNote == "" {
+	if len(ui.QuotaRows) != 0 || ui.QuotaWarn != "" || ui.QuotaBlock != "" || ui.QuotaNote == "" {
 		t.Fatalf("invented provider/browser facts: %+v", ui)
 	}
 	want := []terminalui.HealthDot{{Name: "api", Tone: terminalui.ToneOK}, {Name: "auth", Tone: terminalui.ToneOK}, {Name: "skills", Tone: terminalui.ToneOK}, {Name: "config", Tone: terminalui.ToneOK, Updated: true}, {Name: "mcp", Tone: terminalui.ToneDim}}

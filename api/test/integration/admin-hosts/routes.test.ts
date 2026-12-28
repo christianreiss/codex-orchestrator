@@ -39,7 +39,7 @@ function fakeHost(overrides: Partial<Host> = {}): Host {
     insecureGraceUntil: null,
     insecureWindowMinutes: null,
     curlInsecure: 0,
-    browserosMcpEnabled: 0,
+    browserosMcpEnabled: 0, browserAccess: 1,
     expiresAt: null,
     vip: 0,
     lanePreference: null,
@@ -145,9 +145,9 @@ function makeMocks() {
       calls.push({ method: 'setCurlInsecure', args: [id, allow] });
       return fakeHost({ id, curlInsecure: allow ? 1 : 0 });
     },
-    setBrowserOsMcp: async (id: number, enabled: boolean) => {
-      calls.push({ method: 'setBrowserOsMcp', args: [id, enabled] });
-      return fakeHost({ id, browserosMcpEnabled: enabled ? 1 : 0 });
+    setBrowserAccess: async (id: number, enabled: boolean) => {
+      calls.push({ method: 'setBrowserAccess', args: [id, enabled] });
+      return fakeHost({ id, browserAccess: enabled ? 1 : 0 });
     },
     setEngines: async (id: number, engines: string[]) => {
       calls.push({ method: 'setEngines', args: [id, engines] });
@@ -688,17 +688,17 @@ describe('admin hosts routes', () => {
     });
   });
 
-  describe('POST /admin/hosts/:id/browseros-mcp', () => {
-    it('toggles BrowserOS MCP for a host', async () => {
+  describe('POST /admin/hosts/:id/browser', () => {
+    it('lets agents on a host use the browser, or not', async () => {
       const { app, calls } = await build({ authenticated: true });
       const r = await app.inject({
         method: 'POST',
-        url: '/admin/hosts/42/browseros-mcp',
-        payload: { browseros_mcp: true },
+        url: '/admin/hosts/42/browser',
+        payload: { browser_access: true },
       });
       expect(r.statusCode).toBe(200);
-      expect(JSON.parse(r.payload).host.browseros_mcp_enabled).toBe(true);
-      expect(calls.find((c) => c.method === 'setBrowserOsMcp')?.args).toEqual([42, true]);
+      expect(JSON.parse(r.payload).host.browser_access).toBe(true);
+      expect(calls.find((c) => c.method === 'setBrowserAccess')?.args).toEqual([42, true]);
       await app.close();
     });
   });

@@ -189,7 +189,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'PUT /admin/hosts/:id/agents-extra': cap('hosts.manage'),
   'POST /admin/hosts/:id/auto-update': cap('hosts.manage'),
   'POST /admin/hosts/:id/launch-picker': cap('hosts.manage'),
-  'POST /admin/hosts/:id/browseros-mcp': cap('hosts.manage'),
+  'POST /admin/hosts/:id/browser': cap('hosts.manage'),
   'POST /admin/hosts/:id/claude-version': cap('hosts.manage'),
   'POST /admin/hosts/:id/grok-version': cap('hosts.manage'),
   'POST /admin/hosts/:id/kimi-version': cap('hosts.manage'),
@@ -652,6 +652,16 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/agent-messaging/messages/:id/discard': cap('agent_messaging.manage'),
   'POST /admin/agent-messaging/messages/:id/quota-retry': cap('agent_messaging.manage'),
   'POST /admin/agent-messaging/messages/:id/redrive': cap('agent_messaging.manage'),
+
+  // The built-in browser (docs/browser.md). Whether it works is console-wide
+  // state; its pages, its screen and its address are browser.control.
+  'GET /admin/browser/state': cap('admin.read'),
+  'PUT /admin/browser/state': cap('browser.control'),
+  'GET /admin/browser/tasks': cap('browser.control'),
+  'POST /admin/browser/tasks/:id/close': cap('browser.control'),
+  'POST /admin/browser/takeovers': cap('browser.control'),
+  'POST /admin/browser/takeovers/:id/release': cap('browser.control'),
+  'GET /admin/browser/display': cap('browser.control'),
 
   // Plans (card #2): new surfaces, enforced by capability in both modes (S-02).
   'GET /admin/plans/state': cap('plans.read'),

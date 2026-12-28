@@ -5,7 +5,7 @@ import type { NormalizedSettings } from '../config-normalizer.js';
 import { isSafeVersion, versionCompare } from '../wrapper-bin-registry.js';
 import { normalizeName } from './records.js';
 
-// The fleet-managed MCP entries (orchestrator, BrowserOS, local agent messaging).
+// The fleet-managed MCP entries (orchestrator, local agent messaging).
 
 const COMMUNICATOR_MCP_MIN_WRAPPER = '0.9.71';
 
@@ -80,15 +80,6 @@ export function injectManagedMcp(
         managedNames.add(reserved);
       }
     }
-  }
-  // BrowserOS is a local host capability and needs no fleet MCP bearer.
-  if (opts.host?.browserosMcpEnabled === 1) {
-    managedNames.add('browseros');
-    managedEntries.push({
-      name: 'browseros',
-      url: 'http://127.0.0.1:9000/mcp',
-      startup_timeout_sec: 30,
-    });
   }
   // Provisioning, not authorization. The MCP server is injected whenever the
   // fleet switch is on so the agent_* tools are stably present; an insecure

@@ -12,7 +12,7 @@ import {
   renderTomlForHost,
 } from '../../../src/services/client-config.js';
 import { DEFAULT_CLAUDE_PERMISSION_MODE, normalizeSettings } from '../../../src/services/config-normalizer.js';
-import { ENGINE_CLAUDE, ENGINE_GROK } from '../../../src/util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../../src/util/engine.js';
 
 describe('client-config: renderToml', () => {
   it('renders root scalars in the legacy order', () => {
@@ -244,52 +244,18 @@ describe('client-config: renderToml', () => {
     expect(once).toContain('enabled = false');
   });
 
-  it('injects BrowserOS MCP only when the Codex host toggle is enabled', () => {
-    const rendered = renderTomlForHost({
-      settings: {
-        mcp_servers: [
-          { name: 'browseros', url: 'http://old.example/mcp' },
-          { name: 'user-custom', command: '/bin/echo' },
-        ],
-      },
-      host: { id: 7, fqdn: 'host.example', secure: 1, browserosMcpEnabled: 1 } as never,
-      baseUrl: 'https://coord.example/',
-      apiKey: 'abc123',
-      home: '/home/operator',
-    });
-    expect(rendered.content).toContain('[mcp_servers.browseros]');
-    expect(rendered.content).toContain('url = "http://127.0.0.1:9000/mcp"');
-    expect(rendered.content).toContain('startup_timeout_sec = 30');
-    expect(rendered.content).not.toContain('http://old.example/mcp');
-    expect(rendered.content).toContain('[mcp_servers.user-custom]');
-  });
-
-  it.each([
-    { label: 'fleet MCP disabled', enabled: false, secure: 1, baseUrl: 'https://coord.example', apiKey: 'abc123' },
-    { label: 'fleet service unavailable', enabled: true, secure: 1, baseUrl: null, apiKey: null },
-    { label: 'insecure host without a session token', enabled: true, secure: 0, baseUrl: 'https://coord.example', apiKey: 'abc123' },
-  ])('injects local BrowserOS independently when $label', ({ enabled, secure, baseUrl, apiKey }) => {
-    const rendered = renderTomlForHost({
-      settings: { orchestrator_mcp_enabled: enabled },
-      host: { id: 7, fqdn: 'host.example', secure, browserosMcpEnabled: 1 } as never,
-      baseUrl,
-      apiKey,
-    });
-    expect(rendered.content).toContain('[mcp_servers.browseros]');
-    expect(rendered.content).toContain('url = "http://127.0.0.1:9000/mcp"');
-    expect(rendered.content).not.toContain('[mcp_servers.cdx]');
-  });
-
-  it.each([ENGINE_CLAUDE, ENGINE_GROK])('injects local BrowserOS for %s', (engine) => {
-    const rendered = renderTomlForHost({
-      settings: { orchestrator_mcp_enabled: false },
+  // The per-host BrowserOS switch is gone (docs/browser.md): the browser is reached
+  // through the fleet MCP. An entry of that name is an operator's own server now.
+  it.each([ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI])('serves %s no BrowserOS entry of its own and keeps an operator one', (engine) => {
+    const render = (mcp_servers: unknown[]) => renderTomlForHost({
+      settings: { orchestrator_mcp_enabled: false, mcp_servers },
       host: { id: 7, fqdn: 'host.example', secure: 1, browserosMcpEnabled: 1 } as never,
       baseUrl: null,
       apiKey: null,
       engine,
-    });
-    expect(rendered.content).toContain(engine === ENGINE_CLAUDE ? '"browseros"' : '[mcp_servers.browseros]');
-    expect(rendered.content).toContain('http://127.0.0.1:9000/mcp');
+    }).content;
+    expect(render([])).not.toContain('127.0.0.1:9000');
+    expect(render([{ name: 'browseros', url: 'http://own.example/mcp' }])).toContain('http://own.example/mcp');
   });
 
   it('injects the local Agent Messaging MCP whenever the fleet switch is on', () => {

@@ -666,15 +666,12 @@ export class HostManagementService {
     }, host);
   }
 
-  async setBrowserOsMcp(id: number, enabled: boolean): Promise<ManagedHost> {
+  /** Whether agents on this host may use the built-in browser. The server checks it on every call. */
+  async setBrowserAccess(id: number, enabled: boolean): Promise<ManagedHost> {
     const host = await this.requireById(id);
-    return this.patchOwned(id, {
-        browserosMcpEnabled: enabled ? 1 : 0,
-        configVersion: Number(host.configVersion ?? 0) + 1,
-        updatedAt: nowIso(),
-      }, 'admin.host.browseros_mcp', {
+    return this.patchOwned(id, { browserAccess: enabled ? 1 : 0, updatedAt: nowIso() }, 'admin.host.browser_access', {
       fqdn: host.fqdn,
-      browseros_mcp_enabled: enabled,
+      browser_access: enabled,
     }, host);
   }
 

@@ -14,7 +14,7 @@ func TestPrintBootScreenRichIsAtAGlanceAndResponsive(t *testing.T) {
 		WrapperVersion: "0.6.44", WrapperTarget: "0.6.45", WrapperTone: ToneWarn,
 		EngineVersion: "0.144.1", EngineTone: ToneOK,
 		HostFQDN: "workstation.example", Model: "gpt-5.6-terra", Effort: "ultra",
-		Lane: "normal", BrowserOS: true, APICalls: 12345,
+		Lane: "normal", APICalls: 12345,
 		Dots: []HealthDot{
 			{Name: "api", Tone: ToneOK},
 			{Name: "auth", Tone: ToneWarn},
@@ -30,7 +30,7 @@ func TestPrintBootScreenRichIsAtAGlanceAndResponsive(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		"CDX", "Needs attention", "workstation.example",
-		"gpt-5.6-terra/ultra", "BrowserOS", "codex 0.144.1", "wrapper 0.6.44",
+		"gpt-5.6-terra/ultra", "codex 0.144.1", "wrapper 0.6.44",
 		"→ 0.6.45", "api", "auth", "runner", "Quota", "73%", "Activity", "1,234",
 	} {
 		if !strings.Contains(out, want) {
@@ -64,13 +64,13 @@ func TestPrintBootScreenSanitizesDynamicValues(t *testing.T) {
 func TestPrintMinimalScreenIsStableAndLogSafe(t *testing.T) {
 	var buf bytes.Buffer
 	PrintBootScreen(&buf, ScreenInput{
-		WrapperVersion: "0.6.44", EngineVersion: "0.144.1", BrowserOS: true,
+		WrapperVersion: "0.6.44", EngineVersion: "0.144.1",
 		HostFQDN: "host.example", Dots: []HealthDot{{Name: "api", Tone: ToneOK}},
 		ResultLabel: "Ready.",
 	})
 	out := buf.String()
 	for _, want := range []string{
-		"cdx | status=ready", "host=host.example", "codex=0.144.1", "wrapper=0.6.44", "browseros=enabled",
+		"cdx | status=ready", "host=host.example", "codex=0.144.1", "wrapper=0.6.44",
 		"health | api=ok", "result | Ready.",
 	} {
 		if !strings.Contains(out, want) {

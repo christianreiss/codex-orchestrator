@@ -40,7 +40,7 @@ function context(
     skills: disabled('no_skills', 0),
     memory: disabled('mcp_disabled'),
     projects: disabled('projects_disabled'),
-    browseros: disabled(engine === ENGINE_CODEX ? 'host_disabled' : 'unsupported_engine'),
+    browser: disabled('browser_disabled'),
     secrets: disabled('no_secrets', 0),
     apiKeysInChat: disabled('disabled'),
     agentMessaging: disabled('master_disabled'),
@@ -401,7 +401,7 @@ describe('served document byte invariance', () => {
         skills: enabled(3),
         memory: enabled(),
         projects: enabled(),
-        browseros: enabled(),
+        browser: enabled(),
         secrets: enabled(2),
         apiKeysInChat: enabled(),
         agentMessaging: enabled(),
@@ -455,7 +455,7 @@ describe('served document byte invariance', () => {
     // 2026-11-10: shared VM claims, unknown-workspace discovery and unified room history.
     // 2026-11-17: shorten feature prose without changing obligations to retain
     // the 31 KB ceiling after that scope addition. Quota, Wake/work-result and
-    // claim guidance remain unchanged; the fixture covers Projects/BrowserOS/Secrets.
+    // claim guidance remain unchanged; the fixture covers Projects/Browser/Secrets.
     // 2026-11-18: importance is an inline chat flag across engines.
     // 2026-11-20: the Memory section points single-fact corrections at shared_memory_replace.
     // 2026-11-20: agent_portal_notify retired; the Operator portal paragraph no longer mentions it.
@@ -490,11 +490,12 @@ describe('served document byte invariance', () => {
     // messaging and claim cases moved to the managed `messaging` and `claims` Skills (this fixture serves
     // Skills with both families moved, as production serves them); six sentences a tool description or the
     // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
-    expect(out.features_sha256).toBe('d6fd26a9e37f0a54b827ad9acb6951b0fd8cf8e6884cefd652322c5b5a4f8fde');
-    expect(out.managed_sha256).toBe('7a428074b65989ec584b87a37f7e9c4d2be4c6734f333a526b04d7ddacf43322');
+    // 2026-12-28: the Browser section replaces the Codex-only BrowserOS sentence (operator decision).
+    expect(out.features_sha256).toBe('380c8feb68977c1524e065480bb5097a28c446d809d1ad1016b6177c8360977d');
+    expect(out.managed_sha256).toBe('599bcd222f9d1fbaaa5ea49bc8c648e4862822c767102cced76f29e840debca5');
     // 2026-12-18/20: the whole body follows the base digest above (time-estimate and shell-command paragraphs, M-ESTIMATE, M-SHELL);
     // the policy, feature and managed blocks are unchanged.
-    expect(sha256(out.body)).toBe('cf644b2dc999b09543ef23757a334276dfe877171e65d16456e7bbe78f76f4e6');
+    expect(sha256(out.body)).toBe('eae98487988c8d9d731c997cff16d5b38c90d8bd6277bed877687930cfc8c05b');
   });
 });
 
@@ -552,7 +553,7 @@ describe('renderManagedAgentFeatures', () => {
         skills: enabled(7),
         memory: enabled(),
         projects: enabled(),
-        browseros: enabled(),
+        browser: enabled(),
         secrets: enabled(3),
         apiKeysInChat: enabled(),
         agentMessaging: enabled(),
@@ -565,7 +566,7 @@ describe('renderManagedAgentFeatures', () => {
       '## Skills',
       '## Memory',
       '## Projects / CoCo',
-      '## BrowserOS',
+      '## Browser',
       '## Secrets',
       '## API keys in chat',
       '## Agent Messaging',
@@ -587,7 +588,7 @@ describe('renderManagedAgentFeatures', () => {
     });
     expect(out.sections.memories).toBe(out.sections.memory_routing);
     expect(out.sections.projects.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(out.sections.browseros.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(out.sections.browser.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(out.sections.api_keys_in_chat.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -611,21 +612,21 @@ describe('renderManagedAgentFeatures', () => {
     expect(out.sections.skills.transport).toBe('mcp');
   });
 
-  it('uses native Skill wording for Claude and never advertises BrowserOS there', () => {
+  it('uses native Skill wording for Claude and names the browser on every engine', () => {
     const out = renderManagedAgentFeatures(
       '',
       context(ENGINE_CLAUDE, {
         skills: enabled(4),
-        browseros: enabled(),
+        browser: enabled(),
       }),
     );
 
     expect(out.body).toContain('~/.claude/skills/<slug>/SKILL.md');
     expect(section(out.body, 'Skills')).not.toContain('skill_list');
     expect(section(out.body, 'Skills')).not.toContain('skill_retrieve');
-    expect(out.body).not.toContain('BrowserOS');
+    expect(section(out.body, 'Browser')).toContain('skill://fleet-browser');
     expect(out.sections.skills.transport).toBe('native');
-    expect(out.sections.browseros).toEqual({ present: false, reason: 'unsupported_engine' });
+    expect(out.sections.browser).toMatchObject({ present: true, reason: 'ok' });
   });
 
   it('preserves established MCP memory routing and engine-local overrides', () => {
@@ -676,7 +677,7 @@ describe('renderManagedAgentFeatures', () => {
       memories: { present: false, reason: 'mcp_disabled' },
       memory_routing: { present: false, reason: 'mcp_disabled' },
       projects: { present: false, reason: 'projects_disabled' },
-      browseros: { present: false, reason: 'host_disabled' },
+      browser: { present: false, reason: 'browser_disabled' },
       secrets: { present: false, reason: 'no_secrets', count: 0 },
       api_keys_in_chat: { present: false, reason: 'disabled' },
       agent_messaging: { present: false, reason: 'master_disabled' },

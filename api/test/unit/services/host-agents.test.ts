@@ -166,18 +166,18 @@ describe('HostAgentsService.retrieve', () => {
     const db = makeDb([
       [agentsDocuments, [agentsRow(4, body)]],
       [clientConfigDocuments, [configRow(1, ENGINE_CODEX, { orchestrator_mcp_enabled: true })]],
-      [versions, [{ name: 'projects_module_enabled', version: '1' }]],
+      [versions, [{ name: 'projects_module_enabled', version: '1' }, { name: 'browser_enabled', version: '1' }]],
     ]);
 
-    const out = await makeService(db).renderCurrent(makeHost({ browserosMcpEnabled: 1 }));
+    const out = await makeService(db).renderCurrent(makeHost({ browserAccess: 1 }));
 
     expect(out['status']).toBe('ok');
     expect(out['content']).toContain('<!-- cxx:managed-features:start -->');
-    expect(out['content']).toContain('BrowserOS');
+    expect(out['content']).toContain('## Browser');
     expect(out['sections']).toMatchObject({
       skills: { present: true, transport: 'mcp' },
       projects: { present: true },
-      browseros: { present: true },
+      browser: { present: true },
     });
     expect(logDetails(db, 'agents.retrieve')).toEqual([]);
   });
@@ -196,10 +196,10 @@ describe('HostAgentsService.retrieve', () => {
     const db = makeDb([
       [agentsDocuments, [agentsRow(4, body)]],
       [clientConfigDocuments, [configRow(1, ENGINE_CODEX, { orchestrator_mcp_enabled: true })]],
-      [versions, [{ name: 'projects_module_enabled', version: '1' }]],
+      [versions, [{ name: 'projects_module_enabled', version: '1' }, { name: 'browser_enabled', version: '1' }]],
     ]);
 
-    const out = await makeService(db).retrieve(null, makeHost({ browserosMcpEnabled: 1 }));
+    const out = await makeService(db).retrieve(null, makeHost({ browserAccess: 1 }));
 
     const served = String(out['content']);
     expect(out['status']).toBe('updated');
@@ -208,7 +208,7 @@ describe('HostAgentsService.retrieve', () => {
     expect(served).toContain('skill_list');
     expect(served).toContain('shared_memory_list');
     expect(served).toContain('#coco');
-    expect(served).toContain('BrowserOS');
+    expect(served).toContain('## Browser');
     expect(out['version_id']).toBe(4);
     expect(out['sha256']).toBe(sha(served));
     expect(out['base_sha256']).toBe(sha(body));
@@ -218,7 +218,7 @@ describe('HostAgentsService.retrieve', () => {
       memories: { present: true },
       memory_routing: { present: true },
       projects: { present: true },
-      browseros: { present: true },
+      browser: { present: true },
     });
     expect(out['sha256']).not.toBe(out['base_sha256']);
     expect(out['sha256']).not.toBe(out['managed_sha256']);
@@ -254,13 +254,13 @@ describe('HostAgentsService.retrieve', () => {
       [agentsDocuments, [agentsRow(4, body, ENGINE_CLAUDE)]],
       [clientConfigDocuments, [configRow(1, ENGINE_CLAUDE, { orchestrator_mcp_enabled: enabled })]],
     ]);
-    const out = await makeService(db).retrieve(null, makeHost({ browserosMcpEnabled: 1 }), ENGINE_CLAUDE);
+    const out = await makeService(db).retrieve(null, makeHost({ browserAccess: 1 }), ENGINE_CLAUDE);
     expect(out['content']).toContain(enabled ? 'skill_list' : '~/.claude/skills/<slug>/SKILL.md');
-    expect(out['content']).not.toContain('BrowserOS');
+    expect(out['content']).not.toContain('## Browser');
     expect(out['sections']).toMatchObject({
       skills: { present: true, transport: enabled ? 'mcp' : 'native' },
       memories: { present: enabled },
-      browseros: { present: false, reason: 'unsupported_engine' },
+      browser: { present: false, reason: 'browser_disabled' },
     });
   });
 
@@ -283,10 +283,10 @@ describe('HostAgentsService.retrieve', () => {
     const db = makeDb([
       [agentsDocuments, [agentsRow(4, old)]],
       [clientConfigDocuments, [configRow(1, ENGINE_CODEX, { orchestrator_mcp_enabled: false })]],
-      [versions, [{ name: 'projects_module_enabled', version: '1' }]],
+      [versions, [{ name: 'projects_module_enabled', version: '1' }, { name: 'browser_enabled', version: '1' }]],
     ]);
 
-    const out = await makeService(db).retrieve(null, makeHost({ browserosMcpEnabled: 1 }));
+    const out = await makeService(db).retrieve(null, makeHost({ browserAccess: 1 }));
 
     expect(out['content']).toContain('Canonical AGENTS body');
     expect(out['content']).toContain('## Fleet Management');
@@ -296,7 +296,7 @@ describe('HostAgentsService.retrieve', () => {
       skills: { present: false, reason: 'mcp_disabled' },
       memories: { present: false, reason: 'mcp_disabled' },
       projects: { present: false, reason: 'mcp_disabled' },
-      browseros: { present: false, reason: 'mcp_disabled' },
+      browser: { present: false, reason: 'mcp_disabled' },
     });
   });
 });
@@ -1015,7 +1015,7 @@ describe('HostAgentsService generation mode', () => {
   it('drops the generated modules at off but keeps policy, custom instructions, and features', async () => {
     const db = makeDb(rowsWith([builderRow(4, 'house rules')], [MODE('off')]));
 
-    const out = await makeService(db).retrieve(null, makeHost({ browserosMcpEnabled: 1 }));
+    const out = await makeService(db).retrieve(null, makeHost({ browserAccess: 1 }));
     const content = String(out['content']);
 
     expect(content).not.toContain('## Operating Contract (FAST)');

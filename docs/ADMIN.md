@@ -175,6 +175,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 | `plans.read` | yes | yes | yes | yes | yes | yes |
 | `plans.review` | yes | yes | yes | yes | — | — |
 | `plans.manage` | yes | yes | — | — | — | — |
+| `browser.control` | yes | yes | — | — | — | — |
 
 <!-- END GENERATED: capability-matrix -->
 

@@ -121,6 +121,10 @@ const schema = z
     // superRefine pairing: a missing sidecar secret must not stop the API.
     AUTH_LOGIN_URL: z.string().optional(),
     AUTH_LOGIN_SHARED_SECRET: z.string().optional(),
+    // The bundled browser container (docs/browser.md): its MCP address and the
+    // folder its host socket appears in. Compose sets neither; the defaults fit.
+    BROWSER_LOCAL_URL: z.string().optional(),
+    BROWSER_HOST_SOCKET: z.string().optional(),
 
     // Gateway upstream source (real provider API keys). Bodies up to
     // REPLAY_BYTES are buffered so failover can resend them; larger multipart

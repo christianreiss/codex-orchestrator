@@ -43,7 +43,7 @@ function hostRow(): Record<string, unknown> {
   return {
     id: 7, fqdn: 'mail.example', apiKey, apiKeyHash: hashApiKey(apiKey), apiKeyEnc: null, status: 'active', secure: 1,
     allowRoamingIps: 0, reverseDnsMode: null, apiCalls: 0, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
-    engines: 'codex,claude', vip: 0, curlInsecure: 0, browserosMcpEnabled: 0, configVersion: 0, wrapperCanary: 0, internalRole: null,
+    engines: 'codex,claude', vip: 0, curlInsecure: 0, browserosMcpEnabled: 0, browserAccess: 1, configVersion: 0, wrapperCanary: 0, internalRole: null,
     lastRefresh: null, authDigest: null, ip4: null, ip6: null, insecureEnabledUntil: null, insecureGraceUntil: null,
     insecureWindowMinutes: null, insecureRequestedAt: null, lanePreference: null, modelOverride: null, reasoningEffortOverride: null,
     autoUpdateOverride: 0, lastCronCheck: null, claudeLastRefresh: null, claudeClientVersion: null, claudeClientVersionOverride: null,

@@ -107,10 +107,9 @@ type Orchestrator struct {
 }
 
 type Host struct {
-	ID                  int64  `json:"id"`
-	FQDN                string `json:"fqdn"`
-	Secure              bool   `json:"secure"`
-	BrowserOSMCPEnabled bool   `json:"browseros_mcp_enabled,omitempty"`
+	ID     int64  `json:"id"`
+	FQDN   string `json:"fqdn"`
+	Secure bool   `json:"secure"`
 	// LaunchPicker is the console's launch-picker setting for this host (host
 	// override, else fleet default): an interactive persona launch opens the
 	// model picker first. Absent means off.

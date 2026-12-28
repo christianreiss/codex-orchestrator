@@ -168,6 +168,11 @@ export const CAPABILITIES = [
   'plans.read',
   'plans.review',
   'plans.manage',
+
+  // The built-in browser (docs/browser.md): its screen, its open pages, taking a
+  // tab over from an agent, and where the browser is. One grant, because the
+  // screen alone already gives every login the browser holds; owner and admin.
+  'browser.control',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];

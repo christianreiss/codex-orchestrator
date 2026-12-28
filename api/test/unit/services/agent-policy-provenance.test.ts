@@ -30,7 +30,7 @@ function context(overrides: Record<string, unknown> = {}) {
     skills: { ...on, count: 3 },
     memory: on,
     projects: on,
-    browseros: on,
+    browser: on,
     secrets: { ...on, count: 2 },
     apiKeysInChat: on,
     agentMessaging: on,

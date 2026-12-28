@@ -1,4 +1,5 @@
 import { slopJobsService } from '../../services/slop-jobs.js';
+import { browserService } from '../../services/browser.js';
 import { ProjectChangelogService } from '../../services/project-changelog.js';
 import {addOwnerResponseProof} from '../../control-plane/state/runtime.js';
 import { requireOwnerRuntime } from '../../control-plane/state/runtime.js';
@@ -152,6 +153,7 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     transfers,
     workflows,
     slopJobs: slopJobsService(ctx),
+    browser: browserService(ctx),
     changelog: new ProjectChangelogService(ctx.db),
     plans: new PlansService({
       db: ctx.db,
