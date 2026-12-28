@@ -37,6 +37,9 @@
   const STANDALONE = ["/setup", "/login", "/password/reset"];
   const standalone = $derived(STANDALONE.some((p) => path === p || path.startsWith(p + "/")));
 
+  // Iris Chat is signed in like the console, but brings its own shell: no console sidebar.
+  const chat = $derived(path === "/chat" || path.startsWith("/chat/"));
+
   // PageShell/AuthShell own titles, including resolved object names.
 
   // The signed-in shell is its own chunk, so the sign-in screens stay small.
@@ -203,8 +206,8 @@
       Escape: () => commandPalette.close(),
       "?": () => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")),
       // Read at the keypress: a role that cannot register a host or use Chatty gets no shortcut for it.
-      n: () => { if (auth.can("hosts.security_transition")) openNewHostSheet(); },
-      c: () => { if (auth.can("chatty.use")) window.dispatchEvent(new CustomEvent("codex:toggle-chatty")); },
+      n: () => { if (!chat && auth.can("hosts.security_transition")) openNewHostSheet(); },
+      c: () => { if (!chat && auth.can("chatty.use")) window.dispatchEvent(new CustomEvent("codex:toggle-chatty")); },
     });
   });
 </script>
@@ -226,6 +229,11 @@
     {:else if auth.loading || !auth.enforced || !auth.authenticated || !shell}
       <!-- Settling the session or loading the shell, or the gate above is already sending us to /setup or /login. -->
       <LoadingFrame />
+    {:else if chat}
+      {@render children?.()}
+      {#if auth.authenticated && wsHandle}
+        <shell.InsecureApprovalsAutoPopup events={wsHandle.events} />
+      {/if}
     {:else}
       <shell.AppShell>
         {#if setupError}<div role="alert" class="m-4 text-body-sm text-destructive">Setup status unavailable: {setupError}. Your current page and drafts are retained. <Button size="sm" variant="outline" onclick={() => void authActions.recheck()}>Retry setup check</Button></div>{/if}

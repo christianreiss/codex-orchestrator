@@ -38,6 +38,7 @@ import {
   Lock,
   MessageSquareShare,
   MessageSquareText,
+  MessageCircle,
   MessagesSquare,
   Plug,
   RadioTower,
@@ -92,9 +93,9 @@ export interface NavItem {
 }
 
 /** The modules whose navigation entry follows the module's state. */
-export type NavGate = "plans" | "browser";
+export type NavGate = "plans" | "browser" | "chat";
 
-/** Whether the sidebar and the phone menu list `item`: ungated, or its module is on (or has plans) or it is the current page. */
+/** Whether the sidebar and the phone menu list `item`: ungated, or its module says so, or it is the current page. */
 export function navItemVisible(item: Pick<NavItem, "gate">, open: Readonly<Partial<Record<NavGate, boolean>>>): boolean {
   return !item.gate || open[item.gate] === true;
 }
@@ -163,6 +164,10 @@ export const NAV: NavItem[] = [
   {
     id: "provider-accounts", rail: "main", route: "/accounts", label: "Accounts",
     description: "Provider sign-ins and how much of each is used", keywords: ["accounts", "chatgpt", "claude", "grok", "kimi", "quota", "credentials", "balance", "providers"], icon: UserRoundCog,
+  },
+  {
+    id: "chat", rail: "main", route: "/chat", label: "Chat",
+    description: "A general assistant with its own history and memory", keywords: ["iris chat", "assistant", "ask", "question", "write"], icon: MessageCircle, gate: "chat",
   },
   {
     id: "workflows", rail: "automation", route: "/workflows", label: "Workflows",

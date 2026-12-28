@@ -6,6 +6,7 @@
   import { computeCommandScore } from "bits-ui";
   import { useQueryClient } from "@tanstack/svelte-query";
   import KeyRound from "@lucide/svelte/icons/key-round";
+  import { useChatNav } from "#lib/components/layout/chat-nav.ts";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -31,6 +32,7 @@
   // `getContext` lookup succeeds. The sources fetch lazily and cache.
   let sources: CommandSource[] = [];
   const fleet = useFleetEngines();
+  const chatNav = useChatNav();
   try {
     const qc = useQueryClient();
     sources = buildDynamicSources(qc);
@@ -149,7 +151,8 @@
 
   onDestroy(() => { unsubscribe(); stop(); });
 
-  const offered = $derived(forRole(forFleet([...buildRecentCommands(recentIds), ...STATIC_COMMANDS], $fleet.isEnabled), $authStore.can));
+  // Iris Chat is offered only to who may use it, while its module is on.
+  const offered = $derived(forRole(forFleet([...buildRecentCommands(recentIds), ...STATIC_COMMANDS], $fleet.isEnabled), $authStore.can).filter((command) => chatNav.visible || !command.id.endsWith("nav:/chat")));
   const listed = $derived(listCommands(query.trim() ? offered.filter((command) => command.group !== "Recent") : offered, found, query, computeCommandScore));
   const count = $derived(listed.reduce((sum, [, commands]) => sum + commands.length, 0));
 

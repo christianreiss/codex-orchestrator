@@ -287,7 +287,7 @@ export class BrowserService {
     for (const field of input.fields) {
       const { value } = await this.secrets.getForHost(field.secret, host, engine);
       // Neo's own rule; its message would not say which secret is meant.
-      if (value.length > 256 || /[\u0000-\u001f\u007f]/.test(value))
+      if (value.length > 256 || [...value].some((c) => c < ' ' || c === '\u007f'))
         throw new ValidationError(`The secret ${field.secret} cannot be typed into a field: it is longer than 256 characters or has several lines`, { param: 'fields' });
       fields.push({ ref: field.ref, value, ...(field.keys ? { keys: true } : {}), expect: { origin } });
     }

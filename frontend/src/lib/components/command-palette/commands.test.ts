@@ -48,6 +48,7 @@ const ICON_NAMES = [
   "LogOut",
   "MessageSquareShare",
   "MessageSquareText",
+  "MessageCircle",
   "MessagesSquare",
   "Monitor",
   "Moon",

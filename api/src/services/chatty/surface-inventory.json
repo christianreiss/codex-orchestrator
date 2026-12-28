@@ -545,7 +545,29 @@
       "POST /admin/provider-keys/preferred",
       "POST /admin/browser/takeovers",
       "POST /admin/browser/takeovers/:id/release",
-      "GET /admin/browser/display"
+      "GET /admin/browser/display",
+      "GET /admin/chat/status",
+      "GET /admin/chat/module",
+      "PUT /admin/chat/module",
+      "GET /admin/chat/conversations",
+      "POST /admin/chat/conversations",
+      "GET /admin/chat/conversations/:id",
+      "PATCH /admin/chat/conversations/:id",
+      "DELETE /admin/chat/conversations/:id",
+      "POST /admin/chat/conversations/:id/messages",
+      "POST /admin/chat/conversations/:id/messages/:mid/retry",
+      "POST /admin/chat/conversations/:id/branch",
+      "GET /admin/chat/runs/:id/events",
+      "POST /admin/chat/runs/:id/stop",
+      "POST /admin/chat/files",
+      "GET /admin/chat/files/:id",
+      "DELETE /admin/chat/files/:id",
+      "GET /admin/chat/memories",
+      "POST /admin/chat/memories",
+      "PATCH /admin/chat/memories/:id",
+      "DELETE /admin/chat/memories/:id",
+      "GET /admin/chat/settings",
+      "PUT /admin/chat/settings"
     ]
   }
 }

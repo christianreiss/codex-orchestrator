@@ -26,7 +26,7 @@ const compose = yaml.load(readFileSync(new URL('../../../../docker-compose.yml',
 const service = (name: string): Service => compose.services[name]!;
 
 describe('container confinement', () => {
-  it.each(['api', 'media-worker', 'slop-worker', 'auth-runner', 'auth-login'])(
+  it.each(['api', 'media-worker', 'slop-worker', 'auth-runner', 'auth-login', 'chat-runner'])(
     '%s has a read-only root, no capabilities and no way to gain privileges',
     (name) => {
       expect(service(name).read_only).toBe(true);
@@ -35,7 +35,7 @@ describe('container confinement', () => {
     },
   );
 
-  it.each(['auth-runner', 'auth-login'])('%s, which runs vendor CLIs with credentials, is bounded', (name) => {
+  it.each(['auth-runner', 'auth-login', 'chat-runner'])('%s, which runs vendor CLIs with credentials, is bounded', (name) => {
     expect(service(name).pids_limit).toBeGreaterThan(0);
     expect(service(name).mem_limit).toBeTruthy();
     expect(service(name).cpus).toBeTruthy();

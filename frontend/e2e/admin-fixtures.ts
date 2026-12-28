@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { CAPABILITIES } from "../src/lib/auth/capabilities";
 import { boardFixture } from "./board-fixture";
+import { chatFixture } from "./chat-fixtures";
 import { planFixture } from "./plan-fixtures";
 
 export const user = {
@@ -1065,7 +1066,7 @@ export async function installFixtures(page: Page, override?: FixtureOverride): P
     }
     return route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify(override?.(pathname, body) ?? boardFixture(pathname, body) ?? fixture(pathname)),
+      body: JSON.stringify(override?.(pathname, body) ?? boardFixture(pathname, body) ?? chatFixture(pathname) ?? fixture(pathname)),
     });
   });
 }

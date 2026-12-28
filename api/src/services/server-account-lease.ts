@@ -53,6 +53,10 @@ export interface ServerAccountOptions {
    * with none usable the run is refused like an empty pool (503 `account_unavailable`).
    */
   model?: string | null;
+  /** Taken when it can serve; Iris Chat asks for the account whose prompt cache is warm. */
+  prefer?: number;
+  /** Accounts that already refused this run. */
+  exclude?: readonly number[];
 }
 
 export interface ServerAccountLease {
@@ -94,7 +98,7 @@ export async function acquireServerAccount(
   }
 
   const limits = await readQuotaLimits(db);
-  const exclude: number[] = [];
+  const exclude: number[] = [...(options.exclude ?? [])];
   let refusal: unknown = null;
 
   for (let pick = 0; pick < MAX_PICKS; pick++) {
@@ -103,6 +107,7 @@ export async function acquireServerAccount(
     try {
       lease = await accounts.acquire(0, engine, leaseId, leaseId, limits.limitPercent, undefined, 'connection', {
         ...(exclude.length ? { exclude } : {}),
+        ...(options.prefer !== undefined && !exclude.includes(options.prefer) ? { prefer: options.prefer } : {}),
         ...(mythos ? { model: options.model } : {}),
       });
     } catch (error) {

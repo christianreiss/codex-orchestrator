@@ -1,0 +1,27 @@
+/** Chat answers on top of md-prose: code blocks with their head, tables that scroll, math, and code colours from the tokens. */
+.chat-md { line-height: 1.7; }
+.chat-md > .chat-block:first-child > :first-child { margin-top: 0; }
+.chat-md > .chat-block:last-child > :last-child { margin-bottom: 0; }
+
+.md-prose .chat-code { margin: 1em 0; overflow: hidden; border-radius: 10px; background: hsl(var(--muted)); }
+.md-prose .chat-code figcaption { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .25rem .5rem .25rem 1rem; border-bottom: 1px solid hsl(var(--border)); font-size: .75rem; font-weight: 500; color: hsl(var(--muted-foreground)); }
+.md-prose .chat-code figcaption button { min-height: 1.75rem; min-width: 3.5rem; padding: 0 .5rem; border-radius: 6px; color: hsl(var(--muted-foreground)); font-size: .75rem; font-weight: 500; }
+.md-prose .chat-code figcaption button:hover { background: hsl(var(--secondary)); color: hsl(var(--foreground)); }
+.md-prose .chat-code figcaption button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+@media (pointer: coarse) { .md-prose .chat-code figcaption button { min-height: 2.75rem; } }
+.md-prose .chat-code pre { margin: 0; border-radius: 0; background: transparent; }
+.md-prose :is(.chat-code pre, .chat-table):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+
+.md-prose .chat-table { max-width: 100%; overflow-x: auto; margin: 1.1em 0; }
+.md-prose .chat-table table { display: table; overflow: visible; margin: 0; width: max-content; min-width: 100%; }
+.md-prose .chat-table td { max-width: 24rem; }
+
+.md-prose div.chat-math, .md-prose div.chat-tex { margin: 1em 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.md-prose .chat-tex { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .875em; white-space: pre-wrap; } /* slop-ok: prose CSS outside Tailwind repeats the font-mono stack */
+
+.chat-code :is(.hljs-comment, .hljs-quote) { color: hsl(var(--muted-foreground)); font-style: italic; }
+.chat-code :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-name) { color: hsl(var(--primary)); font-weight: 600; }
+.chat-code :is(.hljs-string, .hljs-regexp, .hljs-attr, .hljs-symbol, .hljs-addition) { color: hsl(var(--success-muted-foreground)); }
+.chat-code :is(.hljs-number, .hljs-meta, .hljs-variable, .hljs-template-variable, .hljs-attribute) { color: hsl(var(--info-muted-foreground)); }
+.chat-code :is(.hljs-title, .hljs-section) { font-weight: 650; }
+.chat-code .hljs-deletion { color: hsl(var(--destructive-muted-foreground)); }

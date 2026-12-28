@@ -1,0 +1,302 @@
+<script lang="ts">
+  /**
+   * One conversation: its messages, the answer as it arrives, and the composer. Without an id it is the new
+   * conversation; the first message creates it under an id made here, so an uncertain send is safe to repeat.
+   */
+  import ArrowDown from "@lucide/svelte/icons/arrow-down";
+  import List from "@lucide/svelte/icons/panel-left";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { untrack } from "svelte";
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
+  import { StateBlock } from "#lib/components/page/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { ApiError } from "#lib/api/client.ts";
+  import { chatApi, chatKeys, eventsUrl, type ConversationDetail, type FileRef, type Message, type Selection } from "#lib/api/chat.ts";
+  import { emptyRun, followRun, reduceRun, type RunState, type StreamState } from "#lib/chat/stream.ts";
+  import { resolveSelection } from "#lib/chat/selection.ts";
+  import { authStore } from "#lib/stores/auth.ts";
+  import { PRODUCT_NAME } from "#lib/product.ts";
+  import ChatComposer from "./ChatComposer.svelte";
+  import ChatMessage from "./ChatMessage.svelte";
+  import { reasonText } from "./text.ts";
+  import { chatUi } from "./state.svelte.ts";
+
+  let { id = null }: { id?: string | null } = $props();
+
+  const qc = useQueryClient();
+  const auth = $derived($authStore);
+  const may = $derived(auth.can("chat.use"));
+  const status = createQuery(() => ({ queryKey: chatKeys.status, queryFn: chatApi.status, enabled: may, retry: false, refetchOnWindowFocus: true }));
+  const on = $derived(!!status.data?.enabled);
+  const detail = createQuery(() => ({ queryKey: chatKeys.conversation(id ?? ""), queryFn: () => chatApi.get(id!), enabled: may && on && !!id, retry: false }));
+  const settings = createQuery(() => ({ queryKey: chatKeys.settings, queryFn: chatApi.settings, enabled: may && on && !id }));
+
+  const conversation = $derived(id ? detail.data?.conversation : undefined);
+  const run = $derived(id ? detail.data?.run ?? null : null);
+  const runId = $derived(run?.id ?? null);
+  const title = $derived(id ? conversation?.title || "New chat" : "New chat");
+  const missing = $derived(detail.error instanceof ApiError && detail.error.status === 404);
+
+  // --- the live answer ---------------------------------------------------
+  let live = $state.raw<{ run: string; state: RunState } | null>(null);
+  let connection = $state<StreamState>("live");
+  let announce = $state("");
+
+  $effect(() => {
+    const current = runId;
+    const at = id;
+    if (!current || !at) return;
+    return untrack(() => {
+      let state = emptyRun();
+      let frame = 0;
+      connection = "live";
+      let lost: ReturnType<typeof setTimeout> | undefined;
+      // A blink is not worth a sentence: it is said once the stream has been gone for a moment.
+      const connected = (next: StreamState) => {
+        clearTimeout(lost);
+        if (next === "live") connection = next;
+        else lost = setTimeout(() => (connection = next), 1500);
+      };
+      // At most one redraw a frame, however fast the words arrive.
+      const show = () => { frame = 0; live = { run: current, state }; };
+      const stop = followRun({
+        url: eventsUrl(current),
+        onState: connected,
+        onGone: () => void detail.refetch(),
+        onEvent: (event) => {
+          state = reduceRun(state, event);
+          if (state.done) { cancelAnimationFrame(frame); finish(at, state.done); }
+          else frame ||= requestAnimationFrame(show);
+        },
+      });
+      return () => { stop(); clearTimeout(lost); cancelAnimationFrame(frame); live = null; };
+    });
+  });
+
+  function finish(at: string, message: Message) {
+    qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => old && ({ ...old, run: null, messages: old.messages.map((m) => (m.id === message.id ? message : m)) }));
+    announce = message.status === "complete" ? "Answer finished" : "Answer ended";
+    void qc.invalidateQueries({ queryKey: chatKeys.all });
+  }
+
+  const messages = $derived.by<Message[]>(() => {
+    const stored = id ? detail.data?.messages ?? [] : [];
+    if (!run) return stored;
+    const parts = live?.run === run.id && live.state.lastId > 0 ? live.state.parts.filter(Boolean) : null;
+    return stored.map((m) => (m.id === run.message_id ? { ...m, status: "running", parts: parts ?? m.parts } : m));
+  });
+  const switched = $derived(!!live?.state.account && live.run === runId);
+
+  // --- who answers -------------------------------------------------------
+  let picked = $state<Selection | null>(null);
+  const selection = $derived(status.data ? resolveSelection(status.data, picked, conversation?.selection, messages.findLast((m) => m.selection)?.selection, id ? null : settings.data?.selection) : null);
+  async function select(next: Selection) {
+    picked = next;
+    if (!id) return;
+    await chatApi.update(id, { selection: next }).catch(() => {});
+    void qc.invalidateQueries({ queryKey: chatKeys.conversation(id) });
+  }
+  const SEARCH_KEY = "iris.chat.web-search";
+  let webSearch = $state((() => { try { return localStorage.getItem(SEARCH_KEY) !== "off"; } catch { return true; } })());
+  function setWebSearch(next: boolean) {
+    webSearch = next;
+    try { localStorage.setItem(SEARCH_KEY, next ? "on" : "off"); } catch { /* kept for this visit only */ }
+  }
+  const searching = (engine: string) => webSearch && !!status.data?.engines.find((e) => e.engine === engine)?.web_search;
+
+  // --- sending -------------------------------------------------------------
+  let busy = $state(false);
+  let failure = $state("");
+  /** The ids of a send that may or may not have arrived: the same words go again under the same ids. */
+  let pending: { signature: string; conversation: string; message: string } | null = null;
+  const words = (cause: unknown) => (cause instanceof ApiError && cause.code === "chat_run_active" ? "An answer is still running." : cause instanceof Error ? cause.message : "Could not send");
+
+  async function post(text: string, files: FileRef[], parent: string | null): Promise<boolean> {
+    if (!selection || busy) return false;
+    const chosen = selection;
+    const signature = JSON.stringify([id, parent, text, files.map((f) => f.id)]);
+    if (pending?.signature !== signature) pending = { signature, conversation: id ?? crypto.randomUUID(), message: crypto.randomUUID() };
+    const { conversation: at, message: clientId } = pending;
+    busy = true;
+    failure = "";
+    try {
+      if (!id) await chatApi.create(at, chosen);
+      const sent = await chatApi.send(at, { client_message_id: clientId, parent_id: parent, text, files: files.map((f) => f.id), selection: chosen, web_search: searching(chosen.engine) });
+      pending = null;
+      atEnd = true;
+      const now = new Date().toISOString();
+      qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => {
+        const kept = old?.messages ?? [];
+        const cut = kept.findIndex((m) => m.parent_id === parent);
+        return {
+          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true },
+          messages: [...(cut < 0 ? kept : kept.slice(0, cut)), sent.message, sent.answer],
+          run: sent.run,
+        };
+      });
+      void qc.invalidateQueries({ queryKey: chatKeys.all });
+      if (!id) await goto(resolve(`chat/${at}`), { reset: false });
+      return true;
+    } catch (cause) {
+      failure = `Not sent: ${words(cause)}`;
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+  const onsend = (text: string, files: FileRef[]) => post(text, files, messages.at(-1)?.id ?? null);
+  const onEdit = (message: Message, text: string) => post(text, message.files, message.parent_id);
+
+  async function retry(message: Message, other?: Selection) {
+    const chosen = other ?? selection;
+    if (!id || !chosen || busy) return;
+    busy = true;
+    failure = "";
+    try {
+      const sent = await chatApi.retry(id, message.id, { client_message_id: crypto.randomUUID(), selection: chosen, web_search: searching(chosen.engine) });
+      atEnd = true;
+      qc.setQueryData<ConversationDetail>(chatKeys.conversation(id), (old) => {
+        if (!old) return old;
+        const cut = old.messages.findIndex((m) => m.id === message.id);
+        return { ...old, messages: [...old.messages.slice(0, cut < 0 ? old.messages.length : cut), sent.answer], run: sent.run };
+      });
+      void qc.invalidateQueries({ queryKey: chatKeys.all });
+    } catch (cause) {
+      failure = `Not sent: ${words(cause)}`;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function branch(messageId: string) {
+    if (!id) return;
+    failure = "";
+    try {
+      const shown = await chatApi.branch(id, messageId);
+      qc.setQueryData(chatKeys.conversation(id), shown);
+    } catch (cause) {
+      failure = `Could not show that version: ${words(cause)}`;
+    }
+  }
+
+  async function stop() {
+    if (!run) return;
+    try { await chatApi.stop(run.id); }
+    catch (cause) { failure = `Could not stop: ${words(cause)}`; }
+  }
+
+  // --- scrolling -------------------------------------------------------------
+  let atEnd = $state(true);
+  let scroller = $state<HTMLElement>();
+  const toEnd = () => scroller?.scrollTo({ top: scroller.scrollHeight });
+  function onscroll() { atEnd = scroller!.scrollHeight - scroller!.scrollTop - scroller!.clientHeight < 40; }
+  /** Follows the answer while the reader is at its end; a reader who scrolled up is left where they are. */
+  function follow(node: HTMLElement) {
+    const box = node.parentElement!;
+    const observer = new ResizeObserver(() => { if (atEnd) box.scrollTop = box.scrollHeight; });
+    observer.observe(node);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }
+  $effect(() => { void id; untrack(() => { atEnd = true; picked = null; failure = ""; }); });
+
+  // --- module ---------------------------------------------------------------
+  let turning = $state(false);
+  let turnFailed = $state("");
+  async function turnOn() {
+    turning = true;
+    turnFailed = "";
+    try { await chatApi.setModule(true); await qc.invalidateQueries({ queryKey: chatKeys.all }); }
+    catch (cause) { turnFailed = `Not saved: ${words(cause)}`; }
+    turning = false;
+  }
+
+  let composer = $state<{ add: (files: File[]) => void }>();
+  let field = $state<HTMLTextAreaElement | null>(null);
+  let dragging = $state(false);
+  const ready = $derived(!!status.data?.enabled && !!status.data.available);
+  const fresh = $derived(!id);
+  const greeting = $derived.by(() => {
+    const hour = new Date().getHours();
+    const part = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+    const name = (auth.user?.name ?? "").split(/\s+/)[0];
+    return name ? `${part}, ${name}` : part;
+  });
+  $effect(() => { if (fresh && field && matchMedia("(pointer: fine)").matches) field.focus(); });
+
+  const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes("Files");
+</script>
+
+<svelte:head><title>{title} · {PRODUCT_NAME}</title></svelte:head>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -- dropping files is a shortcut; the Attach button does the same -->
+<div class="relative flex h-full min-h-0 min-w-0 flex-col"
+  ondragover={(event) => { if (hasFiles(event) && ready) { event.preventDefault(); dragging = true; } }}
+  ondragleave={(event) => { if (!(event.currentTarget as Node).contains(event.relatedTarget as Node | null)) dragging = false; }}
+  ondrop={(event) => { if (!hasFiles(event) || !ready) return; event.preventDefault(); dragging = false; composer?.add(Array.from(event.dataTransfer!.files)); }}>
+  <header class="flex min-h-13 shrink-0 items-center gap-2 px-3 pt-[env(safe-area-inset-top)] md:px-6">
+    <Button variant="ghost" size="icon" class="-ml-1 md:hidden pointer-coarse:h-11 pointer-coarse:w-11" aria-label="All conversations" onclick={() => (chatUi.list = true)}><List class="h-5 w-5" aria-hidden="true" /></Button>
+    <h1 class={["min-w-0 flex-1 truncate text-h3", fresh && "text-muted-foreground"]}>{title}</h1>
+  </header>
+
+  {#if !may}
+    <StateBlock state="denied" capability="chat.use" />
+  {:else if status.isError && !status.data}
+    <div class="px-4 md:px-6"><StateBlock state="error" message="Could not load the chat" cause={status.error} onRetry={() => void status.refetch()} /></div>
+  {:else if !status.data}
+    <div class="mx-auto w-full max-w-[75ch] px-4"><StateBlock state="loading" message="Loading the chat" rows={3} tail={false} /></div>
+  {:else if !status.data.enabled}
+    <StateBlock state="disabled" message="Chat is off" description={auth.can("settings.manage") ? "Turn it on to start a conversation." : "An owner or admin can turn it on."}>
+      {#snippet action()}
+        {#if auth.can("settings.manage")}<Button disabled={turning} onclick={turnOn}>Turn on chat</Button>{#if turnFailed}<p class="mt-2 text-body-sm text-destructive" role="alert">{turnFailed}</p>{/if}{/if}
+      {/snippet}
+    </StateBlock>
+  {:else if missing}
+    <StateBlock state="empty" message="This conversation does not exist" description="It may have been deleted.">
+      {#snippet action()}<Button variant="outline" href={resolve("chat")}>New chat</Button>{/snippet}
+    </StateBlock>
+  {:else}
+    {#if fresh}
+      <div class="min-h-0 flex-1"></div>
+      {#if ready}<p class="px-4 pb-6 text-center text-h1">{greeting}</p>{/if}
+    {:else}
+      <div bind:this={scroller} {onscroll} class="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]" data-testid="chat-scroll">
+        <div {@attach follow} class="mx-auto flex w-full max-w-[calc(75ch+2rem)] flex-col gap-5 px-4 pb-6 pt-2 text-body-lg">
+          {#if detail.isError && !detail.data}
+            <StateBlock state="error" message="Could not load this conversation" cause={detail.error} onRetry={() => void detail.refetch()} />
+          {:else if !detail.data}
+            <StateBlock state="loading" message="Loading the conversation" rows={3} tail={false} />
+          {/if}
+          {#each messages as message, i (message.id)}
+            <ChatMessage {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} />
+          {/each}
+          {#if switched}<p class="text-body-sm text-muted-foreground" role="status">The account reached its limit; another one answers.</p>{/if}
+          {#if run && connection === "reconnecting"}<p class="text-body-sm text-muted-foreground" role="status">Reconnecting…</p>{/if}
+        </div>
+      </div>
+    {/if}
+    <div class="relative mx-auto w-full max-w-[calc(75ch+2rem)] shrink-0 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:px-4">
+      {#if !fresh && !atEnd}
+        <Button variant="outline" size="icon" class="absolute -top-11 left-1/2 -translate-x-1/2 rounded-full shadow-pop pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Scroll to the latest message" onclick={() => { atEnd = true; toEnd(); }}><ArrowDown class="h-4 w-4" aria-hidden="true" /></Button>
+      {/if}
+      {#if ready}
+        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} onstop={run ? stop : undefined} {busy} {onsend} error={failure} />
+      {:else}
+        <div class="mb-4 flex flex-wrap items-center justify-center gap-3 rounded-lg bg-muted px-4 py-3 text-body" role="status">
+          <span>{reasonText(status.data.reason)}</span>
+          {#if status.data.reason === "no_account"}<a class="link" href={resolve("accounts")}>Open Accounts</a>
+          {:else if status.data.reason === "no_engine" || status.data.reason === "no_model"}<a class="link" href={resolve("engines")}>Open Engines</a>
+          {:else}<Button variant="outline" size="sm" onclick={() => void status.refetch()}>Retry</Button>{/if}
+        </div>
+        {#if run}<div class="mb-3 flex justify-center"><Button variant="outline" size="sm" onclick={stop}>Stop the answer</Button></div>{/if}
+      {/if}
+    </div>
+    {#if fresh}<div class="min-h-0 flex-[1.4]"></div>{/if}
+  {/if}
+
+  <p class="sr-only" role="status">{announce}</p>
+  {#if dragging}
+    <div class="pointer-events-none absolute inset-2 grid place-items-center rounded-xl border-2 border-dashed border-primary bg-background/90 text-h3">Drop files to attach them</div>
+  {/if}
+</div>

@@ -36,6 +36,7 @@
   import ReportsNavBadge from "./ReportsNavBadge.svelte";
   import ShellStatus from "./ShellStatus.svelte";
   import ThemeMenu from "./ThemeMenu.svelte";
+  import { useChatNav } from "./chat-nav.ts";
   import { usePlansNav } from "./plans-nav.ts";
   import { useBrowserNav } from "./browser-nav.ts";
   import { shellLayout } from "./shell.svelte";
@@ -47,9 +48,10 @@
   const rail = $derived(shellLayout.rail);
   const plansNav = usePlansNav();
   const browserNav = useBrowserNav();
+  const chatNav = useChatNav();
   // Engine-specific pages stay listed while their engine is off; the entry says so.
   const fleet = useFleetEngines();
-  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, browser: browserNav.visible }) || isActive(item, path);
+  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, browser: browserNav.visible, chat: chatNav.visible }) || isActive(item, path);
   const manual = navItem("manual");
   const account = navItem("account");
 
@@ -62,6 +64,9 @@
   let mark = $state<HTMLElement>();
   $effect(() => {
     void path;
+    // An entry that waits for its module's status pushes the ones below it down when it appears.
+    void chatNav.visible;
+    void plansNav.visible;
     void tick().then(() => nav?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }));
   });
 

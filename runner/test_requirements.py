@@ -37,6 +37,7 @@ DISTRIBUTION_FOR_IMPORT = {}
 # Entries no import in app.py names, each with the reason it is pinned anyway.
 UNIMPORTED_DISTRIBUTIONS = {
     "starlette": "FastAPI's ASGI layer, pinned so the version is ours to pick.",
+    "pypdf": "chat_extract.py imports it in a child process, for PDFs in chat turns.",
     "uvicorn": "the ASGI server entrypoint.sh execs: `uvicorn app:app`.",
 }
 

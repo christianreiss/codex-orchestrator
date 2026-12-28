@@ -26,6 +26,9 @@ drafts, `engines.py` the engine dispatch the drafts and Chatty share, and
 subprocess environment, how a failed probe is classified). The `Dockerfile`
 copies modules by name; `test_dockerfile_claims.py` fails when one is missing.
 
+`chat_app.py` is a second app in the same image (`entrypoint.sh chat`), with its
+own `chat_*.py` modules; see "Chat runner" in `docs/auth-runner.md`.
+
 ## Build
 
 ```bash

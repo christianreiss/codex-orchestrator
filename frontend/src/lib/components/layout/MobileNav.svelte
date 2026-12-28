@@ -26,6 +26,7 @@
   import ShellStatus from "./ShellStatus.svelte";
   import ThemeMenu from "./ThemeMenu.svelte";
   import { chattyDock } from "../chatty/dock.svelte";
+  import { useChatNav } from "./chat-nav.ts";
   import { usePlansNav } from "./plans-nav.ts";
   import { useBrowserNav } from "./browser-nav.ts";
 
@@ -39,7 +40,8 @@
   const fleet = useFleetEngines();
   const plansNav = usePlansNav();
   const browserNav = useBrowserNav();
-  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, browser: browserNav.visible }) || isActive(item, path);
+  const chatNav = useChatNav();
+  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, browser: browserNav.visible, chat: chatNav.visible }) || isActive(item, path);
   // Chatty is the one entry behind More that can wait for the operator.
   const chattyWaits = $derived(chattyDock.launcher?.mark === "needs-you");
   const primaryIds = new Set(MOBILE_NAV_PRIMARY.map((item) => item.id));

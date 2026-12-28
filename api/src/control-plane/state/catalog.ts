@@ -148,6 +148,13 @@ export const TABLE_POLICY = {
   chattyEvents: 'cold',
   chattyActions: 'owned',
   chattyConversations: 'owned',
+  // Messages are cold: histories never expire and would outgrow the owner's row budget.
+  chatConversations: 'owned',
+  chatMessages: 'cold',
+  chatRuns: 'owned',
+  chatFiles: 'owned',
+  chatMemories: 'owned',
+  chatUserSettings: 'owned',
   sessionHousekeepingReservations: 'owned',
   agentRebootHandoffs: 'owned',
   agentChatAttachments: 'owned',

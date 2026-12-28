@@ -120,7 +120,7 @@ COPY requirements.txt requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Runtime code belongs to root and must remain readable in a private checkout.
-COPY --chmod=0644 app.py assist.py claude.py codex.py engine_env.py engines.py no_tools.py probe_no_tools.py runner_engines.py grok.py kimi.py images.py network_policy.py chatty.py exec_process.py oauth_refresh.py login_app.py login_adapters.py websearch.py claude_stream.py /app/
+COPY --chmod=0644 app.py assist.py claude.py codex.py engine_env.py engines.py no_tools.py probe_no_tools.py probe_chat.py runner_engines.py grok.py kimi.py images.py network_policy.py chatty.py exec_process.py oauth_refresh.py login_app.py login_adapters.py websearch.py claude_stream.py chat_app.py chat_turn.py chat_engines.py chat_claude.py chat_codex.py chat_grok.py chat_kimi.py chat_process.py chat_events.py chat_mcp.py chat_sessions.py chat_attachments.py chat_extract.py chat_fetch.py /app/
 COPY --chmod=0755 entrypoint.sh /app/
 # The pinned Codex's model catalog without tools; also fails the build when a
 # new pin no longer knows one of the switches.
@@ -138,8 +138,10 @@ ENV RUNNER_KIMI_VERSION=${KIMI_VERSION}
 ENV RUNNER_REQUIRED_ENGINES=codex,claude,grok,kimi
 ENV PYTHONUNBUFFERED=1
 ENV RUNNER_HOME_PARENT=/dev/shm
+# A new `chat_sessions` volume takes its owner from this directory.
+RUN install -d -o nobody -g nogroup -m 0700 /sessions
 USER nobody
-RUN test -r /app/entrypoint.sh && test -x /app/entrypoint.sh && python -c "import app, login_app"
+RUN test -r /app/entrypoint.sh && test -x /app/entrypoint.sh && python -c "import app, login_app" && python -c "import chat_app, chat_claude, chat_codex, chat_grok, chat_kimi, pypdf"
 EXPOSE 8080
 
 ENTRYPOINT ["/app/entrypoint.sh"]

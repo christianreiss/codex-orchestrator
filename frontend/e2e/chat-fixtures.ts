@@ -1,0 +1,220 @@
+/**
+ * Iris Chat behind mocks, shaped like docs/chat.md "Console API". `chatFixture` gives the read-only defaults every
+ * spec sees; `chatServer` is a small stateful server for the chat specs, with the live stream in the test's hand.
+ */
+import type { Page, Route } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import type { ChatStatus, Conversation, ConversationDetail, Message, Part, Selection } from "../src/lib/api/chat";
+
+export const CHAT_ID = "11111111-1111-4111-8111-111111111111";
+export const OTHER_ID = "22222222-2222-4222-8222-222222222222";
+
+export const STATUS: ChatStatus = {
+  enabled: true, available: true, reason: null,
+  engines: [
+    {
+      engine: "claude", available: true, reason: null, images: true, documents: true, web_search: true,
+      models: [
+        { id: "claude-sonnet", label: "Sonnet 5.6", efforts: ["low", "medium", "high"], default_effort: "medium" },
+        { id: "claude-opus", label: "Opus 5.6", efforts: ["low", "medium", "high"], default_effort: "high" },
+      ],
+    },
+    { engine: "codex", available: true, reason: null, images: true, documents: false, web_search: true, models: [{ id: "gpt-terra", label: "GPT Terra", efforts: [], default_effort: null }] },
+  ],
+  default: { engine: "claude", model: "claude-sonnet", effort: "medium" },
+  limits: { text_chars: 100_000, files: 5, file_bytes: 10 * 1024 * 1024, accept: ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain"] },
+};
+
+const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+export const conversation = (id: string, title: string, extra: Partial<Conversation> = {}): Conversation => ({
+  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, ...extra,
+});
+export const userMessage = (id: string, parent: string | null, text: string, extra: Partial<Message> = {}): Message => ({
+  id, parent_id: parent, role: "user", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id], ...extra,
+});
+export const answerMessage = (id: string, parent: string, parts: Part[], extra: Partial<Message> = {}): Message => ({
+  id, parent_id: parent, role: "assistant", created_at: ago(0), status: "complete", parts, files: [],
+  selection: { engine: "claude", model: "claude-sonnet", effort: "medium" },
+  usage: { input_tokens: 1234, output_tokens: 321, cache_read_tokens: 1000, cache_write_tokens: null }, error: null, siblings: [id], ...extra,
+});
+
+export const ANSWER_TEXT = [
+  "A **systemd timer** is the usual choice: it survives reboots and logs to the journal.",
+  "",
+  "## The unit",
+  "",
+  "```ini",
+  "# /etc/systemd/system/backup.timer",
+  "[Timer]",
+  "OnCalendar=*-*-* 03:00",
+  "Persistent=true",
+  "```",
+  "",
+  "| Option | Meaning |",
+  "| --- | --- |",
+  "| `OnCalendar` | when it runs |",
+  "| `Persistent` | catches up a missed run |",
+  "",
+  "1. Enable it with `systemctl enable --now backup.timer`.",
+  "2. Check it with `systemctl list-timers`.",
+  "",
+  "A run takes $t = \\frac{s}{r}$ for size $s$ and rate $r$.",
+  "",
+  "<img src=\"https://tracker.example/pixel\">![a chart](https://tracker.example/chart.png)",
+].join("\n");
+
+export const DETAIL: ConversationDetail = {
+  conversation: conversation(CHAT_ID, "Nightly backups with systemd"),
+  messages: [
+    userMessage("m1", null, "How do I run a backup every night on Linux?"),
+    answerMessage("m2", "m1", [
+      { type: "thinking", text: "The user wants a nightly job.\nA timer is better than cron here." },
+      { type: "search", id: "s1", query: "systemd timer persistent", results: [{ url: "https://www.freedesktop.org/software/systemd/man/systemd.timer.html", title: "systemd.timer" }, { url: "https://wiki.archlinux.org/title/Systemd/Timers", title: "systemd/Timers" }] },
+      { type: "text", text: ANSWER_TEXT },
+    ]),
+  ],
+  run: null,
+};
+
+const LIST = [
+  conversation(CHAT_ID, "Nightly backups with systemd"),
+  conversation(OTHER_ID, "A letter to the landlord about the broken heating in the stairwell", { updated_at: ago(3) }),
+  conversation("33333333-3333-4333-8333-333333333333", "Trip to Lisbon", { pinned: true, updated_at: ago(8) }),
+];
+export const MEMORIES = { memories: [
+  { id: "mem-1", text: "Works with Linux and prefers short answers.", source: "user", created_at: ago(2) },
+  { id: "mem-2", text: "Lives in Hamburg.", source: "chat", created_at: ago(1) },
+] };
+export const SETTINGS = { instructions: "Answer briefly.", memory_enabled: true, selection: null as Selection | null };
+
+export function chatFixture(pathname: string): unknown {
+  if (pathname === "/admin/chat/status") return STATUS;
+  if (pathname === "/admin/chat/conversations") return { conversations: LIST, next_cursor: null };
+  if (pathname === `/admin/chat/conversations/${CHAT_ID}`) return DETAIL;
+  if (pathname === "/admin/chat/memories") return MEMORIES;
+  if (pathname === "/admin/chat/settings") return SETTINGS;
+  return undefined;
+}
+
+export const sse = (events: Array<[number, string, unknown]>) => events.map(([id, event, data]) => `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+
+export interface ChatServer {
+  status: ChatStatus;
+  details: Record<string, ConversationDetail>;
+  /** Every change the page asked for, in order. */
+  calls: Array<{ method: string; path: string; body: any }>;
+  /** `Last-Event-ID` of every request for a live answer. */
+  streams: Array<string | null>;
+  /** Answers the next (or the waiting) request for the live answer with these events. */
+  feed: (body: string) => Promise<void>;
+  /** Forgets the requests of a page that is about to be left, so `feed` cannot answer one nobody reads. */
+  leave: () => void;
+}
+
+export async function chatServer(page: Page, initial: { details?: Record<string, ConversationDetail>; status?: ChatStatus } = {}): Promise<ChatServer> {
+  const waiting: Route[] = [];
+  const ready: string[] = [];
+  const answer = (route: Route, body: string) => route.fulfill({ contentType: "text/event-stream", body }).catch(() => {});
+  let next = 0;
+  const server: ChatServer = {
+    status: initial.status ?? STATUS,
+    details: structuredClone(initial.details ?? { [CHAT_ID]: DETAIL }),
+    calls: [],
+    streams: [],
+    leave: () => { waiting.length = 0; },
+    async feed(body) {
+      // Like the server: what `done` carries is stored before anyone reads the conversation again.
+      const done = /event: done\ndata: (.*)/.exec(body);
+      if (done) {
+        const message = JSON.parse(done[1]!).message as Message;
+        const detail = Object.values(server.details).find((d) => d.run);
+        if (detail) {
+          detail.messages = detail.messages.map((m) => (m.id === detail.run!.message_id ? { ...message, id: m.id, parent_id: m.parent_id, siblings: m.siblings } : m));
+          detail.run = null;
+        }
+      }
+      const route = waiting.shift();
+      if (route) await answer(route, body);
+      else ready.push(body);
+    },
+  };
+  await page.route("**/admin/chat/runs/*/events", async (route) => {
+    server.streams.push(route.request().headers()["last-event-id"] ?? null);
+    const body = ready.shift();
+    if (body !== undefined) await answer(route, body);
+    else waiting.push(route);
+  });
+  const PNG = readFileSync("static/chat-icon-180.png");
+  await page.route("**/admin/chat/files/*", (route) => (route.request().method() === "DELETE" ? route.fallback() : route.fulfill({ contentType: "image/png", body: PNG })));
+  await page.route(/\/admin\/chat\/(?!runs\/[^/]+\/events)[^?]*(\?.*)?$/, async (route) => {
+    const request = route.request();
+    if (!request.headers().accept?.includes("application/json")) return route.fallback();
+    const url = new URL(request.url());
+    const path = url.pathname.replace("/admin/chat", "");
+    const method = request.method();
+    const ok = (data: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
+    const fail = (status: number, code: string, message: string) => ok({ status: "error", code, message }, status);
+    let body: any;
+    try { body = request.postDataJSON(); } catch { body = undefined; }
+    if (method !== "GET") server.calls.push({ method, path, body });
+    if (path === "/status") return ok(server.status);
+    if (path === "/conversations" && method === "GET") {
+      const query = url.searchParams.get("query")?.toLowerCase() ?? "";
+      const archived = url.searchParams.get("archived") === "1";
+      const known = Object.values(server.details).map((d) => d.conversation);
+      return ok({ conversations: known.filter((c) => c.archived === archived && c.title.toLowerCase().includes(query)), next_cursor: null });
+    }
+    if (path === "/conversations") {
+      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null }), messages: [], run: null };
+      return ok(server.details[body.id].conversation);
+    }
+    const match = /^\/conversations\/([^/]+)(\/.*)?$/.exec(path);
+    if (match) {
+      const detail = server.details[match[1]];
+      if (!detail) return fail(404, "not_found", "Not found");
+      const rest = match[2] ?? "";
+      if (!rest && method === "GET") return ok(detail);
+      if (!rest && method === "PATCH") { Object.assign(detail.conversation, body); return ok(detail.conversation); }
+      if (!rest && method === "DELETE") { delete server.details[match[1]]; return ok({ deleted: true }); }
+      const running = (parent: string, selection: Selection) => {
+        const run = `run-${++next}`;
+        const reply = answerMessage(`a-${next}`, parent, [], { status: "running", selection, usage: null });
+        return { run: { id: run, message_id: reply.id, status: "running" as const, started_at: new Date().toISOString() }, reply };
+      };
+      if (rest === "/messages") {
+        const question = userMessage(`u-${next + 1}`, body.parent_id, body.text, { files: body.files.map((id: string) => ({ id, name: "photo.png", media_type: "image/png", size_bytes: 10 })) });
+        const replaced = detail.messages.findIndex((m) => m.parent_id === body.parent_id);
+        if (replaced >= 0) question.siblings = [detail.messages[replaced].id, question.id];
+        const { run, reply } = running(question.id, body.selection);
+        detail.messages = [...(replaced >= 0 ? detail.messages.slice(0, replaced) : detail.messages), question, reply];
+        detail.run = run;
+        detail.conversation.title ||= body.text.slice(0, 40);
+        return ok({ message: question, answer: reply, run }, 202);
+      }
+      const retry = /^\/messages\/([^/]+)\/retry$/.exec(rest);
+      if (retry) {
+        const index = detail.messages.findIndex((m) => m.id === retry[1]);
+        const old = detail.messages[index];
+        const { run, reply } = running(old.parent_id!, body.selection);
+        reply.siblings = [old.id, reply.id];
+        detail.messages = [...detail.messages.slice(0, index), reply];
+        detail.run = run;
+        return ok({ answer: reply, run }, 202);
+      }
+      if (rest === "/branch") {
+        const index = detail.messages.findIndex((m) => m.siblings.includes(body.message_id));
+        const current = detail.messages[index];
+        const other = userMessage(body.message_id, current.parent_id, "How do I run a backup every night on Linux?", { siblings: current.siblings });
+        detail.messages = [...detail.messages.slice(0, index), other, answerMessage(`old-${other.id}`, other.id, [{ type: "text", text: "The first answer." }])];
+        return ok(detail);
+      }
+    }
+    if (/^\/runs\/[^/]+\/stop$/.test(path)) return ok({ stopped: true });
+    if (path === "/files" && url.searchParams.get("name")?.endsWith(".zip")) return fail(422, "unsupported_file", "The chat cannot read this kind of file.");
+    if (path === "/files") return ok({ id: `file-${++next}`, name: url.searchParams.get("name"), media_type: request.headers()["content-type"], size_bytes: 10 });
+    if (path === "/memories" || path.startsWith("/memories/")) return ok(MEMORIES);
+    if (path === "/settings") return ok(SETTINGS);
+    return ok({});
+  });
+  return server;
+}

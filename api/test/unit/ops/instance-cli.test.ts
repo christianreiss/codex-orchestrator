@@ -553,12 +553,15 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     expect(readFileSync(join(f.repo, '.env'), 'utf8')).toBe(env);
   }, 130000);
 
-  it('finishes the install when only console sign-in cannot start', () => {
+  it('finishes the install when only console sign-in or the chat cannot start', () => {
     const f = fixture();
     const setup = ['setup', '--only', 'apptier', '--non-interactive'];
     const r = f.run(setup, { UP_FAILS_FOR: 'auth-login' });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain('docker compose logs auth-login');
+    const chat = f.run(setup, { UP_FAILS_FOR: 'chat-runner' });
+    expect(chat.status, chat.stderr).toBe(0);
+    expect(chat.stderr).toContain('docker compose logs chat-runner');
     expect(f.run(setup, { UP_FAILS_FOR: 'media-worker' }).status).not.toBe(0);
   });
 
@@ -570,7 +573,7 @@ else: print('{"ok":true,"checks":[]}\\n200', end='')
     const r = f.run(['setup', '--only', 'dataroot', '--non-interactive', '--data-root', root]);
     expect(r.status).toBe(1);
     const quoted = root.replace(' ', '\\ ');
-    expect(r.stderr).toContain(`sudo chown -R 10001:10001 ${['slop', 'transfers', 'agent-chat', 'advisor', 'board-exports', '.control-plane-owner.lock']
+    expect(r.stderr).toContain(`sudo chown -R 10001:10001 ${['slop', 'transfers', 'agent-chat', 'chat', 'advisor', 'board-exports', '.control-plane-owner.lock']
       .map(name => `${quoted}/store/${name}`).join(' ')}\n`);
     expect(envValue(f, 'DATA_ROOT')).toBe(root);
     expect(existsSync(join(root, 'backups'))).toBe(false);

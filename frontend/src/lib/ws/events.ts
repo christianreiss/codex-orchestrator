@@ -187,6 +187,11 @@ export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
   chattyConversations: ["chatty.changed"],
   chattyRuns: ["chatty.changed"],
   chattyActions: ["chatty.changed"],
+  chatConversations: ["chat.changed"],
+  chatRuns: ["chat.changed"],
+  chatFiles: ["chat.changed"],
+  chatMemories: ["chat.changed"],
+  chatUserSettings: ["chat.changed"],
   feedbackItems: ["feedback.changed"],
   feedbackPipeline: ["feedback.changed"],
   // Plans (card #2)
@@ -221,6 +226,8 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   'feedback.changed': [['feedback'], ['agents']],
   "chatty.settings": [["chatty"]],
   "chatty.changed": [["chatty"]],
+  "chat.changed": [["chat"]],
+  "chat.module": [["chat"]],
  "host.daemon.changed": [["host-daemons"], ["daemon-sessions"], ["topology"], ["advisor"]],
  "host.daemon.configured": [["host-daemons"]],
  "host.daemon.start_requested": [["host-daemons"], ["daemon-sessions"]],
@@ -371,7 +378,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "companion.devices.changed": [["companion-devices"]],
   "quota.policy.updated": [["settings", "quota-policy"], ["accounts"]],
   // A CVP change opens or closes the Mythos model gate: the picker model-defaults, policy and tier data follow.
-  "accounts.updated": [["accounts"], ["accounts", "policy"], ["accounts", "scopes"], ["overview"], ["hosts"], ["settings", "model-defaults"], ["settings", "model-policy"], ["settings", "model-tiers"]],
+  "accounts.updated": [["accounts"], ["accounts", "policy"], ["accounts", "scopes"], ["overview"], ["hosts"], ["settings", "model-defaults"], ["settings", "model-policy"], ["settings", "model-tiers"], ["chat", "status"]],
   // Sessions stopped at a usage limit: the Accounts section and the Needs you row of Overview.
   "quota.stops.changed": [["quota-stops"]],
   "quota.stop.manual": [["quota-stops"]],
@@ -382,7 +389,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "quota.pace.updated": [["accounts", "pace"]],
   "host.spawn.state_changed": [["settings", "host-spawn"], ["hosts"]],
   "server_retention.changed": [["settings", "server-retention"]],
-  "settings.changed": [["browser"], ["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
+  "settings.changed": [["browser"], ["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["chat", "status"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
   // Fleet engine master switch. Settings covers the switch rows and the
   // exposed API surfaces; hosts, overview, accounts, setup, messaging and the
   // runner card all render per-engine state that the switch suspends.
@@ -394,6 +401,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
     ["setup"],
     ["agent-messaging"],
     ["runner"],
+    ["chat", "status"],
   ],
 
   // Agent portal controls live under Settings.

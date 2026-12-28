@@ -125,6 +125,10 @@ const schema = z
     // folder its host socket appears in. Compose sets neither; the defaults fit.
     BROWSER_LOCAL_URL: z.string().optional(),
     BROWSER_HOST_SOCKET: z.string().optional(),
+    // Iris Chat runner sidecar (docs/chat.md). It takes AUTH_RUNNER_SHARED_SECRET.
+    // CHAT_TOOLS_URL is how that sidecar reaches this API's /internal/chat/mcp.
+    CHAT_RUNNER_URL: z.string().optional(),
+    CHAT_TOOLS_URL: z.string().default('http://api:8080/internal/chat/mcp'),
 
     // Gateway upstream source (real provider API keys). Bodies up to
     // REPLAY_BYTES are buffered so failover can resend them; larger multipart

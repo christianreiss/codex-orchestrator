@@ -13,6 +13,7 @@ import { registerServerRetentionRoutes } from './server-retention.js';
 import { registerEngineDestroyRoutes } from './engine-destroy.js';
 import { registerCxxUpdateRoutes } from './cxx-update.js';
 import { registerAdminChattyRoutes } from './admin/chatty/index.js';
+import { registerAdminChatRoutes } from './admin/chat/index.js';
 import { registerHostDaemonRoutes } from './host-daemon.js';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/client.js';
@@ -151,6 +152,7 @@ export async function registerAllRoutes(app: FastifyInstance, ctx: RouteContext)
   await registerAdminBoardRoutes(app, ctx);
   await registerAdminManualRoutes(app, ctx);
   await registerAdminChattyRoutes(app, ctx);
+  await registerAdminChatRoutes(app, ctx);
 
   // SPA fallback last (catches HTML GET /admin/* that didn't match a JSON
   // route). registerStaticAdminRoutes installs its own setNotFoundHandler

@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS browser_tasks (
  PRIMARY KEY (id),
  KEY idx_browser_tasks_status (status, updated_at),
  KEY idx_browser_tasks_host (host_id, status)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET @browser_access_exists = (SELECT COUNT(*) FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'hosts' AND column_name = 'browser_access');

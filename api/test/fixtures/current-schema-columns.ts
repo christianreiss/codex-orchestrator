@@ -398,5 +398,22 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
       throw new Error(`Migration 0231 must declare ${table}.${column}; cannot project the bootstrap schema`);
     tables.get(table)!.add(column);
   }
+  // Migration 0233 creates browser_tasks and adds the host's own browser switch.
+  const browser = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0233_browser.sql'), 'utf8');
+  if (!browser.includes("'ALTER TABLE hosts ADD COLUMN browser_access TINYINT(1) NOT NULL DEFAULT 1'"))
+    throw new Error('Migration 0233 must declare hosts.browser_access; cannot project the bootstrap schema');
+  tables.get('hosts')!.add('browser_access');
+  const taskTable = /CREATE TABLE IF NOT EXISTS browser_tasks \(([\s\S]*?)\n\) ENGINE/.exec(browser)?.[1] ?? '';
+  const taskColumns = [...taskTable.matchAll(/^\s+([a-z_]+)\s+(?:char|varchar|int|bigint)\b/gim)].map((m) => m[1]!);
+  if (taskColumns.length !== 13)
+    throw new Error('Migration 0233 browser_tasks inventory changed; cannot project the bootstrap schema');
+  tables.set('browser_tasks', new Set(taskColumns));
+  // Migration 0234 creates the six Iris Chat tables.
+  const chat = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0234_chat.sql'), 'utf8');
+  const chatTables = [...chat.matchAll(/CREATE TABLE IF NOT EXISTS (chat_[a-z_]+) \(([\s\S]*?)\n\) ENGINE/g)];
+  if (chatTables.length !== 6)
+    throw new Error('Migration 0234 table inventory changed; cannot project the bootstrap schema');
+  for (const [, table, body] of chatTables)
+    tables.set(table!, new Set([...body!.matchAll(/^\s+([a-z_]+)\s+(?:char|varchar|bigint|longtext|tinyint|json)\b/gim)].map((m) => m[1]!)));
   return tables;
 }
