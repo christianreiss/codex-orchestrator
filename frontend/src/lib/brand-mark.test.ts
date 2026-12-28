@@ -41,6 +41,11 @@ function pathGeometry(svg: string): string[] {
   return [...svg.matchAll(/<path\b[^>]*\bd="([^"]+)"[^>]*>/g)].map((match) => match[1] ?? "");
 }
 
+/** Every colour of the drawing in its order; the bands run from the outside in. */
+function inks(svg: string): string[] {
+  return [...svg.matchAll(/(?:stroke|fill)="(#[0-9A-Fa-f]{3,6})"/g)].map((match) => (match[1] ?? "").toUpperCase());
+}
+
 function circleGeometry(svg: string): string[] {
   return [...svg.matchAll(/<circle\b[^>]*>/g)].map((match) => {
     const tag = match[0];
@@ -49,7 +54,7 @@ function circleGeometry(svg: string): string[] {
   });
 }
 
-describe("Switchyard brand mark", () => {
+describe("Iris brand mark", () => {
   it("replaces every placeholder letter/tile with the shared component", () => {
     for (const path of SURFACES) {
       const contents = source(path);
@@ -79,8 +84,9 @@ describe("Switchyard brand mark", () => {
     ] as const) {
       assert.match(contents, /viewBox="0 0 32 32"/, `${name} viewBox`);
       assert.doesNotMatch(contents, /<text\b/i, `${name} must not fall back to a letter glyph`);
-      assert.equal(pathGeometry(contents).length, 3, `${name} rail geometry`);
-      assert.equal(circleGeometry(contents).length, 2, `${name} persona nodes`);
+      assert.equal(pathGeometry(contents).length, 6, `${name}: five bands and the lid`);
+      assert.equal(circleGeometry(contents).length, 1, `${name}: the pupil`);
+      assert.deepEqual(inks(contents), inks(favicon), `${name}: the mark's own colours`);
     }
 
     assert.deepEqual(pathGeometry(favicon), pathGeometry(component));

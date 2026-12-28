@@ -253,13 +253,29 @@ function cellHtml(text: string): string {
   return escapeHtml(text).replace(/[^\x00-\x7f]/g, (ch) => `<span class="cell${/[│╭╮╰╯├┤]/.test(ch) ? " tall" : ""}">${ch}</span>`);
 }
 
-/** SGR subset the boot screen emits: reset, bold, and 24-bit foregrounds. */
+/** The Iris mark's half blocks, painted as two halves of a full cell so that the rows join as in a terminal. */
+function blockHtml(text: string, ink: string, ground: string): string {
+  return [...text].map((ch) => {
+    const [top, bottom] = ch === "▀" ? [ink, ground] : ch === "▄" ? [ground, ink] : [ink, ink];
+    return `<span class="block" style="background:linear-gradient(${top} 50%,${bottom} 50%)"></span>`;
+  }).join("");
+}
+
+/** SGR subset the boot screen emits: reset, bold, and 24-bit colours. */
 function ansiToHtml(ansi: string): string {
   let bold = false;
   let color: string | null = null;
+  let ground: string | null = null;
   let html = "";
   const span = (text: string) => {
     if (!text) return;
+    // Only the mark uses these halves; the quota bars' own blocks stay glyphs.
+    if (/[▀▄]/.test(text) || (/^[█ ]+$/.test(text) && !color)) {
+      for (const run of text.split(/([▀▄█]+)/)) {
+        html += /^[▀▄█]/.test(run) ? blockHtml(run, color ?? "hsl(180 10% 92%)", ground ?? "transparent") : cellHtml(run);
+      }
+      return;
+    }
     const style = [color ? `color:${color}` : "", bold ? "font-weight:700" : ""].filter(Boolean).join(";");
     html += style ? `<span style="${style}">${cellHtml(text)}</span>` : cellHtml(text);
   };
@@ -275,9 +291,13 @@ function ansiToHtml(ansi: string): string {
       if (code === 0) {
         bold = false;
         color = null;
+        ground = null;
       } else if (code === 1) bold = true;
       else if (code === 38 && codes[j + 1] === 2) {
         color = `rgb(${codes[j + 2]},${codes[j + 3]},${codes[j + 4]})`;
+        j += 4;
+      } else if (code === 48 && codes[j + 1] === 2) {
+        ground = `rgb(${codes[j + 2]},${codes[j + 3]},${codes[j + 4]})`;
         j += 4;
       }
     }
@@ -324,6 +344,7 @@ body{font-family:"Hanken Grotesk",sans-serif;display:grid;place-items:center;ove
 pre{font-family:"JetBrains Mono",monospace;font-size:16px;line-height:1.5;color:hsl(180 10% 92%);font-variant-ligatures:none}
 .cell{display:inline-block;width:1ch;text-align:center;overflow:visible;white-space:pre}
 .tall{transform:scaleY(1.25)}
+.block{display:inline-block;width:1ch;height:1.5em;vertical-align:top}
 .prompt{color:#34d399;font-weight:700}.path{color:#60a5fa}.dollar{color:#8b90a5}.dim{color:#8b90a5}
 </style></head><body>
 ${shot.android ? inner : `<div class="window">
@@ -349,7 +370,7 @@ async function compose(browser: Browser, shot: Shot, raw: Capture | null): Promi
   } else if (shot.terminal) {
     // One canvas for all four cards, a little larger than the tallest: they stand in pairs at half the page's width.
     width = 1060;
-    height = 780;
+    height = 1020; // the Iris mark adds nine rows
     inner = terminalHtml(shot.terminal);
   } else {
     width = raw!.width + 160;

@@ -351,10 +351,11 @@ func preview(engine, scene string, minimal bool) {
 		in.QuotaRows[0].ProjectionTone = cdx.ToneWarn
 		in.ResultLabel, in.ResultTone = "Quota forecast crosses the limit before reset; advisory only.", cdx.ToneWarn
 	}
+	in.Logo = scene != "status-red" // every other scene is a launch
 	if engine == "grok" || engine == "kimi" {
 		// Grok and Kimi render through terminalui directly, as their real
 		// wrappers do; without this Kimi fell through to the Codex card.
-		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone, WrapperTarget: in.WrapperTarget, EngineVersion: version, HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts, QuotaWarn: in.QuotaWarn, QuotaHot: in.QuotaHot, QuotaBlock: in.QuotaBlock, NeedsYou: in.NeedsYou}
+		input := terminalui.ScreenInput{Prefix: prefix, EngineName: engine, WrapperVersion: in.WrapperVersion, WrapperTone: in.WrapperTone, WrapperTarget: in.WrapperTarget, EngineVersion: version, HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, Dots: in.Dots, SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote, ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, QuotaAccounts: in.QuotaAccounts, QuotaWarn: in.QuotaWarn, QuotaHot: in.QuotaHot, QuotaBlock: in.QuotaBlock, NeedsYou: in.NeedsYou, Logo: in.Logo}
 		if engine == "kimi" {
 			input.QuotaRows = in.QuotaRows
 		}
@@ -376,7 +377,7 @@ func preview(engine, scene string, minimal bool) {
 			HostFQDN: in.HostFQDN, Insecure: in.Insecure, Model: model, Effort: in.Effort, APICalls: in.APICalls,
 			NeedsYou: in.NeedsYou, Dots: in.Dots, QuotaRows: in.QuotaRows, QuotaWarn: in.QuotaWarn, QuotaHot: in.QuotaHot, QuotaBlock: in.QuotaBlock, QuotaAccounts: in.QuotaAccounts,
 			SessionRows: in.SessionRows, Concurrent: in.Concurrent, ConcurrentNote: in.ConcurrentNote,
-			ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, BypassPermissions: scene == "security",
+			ResultLabel: in.ResultLabel, ResultTone: in.ResultTone, BypassPermissions: scene == "security", Logo: in.Logo,
 		}
 		if minimal {
 			clx.PrintMinimalScreen(os.Stdout, input)

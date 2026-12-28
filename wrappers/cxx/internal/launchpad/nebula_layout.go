@@ -16,6 +16,7 @@ import (
 type nebStage struct {
 	x0, y0  int // screen position of the body's top-left cell
 	w, body int // stage width and body rows
+	logo    int // screen row of the Iris mark above the title, -1 without one
 	title   int // screen row of the title
 	foot    int // screen row of the footer's first line
 }
@@ -23,8 +24,18 @@ type nebStage struct {
 func (p *picker) stageGeometry() nebStage {
 	w := min(132, p.width-2)
 	body := min(22, p.height-2-footerRows)
-	top := max(0, (p.height-(2+body+footerRows))/3)
-	return nebStage{x0: (p.width - w) / 2, y0: top + 2, w: w, body: body, title: top, foot: top + 2 + body}
+	// With several engines the mark is the compass's centre (hubScene). One
+	// engine's centre holds words, so the mark stands above the title there,
+	// on a screen that has the rows to spare.
+	logo, rows := -1, 0
+	if p.nebulaCross() && p.height >= logoRows+2+body+footerRows {
+		rows = logoRows
+	}
+	top := max(0, (p.height-(rows+2+body+footerRows))/3)
+	if rows > 0 {
+		logo, top = top, top+rows
+	}
+	return nebStage{x0: (p.width - w) / 2, y0: top + 2, w: w, body: body, logo: logo, title: top, foot: top + 2 + body}
 }
 
 type point struct{ x, y int }
@@ -57,8 +68,8 @@ type threadCell struct {
 	glyph string
 }
 
-// hubScene is the engine compass: one block of text per engine around a centre
-// star, faint model trees below the blocks, a cloud behind each engine and
+// hubScene is the engine compass: one block of text per engine around the Iris
+// mark, faint model trees below the blocks, a cloud behind each engine and
 // a filament from the star to each block. The single engine's model clouds
 // are cloud_scene.go.
 type hubScene struct {

@@ -44,6 +44,7 @@ type ScreenInput struct {
 	ResultTone  Tone
 	ActionPath  string // printed whole after the card; see terminalui.ScreenInput
 	Theme       string
+	Logo        bool // the Iris mark above the card; see terminalui.ScreenInput
 
 	Launch LaunchInfo
 }
@@ -80,6 +81,7 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		ResultTone:     in.ResultTone,
 		ActionPath:     in.ActionPath,
 		Theme:          in.Theme,
+		Logo:           in.Logo,
 		Launch:         in.Launch,
 	}
 }

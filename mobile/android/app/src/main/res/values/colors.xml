@@ -1,5 +1,7 @@
 <resources>
-    <!-- The splash (its night value in values-night) is the surface of Palette; brand is the ground of the launcher icon and the colour of notifications. -->
+    <!-- The splash (its night value in values-night) is the surface of Palette; brand is the colour of notifications. -->
     <color name="splash_background">#FFFFFF</color>
     <color name="brand">#165A43</color>
+    <!-- The ground of the Iris mark (frontend/static/favicon.svg). -->
+    <color name="mark_ground">#0F141B</color>
 </resources>

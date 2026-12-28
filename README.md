@@ -1,3 +1,5 @@
+<p align="center"><img src="frontend/static/favicon.svg" width="112" height="112" alt="The Iris mark: a rainbow over a bright pupil"></p>
+
 <h1 align="center">Iris Fleet</h1>
 
 <p align="center">
@@ -221,8 +223,8 @@ Details: [Codex](docs/interface-cdx.md#live-switching-by-restart-cdx) ·
 ### Every launch is a health check
 
 <p align="center">
-  <img src="docs/img/cdx-launch.png" width="49%" alt="The start screen of cdx: ready, with host, account, model, two quota bars and the versions">
-  <img src="docs/img/clx-launch.png" width="49%" alt="The start screen of clx: ready, with host, account, model, two quota bars and the versions">
+  <img src="docs/img/cdx-launch.png" width="49%" alt="The start screen of cdx under the Iris mark: ready, with host, account, model, two quota bars and the versions">
+  <img src="docs/img/clx-launch.png" width="49%" alt="The start screen of clx under the Iris mark: ready, with host, account, model, two quota bars and the versions">
 </p>
 
 Type `cdx`, `clx`, `cgx` or `ckx`. The wrapper picks an account, fetches the
@@ -237,8 +239,8 @@ found and starts the engine. MCP servers and settings of your own stay.
 <summary><b>The start screens of Grok Build and Kimi Code</b></summary>
 
 <p align="center">
-  <img src="docs/img/cgx-launch.png" width="49%" alt="The start screen of cgx: ready, with host, account, model, the weekly quota bar and the versions">
-  <img src="docs/img/ckx-launch.png" width="49%" alt="The start screen of ckx: ready, with host, account, model, four quota bars and the versions">
+  <img src="docs/img/cgx-launch.png" width="49%" alt="The start screen of cgx under the Iris mark: ready, with host, account, model, the weekly quota bar and the versions">
+  <img src="docs/img/ckx-launch.png" width="49%" alt="The start screen of ckx under the Iris mark: ready, with host, account, model, four quota bars and the versions">
 </p>
 
 </details>

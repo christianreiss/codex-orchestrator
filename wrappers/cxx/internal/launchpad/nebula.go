@@ -14,7 +14,7 @@ import (
 )
 
 // The nebula is the launchpad's truecolor skin: no boxes, every engine a
-// soft cloud of light in its own colour, joined to a centre star by thin
+// soft cloud of light in its own colour, joined to the Iris mark by thin
 // filaments, under a sparse sky. Text is placed first; every cell it leaves
 // without a background then takes its colour from the field, so the clouds
 // lie behind the words and never stamp rectangles around them.
@@ -182,6 +182,7 @@ type canvas struct {
 	text       []bool
 	solid      []bool
 	dim        []float64
+	marks      map[int]logoCell // the Iris mark, blended into the light behind it
 	layerDim   float64
 	w, h       int
 	clipTop    int
@@ -286,12 +287,6 @@ func (c *canvas) nearText(x, y, d int) bool {
 		}
 	}
 	return false
-}
-
-func (c *canvas) mark(x, y int) {
-	if x >= 0 && y >= 0 && x < c.w && y < c.h {
-		c.text[y*c.w+x] = true
-	}
 }
 
 // nebulaFrame is a composed frame before the sky: the words on the canvas, the
@@ -414,8 +409,7 @@ func (p *picker) composeNebula() nebulaFrame {
 		f.clouds = append(f.clouds, halo)
 		sx, sy := st.x0+hub.star.x+hubOff.x, st.y0+hub.star.y+hubOff.y
 		if sy >= cv.clipTop && sy < cv.clipBottom && cv.layer(hubAlpha) {
-			cv.glyph(sx, sy, "●", nebText.Mix(rgb{R: 255, G: 255, B: 255}, 0.4), true)
-			cv.mark(sx, sy)
+			cv.logo(sx, sy-1, hubAlpha)
 		}
 	}
 	if cam > 0 {
@@ -470,6 +464,9 @@ func (p *picker) composeNebula() nebulaFrame {
 
 	// HUD: the title and the footer stay put while the camera moves.
 	cv.clipTop, cv.clipBottom = 0, p.height
+	if st.logo >= 0 {
+		cv.logo(st.x0+st.w/2, st.logo, 1)
+	}
 	cv.put(st.x0+max(0, (st.w-ansi.StringWidth("cxx  /  L A U N C H P A D"))/2), st.title, p.nebulaTitle(t))
 	for i, line := range p.footerLines(st.w) {
 		cv.put(st.x0+max(0, (st.w-ansi.StringWidth(line))/2), st.foot+i, line)

@@ -89,6 +89,11 @@ func (p *picker) paintSky(cv *canvas, f *field, pills []pill, t float64, hubOff 
 			}
 			top, _ := f.atF(float64(x)+0.5, float64(y)+0.25)
 			bottom, density := f.atF(float64(x)+0.5, float64(y)+0.75)
+			if l, ok := cv.marks[y*cv.w+x]; ok {
+				tc, bc := top.Mix(l.top.C, l.top.A*l.alpha).RGBA(), bottom.Mix(l.bottom.C, l.bottom.A*l.alpha).RGBA()
+				*cell = uv.Cell{Content: "▀", Width: 1, Style: uv.Style{Fg: tc, Bg: bc}}
+				continue
+			}
 			bg := top.Mix(bottom, 0.5)
 			for _, pl := range pills {
 				if y == pl.y && x >= pl.x && x < pl.x+pl.w {

@@ -6,7 +6,7 @@
         "Icon": "security-medium",
         "Authors": [{ "Name": "Iris" }],
         "License": "MIT",
-        "Version": "1.0.1",
+        "Version": "1.0.2",
         "Category": "System Information",
         "EnabledByDefault": true
     },

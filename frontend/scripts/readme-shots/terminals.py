@@ -93,7 +93,7 @@ def screen_input(engine, wrapper, runner):
         "SessionRows": [{"Label": label, "Count": count} for label, count in sessions],
         "ResultLabel": ("Ready — subscription account leased." if subscription_lease
                         else "Ready — all systems operational."),
-        "ResultTone": "ok",
+        "ResultTone": "ok", "Logo": True,
     }
 
 

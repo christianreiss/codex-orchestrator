@@ -78,6 +78,7 @@ type Caps struct {
 	// card then wears the nebula skin. Never set without a palette.
 	TrueColor bool
 	Columns   int
+	Rows      int // measured height of the terminal; 0 when unknown
 	Theme     Theme
 	Palette   Palette
 	BannerSym BannerGlyphs
@@ -159,11 +160,11 @@ func detectTerminalCaps(fd int, adminTheme string) Caps {
 	dumb := termEnv == "dumb" || termEnv == ""
 	isTTY := term.IsTerminal(fd)
 	utf8 := looksUTF8()
-	cols := 80
+	cols, rows := 80, 0
 	measuredWidth := false
 	if isTTY {
-		if w, _, err := term.GetSize(fd); err == nil && w > 0 {
-			cols = w
+		if w, h, err := term.GetSize(fd); err == nil && w > 0 {
+			cols, rows = w, h
 			measuredWidth = true
 		}
 	}
@@ -187,7 +188,7 @@ func detectTerminalCaps(fd int, adminTheme string) Caps {
 
 	return Caps{
 		IsTTY: isTTY, NoColor: noColor, Dumb: dumb, UTF8: utf8, TrueColor: trueColor,
-		Columns: cols, Theme: theme, Palette: pal, BannerSym: bannerGlyphs(dumb || !utf8),
+		Columns: cols, Rows: rows, Theme: theme, Palette: pal, BannerSym: bannerGlyphs(dumb || !utf8),
 	}
 }
 
