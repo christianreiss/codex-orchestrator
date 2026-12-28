@@ -293,7 +293,7 @@ describe('install.sh browser installs the optional browser', () => {
     const token = readFileSync(join(r.store, 'host-token'), 'utf8');
     expect(token).toMatch(/^[0-9a-f]{64}\n$/);
     expect(r.stdout + r.stderr).not.toContain(token.trim());
-    expect([mode(r.store), mode(join(r.store, 'files')), mode(join(r.store, 'host-token'))]).toEqual(['750', '750', '640']);
+    expect([mode(r.store), mode(join(r.store, 'files')), mode(join(r.store, 'host-token'))]).toEqual(['750', '710', '640']);
     expect(readFileSync(join(r.f.dir, 'chown.log'), 'utf8')).toContain('10001:10001');
     const up = r.f.calls().find((c) => c.args.includes('up'))!;
     expect(up.args.slice(-4)).toEqual(['up', '-d', '--no-deps', 'browser'].slice(-4));

@@ -44,7 +44,7 @@ export function browserTools(deps: Pick<ToolDeps, 'browser'>): RegistrationInput
       definition: {
         name: 'browser_fill',
         description:
-          'Type credentials from the fleet secret store into fields of your open page. The values go straight from the store into the browser and never appear in your conversation; use this instead of secret_get for a login form. `origin` is the address the form must be on, taken from the page you mean to sign in to: another one is refused. `ref` comes from your latest snapshot. It does not submit the form.',
+          'Type credentials from the fleet secret store into fields of your open page. The values go straight from the store into the browser and are not returned to you; use this instead of secret_get for a login form. `origin` is the address the form must be on, taken from the page you mean to sign in to: another one is refused. `ref` comes from your latest snapshot. It does not submit the form.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -74,7 +74,7 @@ export function browserTools(deps: Pick<ToolDeps, 'browser'>): RegistrationInput
     {
       definition: {
         name: 'browser_download',
-        description: 'Put a file that a browser_run downloaded into the transfer pool and return its transfer id; fetch it with `cxx transfer get ID --output FILE`. In the script, wait for the `download` event and `await download.path()` before you return.',
+        description: 'Put a file that a browser_run downloaded into the transfer pool and return its transfer id (status `running` for a large one: call again with the same arguments); fetch it with `cxx transfer get ID --output FILE`. In the script, wait for the `download` event and `await download.path()` before you return.',
         inputSchema: {
           type: 'object',
           properties: {

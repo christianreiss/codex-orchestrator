@@ -3,7 +3,7 @@ import { sameOrigin } from '../../../src/routes/admin/browser/display.js';
 import { parseCa, parseRemoteUrl } from '../../../src/services/browser/config.js';
 import { parseRpcBody, readReply, unreachableReason, type NeoReply } from '../../../src/services/browser/neo-client.js';
 import { MAX_INLINE_IMAGE_BYTES, replyContent } from '../../../src/services/browser/reply.js';
-import { BrowserRuns, MAX_RUNNING } from '../../../src/services/browser/runs.js';
+import { BrowserRuns, MAX_KEPT_BYTES, MAX_RUNNING } from '../../../src/services/browser/runs.js';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
 const reply = (value: unknown, text: string[] = [JSON.stringify(value)]): NeoReply => ({ neoRunId: 'r1', status: 'ok', effects: 'none', text, value, error: null });
@@ -73,6 +73,18 @@ describe('runs in memory', () => {
     await runs.wait(first, 5);
     expect(first.result).toEqual(ok);
     expect(runs.running()).toHaveLength(0);
+  });
+});
+
+describe('memory of finished runs', () => {
+  it('drops the oldest results once all of them together get too large', async () => {
+    const runs = new BrowserRuns();
+    const big = { status: 'ok' as const, content: [{ type: 'image' as const, data: 'x'.repeat(MAX_KEPT_BYTES * 0.4), mimeType: 'image/png' }] };
+    for (const id of ['a', 'b', 'c']) {
+      await runs.wait(runs.start(id, id, async () => big), 5);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    expect([runs.get('a'), runs.get('b')?.id, runs.get('c')?.id]).toEqual([null, 'b', 'c']);
   });
 });
 

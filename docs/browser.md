@@ -49,6 +49,11 @@ That address must be HTTPS and serve two paths, both behind the same bearer toke
 Publish nothing else of Neo. Changing the address asks for the token again: a stored token is never
 sent to a new address.
 
+By default Neo records what scripts type, return and show for a week. Iris switches that off, and the
+separation of tasks on, before the first script and again every few minutes. Put
+`browser/settings.json` of this repository at `/etc/neo/settings.json` as well: otherwise a Neo that
+starts with other settings records until Iris next looks.
+
 ## What agents get
 
 Five tools, listed only while the browser is on and the calling host may use it, and the managed
@@ -58,7 +63,7 @@ Skill `fleet-browser`:
 | --- | --- |
 | `browser_run` | Runs a Playwright script. Without `task` it opens a new task |
 | `browser_result` | Waits for a script that took longer than the call |
-| `browser_fill` | Types secrets from the fleet store into fields; the agent never sees the values |
+| `browser_fill` | Types secrets from the fleet store into fields, so they stay out of the conversation |
 | `browser_download` | Puts a downloaded file into the transfer pool |
 | `browser_close` | Closes a task and its tabs |
 
@@ -68,12 +73,17 @@ Skill `fleet-browser`:
 - **Long scripts.** A script may run for 15 minutes, a tool call waits at most 25 seconds. The API
   keeps the run and its result in memory for ten minutes after it ends. After a restart of the API a
   run is `unknown`: it may have acted.
+- **Repeated calls.** A call repeated with its `request_id` runs once, also after a restart of the API,
+  as long as Neo remembers the request.
 - **Files to the browser.** `files` takes transfer ids. The bundled browser reads them from a folder
   the API shares with it, whatever their size. A browser on its own machine gets them inside the
   script, at most 2.5 MB per call, because Neo accepts 4 MiB per request.
+- **Files from the browser.** A large download goes on after the tool call; the same call again picks
+  it up.
 - **Pictures** up to 1.5 MB come back as MCP images, four per run. Larger ones and other files go to
   the transfer pool.
-- **Limits.** One script per task at a time, twelve in all.
+- **Limits.** One script per task at a time, twelve in all. Finished results share 96 MB of the API's
+  memory; the oldest go first.
 
 On the page of a host, **Browser** withdraws the tools from that host.
 
@@ -83,10 +93,11 @@ The console page needs the capability `browser.control`, which only Owner and Ad
 has the screen has every login in it. It shows the tasks, their agents and sites, and the live
 screen.
 
-**Take over** gives the operator keyboard and pointer. With a task selected it locks the agent out of
-that tab; its scripts there fail with `owner_has_control` until **Give back**. Without one it only
+**Take over** gives the operator keyboard and pointer. With a task selected it brings that tab to the
+front and locks the agent out of it; its scripts there fail with `owner_has_control` until **Give back**. Without one it only
 gives control, for example to sign in somewhere. A takeover ends by itself after 20 minutes, and
-half a minute after the page was closed. `Shift Esc` leaves the screen by keyboard.
+half a minute after the page was closed (after a restart of the API meanwhile, only by the 20 minutes).
+`Shift Esc` leaves the screen by keyboard.
 
 Agents ask for this with `agent_portal_ask` when they meet a CAPTCHA, a passkey or a code only the
 operator receives. The first answer of a task carries the link to it (`console_url`).
@@ -94,13 +105,20 @@ operator receives. The first answer of a task carries the link to it (`console_u
 ## Security
 
 - **The network is the lock.** Neo's agent port has no login. The bundled container publishes no port
-  and shares its network (`172.31.251.0/24`, `BROWSER_SUBNET`) with the API alone. MySQL and the
-  runners are not on it.
+  and shares its network (`172.31.251.0/24`, `BROWSER_SUBNET`) with no other container than the API.
+  MySQL and the runners are not on it. Processes on the server itself can still reach it, as Docker
+  routes them to every container: where others have a shell on that server, use a machine of its own.
 - **The browser reaches what the server reaches.** Websites on your internal network work, which is
   often wanted. An agent, or a hostile page, can also reach unprotected internal services from there.
   Use a machine of its own to draw that line yourself.
 - **One profile for all.** Do not sign it in to anything not every agent may use, such as banking,
   your main mailbox or a password manager.
+- **Passwords stay out of conversations, not out of reach.** `browser_fill` returns no value, and a
+  password field shows dots in a picture. A code or card number in an ordinary field can be seen in
+  one, and a script can read what a page holds. An agent that may use a secret may also read it with
+  `secret_get`; limit that with the host's secret scope.
+- **Files are separated by unguessable paths.** An agent cannot list what others upload. The browser's
+  own download folder is shared by all, like the profile.
 - **Nothing private is recorded.** Neo's trace keeps no script text, values or pictures
   (`browser/settings.json`). Iris stores who opened a task, when it ran and how it ended, never a
   script or a result. Settings, takeovers and control are in Activity.

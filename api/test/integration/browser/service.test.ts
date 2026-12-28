@@ -24,6 +24,9 @@ const PASSWORD = 'correct horse battery';
 const HOST = 9301;
 const OTHER_HOST = 9302;
 
+/** A Neo that records nothing: what the bundled one starts with. */
+const QUIET = { tabs: { scope: 'task' }, trace: { values: 'off', screenshots: 'off' } };
+
 interface Call { path: string; method: string; body: Record<string, unknown> }
 
 /** A Neo with the two doors the service uses: `/mcp` over TCP and `/v1` over a Unix socket. */
@@ -33,7 +36,8 @@ class FakeNeo {
   tabs: Array<Record<string, unknown>> = [];
   record: Record<string, unknown> | null = null;
   /** Answers a run; the default returns the string `ok`. */
-  onRun: (code: string) => Promise<Record<string, unknown> | 'hang-up'> = async () => value('ok');
+  onRun: (code: string) => Promise<Record<string, unknown> | 'hang-up' | 'bad-gateway'> = async () => value('ok');
+  settings: Record<string, unknown> = QUIET;
   private servers: http.Server[] = [];
 
   private async read(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -46,8 +50,9 @@ class FakeNeo {
     const body = await this.read(req);
     const params = body['params'] as { arguments: { code: string }; _meta: Record<string, Record<string, unknown>> };
     this.runs.push({ code: params.arguments.code, meta: params._meta['com.browseros.neo/run']! });
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
     const result = await this.onRun(params.arguments.code);
+    if (result === 'bad-gateway') return res.writeHead(502).end('Bad Gateway');
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
     if (result === 'hang-up') return res.destroy();
     res.end(`: ping\n\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`);
   };
@@ -57,7 +62,10 @@ class FakeNeo {
     const path = req.url ?? '';
     const body = await this.read(req);
     this.calls.push({ path, method: req.method ?? '', body });
-    if (path === '/v1/settings') return json(200, { settings: {} });
+    if (path === '/v1/settings') {
+      if (req.method === 'PATCH') this.settings = body;
+      return json(200, { settings: this.settings });
+    }
     if (path === '/v1/tabs') return json(200, { items: this.tabs });
     if (path.startsWith('/v1/runs?requestId=')) return json(200, { items: this.record ? [this.record] : [] });
     if (/^\/v1\/runs\/[^/]+$/.test(path)) return json(200, this.record);
@@ -74,7 +82,7 @@ class FakeNeo {
     await Promise.all([new Promise<void>((r) => tcp.listen(0, '127.0.0.1', r)), new Promise<void>((r) => unix.listen(socket, r))]);
     return `http://127.0.0.1:${(tcp.address() as AddressInfo).port}`;
   }
-  reset() { this.calls = []; this.runs = []; this.tabs = []; this.record = null; this.onRun = async () => value('ok'); }
+  reset() { this.calls = []; this.runs = []; this.tabs = []; this.record = null; this.settings = QUIET; this.onRun = async () => value('ok'); }
   async close() { await Promise.all(this.servers.map((s) => new Promise((r) => { s.closeAllConnections(); s.close(r); }))); }
 }
 function value(v: unknown): Record<string, unknown> {
@@ -177,6 +185,40 @@ describe.skipIf(!readDbConfig())('the built-in browser on MySQL', () => {
     expect((never.content[1] as { text: string }).text).toMatch(/Nothing was run/);
   });
 
+  it('does not claim that nothing ran when a proxy gave up on a script it had passed on', async () => {
+    neo.onRun = async () => 'bad-gateway';
+    expect(head(await browser.run({ code: 'buy()' }, host)).status).toBe('unknown');
+  });
+
+  it('runs a repeated call once, also when it comes twice at the same time or after a restart', async () => {
+    const request_id = randomUUID();
+    const [a, b] = await Promise.all([browser.run({ code: 'order()', request_id }, host), browser.run({ code: 'order()', request_id }, host)]);
+    expect([head(a).run_id, head(b).run_id, head(b).task]).toEqual([request_id, request_id, head(a).task]);
+    expect(neo.runs).toHaveLength(1);
+    // A restarted server has forgotten the run. It names the same request in the same task, which Neo runs only once.
+    const restarted = new BrowserService(ctx);
+    const again = head(await restarted.run({ code: 'order()', request_id }, host));
+    expect(again.task).toBe(head(a).task);
+    expect(neo.runs[1]!.meta).toMatchObject({ requestId: neo.runs[0]!.meta['requestId'], taskId: neo.runs[0]!.meta['taskId'] });
+    expect(await code(restarted.run({ code: 'order()', request_id }, other))).toBe('browser_task_not_found');
+  });
+
+  it('leaves no task behind when a file for the script does not exist', async () => {
+    const before = (await handle.db.select().from(browserTasks)).length;
+    expect(await code(browser.run({ code: 'return 1', files: { cv: randomUUID() } }, host))).not.toBe('no error');
+    expect(await handle.db.select().from(browserTasks)).toHaveLength(before);
+    expect(neo.runs).toHaveLength(0);
+  });
+
+  it('switches off the record a browser elsewhere keeps before the first script runs in it', async () => {
+    neo.settings = { tabs: { scope: 'browser' }, trace: { values: 'on', screenshots: 'perOperation' } };
+    await browser.run({ code: 'return 1' }, host);
+    expect(neo.settings).toEqual(QUIET);
+    expect(neo.calls.map((c) => c.method)).toEqual(['GET', 'PATCH']);
+    await browser.run({ code: 'return 1' }, host);
+    expect(neo.calls).toHaveLength(2);
+  });
+
   it('honours the fleet switch and the host switch on every call and in the tool list', async () => {
     const tools = new McpToolsRegistry({ browser } as never);
     const listed = async (h: Host) => (await tools.listAvailable('host', h)).map((t) => t.name).filter((name) => name.startsWith('browser_'));
@@ -229,11 +271,14 @@ describe.skipIf(!readDbConfig())('the built-in browser on MySQL', () => {
     const onDisk = join(root, 'browser', 'files', sent![1]!);
     expect(await readFile(onDisk, 'utf8')).toBe('hello');
     expect((await stat(onDisk)).mode & 0o777).toBe(0o640);
+    // Passable, not listable: a script cannot find what other agents upload.
+    expect((await stat(join(root, 'browser', 'files'))).mode & 0o777).toBe(0o710);
 
     neo.record = { id: 'neo-run', taskId: `iris-${first.task}`, status: 'ok', downloads: [{ index: 0, suggestedFilename: '../../bill.pdf', size: 10, state: 'completed' }] };
     const got = await browser.download({ run_id: first.run_id }, host) as { transfer_id: string; name: string; size_bytes: number };
     expect(got).toMatchObject({ name: 'bill.pdf', size_bytes: 10 });
     expect(Buffer.from((await pool.get(got.transfer_id)).content_b64, 'base64').toString()).toBe('file bytes');
+    expect(await browser.download({ run_id: first.run_id }, host)).toMatchObject({ transfer_id: got.transfer_id });
     expect(await code(browser.download({ run_id: first.run_id }, other))).toBe('browser_run_not_found');
 
     await browser.close({ task: first.task }, host);
@@ -243,11 +288,14 @@ describe.skipIf(!readDbConfig())('the built-in browser on MySQL', () => {
 
   it('records who took the screen over and never returns the stored token', async () => {
     expect(await browser.startTakeover(5, 1)).toMatchObject({ id: 'take-1', tab_id: 5, state: 'active' });
+    // The viewer size makes Neo bring the locked tab to the front.
+    expect(neo.calls.at(-1)!.body).toEqual({ tabId: 5, viewer: { width: 1600, height: 1000 } });
     expect(await browser.releaseTakeover('take-1', 1)).toMatchObject({ state: 'released', release_reason: 'done' });
     const secret = 'remote-token-0123456789-0123456789-abc';
     const state = await browser.setState({ source: 'remote', remote_url: 'https://neo.example.invalid', remote_token: secret }, 1);
     expect(state).toMatchObject({ source: 'remote', remote_url: 'https://neo.example.invalid', remote_token_set: true, reachable: false });
     expect(JSON.stringify(state)).not.toContain(secret);
+    expect(await browser.publicState()).toMatchObject({ source: 'remote', remote_url: null });
     expect(await code(browser.setState({ remote_url: 'https://other.example.invalid' }, 1))).toBe('validation_failed');
     const events = await handle.db.select().from(adminEvents);
     expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['admin.browser.takeover', 'admin.browser.takeover_released', 'admin.browser.settings']));

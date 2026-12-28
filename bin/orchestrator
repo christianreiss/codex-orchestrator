@@ -164,11 +164,20 @@ main() {
     start)
       [[ -n "$(instance_env_get AUTH_ENCRYPTION_KEY || true)$(instance_env_get AUTH_ENCRYPTION_KEYS || true)" && -n "$(instance_env_get DATA_ROOT || true)" ]] ||
         fail "setup is incomplete; run bin/orchestrator setup"
-      instance_compose up -d --no-build --wait --wait-timeout "$INSTANCE_API_WAIT_TIMEOUT" || {
+      # The optional browser starts on its own: a broken one must not count as a failed start.
+      local service browser=0
+      local -a services=()
+      while IFS= read -r service; do
+        if [[ "$service" == browser ]]; then browser=1; else services+=("$service"); fi
+      done < <(instance_compose config --services)
+      (( browser )) || services=()
+      instance_compose up -d --no-build --wait --wait-timeout "$INSTANCE_API_WAIT_TIMEOUT" "${services[@]}" || {
         local start_rc=$?
         log 'Start failed; resume setup for missing images/schema, or inspect Docker service logs'
         return "$start_rc"
       }
+      (( ! browser )) || instance_compose up -d --no-build --no-deps browser ||
+        log 'The browser did not start; everything else is up. See bin/install.sh browser status'
       cmd_status
       ;;
     stop) instance_compose --profile '*' stop; log 'Instance stopped; containers and data retained' ;;

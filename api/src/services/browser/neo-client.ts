@@ -12,6 +12,8 @@ import { browserUnavailable, type BrowserTarget } from './config.js';
 
 const RUN_META = 'com.browseros.neo/run';
 const HOST_TIMEOUT_MS = 15_000;
+/** Neo's own screen size (`NEO_SCREEN`), so a takeover changes nothing but the tab in front. */
+const SCREEN = { width: 1600, height: 1000 };
 /** Neo refuses a larger `/mcp` request (measured 2026-12-28: 413 above 4,194,304 bytes). */
 export const MAX_RUN_REQUEST_BYTES = 4 * 1024 * 1024;
 
@@ -186,7 +188,8 @@ export class NeoClient {
     if (response.statusCode === 401 || response.statusCode === 403) throw new NeoNotSentError('token');
     if (response.statusCode === 413)
       throw new ApiError('The script and its files are too large for the browser (4 MiB in one call)', { status: 413, code: 'browser_script_too_large', type: 'invalid_request_error' });
-    if (response.statusCode === 404 || response.statusCode === 502 || response.statusCode === 503) throw new NeoNotSentError('unreachable');
+    // Only a 404 proves that nothing ran: a proxy may answer 502 or 503 after it passed the script on.
+    if (response.statusCode === 404) throw new NeoNotSentError('unreachable');
     const rpc = parseRpcBody(String(response.headers['content-type'] ?? ''), text);
     if (!rpc) throw new Error(`The browser answered ${response.statusCode} without a result`);
     return readReply(rpc);
@@ -231,9 +234,16 @@ export class NeoClient {
     return (await response.body.json()) as T;
   }
 
-  /** Proves address, certificate and token in one read. */
-  async settings(): Promise<Record<string, unknown>> {
-    return this.json('GET', '/v1/settings', undefined, 5_000);
+  /**
+   * Proves address, certificate and token in one read, and that this Neo keeps
+   * no record of what agents type and see. The bundled one starts that way
+   * (`browser/settings.json`); one an operator runs elsewhere records both for
+   * a week by default, so Iris turns that off before the first script.
+   */
+  async settings(): Promise<void> {
+    const { settings } = await this.json<{ settings?: { tabs?: { scope?: string }; trace?: { values?: string; screenshots?: string } } }>('GET', '/v1/settings', undefined, 5_000);
+    if (settings?.trace?.values === 'off' && settings.trace.screenshots === 'off' && settings.tabs?.scope === 'task') return;
+    await this.json('PATCH', '/v1/settings', { tabs: { scope: 'task' }, trace: { values: 'off', screenshots: 'off' } }, 5_000);
   }
   async tabs(): Promise<NeoTab[]> {
     return (await this.json<{ items?: NeoTab[] }>('GET', '/v1/tabs')).items ?? [];
@@ -255,8 +265,9 @@ export class NeoClient {
   async fill(tabId: number, body: { requestId: string; taskId: string; fields: NeoFillField[] }): Promise<NeoFillResult> {
     return this.json('POST', `/v1/tabs/${tabId}/fill`, body, 25_000);
   }
+  /** With a viewer size Neo brings the tab to the front; without one the operator may look at another tab than the locked one. */
   async startTakeover(tabId: number): Promise<NeoTakeover> {
-    return this.json('POST', '/v1/takeovers', { tabId });
+    return this.json('POST', '/v1/takeovers', { tabId, viewer: SCREEN });
   }
   async releaseTakeover(id: string): Promise<NeoTakeover> {
     return this.json('POST', `/v1/takeovers/${encodeURIComponent(id)}/release`, { reason: 'done' });

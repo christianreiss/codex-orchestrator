@@ -1696,7 +1696,8 @@ browser_prepare_store() {
   chown 10001:10001 "$dir" "$dir/files" "$dir/host-token" 2>/dev/null ||
     [[ "$(stat -c '%u:%g' "$dir/host-token")" == 10001:10001 ]] ||
     fatal "cannot give $dir to the API user; run this command with sudo"
-  chmod 750 "$dir" "$dir/files" && chmod 640 "$dir/host-token" || fatal "cannot set the modes of $dir"
+  # files: passable, not listable, so a script cannot read what other agents upload.
+  chmod 750 "$dir" && chmod 710 "$dir/files" && chmod 640 "$dir/host-token" || fatal "cannot set the modes of $dir"
 }
 
 cmd_browser() {

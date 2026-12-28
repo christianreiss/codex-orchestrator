@@ -29,7 +29,8 @@ const DEFAULT_TTL_SECONDS = 3600;
 const actorOf = (host: Host, label: string | null) => ({ kind: 'agent' as const, label: label ?? 'browser', hostId: host.id });
 
 export class BrowserFiles {
-  constructor(private readonly transfers: AgentTransfersService, private readonly dir: string) {}
+  /** `incoming` lies inside the pool's own store, whose sweeper removes what a crash leaves there after an hour. */
+  constructor(private readonly transfers: AgentTransfersService, private readonly dir: string, private readonly incoming: string) {}
 
   private async assertPool(): Promise<void> {
     if (!(await this.transfers.getEnabled())) throw new ForbiddenError('File Transfer is off for this fleet, so the browser cannot exchange files.', 'transfers_disabled');
@@ -53,7 +54,8 @@ export class BrowserFiles {
         await mkdir(target, { recursive: true, mode: 0o750 });
         await pipeline(stream, createWriteStream(join(target, name), { mode: 0o640 }));
         // mkdir and open obey the umask; the container reads through the group.
-        await Promise.all([chmod(join(this.dir, taskId), 0o750), chmod(target, 0o750), chmod(join(target, name), 0o640)]);
+        // The folder itself is only passable: the browser opens a path it was given, but cannot list the others.
+        await Promise.all([chmod(this.dir, 0o710), chmod(join(this.dir, taskId), 0o710), chmod(target, 0o710), chmod(join(target, name), 0o640)]);
         values.push(`${JSON.stringify(key)}:${JSON.stringify(`${CONTAINER_FILES_DIR}/${taskId}/${folder}/${name}`)}`);
         continue;
       }
@@ -95,9 +97,8 @@ export class BrowserFiles {
 
   async storeStream(name: string, stream: Readable, host: Host, agent: string | null, ttlSeconds?: number) {
     await this.assertPool();
-    const folder = join(this.dir, '..', 'incoming');
-    await mkdir(folder, { recursive: true, mode: 0o700 });
-    const path = join(folder, randomUUID());
+    await mkdir(this.incoming, { recursive: true, mode: 0o700 });
+    const path = join(this.incoming, randomUUID());
     try {
       const hash = createHash('sha256');
       const limit = (await this.transfers.getLimits()).max_file_bytes;

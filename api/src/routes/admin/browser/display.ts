@@ -106,6 +106,8 @@ export async function registerBrowserDisplay(app: FastifyInstance, ctx: RouteCon
     unsubscribe = runtime.state.subscribe(() => { allowed(); });
 
     void browser.openDisplay(input, req.admin!.user.id).then((opened) => {
+      // First of all: ending a socket that still connects emits an error, and one nobody hears ends the process.
+      opened.on('error', () => end(1011, 'browser unreachable'));
       upstream = opened;
       if (closed) return opened.terminate();
       opened.on('open', () => {
@@ -125,7 +127,6 @@ export async function registerBrowserDisplay(app: FastifyInstance, ctx: RouteCon
         }
       });
       opened.on('close', (code: number, reason: Buffer) => end(code, reason.toString()));
-      opened.on('error', () => end(1011, 'browser unreachable'));
     }, () => end(1011, 'browser unreachable'));
   });
 }

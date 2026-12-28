@@ -16,7 +16,10 @@ export async function registerAdminBrowserRoutes(app: FastifyInstance, ctx: Rout
   const user = (req: FastifyRequest) => req.admin!.user.id;
   const id = (req: FastifyRequest) => (req.params as { id: string }).id;
 
-  app.get('/admin/browser/state', { preHandler: app.requireAdmin }, () => browser.adminState());
+  app.get('/admin/browser/state', { preHandler: app.requireAdmin }, async (req) => {
+    const control = await app.assertCapability(req, 'browser.control').then(() => true, () => false);
+    return control ? browser.adminState() : browser.publicState();
+  });
   app.put('/admin/browser/state', { preHandler: app.requireAdmin }, (req) => browser.setState(req.body, user(req)));
   app.get('/admin/browser/tasks', { preHandler: app.requireAdmin }, () => browser.adminTasks());
   app.post('/admin/browser/tasks/:id/close', { preHandler: app.requireAdmin }, (req) => browser.adminCloseTask(id(req), user(req)));

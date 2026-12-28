@@ -22,10 +22,15 @@ export interface BrowserRun {
   endedAt: number | null;
   result: RunResult | null;
   settled: Promise<void>;
+  bytes: number;
 }
+
+const sizeOf = (result: RunResult): number => result.content.reduce((sum, part) => sum + (part.type === 'image' ? part.data.length : part.text.length), 0);
 
 const RESULT_KEEP_MS = 10 * 60_000;
 export const MAX_RUNNING = 12;
+/** All finished results together. Pictures make up nearly all of it; the oldest go first. */
+export const MAX_KEPT_BYTES = 96 * 1024 * 1024;
 
 export class BrowserRuns {
   private readonly runs = new Map<string, BrowserRun>();
@@ -33,6 +38,16 @@ export class BrowserRuns {
   private prune(): void {
     const cutoff = Date.now() - RESULT_KEEP_MS;
     for (const [id, run] of this.runs) if (run.endedAt !== null && run.endedAt < cutoff) this.runs.delete(id);
+  }
+
+  private shrink(newest: BrowserRun): void {
+    const finished = [...this.runs.values()].filter((run) => run.endedAt !== null).sort((a, b) => a.endedAt! - b.endedAt!);
+    let kept = finished.reduce((sum, run) => sum + run.bytes, 0);
+    for (const run of finished) {
+      if (kept <= MAX_KEPT_BYTES || run === newest) return;
+      kept -= run.bytes;
+      this.runs.delete(run.id);
+    }
   }
 
   get(id: string): BrowserRun | null {
@@ -51,11 +66,13 @@ export class BrowserRuns {
     if (busy) throw new ConflictError('A script is still running in this task. Fetch it with browser_result before you start the next one.', 'browser_task_busy', { run_id: busy.id });
     if (this.running().length >= MAX_RUNNING)
       throw new ConflictError(`The browser already runs ${MAX_RUNNING} scripts. Try again in a moment.`, 'browser_busy', { retryable: true });
-    const run: BrowserRun = { id, taskId, startedAt: Date.now(), endedAt: null, result: null, settled: Promise.resolve() };
+    const run: BrowserRun = { id, taskId, startedAt: Date.now(), endedAt: null, result: null, settled: Promise.resolve(), bytes: 0 };
     this.runs.set(id, run);
     run.settled = work().then((result) => {
       run.result = result;
       run.endedAt = Date.now();
+      run.bytes = sizeOf(result);
+      this.shrink(run);
     });
     return run;
   }

@@ -6,7 +6,6 @@
  * call carries one, the agent that opened it; anybody else gets the same answer
  * as for a task that does not exist.
  */
-import { randomUUID } from 'node:crypto';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { browserTasks, type BrowserTask, type Host } from '../../db/schema.js';
@@ -58,10 +57,10 @@ export class BrowserTasks {
     return committed;
   }
 
-  async create(caller: BrowserCaller, name: string, source: BrowserSource): Promise<BrowserTask> {
+  async create(caller: BrowserCaller, id: string, name: string, source: BrowserSource): Promise<BrowserTask> {
     const at = nowIso();
     const row: BrowserTask = {
-      id: randomUUID(), name, hostId: caller.host.id, addressId: caller.addressId, agentName: caller.agentName, source,
+      id, name, hostId: caller.host.id, addressId: caller.addressId, agentName: caller.agentName, source,
       status: 'open', runCount: 0, lastRunId: null, lastRunStatus: null, createdAt: at, updatedAt: at, closedAt: null,
     };
     await this.write((tx) => tx.insert(browserTasks).values(row));

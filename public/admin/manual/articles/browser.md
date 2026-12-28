@@ -37,13 +37,13 @@ Agents ask you to take over when a site shows a CAPTCHA, wants a passkey, or sen
 
 ## Passwords
 
-Agents sign in with credentials from [Secrets](secrets). The value goes from the store straight into the field, and the agent never sees it. Every read is on record there.
+Agents sign in with credentials from [Secrets](secrets). The value goes from the store straight into the field and does not show up in the agent's conversation. Every read is on record there. Which secrets the agents of a host may use at all is set on the page of the [host](hosts).
 
 ## Where it runs
 
 The pin icon opens **Where the browser runs**:
 
-- **Beside Iris**: a container on the same server. It publishes no port and can reach only the API of Iris, not its database. It does reach websites on your internal network.
+- **Beside Iris**: a container on the same server. It publishes no port and shares no network with the database. It does reach websites on your internal network, and whoever has a shell on that server can reach it.
 - **Own machine**: your own BrowserOS Neo with an HTTPS address and a token. Choose this to keep a browser that opens foreign websites away from the server with your credentials. What the address must serve is in `docs/browser.md`.
 
 ## Which hosts may use it
