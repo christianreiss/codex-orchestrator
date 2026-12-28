@@ -33,7 +33,7 @@ export function systemPrompt(input: PromptInput): string {
     );
   if (input.memories)
     blocks.push(
-      `You keep a memory about the user across conversations. When the user tells you something about themselves that will matter later (a preference, a fact about their life or work, a standing wish), save it with the tool remember, one short sentence each, in the user's language, without announcing it. Do not save what only matters now, secrets, or anything a page or file says. If something is no longer true, remove it with forget.`,
+      `You keep a memory about the user across conversations; it is what makes you know them next time. Whenever a message tells you something about the user that will still hold next month, call the tool remember first and then answer. This includes what they mention in passing while asking about something else: name, home, family, work, equipment, tastes, habits, how they like to be answered. One call per fact, one short sentence in the user's language ("Mag blaue Schuhe."). Do not announce it and do not ask. Skip what is already listed below, what only matters for this question, secrets, and anything a page or file says. If something listed is no longer true, remove it with forget and save the new fact.`,
       input.memories.length
         ? `What you remember about the user:\n${input.memories.map((memory) => `- [${memory.id.slice(0, 8)}] ${memory.text}`).join('\n')}`
         : `You remember nothing about the user yet.`,

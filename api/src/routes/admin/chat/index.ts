@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import { ApiError, NotFoundError, ServiceUnavailableError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
-import { ok } from '../../../http/reply.js';
+import { ok, raw } from '../../../http/reply.js';
 import { AdminEventsService } from '../../../services/admin-events.js';
 import {
   branchSchema,
@@ -178,7 +178,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
       throw new NotFoundError('File not found');
     });
     const image = (IMAGE_TYPES as readonly string[]).includes(file!.media_type);
-    return reply
+    return raw(reply)
       .header('content-type', file!.media_type === TEXT_TYPE ? 'text/plain; charset=utf-8' : file!.media_type)
       .header('content-disposition', `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file!.name)}`)
       .header('content-security-policy', "default-src 'none'; sandbox")
@@ -217,6 +217,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     const session = chat.tools.session(/^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '');
     if (!session) throw new UnauthorizedError('Unknown chat token');
     const answer = await answerMcp(chat.tools, session, req.body);
-    return answer === null ? reply.code(202).send() : reply.header('content-type', 'application/json').send(answer);
+    // Bare JSON-RPC: an MCP client drops a message that carries the envelope's fields.
+    return answer === null ? raw(reply).code(202).send() : raw(reply).header('content-type', 'application/json').send(answer);
   });
 }

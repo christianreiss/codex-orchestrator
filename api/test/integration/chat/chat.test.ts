@@ -275,6 +275,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     const mcp = (token: string, body: object) => app.inject({ method: 'POST', url: '/internal/chat/mcp', headers: { authorization: `Bearer ${token}` }, payload: { jsonrpc: '2.0', id: 1, ...body } });
     reply = async function* (turn) {
       const list = await mcp(turn.mcp!.token, { method: 'tools/list' });
+      expect(Object.keys(list.json()).sort()).toEqual(['id', 'jsonrpc', 'result']);
       expect(list.json().result.tools.map((tool: { name: string }) => tool.name)).toEqual(turn.mcp!.tools);
       expect((await mcp('wrong', { method: 'tools/list' })).statusCode).toBe(401);
       yield { type: 'tool_start', id: 't', name: 'remember', input: { text: 'Mag Tee' } };
