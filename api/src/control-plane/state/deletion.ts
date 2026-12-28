@@ -33,7 +33,7 @@ export function projectHostDeletion(draft: OwnerStateDraft, hostId: number): voi
 }
 
 export function projectAdminUserDeletion(draft: OwnerStateDraft, userId: number): void {
-  for (const table of ['chattySessions', 'chattyRuns', 'chattyActions', 'chattyConversations', 'companionReads', 'chatConversations', 'chatRuns', 'chatFiles', 'chatMemories', 'chatUserSettings', 'chatThreads', 'chatArrivals', 'chatActions', 'chatDocuments'] as const) {
+  for (const table of ['chattySessions', 'chattyRuns', 'chattyActions', 'chattyConversations', 'companionReads', 'chatConversations', 'chatRuns', 'chatFiles', 'chatMemories', 'chatUserSettings', 'chatThreads', 'chatArrivals', 'chatActions', 'chatDocuments', 'chatProjects', 'chatTasks', 'chatPush'] as const) {
     for (const row of draft.table(table).by('userId', userId)) draft.removeRow(table, row);
   }
   // chatty_events, chat_messages and shared_memory_revisions are cold and have no owner projection.

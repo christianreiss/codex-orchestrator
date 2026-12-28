@@ -13,17 +13,24 @@ import { sha256Hex } from '../../security/hash.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
 import type { ActionDraft } from './actions.js';
 import type { ChatAgents } from './agents.js';
-import { DOCUMENT_CHARS, DOCUMENT_KINDS, MAX_ASKS, MAX_CARDS, MAX_FACTS, MAX_PROGRAMS, MEMORY_CHARS, type DocumentRef, type Part } from './contracts.js';
+import { DOCUMENT_CHARS, DOCUMENT_KINDS, MAX_ASKS, MAX_CARDS, MAX_FACTS, MAX_PROGRAMS, MEMORY_CHARS, taskSchema, textOf, type DocumentRef, type Part } from './contracts.js';
+import { moment } from './prompt.js';
 import { applyEdits, type ChatDocuments } from './documents.js';
 import type { ChatKnowledge } from './knowledge.js';
 import type { ChatRunner } from './runner.js';
 import type { ChatStore } from './store.js';
+import { upcoming, type ChatTasks } from './tasks.js';
 import type { ChatWorkspace } from './workspace.js';
 
 export interface ToolSession {
   /** The answer being written: its run, conversation and user. */
   answer: { id: string; conversationId: string; userId: number };
   memory: boolean;
+  /** The project of the conversation; its memories and files are at hand. */
+  projectId?: string | null;
+  /** Outside the history: it neither remembers nor looks into other chats. */
+  temporary?: boolean;
+  timeZone?: string;
   /** The sandbox answers. */
   code: boolean;
   signal: AbortSignal;
@@ -111,8 +118,9 @@ export class ChatTools {
     knowledge: ChatKnowledge,
     private readonly workspace: ChatWorkspace,
     private readonly documents: ChatDocuments,
+    private readonly tasks: ChatTasks,
   ) {
-    const memory = (session: ToolSession) => session.memory, bus = () => agents.enabled(), code = (session: ToolSession) => session.code;
+    const memory = (session: ToolSession) => session.memory, bus = () => agents.enabled(), code = (session: ToolSession) => session.code, past = (session: ToolSession) => !session.temporary;
     this.tools = {
       open_page: tool({
         description: 'Read a web page (HTML, text or PDF) as text. Only addresses from the user, from a search in this conversation, or linked on a page opened here.',
@@ -143,6 +151,58 @@ export class ChatTools {
         on: code,
         label: ({ name }) => `Read ${short(name)}`,
         run: ({ name, offset }, session) => this.readFile(session, name, offset ?? 0),
+      }),
+      schedule_task: tool({
+        description: 'Prepare a task that the chat does by itself at set times, or change one from tasks_list. The user sees a card with the text and the times and decides.',
+        input: z.object({
+          name: line(200).describe('A few words'), prompt: line(8000).describe('What to do each time, complete in itself'),
+          kind: z.enum(['once', 'cron', 'interval']), at: z.string().max(40).optional().describe('For once: ISO time with offset, 2026-12-29T07:00:00+01:00'),
+          cron: z.string().max(120).optional().describe("Five fields in the user's time zone: 0 7 * * 1-5"), interval_minutes: z.number().int().min(15).max(525_600).optional(),
+          research: z.boolean().optional().describe('A thorough research with a report each time'), same_chat: z.boolean().optional().describe('Every result in one chat instead of a new one each time'),
+          task: line(36).optional().describe('The id of the task to change'), paused: z.boolean().optional(),
+        }).strict(),
+        on: past,
+        label: ({ name }) => `Prepared the task ${short(name)}`,
+        run: (input, session) => this.schedule(session, input),
+      }),
+      tasks_list: tool({
+        description: "The user's scheduled tasks with their times.",
+        input: z.object({}).strict(),
+        on: past,
+        label: () => 'Looked at the tasks',
+        run: async (_input, { answer }) => data((await tasks.list(answer.userId)).map(({ id, name, prompt, timing, enabled, next_at, last_at, same_chat, mode }) => ({ id, name, prompt, timing, enabled, next_at, last_at, same_chat, mode }))),
+      }),
+      search_files: tool({
+        description: 'Search the text of all files of this conversation and its project. All words must stand in one paragraph.',
+        input: z.object({ query: line(300) }).strict(),
+        label: ({ query }) => `Searched the files: ${short(query)}`,
+        run: async ({ query }, { answer }) => data(await workspace.grep(answer, query)),
+      }),
+      search_chats: tool({
+        on: past,
+        description: "Search the user's earlier conversations. All words must stand in one message, so search for one or two telling words.",
+        input: z.object({ query: line(300), project_only: z.boolean().optional().describe('Only conversations of the same project') }).strict(),
+        label: ({ query }) => `Searched earlier chats: ${short(query)}`,
+        run: async ({ query, project_only }, session) => {
+          const { userId, conversationId } = session.answer;
+          const found = await store.search(userId, query, { limit: 12, projectId: project_only ? session.projectId : null, except: conversationId, around: 400 });
+          // Those conversations may have read pages and heard agents.
+          if (found.hits.length) session.foreign = true;
+          return data(found.hits.map((hit) => ({ chat: hit.conversation_id, title: hit.title, when: hit.created_at.slice(0, 10), by: hit.role, excerpt: hit.excerpt })));
+        },
+      }),
+      read_chat: tool({
+        on: past,
+        description: 'Read an earlier conversation found with search_chats.',
+        input: z.object({ chat: z.guid(), offset: z.number().int().min(0).optional() }).strict(),
+        label: () => 'Read an earlier chat',
+        run: async ({ chat, offset = 0 }, session) => {
+          const { conversation, messages } = await store.detail(session.answer.userId, chat.toLowerCase());
+          if (conversation.temporary_until) return refuse('There is no such chat.');
+          session.foreign = true;
+          const text = messages.map((message) => `[${message.role}, ${message.created_at.slice(0, 10)}]\n${textOf(message.parts)}`).join('\n\n'), end = Math.min(text.length, offset + RESULT_CHARS);
+          return { text: `${conversation.title}\n\n${text.slice(offset, end)}${end < text.length ? `\n\n(Goes on at offset ${end} of ${text.length}.)` : ''}` };
+        },
       }),
       write_document: tool({
         description: 'Write a new document beside the conversation. Returns its id.',
@@ -416,12 +476,13 @@ export class ChatTools {
     // A page or an agent must not be able to write into every later conversation.
     if (session.foreign)
       return this.card(session, { kind: 'remember', title: facts.length === 1 ? 'Save this to your memory' : `Save ${facts.length} facts to your memory`, detail: [], text: facts.join('\n'), confirm: 'Save', args: { facts } });
-    const added = await this.store.remember(session.answer.userId, facts, 'chat');
+    const added = await this.store.remember(session.answer.userId, facts, 'chat', session.projectId ?? null);
     return { text: added === facts.length ? 'Saved.' : `Saved ${added}; the others were known already.` };
   }
   private async forget(session: ToolSession, id: string): Promise<ToolResult> {
     if (session.foreign) return refuse('Nothing can be removed in a conversation that read from the web or from agents. The user can remove it under Memory.');
-    const matches = (await this.store.memories(session.answer.userId)).filter((memory) => memory.id.startsWith(id.toLowerCase()));
+    const { userId } = session.answer, known = [...(await this.store.memories(userId)), ...(session.projectId ? await this.store.memories(userId, session.projectId) : [])];
+    const matches = known.filter((memory) => memory.id.startsWith(id.toLowerCase()));
     if (matches.length !== 1) return refuse('There is no saved fact with this id.');
     await this.store.forget(session.answer.userId, matches[0]!.id);
     return { text: 'Removed.' };
@@ -443,6 +504,27 @@ export class ChatTools {
     await this.agents.ask(session.answer.userId, session.answer.conversationId, agent, question);
     const there = agent.presence === 'listening' || agent.presence === 'online';
     return { text: `Sent to ${agent.name}. ${there ? '' : 'The agent is not there right now and gets it when it is back within 24 hours. '}The reply comes into this conversation by itself. Say whom you asked and end your answer; do not wait.` };
+  }
+  private async schedule(session: ToolSession, input: { name: string; prompt: string; kind: 'once' | 'cron' | 'interval'; at?: string; cron?: string; interval_minutes?: number; research?: boolean; same_chat?: boolean; task?: string; paused?: boolean }): Promise<ToolResult> {
+    const { userId } = session.answer, zone = session.timeZone ?? 'UTC';
+    const held = input.task ? (await this.tasks.list(userId)).find((task) => task.id.startsWith(input.task!.toLowerCase())) : undefined;
+    if (input.task && !held) return refuse('There is no such task. tasks_list shows them.');
+    const parsed = taskSchema.safeParse({
+      name: input.name, prompt: input.prompt, timing: { kind: input.kind, at: input.at ?? null, cron: input.cron ?? null, interval_minutes: input.interval_minutes ?? null, time_zone: held?.timing.time_zone ?? zone },
+      selection: held?.selection ?? null, web_search: held?.web_search ?? true, mode: (input.research ?? held?.mode === 'research') ? 'research' : 'chat', project_id: held ? held.project_id : (session.projectId ?? null),
+      same_chat: input.same_chat ?? held?.same_chat ?? false, enabled: !input.paused,
+    });
+    if (!parsed.success) return refuse(parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '));
+    const times = upcoming(parsed.data.timing, input.kind === 'once' ? 1 : 3);
+    return this.card(session, {
+      kind: 'schedule_task', title: `${held ? 'Change' : 'Schedule'} "${input.name}"`, text: input.prompt, confirm: held ? 'Change' : 'Schedule', args: { id: held?.id ?? '', existing: !!held, task: parsed.data },
+      detail: [
+        input.paused ? { label: 'Paused', value: 'It does not run' } : { label: 'Next', value: times.map((time) => moment(time, parsed.data.timing.time_zone).replace(/ \(.*\)$/, '')).join(' · ') },
+        { label: 'Time zone', value: parsed.data.timing.time_zone },
+        ...(parsed.data.mode === 'research' ? [{ label: 'Kind', value: 'Research with a report' }] : []),
+        { label: 'Result', value: parsed.data.same_chat ? 'Always in one chat' : 'A new chat each time' },
+      ],
+    });
   }
   private async card(session: ToolSession, draft: ActionDraft): Promise<ToolResult> {
     if (session.cards >= MAX_CARDS) return refuse(`One answer can prepare at most ${MAX_CARDS} cards.`);

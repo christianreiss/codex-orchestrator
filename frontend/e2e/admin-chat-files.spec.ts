@@ -23,7 +23,7 @@ const open = async (page: Page, parts: Part[] = ALL, documents: ChatDocument[] =
   return server;
 };
 const panel = (page: Page, title = "Backup plan") => page.getByRole("region", { name: title, exact: true });
-const card = (page: Page, title = "Backup plan") => page.getByRole("button", { name: new RegExp(`^${title} `) });
+const card = (page: Page, title = "Backup plan") => page.getByRole("button", { name: new RegExp(`^${title} .*version \\d`) });
 const preview = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
 
 test.beforeEach(async ({ page }) => { await installFixtures(page); });

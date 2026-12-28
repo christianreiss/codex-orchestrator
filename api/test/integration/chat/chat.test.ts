@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createECDH, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import {
   adminSessions, adminUsers, agentBusAddresses, agentNamePool, agentNativeControls, chatConversations, chatDocumentVersions, chatMessages, chatPeers, chatRuns, externalClients, hosts, sharedMemories, versions,
 } from '../../../src/db/schema.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { registerOwnedMessagingSession } from '../../../src/control-plane/state/session-registration.js';
 import { ensureExternalHost } from '../../../src/ops/ensure-external-host.js';
 import { sha256Hex } from '../../../src/security/hash.js';
@@ -36,7 +37,8 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   const db = handle ? handle.db : (undefined as never);
   let owner: SqlOwner, app: FastifyInstance, root: string, me: number, other: number, third: number, acting: number, hostId: number;
   const turns: Turn[] = [], forgotten: string[] = [];
-  let reply: Reply, sandboxUp = false;
+  let reply: Reply, sandboxUp = false, pushStatus = 201;
+  const pushes: Array<{ headers: Record<string, string>; body: Buffer }> = [];
   const selection = { engine: 'claude', model: 'claude-sonnet-5-6', effort: null };
 
   /** The sidecar: titles answer by themselves, everything else is what the test says. */
@@ -45,6 +47,10 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     if (url.pathname.startsWith('/sessions/')) {
       forgotten.push(url.pathname.split('/')[2]!);
       return Response.json({});
+    }
+    if (url.hostname === 'fcm.googleapis.com') {
+      pushes.push({ headers: init.headers as Record<string, string>, body: Buffer.from(init.body as Uint8Array) });
+      return new Response(null, { status: pushStatus });
     }
     if (url.pathname === '/capabilities')
       return Response.json({ protocol: 1, engines: { claude: { available: true, images: true, documents: 'native', web_search: true, thinking: true, efforts: true } } });
@@ -165,7 +171,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     await db.delete(chatPeers);
     await db.delete(hosts).where(eq(hosts.id, hostId));
     await db.delete(agentNamePool).where(like(agentNamePool.nameKey, `chat-${hostId}-%`));
-    await db.delete(versions).where(eq(versions.name, 'chat_enabled'));
+    await db.delete(versions).where(inArray(versions.name, ['chat_enabled', 'chat_push_key']));
     await handle!.pool.end();
   });
 
@@ -199,7 +205,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     reply = says('Balthasar, verstanden', session);
     const first = await ask(id, 'Mein Hund heißt Balthasar');
     await ask(id, 'Wie heißt er?', first.id);
-    expect(turns[1]).toMatchObject({ resume: session, history: '', prompt: 'Wie heißt er?' });
+    expect(turns[1]).toMatchObject({ resume: session, history: '', prompt: expect.stringMatching(/^\(It is \w{3}, .+ \(UTC\)\.\)\n\nWie heißt er\?$/) });
     expect(leases.at(-1)!.prefer).toBe(7);
     const head = (await call('GET', `/conversations/${id}`)).data.messages.at(-1).id;
     await ask(id, 'Und jetzt?', head, { selection: { ...selection, engine: 'codex', model: 'gpt' } });
@@ -224,7 +230,8 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     reply = (turn, signal) => (tries++ === 0 ? (async function* () { yield { type: 'thinking', text: 'hm' }; yield { type: 'error', code: 'usage_limit', message: '' }; })() : says('da')(turn, signal));
     const sent = await send(id, 'Hallo');
     const { events, message } = await follow(sent.data.run.id);
-    expect(events.some((event) => event.event === 'account')).toBe(true);
+    // Silently: the user does not care which account answers.
+    expect(new Set(events.map((event) => event.event))).toEqual(new Set(['delta', 'done']));
     expect(message.status).toBe('complete');
     expect(leases.slice(0, 2).map((lease) => lease.exclude)).toEqual([[], [7]]);
     tries = 0;
@@ -452,6 +459,162 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       expect(turns.filter((turn) => turn.system.startsWith('You plan'))).toHaveLength(0);
       expect(turns.filter((turn) => turn.system.startsWith('You are one'))).toHaveLength(1);
     }, 20_000);
+  });
+
+  describe('projects, history and tasks', () => {
+    const uses = (name: string, args: object, then = 'ok'): Reply => async function* (turn) {
+      const result = await app.inject({ method: 'POST', url: '/internal/chat/mcp', headers: { authorization: `Bearer ${turn.mcp!.token}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } });
+      results.push(result.json().result.content[0].text);
+      yield { type: 'text', text: then };
+      yield { type: 'done', session: null, finish_reason: 'stop' };
+    };
+    const results: string[] = [];
+    const detail = async (id: string) => (await call('GET', `/conversations/${id}`)).data as { conversation: ConversationView; messages: MessageView[]; run: { id: string } | null };
+    beforeEach(() => void (results.length = 0));
+
+    it('gives the conversations of a project its instructions, files and memory, and only them', async () => {
+      const project = (await call('POST', '/projects', { name: 'Haus', instructions: 'Rechne in Euro' })).data;
+      const upload = await app.inject({ method: 'POST', url: `/admin/chat/files?name=daten.csv&project=${project.id}`, headers: { 'content-type': 'text/csv' }, payload: Buffer.from('Baujahr;1968') });
+      expect(upload.json().data).toMatchObject({ name: 'daten.csv' });
+      acting = other;
+      expect((await call('GET', `/projects/${project.id}`)).status).toBe(404);
+      expect((await call('POST', '/conversations', { id: randomUUID(), project_id: project.id })).status).toBe(404);
+      acting = me;
+      const inside = randomUUID();
+      await call('POST', '/conversations', { id: inside, project_id: project.id });
+      reply = uses('remember', { facts: ['Der Keller ist feucht'] });
+      await ask(inside, 'Der Keller ist feucht');
+      expect(turns.at(-1)!.system).toMatch(/"Haus"[\s\S]*Rechne in Euro[\s\S]*Baujahr;1968/);
+      expect((await call('GET', `/projects/${project.id}`)).data).toMatchObject({ project: { conversations: 1, files: 1 }, files: [{ name: 'daten.csv' }], memories: [{ text: 'Der Keller ist feucht' }] });
+      expect((await call('GET', '/memories')).data.memories.map((memory: { text: string }) => memory.text)).not.toContain('Der Keller ist feucht');
+      const outside = await start();
+      reply = says('ok');
+      const answer = await ask(outside, 'Hallo');
+      expect(turns.at(-1)!.system).not.toContain('Der Keller ist feucht');
+      expect((await call('PATCH', `/conversations/${outside}`, { project_id: project.id })).data.project_id).toBe(project.id);
+      await ask(outside, 'Und jetzt?', answer.id);
+      expect(turns.at(-1)!.system).toContain('Der Keller ist feucht');
+      expect((await call('GET', `/conversations?project=${project.id}`)).data.conversations).toHaveLength(2);
+      reply = uses('search_files', { query: 'baujahr' });
+      await ask(inside, 'Suche', (await detail(inside)).messages.at(-1)!.id);
+      expect(results.at(-1)).toContain('Baujahr;1968');
+      expect((await call('DELETE', `/projects/${project.id}`)).status).toBe(200);
+      expect((await detail(inside)).conversation.project_id).toBeNull();
+      expect((await app.inject({ method: 'GET', url: `/admin/chat/files/${upload.json().data.id}` })).statusCode).toBe(404);
+    });
+
+    it('imports the chats of another assistant once, finds them and shortens long ones', async () => {
+      const day = (n: number) => `2026-03-0${n}T08:00:00Z`;
+      const messages = Array.from({ length: 12 }, (_, n) => ({ role: n % 2 ? 'assistant' : 'user', text: `Nachricht ${n} ${'lorem '.repeat(6000)}`, created_at: day(1) }));
+      const input = { source: 'claude', conversations: [
+        { key: 'a', title: 'Reise', created_at: day(1), updated_at: day(2), messages: [{ role: 'user', text: 'Wohin im Mai?', files: [{ name: 'plan.txt', text: 'Zug nach Málaga' }] }, { role: 'assistant', text: 'Nach Andalusien, zur Kreuzkümmelernte.' }] },
+        { key: 'b', title: 'Lang', created_at: day(1), updated_at: day(1), messages },
+      ] };
+      expect((await call('POST', '/import', input)).data).toEqual({ imported: 2, skipped: 0 });
+      expect((await call('POST', '/import', input)).data).toEqual({ imported: 0, skipped: 2 });
+      expect((await call('POST', '/import/known', { source: 'claude', keys: ['a', 'c'] })).data.keys).toEqual(['a']);
+      expect((await call('POST', '/import/known', { source: 'chatgpt', keys: ['a'] })).data.keys).toEqual([]);
+      const found = (await call('GET', `/search?query=${encodeURIComponent('kreuzkummelernte')}`)).data;
+      expect(found).toMatchObject({ complete: true, results: [{ title: 'Reise', role: 'assistant' }] });
+      const reise = await detail(found.results[0].conversation_id);
+      expect(reise.conversation.updated_at).toBe('2026-03-02T08:00:00.000Z');
+      expect(reise.messages.map((message) => [message.role, message.files.length])).toEqual([['user', 1], ['assistant', 0]]);
+      acting = other;
+      expect((await call('GET', '/search?query=kreuzkummelernte')).data.results).toEqual([]);
+      acting = me;
+      reply = uses('search_chats', { query: 'Kreuzkümmelernte' });
+      await ask(await start(), 'Wo war das noch?');
+      expect(results[0]).toContain('Andalusien');
+      reply = uses('read_chat', { chat: reise.conversation.id });
+      await ask(await start(), 'Lies nach');
+      expect(results[1]).toContain('Wohin im Mai?');
+
+      const long = (await call('GET', '/conversations?query=Lang')).data.conversations.find((row: ConversationView) => row.title === 'Lang').id as string;
+      const story = (turn: Turn, signal: AbortSignal) => says(turn.system.startsWith('You summarize') ? 'Es ging um Lorem.' : 'weiter')(turn, signal);
+      reply = story;
+      const answer = await ask(long, 'Und nun?', (await detail(long)).messages.at(-1)!.id);
+      const last = turns.at(-1)!;
+      expect(turns.filter((turn) => turn.system.startsWith('You summarize'))).toHaveLength(1);
+      expect(last.history).toMatch(/<summary of what came before>\nEs ging um Lorem\./);
+      expect(last.history).not.toContain('Nachricht 0 ');
+      expect(last.history).toContain('Nachricht 11 ');
+      expect(last.history.length).toBeLessThan(200_000);
+      await ask(long, 'Und dann?', answer.id, { selection: { ...selection, engine: 'codex', model: 'gpt' } });
+      expect(turns.filter((turn) => turn.system.startsWith('You summarize'))).toHaveLength(1);
+      expect(turns.at(-1)!.history).toContain('Es ging um Lorem.');
+      const file = await app.inject({ method: 'GET', url: `/admin/chat/conversations/${reise.conversation.id}/export?format=md` });
+      expect(file.body).toMatch(/^# Reise\n\n## chat-test-\w+ · 2026-03-01 08:00 UTC\n\n\*Attached: plan\.txt\*\n\nWohin im Mai\?\n\n## Iris/);
+      for (const chat of [long, reise.conversation.id]) expect((await call('DELETE', `/conversations/${chat}`)).status).toBe(200);
+    });
+
+    it('keeps a temporary chat out of everything and deletes it in time', async () => {
+      const id = randomUUID(), kept = randomUUID();
+      for (const chat of [id, kept]) await call('POST', '/conversations', { id: chat, temporary: true });
+      await ask(id, 'Ein Geheimnis: Zimtschnecke');
+      expect(turns.at(-1)!.mcp!.tools).not.toEqual(expect.arrayContaining(['remember']));
+      expect(turns.at(-1)!.mcp!.tools).not.toContain('search_chats');
+      await ask(kept, 'Bleibt doch');
+      expect((await call('GET', '/search?query=Zimtschnecke')).data.results).toEqual([]);
+      expect((await call('GET', '/conversations')).data.conversations.map((row: { id: string }) => row.id)).not.toContain(id);
+      expect((await call('PATCH', `/conversations/${kept}`, { temporary: false })).data.temporary_until).toBeNull();
+      await mutateOwnerState(owner.runtime, { kind: 'fixture.over', payload: { id }, prepare: (c) => { for (const chat of [id]) stageUpdate(c, 'chatConversations', chat, { temporaryUntil: at(-1000) }); return null; } });
+      await vi.waitFor(async () => expect((await call('GET', `/conversations/${id}`)).status).toBe(404), { timeout: 8000 });
+      expect((await call('GET', `/conversations/${kept}`)).status).toBe(200);
+    });
+
+    it('does a task by itself at its time, once, and tells the devices of the user', async () => {
+      const device = createECDH('prime256v1');
+      device.generateKeys();
+      const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', expirationTime: null, keys: { p256dh: device.getPublicKey().toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') } };
+      expect((await call('POST', '/push', { subscription: { ...subscription, endpoint: 'https://intern.example/x' } })).status).toBe(422);
+      const signed = (await call('POST', '/push', { subscription })).data;
+      expect(signed).toMatchObject({ devices: 1 });
+      expect((await call('GET', '/push')).data).toEqual(signed);
+      const task = { name: 'Morgenlage', prompt: 'Was ist neu?', timing: { kind: 'cron', cron: '0 7 * * *', time_zone: 'Europe/Berlin' }, selection };
+      expect((await call('POST', '/tasks', { ...task, timing: { kind: 'cron', cron: '*/5 * * * *' } })).status).toBe(422);
+      expect((await call('POST', '/tasks/preview', task.timing)).data.next).toHaveLength(5);
+      const made = (await call('POST', '/tasks', task)).data;
+      expect(made).toMatchObject({ name: 'Morgenlage', enabled: true, last_at: null });
+      acting = other;
+      expect((await call('PUT', `/tasks/${made.id}`, task)).status).toBe(404);
+      expect((await call('POST', `/tasks/${made.id}/run`)).status).toBe(404);
+      acting = me;
+      reply = says('Nichts Neues.');
+      const due = () => mutateOwnerState(owner.runtime, { kind: 'fixture.due', payload: {}, prepare: (c) => { stageUpdate(c, 'chatTasks', made.id, { nextAt: at(-1000) }); return null; } });
+      await due();
+      await vi.waitFor(async () => expect((await call('GET', '/tasks')).data.tasks[0].conversation_id).not.toBeNull(), { timeout: 8000 });
+      const ran = (await call('GET', '/tasks')).data.tasks[0];
+      expect(Date.parse(ran.next_at)).toBeGreaterThan(Date.now());
+      await vi.waitFor(async () => expect((await detail(ran.conversation_id)).run).toBeNull(), { timeout: 8000 });
+      const { conversation, messages } = await detail(ran.conversation_id);
+      expect(conversation).toMatchObject({ title: 'Morgenlage', unread: true });
+      expect(messages.map((message) => text(message))).toEqual(['Was ist neu?', 'Nichts Neues.']);
+      await vi.waitFor(() => expect(pushes).toHaveLength(1));
+      expect(pushes[0]!.headers).toMatchObject({ 'content-encoding': 'aes128gcm', topic: conversation.id.replaceAll('-', '') });
+      expect(pushes[0]!.body.toString('latin1')).not.toContain('Morgenlage');
+      // The device is gone: the server forgets it.
+      pushStatus = 410;
+      const again = (await call('POST', `/tasks/${made.id}/run`)).data.conversation_id;
+      expect(again).not.toBe(conversation.id);
+      await vi.waitFor(async () => expect((await call('GET', '/push')).data.devices).toBe(0), { timeout: 8000 });
+      // The same conversation, and only when nothing is being written in it.
+      expect((await call('PUT', `/tasks/${made.id}`, { ...task, same_chat: true, timing: { kind: 'once', at: at(3_600_000) } })).status).toBe(200);
+      await due();
+      await vi.waitFor(async () => expect((await call('GET', '/tasks')).data.tasks[0]).toMatchObject({ enabled: false, next_at: null, conversation_id: again }), { timeout: 8000 });
+      await vi.waitFor(async () => expect((await detail(again)).messages).toHaveLength(4), { timeout: 8000 });
+      expect((await call('DELETE', `/tasks/${made.id}`)).status).toBe(200);
+      expect((await detail(again)).messages).toHaveLength(4);
+    });
+
+    it('creates a task from a card only after the click, and once', async () => {
+      reply = uses('schedule_task', { name: 'Müll', prompt: 'Erinnere mich an den Müll', kind: 'cron', cron: '0 18 * * 2' });
+      const card = (await ask(await start(), 'Erinnere mich dienstags')).parts.flatMap((part) => (part.type === 'action' ? [part.action] : []))[0]!;
+      expect((await call('GET', '/tasks')).data.tasks).toEqual([]);
+      await Promise.all([call('POST', `/actions/${card.id}/decision`, { approve: true }), call('POST', `/actions/${card.id}/decision`, { approve: true })]);
+      const { tasks } = (await call('GET', '/tasks')).data;
+      expect(tasks).toMatchObject([{ id: card.id, name: 'Müll', prompt: 'Erinnere mich an den Müll', enabled: true }]);
+      await call('DELETE', `/tasks/${card.id}`);
+    });
   });
 
   describe('with the sandbox', () => {

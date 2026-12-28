@@ -2,6 +2,37 @@ import { wireOffsetDateTime } from '../../util/wire-datetime.js';
 import { CronExpressionParser } from 'cron-parser';
 import { z } from 'zod';
 
+interface TimingFields {
+  kind: 'once' | 'cron' | 'interval';
+  at?: string | null;
+  cron?: string | null;
+  interval_minutes?: number | null;
+  timezone: string;
+}
+export function checkTiming(v: TimingFields, error: (message: string) => void): void {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: v.timezone });
+  } catch {
+    error('Invalid IANA timezone');
+  }
+  if (
+    v.kind === 'once'
+      ? !v.at || !!v.cron || !!v.interval_minutes
+      : v.kind === 'cron'
+        ? !v.cron || !!v.at || !!v.interval_minutes
+        : !v.interval_minutes || !!v.at || !!v.cron
+  )
+    error('Supply only the timing field for the selected kind');
+  if (v.kind === 'cron' && v.cron) {
+    try {
+      if (v.cron.split(/\s+/).length !== 5) throw new Error();
+      CronExpressionParser.parse(v.cron, { tz: v.timezone });
+    } catch {
+      error('Invalid five-field cron expression');
+    }
+  }
+}
+
 export const scheduleInput = z
   .object({
     name: z.string().trim().min(1).max(120),
@@ -25,27 +56,7 @@ export const scheduleInput = z
   .strict()
   .superRefine((v, ctx) => {
     const error = (message: string) => ctx.addIssue({ code: 'custom', message });
-    try {
-      new Intl.DateTimeFormat('en', { timeZone: v.timezone });
-    } catch {
-      error('Invalid IANA timezone');
-    }
-    if (
-      v.kind === 'once'
-        ? !v.at || !!v.cron || !!v.interval_minutes
-        : v.kind === 'cron'
-          ? !v.cron || !!v.at || !!v.interval_minutes
-          : !v.interval_minutes || !!v.at || !!v.cron
-    )
-      error('Supply only the timing field for the selected kind');
-    if (v.kind === 'cron' && v.cron) {
-      try {
-        if (v.cron.split(/\s+/).length !== 5) throw new Error();
-        CronExpressionParser.parse(v.cron, { tz: v.timezone });
-      } catch {
-        error('Invalid five-field cron expression');
-      }
-    }
+    checkTiming(v, error);
     if (v.persistent && !v.progress_timeout_seconds)
       error('Persistent recovery requires an explicit progress timeout');
     if (!v.persistent && v.max_recovery_attempts) error('Recovery limit requires persistent recovery');

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createECDH, createPublicKey, verify } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { NotFoundError } from '../../../src/http/errors.js';
@@ -7,6 +8,9 @@ import { fileName, kindOf, newestByName, sniff } from '../../../src/services/cha
 import { zip } from '../../../src/services/chat/zip.js';
 import { LiveRun, type LiveEvent } from '../../../src/services/chat/live.js';
 import { cleanTitle, historyText, newText, systemPrompt } from '../../../src/services/chat/prompt.js';
+import { encryptPush, vapid } from '../../../src/services/chat/push.js';
+import { excerpt, wordsOf } from '../../../src/services/chat/search.js';
+import { upcoming, uuidOf } from '../../../src/services/chat/tasks.js';
 import { cite, objectIn, says, sourcesOf } from '../../../src/services/chat/research.js';
 import { ChatRunner, type RunnerEvent, type TurnRequest } from '../../../src/services/chat/runner.js';
 import { branchOf, leafBelow, type StoredMessage } from '../../../src/services/chat/store.js';
@@ -125,7 +129,8 @@ describe('tools of a turn', () => {
     create: vi.fn(async () => document), find: vi.fn(async () => document), get: vi.fn(async () => ({ ...document, content: 'Hallo Welt' })),
     change: vi.fn(async () => ({ ...document, version: 2 })),
   };
-  const tools = new ChatTools(store as never, runner as never, bus as never, knowledge as never, workspace as never, documents as never);
+  const tasks = { list: vi.fn(async () => [{ id: 'ABCDEF99-0000'.toLowerCase(), name: 'Alt', prompt: 'x', timing: { kind: 'cron', at: null, cron: '0 6 * * *', interval_minutes: null, time_zone: 'Europe/Berlin' }, selection: null, web_search: false, mode: 'chat', project_id: null, same_chat: true, enabled: true, next_at: null, last_at: null, conversation_id: null, created_at: '' }]) };
+  const tools = new ChatTools(store as never, runner as never, bus as never, knowledge as never, workspace as never, documents as never, tasks as never);
   const parts: Part[] = [], shown: Action[] = [];
   const session = (over: Partial<ToolSession> = {}): ToolSession => ({
     answer: { id: 'a', conversationId: 'c', userId: 1 }, memory: true, code: true, signal: new AbortController().signal, links: new Set(['a.example/x']),
@@ -246,6 +251,66 @@ describe('tools of a turn', () => {
     ]);
     expect((await tools.call(turn, 'fleet_search', { query: 'x' })).text.length).toBeLessThan(61_000);
   });
+  it('prepares a task as a card with its next times, and none in a temporary chat', async () => {
+    const turn = session({ timeZone: 'Europe/Berlin' }), before = shown.length;
+    expect(await tools.call(turn, 'schedule_task', { name: 'Wetter', prompt: 'Wie wird das Wetter?', kind: 'cron', cron: '0 7 * * *' })).not.toHaveProperty('isError', true);
+    expect(await tools.call(turn, 'schedule_task', { name: 'Alt', prompt: 'x', kind: 'cron', cron: '0 8 * * *', task: 'abcdef99' })).not.toHaveProperty('isError', true);
+    const [made, changed] = shown.slice(before);
+    expect(made).toMatchObject({ kind: 'schedule_task', title: 'Schedule "Wetter"', text: 'Wie wird das Wetter?' });
+    expect(made!.detail[0]!.value.match(/07:00/g)).toHaveLength(3);
+    expect(changed).toMatchObject({ title: 'Change "Alt"', confirm: 'Change' });
+    for (const wrong of [{ cron: '7 Uhr' }, { cron: '0 7 * * *', at: '2099-01-01T07:00:00Z' }, { cron: '0 7 31 2 *' }, { cron: '0 7 * * *', task: '12345678' }])
+      expect(await tools.call(session(), 'schedule_task', { name: 'x', prompt: 'x', kind: 'cron', ...wrong }), JSON.stringify(wrong)).toMatchObject({ isError: true });
+    expect(shown.slice(before)).toHaveLength(2);
+    const temporary = tools.names(session({ temporary: true }));
+    for (const name of ['schedule_task', 'tasks_list', 'search_chats', 'read_chat']) expect(temporary).not.toContain(name);
+  });
+});
+
+describe('set times', () => {
+  const zone = { at: null, cron: null, interval_minutes: null, time_zone: 'Europe/Berlin' };
+  it('keeps the hour of the user when the clocks change', () => {
+    expect(upcoming({ ...zone, kind: 'cron', cron: '0 7 * * *' }, 3, new Date('2027-03-27T00:00:00Z'))).toEqual(['2027-03-27T06:00:00.000Z', '2027-03-28T05:00:00.000Z', '2027-03-29T05:00:00.000Z']);
+  });
+  it('knows once and an interval, and refuses what is over', () => {
+    const now = new Date('2027-01-01T00:00:00Z');
+    expect(upcoming({ ...zone, kind: 'once', at: '2027-01-02T07:00:00+01:00' }, 3, now)).toEqual(['2027-01-02T06:00:00.000Z']);
+    expect(upcoming({ ...zone, kind: 'interval', interval_minutes: 90 }, 2, now)).toEqual(['2027-01-01T01:30:00.000Z', '2027-01-01T03:00:00.000Z']);
+    expect(() => upcoming({ ...zone, kind: 'once', at: '2026-12-31T07:00:00+01:00' }, 1, now)).toThrow('over');
+  });
+  it('gives one run one id', () => {
+    expect(uuidOf('a')).toBe(uuidOf('a'));
+    expect(uuidOf('a')).not.toBe(uuidOf('b'));
+    expect(z.guid().safeParse(uuidOf('a')).success).toBe(true);
+  });
+});
+
+describe('search', () => {
+  it('finds all words without case and accents and shows where they stand', () => {
+    const text = `${'Vorher. '.repeat(40)}Die Wärmepumpe von Müller kostet 9.000 Euro. ${'Nachher. '.repeat(60)}`;
+    const found = excerpt(text, wordsOf('muller WARMEPUMPE'))!;
+    expect(found).toContain('Die Wärmepumpe von Müller kostet');
+    expect(found.length).toBeLessThan(450);
+    expect(excerpt(text, wordsOf('Wärmepumpe Schulze'))).toBeNull();
+    expect(excerpt(text, wordsOf('?! a'))).toBeNull();
+  });
+});
+
+describe('notifications', () => {
+  const key = (value: string) => { const pair = createECDH('prime256v1'); pair.setPrivateKey(Buffer.from(value, 'base64url')); return pair; };
+  it('encrypts like the example of RFC 8291', () => {
+    const body = encryptPush('When I grow up, I want to be a watermelon', {
+      p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg',
+    }, key('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'), Buffer.from('DGv6ra1nlYgDCS1FRnbzlw', 'base64url'));
+    expect(body.toString('base64url')).toBe('DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+  });
+  it('signs for one push service and names no installation', () => {
+    const [, token, point] = /^vapid t=([^,]+), k=(.+)$/.exec(vapid('https://web.push.apple.com/abc', 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw', 0))!;
+    const [head, claim, signature] = token!.split('.'), raw = Buffer.from(point!, 'base64url');
+    const publicKey = createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') } });
+    expect(verify('sha256', Buffer.from(`${head}.${claim}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature!, 'base64url'))).toBe(true);
+    expect(JSON.parse(Buffer.from(claim!, 'base64url').toString())).toEqual({ aud: 'https://web.push.apple.com', exp: 43_200, sub: 'https://github.com/christianreiss/irisfleet' });
+  });
 });
 
 describe('what a turn is told', () => {
@@ -264,10 +329,12 @@ describe('what a turn is told', () => {
     expect(text.length).toBeLessThan(410_000);
   });
   it('is the same text for the same day, so the prompt cache holds', () => {
-    const input = { day: '2026-12-28', userName: 'Chris', instructions: ' ', memories: [{ id: 'abcdef12-0000', text: 'Mag Tee' }], webSearch: true, tools: ['open_page', 'remember'] };
+    const input = { day: '2026-12-28', timeZone: 'Europe/Berlin', userName: 'Chris', instructions: ' ', memories: [{ id: 'abcdef12-0000', text: 'Mag Tee' }], webSearch: true, project: null, tools: ['open_page', 'remember'] };
     expect(systemPrompt(input)).toBe(systemPrompt({ ...input }));
     expect(systemPrompt(input)).toContain('- [abcdef12] Mag Tee');
     expect(systemPrompt({ ...input, memories: null })).not.toContain('memory');
+    const project = { name: 'Haus', instructions: 'Rechne in Euro', texts: ['<file name="a.md">\nx\n</file>'], others: ['plan.pdf'], memories: [{ id: '12345678-0', text: 'Baujahr 1968' }] };
+    for (const part of ['"Haus"', 'Rechne in Euro', 'Baujahr 1968', '<file name="a.md">', 'plan.pdf']) expect(systemPrompt({ ...input, project })).toContain(part);
     expect(systemPrompt(input)).not.toContain('ask_agent');
     expect(systemPrompt({ ...input, tools: ['ask_agent'] })).toContain('<agent> tags');
   });

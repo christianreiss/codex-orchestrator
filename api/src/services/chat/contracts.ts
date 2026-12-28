@@ -1,4 +1,5 @@
 /** Iris Chat: the shapes of docs/chat.md, "Console API". */
+import { wireOffsetDateTime } from '../../util/wire-datetime.js';
 import { z } from 'zod';
 import type { Engine } from '../../util/engine.js';
 import type { ResearchState } from './research.js';
@@ -23,6 +24,14 @@ export const CONVERSATION_BYTES = 500 * 1024 * 1024;
 export const DOCUMENT_CHARS = 500_000;
 export const MAX_DOCUMENTS = 100;
 export const MAX_VERSIONS = 200;
+export const MAX_PROJECTS = 200;
+export const MAX_TASKS = 50;
+export const TASK_GAP_MS = 15 * 60_000;
+export const MAX_CONVERSATIONS = 20_000;
+export const PROJECT_BYTES = 500 * 1024 * 1024;
+/** Text of project files that goes into every answer; more is read with the tools. */
+export const PROJECT_TEXT_CHARS = 120_000;
+export const TEMPORARY_MS = 24 * 3_600_000;
 /** Programs one answer may run. */
 export const MAX_PROGRAMS = 40;
 export const MAX_MEMORIES = 200;
@@ -81,7 +90,7 @@ export interface DocumentView extends DocumentRef {
   trusted: boolean;
   versions: Array<{ version: number; by: 'assistant' | 'user'; created_at: string }>;
 }
-export type ActionKind = 'request_work' | 'start_agent' | 'save_knowledge' | 'remember';
+export type ActionKind = 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task';
 export type ActionState = 'pending' | 'running' | 'done' | 'failed' | 'declined' | 'expired';
 /** A card: what the user approves is exactly what it shows. */
 export interface Action {
@@ -158,6 +167,26 @@ export interface ConversationView {
   running: boolean;
   unread: boolean;
   waiting_for: string[];
+  project_id: string | null;
+  /** When a temporary chat goes; null for an ordinary one. */
+  temporary_until: string | null;
+}
+export interface ProjectView {
+  id: string;
+  name: string;
+  instructions: string;
+  conversations: number;
+  files: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface SearchResult {
+  conversation_id: string;
+  message_id: string;
+  title: string;
+  role: MessageRole;
+  excerpt: string;
+  created_at: string;
 }
 export interface RunView {
   id: string;
@@ -174,13 +203,16 @@ export const selectionSchema = z
     effort: z.string().trim().min(1).max(16).nullable().default(null),
   })
   .strict();
-export const createSchema = z.object({ id, selection: selectionSchema.nullable().optional() }).strict();
+export const createSchema = z.object({ id, selection: selectionSchema.nullable().optional(), project_id: id.nullable().optional(), temporary: z.boolean().default(false) }).strict();
 export const patchSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
     pinned: z.boolean().optional(),
     archived: z.boolean().optional(),
     selection: selectionSchema.optional(),
+    project_id: id.nullable().optional(),
+    /** Keeps a temporary chat. */
+    temporary: z.literal(false).optional(),
   })
   .strict();
 export const sendSchema = z
@@ -200,13 +232,63 @@ export const retrySchema = z
   .strict();
 export const branchSchema = z.object({ message_id: id }).strict();
 export const memorySchema = z.object({ text: z.string().trim().min(1).max(MEMORY_CHARS) }).strict();
+export function isTimeZone(value: string): boolean {
+  try {
+    return !!new Intl.DateTimeFormat('en', { timeZone: value });
+  } catch {
+    return false;
+  }
+}
 export const settingsSchema = z
   .object({
     instructions: z.string().max(8000).default(''),
     memory_enabled: z.boolean().default(true),
     selection: selectionSchema.nullable().default(null),
+    time_zone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').nullable().default(null),
   })
   .strict();
+export const projectSchema = z.object({ name: z.string().trim().min(1).max(200), instructions: z.string().max(20_000).default('') }).strict();
+export const projectPatchSchema = z.object({ name: z.string().trim().min(1).max(200).optional(), instructions: z.string().max(20_000).optional() }).strict();
+export const timingSchema = z
+  .object({
+    kind: z.enum(['once', 'cron', 'interval']), at: wireOffsetDateTime.nullable().default(null), cron: z.string().trim().max(120).nullable().default(null),
+    interval_minutes: z.number().int().min(15).max(525_600).nullable().default(null), time_zone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').default('UTC'),
+  })
+  .strict();
+export type Timing = z.output<typeof timingSchema>;
+export const taskSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200), prompt: z.string().trim().min(1).max(30_000), timing: timingSchema, selection: selectionSchema.nullable().default(null),
+    web_search: z.boolean().default(true), mode: z.enum(['chat', 'research']).default('chat'), project_id: id.nullable().default(null), same_chat: z.boolean().default(false), enabled: z.boolean().default(true),
+  })
+  .strict();
+export type TaskInput = z.output<typeof taskSchema>;
+export interface TaskView extends TaskInput {
+  id: string;
+  next_at: string | null;
+  last_at: string | null;
+  conversation_id: string | null;
+  created_at: string;
+}
+const pushKey = (bytes: number) => z.string().max(200).refine((value) => Buffer.from(value, 'base64url').length === bytes, 'Invalid key');
+export const pushSchema = z.object({ endpoint: z.url().max(2000), expirationTime: z.unknown().optional(), keys: z.object({ p256dh: pushKey(65), auth: pushKey(16) }) }).transform(({ endpoint, keys }) => ({ endpoint, keys }));
+export type PushSubscriptionInput = z.output<typeof pushSchema>;
+const time = z.string().max(40).refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid time').transform((value) => new Date(value).toISOString());
+export const importSchema = z
+  .object({
+    source: z.enum(['claude', 'chatgpt']),
+    conversations: z
+      .array(
+        z.object({
+          key: z.string().min(1).max(200), title: z.string().max(500), created_at: time, updated_at: time, archived: z.boolean().default(false), project_id: id.nullable().default(null),
+          messages: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(TEXT_CHARS), created_at: time.nullable().default(null), files: z.array(z.object({ name: z.string().max(500), text: z.string().max(2_000_000) }).strict()).max(20).default([]) }).strict()).min(1).max(5000),
+        }).strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
+export type ImportInput = z.output<typeof importSchema>;
 export const documentSchema = z
   .object({ base_version: z.number().int().min(1), content: z.string().max(DOCUMENT_CHARS), title: z.string().trim().min(1).max(200).optional() })
   .strict();
@@ -217,6 +299,7 @@ export const listSchema = z
     archived: z.enum(['0', '1']).default('0'),
     query: z.string().trim().max(200).default(''),
     cursor: z.coerce.number().int().min(0).default(0),
+    project: id.optional(),
   })
   .strict();
 export const idSchema = z.object({ id }).passthrough();

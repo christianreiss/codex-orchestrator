@@ -47,6 +47,7 @@ export function adminSpaHtmlPreHandler(ctx: RouteContext) {
     reply.envelopeRaw = true;
     reply.header('content-type', 'text/html; charset=utf-8');
     reply.header('cache-control', 'no-cache');
+    reply.header('content-security-policy', CONSOLE_POLICY);
     return reply.send(indexHtml);
   };
 }

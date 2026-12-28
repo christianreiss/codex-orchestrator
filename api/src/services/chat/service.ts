@@ -8,7 +8,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { RouteContext } from '../../routes/index.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { createOwnerWorker, type OwnerWorkObligation, type OwnerWorkResult } from '../../ops/owner-worker.js';
-import { ApiError, ConflictError, ForbiddenError } from '../../http/errors.js';
+import { ApiError, ConflictError, ForbiddenError, ServiceUnavailableError } from '../../http/errors.js';
 import { PRODUCT_NAME } from '../../util/product.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { AdminEventsService } from '../admin-events.js';
@@ -23,6 +23,7 @@ import {
   type MessageBody,
   type MessageStatus,
   type Part,
+  type TaskInput,
   type TurnError,
 } from './contracts.js';
 import { ChatAgents, RENEW_MS } from './agents.js';
@@ -32,12 +33,15 @@ import { ChatEngines } from './engines.js';
 import { ChatFileBytes, turnBudget } from './files.js';
 import { ChatKnowledge } from './knowledge.js';
 import { LiveRuns, type LiveRun } from './live.js';
-import { cleanTitle, historyText, newText, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
+import { ChatProjects } from './projects.js';
+import { cleanTitle, HISTORY_CHARS, historyText, newText, SUMMARY_SYSTEM, summaryPrompt, moment, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
 import { ChatResearch, RESEARCH_SECONDS, ResearchFailed, type ResearchState } from './research.js';
 import { ChatRunner, type TurnRequest } from './runner.js';
 import { ChatSandbox } from './sandbox.js';
+import { ChatPush } from './push.js';
 import { SideTurnError, SideTurns } from './side.js';
 import { ChatStore, type ChatRun, type StoredMessage } from './store.js';
+import { ChatTasks } from './tasks.js';
 import { ChatTools, linkKey, linksIn, type ToolSession } from './tools.js';
 import { ChatWorkspace } from './workspace.js';
 
@@ -71,6 +75,9 @@ export class ChatService {
   readonly knowledge: ChatKnowledge;
   readonly workspace: ChatWorkspace;
   readonly documents: ChatDocuments;
+  readonly projects: ChatProjects;
+  readonly tasks: ChatTasks;
+  readonly push: ChatPush;
   readonly tools: ChatTools;
   private readonly side: SideTurns;
   private readonly researcher: ChatResearch;
@@ -97,8 +104,15 @@ export class ChatService {
     this.knowledge = new ChatKnowledge(ctx);
     const sandbox = new ChatSandbox(ctx.env);
     this.workspace = new ChatWorkspace(this.store, this.bytes, sandbox);
+    this.projects = new ChatProjects(ctx.db, ctx.keyring, this.store.owner);
     this.documents = new ChatDocuments(ctx.db, ctx.keyring, this.store.owner, sandbox);
-    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents);
+    this.tasks = new ChatTasks(ctx.db, ctx.keyring, this.store.owner, this.store, async (userId, wanted) => {
+      const selection = wanted ?? (await this.engines.preferred(await this.engines.status(), (await this.store.settings(userId)).selection));
+      if (!selection) throw new ServiceUnavailableError('No model is available right now', 'chat_unavailable');
+      return this.engines.resolve(selection);
+    });
+    this.push = new ChatPush(ctx.db, ctx.keyring, this.store.owner, log, request);
+    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents, this.tasks);
     this.side = new SideTurns(ctx.env, this.engines, this.runner, this.tools);
     this.researcher = new ChatResearch(this.side);
   }
@@ -108,7 +122,7 @@ export class ChatService {
   start(): void {
     this.worker = createOwnerWorker(this.store.owner, {
       name: 'chat',
-      tables: ['chatRuns', 'chatFiles', 'chatArrivals', 'chatThreads', 'chatPeers', 'chatActions', 'agentBusMessages', 'hostDaemonOperations', 'adminUsers', 'versions'],
+      tables: ['chatRuns', 'chatConversations', 'chatTasks', 'chatFiles', 'chatArrivals', 'chatThreads', 'chatPeers', 'chatActions', 'agentBusMessages', 'hostDaemonOperations', 'adminUsers', 'versions'],
       select: (snapshot) => {
         const runs = this.store.runs(snapshot);
         const due = runs.some((run) => run.status === 'queued') || runs.some((run) => !this.active.has(run.id));
@@ -120,8 +134,10 @@ export class ChatService {
         ];
       },
       run: async ({ key }) => {
-        const [kind, id = ''] = key.split(':');
-        if (kind === 'files') await this.bytes.remove(await this.store.dropUnsent(null));
+        const [kind, id = '', user] = key.split(':');
+        if (kind === 'temporary') await this.remove(Number(user), id);
+        else if (kind === 'task') return this.runTask(id);
+        else if (kind === 'files') await this.bytes.remove(await this.store.dropUnsent(null));
         else if (kind === 'runs') await this.admit();
         else return this.agentTurn(kind!, id);
         return { observed: true };
@@ -159,8 +175,11 @@ export class ChatService {
 
   private agentWork(snapshot: OwnerStateSnapshot): OwnerWorkObligation[] {
     const now = (key: string, revision = key) => ({ key, dueAt: 0, revision });
+    const temporary = this.store.temporary(snapshot).map(({ id, userId, until }) => ({ key: `temporary:${id}:${userId}`, dueAt: until, revision: String(until) }));
     const work = this.store.actions.running().filter((card) => !this.performing.has(card.id)).map((card) => now(`card:${card.id}`));
+    work.push(...temporary);
     if (this.store.enabled(snapshot)) {
+      work.push(...this.tasks.due(snapshot).map(({ id, at }) => ({ key: `task:${id}`, dueAt: Date.parse(at), revision: at })));
       work.push(...this.store.due(snapshot).map((place) => now(`place:${place.conversationId}`, place.revision)));
       work.push(...this.agents.ended(snapshot).map((thread) => now(`ended:${thread}`)));
     }
@@ -177,11 +196,27 @@ export class ChatService {
     }
     return work;
   }
+  /** What stands in the way (an answer being written, no account) is waited for. */
+  private async runTask(id: string): Promise<OwnerWorkResult> {
+    try {
+      const ran = await this.tasks.run(id);
+      if (ran) this.changed(ran);
+      return { observed: true };
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      this.log.warn({ err: error, task: id }, 'chat task waits');
+      return { retryAfterMs: error instanceof ConflictError ? 60_000 : 300_000 };
+    }
+  }
   private async agentTurn(kind: string, id: string): Promise<OwnerWorkResult> {
     const { threads, actions } = this.store, userId = Number(id);
     if (kind === 'place') {
       const placed = await this.store.place(id);
-      if (placed) this.changed({ conversationId: id, userId: placed.userId });
+      if (placed) {
+        this.changed({ conversationId: id, userId: placed.userId });
+        // The answer to it tells the user; without one this does.
+        if (!this.store.runs().some((run) => run.conversationId === id)) void this.tell(placed.userId, id, 'An agent wrote');
+      }
     } else if (kind === 'ended') await this.agents.finished(id);
     else if (kind === 'card') {
       const card = actions.running().find((row) => row.id === id);
@@ -236,7 +271,7 @@ export class ChatService {
   /** Carries out an approved card. `again`: the process that began it is gone. */
   private async perform(card: StoredAction, again = false): Promise<void> {
     const { action: { id, kind, text }, userId, conversationId } = card;
-    const args = card.args as { to: string; hostId: number; engine: string; directory: string | null; title: string; slug: string; facts: string[] };
+    const args = card.args as { to: string; hostId: number; engine: string; directory: string | null; title: string; slug: string; facts: string[]; id: string; existing: boolean; task: TaskInput };
     let state: 'done' | 'failed' = 'done', result: string;
     try {
       switch (kind) {
@@ -257,8 +292,14 @@ export class ChatService {
           result = `Saved in ${args.slug}.`;
           break;
         case 'remember':
-          await this.store.remember(userId, args.facts, 'chat');
+          await this.store.remember(userId, args.facts, 'chat', this.store.projectOf(conversationId));
           result = 'Saved to your memory.';
+          break;
+        case 'schedule_task': {
+          // The card's id is the task's, so approving it again after a restart creates nothing twice.
+          const task = await this.tasks.save(userId, args.id || id, args.task, args.existing);
+          result = task.next_at ? `Scheduled. Next: ${moment(task.next_at, task.timing.time_zone)}.` : 'Paused.';
+        }
       }
     } catch (error) {
       state = 'failed';
@@ -349,9 +390,23 @@ export class ChatService {
     status: MessageStatus,
     result: { body?: MessageBody; accountId?: number | null; nativeSession?: string | null } = {},
   ): Promise<void> {
-    if (await this.store.finish(run, { status, ...result })) live.finish(await this.store.message(run.userId, run.id));
+    const watched = live.watched;
+    if (await this.store.finish(run, { status, ...result })) {
+      const message = await this.store.message(run.userId, run.id);
+      live.finish(message);
+      if (!watched && (status === 'complete' || status === 'failed')) void this.tell(run.userId, run.conversationId, status === 'failed' ? 'Could not be finished' : run.mode === 'research' ? 'Research finished' : 'Answer ready');
+    }
     this.live.retire(run.id);
     this.changed(run);
+  }
+  /** To the user's own browsers, when nobody was looking. Only the title: it shows on a locked screen. */
+  private async tell(userId: number, conversationId: string, body: string): Promise<void> {
+    try {
+      if (this.store.isTemporary(conversationId)) return;
+      await this.push.notify(userId, { title: (await this.store.head(userId, conversationId)).title, body, conversation_id: conversationId });
+    } catch (error) {
+      this.log.warn({ err: error }, 'chat notification failed'); // The conversation is gone.
+    }
   }
   private changed(run: Pick<ChatRun, 'conversationId' | 'userId'>): void {
     wsPublisher.publish('chat.changed', { conversation_id: run.conversationId, user_id: run.userId });
@@ -380,20 +435,26 @@ export class ChatService {
     const from = before.findLastIndex((message) => message.role === 'assistant') + 1, fresh = before.slice(from), earlier = before.slice(0, from);
     if (!answer || !fresh.length || !selection) throw new Error('The question of this answer is gone');
     const [settings, user] = [await this.store.settings(run.userId), this.store.owner.state.snapshot().table('adminUsers').get(run.userId)];
-    session.memory = settings.memory_enabled;
+    const temporary = this.store.isTemporary(run.conversationId), projectId = this.store.projectOf(run.conversationId);
+    session.memory = settings.memory_enabled && !temporary;
+    session.projectId = projectId;
+    session.temporary = temporary;
+    const zone = settings.time_zone ?? 'UTC';
+    session.timeZone = zone;
     session.code = await this.workspace.sandbox.available();
     const tools = this.tools.names(session), previous = earlier.at(-1);
     const cards = await this.store.actions.of(run.conversationId);
     const system = systemPrompt({
-      day: new Date().toISOString().slice(0, 10), userName: user?.name || user?.username || 'the user', instructions: settings.instructions,
-      memories: settings.memory_enabled ? await this.store.memories(run.userId) : null, webSearch: run.webSearch === 1, tools,
+      day: new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(new Date()), timeZone: zone, userName: user?.name || user?.username || 'the user', instructions: settings.instructions,
+      memories: session.memory ? await this.store.memories(run.userId) : null,
+      project: projectId ? { ...(await this.projects.get(run.userId, projectId)), ...(await this.workspace.projectText(run.userId, projectId)), memories: session.memory ? await this.store.memories(run.userId, projectId) : [] } : null, webSearch: run.webSearch === 1, tools,
     });
     const own = await this.bytes.forTurn(fresh.flatMap((message) => message.body.files), turnBudget());
     const decided = previous ? [...cards.values()].filter((card) => card.decidedAt && card.decidedAt > previous.createdAt && before.some((message) => message.id === card.messageId)) : [];
     const changed = previous ? await this.documents.changedByUser(session.answer, previous.createdAt) : [];
     const request: Omit<TurnRequest, 'auth_json' | 'mcp' | 'resume' | 'history' | 'history_attachments'> = {
       ...selection, system, conversation: run.conversationId, attachments: own.attachments, web_search: run.webSearch === 1,
-      prompt: [...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), newText(fresh, decided.map((card) => card.action), changed)].filter(Boolean).join('\n\n'),
+      prompt: [`(It is ${moment(new Date().toISOString(), zone)}.)`, ...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), newText(fresh, decided.map((card) => card.action), changed)].filter(Boolean).join('\n\n'),
     };
     let resume = previous?.engine === selection.engine && previous.status === 'complete' ? previous.nativeSession : null;
     let history: Pick<TurnRequest, 'history' | 'history_attachments'> | undefined;
@@ -404,7 +465,7 @@ export class ChatService {
       const access = this.tools.open(session);
       let turn: Turn;
       try {
-        if (!resume) history ??= await this.history(earlier, own.attachments, cards);
+        if (!resume) history ??= await this.history(run, selection, earlier, own.attachments, cards, signal);
         turn = await this.follow(
           { ...request, auth_json: lease.auth, resume, ...(resume ? { history: '', history_attachments: [] } : history!), mcp: { url: this.ctx.env.CHAT_TOOLS_URL, token: access.token, tools: access.names } },
           session, live, signal,
@@ -423,7 +484,6 @@ export class ChatService {
       }
       if (NEXT_ACCOUNT.has(turn.error.code) && accountId !== null && refused.length + 1 < MAX_ACCOUNTS) {
         refused.push(accountId);
-        live.account(turn.error.code);
         continue;
       }
       return { turn, accountId };
@@ -509,7 +569,10 @@ export class ChatService {
   }
 
   /** The earlier turns as text with their files, newest files first in the budget. */
-  private async history(earlier: readonly StoredMessage[], own: TurnRequest['attachments'], cards: ReadonlyMap<string, StoredAction>) {
+  private async history(
+    run: ChatRun, selection: ChatSelection, all: readonly StoredMessage[], own: TurnRequest['attachments'], cards: ReadonlyMap<string, StoredAction>, signal: AbortSignal,
+  ) {
+    const { summary, earlier } = await this.shortened(run, selection, all, cards, signal);
     const budget = turnBudget();
     budget.files -= own.length;
     budget.bytes -= own.reduce((sum, file) => sum + (file.data.length * 3) / 4, 0);
@@ -522,7 +585,31 @@ export class ChatService {
       if (loaded.texts[0]) texts.set(file.id, loaded.texts[0]);
       if (loaded.omitted.length) texts.set(file.id, `(The file ${file.name} is no longer attached.)`);
     }
-    return { history: historyText(earlier, texts, cards), history_attachments: attachments };
+    return { history: historyText(earlier, texts, cards, summary), history_attachments: attachments };
+  }
+  /** A conversation too long to repeat keeps its newest part; what was before is told by a summary that grows with it. */
+  private async shortened(run: ChatRun, selection: ChatSelection, all: readonly StoredMessage[], cards: ReadonlyMap<string, StoredAction>, signal: AbortSignal) {
+    const known = await this.store.summary(run.conversationId), at = known ? all.findIndex((message) => message.id === known.until) : -1;
+    const summary = at >= 0 ? known!.text : '', rest = all.slice(at + 1), size = (message: StoredMessage) => historyText([message], new Map(), cards).length;
+    let total = rest.reduce((sum, message) => sum + size(message), 0);
+    if (total <= HISTORY_CHARS * 0.75) return { summary, earlier: rest };
+    let cut = 0;
+    while (cut < rest.length - 2 && total > HISTORY_CHARS * 0.4) total -= size(rest[cut++]!);
+    let text = summary;
+    try {
+      for (let from = 0; from < cut; ) {
+        let to = from, chars = 0;
+        while (to < cut && (to === from || chars + size(rest[to]!) < 300_000)) chars += size(rest[to++]!);
+        text = (await this.side.run({ selection: await this.engines.worker(selection), system: SUMMARY_SYSTEM, prompt: summaryPrompt(text, historyText(rest.slice(from, to), new Map(), cards)) }, signal)).text;
+        from = to;
+      }
+      await this.store.saveSummary(run.conversationId, text, rest[cut - 1]!.id);
+      return { summary: text, earlier: rest.slice(cut) };
+    } catch (error) {
+      signal.throwIfAborted();
+      this.log.warn({ err: error, run: run.id }, 'chat summary failed'); // The history is cut instead.
+      return { summary, earlier: rest };
+    }
   }
 
   /** A short name from the smallest model. The first question stays the name when this fails. */
@@ -539,6 +626,25 @@ export class ChatService {
     } catch (error) {
       this.log.warn({ err: error, run: run.id }, 'chat title failed');
     }
+  }
+
+  /** The branch on show as Markdown. */
+  async export(userId: number, id: string): Promise<{ title: string; markdown: string }> {
+    const { conversation, messages } = await this.store.detail(userId, id), user = this.store.owner.state.snapshot().table('adminUsers').get(userId);
+    const who = { user: user?.name || user?.username || 'You', assistant: PRODUCT_NAME, agent: 'Agent' };
+    const told = await Promise.all(messages.map(async (message) => {
+      const parts = await Promise.all(message.parts.map(async (part) => {
+        if (part.type === 'text') return part.text;
+        if (part.type === 'file') return `*File: ${part.file.name}*`;
+        if (part.type === 'code') return `\`\`\`${part.language}\n${part.code}\n\`\`\``;
+        if (part.type !== 'document') return '';
+        const { title, kind, language, content } = await this.documents.get(userId, part.document.id, part.document.version);
+        return kind === 'markdown' ? `> **${title}**\n\n${content}` : `**${title}**\n\n\`\`\`\`${language ?? kind}\n${content}\n\`\`\`\``;
+      }));
+      const files = message.files.map((file) => `*Attached: ${file.name}*`);
+      return `## ${message.from?.name ?? who[message.role]} · ${message.created_at.slice(0, 16).replace('T', ' ')} UTC\n\n${[...files, ...parts].filter(Boolean).join('\n\n')}`;
+    }));
+    return { title: conversation.title, markdown: `# ${conversation.title}\n\n${told.join('\n\n')}\n` };
   }
 
   async remove(userId: number, id: string): Promise<void> {

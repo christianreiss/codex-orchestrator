@@ -1,7 +1,8 @@
 /** The files of one conversation as the tools of an answer use them. */
 import { randomUUID } from 'node:crypto';
 import { ConflictError, NotFoundError } from '../../http/errors.js';
-import { CONVERSATION_BYTES, type FileRef } from './contracts.js';
+import { CONVERSATION_BYTES, PROJECT_BYTES, PROJECT_TEXT_CHARS, type FileRef } from './contracts.js';
+import { excerpt, wordsOf } from './search.js';
 import { type ChatFileBytes, fileName, kindOf, newestByName, PDF_TYPE, readable, sniff, TEXT_TYPE } from './files.js';
 import type { ChatSandbox, SandboxFile } from './sandbox.js';
 import { WORKSPACE_BYTES } from './sandbox.js';
@@ -30,7 +31,7 @@ export class ChatWorkspace {
   ) {}
 
   /** Stores one file; what the sandbox can read gets its text beside it. `owner.conversationId` is null until it is sent. */
-  async add(userId: number, conversationId: string | null, name: string, bytes: Buffer): Promise<FileRef> {
+  async add(userId: number, conversationId: string | null, name: string, bytes: Buffer, projectId: string | null = null): Promise<FileRef> {
     const clean = fileName(name), media_type = sniff(bytes, clean);
     const sandbox = readable(media_type) ? false : await this.sandbox.available();
     if (!readable(media_type) && !sandbox) throw new ConflictError('Only images, PDF and text files can be read right now', 'chat_file_type');
@@ -41,15 +42,48 @@ export class ChatWorkspace {
         const read = await this.sandbox.read({ name: clean, bytes });
         if (read) await this.bytes.writeText(file.id, read.text);
       }
-      await this.store.addFile(userId, file, conversationId, CONVERSATION_BYTES);
+      await this.store.addFile(userId, file, conversationId, projectId ? PROJECT_BYTES : CONVERSATION_BYTES, projectId);
     } catch (error) {
       await this.bytes.remove([file.id]);
       throw error;
     }
     return file;
   }
-  files(owner: Owner): Promise<FileRef[]> {
-    return this.store.conversationFiles(owner.userId, owner.conversationId).then(newestByName);
+  /** The files of the project and of the conversation; of two with one name the conversation's. */
+  async files(owner: Owner): Promise<FileRef[]> {
+    const project = this.store.projectOf(owner.conversationId), own = await this.store.conversationFiles(owner.userId, owner.conversationId);
+    return newestByName([...(project ? await this.store.projectFiles(owner.userId, project) : []), ...own]);
+  }
+  /** What a project's files say, whole while they fit together; the names of the others. */
+  async projectText(userId: number, projectId: string): Promise<{ texts: string[]; others: string[] }> {
+    const texts: string[] = [], others: string[] = [];
+    let room = PROJECT_TEXT_CHARS;
+    for (const file of newestByName(await this.store.projectFiles(userId, projectId))) {
+      const text = file.kind === 'image' ? null : await this.text(file).catch(() => null);
+      if (text === null || text.length > room) {
+        others.push(file.name);
+        continue;
+      }
+      room -= text.length;
+      texts.push(`<file name=${JSON.stringify(file.name)}>\n${text}\n</file>`);
+    }
+    return { texts, others };
+  }
+  /** Lines of all files that hold every word. */
+  async grep(owner: Owner, query: string): Promise<Array<{ file: string; excerpt: string }>> {
+    const words = wordsOf(query), found: Array<{ file: string; excerpt: string }> = [];
+    for (const file of await this.files(owner)) {
+      if (file.kind === 'image' || file.kind === 'other') continue;
+      const text = (await this.text(file).catch(() => null)) ?? '';
+      let kept = 0;
+      for (const paragraph of text.split(/\n{2,}/)) {
+        const hit = excerpt(paragraph, words, 300);
+        if (hit) found.push({ file: file.name, excerpt: hit });
+        if ((hit && ++kept >= 8) || found.length >= 40) break;
+      }
+      if (found.length >= 40) break;
+    }
+    return found;
   }
   async find(owner: Owner, name: string): Promise<FileRef> {
     const files = await this.files(owner), wanted = name.trim().toLowerCase();

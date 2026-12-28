@@ -4,8 +4,8 @@
  */
 import type { Message, Part } from "../api/chat.ts";
 
-export interface RunState { lastId: number; parts: Part[]; account: boolean; done: Message | null }
-export const emptyRun = (): RunState => ({ lastId: 0, parts: [], account: false, done: null });
+export interface RunState { lastId: number; parts: Part[]; done: Message | null }
+export const emptyRun = (): RunState => ({ lastId: 0, parts: [], done: null });
 
 export interface SseEvent { id: number | null; event: string; data: string }
 
@@ -48,8 +48,7 @@ export function reduceRun(state: RunState, event: SseEvent): RunState {
     const parts = state.parts.slice();
     parts[data.part] = data.value;
     next.parts = parts;
-  } else if (event.event === "account") next.account = true;
-  else if (event.event === "done") {
+  } else if (event.event === "done") {
     next.done = data.message;
     next.parts = data.message.parts;
   }
@@ -64,6 +63,8 @@ export type StreamState = "live" | "reconnecting";
  */
 export function followRun(options: {
   url: string;
+  /** Continues after this event instead of starting over. */
+  lastEventId?: number | null;
   onEvent: (event: SseEvent) => void;
   onState?: (state: StreamState) => void;
   onGone?: (status: number) => void;
@@ -76,7 +77,7 @@ export function followRun(options: {
     const timer = setTimeout(resolve, ms);
     signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
   }));
-  let lastId: number | null = null;
+  let lastId: number | null = options.lastEventId ?? null;
   void (async () => {
     let attempt = 0;
     while (!abort.signal.aborted) {

@@ -129,6 +129,53 @@ list of sources. A report without a single source fails with `no_sources`.
 A restart continues from the stored findings, at most three times. Stopping ends it and
 keeps nothing but the progress line.
 
+## Projects
+
+A project gathers conversations that share instructions, files and memories. A
+conversation belongs to at most one and can be moved; deleting a project keeps its
+conversations and deletes its files and memories. There are at most 200 projects with
+500 MB of files each.
+
+Every answer in a project gets its instructions and the text of its files, as long as
+they fit into 120,000 characters together; the others are named and read with
+`read_file`, `search_files` or a program. A file of the conversation covers a project
+file with the same name. What the model remembers in a project stays in the project.
+
+## History
+
+- **Search**: `GET /search` and the tool `search_chats` look through all conversations
+  message by message. All words must stand in one message; case and accents do not
+  matter. Messages are sealed, so a search opens them, newest conversations first, for at
+  most 15 seconds; `complete: false` says that there may be more. `read_chat` reads one.
+- **Long conversations**: when the history to be repeated passes 300,000 characters, its
+  older part is summarized once and the newest 160,000 characters stay as they are. The
+  summary grows with the conversation. The page still shows everything.
+- **Temporary chats** (`temporary: true` on creation) are not listed, not searched, not
+  remembered and cannot look into other chats. They are deleted 24 hours after their
+  start, unless the user keeps them (`PATCH {temporary: false}`).
+- **Export**: the branch on show as Markdown, Word or PDF, with documents and programs.
+- **Import**: the page reads the export file of claude.ai or ChatGPT in the browser and
+  sends the conversations the user picked, up to 100 or 40 MB at a time. The server keeps
+  SHA-256 of source and original id, so a second import skips what is there. Imported
+  text is material like every other history.
+
+## Tasks
+
+A task sends its text as the user at set times: once, by a cron expression or at an
+interval, at least 15 minutes apart. The model prepares one as a card
+(`schedule_task`), the user can also create one on the page. Each run is an ordinary
+message in a new conversation, or in the same one when `same_chat` is set, and an
+ordinary answer: it may do what needs no click, and what needs one waits as a card. A
+task may run as research. Runs missed while the server was down collapse into one. A
+conversation that is still being answered delays its task. A task without its user's
+access or with the module switched off waits.
+
+**Notifications** go to browsers that asked for them (Web Push), when an answer ends
+and nobody watches it. They carry the title of the conversation, the kind of event and
+its address, never text of an answer. Only the push services of browser vendors are
+accepted as targets. The server's key pair is made at first use and kept sealed; an
+address that is gone is forgotten.
+
 ## Agents and fleet knowledge
 
 **The chat is a peer on the agent bus.** Each user has one address, an
@@ -162,6 +209,7 @@ an answer is being written, agent messages wait and then come together.
 | `request_work` | Gives a running agent a task, with the user's authority | yes |
 | `start_agent` | Starts a new agent on a host with a task | yes |
 | `save_knowledge` | Creates or extends a shared memory document | yes |
+| `schedule_task` | Prepares a task (above) | yes |
 
 Each tool also needs the user's own capability: `agent_messaging.read` to list agents,
 `agent_messaging.manage` to write to or start one, `memory.read`, `projects.read`,
@@ -261,10 +309,25 @@ the standard envelope. While the module is off, everything except `status` answe
 | Route | Purpose |
 | --- | --- |
 | `GET /status` | Availability, engines, models, limits (below) |
-| `GET /conversations?archived=0&query=&cursor=` | `{conversations, next_cursor}`, pinned first, then newest; 50 a page; `query` matches titles |
-| `POST /conversations` `{id, selection?}` | Creates one; `id` is a client UUID, a repeat returns the same |
+| `GET /conversations?archived=0&query=&cursor=&project=` | `{conversations, next_cursor}`, pinned first, then newest; 50 a page; `query` matches titles |
+| `POST /conversations` `{id, selection?, project_id?, temporary?}` | Creates one; `id` is a client UUID, a repeat returns the same |
 | `GET /conversations/:id` | `{conversation, messages, run, documents}`: the active branch, oldest first; `documents: DocumentRef[]`, newest first |
-| `PATCH /conversations/:id` | `{title?, pinned?, archived?, selection?}` |
+| `PATCH /conversations/:id` | `{title?, pinned?, archived?, selection?, project_id?, temporary?: false}` |
+| `GET /conversations/:id/export?format=` | `md`, `docx` or `pdf` |
+| `GET /search?query=&project=` | `{results: SearchResult[], complete}`: at most 40, one per conversation |
+| `GET /projects`, `POST /projects` `{name, instructions?}` | `{projects: Project[]}`; a `Project` |
+| `GET /projects/:id` | `{project, files: FileRef[], memories}` |
+| `PATCH /projects/:id` `{name?, instructions?}`, `DELETE /projects/:id` | |
+| `POST /files?name=&project=` | Raw body → a file of the project |
+| `DELETE /projects/:id/files/:file` | |
+| `POST /import` | `{source: 'claude' or 'chatgpt', conversations: ImportedConversation[]}` → `{imported, skipped}` |
+| `POST /import/known` `{source, keys}` | `{keys}`: those that were imported before |
+| `GET /tasks`, `POST /tasks` `TaskInput` | `{tasks: Task[]}`; a `Task` |
+| `PUT /tasks/:id` `TaskInput`, `DELETE /tasks/:id` | A deleted task keeps its conversations |
+| `POST /tasks/:id/run` | Runs it now, besides its times → `{conversation_id}` |
+| `POST /tasks/preview` `Timing` | `{next: string[]}`: the next five times |
+| `GET /push`, `POST /push` `{subscription}`, `DELETE /push` `{endpoint}` | `{key, devices}`: the server's public key and how many browsers of this user are signed up |
+| `POST /push/test` | Sends a notification to the user's own browsers |
 | `DELETE /conversations/:id` | Deletes it with its messages, files and native sessions; stops a running answer |
 | `POST /conversations/:id/messages` | `{client_message_id, parent_id, text, files, selection, web_search, mode?}` → 202 `{message, answer, run}` |
 | `POST /conversations/:id/messages/:mid/retry` | `{client_message_id, selection, web_search, mode?}` → 202 `{answer, run}`: another answer to the same question |
@@ -282,7 +345,7 @@ the standard envelope. While the module is off, everything except `status` answe
 | `GET /documents/:id/download?version=&format=` | `source`; for `markdown` also `docx` and `pdf` |
 | `DELETE /files/:id` | Discards an unsent file |
 | `GET /memories`, `POST /memories` `{text}`, `PATCH /memories/:id` `{text}`, `DELETE /memories/:id` | What the chat remembers about the user |
-| `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection}` |
+| `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection, time_zone}`; the page stores the browser's IANA time zone |
 | `POST /actions/:id/decision` `{approve}` | Approves or declines a card → the `Action`. Only the first decision counts |
 | `POST /conversations/:id/seen` | The user has seen it: clears `unread` |
 | `GET /module`, `PUT /module` `{enabled}` | The switch; needs `settings.manage` to change |
@@ -310,7 +373,23 @@ interface Status {
 interface Conversation { id: string; title: string; selection: Selection | null;
   pinned: boolean; archived: boolean; created_at: string; updated_at: string; running: boolean;
   unread: boolean;                             // something arrived by itself since the user last looked
-  waiting_for: string[] }                      // names of agents that still owe an answer
+  waiting_for: string[];                       // names of agents that still owe an answer
+  project_id: string | null;
+  temporary_until: string | null }             // a temporary chat is deleted then
+interface Project { id: string; name: string; instructions: string;
+  conversations: number; files: number; created_at: string; updated_at: string }
+interface SearchResult { conversation_id: string; message_id: string; title: string;
+  role: 'user' | 'assistant' | 'agent'; excerpt: string; created_at: string }
+interface ImportedConversation { key: string;  // its id in the export
+  title: string; created_at: string; updated_at: string; archived?: boolean; project_id?: string | null;
+  messages: Array<{ role: 'user' | 'assistant'; text: string; created_at?: string | null;
+    files?: Array<{ name: string; text: string }> }> }  // files the export holds as text
+interface Timing { kind: 'once' | 'cron' | 'interval';
+  at: string | null; cron: string | null; interval_minutes: number | null; time_zone: string }
+interface TaskInput { name: string; prompt: string; timing: Timing; selection: Selection | null;  // null: the default
+  web_search: boolean; mode: 'chat' | 'research'; project_id: string | null; same_chat: boolean; enabled: boolean }
+interface Task extends TaskInput { id: string; next_at: string | null; last_at: string | null;
+  conversation_id: string | null; created_at: string }  // the conversation of the last run, while it exists
 interface Message {
   id: string; parent_id: string | null; role: 'user' | 'assistant' | 'agent'; created_at: string;
   status: 'complete' | 'running' | 'stopped' | 'failed' | 'interrupted';
@@ -324,7 +403,7 @@ interface AgentRef { address: string; name: string; engine: string;
   kind: 'reply' | 'result' | 'progress' | 'message';  // `result` ends a work request
   status: 'succeeded' | 'failed' | 'blocked' | 'unknown' | null }  // result only
 interface Action {
-  id: string; kind: 'request_work' | 'start_agent' | 'save_knowledge' | 'remember';
+  id: string; kind: 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task';
   title: string;                               // "Give Sabina a task"
   detail: Array<{ label: string; value: string }>;  // "Host" → "web01.example.org"
   text: string;                                // exactly what is sent or saved
@@ -381,7 +460,6 @@ beginning, so a reload in the middle of an answer loses nothing.
 | --- | --- |
 | `delta` | `{part: <index>, type: 'text' or 'thinking', text}`: append to that part, creating it if new |
 | `part` | `{part: <index>, value: Part}`: set that part (everything but text and thinking) |
-| `account` | `{reason: 'usage_limit' or 'auth_rejected'}`: another account took over before the first word |
 | `done` | `{message: Message}`: the stored message; the stream ends |
 
 The title of a new conversation arrives through the ordinary list: the server

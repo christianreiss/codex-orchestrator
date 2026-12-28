@@ -98,7 +98,6 @@
     // A card decided while the answer is still written is newer in the stored message than in the stream.
     return stored.map((m) => (m.id === run.message_id ? { ...m, status: "running", parts: parts ? mergeActions(parts, m.parts) : m.parts } : m));
   });
-  const switched = $derived(!!live?.state.account && live.run === runId);
 
   // --- documents and files -------------------------------------------------
   const documents = $derived(id ? detail.data?.documents ?? [] : []);
@@ -335,7 +334,6 @@
             <ChatMessage conversation={id!} {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} />
           {/each}
           {#if waiting}<p class="text-body-sm text-muted-foreground" role="status">{waiting}</p>{/if}
-          {#if switched}<p class="text-body-sm text-muted-foreground" role="status">The account reached its limit; another one answers.</p>{/if}
           {#if run && connection === "reconnecting"}<p class="text-body-sm text-muted-foreground" role="status">Reconnecting…</p>{/if}
         </div>
       </div>

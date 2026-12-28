@@ -12,17 +12,21 @@ import { stageDelete, stageUpdate } from '../../control-plane/state/rows.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import { roleHasCapability } from '../../security/capabilities.js';
+import { sha256Hex } from '../../security/hash.js';
 import type { Keyring } from '../../security/keyring.js';
 import { isEngine } from '../../util/engine.js';
 import { isTruthyFlagValue } from '../settings.js';
 import { ChatActions, type StoredAction } from './actions.js';
 import { kindOf } from './files.js';
 import { seal, unseal } from './sealed.js';
+import { searchMessages } from './search.js';
 import { ChatThreads } from './threads.js';
 import {
   CHAT_ENABLED_FLAG,
   firstTitle,
   MAX_AUTO_TURNS,
+  MAX_CONVERSATIONS,
+  TEMPORARY_MS,
   MAX_MEMORIES,
   MAX_RUNS_PER_USER,
   PAGE,
@@ -32,6 +36,7 @@ import {
   type ChatSettings,
   type ConversationView,
   type FileRef,
+  type ImportInput,
   type MessageBody,
   type MessageRole,
   type MessageStatus,
@@ -135,13 +140,15 @@ export class ChatStore {
       running: this.snapshot.table('chatRuns').by('conversationId', row.id).length > 0,
       unread: row.unread === 1,
       waiting_for: this.threads.waitingFor(row.id),
+      project_id: row.projectId,
+      temporary_until: row.temporaryUntil,
     };
   }
-  async list(userId: number, filter: { archived: boolean; query: string; cursor: number }) {
+  async list(userId: number, filter: { archived: boolean; query: string; cursor: number; project?: string }) {
     let rows = this.snapshot
       .table('chatConversations')
       .by('userId', userId)
-      .filter((row) => (row.archivedAt !== null) === filter.archived && row.headMessageId !== null)
+      .filter((row) => (row.archivedAt !== null) === filter.archived && row.headMessageId !== null && !row.temporaryUntil && (!filter.project || row.projectId === filter.project))
       .sort((a, b) => b.pinned - a.pinned || b.updatedAt.localeCompare(a.updatedAt));
     const wanted = filter.query.toLocaleLowerCase();
     // Titles are sealed, so a search opens all of them; a page opens only its own.
@@ -154,18 +161,34 @@ export class ChatStore {
       next_cursor: filter.cursor + PAGE < rows.length ? filter.cursor + PAGE : null,
     };
   }
-  async create(userId: number, id: string, selection: ChatSelection | null): Promise<ConversationView> {
+  isTemporary(conversationId: string): boolean {
+    return !!this.snapshot.table('chatConversations').get(conversationId)?.temporaryUntil;
+  }
+  headOf(conversationId: string): string | null {
+    return this.snapshot.table('chatConversations').get(conversationId)?.headMessageId ?? null;
+  }
+  /** What a conversation belongs to, while both exist. */
+  projectOf(conversationId: string): string | null {
+    return this.snapshot.table('chatConversations').get(conversationId)?.projectId ?? null;
+  }
+  private assertProject(userId: number, id: string | null | undefined, snapshot: Pick<OwnerStateSnapshot, 'table'> = this.snapshot): void {
+    if (id && snapshot.table('chatProjects').get(id)?.userId !== userId) throw new NotFoundError('Project not found');
+  }
+  async create(userId: number, id: string, selection: ChatSelection | null, options: { projectId?: string | null; temporary?: boolean } = {}): Promise<ConversationView> {
     if (!this.snapshot.table('chatConversations').get(id)) {
       const now = nowIso();
       const row: typeof chatConversations.$inferSelect = {
         id, userId, titleEnc: this.seal('New chat'), titleSource: 'auto', selection, pinned: 0, archivedAt: null,
         headMessageId: null, lastAccountId: null, createdAt: now, updatedAt: now, webSearch: 1, unread: 0, autoTurns: 0,
+        projectId: options.projectId ?? null, temporaryUntil: options.temporary ? new Date(Date.now() + TEMPORARY_MS).toISOString() : null, summaryEnc: null, summaryUntil: null, importKey: null,
       };
       await mutateOwnerState(this.owner, {
         kind: 'chat.create',
         payload: { userId, id },
         prepare: (c) => {
           if (c.draft.table('chatConversations').has(id)) return null;
+          this.assertProject(userId, options.projectId, c.draft);
+          if (c.draft.table('chatConversations').by('userId', userId).length >= MAX_CONVERSATIONS) throw new ConflictError(`There can be at most ${MAX_CONVERSATIONS} conversations`, 'chat_conversations_full');
           c.draft.upsert('chatConversations', row);
           c.write((tx) => tx.insert(chatConversations).values(row));
           return null;
@@ -178,18 +201,21 @@ export class ChatStore {
     const row = this.conversation(userId, id);
     return this.view(row, (await this.titles([id])).get(id) ?? '');
   }
-  async patch(userId: number, id: string, change: { title?: string; pinned?: boolean; archived?: boolean; selection?: ChatSelection }) {
+  async patch(userId: number, id: string, change: { title?: string; pinned?: boolean; archived?: boolean; selection?: ChatSelection; project_id?: string | null; temporary?: false }) {
     this.conversation(userId, id);
     await mutateOwnerState(this.owner, {
       kind: 'chat.patch',
       payload: { userId, id },
       prepare: (c) => {
         const row = this.conversation(userId, id, c.draft);
+        this.assertProject(userId, change.project_id, c.draft);
         stageUpdate(c, 'chatConversations', id, {
           ...(change.title === undefined ? {} : { titleEnc: this.seal(change.title), titleSource: 'user' }),
           ...(change.pinned === undefined ? {} : { pinned: change.pinned ? 1 : 0 }),
           ...(change.archived === undefined ? {} : { archivedAt: change.archived ? (row.archivedAt ?? nowIso()) : null }),
           ...(change.selection === undefined ? {} : { selection: change.selection }),
+          ...(change.project_id === undefined ? {} : { projectId: change.project_id }),
+          ...(change.temporary === undefined ? {} : { temporaryUntil: null }),
         });
         return null;
       },
@@ -332,7 +358,8 @@ export class ChatStore {
     return answer ? { question: row, answer } : undefined;
   }
 
-  async send(userId: number, id: string, input: SendInput) {
+  /** `task`: sent for the user at a set time, so nobody has seen it yet. */
+  async send(userId: number, id: string, input: SendInput, task = false) {
     this.conversation(userId, id);
     const before = await this.delivered(userId, input.client_message_id);
     if (before) return this.receipt(userId, before.answer.id, before.question.id);
@@ -350,11 +377,12 @@ export class ChatStore {
         for (const file of files) {
           const row = c.draft.table('chatFiles').get(file.id);
           // An edited question may carry its files along; another conversation's may not.
-          if (!row || row.userId !== userId || (row.conversationId !== null && row.conversationId !== id))
+          if (!row || row.userId !== userId || (row.conversationId !== null && row.conversationId !== id) || row.projectId !== null)
             throw new NotFoundError('File not found');
           if (row.conversationId === null) stageUpdate(c, 'chatFiles', file.id, { conversationId: id });
         }
         const now = this.stageRun(c, userId, id, answerId, input);
+        if (task) stageUpdate(c, 'chatConversations', id, { unread: 1 });
         this.stageMessage(c, {
           id: questionId, conversationId: id, userId, parentId, role: 'user', status: 'complete',
           clientMessageId: input.client_message_id, createdAt: now,
@@ -446,6 +474,85 @@ export class ChatStore {
     const { headMessageId } = this.conversation(userId, id);
     const messages = messageId ? [...(await this.load([messageId])).values()].filter((row) => row.conversationId === id) : await this.branch(id, headMessageId);
     return messages.flatMap(({ body }) => body.parts.flatMap((part) => (part.type === 'file' ? [part.file] : [])));
+  }
+
+  // --- search, summary, import
+
+  /** Conversations a search may look into, newest first. */
+  private searchable(userId: number, projectId: string | null, except?: string) {
+    return this.snapshot.table('chatConversations').by('userId', userId)
+      .filter((row) => !row.temporaryUntil && row.headMessageId !== null && row.id !== except && (!projectId || row.projectId === projectId))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((row) => row.id);
+  }
+  async search(userId: number, query: string, options: { limit: number; projectId?: string | null; except?: string; around?: number }) {
+    const found = await searchMessages(this.db, this.keyring, this.searchable(userId, options.projectId ?? null, options.except), query, options.limit, options.around);
+    const titles = await this.titles(found.hits.map((hit) => hit.conversation_id));
+    return { ...found, hits: found.hits.map((hit) => ({ ...hit, title: titles.get(hit.conversation_id) ?? '' })) };
+  }
+  /** Temporary chats, and when the first of them goes. */
+  temporary(snapshot = this.snapshot): Array<{ id: string; userId: number; until: number }> {
+    return snapshot.table('chatConversations').all().flatMap((row) => (row.temporaryUntil ? [{ id: row.id, userId: row.userId, until: Date.parse(row.temporaryUntil) }] : []));
+  }
+  async summary(conversationId: string): Promise<{ text: string; until: string } | null> {
+    const [row] = await this.db.select({ text: chatConversations.summaryEnc, until: chatConversations.summaryUntil }).from(chatConversations).where(eq(chatConversations.id, conversationId)).limit(1);
+    return row?.text && row.until ? { text: this.open<string>(row.text), until: row.until } : null;
+  }
+  async saveSummary(conversationId: string, text: string, until: string): Promise<void> {
+    await mutateOwnerState(this.owner, {
+      kind: 'chat.summary',
+      payload: { id: conversationId },
+      prepare: (c) => {
+        if (c.draft.table('chatConversations').has(conversationId)) stageUpdate(c, 'chatConversations', conversationId, { summaryEnc: this.seal(text), summaryUntil: until });
+        return null;
+      },
+    });
+  }
+  /** Adds conversations of another assistant; those that came in before are left alone. `files` are written already. */
+  async import(userId: number, source: string, conversations: ReadonlyArray<Omit<ImportInput['conversations'][number], 'messages'> & { messages: Array<{ role: 'user' | 'assistant'; text: string; created_at: string | null; files: FileRef[] }> }>) {
+    const known = new Set(this.snapshot.table('chatConversations').by('userId', userId).flatMap((row) => row.importKey ?? []));
+    const fresh = conversations.map((conversation) => ({ ...conversation, importKey: importKey(source, conversation.key) })).filter((conversation) => !known.has(conversation.importKey) && known.add(conversation.importKey));
+    await mutateOwnerState(this.owner, {
+      kind: 'chat.import',
+      payload: { userId, count: fresh.length },
+      prepare: (c) => {
+        const held = c.draft.table('chatConversations').by('userId', userId);
+        if (held.length + fresh.length > MAX_CONVERSATIONS) throw new ConflictError(`There can be at most ${MAX_CONVERSATIONS} conversations`, 'chat_conversations_full');
+        for (const conversation of fresh) {
+          this.assertProject(userId, conversation.project_id, c.draft);
+          const id = randomUUID(), start = Date.parse(conversation.created_at);
+          let parentId: string | null = null, last = start;
+          for (const message of conversation.messages) {
+            // The order in the file counts; a time that runs backwards does not.
+            last = Math.max(last + 1, message.created_at ? Date.parse(message.created_at) : 0);
+            const messageId = randomUUID();
+            for (const file of message.files) {
+              const row: typeof chatFiles.$inferSelect = { id: file.id, userId, conversationId: id, projectId: null, nameEnc: this.seal(file.name), mediaType: file.media_type, sizeBytes: file.size_bytes, createdAt: new Date(last).toISOString() };
+              c.draft.upsert('chatFiles', row);
+              c.write((tx) => tx.insert(chatFiles).values(row));
+            }
+            this.stageMessage(c, {
+              id: messageId, conversationId: id, userId, parentId, role: message.role, status: 'complete', clientMessageId: null, createdAt: new Date(last).toISOString(),
+              body: { ...EMPTY, parts: message.text ? [{ type: 'text', text: message.text }] : [], files: message.files },
+            });
+            parentId = messageId;
+          }
+          const row: typeof chatConversations.$inferSelect = {
+            id, userId, titleEnc: this.seal(conversation.title.trim() || firstTitle(conversation.messages[0]!.text, [])), titleSource: 'user', selection: null, pinned: 0, archivedAt: conversation.archived ? conversation.updated_at : null,
+            headMessageId: parentId, lastAccountId: null, createdAt: conversation.created_at, updatedAt: conversation.updated_at, webSearch: 1, unread: 0, autoTurns: 0,
+            projectId: conversation.project_id, temporaryUntil: null, summaryEnc: null, summaryUntil: null, importKey: conversation.importKey,
+          };
+          c.draft.upsert('chatConversations', row);
+          c.write((tx) => tx.insert(chatConversations).values(row));
+        }
+        return null;
+      },
+    });
+    return { imported: fresh.length, skipped: conversations.length - fresh.length };
+  }
+  /** Of these original ids, those that were imported before. */
+  imported(userId: number, source: string, keys: readonly string[]): string[] {
+    const known = new Set(this.snapshot.table('chatConversations').by('userId', userId).flatMap((row) => row.importKey ?? []));
+    return keys.filter((key) => known.has(importKey(source, key)));
   }
 
   // --- agent messages
@@ -596,9 +703,9 @@ export class ChatStore {
   // --- files (bytes: files.ts)
 
   /** Without a conversation it waits to be sent; one that an answer made belongs to its conversation at once. */
-  async addFile(userId: number, file: FileRef, conversationId: string | null = null, limit = Infinity): Promise<void> {
+  async addFile(userId: number, file: FileRef, conversationId: string | null = null, limit = Infinity, projectId: string | null = null): Promise<void> {
     const row: typeof chatFiles.$inferSelect = {
-      id: file.id, userId, conversationId, nameEnc: this.seal(file.name), mediaType: file.media_type,
+      id: file.id, userId, conversationId, projectId, nameEnc: this.seal(file.name), mediaType: file.media_type,
       sizeBytes: file.size_bytes, createdAt: nowIso(),
     };
     await mutateOwnerState(this.owner, {
@@ -609,6 +716,11 @@ export class ChatStore {
           this.conversation(userId, conversationId, c.draft);
           const held = c.draft.table('chatFiles').by('conversationId', conversationId).reduce((sum, other) => sum + other.sizeBytes, 0);
           if (held + file.size_bytes > limit) throw new ConflictError('The files of this conversation are too large together', 'chat_files_full');
+        }
+        if (projectId) {
+          this.assertProject(userId, projectId, c.draft);
+          const held = c.draft.table('chatFiles').by('userId', userId).reduce((sum, other) => sum + (other.projectId === projectId ? other.sizeBytes : 0), 0);
+          if (held + file.size_bytes > limit) throw new ConflictError('The files of this project are too large together', 'chat_files_full');
         }
         c.draft.upsert('chatFiles', row);
         c.write((tx) => tx.insert(chatFiles).values(row));
@@ -630,6 +742,23 @@ export class ChatStore {
     const name = this.open<string>(row.nameEnc);
     return { id: row.id, name, media_type: row.mediaType, size_bytes: row.sizeBytes, kind: kindOf(name, row.mediaType) };
   }
+  async projectFiles(userId: number, projectId: string): Promise<FileRef[]> {
+    this.assertProject(userId, projectId);
+    const rows = await this.db.select().from(chatFiles).where(and(eq(chatFiles.userId, userId), eq(chatFiles.projectId, projectId)));
+    return rows.sort(byAge).map((row) => this.fileRef(row));
+  }
+  async dropProjectFile(userId: number, projectId: string, id: string): Promise<void> {
+    await mutateOwnerState(this.owner, {
+      kind: 'chat.project.file.drop',
+      payload: { userId, id },
+      prepare: (c) => {
+        const row = c.draft.table('chatFiles').get(id);
+        if (row?.userId !== userId || row.projectId !== projectId) throw new NotFoundError('File not found');
+        stageDelete(c, 'chatFiles', id);
+        return null;
+      },
+    });
+  }
   /** Every file of a conversation, oldest first. */
   async conversationFiles(userId: number, id: string): Promise<FileRef[]> {
     this.conversation(userId, id);
@@ -645,7 +774,7 @@ export class ChatStore {
       payload: { userId, id: id ?? null },
       prepare: (c) => {
         for (const row of [...c.draft.table('chatFiles').all()]) {
-          if (row.conversationId !== null || (userId === null ? row.createdAt > before : row.userId !== userId || row.id !== id)) continue;
+          if (row.conversationId !== null || row.projectId !== null || (userId === null ? row.createdAt > before : row.userId !== userId || row.id !== id)) continue;
           gone.push(row.id);
           stageDelete(c, 'chatFiles', row.id);
         }
@@ -658,30 +787,31 @@ export class ChatStore {
     return new Set(this.snapshot.table('chatFiles').all().map((row) => row.id));
   }
   unsentFileDeadline(snapshot = this.snapshot): number | null {
-    const waiting = snapshot.table('chatFiles').all().filter((row) => row.conversationId === null).map((row) => Date.parse(row.createdAt));
+    const waiting = snapshot.table('chatFiles').all().filter((row) => row.conversationId === null && row.projectId === null).map((row) => Date.parse(row.createdAt));
     return waiting.length ? Math.min(...waiting) + UNSENT_FILE_MS : null;
   }
 
   // --- memory and settings
 
-  async memories(userId: number): Promise<Array<{ id: string; text: string; source: string; created_at: string }>> {
+  /** Those that hold everywhere, or those of one project. */
+  async memories(userId: number, projectId: string | null = null): Promise<Array<{ id: string; text: string; source: string; created_at: string }>> {
     const rows = await this.db.select().from(chatMemories).where(eq(chatMemories.userId, userId)).orderBy(asc(chatMemories.createdAt), asc(chatMemories.id));
-    return rows.map((row) => ({ id: row.id, text: this.open<string>(row.textEnc), source: row.source, created_at: row.createdAt }));
+    return rows.filter((row) => row.projectId === projectId).map((row) => ({ id: row.id, text: this.open<string>(row.textEnc), source: row.source, created_at: row.createdAt }));
   }
   /** Saves what is not known yet, all of it or nothing. Returns how many were new. */
-  async remember(userId: number, facts: readonly string[], source: 'chat' | 'user'): Promise<number> {
-    const known = new Set((await this.memories(userId)).map((memory) => memory.text));
+  async remember(userId: number, facts: readonly string[], source: 'chat' | 'user', projectId: string | null = null): Promise<number> {
+    const known = new Set((await this.memories(userId, projectId)).map((memory) => memory.text));
     const fresh = [...new Set(facts)].filter((text) => !known.has(text)), start = Date.now();
     if (!fresh.length) return 0;
     const rows = fresh.map((text, index): typeof chatMemories.$inferSelect => {
       const now = new Date(start + index).toISOString(); // The order they were given in.
-      return { id: randomUUID(), userId, textEnc: this.seal(text), source, createdAt: now, updatedAt: now };
+      return { id: randomUUID(), userId, textEnc: this.seal(text), source, createdAt: now, updatedAt: now, projectId };
     });
     await mutateOwnerState(this.owner, {
       kind: 'chat.memory.add',
       payload: { userId, ids: rows.map((row) => row.id) },
       prepare: (c) => {
-        const free = MAX_MEMORIES - c.draft.table('chatMemories').by('userId', userId).length;
+        const free = MAX_MEMORIES - c.draft.table('chatMemories').by('userId', userId).filter((row) => row.projectId === projectId).length;
         if (rows.length > free) throw new ConflictError(`The memory holds ${MAX_MEMORIES} entries and has room for ${Math.max(0, free)} more`, 'chat_memory_full');
         for (const row of rows) c.draft.upsert('chatMemories', row);
         c.write((tx) => tx.insert(chatMemories).values(rows));
@@ -710,12 +840,12 @@ export class ChatStore {
   async settings(userId: number): Promise<ChatSettings> {
     const [row] = await this.db.select().from(chatUserSettings).where(eq(chatUserSettings.userId, userId)).limit(1);
     if (!row) return settingsSchema.parse({});
-    return { instructions: this.open<string>(row.instructionsEnc), memory_enabled: row.memoryEnabled === 1, selection: row.selection };
+    return { instructions: this.open<string>(row.instructionsEnc), memory_enabled: row.memoryEnabled === 1, selection: row.selection, time_zone: row.timeZone };
   }
   async saveSettings(userId: number, settings: ChatSettings): Promise<void> {
     const row: typeof chatUserSettings.$inferSelect = {
       userId, instructionsEnc: this.seal(settings.instructions), memoryEnabled: settings.memory_enabled ? 1 : 0,
-      selection: settings.selection, updatedAt: nowIso(),
+      selection: settings.selection, timeZone: settings.time_zone, updatedAt: nowIso(),
     };
     await mutateOwnerState(this.owner, {
       kind: 'chat.settings',
@@ -729,5 +859,6 @@ export class ChatStore {
   }
 }
 
+const importKey = (source: string, key: string) => sha256Hex(`${source}:${key}`);
 const runActive = () => new ConflictError('An answer is still being written', 'chat_run_active');
 const runView = (run: Pick<ChatRun, 'id' | 'createdAt'>): RunView => ({ id: run.id, message_id: run.id, status: 'running', started_at: run.createdAt });

@@ -3115,6 +3115,15 @@ export const chatConversations = mysqlTable('chat_conversations', {
   unread: tinyint('unread').notNull().default(0),
   /** 0235: answers written since the user's last message without a question of theirs. */
   autoTurns: int('auto_turns', { unsigned: true }).notNull().default(0),
+  /** 0238. */
+  projectId: char('project_id', { length: 36 }),
+  /** 0238: outside the history, and deleted then. */
+  temporaryUntil: varchar('temporary_until', { length: 100 }),
+  /** 0238: what was said up to and including `summaryUntil`, for a conversation too long to repeat. */
+  summaryEnc: longtext('summary_enc'),
+  summaryUntil: char('summary_until', { length: 36 }),
+  /** 0238: SHA-256 of source and original id of an imported conversation. */
+  importKey: char('import_key', { length: 64 }),
 }, t => [index('idx_chat_conversations_user').on(t.userId, t.updatedAt)]);
 export const chatMessages = mysqlTable('chat_messages', {
   id: char('id', { length: 36 }).primaryKey(),
@@ -3157,6 +3166,8 @@ export const chatFiles = mysqlTable('chat_files', {
   mediaType: varchar('media_type', { length: 100 }).notNull(),
   sizeBytes: bigint('size_bytes', { mode: 'number', unsigned: true }).notNull(),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
+  /** 0238: a file of a project instead of a conversation. */
+  projectId: char('project_id', { length: 36 }),
 }, t => [index('idx_chat_files_user').on(t.userId), index('idx_chat_files_conversation').on(t.conversationId)]);
 export const chatMemories = mysqlTable('chat_memories', {
   id: char('id', { length: 36 }).primaryKey(),
@@ -3165,6 +3176,8 @@ export const chatMemories = mysqlTable('chat_memories', {
   source: varchar('source', { length: 8 }).notNull(),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  /** 0238: known only in this project. */
+  projectId: char('project_id', { length: 36 }),
 }, t => [index('idx_chat_memories_user').on(t.userId, t.createdAt)]);
 export const chatUserSettings = mysqlTable('chat_user_settings', {
   userId: bigint('user_id', { mode: 'number', unsigned: true }).primaryKey().references(() => adminUsers.id, { onDelete: 'cascade' }),
@@ -3172,6 +3185,8 @@ export const chatUserSettings = mysqlTable('chat_user_settings', {
   memoryEnabled: tinyint('memory_enabled').notNull().default(1),
   selection: json('selection').$type<import('../services/chat/contracts.js').ChatSelection>(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  /** 0239: IANA name, from the browser. */
+  timeZone: varchar('time_zone', { length: 64 }),
 });
 // Iris Chat and the agents (0235). The user of a peer has no foreign key: the
 // service removes the external client after its user is gone.
@@ -3220,6 +3235,44 @@ export const chatActions = mysqlTable('chat_actions', {
   expiresAt: varchar('expires_at', { length: 100 }).notNull(),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
 }, t => [index('idx_chat_actions_conversation').on(t.conversationId)]);
+/** 0238: what a group of conversations shares. */
+export const chatProjects = mysqlTable('chat_projects', {
+  id: char('id', { length: 36 }).primaryKey(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  nameEnc: longtext('name_enc').notNull(),
+  instructionsEnc: longtext('instructions_enc').notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_projects_user').on(t.userId)]);
+/** 0239: a text the chat sends as its user at set times. */
+export const chatTasks = mysqlTable('chat_tasks', {
+  id: char('id', { length: 36 }).primaryKey(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  nameEnc: longtext('name_enc').notNull(),
+  promptEnc: longtext('prompt_enc').notNull(),
+  timing: json('timing').$type<import('../services/chat/contracts.js').Timing>().notNull(),
+  selection: json('selection').$type<import('../services/chat/contracts.js').ChatSelection>(),
+  webSearch: tinyint('web_search').notNull().default(1),
+  mode: varchar('mode', { length: 16 }).notNull().default('chat'),
+  projectId: char('project_id', { length: 36 }),
+  sameChat: tinyint('same_chat').notNull().default(0),
+  enabled: tinyint('enabled').notNull().default(1),
+  /** Null while it is paused or over. */
+  nextAt: varchar('next_at', { length: 100 }),
+  lastAt: varchar('last_at', { length: 100 }),
+  /** Of the last run. */
+  conversationId: char('conversation_id', { length: 36 }),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_tasks_user').on(t.userId)]);
+/** 0239: browsers that asked for notifications. */
+export const chatPush = mysqlTable('chat_push', {
+  id: char('id', { length: 36 }).primaryKey(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  endpointSha256: char('endpoint_sha256', { length: 64 }).notNull(),
+  subscriptionEnc: longtext('subscription_enc').notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+}, t => [uniqueIndex('uq_chat_push_endpoint').on(t.endpointSha256), index('idx_chat_push_user').on(t.userId)]);
 /** 0236: a text, page, app or drawing beside a conversation; `version` is the newest. */
 export const chatDocuments = mysqlTable('chat_documents', {
   id: char('id', { length: 36 }).primaryKey(),

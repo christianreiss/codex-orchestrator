@@ -25,11 +25,9 @@ describe("reduceRun", () => {
       event(3, "delta", { part: 2, type: "text", text: "Hel" }),
       event(4, "delta", { part: 2, type: "text", text: "lo" }),
       event(5, "part", { part: 1, value: { type: "tool", id: "t", name: "open_page", label: "Opened a page", state: "ok" } }),
-      event(6, "account", { reason: "usage_limit" }),
     ]);
     assert.deepEqual(state.parts.map((p) => (p.type === "tool" ? p.state : "text" in p ? p.text : "")), ["hm", "ok", "Hello"]);
-    assert.equal(state.account, true);
-    assert.equal(state.lastId, 6);
+    assert.equal(state.lastId, 5);
   });
 
   it("counts an event once and nothing after done; done's parts replace what was collected", () => {

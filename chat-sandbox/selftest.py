@@ -17,14 +17,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import supervisor  # noqa: E402
 
 
-def call(kind: str, files: dict[str, bytes] | None = None, **head) -> tuple[dict, dict[str, bytes]]:
+def call(job: str, files: dict[str, bytes] | None = None, **head) -> tuple[dict, dict[str, bytes]]:
     files = files or {}
     line = json.dumps({**head, "files": [{"name": name, "size": len(raw)} for name, raw in files.items()]}).encode() + b"\n"
     body = line + b"".join(files.values())
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(150)
         client.connect(supervisor.SOCKET)
-        client.sendall(f"POST /{kind} HTTP/1.1\r\nhost: sandbox\r\ncontent-length: {len(body)}\r\n\r\n".encode() + body)
+        client.sendall(f"POST /{job} HTTP/1.1\r\nhost: sandbox\r\ncontent-length: {len(body)}\r\n\r\n".encode() + body)
         raw = b""
         while chunk := client.recv(1 << 20):
             raw += chunk
@@ -86,7 +86,7 @@ attempt('environ', lambda: open('/proc/{os.getpid()}/environ').read())
 print('caps', [line.split()[1] for line in open('/proc/self/status') if line.startswith('CapEff')], os.getgroups(), sorted(os.environ))
 """)
         self.assertNotIn("WORKED", meta["stdout"], meta["stdout"])
-        self.assertEqual(meta["stdout"].count("Error"), 11, meta["stdout"] + meta["stderr"])
+        self.assertEqual(meta["stdout"].lower().count("error"), 11, meta["stdout"] + meta["stderr"])
         self.assertIn("caps ['0000000000000000'] []", meta["stdout"])
         self.assertNotIn("SECRET", meta["stdout"])
 

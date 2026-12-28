@@ -55,7 +55,8 @@ def workbook(name: str, rows: int):
             table.append([cell(value) for value in row])
         while table and not any(table[-1]):
             table.pop()
-        yield sheet.title, table, more
+        width = max((index + 1 for row in table for index, value in enumerate(row) if value), default=0)
+        yield sheet.title, [row[:width] for row in table], more
 
 
 def convert(name: str, target: str) -> str:

@@ -7,7 +7,7 @@ import type { MessageView, Part, Usage } from './contracts.js';
 
 export interface LiveEvent {
   id: number;
-  event: 'delta' | 'part' | 'account' | 'done';
+  event: 'delta' | 'part' | 'done';
   data: unknown;
 }
 type Listener = (event: LiveEvent) => void;
@@ -20,6 +20,10 @@ export class LiveRun {
   private readonly listeners = new Set<Listener>();
 
   private before = 0;
+  /** Somebody has it on the screen. */
+  get watched(): boolean {
+    return this.listeners.size > 0;
+  }
 
   /** Numbers an earlier process may have given out are left out, so that a page that comes back misses nothing. */
   startAfter(before: number): void {
@@ -45,9 +49,6 @@ export class LiveRun {
   /** Until the first word a turn may start over, on another account or from the history. */
   get wroteText(): boolean {
     return this.parts.some((part) => part.type === 'text');
-  }
-  account(reason: string): void {
-    this.push('account', { reason });
   }
   finish(message: MessageView): void {
     if (this.finished) return;

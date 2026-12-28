@@ -1,8 +1,9 @@
 /** Iris Chat, docs/chat.md "Console API". Everything is scoped to the caller. */
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
-import { ApiError, NotFoundError, ServiceUnavailableError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
+import { ApiError, ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
 import { ok, raw } from '../../../http/reply.js';
 import { AdminEventsService } from '../../../services/admin-events.js';
 import {
@@ -13,21 +14,29 @@ import {
   documentSchema,
   FILE_BYTES,
   idSchema,
+  importSchema,
   listSchema,
   MAX_FILES,
   memorySchema,
   moduleSchema,
   patchSchema,
+  projectPatchSchema,
+  projectSchema,
   retrySchema,
   sendSchema,
+  pushSchema,
   settingsSchema,
+  taskSchema,
+  timingSchema,
   TEXT_CHARS,
 } from '../../../services/chat/contracts.js';
-import { IMAGE_TYPES, newestByName, PDF_TYPE, TEXT_TYPE } from '../../../services/chat/files.js';
+import { fileName, IMAGE_TYPES, kindOf, newestByName, PDF_TYPE, TEXT_TYPE } from '../../../services/chat/files.js';
 import type { LiveEvent } from '../../../services/chat/live.js';
 import { ChatService } from '../../../services/chat/service.js';
 import { answerMcp } from '../../../services/chat/tools.js';
 import { zip } from '../../../services/chat/zip.js';
+import { upcoming } from '../../../services/chat/tasks.js';
+import { PRODUCT_NAME } from '../../../util/product.js';
 import { SettingsService } from '../../../services/settings.js';
 
 function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
@@ -38,6 +47,8 @@ function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
 }
 const user = (req: FastifyRequest) => req.admin!.user.id;
 const id = (req: FastifyRequest) => parse(idSchema, req.params).id;
+/** One part of an import. */
+const IMPORT_BYTES = 40 * 1024 * 1024;
 /** Open live answers of one user, over all tabs. */
 const MAX_STREAMS = 12;
 
@@ -53,6 +64,12 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   /** Behind `app.requireAdmin` on every route that needs the module. */
   const enabled = async () => {
     if (!store.enabled()) throw new ServiceUnavailableError('The chat is switched off', 'chat_disabled');
+  };
+
+  const saveTask = async (req: FastifyRequest, taskId: string, existing: boolean) => {
+    const input = parse(taskSchema, req.body);
+    if (input.selection) input.selection = await chat.engines.resolve(input.selection);
+    return chat.tasks.save(user(req), taskId, input, existing);
   };
 
   app.get('/admin/chat/status', { preHandler: app.requireAdmin }, async (req) => {
@@ -80,7 +97,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   });
   app.post('/admin/chat/conversations', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const input = parse(createSchema, req.body);
-    return ok(await store.create(user(req), input.id, input.selection ? await chat.engines.resolve(input.selection) : null));
+    return ok(await store.create(user(req), input.id, input.selection ? await chat.engines.resolve(input.selection) : null, { projectId: input.project_id, temporary: input.temporary }));
   });
   app.get('/admin/chat/conversations/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
     ok({ ...(await store.detail(user(req), id(req))), documents: await chat.documents.of({ userId: user(req), conversationId: id(req) }) }));
@@ -106,6 +123,94 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   });
   app.post('/admin/chat/conversations/:id/branch', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
     ok(await store.show(user(req), id(req), parse(branchSchema, req.body).message_id)));
+
+  app.get('/admin/chat/conversations/:id/export', { preHandler: [app.requireAdmin, enabled] }, async (req, reply) => {
+    const { format } = parse(z.object({ format: z.enum(['md', 'docx', 'pdf']).default('md') }).passthrough(), req.query);
+    const { title, markdown } = await chat.export(user(req), id(req)), bytes = format === 'md' ? Buffer.from(markdown) : await chat.workspace.sandbox.export(markdown, format);
+    if (!bytes) throw new ConflictError('The conversation could not be converted', 'chat_document_export');
+    return raw(reply)
+      .header('content-type', format === 'md' ? 'text/markdown; charset=utf-8' : 'application/octet-stream')
+      .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${fileName(title).slice(0, 120)}.${format}`)}`)
+      .header('x-content-type-options', 'nosniff')
+      .send(bytes);
+  });
+  app.get('/admin/chat/search', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    const { query, project } = parse(z.object({ query: z.string().trim().min(2).max(300), project: z.guid().optional() }).passthrough(), req.query);
+    const { hits, complete } = await store.search(user(req), query, { limit: 40, projectId: project?.toLowerCase() });
+    return ok({ results: hits, complete });
+  });
+  // The page reads the export file itself and sends what the user picked, in parts.
+  app.post('/admin/chat/import', { preHandler: [app.requireAdmin, enabled], bodyLimit: IMPORT_BYTES }, async (req) => {
+    const input = parse(importSchema, req.body), written: string[] = [];
+    try {
+      const known = new Set(store.imported(user(req), input.source, input.conversations.map((conversation) => conversation.key)));
+      const fresh = await Promise.all(input.conversations.filter((conversation) => !known.has(conversation.key)).map(async (conversation) => ({
+        ...conversation,
+        messages: await Promise.all(conversation.messages.map(async (message) => ({
+          ...message,
+          files: await Promise.all(message.files.filter((file) => file.text).map(async (file) => {
+            const bytes = Buffer.from(file.text), name = fileName(file.name), ref = { id: randomUUID(), name, media_type: TEXT_TYPE, size_bytes: bytes.length, kind: kindOf(name, TEXT_TYPE) };
+            await chat.bytes.write(ref.id, bytes);
+            written.push(ref.id);
+            return ref;
+          })),
+        }))),
+      })));
+      const result = await store.import(user(req), input.source, fresh);
+      return ok({ imported: result.imported, skipped: input.conversations.length - result.imported });
+    } catch (error) {
+      await chat.bytes.remove(written);
+      throw error;
+    }
+  });
+  app.post('/admin/chat/import/known', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    const { source, keys } = parse(z.object({ source: z.enum(['claude', 'chatgpt']), keys: z.array(z.string().max(200)).max(25_000) }).strict(), req.body);
+    return ok({ keys: store.imported(user(req), source, keys) });
+  });
+
+  app.get('/admin/chat/projects', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok({ projects: await chat.projects.list(user(req)) }));
+  app.post('/admin/chat/projects', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await chat.projects.create(user(req), parse(projectSchema, req.body))));
+  app.get('/admin/chat/projects/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
+    ok({ project: await chat.projects.get(user(req), id(req)), files: await store.projectFiles(user(req), id(req)), memories: await store.memories(user(req), id(req)) }));
+  app.patch('/admin/chat/projects/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await chat.projects.patch(user(req), id(req), parse(projectPatchSchema, req.body))));
+  app.delete('/admin/chat/projects/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    await chat.bytes.remove(await chat.projects.delete(user(req), id(req)));
+    return ok({ deleted: true });
+  });
+  app.delete('/admin/chat/projects/:id/files/:file', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    const { file } = parse(z.object({ file: z.guid() }).passthrough(), req.params);
+    await store.dropProjectFile(user(req), id(req), file.toLowerCase());
+    await chat.bytes.remove([file.toLowerCase()]);
+    return ok({ deleted: true });
+  });
+
+  app.get('/admin/chat/tasks', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok({ tasks: await chat.tasks.list(user(req)) }));
+  app.post('/admin/chat/tasks', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await saveTask(req, randomUUID(), false)));
+  app.put('/admin/chat/tasks/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await saveTask(req, id(req), true)));
+  app.delete('/admin/chat/tasks/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    await chat.tasks.delete(user(req), id(req));
+    return ok({ deleted: true });
+  });
+  app.post('/admin/chat/tasks/:id/run', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    const ran = await chat.tasks.run(id(req), { userId: user(req), key: randomUUID() });
+    return ok({ conversation_id: ran!.conversationId });
+  });
+  app.post('/admin/chat/tasks/preview', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    const timing = parse(timingSchema, req.body);
+    return ok({ next: upcoming(timing, timing.kind === 'once' ? 1 : 5) });
+  });
+
+  app.get('/admin/chat/push', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await chat.push.state(user(req))));
+  app.post('/admin/chat/push', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    await chat.push.subscribe(user(req), parse(z.object({ subscription: pushSchema }).strict(), req.body).subscription);
+    return ok(await chat.push.state(user(req)));
+  });
+  app.delete('/admin/chat/push', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    await chat.push.unsubscribe(user(req), parse(z.object({ endpoint: z.string().max(2000) }).strict(), req.body).endpoint);
+    return ok(await chat.push.state(user(req)));
+  });
+  app.post('/admin/chat/push/test', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
+    ok({ sent: await chat.push.notify(user(req), { title: `${PRODUCT_NAME} Chat`, body: 'Notifications work', conversation_id: '' }) }));
 
   app.post('/admin/chat/conversations/:id/seen', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     await store.seen(user(req), id(req));
@@ -171,9 +276,9 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     app.removeAllContentTypeParsers();
     app.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: FILE_BYTES }, (_req, body, done) => done(null, body));
     app.post('/admin/chat/files', { preHandler: [app.requireAdmin, enabled], bodyLimit: FILE_BYTES }, async (req) => {
-      const { name } = parse(z.object({ name: z.string().max(500).optional() }), req.query);
+      const { name, project } = parse(z.object({ name: z.string().max(500).optional(), project: z.guid().optional() }), req.query);
       if (!Buffer.isBuffer(req.body)) throw new ValidationError('Send the file as the request body');
-      return ok(await chat.workspace.add(user(req), null, name ?? '', req.body));
+      return ok(await chat.workspace.add(user(req), null, name ?? '', req.body, project?.toLowerCase() ?? null));
     });
   });
   app.get('/admin/chat/files/:id', { preHandler: [app.requireAdmin, enabled] }, async (req, reply) => {

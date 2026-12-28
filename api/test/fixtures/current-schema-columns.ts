@@ -408,14 +408,14 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (taskColumns.length !== 13)
     throw new Error('Migration 0233 browser_tasks inventory changed; cannot project the bootstrap schema');
   tables.set('browser_tasks', new Set(taskColumns));
-  // Migration 0234 creates the six Iris Chat tables, 0235 four more and three columns, 0236 the documents, 0237 a column.
-  for (const [file, count] of [['0234_chat', 6], ['0235_chat_agents', 4], ['0236_chat_documents', 2], ['0237_chat_research', 0]] as const) {
+  // Migration 0234 creates the six Iris Chat tables, 0235 four more and three columns, 0236 the documents, 0237 a column, 0238 projects, 0239 tasks and push.
+  for (const [file, count] of [['0234_chat', 6], ['0235_chat_agents', 4], ['0236_chat_documents', 2], ['0237_chat_research', 0], ['0238_chat_projects', 1], ['0239_chat_tasks', 2]] as const) {
     const chat = readFileSync(resolve(import.meta.dirname, `../../src/db/migrations/${file}.sql`), 'utf8');
     const chatTables = [...chat.matchAll(/CREATE TABLE IF NOT EXISTS (chat_[a-z_]+) \(([\s\S]*?)\n\) ENGINE/g)];
     if (chatTables.length !== count)
       throw new Error(`Migration ${file} table inventory changed; cannot project the bootstrap schema`);
     for (const [, table, body] of chatTables)
-      tables.set(table!, new Set([...body!.matchAll(/^\s+([a-z_]+)\s+(?:char|varchar|int|bigint|longtext|tinyint|json)\b/gim)].map((m) => m[1]!)));
+      tables.set(table!, new Set([...body!.matchAll(/^\s+([a-z0-9_]+)\s+(?:char|varchar|int|bigint|longtext|tinyint|json)\b/gim)].map((m) => m[1]!)));
     for (const [, table, column] of chat.matchAll(/'ALTER TABLE (chat_[a-z_]+) ADD COLUMN ([a-z_]+) /g)) tables.get(table!)!.add(column!);
   }
   return tables;

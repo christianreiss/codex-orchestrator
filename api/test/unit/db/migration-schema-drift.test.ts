@@ -345,6 +345,10 @@ describe('migrations against the test baseline', () => {
       // 0236: documents beside a conversation.
       'chat_documents',
       'chat_document_versions',
+      // 0238, 0239: projects, tasks, notifications.
+      'chat_projects',
+      'chat_tasks',
+      'chat_push',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',
@@ -567,6 +571,14 @@ describe('migrations against the test baseline', () => {
       'chat_conversations.unread',
       'chat_conversations.auto_turns',
       'chat_runs.mode',
+      'chat_conversations.project_id',
+      'chat_conversations.temporary_until',
+      'chat_conversations.summary_enc',
+      'chat_conversations.summary_until',
+      'chat_conversations.import_key',
+      'chat_files.project_id',
+      'chat_memories.project_id',
+      'chat_user_settings.time_zone',
     ]);
   });
 

@@ -1,0 +1,11 @@
+#!/bin/sh
+# LibreOffice's own starter insists on a writable /tmp or /var/tmp, which jobs
+# would share. This one keeps its socket in the folder of the job.
+export OSL_SOCKET_PATH="${TMPDIR:?}"
+for _ in 1 2 3; do
+  /usr/lib/libreoffice/program/soffice.bin "$@"
+  code=$?
+  # 81 asks for a second start, after a new profile was written.
+  [ "$code" -eq 81 ] || exit "$code"
+done
+exit "$code"
