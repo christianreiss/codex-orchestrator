@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, max, sql } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { registerHostDaemonRoutes } from '../../../src/routes/host-daemon.js';
 import type { OwnedTableName, Row } from '../../../src/control-plane/state/catalog.js';
@@ -392,7 +392,9 @@ describe.skipIf(!handle)('durable host daemon lifecycle', () => {
       message = randomUUID(),
       stamp = new Date().toISOString();
     await change('hostDaemonSessions', start.session_id, { status: 'running', addressId: address, activeMessageId: message });
-    await addRow(owner.db, 'agentBusMessages', busMessage(message, address, { status: 'completed', createdAt: stamp, updatedAt: stamp }));
+    // Another suite on this worker may have left messages behind.
+    const [newest] = await handle!.db.select({ order: max(agentBusMessages.dispatchOrder) }).from(agentBusMessages);
+    await addRow(owner.db, 'agentBusMessages', busMessage(message, address, { dispatchOrder: (newest?.order ?? 0) + 1, status: 'completed', createdAt: stamp, updatedAt: stamp }));
     try {
       await service.peerFinished(id, start.session_id, message);
       expect((await service.session(start.session_id)).status).toBe('idle');

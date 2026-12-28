@@ -5,10 +5,10 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { eq, inArray, like } from 'drizzle-orm';
+import { eq, inArray, like, or } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  adminSessions, adminUsers, agentBusAddresses, agentNamePool, agentNativeControls, chatConversations, chatDocumentVersions, chatMessages, chatPeers, chatRuns, externalClients, hosts, sharedMemories, versions,
+  adminSessions, adminUsers, agentBusAddresses, agentBusMessages, agentNamePool, agentNativeControls, chatConversations, chatDocumentVersions, chatMessages, chatPeers, chatRuns, externalClients, hosts, sharedMemories, versions,
 } from '../../../src/db/schema.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
@@ -173,6 +173,8 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     for (const id of [me, other, third]) await db.delete(adminUsers).where(eq(adminUsers.id, id));
     // The address outlives its client; left active, other suites would find an agent more.
     const left = (await db.select().from(chatPeers)).flatMap((peer) => peer.addressId ?? []);
+    const agents = (await db.select({ id: agentBusAddresses.id }).from(agentBusAddresses).where(eq(agentBusAddresses.hostId, hostId))).map((row) => row.id), ours = [...left, ...agents];
+    if (ours.length) await db.delete(agentBusMessages).where(or(inArray(agentBusMessages.senderAddressId, ours), inArray(agentBusMessages.targetAddressId, ours)));
     if (left.length) await db.update(agentBusAddresses).set({ enabled: 0, archivedAt: at(), currentSessionId: null }).where(inArray(agentBusAddresses.id, left));
     for (const { clientId } of await db.select().from(chatPeers)) await db.delete(externalClients).where(eq(externalClients.id, clientId));
     await db.delete(chatPeers);

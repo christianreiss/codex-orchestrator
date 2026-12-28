@@ -1,18 +1,19 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RowDataPacket } from 'mysql2/promise';
 import { isTable, SQL } from 'drizzle-orm';
 import { getTableConfig, type MySqlColumn, type MySqlTable } from 'drizzle-orm/mysql-core';
 import * as schema from '../../../src/db/schema.js';
 import { loadMigrations } from '../../../src/db/migrator.js';
 import { COLUMNS_AWAITING_DROP, TABLES_AWAITING_DROP } from '../../helpers/retired-columns.js';
-import { getTestDb } from '../../helpers/test-db.js';
+import { createIsolatedTestDb, isolatedDbSetupTimeoutMs, isolatedDbTeardownTimeoutMs, readDbConfig } from '../../helpers/test-db.js';
 
 /**
  * A database built from the baseline plus every migration has exactly the tables,
  * columns and indexes that schema.ts declares. An index that only the mirror knows
- * reads as fast and scans the whole table in production.
+ * reads as fast and scans the whole table in production. The database is its own:
+ * suites that replay an old migration leave its tables on their worker's one.
  */
-const handle = await getTestDb();
+let handle: Awaited<ReturnType<typeof createIsolatedTestDb>>;
 type Shape = { tables: Set<string>; columns: Set<string>; indexes: Map<string, string> };
 
 /** MySQL 8 keeps a display width only on `tinyint(1)`. */
@@ -47,13 +48,13 @@ function declared(): Shape {
 }
 
 async function installed(): Promise<Shape> {
-  const [columns] = await handle!.pool.query<RowDataPacket[]>(
+  const [columns] = await handle.pool.query<RowDataPacket[]>(
     `SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS c, c.COLUMN_TYPE AS k, c.IS_NULLABLE AS n FROM information_schema.COLUMNS c
      JOIN information_schema.TABLES t ON t.TABLE_SCHEMA=c.TABLE_SCHEMA AND t.TABLE_NAME=c.TABLE_NAME
      WHERE c.TABLE_SCHEMA=DATABASE() AND t.TABLE_TYPE='BASE TABLE'`,
   );
   // MySQL names the index it adds for a foreign key after the constraint.
-  const [parts] = await handle!.pool.query<RowDataPacket[]>(
+  const [parts] = await handle.pool.query<RowDataPacket[]>(
     `SELECT s.TABLE_NAME AS t, s.INDEX_NAME AS i, s.NON_UNIQUE AS n, s.COLUMN_NAME AS c, s.INDEX_TYPE AS k
      FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA=DATABASE() AND NOT EXISTS (
        SELECT 1 FROM information_schema.TABLE_CONSTRAINTS f WHERE f.TABLE_SCHEMA=s.TABLE_SCHEMA
@@ -79,10 +80,13 @@ const retired = (name: string) => TABLES_AWAITING_DROP.has(name.split('.')[0]!) 
 const without = (left: Iterable<string>, right: Set<string>) => [...left].filter((name) => !right.has(name)).sort();
 const lines = (indexes: Map<string, string>) => [...indexes].map(([name, text]) => `${name} ${text}`);
 
-describe.skipIf(!handle)('schema.ts against the migrated database', () => {
+describe.skipIf(!readDbConfig())('schema.ts against the migrated database', () => {
+  beforeAll(async () => {
+    handle = await createIsolatedTestDb('schema');
+  }, isolatedDbSetupTimeoutMs);
   afterAll(async () => {
-    await handle?.pool.end();
-  });
+    await handle?.close();
+  }, isolatedDbTeardownTimeoutMs);
 
   it('has the same tables, columns and indexes in both directions', async () => {
     const mirror = declared(), database = await installed();
@@ -106,7 +110,7 @@ describe.skipIf(!handle)('schema.ts against the migrated database', () => {
   });
 
   it('adds the two coordination indexes to an older database once', async () => {
-    const connection = await handle!.pool.getConnection();
+    const connection = await handle.pool.getConnection();
     const statements = (await loadMigrations()).find((migration) => migration.version === '0187')!.statements;
     const columns = async (table: string, index: string) => {
       const [rows] = await connection.query<RowDataPacket[]>('SHOW INDEX FROM ?? WHERE Key_name=?', [table, index]);
