@@ -3,6 +3,7 @@ import { reportText } from "../src/lib/components/workflows/report-text";
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installFixtures, serializeAttributesRaw } from "./admin-fixtures";
+import { onPageError } from "./settled";
 import { definition, document, run, NOW, RUN_ID, WORKFLOW_ID, ROOM_ID, AGENT_ID, workflowFixture } from "./workflow-fixtures";
 
 async function fixtures(page: Page) {
@@ -10,7 +11,7 @@ async function fixtures(page: Page) {
   const state = { enabled: true, denied: false, fail: false, empty: false, conflict: false, dropPrepare: false, dropConfirm: false, prepared: false, calls: [] as { path: string; body: Record<string,unknown> }[], errors: [] as string[], sockets: [] as WebSocketRoute[] };
   const receipts = new Map<string, unknown>();
   // Firefox reports a module it was still fetching in the background when the test opened the next address.
-  page.on("pageerror",e=>{if(!e.message.startsWith("error loading dynamically imported module"))state.errors.push(e.message);});
+  onPageError(page,(message)=>state.errors.push(message));
   await installFixtures(page);
   await page.routeWebSocket("**/workflow-ws",socket=>{ ownerStream(socket); state.sockets.push(socket); });
   await page.route(/\/admin\/workflow-(?:definitions|runs)(?:\/|\?|$)/, async route => {

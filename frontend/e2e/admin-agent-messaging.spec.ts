@@ -1,5 +1,6 @@
 import { chooseOption } from "./select-option";
 import { installOwnerUpdates } from "./owner-stream";
+import { onPageError } from "./settled";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -18,7 +19,7 @@ async function fixtures(page: Page, manage = true) {
   const groups = [{ id: "release", slug: "release", title: "Release review", description: "A scoped release audience", topic: "group:release", member_count: 2, created_at: now, updated_at: now }, { id: "security", slug: "security", title: "Security", description: "Only security subscribers", topic: "group:security", member_count: 1, created_at: now, updated_at: now }];
   const state = { peers, messages: [] as Array<Record<string, unknown>>, enabled: true, dropPublish: 0, failGroups: false, bodies: [] as Array<{path: string; body: Record<string, unknown>}>, calls: [] as string[], errors: [] as string[], groups, watchdogs: [] as Array<Record<string,unknown>> };
   // Firefox reports a module it was still fetching in the background when the test opened the next address.
-  page.on("pageerror", (error) => { if (!error.message.startsWith("error loading dynamically imported module")) state.errors.push(error.message); });
+  onPageError(page, (message) => state.errors.push(message));
   await page.route("**/admin/**", async (route) => {
     const request = route.request();
     if (!request.headers().accept?.includes("application/json")) return route.continue();

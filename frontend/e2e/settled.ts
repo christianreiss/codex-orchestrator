@@ -21,3 +21,13 @@ export async function atRest(page: Page): Promise<void> {
     .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
     .map((animation) => animation.finished)));
 }
+
+/**
+ * Reports what the page threw, but not a module whose loading a page change cut off. Firefox and
+ * Safari report that as an error of the page being left, each in its own words.
+ */
+export function onPageError(page: Page, report: (message: string) => void): void {
+  page.on("pageerror", ({ message }) => {
+    if (!/^(error loading dynamically imported module|Importing a module script failed)/.test(message)) report(message);
+  });
+}
