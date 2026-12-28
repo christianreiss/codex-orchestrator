@@ -255,6 +255,8 @@ GET /anthropic/v1/*
 GET /anthropic/v1/models
 GET /anthropic/v1/models/:model_id
 GET /auth/accounts
+GET /chat
+GET /chat/:id
 GET /companion/v1/accounts
 GET /companion/v1/accounts/:id/quota-policy
 GET /companion/v1/agent-chat/limits
@@ -532,6 +534,8 @@ HEAD /anthropic/v1/*
 HEAD /anthropic/v1/models
 HEAD /anthropic/v1/models/:model_id
 HEAD /auth/accounts
+HEAD /chat
+HEAD /chat/:id
 HEAD /companion/v1/accounts
 HEAD /companion/v1/accounts/:id/quota-policy
 HEAD /companion/v1/agent-chat/limits

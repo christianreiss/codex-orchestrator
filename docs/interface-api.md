@@ -6998,6 +6998,7 @@ answers 503 `chat_disabled`. A conversation, message, file or memory of somebody
 | `POST /admin/chat/files`, `GET /admin/chat/files/:id`, `DELETE /admin/chat/files/:id` | Raw body up to 30 MiB, `?name=`; download; discard before sending. |
 | `GET /admin/chat/memories`, `POST /admin/chat/memories`, `PATCH /admin/chat/memories/:id`, `DELETE /admin/chat/memories/:id` | What the chat remembers about the caller; every change returns the list. |
 | `GET /admin/chat/settings`, `PUT /admin/chat/settings` | `{instructions, memory_enabled, selection}`. |
+| `GET /chat`, `GET /chat/:id` | The short address: 302 to `/admin/chat` and `/admin/chat/:id`. |
 | `POST /internal/chat/mcp` | MCP for the CLI of one running answer. The bearer token of that answer is the only way in and ends with it. Not a console route. |
 
 ## Chatty personal product assistant

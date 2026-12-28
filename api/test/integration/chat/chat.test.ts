@@ -141,6 +141,13 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     await handle!.pool.end();
   });
 
+  it('has a short address', async () => {
+    const id = randomUUID();
+    expect((await app.inject('/chat')).headers.location).toBe('/admin/chat');
+    expect((await app.inject(`/chat/${id}`)).headers.location).toBe(`/admin/chat/${id}`);
+    expect((await app.inject('/chat/%2F%2Fevil.example')).statusCode).toBe(422);
+  });
+
   it('writes an answer live, stores it sealed and names the conversation', async () => {
     const id = await start();
     const sent = await send(id, 'Sag hallo');

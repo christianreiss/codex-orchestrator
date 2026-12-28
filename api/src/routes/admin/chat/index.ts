@@ -212,6 +212,10 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     return ok(settings);
   });
 
+  // The short address; the page checks the login itself.
+  app.get('/chat', async (_req, reply) => reply.redirect('/admin/chat', 302));
+  app.get('/chat/:id', async (req, reply) => reply.redirect(`/admin/chat/${id(req)}`, 302));
+
   // The tools of a running answer. Not a console route: the token of that answer is the only way in.
   app.post('/internal/chat/mcp', async (req, reply) => {
     const session = chat.tools.session(/^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '');
