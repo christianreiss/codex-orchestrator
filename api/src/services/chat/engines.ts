@@ -71,8 +71,11 @@ export class ChatEngines {
     if (wanted && usable.some((engine) => engine.engine === wanted.engine && engine.models.some((model) => model.id === wanted.model))) return wanted;
     const first = usable[0];
     if (!first) return null;
-    const model = await this.backends.get(first.engine).models.resolve(undefined).catch(() => first.models[0]!.id);
-    return { engine: first.engine, model, effort: null };
+    const fallback = await this.backends.get(first.engine).models.resolve(undefined).catch(() => first.models[0]!.id);
+    // The engine default names a model line; a chat starts with that line's newest model (the catalog is newest first).
+    const family = registryEntry(first.engine, fallback)?.family;
+    const newest = family ? first.models.find((model) => registryEntry(first.engine, model.id)?.family === family) : undefined;
+    return { engine: first.engine, model: newest?.id ?? fallback, effort: null };
   }
 
   /** The selection as it will run: a known model of a switched-on engine and an effort that model has. */
