@@ -1,13 +1,13 @@
 ---
-title: Welcome to Orchestrator
+title: Welcome to Iris
 section: Orientation
 order: 10
-summary: What the orchestrator is, how the console is laid out, who can do what and a suggested reading path.
+summary: What Iris is, how the console is laid out, who can do what and a suggested reading path.
 tags: [getting-started]
 sources: README.md, api/src/server.ts, api/src/routes/admin/pages/static.ts, api/src/services/admin-auth.ts, api/src/http/plugins/auth-admin.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/env.ts, frontend/src/lib/nav.ts, frontend/src/routes/+page.svelte, frontend/src/routes/setup/+page.svelte, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/settings/SettingsIndex.svelte, frontend/src/lib/components/layout/Sidebar.svelte, frontend/src/lib/components/layout/MobileNav.svelte, frontend/src/lib/components/layout/ShellStatus.svelte, frontend/src/lib/utils/shortcuts.ts, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte, frontend/src/routes/+layout.svelte, wrappers/cxx
 ---
 
-Codex Orchestrator keeps **Codex**, **Claude Code**, **Grok Build** and **Kimi Code** in step on every machine you own. You add each provider account once and register every machine as a *host*. From then on the orchestrator
+Iris keeps **Codex**, **Claude Code**, **Grok Build** and **Kimi Code** in step on every machine you own. You add each provider account once and register every machine as a *host*. From then on Iris
 
 - gives each host the sign-ins it needs, checked before they are stored and kept encrypted;
 - serves one set of agent rules, skills, memories and secrets to all four engines;
@@ -79,7 +79,7 @@ After that, read the article of the page you are on. The search finds articles b
 ## Conventions used in the manual
 
 - **Bold** names are what the console shows. *Settings → Hosts* means: open Settings, then Hosts.
-- Paths such as `api/src/services/host-auth.ts` are files in the repository of the orchestrator.
+- Paths such as `api/src/services/host-auth.ts` are files in the repository of Iris (`irisfleet` on GitHub). The product was called Codex Orchestrator until December 2026; folders such as `~/.config/codex-orchestrator` keep that name.
 - Routes are written as method and path, as registered below `api/src/routes/`.
 
 ## When an article is wrong

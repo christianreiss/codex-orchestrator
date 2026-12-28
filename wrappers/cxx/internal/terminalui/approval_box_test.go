@@ -66,7 +66,7 @@ func TestPollApprovalRejectsUnsafeTerminalWithoutDrawingOrPolling(t *testing.T) 
 			if err == nil {
 				t.Fatal("unsafe terminal did not return an actionable error")
 			}
-			if !strings.Contains(err.Error(), "Orchestrator console (Hosts, then this host)") || strings.Contains(err.Error(), "Host Detail") || !strings.Contains(err.Error(), "enable this host window") {
+			if !strings.Contains(err.Error(), "Iris console (Hosts, then this host)") || strings.Contains(err.Error(), "Host Detail") || !strings.Contains(err.Error(), "enable this host window") {
 				t.Fatalf("error is not actionable: %q", err)
 			}
 			if checker.calls != 0 {

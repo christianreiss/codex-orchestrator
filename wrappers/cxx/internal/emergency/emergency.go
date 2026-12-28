@@ -61,7 +61,7 @@ var wrapperEnvPrefixes = []string{"CDX_", "CLX_", "CGX_", "CKX_", "CXX_"}
 
 const usage = `Usage: cxx emergency codex|claude|grok|kimi [--] [native arguments]
 
-Runs the plain native engine CLI without the Orchestrator: no config or auth
+Runs the plain native engine CLI without Iris: no config or auth
 sync, quota checks, skills, MCP injection, leases or communicator. Only
 available on hosts whose signed config says host.secure=true.`
 
@@ -130,7 +130,7 @@ func RunWith(args []string, stdout, stderr io.Writer, opts Options) int {
 			return 1
 		}
 	}
-	fmt.Fprintf(stderr, "cxx emergency: Orchestrator bypassed; running native %s (%s). No sync, quota, MCP, skills or auth refresh. Previously synced engine config stays on disk untouched.\n", spec.name, path)
+	fmt.Fprintf(stderr, "cxx emergency: Iris bypassed; running native %s (%s). No sync, quota, MCP, skills or auth refresh. Previously synced engine config stays on disk untouched.\n", spec.name, path)
 	code, err := opts.Exec(path, append([]string{path}, native...), scrubEnv(env, cfg))
 	if err != nil {
 		fmt.Fprintf(stderr, "cxx emergency: cannot start %s: %v\n", path, err)

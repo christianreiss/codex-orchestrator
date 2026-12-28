@@ -14,6 +14,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import { wsStatus } from "#lib/stores/ws-status.ts";
   import type { CompanionDevices } from "./DeviceList.svelte";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   let { open = $bindable(), devices }: { open: boolean; devices: CreateQueryResult<CompanionDevices> } = $props();
 
@@ -77,7 +78,7 @@
   <Dialog.Content size="sm">
     <Dialog.Header>
       <Dialog.Title>Pair a companion device</Dialog.Title>
-      <Dialog.Description>{paired ? "Pairing is complete." : "Scan it with Orchestrator Companion, or copy it into the KDE Plasma widget."}</Dialog.Description>
+      <Dialog.Description>{paired ? "Pairing is complete." : `Scan it with the ${PRODUCT_NAME} app, or copy it into the KDE Plasma widget.`}</Dialog.Description>
     </Dialog.Header>
     {#if code && !paired}
       <div class="space-y-3">

@@ -44,6 +44,7 @@
     type SetupWizardUpdate,
   } from "#lib/api/setup.ts";
   import { askDiscard } from "#lib/utils/discard.svelte.ts";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   const qc = useQueryClient();
   const status = setupStatusQuery();
@@ -330,7 +331,7 @@
 <DiscardQuestion />
 
 {#if gate}
-  <AuthShell title="Set up Codex Orchestrator">
+  <AuthShell title={`Set up ${PRODUCT_NAME}`}>
     {#if gate.kind === "error"}
       <div class="space-y-4">
         <Alert variant="destructive">

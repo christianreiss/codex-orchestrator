@@ -1,6 +1,6 @@
 <resources>
     <!-- Shell, navigation and shared components (AN0b). Features keep their own strings_<feature>.xml. -->
-    <string name="app_name" translatable="false">Orchestrator</string>
+    <string name="app_name" translatable="false">Iris</string>
     <string name="loading">Loading</string>
 
     <string name="action_back">Back</string>
@@ -39,7 +39,7 @@
     <string name="startup_disabled_body">The app connects again once the server allows it. The pairing is kept.</string>
 
     <string name="server_update_title">Server update needed</string>
-    <string name="server_update_body">%1$s runs an older Orchestrator. This version of the app needs a newer server. Update the Orchestrator, then check again.</string>
+    <string name="server_update_body">%1$s runs an older version of Iris. This version of the app needs a newer server. Update Iris there, then check again.</string>
     <string name="server_update_retry">Check again</string>
 
     <string name="not_available_title">Not available for this device</string>

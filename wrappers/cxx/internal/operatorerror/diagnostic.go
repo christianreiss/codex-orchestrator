@@ -177,21 +177,21 @@ func connectionAdvice(cause, doctor string) (string, []string) {
 	switch cause {
 	case "tls_unknown_authority":
 		return "TLS certificate is not trusted on this host", []string{
-			"Install the Orchestrator's verified root CA in this host's trust store, or have the administrator correct the certificate chain, then retry.",
+			"Install the Iris server's verified root CA in this host's trust store, or have the administrator correct the certificate chain, then retry.",
 			doctor,
 		}
 	case "tls_hostname_mismatch":
-		return "The TLS certificate does not match the server address", []string{"Check the configured Orchestrator address and ask the administrator to verify its certificate.", doctor}
+		return "The TLS certificate does not match the server address", []string{"Check the configured Iris address and ask the administrator to verify its certificate.", doctor}
 	case "tls_certificate_time":
 		return "The TLS certificate is expired or not valid yet", []string{"Check this host's date and time. If the clock is correct, ask the administrator to renew or replace the server certificate.", doctor}
 	case "tls_certificate_invalid":
-		return "The server sent an invalid TLS certificate", []string{"Ask the administrator to check the Orchestrator certificate and its chain.", doctor}
+		return "The server sent an invalid TLS certificate", []string{"Ask the administrator to check the Iris server's certificate and its chain.", doctor}
 	case "dns_lookup_failed":
-		return "Could not resolve the Orchestrator address", []string{"Check the configured server name and this host's DNS settings.", doctor}
+		return "Could not resolve the Iris address", []string{"Check the configured server name and this host's DNS settings.", doctor}
 	case "local_connection_failed":
 		return "The local Communicator could not be reached", []string{"Run `cxx communicator status` to check the local service.", doctor}
 	case "connection_refused", "connection_failed":
-		return "Could not connect to the Orchestrator", []string{"Check the server address, network connection and whether the service is reachable.", doctor}
+		return "Could not connect to Iris", []string{"Check the server address, network connection and whether the service is reachable.", doctor}
 	case "timeout":
 		return "The operation timed out", []string{"Check server availability and the network connection before trying again.", doctor}
 	default:
@@ -222,10 +222,10 @@ func ipMismatchAdvice(body string) []string {
 		if ip.To4() != nil {
 			family = "IPv4"
 		}
-		steps[0] = fmt.Sprintf("The Orchestrator saw this host as %s (%s), which is not the address bound to its registration.", ip.String(), family)
+		steps[0] = fmt.Sprintf("Iris saw this host as %s (%s), which is not the address bound to its registration.", ip.String(), family)
 	}
 	return append(steps,
-		"If the host moved, use Release IP binding for it in the Orchestrator under Hosts, then retry.",
+		"If the host moved, use Release IP binding for it in Iris under Hosts, then retry.",
 		"If its source address changes by design (floating cluster address, NAT pool), allow roaming IPs for it there instead.",
 	)
 }
@@ -309,7 +309,7 @@ func describeHTTP(response HTTPResponse, doctor string) (string, []string) {
 					}
 				}
 			}
-			return "The Communicator could not reach the Orchestrator", []string{"Run `cxx communicator status` to check the connection.", doctor}
+			return "The Communicator could not reach Iris", []string{"Run `cxx communicator status` to check the connection.", doctor}
 		}
 		return "The Communicator did not receive a confirmation", []string{
 			"Run `cxx communicator status` to check the connection.",
@@ -317,43 +317,43 @@ func describeHTTP(response HTTPResponse, doctor string) (string, []string) {
 			doctor,
 		}
 	case "insecure_pending":
-		return "This host needs approval", []string{"Approve the pending request in the Orchestrator under Hosts, then retry."}
+		return "This host needs approval", []string{"Approve the pending request in Iris under Hosts, then retry."}
 	case "insecure_denied":
-		return "Approval for this host was denied", []string{"Ask the administrator to review the request in the Orchestrator under Hosts."}
+		return "Approval for this host was denied", []string{"Ask the administrator to review the request in Iris under Hosts."}
 	case "ip_mismatch":
-		return "The Orchestrator refused this host's source address", ipMismatchAdvice(response.Body)
+		return "Iris refused this host's source address", ipMismatchAdvice(response.Body)
 	case "reverse_dns_failed":
-		return "The Orchestrator could not verify this host's reverse DNS", []string{"Check that the reverse DNS of this host's address resolves to its registered name, or turn off the reverse DNS check for this host in the Orchestrator under Hosts."}
+		return "Iris could not verify this host's reverse DNS", []string{"Check that the reverse DNS of this host's address resolves to its registered name, or turn off the reverse DNS check for this host in Iris under Hosts."}
 	case "host_expired", "host_inactive", "host_suspended", "host_revoked":
-		return "This host registration is no longer active", []string{"Ask the administrator to review the host's registration in the Orchestrator."}
+		return "This host registration is no longer active", []string{"Ask the administrator to review the host's registration in Iris."}
 	case "invalid_api_key", "missing_api_key":
-		return "The Orchestrator rejected this host's credentials", []string{"Check that this host is registered and use a current installer for this host to renew its credentials."}
+		return "Iris rejected this host's credentials", []string{"Check that this host is registered and use a current installer for this host to renew its credentials."}
 	case "engine_disabled":
 		if response.Scope == "fleet" {
 			return "This engine is disabled fleet-wide", []string{"Choose an enabled engine or ask the fleet administrator to re-enable it."}
 		}
-		return "This engine is unavailable for this host", []string{"Check the engine assignment and fleet engine setting in the Orchestrator."}
+		return "This engine is unavailable for this host", []string{"Check the engine assignment and fleet engine setting in Iris."}
 	case "api_disabled":
-		return "The Orchestrator API is disabled", []string{"Ask the administrator to check the API setting before retrying."}
+		return "The Iris API is disabled", []string{"Ask the administrator to check the API setting before retrying."}
 	case "communicator_disabled":
-		return "The Communicator is disabled in the Orchestrator", []string{"Ask the administrator to check the Communicator setting before retrying."}
+		return "The Communicator is disabled in Iris", []string{"Ask the administrator to check the Communicator setting before retrying."}
 	case "runner_unavailable", "runner_unreachable":
-		return "The Orchestrator could not reach the credential check", []string{"Ask the administrator to check the runner before signing in again."}
+		return "Iris could not reach the credential check", []string{"Ask the administrator to check the runner before signing in again."}
 	case "account_unavailable", "canonical_auth_missing":
-		return "No verified subscription account is available for this engine", []string{"Ask the administrator to check the engine's accounts and sign-in status in the Orchestrator."}
+		return "No verified subscription account is available for this engine", []string{"Ask the administrator to check the engine's accounts and sign-in status in Iris."}
 	case "quota_emulation_limit":
 		return "The configured usage limit has been reached", []string{"Check the usage reset time and wait for the next window before retrying."}
 	}
 	switch response.Status {
 	case http.StatusBadRequest:
-		return "The Orchestrator rejected the request as invalid (HTTP 400)", []string{"Check the command arguments and whether this wrapper is current.", doctor}
+		return "Iris rejected the request as invalid (HTTP 400)", []string{"Check the command arguments and whether this wrapper is current.", doctor}
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Sprintf("The Orchestrator refused access (HTTP %d)", response.Status), []string{doctor}
+		return fmt.Sprintf("Iris refused access (HTTP %d)", response.Status), []string{doctor}
 	case http.StatusTooManyRequests:
-		return "The Orchestrator is rate limiting requests", []string{"Wait before retrying this operation."}
+		return "Iris is rate limiting requests", []string{"Wait before retrying this operation."}
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return fmt.Sprintf("The Orchestrator is temporarily unavailable (HTTP %d)", response.Status), []string{doctor}
+		return fmt.Sprintf("Iris is temporarily unavailable (HTTP %d)", response.Status), []string{doctor}
 	default:
-		return fmt.Sprintf("The Orchestrator request failed (HTTP %d)", response.Status), []string{doctor}
+		return fmt.Sprintf("Iris request failed (HTTP %d)", response.Status), []string{doctor}
 	}
 }

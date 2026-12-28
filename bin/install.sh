@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Codex Orchestrator installer — empty Docker host to a working console.
+# Iris installer — empty Docker host to a working console.
 #
 # Replaces bin/setup.sh (correct, but it could not provision a database and
 # demanded a Go toolchain) and bin/setup-quick.sh (prettier, but it wrote an
@@ -74,7 +74,7 @@ hr() {
 banner() {
   (( JSON_MODE )) && return 0
   ui ""
-  ui "${C_CYAN}${C_BOLD}  Codex Orchestrator${C_OFF} ${C_DIM}installer${C_OFF}"
+  ui "${C_CYAN}${C_BOLD}  Iris${C_OFF} ${C_DIM}installer${C_OFF}"
   ui ""
 }
 
@@ -159,7 +159,7 @@ usage() {
   cat <<'EOF'
 Usage: bin/install.sh [subcommand] [options]
 
-Takes an empty Docker host to a working Codex Orchestrator console: secrets,
+Takes an empty Docker host to a working Iris console: secrets,
 data directories, TLS, the wrapper fleet, the database schema, the first owner,
 and a verified /readyz. Every step is re-runnable; interrupting it and running
 it again resumes.

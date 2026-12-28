@@ -13,11 +13,12 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { InfoTip } from "#lib/components/ui/tooltip/index.ts";
   import type { ChatApp } from "./connector-model.ts";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   let { app, c, connections }: { app: ChatApp; c: Config; connections: readonly Connection[] | undefined } = $props();
   const uid = $props.id();
   const kimi = $derived(app.id === "kimi");
-  const values = $derived([{ label: "Name", value: "Orchestrator" }, ...(kimi ? [] : [{ label: "Description (optional)", value: "Connect to your Orchestrator fleet" }]), { label: "Server URL", value: c.mcp_url }]);
+  const values = $derived([{ label: "Name", value: PRODUCT_NAME }, ...(kimi ? [] : [{ label: "Description (optional)", value: `Connect to your ${PRODUCT_NAME} fleet` }]), { label: "Server URL", value: c.mcp_url }]);
 
   // Only a connection that appears while these steps are open answers the third one, so the first list seen is what was there before.
   let before = $state.raw<ReadonlySet<string> | null>(null);

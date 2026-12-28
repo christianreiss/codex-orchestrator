@@ -1,5 +1,6 @@
 import { ValidationError } from '../http/errors.js';
 import { sha256Hex } from '../security/hash.js';
+import { PRODUCT_NAME } from '../util/product.js';
 
 export const AGENT_POLICY_TEMPLATE_ID = 'fleet-standard';
 export const AGENT_POLICY_TEMPLATE_VERSION = 1;
@@ -224,7 +225,7 @@ export const AGENT_POLICY_REQUIRED: readonly AgentPolicyRequiredDefinition[] = [
   {
     id: 'fleet_identity',
     label: 'Fleet identity',
-    description: 'Identifies this agent as centrally managed by Codex Orchestrator.',
+    description: `Identifies this agent as centrally managed by ${PRODUCT_NAME}.`,
     required: true,
     default_enabled: true,
   },

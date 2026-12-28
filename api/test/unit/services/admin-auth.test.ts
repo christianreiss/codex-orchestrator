@@ -15,7 +15,7 @@ import { storedRow } from '../../helpers/owner-rows.js';
 const envBase = {
   ADMIN_SESSION_COOKIE: 'codex_admin_session',
   ADMIN_SESSION_TTL_MINUTES: 60 * 12,
-  ADMIN_WEBAUTHN_RP_NAME: 'Codex Orchestrator',
+  ADMIN_WEBAUTHN_RP_NAME: 'Iris',
 } as unknown as Env;
 
 function makeService(env: Partial<Env> = {}): AdminAuthService {

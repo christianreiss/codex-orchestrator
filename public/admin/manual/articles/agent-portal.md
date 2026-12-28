@@ -135,7 +135,7 @@ The page follows a conversation over a live stream and reads it again after a ga
 
 ## Android
 
-Install the Orchestrator app (`io.uggs.orchestrator`, Android 8 or newer). Open **My account → Companion devices** (`/account#devices`), choose **Pair companion device** and scan the code. It works once, for five minutes. The phone gets its own access to your account; revoke a lost phone at the same place.
+Install the Iris app (`io.uggs.orchestrator`, Android 8 or newer). Open **My account → Companion devices** (`/account#devices`), choose **Pair companion device** and scan the code. It works once, for five minutes. The phone gets its own access to your account; revoke a lost phone at the same place.
 
 - The app has the pages you know from here: Overview, Agents, Accounts, Hosts and Settings. What needs you stands on its **Overview**, with the answers.
 - A host that asks for access stands there, too. Allowing it does not allow a tool or command inside an agent.

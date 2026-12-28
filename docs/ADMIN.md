@@ -599,7 +599,7 @@ Admin routes:
 - Insecure window refresh is applied on non-store checks (`/auth` retrieve path, `/host/lane`), not on plain `/auth` store and not on `/mcp`.
 - The access request queue is not gated on websocket presence; there is no such heartbeat window. `GET /admin/insecure-approvals/pending` lists the queue to any admin; the stored `insecure_approval_enabled` flag that `GET /admin/overview` reports changes nothing about it.
 - The console reads the queue from `GET /admin/insecure-approvals/pending` on load and after a reconnect, so a pending request shows up even if its live event was missed. The event is `insecure.requested`; there is no `auth.insecure.pending`. The beep is best-effort: a browser may refuse sound in a tab nobody has clicked in yet.
-- The Projects module is native to codex-orchestrator: `/admin/projects` lists the
+- The Projects module is native to Iris: `/admin/projects` lists the
   projects and holds the module switches under **Project settings**, and each project
   opens on its own page `/admin/projects/<slug>`. The managed `coco` skill is derived from
   the module state instead of being edited like a normal skill, doubles as the CoCo

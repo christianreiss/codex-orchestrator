@@ -105,7 +105,7 @@ export const BUILDER_CATALOG = {
   template_id: "fleet-standard",
   template_version: 1,
   required: [
-    { id: "fleet_identity", label: "Fleet identity", description: "Managed by Codex Orchestrator.", required: true, default_enabled: true },
+    { id: "fleet_identity", label: "Fleet identity", description: "Managed by Iris.", required: true, default_enabled: true },
     { id: "safety_floor", label: "Precedence and safety floor", description: "Non-overridable boundaries.", required: true, default_enabled: true },
     { id: "hard_stops", label: "Hard Stop Lines", description: "Explicit stop conditions.", required: true, default_enabled: true },
   ],

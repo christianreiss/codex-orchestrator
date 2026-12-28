@@ -599,6 +599,12 @@ describe.skipIf(!readDbConfig())('German launch name leases on MySQL', { timeout
       uuid: moved.id,
     });
   });
+  it("never gives an agent the product's own name", async () => {
+    await onlyFree('iris');
+    expect((await launch()).address.name).toBeNull();
+    await onlyFree('iris', 'claudia');
+    expect((await launch()).address.name).toBe('Claudia');
+  });
   it('reserves pool names from manual aliases and blocks existing conflicting aliases', async () => {
     const agent = await launch();
     await expect(service.setAddressAlias(agent.address.id, 'Claudia')).rejects.toMatchObject({

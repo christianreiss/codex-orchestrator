@@ -1,6 +1,7 @@
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ownedControlView } from '../../control-plane/streams/native-control.js';
 import type { RouteContext } from '../../routes/index.js';
+import { PRODUCT_NAME } from '../../util/product.js';
 import { createAgentPortalService } from '../agent-portal.js';
 import { communicatorRegistry, type CommunicatorRegistry } from './communicator-registry.js';
 import { buildTopology, type DaemonBindingInput, type PortalSessionInput } from './build.js';
@@ -98,7 +99,7 @@ export class TopologyService {
       daemonRows.map((row) => [row.portalSessionId, { session_id: row.daemonSessionId, status: row.status }]),
     );
 
-    let label = 'Orchestrator';
+    let label = PRODUCT_NAME;
     try {
       if (env.PUBLIC_BASE_URL) label = new URL(env.PUBLIC_BASE_URL).host;
     } catch {

@@ -23,7 +23,7 @@ request GET /wrapper/v2/config engine=grok
 --- stderr
 cgx update: The offered cxx release was refused, so the current version stays
   cxx 0.9.901: the signed configuration of this host does not name this release
-  Tell the administrator of this Orchestrator. The update is tried again later.
+  Tell the administrator of this Iris server. The update is tried again later.
 === self-check fails
 exit 1
 binary unchanged
@@ -34,7 +34,7 @@ other request POST /host/cxx-update/report
 --- stderr
 cgx update: The offered cxx release was refused, so the current version stays
   cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
-  Tell the administrator of this Orchestrator. The update is tried again later.
+  Tell the administrator of this Iris server. The update is tried again later.
 === downgrade
 exit 1
 binary unchanged
@@ -46,7 +46,7 @@ update: Grok version unchanged (wrapper 0.9.900, grok 9.9.9, no updates, reporte
 --- stderr
 time=<time> level=WARN msg="skipping wrapper downgrade to 0.9.800 from 0.9.900" err=<nil>
 cgx update: Configuration sync failed
-  The Orchestrator refused access (HTTP 403)
+  Iris refused access (HTTP 403)
   Run cgx doctor to check the connection.
 === current
 exit 1
@@ -58,7 +58,7 @@ other request POST /sync/bootstrap engine=grok
 update: Grok version unchanged (wrapper 0.9.900, grok 9.9.9, no updates, reported=true)
 --- stderr
 cgx update: Configuration sync failed
-  The Orchestrator refused access (HTTP 403)
+  Iris refused access (HTTP 403)
   Run cgx doctor to check the connection.
 === pending login refused
 exit 0

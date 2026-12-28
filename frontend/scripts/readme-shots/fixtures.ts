@@ -576,7 +576,7 @@ const CUSTOM_INSTRUCTIONS = `Rehearse every migration on staging first.
 
 /** The passages of the demo document. The key ties a passage to the control beside it, as the server's renderer does. */
 const POLICY_PARTS: Array<[key: string, label: string, text: string]> = [
-  ["policy:fleet_identity", "Fleet identity", "You are part of a fleet managed by **Codex Orchestrator**. It syncs this policy, the engine configuration and the Skills to every host."],
+  ["policy:fleet_identity", "Fleet identity", "You are part of a fleet managed by **Iris**. It syncs this policy, the engine configuration and the Skills to every host."],
   ["policy:safety_floor", "Precedence and safety floor", "The user's explicit request comes first, then this policy, then the instruction files of a repository. A repository may tighten what stands here, never widen it."],
   ["policy:hard_stops", "Hard Stop Lines", "Stop and ask before you:\n\n- push to a shared branch without a merge decision\n- deploy, publish or restart anything in production\n- write a secret value into a file, a log or a commit"],
   ["module:operating_contract", "Operating Contract", "Do the work, then prove it worked. Run the commands yourself, keep the diff small, and never report a task as done while a check is red."],
@@ -617,7 +617,7 @@ const BUILDER_CATALOG = {
   template_id: "fleet-standard",
   template_version: 1,
   required: [
-    { id: "fleet_identity", label: "Fleet identity", description: "Identifies this agent as centrally managed by Codex Orchestrator.", required: true, default_enabled: true },
+    { id: "fleet_identity", label: "Fleet identity", description: "Identifies this agent as centrally managed by Iris.", required: true, default_enabled: true },
     { id: "safety_floor", label: "Precedence and safety floor", description: "Pins which instruction comes first.", required: true, default_enabled: true },
     { id: "hard_stops", label: "Hard Stop Lines", description: "Defines the few situations where the agent must stop and ask.", required: true, default_enabled: true },
   ],

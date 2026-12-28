@@ -12,6 +12,7 @@ import { ForbiddenError } from '../../http/errors.js';
 import { raw } from '../../http/reply.js';
 import { AdminEventsService } from '../../services/admin-events.js';
 import { sha256Hex } from '../../security/hash.js';
+import { PRODUCT_NAME } from '../../util/product.js';
 
 export async function registerConnectorRoutes(app: FastifyInstance, ctx: RouteContext) {
   // This module stays inert until an operator configures a public HTTPS issuer.
@@ -319,7 +320,7 @@ export async function registerConnectorRoutes(app: FastifyInstance, ctx: RouteCo
         result = {
           protocolVersion: '2025-03-26',
           capabilities: { tools: {} },
-          serverInfo: { name: 'Orchestrator connectors', version: '1.0.0' },
+          serverInfo: { name: `${PRODUCT_NAME} connectors`, version: '1.0.0' },
           instructions:
             'Only explicitly consented operations and targets are available. Delegated work can execute commands on the selected host.',
         };

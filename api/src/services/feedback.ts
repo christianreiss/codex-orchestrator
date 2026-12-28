@@ -22,6 +22,7 @@ import {
   FEEDBACK_ENABLED_KEY, FEEDBACK_CLAIM_SECONDS, FEEDBACK_CLOSED_STATUSES, feedbackId, feedbackSubmitSchema,
   feedbackListSchema, feedbackClaimSchema, feedbackUpdateSchema, feedbackPurgeSchema, parseFeedback, type FeedbackActor,
 } from './feedback-contract.js';
+import { UPSTREAM_REPOSITORY } from './feedback/contract.js';
 import { sha256Hex } from '../security/hash.js';
 
 type Item = typeof feedbackItems.$inferSelect;
@@ -74,7 +75,7 @@ export class FeedbackService {
   private async available(actor: FeedbackActor) {
     // Administrators retain access to history and can unblock claims while off.
     if (actor.admin_user_id === undefined && !await this.getEnabled()) {
-      throw new ForbiddenError('Orchestrator feedback is disabled', 'feedback_disabled');
+      throw new ForbiddenError('Feedback is disabled', 'feedback_disabled');
     }
   }
   private async row(tx: Tx, id: string): Promise<Item> {
@@ -122,7 +123,7 @@ export class FeedbackService {
     const configuration = new FeedbackConfiguration(this.db, this.keyring);
     const github = new FeedbackGithub(await configuration.token());
     const [head, results] = await Promise.all([github.head(), Promise.all(searchTerms(args).map((q) => github.search(q)))]);
-    return { installed: buildIdentity(), upstream_commit: head, repository: 'christianreiss/codex-orchestrator',
+    return { installed: buildIdentity(), upstream_commit: head, repository: UPSTREAM_REPOSITORY,
       issues: [...new Map(results.flat().map((issue) => [issue.number, { number: issue.number, title: issue.title, state: issue.state, url: issue.html_url }])).values()],
       ...(scopeHint ? { scope_hint: scopeHint } : {}) };
   }

@@ -1,4 +1,4 @@
-// Package consolelink names the Orchestrator console page where an operator
+// Package consolelink names the Iris console page where an operator
 // acts on this host. The console has no "Admin" label and no "Host Detail"
 // page, so messages that send someone there must not guess at the path. The
 // signed wrapper config carries the server's public base URL and this host's
@@ -42,7 +42,7 @@ func Place() string {
 	if p := HostPage(); p != "" {
 		return p
 	}
-	return "the Orchestrator console (Hosts, then this host)"
+	return "the Iris console (Hosts, then this host)"
 }
 
 func plainURL(s string) bool {

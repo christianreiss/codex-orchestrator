@@ -1,8 +1,9 @@
-<h1 align="center">Codex Orchestrator</h1>
+<h1 align="center">Iris Fleet</h1>
 
 <p align="center">
   <strong>All your AI coding agents on one control plane.</strong><br>
-  Self-hosted, for <b>OpenAI Codex</b>, <b>Anthropic Claude Code</b>, <b>xAI Grok Build</b> and <b>Moonshot Kimi Code</b>.
+  Self-hosted, for <b>OpenAI Codex</b>, <b>Anthropic Claude Code</b>, <b>xAI Grok Build</b> and <b>Moonshot Kimi Code</b>.<br>
+  <sub>Formerly Codex Orchestrator.</sub>
 </p>
 
 <p align="center">
@@ -27,7 +28,7 @@ workstation under your desk, and somewhere along the way you pasted the same
 token into six different `auth.json` files. Your agents are brilliant, and they
 have no idea the others exist.
 
-Codex Orchestrator fixes both. Connect your subscriptions, register your
+Iris fixes both. Connect your subscriptions, register your
 machines, and each of them gets the right login, settings, skills and
 instructions by itself. The agents get what they were missing: shared memory, a
 project board, messages, secrets, and somebody who says whose merge goes first.
@@ -50,8 +51,8 @@ if you set it up anyway.
 You need Docker Compose v2, `curl`, `openssl`, `python3`, `flock` and `tar`.
 
 ```bash
-git clone https://github.com/christianreiss/codex-orchestrator.git
-cd codex-orchestrator
+git clone https://github.com/christianreiss/irisfleet.git
+cd irisfleet
 bin/orchestrator setup
 ```
 
@@ -145,7 +146,7 @@ one click, send files or start its next job.
 
 ![The Start agent sheet with host, engine, instruction and the option to plan first](docs/img/remote-sessions.png)
 
-![The same agents as a graph: the orchestrator in the middle, the hosts around it, the agents on their hosts](docs/img/agent-graph.png)
+![The same agents as a graph: Iris in the middle, the hosts around it, the agents on their hosts](docs/img/agent-graph.png)
 
 </details>
 
@@ -387,7 +388,7 @@ go. All of them are in the [usage guide](docs/USAGE.md).
 
 ## Compatible APIs
 
-Point an app at the orchestrator instead of the provider, with a key you can
+Point an app at Iris instead of the provider, with a key you can
 revoke. In **Settings → API keys** choose **New key** and the API your app
 speaks. Who answers it is up to you: a subscription, a provider API key, or the key
 first and the subscription after it.

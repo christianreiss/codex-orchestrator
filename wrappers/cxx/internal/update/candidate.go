@@ -33,7 +33,7 @@ func (e *RefusedError) Unwrap() error { return e.Err }
 func (e *RefusedError) Diagnostic() (string, []string) {
 	return "The offered cxx release was refused, so the current version stays", []string{
 		fmt.Sprintf("cxx %s: %v", e.Version, e.Err),
-		"Tell the administrator of this Orchestrator. The update is tried again later.",
+		"Tell the administrator of this Iris server. The update is tried again later.",
 	}
 }
 

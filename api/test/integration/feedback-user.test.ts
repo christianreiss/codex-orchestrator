@@ -35,7 +35,7 @@ class GithubFixture extends FeedbackGithub {
   override async findMarker() { return this.marker; }
   override async publish(title: string, body: string, issue: number | null) {
     this.posts.push({ title, body, issue });
-    this.marker = { number: issue ?? 42, html_url: `https://github.com/christianreiss/codex-orchestrator/issues/${issue ?? 42}` };
+    this.marker = { number: issue ?? 42, html_url: `https://github.com/christianreiss/irisfleet/issues/${issue ?? 42}` };
     if (this.lostResponse) throw new Error('lost ACK');
     return this.marker;
   }
@@ -152,7 +152,7 @@ describe.skipIf(!handle)('User feedback pipeline with real MySQL', () => {
     expect((await row(id)).deliveryState).toBe('sent');
   });
   it('links an existing issue and only comments when there is distinct current evidence', async () => {
-    github.issues = [{ number: 9, html_url: 'https://github.com/christianreiss/codex-orchestrator/issues/9', title: 'Matching API bug', body: '', state: 'open' }];
+    github.issues = [{ number: 9, html_url: 'https://github.com/christianreiss/irisfleet/issues/9', title: 'Matching API bug', body: '', state: 'open' }];
     verdict = { ...verdict, verdict: 'known', issue_number: 9, evidence_urls: [github.issues[0]!.html_url] };
     const id = await submit();
     await worker().tick();
@@ -204,7 +204,7 @@ describe.skipIf(!handle)('User feedback pipeline with real MySQL', () => {
     }
     if (kind === 'unclear') verdict.verdict = 'unclear';
     if (kind === 'secret') verdict.public_body = 'password=private123';
-    if (kind === 'fake_reference') verdict.evidence_urls = ['https://github.com/christianreiss/codex-orchestrator/issues/999'];
+    if (kind === 'fake_reference') verdict.evidence_urls = ['https://github.com/christianreiss/irisfleet/issues/999'];
     await worker().tick();
     expect(github.posts).toHaveLength(0);
     expect((await row(id)).deliveryState).not.toBe('sent');

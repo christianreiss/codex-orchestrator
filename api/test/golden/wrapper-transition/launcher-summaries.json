@@ -1,11 +1,11 @@
 {
   "codex-alone": {
-    "sha256": "6280cdf65f173eaca17c3eb6ac41aa5c5ab62a695d20b9468056d647d4b1f560",
-    "bytes": 11733,
+    "sha256": "5105d5ba690bba5b4e557d853df18f594306fa459d3c5a7a339b089cf72a5e0d",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for cdx.",
+      "# Iris installer launcher for cdx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -58,12 +58,12 @@
     ]
   },
   "codex-insecure-all": {
-    "sha256": "2732938e51fe4be1c4c575a534e3edd783fea6627e9c3c837259c187fe4bd1a9",
-    "bytes": 11733,
+    "sha256": "b0068d700cda8d6cd639830395b98b3b6bbe9865806a3e10a6fd5f893d35138e",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for cdx.",
+      "# Iris installer launcher for cdx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -116,12 +116,12 @@
     ]
   },
   "claude-alone": {
-    "sha256": "7d900db17d166242fb9bc6c4c93567d5ac98594c46bd491afff159b48b159130",
-    "bytes": 11733,
+    "sha256": "55a5fc0e38c3954d0b786b733d73ddda25c92b802b92264842fd5d878716c1c2",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for clx.",
+      "# Iris installer launcher for clx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -174,12 +174,12 @@
     ]
   },
   "claude-insecure-all": {
-    "sha256": "723e210f7f8387a9df2bf027f9eacb41365b845cf50560e3c31678dc84697c63",
-    "bytes": 11733,
+    "sha256": "717b348878a4f47a8b90b3e39ebf5c9715d24a679705b094c5c818e5911a8794",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for clx.",
+      "# Iris installer launcher for clx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -232,12 +232,12 @@
     ]
   },
   "grok-alone": {
-    "sha256": "21b9365166c9ae2313d812972736209fc3cb107603958b4ec0c6caf541258491",
-    "bytes": 11733,
+    "sha256": "5340eabc1fa405e49d0116c8182065aeab190133583e9cf90707a26a9ecae6f9",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for cgx.",
+      "# Iris installer launcher for cgx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -290,12 +290,12 @@
     ]
   },
   "grok-insecure-all": {
-    "sha256": "a3294d98bfc7ffadfc33caf52f6d714fd32a0533d6a832293411dd5223764c57",
-    "bytes": 11733,
+    "sha256": "7f5712dc05492cc027fc658be9c76113e9b46dd28a257e6b8c5b7dd06d6167a0",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for cgx.",
+      "# Iris installer launcher for cgx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -348,12 +348,12 @@
     ]
   },
   "kimi-alone": {
-    "sha256": "590cd4b715f848226882e85cc93a558a02bd741be972524f9b78e3740539fa0d",
-    "bytes": 11733,
+    "sha256": "f093c4ec00fd02122fcc20d83fecc2590de442f6e2dabc3ff92bd5f87f20e657",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for ckx.",
+      "# Iris installer launcher for ckx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -406,12 +406,12 @@
     ]
   },
   "kimi-insecure-all": {
-    "sha256": "61fe38bfc4951b44ca61331b5bf3c232be2ef3e3345bc4564ee0241ff9d99259",
-    "bytes": 11733,
+    "sha256": "bd27c95c7b403a4a2180ddc50e67c332b96bfd7b2366de9398ce12611d49ab26",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for ckx.",
+      "# Iris installer launcher for ckx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -464,12 +464,12 @@
     ]
   },
   "codex-codex-only": {
-    "sha256": "6280cdf65f173eaca17c3eb6ac41aa5c5ab62a695d20b9468056d647d4b1f560",
-    "bytes": 11733,
+    "sha256": "5105d5ba690bba5b4e557d853df18f594306fa459d3c5a7a339b089cf72a5e0d",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for cdx.",
+      "# Iris installer launcher for cdx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -522,12 +522,12 @@
     ]
   },
   "codex-claude": {
-    "sha256": "f99ea3c9da03f851b3f78429f5284a87a6c9f7b92e01085e054183e42f06457a",
-    "bytes": 11733,
+    "sha256": "a37a1415378813a12afc910730e1516a93fa6220a0afeefd7d241487d69aeba3",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for cdx.",
+      "# Iris installer launcher for cdx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -580,12 +580,12 @@
     ]
   },
   "claude-engines-claude": {
-    "sha256": "6053fe8374d6d403d283a5fbf8eb360205209906453d680366820261b032d27a",
-    "bytes": 11733,
+    "sha256": "5f1116de030a29c5622bf56845a101d5a08a358b6f2d429e59b2a017be595078",
+    "bytes": 11719,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for cgx.",
+      "# Iris installer launcher for cgx.",
       "# Generated for host host.example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",
@@ -638,12 +638,12 @@
     ]
   },
   "quotes-and-newlines": {
-    "sha256": "1d5acefaebde3af34a320080312f00ac2ac89f3730a5b2691bc8b8385b3edbc8",
-    "bytes": 11744,
+    "sha256": "2192846a362a854c725520635b376c5d9666361e6c5a79769fa562ea480d562c",
+    "bytes": 11730,
     "lines": 263,
     "head": [
       "#!/bin/sh",
-      "# Codex Orchestrator installer launcher for clx.",
+      "# Iris installer launcher for clx.",
       "# Generated for host ho'st  .example.",
       "# Carries no credentials: it checks prerequisites, then claims the single-use",
       "# installer with a POST and runs it. A failed check leaves the installer unused.",

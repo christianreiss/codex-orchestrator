@@ -33,7 +33,7 @@ Install as root with a per-user bin directory on a writable, executable filesyst
 ```sh
 sudo -i                    # becomes root with HOME=/root, which allows exec
 export BIN_DIR=/root/.local/bin
-# then run the installer command the Orchestrator shows for this host
+# then run the installer command Iris shows for this host
 ```
 
 

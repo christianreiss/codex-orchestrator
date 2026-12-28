@@ -531,6 +531,8 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.1.2 (2026-12-28) carries the product's new name, Iris. Same package and signing key: it installs over 1.1.1 and keeps the
+  pairing.
 - 1.1.1 (2026-12-28) makes Accounts one list for one look: a large percentage and one bar per account, drain and pause as
   buttons in its sheet. Pace, averages and where sessions run are on the console.
 - 1.1.0 (2026-12-27) is rebuilt after the new web console: Overview as the start page with what needs you, usage and who

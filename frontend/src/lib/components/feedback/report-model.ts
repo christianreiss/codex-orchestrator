@@ -2,6 +2,7 @@
 import type { FeedbackEvent, FeedbackItem, FeedbackStatus } from "#lib/api/feedback.ts";
 import { engineLabel } from "#lib/constants/engines.ts";
 import { attentionLead, type Verdict } from "#lib/verdict/verdict.ts";
+import { PRODUCT_NAME } from "#lib/product.ts";
 
 /** One row of a report list, whatever kind of report it is. */
 export type ReportRow = {
@@ -56,7 +57,7 @@ export interface ActorNames { host?: (id: string) => string | undefined; me?: nu
 /** Who it was, in words: "You", "Admin #4", "Codex on build-01.example.net". */
 export function actorLabel(actor: Record<string, unknown> | null, names: ActorNames = {}): string {
   if (!actor) return "Nobody";
-  if (actor.kind === "system") return "The orchestrator";
+  if (actor.kind === "system") return PRODUCT_NAME;
   if (actor.admin_user_id != null) return String(actor.admin_user_id) === String(names.me) ? "You" : `Admin #${actor.admin_user_id}`;
   const host = actor.host_id == null ? null : (names.host?.(String(actor.host_id)) ?? `host #${actor.host_id}`);
   return `${actor.engine ? engineLabel(String(actor.engine)) : "An agent"}${host ? ` on ${host}` : ""}`;

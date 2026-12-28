@@ -1,4 +1,5 @@
 import { canonicalConnectorOrigin } from './util/connector-origin.js';
+import { PRODUCT_NAME } from './util/product.js';
 import { z } from 'zod';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -143,7 +144,7 @@ const schema = z
     ADMIN_WS_BACKLOG_LIMIT: intish(200),
     ADMIN_WEBAUTHN_RP_ID: z.string().optional(),
     ADMIN_WEBAUTHN_ORIGIN: z.string().optional(),
-    ADMIN_WEBAUTHN_RP_NAME: z.string().default('Codex Orchestrator'),
+    ADMIN_WEBAUTHN_RP_NAME: z.string().default(PRODUCT_NAME),
 
     // Public base URL
     PUBLIC_BASE_URL: z.string().optional(),

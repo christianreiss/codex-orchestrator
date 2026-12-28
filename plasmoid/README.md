@@ -1,4 +1,4 @@
-# Codex Orchestrator for KDE Plasma
+# Iris for KDE Plasma
 
 The panel widget answers access requests, opens, extends and closes the access of any host for 15 minutes to 8 hours, shows how full each account is, and reads and writes room messages. It uses the same paired-device API as the Android Companion. Actions require the signed-in operator's corresponding capabilities, including `hosts.activate_insecure` for approvals.
 

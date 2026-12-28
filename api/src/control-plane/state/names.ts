@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../../http/errors
 import { confusableNames } from '../../services/agent-messaging/name-distinctness.js';
 import { AGENT_NAME_COOLDOWN_SECONDS, agentNameKey } from '../../services/agent-messaging/names.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
+import { PRODUCT_NAME } from '../../util/product.js';
 import { EXTERNAL_ROLE } from '../../services/internal-hosts.js';
 import { isoOffsetSeconds } from '../../util/timestamp.js';
 import { ownedAddress } from './messaging.js';
@@ -12,6 +13,14 @@ import type { OwnerStateSnapshot } from './store.js';
 import { stageChanges, stageUpdate } from './rows.js';
 
 type AddressRow = ReturnType<OwnerStateSnapshot['addresses']['all']>[number];
+
+/** The product's own name, which the pool also contains (migration 0045): no agent may answer to it. */
+const PRODUCT_NAME_KEY = agentNameKey(PRODUCT_NAME);
+
+function refuseProductName(nameKey: string): void {
+  if (nameKey === PRODUCT_NAME_KEY)
+    throw new ConflictError(`${PRODUCT_NAME} is the name of this product; choose another name`, 'agent_name_reserved');
+}
 
 /**
  * An external client's address carries its configured name (docs/external-clients.md).
@@ -55,6 +64,7 @@ export function standingNameHolders(
  */
 export function assertStandingNameFree(snapshot: OwnerStateSnapshot, addressId: string, name: string, now: string): void {
   const nameKey = agentNameKey(name);
+  refuseProductName(nameKey);
   if (standingNameHolders(snapshot, nameKey).some((row) => row.addressId !== addressId))
     throw new ConflictError('A standing agent holds this name', 'standing_agent_name_taken');
   let holder: Record<string, unknown> | null = null;
@@ -119,6 +129,7 @@ export function stageLaunchName(
     ownedNameLeaseState(lease, draft.table('agentSessions').get(lease.sessionId) ?? null, now);
   const addresses = draft.table('agentBusAddresses').all();
   const blocked = new Set([
+    PRODUCT_NAME_KEY,
     ...addresses.flatMap((row) => (row.displayAlias ? [agentNameKey(row.displayAlias.replace(/^agent:/, ''))] : [])),
     ...externalNameHolders(addresses)
       .filter((row) => row.id !== addressId)

@@ -9,7 +9,7 @@ stable_source() {
     printf '%s' "$1"
   else
     git -C "$INSTANCE_ROOT" remote get-url github 2>/dev/null ||
-      printf '%s' https://github.com/christianreiss/codex-orchestrator.git
+      printf '%s' https://github.com/christianreiss/irisfleet.git
   fi
 }
 

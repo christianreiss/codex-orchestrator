@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-REPOSITORY = "https://github.com/christianreiss/codex-orchestrator"
+REPOSITORY = "https://github.com/christianreiss/irisfleet"
 LIMIT = 100_000  # GitHub rejects a body above 125,000 characters.
 
 

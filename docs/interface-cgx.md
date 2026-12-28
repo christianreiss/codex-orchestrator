@@ -449,7 +449,7 @@ The same boundary covers:
 ## Emergency mode
 
 `cxx emergency grok [--] [native arguments]` (or `cgx emergency [--] [native arguments]`) execs the plain native `grok` with
-no Orchestrator involvement on secure hosts (verified `cgx.json` with
+no Iris involvement on secure hosts (verified `cgx.json` with
 `host.secure=true`; otherwise exit 1). Gate and environment scrubbing match
 [Codex emergency mode](interface-cdx.md#emergency-mode). Grok
 credentials are server-owned and normally projected into a private leased

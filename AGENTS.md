@@ -1,5 +1,10 @@
 # Agents & Responsibilities
 
+The product is called **Iris** (public name "Iris Fleet", GitHub `christianreiss/irisfleet`); until December 2026 it was
+Codex Orchestrator. Text that people or agents read says Iris: use `PRODUCT_NAME` (`api/src/util/product.ts`,
+`frontend/src/lib/product.ts`). Machine-read names keep `codex-orchestrator` on purpose; `docs/INSTALL.md`, "The name",
+lists them. Do not rename those in passing.
+
 ## Maintenance task prompts
 
 - [Feedback sweep](docs/prompts/feedback-sweep.md): triage the feedback queue,

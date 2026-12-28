@@ -1,4 +1,4 @@
-# Codex Orchestrator wrapper bakery v2 — build, test, lint, release targets.
+# Iris wrapper bakery v2 — build, test, lint, release targets.
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 

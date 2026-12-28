@@ -1,5 +1,5 @@
 #!/bin/sh
-# Codex Orchestrator installer launcher for clx.
+# Iris installer launcher for clx.
 # Generated for host host.example.
 # Carries no credentials: it checks prerequisites, then claims the single-use
 # installer with a POST and runs it. A failed check leaves the installer unused.

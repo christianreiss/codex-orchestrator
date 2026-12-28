@@ -38,6 +38,7 @@
   import ThemeMenu from "./ThemeMenu.svelte";
   import { usePlansNav } from "./plans-nav.ts";
   import { shellLayout } from "./shell.svelte";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   const path = $derived(page.url.pathname.replace(base, "") || "/");
   const group = $derived(page.url.searchParams.get("group"));
@@ -107,7 +108,7 @@
     <div class="flex h-14 shrink-0 items-center px-3">
       <a href={resolve("dashboard")} class="flex min-w-0 flex-1 items-center rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
         <span class="grid h-9 w-9 shrink-0 place-items-center"><BrandMark class="h-7 w-7" /></span>
-        <span class={cn("ml-1 min-w-0 truncate text-body font-semibold tracking-tight", rail && "sr-only")}>Codex Orchestrator</span>
+        <span class={cn("ml-1 min-w-0 truncate text-body font-semibold tracking-tight", rail && "sr-only")}>{PRODUCT_NAME}</span>
       </a>
       {#if !rail}
         <button type="button" class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label="Collapse the sidebar" title="Collapse the sidebar" onclick={() => shellLayout.toggle()}><PanelLeft class="h-4 w-4" aria-hidden="true" /></button>

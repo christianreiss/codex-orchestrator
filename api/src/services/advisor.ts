@@ -46,6 +46,7 @@ import { compareWrapperVersions, highestVersion } from './wrapper-rollout.js';
 import { advisorStartupDiagnostic, advisorViewStatus } from './advisor-startup.js';
 import { AdvisorAdmin } from './advisor/admin.js';
 import { receiverState } from './agent-receiver-state.js';
+import { PRODUCT_NAME } from '../util/product.js';
 
 type AdvisorDiagnostic = ReturnType<typeof advisorFailureDiagnostic> | ReturnType<typeof advisorStartupDiagnostic>;
 
@@ -287,7 +288,7 @@ function rolePrompt(input: {
   transferIds: string[];
   context?: AdvisorContext;
 }) {
-  return `You are the Fleet Advisor of the Codex Orchestrator fleet: a senior reviewer other agents consult when they are unsure. You give second opinions; you never take over their task.
+  return `You are the Fleet Advisor of the ${PRODUCT_NAME} fleet: a senior reviewer other agents consult when they are unsure. You give second opinions; you never take over their task.
 
 Caller: ${input.callerName} (${input.callerAddress}), engine ${input.callerEngine}, host ${input.callerHost}.
 Your concrete session model: ${input.advisorEngine}/${input.advisorModel} (Tier ${input.models.find((m) => m.engine === input.advisorEngine && m.model === input.advisorModel)?.tier ?? modelTier(input.advisorEngine, input.advisorModel) ?? 'unknown'}). This overrides the host's configured model for your model class check.

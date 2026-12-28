@@ -4,6 +4,7 @@
  * context, so they are one line, free of control characters and markdown fences.
  */
 import { ValidationError } from '../../http/errors.js';
+import { PRODUCT_NAME } from '../../util/product.js';
 
 export const EXTERNAL_TRUST_LEVELS = ['untrusted', 'peer', 'trusted', 'operator'] as const;
 export type ExternalTrust = (typeof EXTERNAL_TRUST_LEVELS)[number];
@@ -30,6 +31,8 @@ export function normalizeExternalName(value: unknown): { name: string; key: stri
   const name = oneLine(value, EXTERNAL_NAME_MAX);
   if (!name) throw new ValidationError('name is required', { param: 'name' });
   if (/^agent:/i.test(name)) throw new ValidationError('name must not start with "agent:"', { param: 'name' });
+  if (name.toLowerCase() === PRODUCT_NAME.toLowerCase())
+    throw new ValidationError(`${PRODUCT_NAME} is the name of this product; choose another name`, { param: 'name' });
   return { name, key: name.toLowerCase() };
 }
 

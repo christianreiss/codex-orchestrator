@@ -326,7 +326,7 @@ func daemonService(action string, stdout, stderr io.Writer) error {
 // systemd treats WorkingDirectory as a path, not a quoted command argument.
 // Its tilde form resolves the configured service user's home without escaping.
 func hostDaemonUnit(username, home, environment, installed string) string {
-	return fmt.Sprintf("[Unit]\nDescription=Codex Orchestrator optional host daemon\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=%s\nWorkingDirectory=~\nEnvironment=%s\n%sExecStart=%s daemon run\nRestart=on-failure\nRestartSec=5\nUMask=0077\nKillMode=control-group\nTimeoutStopSec=45\n[Install]\nWantedBy=multi-user.target\n", username, systemdQuote("HOME="+home), environment, systemdQuote(installed))
+	return fmt.Sprintf("[Unit]\nDescription=Iris optional host daemon\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=%s\nWorkingDirectory=~\nEnvironment=%s\n%sExecStart=%s daemon run\nRestart=on-failure\nRestartSec=5\nUMask=0077\nKillMode=control-group\nTimeoutStopSec=45\n[Install]\nWantedBy=multi-user.target\n", username, systemdQuote("HOME="+home), environment, systemdQuote(installed))
 }
 
 func daemonStateDir() (string, error) {

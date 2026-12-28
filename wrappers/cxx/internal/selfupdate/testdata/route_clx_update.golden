@@ -51,7 +51,7 @@ other request POST /host/cxx-update/report
 ~ | clx | wrapper | 0.9.900 -> 0.9.901 | updating...
 clx update: The offered cxx release was refused, so the current version stays
   cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
-  Tell the administrator of this Orchestrator. The update is tried again later.
+  Tell the administrator of this Iris server. The update is tried again later.
 === downgrade
 exit 1
 binary unchanged
@@ -61,7 +61,7 @@ request GET /wrapper/v2/config engine=claude
 ~ | clx | wrapper | 0.9.900 -> 0.9.800 | updating...
 clx update: The offered cxx release was refused, so the current version stays
   cxx 0.9.800: it is not newer than 0.9.900
-  Tell the administrator of this Orchestrator. The update is tried again later.
+  Tell the administrator of this Iris server. The update is tried again later.
 === current
 exit 1
 binary unchanged
@@ -86,7 +86,7 @@ request POST /auth command=store engine=claude
 request POST /auth command=store engine=claude
 request POST /auth command=store engine=claude
 --- stderr
-clx update: The Orchestrator is temporarily unavailable (HTTP 503)
+clx update: Iris is temporarily unavailable (HTTP 503)
   Run clx doctor to check the connection.
 === restart marker
 exit 0

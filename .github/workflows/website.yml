@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           # Keep the parent of the project path empty so root-relative links fail here.
           pages_root=$(mktemp -d "$RUNNER_TEMP/website-pages.XXXXXX")
-          ln -s "$PWD/website" "$pages_root/codex-orchestrator"
+          ln -s "$PWD/website" "$pages_root/irisfleet"
           test_site() (
             port=$1
             directory=$2
@@ -43,4 +43,4 @@ jobs:
             node scripts/test-website-language.mjs "$base"
           )
           test_site 18735 website ''
-          test_site 18736 "$pages_root" 'codex-orchestrator/'
+          test_site 18736 "$pages_root" 'irisfleet/'

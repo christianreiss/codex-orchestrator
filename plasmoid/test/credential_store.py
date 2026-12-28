@@ -58,7 +58,7 @@ class CredentialStore(unittest.TestCase):
                             child.kill()
                 if value == SECRET:
                     args, stdin = json.loads(evidence.read_text())
-                    self.assertEqual(args, ["store", "--label=Codex Orchestrator plasmoid", "service",
+                    self.assertEqual(args, ["store", "--label=Iris plasmoid", "service",
                                            "codex-orchestrator-plasmoid-v2", "server", SERVER, "applet", "4"])
                     self.assertEqual(stdin, value)
                 else:

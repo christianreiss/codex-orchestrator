@@ -1,8 +1,7 @@
 /**
  * Generic typed API client.
  *
- * Translates the three envelope shapes the codex-orchestrator backend
- * actually returns into a single `ApiError` for non-2xx responses, and
+ * Translates the three envelope shapes the API actually returns into a single `ApiError` for non-2xx responses, and
  * unwraps `{status: "ok", data: ...}` envelopes into bare `T`.
  *
  *   - Admin / host routes:    {status: "ok", data: ...}  |  {status: "error", message, code?}

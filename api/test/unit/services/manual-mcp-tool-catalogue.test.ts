@@ -29,7 +29,7 @@ const CATALOGUE_EXCEPTIONS: Record<string, string> = {};
 
 /** The catalogue's bolded group headings, in article order. */
 const GROUPS = [
-  'Orchestrator feedback',
+  'Feedback about Iris',
   'Memory',
   'Shared memory',
   'Secrets',

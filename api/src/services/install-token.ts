@@ -13,6 +13,7 @@ import type { Engine } from '../util/engine.js';
 import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, parseEngine } from '../util/engine.js';
 import { buildInstallerLauncherScript, buildWrapperV2InstallerScript } from './wrapper-transition.js';
 import { sha256Hex } from '../security/hash.js';
+import { PRODUCT_NAME } from '../util/product.js';
 
 /**
  * Install + auth-seed token lookup, expiry checks, mark-used. Plus shell
@@ -180,7 +181,7 @@ export function buildSeedAuthScript(opts: { baseUrl: string; token: string; engi
   const label = opts.engine === ENGINE_CLAUDE ? 'Claude credentials' : 'Codex auth.json';
   const postUrlQ = shellQuote(postUrl);
   return `#!/bin/sh
-# Codex Orchestrator wrapper-v2 seed-auth uploader (${opts.engine}).
+# ${PRODUCT_NAME} wrapper-v2 seed-auth uploader (${opts.engine}).
 set -eu
 ${seedArgumentGuard()}
 AUTH_PATH=${authPath}
@@ -231,7 +232,7 @@ esac
  */
 function buildGrokSeedAuthScript(postUrl: string): string {
   return `#!/bin/sh
-# Codex Orchestrator wrapper-v2 seed-auth uploader (grok).
+# ${PRODUCT_NAME} wrapper-v2 seed-auth uploader (grok).
 set -eu
 ${seedArgumentGuard()}command -v python3 >/dev/null 2>&1 || { echo "python3 is required for private Grok seed cleanup" >&2; exit 1; }
 exec python3 - ${shellQuote(postUrl)} <<'CXX_GROK_SEED_PY'
@@ -359,7 +360,7 @@ export function shellErrorScript(message: string): string {
 
 export function buildKimiSeedAuthScript(postUrl: string): string {
   return `#!/bin/sh
-# Codex Orchestrator wrapper-v2 seed-auth uploader (kimi).
+# ${PRODUCT_NAME} wrapper-v2 seed-auth uploader (kimi).
 set -eu
 ${seedArgumentGuard()}command -v python3 >/dev/null 2>&1 || { echo "python3 is required for private Kimi seed cleanup" >&2; exit 1; }
 exec python3 - ${shellQuote(postUrl)} <<'CXX_KIMI_SEED_PY'

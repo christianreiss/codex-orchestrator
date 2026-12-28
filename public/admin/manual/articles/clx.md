@@ -9,7 +9,7 @@ sources: wrappers/cxx, api/src/routes/wrapper-v2/index.ts, api/src/routes/instal
 `clx` is the **Claude Code fleet wrapper** — the Claude persona of the static
 Go `cxx` binary under `wrappers/cxx/`, selected through the relative
 `clx -> cxx` alias. It wraps the upstream `claude` / `claude-code` Node CLI for
-hosts managed by Codex Orchestrator. The equivalent Codex/OpenAI persona is
+hosts managed by Iris. The equivalent Codex/OpenAI persona is
 `cdx`; the engine token for clx is `"claude"`.
 
 ## Installation and distribution
@@ -36,7 +36,7 @@ The config is typed, Ed25519-signed JSON with the following top-level fields:
 |---|---|
 | `schema_version` | Config schema version |
 | `engine` | Always `"claude"` for clx |
-| `orchestrator.base_url` | Orchestrator API root |
+| `orchestrator.base_url` | Iris API root |
 | `orchestrator.api_key` | Host API key |
 | `host.id` | Host numeric ID (integer, not a UUID) |
 | `host.fqdn` | Host fully qualified domain name |
@@ -205,7 +205,7 @@ Implemented in `wrappers/cxx/internal/persona/claude/lifecycle/` as `lifecycle.R
    | `upload_required` | Host has credentials the server doesn't; `auth-upload` needed |
    | `disabled` | Host is disabled; fleet settings + skills stripped |
    | `invalid` | Credential invalid; fleet settings + skills stripped |
-   | `offline` | Orchestrator unreachable; falls back to a cached credential within 24h (7d on secure hosts) |
+   | `offline` | Iris unreachable; falls back to a cached credential within 24h (7d on secure hosts) |
    | `error` | Server-side processing error; same cached-credential fallback as `offline` |
    | `insecure` (HTTP 423 maps here) | Awaiting admin approval; polls `PollApprovalFor` every 5 s |
    | `insecure-denied` (HTTP 403) | Admin denied; fleet settings + skills stripped |

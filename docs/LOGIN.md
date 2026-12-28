@@ -28,7 +28,7 @@
 - Client certificates are no longer part of this system. If a proxy you run terminates mTLS, the API ignores whatever `X-MTLS-*` headers it forwards. Protect `/admin/` with a network control (VPN/firewall) if session auth alone is not enough, and rely on admin login for user-level access.
 - WebAuthn/passkey settings:
   - `ADMIN_WEBAUTHN_RP_ID` overrides the relying-party ID; otherwise the app prefers the `PUBLIC_BASE_URL` host before falling back to the trusted request host. Setting it also requires `ADMIN_WEBAUTHN_ORIGIN`: the env schema rejects the RP ID on its own, so the API fails to start.
-  - `ADMIN_WEBAUTHN_RP_NAME` overrides the relying-party name (default `Codex Orchestrator`).
+  - `ADMIN_WEBAUTHN_RP_NAME` overrides the relying-party name (default `Iris`).
   - `ADMIN_WEBAUTHN_ORIGIN` overrides the exact origin used for ceremony validation; when unset, the app prefers `PUBLIC_BASE_URL` before deriving origin from the trusted request scheme/host.
 - Admin API endpoints:
   - `GET /admin/auth/status` — returns `has_users`, `admin_count` (active owners/admins), `enforced`, `authenticated`, `passkeys_registered`, `passkey_login_available`, and `user`, whose `access_level` is the caller's role.

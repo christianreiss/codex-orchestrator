@@ -43,6 +43,7 @@ import { signOut } from "#lib/auth/sign-out.ts";
 import { commandPalette } from "#lib/stores/command-palette.ts";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
+import { PRODUCT_NAME } from "#lib/product.ts";
 import {
   fetchHosts,
   fetchProjects,
@@ -114,7 +115,7 @@ export interface DeepNavEntry {
 
 /** Deep-link navigation entries (in addition to top-level NAV). */
 export const DEEP_NAV: DeepNavEntry[] = [
-  { href: "/agents?view=graph", label: "Agents / Connection graph", icon: Network, description: "How hosts, agents and the orchestrator are connected", keywords: ["topology", "graph", "communicator", "connection"] },
+  { href: "/agents?view=graph", label: "Agents / Connection graph", icon: Network, description: `How hosts, agents and ${PRODUCT_NAME} are connected`, keywords: ["topology", "graph", "communicator", "connection"] },
   { href: "/activity?type=changes", label: "Activity / Admin changes", icon: ScrollText, description: "Who changed what in the console", keywords: ["audit", "events", "logs", "trail"] },
   { href: "/library?type=skills", label: "Library / Skills", icon: Library, description: "Reusable instructions agents can load", keywords: ["skill"] },
   {

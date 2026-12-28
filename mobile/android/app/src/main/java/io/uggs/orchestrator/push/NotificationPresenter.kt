@@ -284,7 +284,7 @@ object NotificationPresenter {
         val text = if (group == GROUP_NEEDS_YOU) needsYouText(c, needsYouCounts(children))
             else c.resources.getQuantityString(R.plurals.push_group_messages, children.size, children.size)
         if (existing?.notification?.extras?.getString(EXTRA_SUMMARY) == text && existing.notification.extras.getString(EXTRA_SCOPE) == scope) return
-        // Counts by kind are not sensitive: the lock screen shows them instead of a blank "Orchestrator".
+        // Counts by kind are not sensitive: the lock screen shows them instead of a blank "Iris".
         val public = NotificationChannels.builder(c, group).setContentTitle(text).build()
         val notification = NotificationChannels.builder(c, group)
             .setContentTitle(text).setPublicVersion(public)

@@ -15,6 +15,15 @@ Managed launches receive access-only credentials; the server owns refresh. See
 Setting up the Codex Auth stack with Docker, admin login, and the common `cxx`
 wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 
+## The name
+
+The product is called **Iris**; its repository is `irisfleet`. Until December 2026 it was Codex Orchestrator, and
+everything a machine reads keeps that name on purpose: `~/.config/codex-orchestrator` and
+`~/.cache/codex-orchestrator` on the hosts, the Compose project and its volumes, the default data root, the Go
+module path, the npm package names, the MCP server name and the telemetry service name. Renaming them would break
+installed hosts or orphan volumes and change nothing a person sees. An existing checkout may keep its directory;
+GitHub redirects the old clone address.
+
 ## Prerequisites
 
 - **Docker**, with the Compose v2 plugin. The legacy `docker-compose` binary will
@@ -50,8 +59,8 @@ wrapper exposed through the `cdx` / `clx` / `cgx` / `ckx` aliases.
 Run the installer from a checkout of the `main` branch on the Docker host:
 
 ```bash
-git clone https://github.com/christianreiss/codex-orchestrator.git
-cd codex-orchestrator
+git clone https://github.com/christianreiss/irisfleet.git
+cd irisfleet
 bin/orchestrator setup
 ```
 
@@ -385,7 +394,7 @@ a database; an incomplete installation should resume `setup`.
 ### Updating and recovery
 
 `update` fetches the branch `stable` from the checkout's `github` remote, falling
-back to `https://github.com/christianreiss/codex-orchestrator.git`. CI moves
+back to `https://github.com/christianreiss/irisfleet.git`. CI moves
 `stable` to a commit of `main` once every check has passed for it; `update` never
 follows `main` itself. Override the source with `update --repo-url URL`, which
 needs a `stable` branch too; neither `origin` nor upstream configuration is

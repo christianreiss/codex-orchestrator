@@ -12,6 +12,7 @@
   import { feedbackApi, feedbackKeys, type FeedbackConfiguration } from "#lib/api/feedback.ts";
   import { engineLabel, isEngine, type Engine } from "#lib/constants/engines.ts";
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   type Props = { open: boolean; canManage: boolean; /** Undefined while it is not known. */ reporting: boolean | undefined; report: RowReport; onReporting: (enabled: boolean) => void };
   let { open = $bindable(), canManage, reporting, report, onReporting }: Props = $props();
@@ -72,7 +73,7 @@
   const github = $derived(config?.mode === "user");
 </script>
 
-<ModuleOptions title="Feedback" {open} onClose={() => (open = false)} label="Enable agent reports" description="Agents may report bugs and ideas about the orchestrator" enabled={reporting} {report} needs={canManage ? false : "feedback.manage"} onToggle={onReporting}>
+<ModuleOptions title="Feedback" {open} onClose={() => (open = false)} label="Enable agent reports" description={`Agents may report bugs and ideas about ${PRODUCT_NAME}`} enabled={reporting} {report} needs={canManage ? false : "feedback.manage"} onToggle={onReporting}>
   {#snippet info()}<p>Agents learn about a change on their next sync. Reports already here stay, and people can always add one.</p>{/snippet}
 
   <SettingsGroup title="Destination" hideTitle loading={query.isPending ? "Loading where reports go" : false} rows={1} failed={query.isError && !config ? { message: query.error.message, cause: query.error, onRetry: () => void query.refetch() } : null}>

@@ -19,7 +19,7 @@ describe('native memory reminder', () => {
     const { content } = buildManagedMemoryRouting(true);
     expect(content).toContain('project_summary');
     expect(content).not.toContain('project_bootstrap');
-    expect(content.split('\n')[0]).toBe('## Reminder: Codex Orchestrator memory');
+    expect(content.split('\n')[0]).toBe('## Reminder: Iris memory');
   });
   it('does not advertise unavailable tools', () => {
     expect(buildManagedMemoryRouting(false)).toEqual({ enabled: false, content: '' });

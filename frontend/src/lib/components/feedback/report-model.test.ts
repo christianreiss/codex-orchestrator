@@ -60,7 +60,7 @@ describe("feedbackRow", () => {
   });
 
   it("names who works on it", () => {
-    assert.equal(feedbackRow(report({ claim_owner: { kind: "system" } })).note, "The orchestrator");
+    assert.equal(feedbackRow(report({ claim_owner: { kind: "system" } })).note, "Iris");
     assert.equal(feedbackRow(report()).note, undefined);
   });
 });

@@ -1,6 +1,6 @@
 # @codex-orchestrator/api
 
-Node 22 + Fastify 5 + Drizzle + TypeScript backend for the Codex Orchestrator.
+Node 22 + Fastify 5 + Drizzle + TypeScript backend of Iris.
 
 Serves the fleet API, SvelteKit admin SPA and inference gateway surfaces for
 Codex (`cdx`), Claude (`clx`), Grok (`cgx`) and Kimi Code (`ckx`). The active contracts are

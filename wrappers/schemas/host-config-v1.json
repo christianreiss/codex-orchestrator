@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://codex-orchestrator/schemas/host-config-v1.json",
-  "title": "Codex Orchestrator host wrapper config v1",
+  "title": "Iris host wrapper config v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "engine", "issued_at", "orchestrator", "host", "engine_options", "wrapper"],

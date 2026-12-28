@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 
-// The orchestrator's mark. Drawn, not an icon file, so it always has the panel's colour, light or dark.
+// The Iris mark. Drawn, not an icon file, so it always has the panel's colour, light or dark.
 Item {
     id: mark
     property color color: Kirigami.Theme.textColor

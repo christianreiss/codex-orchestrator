@@ -46,7 +46,7 @@ Changes by agents and by other operators appear by themselves; an open form keep
 
 From wrapper 0.9.35, managed Codex, Claude, Grok and Kimi Code launches keep a short reminder
 beside native local memories: look up and save durable knowledge in the central
-Orchestrator through MCP. Startup, `sync` and content cron refresh it. Existing
+Iris server through MCP. Startup, `sync` and content cron refresh it. Existing
 local notes are preserved; they are not moved here by themselves.
 
 From cxx 0.9.90, Claude memory-directory selection respects native argument

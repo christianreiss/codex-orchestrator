@@ -8,7 +8,7 @@ const stamp = '2026-10-12T08:00:00.000Z';
 async function fixture(page: Page, manage = true, userMode = false) {
   let enabled = false;
   let configuration: FeedbackConfiguration = { mode: userMode ? 'user' : 'source_developer', auto_publish: false,
-    runner_enabled: false, engine: null, model: null, token_configured: false, revision: 'initial', repository: 'christianreiss/codex-orchestrator' };
+    runner_enabled: false, engine: null, model: null, token_configured: false, revision: 'initial', repository: 'christianreiss/irisfleet' };
   let item: FeedbackItem = {
     id, title: 'Wrapper manifest parsing fails', type: 'bug', priority: 'high', component: 'wrapper',
     status: 'open', version: 1, report: { description: 'Original reproduction evidence', actual: 'Parser throws', expected: 'Manifest loads' },
@@ -40,7 +40,7 @@ async function fixture(page: Page, manage = true, userMode = false) {
       }
       if (path === `/admin/feedback/${id}/recheck`) {
         item = { ...item, version: item.version + 1, pipeline: { ...item.pipeline!, version_state: 'recent', review_state: 'new', delivery_state: 'sent',
-          tested_commit: 'b'.repeat(40), github_issue_number: 42, github_url: 'https://github.com/christianreiss/codex-orchestrator/issues/42', reason: 'Publication confirmed on GitHub' } };
+          tested_commit: 'b'.repeat(40), github_issue_number: 42, github_url: 'https://github.com/christianreiss/irisfleet/issues/42', reason: 'Publication confirmed on GitHub' } };
         return json({ queued: true });
       }
       if (path === '/admin/feedback/state') { enabled = body.enabled; return json({ enabled }); }
@@ -255,7 +255,7 @@ test('User reports retain separate version/review/delivery state and show confir
   await expect(review).toContainText('Only here · Reported version: Old · Check result: Needs a retest');
   await page.getByRole('button', { name: 'Check again', exact: true }).click();
   await expect(review).toContainText('Published · Reported version: Recent · Check result: New');
-  await expect(review.getByRole('link', { name: /Confirmed publication/ })).toHaveAttribute('href', 'https://github.com/christianreiss/codex-orchestrator/issues/42');
+  await expect(review.getByRole('link', { name: /Confirmed publication/ })).toHaveAttribute('href', 'https://github.com/christianreiss/irisfleet/issues/42');
 });
 
 test('the report list leaves machine states off the row', async ({ page }) => {

@@ -612,7 +612,7 @@ func TestManualDaemonRunNeverRestartsItself(t *testing.T) {
 // The unit is part of the upgrade contract: a daemon exits non-zero to be
 // restarted, which needs Restart=on-failure exactly as 0.9.251 wrote it.
 func TestHostDaemonUnitUnchangedSince0_9_251(t *testing.T) {
-	want := "[Unit]\nDescription=Codex Orchestrator optional host daemon\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=svc\nWorkingDirectory=~\nEnvironment=\"HOME=/home/svc\"\nEnvironment=\"CDX_CONFIG_PATH=/home/svc/c.json\"\nExecStart=\"/usr/local/lib/cxx-daemon/cxx\" daemon run\nRestart=on-failure\nRestartSec=5\nUMask=0077\nKillMode=control-group\nTimeoutStopSec=45\n[Install]\nWantedBy=multi-user.target\n"
+	want := "[Unit]\nDescription=Iris optional host daemon\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=svc\nWorkingDirectory=~\nEnvironment=\"HOME=/home/svc\"\nEnvironment=\"CDX_CONFIG_PATH=/home/svc/c.json\"\nExecStart=\"/usr/local/lib/cxx-daemon/cxx\" daemon run\nRestart=on-failure\nRestartSec=5\nUMask=0077\nKillMode=control-group\nTimeoutStopSec=45\n[Install]\nWantedBy=multi-user.target\n"
 	got := hostDaemonUnit("svc", "/home/svc", "Environment=\"CDX_CONFIG_PATH=/home/svc/c.json\"\n", "/usr/local/lib/cxx-daemon/cxx")
 	if got != want {
 		t.Fatalf("unit changed:\n%s", got)

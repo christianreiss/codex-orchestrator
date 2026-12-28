@@ -7,7 +7,7 @@ Testergebnisse früherer Runs sind keine aktuelle Referenz.
 ## Auftrag und Lieferumfang
 
 Führe einen vollständigen Maintenance-Run für **alle im Repository unterstützten
-Engines** durch. Im Codex Orchestrator sind das derzeit Codex, Claude Code und
+Engines** durch. In Iris sind das derzeit Codex, Claude Code und
 Grok Build und Kimi Code; ermittle die tatsächliche Liste bei jedem Run neu.
 
 Arbeite autonom bis zum geprüften, integrierten Ergebnis. Implementierung,
@@ -25,7 +25,7 @@ Information darf nicht als erfolgreiche Erledigung erscheinen.
 ## 1. Ausgangslage erfassen
 
 - Lies die geltenden Anweisungen, Engine-Architektur und Schnittstellendokumente.
-  Im Orchestrator gehören insbesondere `docs/interface-api.md`,
+  In Iris gehören insbesondere `docs/interface-api.md`,
   `docs/interface-cdx.md`, `docs/interface-clx.md`, `docs/interface-cgx.md` und
   `docs/NATIVE_CONFIG_SCOPES.md` dazu. Der Bericht des Vorlaufs (`docs/reports/engine-maintenance.md`)
   liefert Hinweise; überprüfe seine Aussagen und bisherigen Ausschlüsse erneut.
@@ -234,7 +234,7 @@ erfüllte Delegation oder eingehaltene Isolation.
 - Aktualisiere passende Schnittstellendokumente, Changelog, erforderliche
   Versionsnummern und eingecheckte Build-Artefakte. Verwende vorhandene
   Repo-Konventionen; keine beiläufigen Refactorings.
-- Überschreibe den Auditbericht des Vorlaufs, im Orchestrator
+- Überschreibe den Auditbericht des Vorlaufs, in Iris
   `docs/reports/engine-maintenance.md` (Datum und Run-ID im Kopf; frühere
   Läufe stehen nur in der Git-Historie, keine zusätzlichen datierten Dateien).
   Er enthält je Engine Quellen/Versionen,

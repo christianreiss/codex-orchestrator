@@ -27,6 +27,7 @@
   import { cn } from "#lib/utils/cn.ts";
   import { motionMs } from "#lib/utils/motion.ts";
   import { slideIndicator } from "#lib/utils/slide-indicator.ts";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   type Props = {
     /** Visible steps only, in order. */
@@ -100,14 +101,14 @@
   }
 </script>
 
-<svelte:head><title>Set up Codex Orchestrator</title></svelte:head>
+<svelte:head><title>Set up {PRODUCT_NAME}</title></svelte:head>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="flex h-dvh min-h-0 w-full flex-col bg-canvas md:flex-row" onkeydown={closeList}>
   <div class="@container flex shrink-0 flex-col md:min-h-0 md:w-66 md:overflow-y-auto">
     <div class="flex min-h-14 shrink-0 items-center gap-1 px-3">
       <span class="grid h-9 w-9 shrink-0 place-items-center"><BrandMark class="h-7 w-7" /></span>
-      <h1 class="min-w-0 flex-1 text-body font-semibold tracking-tight @max-[14rem]:sr-only">Set up Codex Orchestrator</h1>
+      <h1 class="min-w-0 flex-1 text-body font-semibold tracking-tight @max-[14rem]:sr-only">Set up {PRODUCT_NAME}</h1>
       <button bind:this={toggle} type="button" class="ml-auto flex min-h-9 shrink-0 items-center gap-1 rounded-md px-2 text-body-sm tabular-nums text-muted-foreground outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden" aria-label="Step {index + 1} of {steps.length}: all steps" aria-expanded={listOpen} aria-controls="setup-steps" onclick={() => (listOpen = !listOpen)}>
         {index + 1} of {steps.length}<ChevronDown class={cn("h-4 w-4 transition-transform duration-operator", listOpen && "rotate-180")} aria-hidden="true" />
       </button>

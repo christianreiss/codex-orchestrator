@@ -70,7 +70,7 @@ Usage:
   cxx kimi [ckx arguments]
   cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)
   cxx native codex|claude|grok|kimi -- [native arguments]
-  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
+  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Iris)
   cdx|clx|cgx|ckx emergency [--] [native arguments]
   cxx native-entry status|install|remove
   cxx update [--minimal]
@@ -109,7 +109,7 @@ Usage:
   cxx kimi [ckx arguments]
   cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)
   cxx native codex|claude|grok|kimi -- [native arguments]
-  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
+  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Iris)
   cdx|clx|cgx|ckx emergency [--] [native arguments]
   cxx native-entry status|install|remove
   cxx update [--minimal]
@@ -148,7 +148,7 @@ Usage:
   cxx kimi [ckx arguments]
   cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)
   cxx native codex|claude|grok|kimi -- [native arguments]
-  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
+  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Iris)
   cdx|clx|cgx|ckx emergency [--] [native arguments]
   cxx native-entry status|install|remove
   cxx update [--minimal]
@@ -188,7 +188,7 @@ Usage:
   cxx kimi [ckx arguments]
   cdx|clx|cgx|ckx login     (sign in to an engine account first; accounts add for more)
   cxx native codex|claude|grok|kimi -- [native arguments]
-  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Orchestrator)
+  cxx emergency codex|claude|grok|kimi [--] [native arguments]  (secure hosts: native CLI, no Iris)
   cdx|clx|cgx|ckx emergency [--] [native arguments]
   cxx native-entry status|install|remove
   cxx update [--minimal]

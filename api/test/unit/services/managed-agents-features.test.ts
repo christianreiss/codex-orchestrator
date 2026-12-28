@@ -423,7 +423,8 @@ describe('served document byte invariance', () => {
     // scope addition, rather than removing it to restore the earlier digest.
     // 2026-12-15: the Safety Floor reads a Standing Authorization as advance consent (owner decision
     // D1) and the Work lanes close the policy block (proposal §6.2, M2).
-    expect(out.policy_sha256).toBe('2173102339513255349759b6d48e14640359cbe787b9f12fb8e67570a104ed84');
+    // 2026-12-28: the product is called Iris (rule P-IDENTITY, owner decision).
+    expect(out.policy_sha256).toBe('e99bbf09d71163760b876ccd439ce93fe5fc818d37a54026f3ef6d48e45aa9ca');
     // 2026-10-11: compact project discovery consistently starts with project_summary.
     // 2026-10-14: offline resume, persistent Wake/Cron and watchdog recovery only on persistent hosts (docs/host-runtime-policy.md).
     // 2026-10-15: negotiated coordination and digests preserve held work (smart-queue v1).
@@ -490,10 +491,10 @@ describe('served document byte invariance', () => {
     // Skills with both families moved, as production serves them); six sentences a tool description or the
     // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
     expect(out.features_sha256).toBe('d6fd26a9e37f0a54b827ad9acb6951b0fd8cf8e6884cefd652322c5b5a4f8fde');
-    expect(out.managed_sha256).toBe('04bbc1e69cbb0eeebedc97771353a9c64fe2687a5d70d5a656de4f4cbfb522dd');
+    expect(out.managed_sha256).toBe('7a428074b65989ec584b87a37f7e9c4d2be4c6734f333a526b04d7ddacf43322');
     // 2026-12-18/20: the whole body follows the base digest above (time-estimate and shell-command paragraphs, M-ESTIMATE, M-SHELL);
     // the policy, feature and managed blocks are unchanged.
-    expect(sha256(out.body)).toBe('defd88b3e5158a6beb4dce62e7dcba2e8800fcc4c61e171a99a6a768d62f6668');
+    expect(sha256(out.body)).toBe('cf644b2dc999b09543ef23757a334276dfe877171e65d16456e7bbe78f76f4e6');
   });
 });
 

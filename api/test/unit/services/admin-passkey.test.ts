@@ -9,7 +9,7 @@ import type { Env } from '../../../src/env.js';
 
 function makeService(envPatch: Partial<Env> = {}): AdminPasskeyService {
   const env = {
-    ADMIN_WEBAUTHN_RP_NAME: 'Codex Orchestrator',
+    ADMIN_WEBAUTHN_RP_NAME: 'Iris',
     ...envPatch,
   } as unknown as Env;
   return new AdminPasskeyService({} as Database, env);
@@ -25,7 +25,7 @@ describe('AdminPasskeyService env accessors', () => {
   });
 
   it('returns the RP name with a sensible default', () => {
-    expect(makeService().rpName()).toBe('Codex Orchestrator');
+    expect(makeService().rpName()).toBe('Iris');
     expect(makeService({ ADMIN_WEBAUTHN_RP_NAME: 'Custom' as Env['ADMIN_WEBAUTHN_RP_NAME'] }).rpName()).toBe(
       'Custom',
     );

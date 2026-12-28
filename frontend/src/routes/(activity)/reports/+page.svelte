@@ -17,6 +17,7 @@
   import { buildHostLabelMap, hostsForLogsQuery } from "#lib/api/logs.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { UrlFilters } from "#lib/utils/url-filters.svelte.ts";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   const PAGE = 25;
   const qc = useQueryClient();
@@ -105,7 +106,7 @@
         nothingOpen={f.status === DEFAULT_VIEW && !narrowed}
         inProgress={summary?.in_progress}
         onShowAll={() => (filterState.values.status = "")}
-        emptyDescription="Bugs and ideas about the orchestrator itself appear here."
+        emptyDescription={`Bugs and ideas about ${PRODUCT_NAME} itself appear here.`}
       >
         {#snippet footer()}
           {#if offset > 0 || listQuery.data?.next_offset != null}

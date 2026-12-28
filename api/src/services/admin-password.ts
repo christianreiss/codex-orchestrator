@@ -10,6 +10,7 @@ import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from
 import { randomHex, sha256Hex } from '../security/hash.js';
 import { hash as hashPassword, verify as verifyPassword } from '../security/password.js';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
+import { PRODUCT_NAME } from '../util/product.js';
 import { AdminAuthService, type SanitizedAdminUser } from './admin-auth.js';
 
 /**
@@ -100,8 +101,8 @@ export class AdminPasswordService {
 
     const base = this.env.PUBLIC_BASE_URL ?? '';
     const link = base ? `${base.replace(/\/$/, '')}/admin/password/reset?token=${token}` : `token=${token}`;
-    const email = { to: user.email, subject: 'Codex Orchestrator: password reset', text:
-      `Hi ${user.name},\n\nA password reset was requested for your Codex Orchestrator admin account.\n\nToken (valid for 60 minutes): ${token}\n` +
+    const email = { to: user.email, subject: `${PRODUCT_NAME}: password reset`, text:
+      `Hi ${user.name},\n\nA password reset was requested for your ${PRODUCT_NAME} admin account.\n\nToken (valid for 60 minutes): ${token}\n` +
       (base ? `Reset link: ${link}\n\n` : '\n') + `If you did not request this, you can ignore this message.` };
     const effectId = randomUUID();
     await mutateOwnerState(owner, { kind: 'admin.password.reset.issue', payload: { userId: user.id, tokenHash }, prepare(ctx) {

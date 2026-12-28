@@ -40,7 +40,7 @@ def main(name):
         if re.fullmatch(r"[0-9]+", applet) and re.fullmatch(r"[A-Za-z0-9_.-]{1,1024}", token):
             try:
                 result = subprocess.run(
-                    ["secret-tool", "store", "--label=Codex Orchestrator plasmoid",
+                    ["secret-tool", "store", "--label=Iris plasmoid",
                      "service", "codex-orchestrator-plasmoid-v2", "server", server, "applet", applet],
                     input=token.encode("ascii"), stdout=subprocess.DEVNULL, timeout=90,
                 )

@@ -10,7 +10,7 @@ sources: README.md, bin/install.sh, docker-compose.yml, caddy/Caddyfile, api/src
 Grok Build (`cgx`) is supported alongside Codex, Claude and Kimi Code; see [Grok Build](cgx) for
 subscription login, centralized renewal, native receiver, and gateway details.
 
-Orchestrator ships as a Docker Compose stack: the Node API, MySQL 8.4, the auth runner, and Caddy as the TLS/reverse proxy. `bin/install.sh` walks you through first-time configuration and brings up the stack.
+Iris ships as a Docker Compose stack: the Node API, MySQL 8.4, the auth runner, and Caddy as the TLS/reverse proxy. `bin/install.sh` walks you through first-time configuration and brings up the stack.
 
 ## Stack overview
 

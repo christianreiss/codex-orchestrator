@@ -1,10 +1,12 @@
+import { PRODUCT_NAME } from '../util/product.js';
+
 /** A short reminder for the native memory entrypoints; facts remain in MCP. */
 export function buildManagedMemoryRouting(enabled: boolean): { enabled: boolean; content: string } {
   return {
     enabled,
-    content: enabled ? `## Reminder: Codex Orchestrator memory
+    content: enabled ? `## Reminder: ${PRODUCT_NAME} memory
 
-Durable fleet memory lives in the Codex Orchestrator, shared across hosts and engines.
+Durable fleet memory lives in ${PRODUCT_NAME} (formerly Codex Orchestrator), shared across hosts and engines.
 Look up relevant context through its MCP tools: shared_memory_list or shared_memory_search,
 then shared_memory_read. Use project_summary, project_files and project_memory_* for project context.
 Save durable fleet knowledge with shared_memory_write or shared_memory_append;

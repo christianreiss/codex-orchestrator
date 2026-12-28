@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.0.0",
-  "description": "Codex Orchestrator HTTP API (Node/Fastify/Drizzle)",
+  "description": "Iris HTTP API (Node/Fastify/Drizzle)",
   "engines": {
     "node": ">=22.0.0"
   },

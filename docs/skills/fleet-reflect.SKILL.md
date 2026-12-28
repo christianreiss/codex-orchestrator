@@ -1,6 +1,6 @@
 ---
 name: fleet-reflect
-description: "When the Codex Orchestrator itself (server, console, cxx wrappers, fleet MCP tools, runner, communicator, served guidance) failed you during a work item or could be done better, review that experience before the final work result and submit actionable, deduplicated orchestrator feedback. Also use on explicit #fleet-reflect requests."
+description: "When Iris, the orchestrator itself (server, console, cxx wrappers, fleet MCP tools, runner, communicator, served guidance) failed you during a work item or could be done better, review that experience before the final work result and submit actionable, deduplicated orchestrator feedback. Also use on explicit #fleet-reflect requests."
 ---
 
 # Fleet Work Reflection
@@ -15,7 +15,7 @@ after resume, retain any review outcome and report IDs already recorded for this
 
 ## Review
 
-Make one brief pass over the task's observed experience with Codex Orchestrator:
+Make one brief pass over the task's observed experience with Iris (formerly Codex Orchestrator):
 tool discovery and contracts, fleet coordination, documentation, usability,
 reliability, errors, workarounds and missing capabilities. Use evidence already
 collected; reflection does not start an infrastructure audit or delay the original

@@ -58,7 +58,7 @@
     <string name="feedback_type_other">Sonstiges</string>
     <string name="feedback_title">Titel</string>
     <string name="feedback_body">Was ist passiert?</string>
-    <string name="feedback_privacy">Die Meldung geht nur an deinen Orchestrator, unter deinem Namen.</string>
+    <string name="feedback_privacy">Die Meldung geht nur an deinen Iris-Server, unter deinem Namen.</string>
     <string name="feedback_send">Senden</string>
 
     <string name="settings_licences">Open-Source-Lizenzen</string>

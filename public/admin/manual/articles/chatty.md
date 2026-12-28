@@ -6,7 +6,7 @@ summary: The built-in administration assistant: using the panel, what it can adm
 sources: api/src/services/chatty/actions.ts, api/src/services/chatty/presentation.ts, api/src/services/chatty/decisions.ts, frontend/src/lib/components/chatty/Chatty.svelte, api/src/services/chatty/tools.ts, api/src/services/chatty/contracts.ts, api/src/services/chatty/coordinator.ts, api/src/services/chatty/owner-actions.ts, api/src/services/chatty/workflow-tools.ts, api/src/services/chatty/retention-tools.ts, api/src/services/chatty/quota-tools.ts, api/src/services/chatty/supervisor-tools.ts, api/src/services/chatty/handoff-tools.ts, api/src/services/chatty/elements.ts, api/src/services/chatty/surface-inventory.json, api/src/services/chatty/knowledge.ts
 ---
 
-**Chatty** is the Orchestrator application administrator available to signed-in
+**Chatty** is the administrator of the Iris application, available to signed-in
 Owner and Admin users. Ask it about the product, let it look up the current
 state, or have it make one specific administrative change. Availability requires
 usable provider access and a ready runner; a gateway API key alone is not
@@ -131,7 +131,7 @@ new login and when the conversation ends.
 
 Chatty does not run shell commands, launch agents or workflow runs, dispatch host
 work, create/reactivate schedules, or activate individual task recovery. Fleet
-configuration changes use existing Orchestrator services and their policy checks.
+configuration changes use existing Iris services and their policy checks.
 Credentials, identity verification and uploads remain in their existing interfaces;
 Chatty can hand you a link without claiming that it performed the operation.
 

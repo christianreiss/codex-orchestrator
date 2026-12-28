@@ -92,7 +92,7 @@ test("the manual starts at Welcome and shows no server file path", async ({ page
   await page.goto("/admin/manual");
   const start = page.getByRole("region", { name: "Start here" }).or(page.locator("section", { has: page.getByRole("heading", { name: "Start here" }) }));
   const links = start.getByRole("link");
-  await expect(links.first()).toContainText("Welcome to Orchestrator");
+  await expect(links.first()).toContainText("Welcome to Iris");
   await expect(links).toHaveCount(3);
   await expect(links.nth(1)).toContainText("Architecture at a glance");
   await expect(links.nth(2)).toContainText("Installing and bootstrapping");

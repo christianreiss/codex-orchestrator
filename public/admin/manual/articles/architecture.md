@@ -2,12 +2,12 @@
 title: Architecture at a glance
 section: Orientation
 order: 20
-summary: The moving parts of the orchestrator: request lifecycle, layers, the runner sidecar, wrappers, the admin websocket and the database.
+summary: The moving parts of Iris: request lifecycle, layers, the runner sidecar, wrappers, the admin websocket and the database.
 tags: [getting-started]
 sources: api/src/server.ts, api/src/routes/index.ts, api/src/routes/admin/pages/static.ts, api/src/http/plugins/capabilities.ts, api/src/security/route-capabilities.ts, api/src/ops/agent-transfers-worker.ts, api/src/services/host-auth.ts, api/src/services/host-management.ts, api/src/services/wrapper-config.ts, api/src/services/wrapper-signing-key.ts, api/src/services/runner-validation.ts, api/src/services/runner-client.ts, api/src/services/canonical-auth-store.ts, api/src/services/runner-proxy.ts, api/src/ops/auth-verification-worker.ts, api/src/ops/setup-signing-key.ts, api/src/services/mcp-server.ts, api/src/ws/server.ts, api/src/ws/publisher.ts, api/src/db/schema.ts, api/src/env.ts, bin/install.sh, docker-compose.yml, runner/app.py, wrappers/cxx
 ---
 
-Orchestrator is a Node 22 + Fastify 5 + TypeScript HTTP service backed by MySQL 8.4 through Drizzle ORM. The HTTP entry point is `api/src/server.ts`; routes live under `api/src/routes/<group>/*.ts` and are mounted by `api/src/routes/index.ts`. Domain logic lives in plain TypeScript services under `api/src/services/`. A Python FastAPI auth-runner sidecar talks to OpenAI / Anthropic / xAI / Moonshot on the orchestrator's behalf. Hosts install one Go `cxx` wrapper and expose the enabled Codex/Claude/Grok/Kimi personas through relative `cdx` / `clx` / `cgx` / `ckx` aliases (see [Grok Build](cgx) and [Kimi Code](ckx)).
+Iris is a Node 22 + Fastify 5 + TypeScript HTTP service backed by MySQL 8.4 through Drizzle ORM. The HTTP entry point is `api/src/server.ts`; routes live under `api/src/routes/<group>/*.ts` and are mounted by `api/src/routes/index.ts`. Domain logic lives in plain TypeScript services under `api/src/services/`. A Python FastAPI auth-runner sidecar talks to OpenAI / Anthropic / xAI / Moonshot on the orchestrator's behalf. Hosts install one Go `cxx` wrapper and expose the enabled Codex/Claude/Grok/Kimi personas through relative `cdx` / `clx` / `cgx` / `ckx` aliases (see [Grok Build](cgx) and [Kimi Code](ckx)).
 
 ## Request lifecycle
 

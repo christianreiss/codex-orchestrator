@@ -1,6 +1,7 @@
 import net from 'node:net';
 import type { Engine } from '../util/engine.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_COMMANDS, ENGINE_LABELS } from '../util/engine.js';
+import { PRODUCT_NAME } from '../util/product.js';
 import { ARGUMENT_GUARD, installerBody, installerWordmarkRgb, launcherBody } from './wrapper-installer-assets.js';
 
 export function buildWrapperV2InstallerScript(opts: {
@@ -33,7 +34,7 @@ export function buildWrapperV2InstallerScript(opts: {
   const defaultCurlInsecure = opts.allowInsecure ? '1' : '0';
 
   return `#!/bin/sh
-# Codex Orchestrator wrapper-v2 installer for ${name}.
+# ${PRODUCT_NAME} wrapper-v2 installer for ${name}.
 # Generated for host ${commentValue(opts.fqdn)}.
 set -eu
 
@@ -73,8 +74,8 @@ IP_BINDING_SEEN_FAMILY=${refusal.family === 'ipv4' ? 'IPv4' : 'IPv6'}
 # Called after the header and again with the final result.
 # shellcheck disable=SC2329
 ip_binding_notice() {
-  ui_warn "cxx" "IP binding" "The Orchestrator saw this installer claimed from $IP_BINDING_SEEN_IP ($IP_BINDING_SEEN_FAMILY), which is not the address bound to this host's registration." "this host's IP binding refused $IP_BINDING_SEEN_IP when this installer was claimed"
-  ui_hint "This host's requests stay refused (401 ip_mismatch) until an operator changes its binding in the Orchestrator under Hosts, host $HOST_LABEL:"
+  ui_warn "cxx" "IP binding" "${PRODUCT_NAME} saw this installer claimed from $IP_BINDING_SEEN_IP ($IP_BINDING_SEEN_FAMILY), which is not the address bound to this host's registration." "this host's IP binding refused $IP_BINDING_SEEN_IP when this installer was claimed"
+  ui_hint "This host's requests stay refused (401 ip_mismatch) until an operator changes its binding in ${PRODUCT_NAME} under Hosts, host $HOST_LABEL:"
   ui_hint "If the host moved, use Release IP binding; the next request binds the new address."
   ui_hint "If its source address changes by design (floating cluster address, NAT pool), allow roaming IPs (Allow IP changes) instead."
 }
@@ -96,7 +97,7 @@ export function buildInstallerLauncherScript(opts: {
   allowInsecure?: boolean;
 }): string {
   return `#!/bin/sh
-# Codex Orchestrator installer launcher for ${binaryName(opts.engine)}.
+# ${PRODUCT_NAME} installer launcher for ${binaryName(opts.engine)}.
 # Generated for host ${commentValue(opts.fqdn)}.
 # Carries no credentials: it checks prerequisites, then claims the single-use
 # installer with a POST and runs it. A failed check leaves the installer unused.

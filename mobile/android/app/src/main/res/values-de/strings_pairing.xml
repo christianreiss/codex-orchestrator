@@ -1,11 +1,11 @@
 <resources>
-    <string name="pair_welcome_title">Mit deinem Orchestrator verbinden</string>
-    <string name="pair_welcome_body">Kopple dieses Gerät einmal mit deinem Orchestrator, um deinen Agenten zu folgen, ihnen zu antworten und Zugriffe von überall freizugeben.</string>
+    <string name="pair_welcome_title">Mit Iris verbinden</string>
+    <string name="pair_welcome_body">Kopple dieses Gerät einmal mit deinem Iris-Server, um deinen Agenten zu folgen, ihnen zu antworten und Zugriffe von überall freizugeben.</string>
     <string name="pair_scan">QR-Code scannen</string>
     <string name="pair_enter_code">Kopplungstext einfügen</string>
-    <string name="pair_scan_prompt">Scanne den Kopplungscode aus der Orchestrator-Konsole</string>
+    <string name="pair_scan_prompt">Scanne den Kopplungscode aus der Iris-Konsole</string>
     <string name="pair_where">Wo bekomme ich den Code?</string>
-    <string name="pair_where_body">Öffne die Orchestrator-Konsole im Browser und gehe zu My account › Companion devices › Pair companion device. Dort steht ein QR-Code, und Copy pairing code kopiert dieselbe Kopplung als Text. Jeder Code gilt einmal und läuft nach wenigen Minuten ab.</string>
+    <string name="pair_where_body">Öffne die Iris-Konsole im Browser und gehe zu My account › Companion devices › Pair companion device. Dort steht ein QR-Code, und Copy pairing code kopiert dieselbe Kopplung als Text. Jeder Code gilt einmal und läuft nach wenigen Minuten ab.</string>
     <string name="pair_notice_revoked">Der Server hat dieses Gerät abgemeldet. Kopple es erneut, um weiterzumachen.</string>
     <string name="pair_notice_revoke_not_delivered">Auf diesem Gerät abgemeldet. Das Zertifikat des Servers konnte nicht geprüft werden, deshalb hat die App die Abmeldung nicht dorthin geschickt und dieses Gerät ist dort eventuell noch eingetragen. Entferne es in der Konsole unter My account › Companion devices.</string>
     <string name="pair_notice_unreadable">Die gespeicherte Kopplung konnte auf diesem Gerät nicht gelesen werden. Kopple es erneut, um weiterzumachen.</string>

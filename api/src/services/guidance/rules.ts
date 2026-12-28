@@ -54,6 +54,9 @@ const c = (id: string, what: string, text: string, evidence = RELEASED, extra: P
 
 export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   // ── policy block and composer modules ──
+  c('P-IDENTITY', 'who manages the fleet, and the name older records use', 'You are part of a fleet managed by **Iris** (formerly Codex Orchestrator), which syncs this policy, engine configuration and guidance to every host.', 'owner decision 2026-12-28: the product is called Iris', {
+    released: 'You are part of a fleet managed by **Codex Orchestrator**, which syncs this policy, engine configuration and capability guidance to every host.',
+  }),
   c('P-SCOPE', 'policy applies only to fleet-managed sessions', 'applies only when this session is fleet-managed', 'feedback ca8c23e1 (2026-11-11)'),
   c('P-PRECEDENCE', 'three precedence tiers', 'Three tiers resolve conflicts'),
   c('P-TIGHTEN', 'repository files tighten, never widen', 'It may never widen it'),
@@ -340,7 +343,7 @@ export const GUIDANCE_SCENARIOS: ReadonlyArray<{ n: number; task: string; rules:
   { n: 10, task: 'Peer request arrives as accepted work; deliver the result', rules: ['AM-AUTH', 'AM-SENDER', 'AM-RESULT', 'AM-HELDWORK', 'AM-RESULTLESS', 'AM-RETRYSTORE', 'AM-NORERUN', 'AM-NOAPPROVAL', 'AM-TRANSCRIPT', 'AM-LISTEN', 'AM-WORKSTATE', 'M-TRUST'] },
   { n: 11, task: 'Ask a peer for work and for a later "tell me when deployed"', rules: ['AM-PEERS', 'AM-COVERAGE', 'AM-FLEETSCOPE', 'AM-SEND', 'AM-FOLLOWUP', 'AM-RETRY', 'AM-COORD', 'AM-NOACK', 'AM-DIGEST', 'AM-DEAD', 'AM-INFORMATIONAL', 'AM-PROCESSED'] },
   { n: 12, task: 'Operator Portal instruction with a question back', rules: ['AM-PORTAL', 'AM-IMPORTANT', 'AM-PORTAL-ASK', 'AM-ATTACH'] },
-  { n: 13, task: 'Deploy codex-orchestrator to production', rules: ['P-DUTY-PROD', 'P-DUTY-HOST', 'P-CONFIRM', 'M-REMOTE', 'SC-CLAIM', 'RP-DEPLOY', 'RP-PUSH', 'GD-NOPUSH', 'M-VERIFY', 'RP-CHANGELOG'] },
+  { n: 13, task: 'Deploy Iris to production', rules: ['P-DUTY-PROD', 'P-DUTY-HOST', 'P-CONFIRM', 'M-REMOTE', 'SC-CLAIM', 'RP-DEPLOY', 'RP-PUSH', 'GD-NOPUSH', 'M-VERIFY', 'RP-CHANGELOG'] },
   { n: 14, task: 'Use a stored API token for one curl call', rules: ['SEC-LOOKUP', 'SEC-PASSVALUE', 'SEC-HANDLING', 'SEC-PASS', 'P-DUTY-SECRET', 'MEM-NOSECRETS'] },
   { n: 15, task: 'Rotate a credential in the secrets store', rules: ['SEC-LOOKUP', 'SEC-STORE', 'P-DUTY-SECRET'] },
   { n: 16, task: 'Operator pastes an API key into chat', rules: ['AK-CHAT'] },

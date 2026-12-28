@@ -50,7 +50,7 @@ PlasmoidItem {
     readonly property int pending: requests.length
 
     preferredRepresentation: compactRepresentation
-    toolTipMainText: i18n("Codex Orchestrator")
+    toolTipMainText: i18n("Iris")
     toolTipSubText: !paired ? i18n("Not paired")
         : !online ? (error || i18n("Offline"))
         : pending > 0 ? i18np("%1 host is waiting for access", "%1 hosts are waiting for access", pending)

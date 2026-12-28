@@ -36,7 +36,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/deploy.sh [options]
 
-Build, restart, and verify the codex-orchestrator Docker stack.
+Build, restart, and verify the Iris Docker stack.
 
 Options:
   --no-backup          Accepted for compatibility; deploys never create backups.

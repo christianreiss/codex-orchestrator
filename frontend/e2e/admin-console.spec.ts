@@ -393,7 +393,7 @@ test("every canonical destination deep-links into a bounded desktop workspace", 
     await expect(page.getByRole("heading", { name: destination.heading, level: 1, exact: true })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page).toHaveTitle(`${destination.title} · Codex Orchestrator`);
+    await expect(page).toHaveTitle(`${destination.title} · Iris`);
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
@@ -1477,7 +1477,7 @@ test("a first-run fleet still enters setup after the background check", async ({
   } : undefined);
   await page.goto("/admin/dashboard");
   await expect(page).toHaveURL(/\/admin\/setup$/);
-  await expect(page.getByRole("heading", { name: "Set up Codex Orchestrator" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up Iris" })).toBeVisible();
 });
 
 test("an existing fleet skips automatic first-run setup without wizard history", async ({ page }) => {
@@ -1494,7 +1494,7 @@ test("an existing fleet skips automatic first-run setup without wizard history",
   await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   // Explicit setup links still work for revisiting an optional step.
   await page.goto("/admin/setup?step=engines");
-  await expect(page.getByRole("heading", { name: "Set up Codex Orchestrator" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up Iris" })).toBeVisible();
 });
 
 test("a completed fleet returns from a bare setup URL while a new fleet keeps its wizard", async ({ page }) => {
@@ -1519,7 +1519,7 @@ test("failed initial auth status preserves the route instead of opening setup", 
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("heading", { name: "API unreachable", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/dashboard$/);
-  await expect(page.getByRole("heading", { name: "Set up Codex Orchestrator" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Set up Iris" })).toHaveCount(0);
 });
 
 test("daily navigation reaches every page by its name on desktop, in the folded sidebar and on a phone", async ({ page }, info) => {

@@ -20,6 +20,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
   import { ARMING_FAMILIES, eligibleCount, shortenedFamilies, type RetentionFamily } from "./shortening.ts";
+  import { PRODUCT_NAME } from "#lib/product.ts";
   type Preview = { revision: string; observed_at: string; families: Record<string, { eligible: number; retained: number }>; history: { sessions: number; messages: number; note: string } };
   const qc = useQueryClient(), key = serverRetentionRead.queryKey;
   const query = createQuery(() => serverRetentionRead);
@@ -92,7 +93,7 @@
 </script>
 
 <DraftGuard {dirty} preserveOnSamePath />
-<SettingsGroup id="retention" title="Server history" description="What the orchestrator keeps in its database. Running work is never deleted."
+<SettingsGroup id="retention" title="Server history" description={`What ${PRODUCT_NAME} keeps in its database. Running work is never deleted.`}
   loading={query.isPending && "Loading server retention"} rows={4}
   failed={query.isError && !query.data && { message: `Could not load server retention: ${query.error.message}`, cause: query.error, onRetry: () => void query.refetch() }}
 >

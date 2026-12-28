@@ -44,7 +44,7 @@ func (e *ExpiredError) Unwrap() error { return ErrExpired }
 func (e *ExpiredError) Diagnostic() (string, []string) {
 	return "The signed wrapper configuration has expired", []string{
 		"Path: " + e.Path,
-		"Check this host's date and time and its connection to the Orchestrator. If renewal still fails, use a current installer for this host.",
+		"Check this host's date and time and its connection to Iris. If renewal still fails, use a current installer for this host.",
 	}
 }
 
@@ -113,7 +113,7 @@ func LoadForEngine(configPath string, pubkey ed25519.PublicKey, allowUnsignedFor
 	signatureVerified := false
 	if !allowUnsignedForTests {
 		if pubkey == nil {
-			return nil, &loadError{configPath, "The wrapper has no configuration signing key", "Install a wrapper built for this Orchestrator using the installer registered for this host.", errors.New("no signing public key available; refusing to load unsigned config")}
+			return nil, &loadError{configPath, "The wrapper has no configuration signing key", "Install a wrapper built for this Iris server using the installer registered for this host.", errors.New("no signing public key available; refusing to load unsigned config")}
 		}
 		sigPath := configPath + ".sig"
 		sigRaw, err := os.ReadFile(sigPath)

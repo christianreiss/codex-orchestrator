@@ -53,6 +53,7 @@ import {
 import type { Component } from "svelte";
 import type { Engine } from "#lib/constants/engines.ts";
 import { SETTINGS_GROUP_LABEL, isSettingsGroup, type SettingsGroup } from "#lib/components/settings/settings-anchors.ts";
+import { PRODUCT_NAME } from "#lib/product.ts";
 
 /** The sidebar's groups, in order. `main` carries no heading: it is what the console is about. */
 export type RailGroupId = "main" | "automation" | "between" | "knowledge" | "system";
@@ -206,7 +207,7 @@ export const NAV: NavItem[] = [
   },
   {
     id: "reports", rail: "system", route: "/reports", label: "Feedback",
-    description: "Bugs and requests about the orchestrator itself", keywords: ["reports", "feedback", "bugs", "features", "improvements"], icon: MessageSquareText,
+    description: `Bugs and requests about ${PRODUCT_NAME} itself`, keywords: ["reports", "feedback", "bugs", "features", "improvements"], icon: MessageSquareText,
   },
   {
     id: "settings", rail: "system", route: "/settings", label: "Settings",

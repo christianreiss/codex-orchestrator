@@ -159,7 +159,7 @@ func TestSecureHostLaunchesNativeCLIVerbatim(t *testing.T) {
 			if strings.Join(h.got.argv, "\x00") != strings.Join(want, "\x00") {
 				t.Fatalf("argv = %q, want %q", h.got.argv, want)
 			}
-			if !strings.Contains(stderr, "Orchestrator bypassed") {
+			if !strings.Contains(stderr, "Iris bypassed") {
 				t.Fatalf("missing bypass banner: %s", stderr)
 			}
 			if after := h.snapshot(); len(after) != len(before) {

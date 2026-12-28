@@ -41,7 +41,7 @@ other request POST /host/cxx-update/report
 Updating cxx from 0.9.900 to 0.9.901 before startup…
 cxx startup update: The offered cxx release was refused, so the current version stays
   cxx 0.9.901: it cannot use the signed configuration of this host (Codex: unknown config field; Claude: unknown config field; Grok: unknown config field; Kimi Code: unknown config field)
-  Tell the administrator of this Orchestrator. The update is tried again later.
+  Tell the administrator of this Iris server. The update is tried again later.
 clx execute: Operation could not finish
   launch refused: Claude sign-in required; run clx login interactively.
   After fixing the reported cause, retry this command.
@@ -78,7 +78,7 @@ request POST /auth command=store engine=claude
 native 9.9.9
 --- stderr
 Updating cxx from 0.9.900 to 0.9.901 before startup…
-cxx startup update: The Orchestrator is temporarily unavailable (HTTP 503)
+cxx startup update: Iris is temporarily unavailable (HTTP 503)
   Run the affected wrapper's doctor, for example cdx doctor.
 clx execute: Operation could not finish
   Claude auth finalization failed: upload failed

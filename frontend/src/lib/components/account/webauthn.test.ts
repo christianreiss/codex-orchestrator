@@ -99,7 +99,7 @@ afterEach(() => {
 
 const registrationOptions: PasskeyRegistrationOptionsJSON = {
   challenge: "-_8AEJ5_vg",
-  rp: { id: "example.test", name: "Orchestrator" },
+  rp: { id: "example.test", name: "Iris" },
   user: { id: "AQID", name: "ada", displayName: "Ada" },
   pubKeyCredParams: [{ type: "public-key", alg: -7 }],
   timeout: 60_000,

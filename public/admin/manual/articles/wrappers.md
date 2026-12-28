@@ -441,7 +441,7 @@ keeping the timeline, relay, and any open question), `say --text`,
 Two host-local escape hatches need no server:
 
 - `cdx emergency`, `clx emergency`, `cgx emergency` and `ckx emergency`
-  (cxx 0.9.184) start the native engine directly when the Orchestrator is
+  (cxx 0.9.184) start the native engine directly when Iris is
   unreachable. `cxx emergency codex|claude|grok|kimi` also works. Pass native
   arguments after the subcommand or engine name, optionally after `--`.
   cxx uses the locally verified signed config and requires `host.secure=true`.

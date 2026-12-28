@@ -1,5 +1,5 @@
 
-== CODEX ORCHESTRATOR / HOST SETUP ==
+== IRIS / HOST SETUP ==
    fixture.example | Codex + Claude + Grok + Kimi Code | <DIR>/install-bin
 
 cxx config: fetching enabled engines...

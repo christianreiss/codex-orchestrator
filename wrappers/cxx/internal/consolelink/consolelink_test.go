@@ -6,7 +6,7 @@ func TestPlaceNamesTheHostPage(t *testing.T) {
 	t.Cleanup(func() { Set("", 0) })
 
 	Set("", 0)
-	if got, want := Place(), "the Orchestrator console (Hosts, then this host)"; got != want {
+	if got, want := Place(), "the Iris console (Hosts, then this host)"; got != want {
 		t.Fatalf("Place without a config = %q, want %q", got, want)
 	}
 

@@ -1,10 +1,10 @@
 
-== CODEX ORCHESTRATOR / HOST SETUP ==
+== IRIS / HOST SETUP ==
    fixture.example | Codex + Claude | <DIR>/install-bin
 
 cxx IP binding: this host's IP binding refused 2001:db8::7 when this installer was claimed
-  The Orchestrator saw this installer claimed from 2001:db8::7 (IPv6), which is not the address bound to this host's registration.
-  This host's requests stay refused (401 ip_mismatch) until an operator changes its binding in the Orchestrator under Hosts, host fixture.example:
+  Iris saw this installer claimed from 2001:db8::7 (IPv6), which is not the address bound to this host's registration.
+  This host's requests stay refused (401 ip_mismatch) until an operator changes its binding in Iris under Hosts, host fixture.example:
   If the host moved, use Release IP binding; the next request binds the new address.
   If its source address changes by design (floating cluster address, NAT pool), allow roaming IPs (Allow IP changes) instead.
 cxx config: fetching enabled engines...
@@ -33,8 +33,8 @@ cxx engine maintenance: did not finish; see the cause below
       forced Claude failure
 INCOMPLETE | One or more requested components failed
 cxx IP binding: this host's IP binding refused 2001:db8::7 when this installer was claimed
-  The Orchestrator saw this installer claimed from 2001:db8::7 (IPv6), which is not the address bound to this host's registration.
-  This host's requests stay refused (401 ip_mismatch) until an operator changes its binding in the Orchestrator under Hosts, host fixture.example:
+  Iris saw this installer claimed from 2001:db8::7 (IPv6), which is not the address bound to this host's registration.
+  This host's requests stay refused (401 ip_mismatch) until an operator changes its binding in Iris under Hosts, host fixture.example:
   If the host moved, use Release IP binding; the next request binds the new address.
   If its source address changes by design (floating cluster address, NAT pool), allow roaming IPs (Allow IP changes) instead.
 --- exit 1 ---

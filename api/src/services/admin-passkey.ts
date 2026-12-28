@@ -21,6 +21,7 @@ import { adminPasskeys, adminWebauthnChallenges, type AdminPasskey, type AdminUs
 import type { Env } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from '../http/errors.js';
 import { isoOffsetSeconds, nowIso } from '../util/timestamp.js';
+import { PRODUCT_NAME } from '../util/product.js';
 import { sha256Hex } from '../security/hash.js';
 
 /**
@@ -110,7 +111,7 @@ export class AdminPasskeyService {
     throw new ValidationError('Passkeys are not configured (ADMIN_WEBAUTHN_ORIGIN unset)');
   }
   rpName(): string {
-    return this.env.ADMIN_WEBAUTHN_RP_NAME ?? 'Codex Orchestrator';
+    return this.env.ADMIN_WEBAUTHN_RP_NAME ?? PRODUCT_NAME;
   }
 
   // ---------- list / rename / delete ----------

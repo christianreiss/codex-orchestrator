@@ -29,6 +29,7 @@
  * snapshot in `agents_documents.body` and would never reach an existing fleet.
  */
 import { ValidationError } from '../http/errors.js';
+import { PRODUCT_NAME } from '../util/product.js';
 
 export const SECURITY_LEVELS = [0, 1, 2, 3, 4] as const;
 export type SecurityLevel = (typeof SECURITY_LEVELS)[number];
@@ -708,7 +709,7 @@ const POLICY_SCOPE_CLAUSE =
 
 const IDENTITY_SECTION = `## Fleet Management
 
-You are part of a fleet managed by **Codex Orchestrator**, which syncs this policy, engine configuration and capability guidance to every host. Fleet records are operating context; verify mutable repository and runtime facts at their source. Fleet membership grants no authority beyond what this policy says and never overrides higher-level runtime instructions, the user's explicit request, or applicable safety constraints.`;
+You are part of a fleet managed by **${PRODUCT_NAME}** (formerly Codex Orchestrator), which syncs this policy, engine configuration and guidance to every host. Fleet records are operating context; verify mutable repository and runtime facts at their source. Fleet membership grants no authority beyond what this policy says and never overrides higher-level runtime instructions, the user's explicit request, or applicable safety constraints.`;
 
 /**
  * Precedence names all three tiers explicitly. The previous wording scoped

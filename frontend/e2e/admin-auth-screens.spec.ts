@@ -271,7 +271,7 @@ for (const theme of ["light", "dark", "system"] as const) {
       for (const path of ["/admin/login", "/admin/password/reset?token=fixture"]) {
         await page.goto(path);
         await expect(page.locator("main h1")).toHaveCount(1);
-        await expect(page.getByText("Codex Orchestrator", { exact: true })).toHaveCount(1);
+        await expect(page.getByText("Iris", { exact: true })).toHaveCount(1);
         expect(await page.locator("main").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         if (width === 320) {
           const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();

@@ -42,7 +42,7 @@ export function feedbackTools(deps: Pick<ToolDeps, 'feedback'>): RegistrationInp
     });
     inputs.push({
       definition: { name: 'feedback_preflight',
-        description: 'Read installed Orchestrator build identity and search open/closed upstream GitHub issues. This does not publish or pass the server gate. Send only a sanitized title and component. Orchestrator scope only, as for feedback_submit; scope_hint flags a draft that looks out of scope and points to project_feedback_create or your report to the user. Nothing is rejected.',
+        description: 'Read the installed Iris build identity and search open/closed upstream GitHub issues. This does not publish or pass the server gate. Send only a sanitized title and component. Orchestrator scope only, as for feedback_submit; scope_hint flags a draft that looks out of scope and points to project_feedback_create or your report to the user. Nothing is rejected.',
         inputSchema: { type: 'object', additionalProperties: false, required: ['title'], properties: { title: string, component: string } } },
       handler: (args, host, engine) => service.preflight(args, { host_id: host.id, engine: engine ?? ENGINE_CODEX }),
     });

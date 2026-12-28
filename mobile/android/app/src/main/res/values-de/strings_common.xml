@@ -37,7 +37,7 @@
     <string name="startup_disabled_body">Die App verbindet sich wieder, sobald sie auf dem Server eingeschaltet ist. Die Kopplung bleibt erhalten.</string>
 
     <string name="server_update_title">Server-Update nötig</string>
-    <string name="server_update_body">Auf %1$s läuft ein älterer Orchestrator. Diese App-Version braucht einen neueren Server. Aktualisiere den Orchestrator und prüfe dann erneut.</string>
+    <string name="server_update_body">Auf %1$s läuft eine ältere Version von Iris. Diese App-Version braucht einen neueren Server. Aktualisiere Iris dort und prüfe dann erneut.</string>
     <string name="server_update_retry">Erneut prüfen</string>
 
     <string name="not_available_title">Für dieses Gerät nicht verfügbar</string>

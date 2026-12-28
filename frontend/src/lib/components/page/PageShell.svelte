@@ -25,6 +25,7 @@
   import type { Verdict } from "#lib/verdict/verdict.ts";
   import HostName from "./HostName.svelte";
   import ModuleSwitch from "./ModuleSwitch.svelte";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   type Props = {
     title: string;
@@ -83,7 +84,7 @@
   const span = $derived(flush ? "max-w-none" : measure[width]);
 </script>
 
-<svelte:head><title>{title} · Codex Orchestrator</title></svelte:head>
+<svelte:head><title>{title} · {PRODUCT_NAME}</title></svelte:head>
 
 <div class={cn("page flex w-full min-w-0 flex-col", className)} data-flush={flush || undefined} style:--page-top="{pinned ? headerHeight : 0}px">
   <header bind:offsetHeight={headerHeight} class={cn("page-header pt-[env(safe-area-inset-top)]", flush && "border-border", !pinned && "static")}>

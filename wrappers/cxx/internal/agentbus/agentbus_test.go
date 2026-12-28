@@ -92,7 +92,7 @@ func TestServiceDefinitionsRunWorkerWithoutContentArguments(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(linux, "Description=Codex Orchestrator background worker") {
+	if !strings.Contains(linux, "Description=Iris background worker") {
 		t.Fatalf("systemd service still describes a messaging-only process: %s", linux)
 	}
 	if !strings.Contains(darwin, "/srv/claude&amp;configs/clx.json") {

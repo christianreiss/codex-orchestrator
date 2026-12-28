@@ -48,7 +48,7 @@ func renderSystemdUserUnit(executable, binaryDigest string, environment map[stri
 		}
 	}
 	return `[Unit]
-Description=Codex Orchestrator background worker
+Description=Iris background worker
 # CXXBinarySHA256=` + binaryDigest + `
 After=network-online.target
 Wants=network-online.target

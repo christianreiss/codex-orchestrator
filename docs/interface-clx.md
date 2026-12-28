@@ -620,7 +620,7 @@ See [wrapper error messages](interface-cdx.md#wrapper-error-messages) for common
 ### Emergency mode
 
 `cxx emergency claude [--] [native arguments]` runs the plain native `claude`
-with no Orchestrator involvement on secure hosts (verified `clx.json` with
+with no Iris involvement on secure hosts (verified `clx.json` with
 `host.secure=true`; otherwise exit 1). Behaviour, gate and environment scrubbing
 match [Codex emergency mode](interface-cdx.md#emergency-mode). Claude
 specifics: the binary comes from `CLX_CLAUDE_BIN`, the read-only
@@ -808,7 +808,7 @@ orchestrator can bake the matching `binary_url` / SHA256 for this host.
 The admin editor and version history store only canonical base Markdown. During
 bundled startup sync (`/sync/bootstrap`), the server derives the effective
 Claude/host feature state and appends at most one
-`<!-- cxx:managed-policy:start -->` … `<!-- cxx:managed-policy:end -->` always prefixes the served document with Codex Orchestrator fleet identity, instruction precedence/safety floor, Hard Stop Lines, Standing Authorizations where the posture grants something, Address Form and, while Agent Messaging or the Git Director is on, the Work lanes (read-only, changing, child). The canonical builder/raw base follows, then `<!-- cxx:managed-features:start -->` … `<!-- cxx:managed-features:end -->` carries engine-appropriate capability guidance.
+`<!-- cxx:managed-policy:start -->` … `<!-- cxx:managed-policy:end -->` always prefixes the served document with the Iris fleet identity, instruction precedence/safety floor, Hard Stop Lines, Standing Authorizations where the posture grants something, Address Form and, while Agent Messaging or the Git Director is on, the Work lanes (read-only, changing, child). The canonical builder/raw base follows, then `<!-- cxx:managed-features:start -->` … `<!-- cxx:managed-features:end -->` carries engine-appropriate capability guidance.
 block. Existing orchestrator-owned blocks are replaced so repeated renders are
 idempotent.
 
@@ -983,7 +983,7 @@ probed health markers visible. Approval polling only repaints an interactive,
 non-dumb stderr at least 40 columns wide; other contexts fail immediately with
 guidance instead of hanging or writing cursor controls. Every pointer to the
 console (approval box, refusals, IP-binding denial) names this host's page,
-`<base_url>/admin/hosts/<id>` from the signed config, or "the Orchestrator
+`<base_url>/admin/hosts/<id>` from the signed config, or "the Iris
 console (Hosts, then this host)" when no config is loaded.
 The boot summary uses the same client-version policy as the updater:
 non-exact latest/current targets only show an arrow when the resolved target is

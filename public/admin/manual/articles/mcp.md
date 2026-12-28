@@ -34,7 +34,7 @@ Tools tagged `operator` are filtered out of `tools/list` for `host` callers (and
 
 ## Tool catalogue
 
-**Orchestrator feedback** (only when feedback is enabled)
+**Feedback about Iris** (only when feedback is enabled)
 
 - `feedback_submit`, `feedback_list`, `feedback_get`, `feedback_claim`, `feedback_update`, `feedback_preflight`, `feedback_recheck` — report, search, inspect, claim and finish orchestrator improvements. Switch it on under **Feedback → Feedback options**; managed instructions appear on the next host sync for Codex, Claude, Grok and Kimi Code.
 
@@ -266,7 +266,7 @@ The console has no editor for MCP servers. To add or change an entry, `POST` the
 
 At config-render time (`client-config.ts`'s `injectManagedMcp`) the orchestrator automatically prepends up to three fleet-managed entries before the user-defined list:
 
-**Orchestrator entry (`clx` / `cdx` / `cgx`)**
+**Iris entry (`clx` / `cdx` / `cgx`)**
 
 An entry named `clx` (for Claude hosts), `cdx` (for Codex hosts), or `cgx` (for Grok hosts) is injected pointing to `<baseUrl>/mcp` with `Authorization: Bearer <token>` and `X-Engine: <engine>` headers. The token is:
 
@@ -360,7 +360,7 @@ backoff with positive jitter respects provider reset times. Repeated failures wa
 three attempts; reaching the limit pauses the whole schedule. Re-enabling creates a new
 execution budget and keeps history. A failed domain result alone does not trigger recovery.
 
-## Orchestrator feedback workflow
+## Feedback workflow
 
 Open **Feedback** (`/reports`) and switch it on under **Feedback options**, or POST `{"enabled":true}` to `/admin/feedback/state` as an administrator with `feedback.manage`. Default is off. The switch is checked on each MCP discovery/call. Host documents dynamically add/remove the workflow during the next normal sync, including digest, section metadata and provenance for Codex, Claude, Grok and Kimi Code; the canonical authored document is untouched. Guidance also requires that the host has usable managed MCP configuration. Disabling preserves reports and history; administrative access remains available.
 
@@ -385,7 +385,7 @@ Admin endpoints: GET/POST `/admin/feedback/state`; GET/POST `/admin/feedback`; G
 
 `old_version` waits for update/retest; `recent` means current software, not successful review or delivery. A formerly failing assertion now passing yields `discarded` and locally dismisses the report with evidence. Unsupported UI/host/write-dependent retests stay open. New bug publication requires a current failing API assertion. Features undergo current-version and duplicate checks without a bug assertion. A matching issue is linked; only useful additional evidence becomes a comment. Closed issues or merged PRs alone do not establish an installed fix.
 
-Automatic public issues/comments require a configured GitHub classic PAT (`public_repo`, encrypted backend-only) and an explicit opt-in under **Feedback options → Publish automatically**. This scope also permits public repository code writes, although the feedback client only creates issues/comments. The target is fixed to christianreiss/codex-orchestrator. Missing provenance, dirty/diverged builds, incomplete searches, privacy findings and ambiguous AI output hold publication. Every send has a durable marker; a lost response stays `uncertain` and is reconciled against GitHub before any further action. An unfound marker never triggers an automatic resend. Existing reports are not bulk-exported on mode changes. Developer-side GitHub triage remains outside this software.
+Automatic public issues/comments require a configured GitHub classic PAT (`public_repo`, encrypted backend-only) and an explicit opt-in under **Feedback options → Publish automatically**. This scope also permits public repository code writes, although the feedback client only creates issues/comments. The target is fixed to christianreiss/irisfleet. Missing provenance, dirty/diverged builds, incomplete searches, privacy findings and ambiguous AI output hold publication. Every send has a durable marker; a lost response stays `uncertain` and is reconciled against GitHub before any further action. An unfound marker never triggers an automatic resend. Existing reports are not bulk-exported on mode changes. Developer-side GitHub triage remains outside this software.
 
 ## Kimi Code
 

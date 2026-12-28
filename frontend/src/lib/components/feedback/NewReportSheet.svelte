@@ -13,6 +13,7 @@
   import { focusInvalid } from "#lib/utils/first-focus.ts";
   import { feedbackApi, feedbackKeys, feedbackPriorities, type FeedbackPriority, type FeedbackProbe, type FeedbackType } from "#lib/api/feedback.ts";
   import { sentence } from "./report-model";
+  import { PRODUCT_NAME } from "#lib/product.ts";
 
   type Props = { open: boolean; onCreated: (id: string) => void };
   let { open = $bindable(), onCreated }: Props = $props();
@@ -80,7 +81,7 @@
   <Sheet.Content side="right" class="flex w-full flex-col sm:max-w-lg">
     <Sheet.Header>
       <Sheet.Title>New report</Sheet.Title>
-      <Sheet.Description class="sr-only">A bug, a missing feature or an idea for the orchestrator itself</Sheet.Description>
+      <Sheet.Description class="sr-only">A bug, a missing feature or an idea for {PRODUCT_NAME} itself</Sheet.Description>
     </Sheet.Header>
     <form id="new-report" class="flex flex-1 flex-col gap-5 pb-5" novalidate onsubmit={submit}>
       <SegmentedControl label="Kind of report" options={KINDS} value={type} onChange={(next) => (type = next)} />

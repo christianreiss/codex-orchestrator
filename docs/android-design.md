@@ -50,9 +50,9 @@ One word per thing, in every user-visible string of both locales. German uses th
 | All messages · When I'm asked or mentioned · Off | Alle Nachrichten · Wenn ich gefragt oder erwähnt werde · Aus | the three room notification modes (one string set, `inbox_mode_*`) |
 | sign-in; Sign in | Anmeldung; Melde dich … an | a provider account's credentials (Accounts) |
 | console | Konsole | the web console |
-| pairing, pair | Kopplung, koppeln | linking this device to the Orchestrator |
+| pairing, pair | Kopplung, koppeln | linking this device to Iris |
 | device | Gerät | this phone or tablet |
-| Orchestrator | Orchestrator | the server, also in place of "Orchestrator server" |
+| Iris; Iris server | Iris; Iris-Server | the product; the server it runs on, where only the server is meant |
 | Name · Task | Name · Task | an agent's title: launch name at title strength, the task muted after " · " (`agentTitle`); fleet session names written `(Name) Task` are shown the same way, never in brackets (R1-47, operator decision 2026-11-30) |
 
 Banned in user-visible text: "Agents" (DE), "Posteingang", "Unterhaltung"/"conversation", "Konferenz"/

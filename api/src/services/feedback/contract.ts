@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const FEEDBACK_MODE_KEY = 'feedback_mode';
 export const FEEDBACK_CONFIG_KEY = 'feedback_user_settings';
 export const FEEDBACK_TOKEN_KEY = 'feedback_github_token';
-export const UPSTREAM_REPOSITORY = 'christianreiss/codex-orchestrator';
+export const UPSTREAM_REPOSITORY = 'christianreiss/irisfleet';
 export const configSchema = z.object({
   mode: z.enum(['source_developer', 'user']),
   auto_publish: z.boolean(),

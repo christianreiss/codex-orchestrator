@@ -458,7 +458,7 @@ ui_header() {
     printf '\n%s==%s %sCXX  /  SETUP%s %s==%s\n' "$UI_DIM" "$UI_RESET" "$UI_BOLD" "$UI_RESET" "$UI_DIM" "$UI_RESET"
     printf '   %s | %s | %s\n\n' "$HOST_LABEL" "$INSTALL_LABEL" "$BIN_DIR"
   else
-    printf '\n== CODEX ORCHESTRATOR / HOST SETUP ==\n'
+    printf '\n== IRIS / HOST SETUP ==\n'
     printf '   %s | %s | %s\n\n' "$HOST_LABEL" "$INSTALL_LABEL" "$BIN_DIR"
   fi
 }

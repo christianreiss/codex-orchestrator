@@ -59,7 +59,7 @@ test('copy, manual registration, limits and disconnect', async ({ page, context 
   await page.goto('/admin/connectors');
   await connect(page).getByRole('button', { name: 'ChatGPT', exact: true }).click();
   await page.getByRole('button', { name: 'Copy Name' }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Orchestrator');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Iris');
   await page.getByRole('button', { name: 'Set up OAuth by hand' }).click();
   await page.getByLabel('Callback URL').screenshot({ path: info.outputPath('manual.png') });
   await page.getByLabel('Callback URL').fill('https://app.example/callback');
