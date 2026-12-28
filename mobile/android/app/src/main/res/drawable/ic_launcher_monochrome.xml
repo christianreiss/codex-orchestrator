@@ -1,10 +1,9 @@
-<!-- The mark of the console (frontend/static/favicon.svg). -->
+<!-- The mark in one ink, for themed icons: two bands instead of five. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-<group android:scaleX="2.3" android:scaleY="2.3" android:translateX="17.028" android:translateY="17.200">
-<path android:strokeColor="#000000" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9,16h4.25c2.9,0 3.55,-6 6.5,-6H23"/>
-<path android:strokeColor="#000000" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M13.25,16c2.9,0 3.55,6 6.5,6H23"/>
-<path android:fillColor="#000000" android:pathData="M9,12.8L12.2,16L9,19.2L5.8,16Z"/>
-<path android:fillColor="#000000" android:pathData="M21.65,10a2.35,2.35 0,1 1,4.7 0a2.35,2.35 0,1 1,-4.7 0Z"/>
-<path android:fillColor="#000000" android:pathData="M21.65,22a2.35,2.35 0,1 1,4.7 0a2.35,2.35 0,1 1,-4.7 0Z"/>
+<group android:scaleX="2.3" android:scaleY="2.3" android:translateX="17.2" android:translateY="16.74">
+<path android:strokeColor="#000000" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M5.3,17.8a10.7,10.7 0,0 1,21.4 0"/>
+<path android:strokeColor="#000000" android:strokeWidth="2.7" android:strokeLineCap="round" android:pathData="M10.1,17.8a5.9,5.9 0,0 1,11.8 0"/>
+<path android:fillColor="#000000" android:pathData="M13.7,17.7a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0Z"/>
+<path android:strokeColor="#000000" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M9.4,23.2a9.2,9.2 0,0 0,13.2 0"/>
 </group>
 </vector>

@@ -80,7 +80,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   const call = async (method: string, url: string, body?: unknown) => {
     const response = await app.inject({ method: method as 'GET', url: `/admin/chat${url}`, ...(body === undefined ? {} : { payload: body as object }) });
     const json = response.json();
-    return { status: response.statusCode, data: (json.data ?? json) as any, code: json.code ?? json.error?.code };
+    return { status: response.statusCode, data: json.data ?? json, code: json.code ?? json.error?.code };
   };
   const start = async () => {
     const id = randomUUID();

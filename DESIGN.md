@@ -70,6 +70,8 @@ Tokens live in [tokens.css](frontend/src/lib/styles/tokens.css) and are mapped i
 
 **VIS-4 — Colour means something.** Pine: act, selected, focused. Amber: waits for the operator (rule **C1**: only when a person has to do something; what settles by itself is plain or muted). Red: failed, or about to be deleted. An engine is its logo in text ink (`EngineMark`), not a colour. Colour never stands alone: a word or a shape says the same. Tone glyphs come from one table ([tone-icons.ts](frontend/src/lib/verdict/tone-icons.ts)).
 
+**BRAND-1 — The mark.** Iris is a rainbow over a bright pupil, with a lower lid (operator decision 2026-12-28). Its five bands (`#FF5468`, `#FFB02E`, `#2FD98B`, `#3D9BFF`, `#8F62FF`) and its dark tile `#0F141B` are its own in both themes and appear nowhere else: the one exception to VIS-4, because the mark says who, not how things are. [favicon.svg](frontend/static/favicon.svg) is the original; `BrandMark`, the error page, the website, the app icon and the terminal ([terminal-design.md](docs/terminal-design.md), section 4) repeat it, and `brand-mark.test.ts` and `irislogo_test.go` hold them together. One ink with two bands only where the system colours it: the KDE panel and Android's themed icon. Never add bands for engines, recolour it for a state or set it in a sentence.
+
 **VIS-2 — Type.** Hanken Grotesk for everything, JetBrains Mono only for identifiers, commands and code. Both are self-hosted.
 
 | Class | Size / weight | Use |

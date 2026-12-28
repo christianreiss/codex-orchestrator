@@ -1,6 +1,7 @@
 package terminalui
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -65,6 +66,10 @@ type ScreenInput struct {
 	// never ellipsized or split inside the frame, so it can be copied.
 	ActionPath string
 	Theme      string
+
+	// Logo asks for the Iris mark above the card: set by a launch, not by
+	// status, sync or doctor.
+	Logo bool
 
 	Launch LaunchInfo
 }
@@ -142,6 +147,18 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 	// wrong. The verdict comes from the Needs-you list (needs.go).
 	needs := needsYou(in)
 	resultTone := verdictOf(in, needs)
+	if in.Logo && resultTone != ToneFail {
+		// The card is written once, below the mark, when both fit the screen.
+		out := w
+		var card bytes.Buffer
+		w = &card
+		defer func() {
+			if logo := logoLines(caps); logoFits(caps, logo, bytes.Count(card.Bytes(), []byte{'\n'})) {
+				fmt.Fprintf(out, "\n%s\n\n", strings.Join(logo, "\n"))
+			}
+			_, _ = out.Write(card.Bytes())
+		}()
+	}
 	c := newNebulaFrame(w, caps)
 	reset := caps.Palette.Reset
 	brand := caps.BannerColor() + strings.ToUpper(in.Prefix) + reset + caps.Palette.Dim + "  /  " + reset + caps.Palette.Bold + strings.ToUpper(in.EngineName) + reset

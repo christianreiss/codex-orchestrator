@@ -321,7 +321,8 @@ one word has one icon everywhere (the destinations, search, the delivery states,
 `mobile/android/tools/icons/lucide.mjs` from the console's `@lucide/svelte`. Screens never import an icon set directly. Engine logos are
 `res/drawable/ic_engine_*.xml`, the console's marks (Codex: Simple Icons, CC0; Claude and Grok: Lobe Icons, MIT; Kimi:
 drawn for the console), always in ink. Notification small icons: one per channel. The
-launcher icon, the splash screen and `BrandMark` are the console's mark.
+launcher icon, the splash screen and `BrandMark` are the console's mark in its five colours; the themed icon is its
+one-ink form with two bands.
 
 ## Light and dark
 
