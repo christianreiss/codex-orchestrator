@@ -277,6 +277,16 @@ it runs on:
 - **Browser** is one real browser for all of them, with the logins you set up. You watch it live, take a tab over for a CAPTCHA and give it back ([how](docs/browser.md)).
 - **Advisor** gives an agent a second opinion. A **design review** checks UI work before it is called done.
 
+### A chat of your own
+
+**Iris Chat** is what you would open claude.ai or ChatGPT for, on the accounts
+you already have and with your history on your server ([how](docs/chat.md)):
+
+- **It works, not only talks.** It searches the web, writes researched reports, reads your files, and hands back Excel, Word, PowerPoint and PDF.
+- **You can speak with it,** with every engine. Speech is understood and spoken on your server, and no sound is kept.
+- **It knows your agents.** Ask one a question from the chat, or turn a plan into an agent's job with one click. A chat project can be the same one your agents work in.
+- **You can bring your past.** It imports the conversations you export from claude.ai and ChatGPT.
+
 ### Merges without collisions
 
 ![Git merges, Worktrees: six tasks with branch, agent, repository and last request](docs/img/git-director.png)
