@@ -708,10 +708,12 @@ POST /admin/board/op/manage/:name
 POST /admin/board/op/participate/:name
 POST /admin/board/op/read/:name
 POST /admin/cdx-silent
+POST /admin/chat/actions/:id/decision
 POST /admin/chat/conversations
 POST /admin/chat/conversations/:id/branch
 POST /admin/chat/conversations/:id/messages
 POST /admin/chat/conversations/:id/messages/:mid/retry
+POST /admin/chat/conversations/:id/seen
 POST /admin/chat/files
 POST /admin/chat/memories
 POST /admin/chat/runs/:id/stop

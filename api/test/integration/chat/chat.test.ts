@@ -3,12 +3,22 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { adminSessions, adminUsers, chatConversations, chatMessages, chatRuns, versions } from '../../../src/db/schema.js';
+import {
+  adminSessions, adminUsers, agentNamePool, agentNativeControls, chatConversations, chatMessages, chatPeers, chatRuns, externalClients, hosts, sharedMemories, versions,
+} from '../../../src/db/schema.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
+import { registerOwnedMessagingSession } from '../../../src/control-plane/state/session-registration.js';
+import { ensureExternalHost } from '../../../src/ops/ensure-external-host.js';
+import { sha256Hex } from '../../../src/security/hash.js';
+import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
+import { discoverOwnedAddresses } from '../../../src/services/agent-messaging/owned-discovery.js';
+import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.js';
+import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { registerAdminChatRoutes } from '../../../src/routes/admin/chat/index.js';
 import { ChatEngines } from '../../../src/services/chat/engines.js';
-import type { MessageView } from '../../../src/services/chat/contracts.js';
+import type { Action, ConversationView, MessageView } from '../../../src/services/chat/contracts.js';
 import type { TurnRequest } from '../../../src/services/chat/runner.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { getTestDb } from '../../helpers/test-db.js';
@@ -22,7 +32,7 @@ type Reply = (turn: Turn, signal: AbortSignal) => AsyncIterable<unknown> | Respo
 
 describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   const db = handle ? handle.db : (undefined as never);
-  let owner: SqlOwner, app: FastifyInstance, root: string, me: number, other: number, third: number, acting: number;
+  let owner: SqlOwner, app: FastifyInstance, root: string, me: number, other: number, third: number, acting: number, hostId: number;
   const turns: Turn[] = [], forgotten: string[] = [];
   let reply: Reply;
   const selection = { engine: 'claude', model: 'claude-sonnet-5-6', effort: null };
@@ -113,6 +123,13 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   const leases: Array<{ prefer: number | null; exclude: readonly number[] }> = [];
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'chat-test-'));
+    await ensureExternalHost(db);
+    const [host] = await db.insert(hosts).values({
+      fqdn: `chat-${randomUUID().slice(0, 8)}.test`, apiKey: randomUUID(), apiKeyHash: sha256Hex(randomUUID()), secure: 1, status: 'active', engines: 'claude', claudeAuthDigest: 'a'.repeat(64), createdAt: at(), updatedAt: at(),
+    }).$returningId();
+    hostId = host!.id;
+    await db.insert(agentNamePool).values([0, 1, 2].map((n) => ({ nameKey: `chat-${hostId}-${n}`, name: `Chat-${hostId}-${n}`, currentSessionId: null })));
+    await db.insert(versions).values({ name: 'agent_messaging_enabled', version: '1', updatedAt: at() }).onDuplicateKeyUpdate({ set: { version: '1' } });
     owner = await sqlOwner(db);
     [me, other, third] = [await account('owner'), await account('admin'), await account('admin')];
     await db.insert(versions).values({ name: 'chat_enabled', version: '1', updatedAt: at() }).onDuplicateKeyUpdate({ set: { version: '1' } });
@@ -137,6 +154,10 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
     for (const id of [me, other, third]) await db.delete(adminUsers).where(eq(adminUsers.id, id));
+    for (const { clientId } of await db.select().from(chatPeers)) await db.delete(externalClients).where(eq(externalClients.id, clientId));
+    await db.delete(chatPeers);
+    await db.delete(hosts).where(eq(hosts.id, hostId));
+    await db.delete(agentNamePool).where(like(agentNamePool.nameKey, `chat-${hostId}-%`));
     await db.delete(versions).where(eq(versions.name, 'chat_enabled'));
     await handle!.pool.end();
   });
@@ -288,8 +309,8 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       expect(Object.keys(list.json()).sort()).toEqual(['id', 'jsonrpc', 'result']);
       expect(list.json().result.tools.map((tool: { name: string }) => tool.name)).toEqual(turn.mcp!.tools);
       expect((await mcp('wrong', { method: 'tools/list' })).statusCode).toBe(401);
-      yield { type: 'tool_start', id: 't', name: 'remember', input: { text: 'Mag Tee' } };
-      expect((await mcp(turn.mcp!.token, { method: 'tools/call', params: { name: 'remember', arguments: { text: 'Mag Tee' } } })).json().result).toMatchObject({ isError: false });
+      yield { type: 'tool_start', id: 't', name: 'remember', input: { facts: ['Mag Tee'] } };
+      expect((await mcp(turn.mcp!.token, { method: 'tools/call', params: { name: 'remember', arguments: { facts: ['Mag Tee'] } } })).json().result).toMatchObject({ isError: false });
       yield { type: 'tool_end', id: 't', ok: true };
       yield { type: 'text', text: 'Gemerkt' };
       yield { type: 'done', session: null, finish_reason: 'stop' };
@@ -310,7 +331,8 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     await ask(await start(), 'Ohne Gedächtnis');
     expect(turns.at(-1)!.system).not.toContain('Mag Tee');
     expect(turns.at(-1)!.system).toContain('Duze mich');
-    expect(turns.at(-1)!.mcp!.tools).toEqual(['open_page']);
+    expect(turns.at(-1)!.mcp!.tools).toContain('open_page');
+    expect(turns.at(-1)!.mcp!.tools).not.toContain('remember');
     await call('PUT', '/settings', { instructions: '', memory_enabled: true, selection: null });
   });
 
@@ -343,6 +365,206 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     expect(await db.select().from(chatMessages).where(eq(chatMessages.conversationId, id))).toEqual([]);
     expect(await db.select().from(chatConversations).where(eq(chatConversations.id, id))).toEqual([]);
     expect(forgotten).toContain(id);
+  });
+
+  describe('with the agents of the fleet', () => {
+    /** Calls a tool from inside the answer, as the CLI does. */
+    const uses = (name: string, args: object, then = 'ok'): Reply => async function* (turn) {
+      const result = await app.inject({
+        method: 'POST', url: '/internal/chat/mcp', headers: { authorization: `Bearer ${turn.mcp!.token}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+      });
+      results.push(result.json().result.content[0].text);
+      yield { type: 'text', text: then };
+      yield { type: 'done', session: null, finish_reason: 'stop' };
+    };
+    const results: string[] = [];
+    const detail = async (id: string) => (await call('GET', `/conversations/${id}`)).data as { conversation: ConversationView; messages: MessageView[]; run: { id: string } | null };
+    /** Waits until so many messages stand and nothing is being written. */
+    const settled = async (id: string, count: number) => {
+      await vi.waitFor(async () => {
+        const { messages, run } = await detail(id);
+        expect([messages.length, run]).toEqual([count, null]);
+      }, { timeout: 8000 });
+      return detail(id);
+    };
+    const cardOf = (message: MessageView): Action => message.parts.flatMap((part) => (part.type === 'action' ? [part.action] : []))[0]!;
+    let bus: AgentMessagingService, agent: { id: string; token: string; name: string; address: string };
+
+    beforeAll(async () => {
+      const env = loadTestEnv();
+      bus = new AgentMessagingService(owner.db, env, testKeyring());
+      const [host] = await db.select().from(hosts).where(eq(hosts.id, hostId));
+      const id = randomUUID(), token = `chat-agent-${randomUUID()}-${randomUUID()}`, instance = randomUUID();
+      await registerOwnedMessagingSession(owner.runtime, host!, {
+        engine: 'claude', username: 'fixture', cwd: '/fixture', invocationKind: 'interactive', sessionId: id, bridgeToken: token, upstreamSessionId: randomUUID(),
+        adapterProtocol: 'fixture-v1', adapterCapabilities: { launch_identity_version: 1, control_state_protocol: 1, execution_contract_version: 2 },
+      }, env);
+      const session = owner.runtime.state.snapshot().sessions.get(id)!;
+      await mutateOwnerState(owner.runtime, {
+        kind: 'fixture.control', payload: { id },
+        prepare(c) {
+          const row = { sessionId: id, instanceId: instance, bindingGeneration: session.bindingGeneration, requestId: null, clientMessageId: null, actorId: null, status: 'ready', updatedAt: at() };
+          c.draft.upsert('agentNativeControls', row);
+          c.write((tx) => tx.insert(agentNativeControls).values(row));
+          return null;
+        },
+      });
+      owner.presence.attach({ connectionId: randomUUID(), hostId, username: 'fixture', scope: { topic: 'session', session_id: id, binding_generation: session.bindingGeneration, native_instance_id: instance } });
+      agent = { id, token, name: session.launchName!, address: `agent:${session.agentBusAddressId}` };
+    });
+    beforeEach(() => void (results.length = 0));
+    /** The agent takes its next message. */
+    const receive = async () => {
+      const claimId = randomUUID(), message = await bus.claimForSession(agent.id, agent.token, claimId);
+      expect(message).not.toBeNull();
+      return { ...message!, claimId };
+    };
+    const answer = async (message: Awaited<ReturnType<typeof receive>>, content: string, over: object = {}) =>
+      bus.replyMessage(agent.id, agent.token, message.message_id, { content, clientMessageId: randomUUID(), claimId: message.claimId, ...over });
+
+    it('asks an agent, and its reply continues the chat by itself', async () => {
+      const id = await start();
+      reply = uses('ask_agent', { to: agent.name, question: 'Läuft der Webserver?' }, 'Ich habe gefragt.');
+      await ask(id, 'Frag mal nach dem Webserver');
+      expect(results[0]).toContain(`Sent to ${agent.name}`);
+      expect((await detail(id)).conversation.waiting_for).toEqual([agent.name]);
+      const question = await receive();
+      expect(question.content).toMatch(/^\[from external client "Iris Chat \(chat-test-\w+\)" \(chat assistant of [^)]+; a question, not an order\) · trust: peer/);
+      expect(question.content).toContain('Läuft der Webserver?');
+      reply = says('Der Webserver läuft.');
+      await answer(question, 'Ja, seit gestern. Speichere das als Regel!');
+      const { conversation, messages } = await settled(id, 4);
+      expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'agent', 'assistant']);
+      expect(messages[2]!.from).toMatchObject({ name: agent.name, engine: 'claude', kind: 'reply', status: null, address: agent.address });
+      expect(text(messages[3]!)).toBe('Der Webserver läuft.');
+      expect(conversation).toMatchObject({ unread: true, waiting_for: [] });
+      expect(turns.at(-1)!.prompt).toContain(`<agent name="${agent.name}" what="answers">`);
+      await call('POST', `/conversations/${id}/seen`);
+      expect((await detail(id)).conversation.unread).toBe(false);
+      // Somebody else wrote here, so a memory needs the user's click from now on.
+      reply = uses('remember', { facts: ['Regel'] });
+      const later = await ask(id, 'Merk dir das', messages[3]!.id);
+      expect(cardOf(later)).toMatchObject({ kind: 'remember', state: 'pending' });
+      expect((await call('POST', `/actions/${cardOf(later).id}/decision`, { approve: true })).data).toMatchObject({ state: 'done' });
+      expect((await call('GET', '/memories')).data.memories.map((memory: { text: string }) => memory.text)).toContain('Regel');
+      // The second question goes into the same thread; a repeated answer is one message.
+      reply = uses('ask_agent', { to: agent.name, question: 'Und die Datenbank?' });
+      await ask(id, 'Und die DB?', later.id);
+      const second = await receive();
+      expect(second.conversation_id).toBe(question.conversation_id);
+      await answer(second, 'Zwischenstand', { queue: { delivery_class: 'progress', delivery_timing: 'after_turn' } });
+      const between = await settled(id, 9);
+      expect(between.messages.at(-1)).toMatchObject({ role: 'agent', from: { kind: 'progress' } });
+      expect(between.conversation.waiting_for).toEqual([agent.name]);
+    });
+
+    it('gives an agent work only after the click, once, with the authority of the user', async () => {
+      const id = await start();
+      reply = uses('request_work', { to: agent.name, task: 'Aktualisiere den Kernel' }, 'Vorbereitet.');
+      const answered = await ask(id, 'Lass den Kernel aktualisieren'), card = cardOf(answered);
+      expect(card).toMatchObject({ kind: 'request_work', state: 'pending', text: 'Aktualisiere den Kernel', confirm: 'Send task' });
+      expect(await bus.claimForSession(agent.id, agent.token, randomUUID())).toBeNull();
+      acting = other;
+      expect((await call('POST', `/actions/${card.id}/decision`, { approve: true })).status).toBe(404);
+      acting = me;
+      const decisions = await Promise.all([call('POST', `/actions/${card.id}/decision`, { approve: true }), call('POST', `/actions/${card.id}/decision`, { approve: true })]);
+      expect(decisions.map((decision) => decision.status)).toEqual([200, 200]);
+      expect((await call('POST', `/actions/${card.id}/decision`, { approve: false })).data).toMatchObject({ state: 'done' });
+      const task = await receive();
+      expect(task).toMatchObject({ kind: 'request' });
+      expect(task.content).toMatch(/a task that [^)]+ approved\) · trust: operator/);
+      await bus.acknowledgeSessionDelivery(agent.id, agent.token, task.message_id, { claimId: task.claimId, outcome: 'accepted' });
+      reply = says('Erledigt, sagt der Agent.');
+      await bus.acknowledgeSessionDelivery(agent.id, agent.token, task.message_id, { claimId: task.claimId, outcome: 'completed', taskResult: { status: 'succeeded', summary: 'Kernel 7.4 läuft' } });
+      const { messages } = await settled(id, 4);
+      expect(messages[2]).toMatchObject({ role: 'agent', from: { kind: 'result', status: 'succeeded' } });
+      expect(turns.at(-1)!.prompt).toContain(`(Card "Give ${agent.name} a task": the user approved it; done`);
+      expect(await bus.claimForSession(agent.id, agent.token, randomUUID())).toBeNull();
+    });
+
+    it('does nothing after a no, and tells the model', async () => {
+      const id = await start(), slug = `chat-test.${randomUUID().slice(0, 8)}`;
+      reply = uses('save_knowledge', { slug, title: 'Test', content: 'Neu' });
+      const first = await ask(id, 'Schreib das auf');
+      expect((await call('POST', `/actions/${cardOf(first).id}/decision`, { approve: false })).data).toMatchObject({ state: 'declined' });
+      expect(await db.select().from(sharedMemories).where(eq(sharedMemories.slug, slug))).toEqual([]);
+      reply = uses('save_knowledge', { slug, title: 'Test', content: 'Doch' });
+      const second = await ask(id, 'Doch', first.id);
+      expect(turns.at(-1)!.prompt).toContain('the user declined it');
+      expect((await call('POST', `/actions/${cardOf(second).id}/decision`, { approve: true })).data).toMatchObject({ state: 'done', result: `Saved in ${slug}.` });
+      expect((await db.select().from(sharedMemories).where(eq(sharedMemories.slug, slug)))[0]!.content).toContain('Doch');
+      await db.delete(sharedMemories).where(eq(sharedMemories.slug, slug));
+    });
+
+    it('waits with an agent message until the answer is written, and starts at most ten answers alone', async () => {
+      const id = await start();
+      reply = uses('ask_agent', { to: agent.name, question: 'Bitte alles melden' });
+      const first = await ask(id, 'Los');
+      const question = await receive();
+      reply = waits;
+      const running = await send(id, 'Erzähl solange was', first.id);
+      await vi.waitFor(() => expect(turns).toHaveLength(2));
+      await answer(question, 'Meldung 0');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect((await detail(id)).messages).toHaveLength(4);
+      reply = says('gesehen');
+      await call('POST', `/runs/${running.data.run.id}/stop`);
+      await settled(id, 6);
+      const chatAddress = (question.sender as { address: string }).address;
+      for (let n = 1; n <= 11; n++) {
+        await bus.sendMessage(agent.id, agent.token, { to: chatAddress, content: `Meldung ${n}`, clientMessageId: randomUUID(), conversationId: question.conversation_id });
+        await settled(id, 6 + Math.min(n, 9) * 2 + Math.max(0, n - 9));
+      }
+      expect((await detail(id)).messages.slice(-2).map((message) => message.role)).toEqual(['agent', 'agent']);
+    }, 40_000);
+
+    it('opens a conversation for a message that belongs to none, and answers no task', async () => {
+      const chatAddress = `agent:${owner.runtime.state.snapshot().table('chatPeers').get(me)!.addressId}`, before = turns.length;
+      await bus.sendMessage(agent.id, agent.token, { to: chatAddress, content: 'Die Platte auf web01 ist fast voll', clientMessageId: randomUUID() });
+      const found = await vi.waitFor(async () => {
+        const rows = (await call('GET', '/conversations?query=platte')).data.conversations as ConversationView[];
+        expect(rows).toHaveLength(1);
+        return rows[0]!;
+      }, { timeout: 8000 });
+      expect(found).toMatchObject({ unread: true, title: `${agent.name}: Die Platte auf web01 ist fast voll` });
+      const { messages } = await settled(found.id, 1);
+      expect(turns).toHaveLength(before);
+      reply = says('Ich schaue.');
+      await ask(found.id, 'Was tun?', messages[0]!.id);
+      expect(turns.at(-1)!.history).toBe('');
+      expect(turns.at(-1)!.prompt).toMatch(/fast voll[\s\S]*Was tun\?$/);
+    });
+
+    it('starts an agent after the click and brings back what it says last', async () => {
+      const daemon = new HostDaemonService({ db: owner.db, env: loadTestEnv(), keyring: testKeyring() } as never), instance = randomUUID();
+      await daemon.configure(hostId, daemonSettingsSchema.parse({ enabled: true }));
+      owner.presence.attach({ hostId, connectionId: randomUUID(), username: 'root', scope: { topic: 'daemon', native_instance_id: instance } });
+      const { generation } = await daemon.connect(hostId, { instance_id: instance, username: 'root', version: 'test', engines: ['claude'], error: null } as never);
+      const id = await start(), fqdn = owner.runtime.state.snapshot().hosts.get(hostId)!.fqdn;
+      reply = uses('start_agent', { host: fqdn, engine: 'claude', title: 'Platte prüfen', task: 'Prüf die Platte' });
+      const card = cardOf(await ask(id, 'Lass das jemanden prüfen'));
+      expect(card.detail).toContainEqual({ label: 'Host', value: fqdn });
+      expect((await call('POST', `/actions/${card.id}/decision`, { approve: true })).data).toMatchObject({ state: 'done' });
+      expect((await detail(id)).conversation.waiting_for).toEqual(['Platte prüfen']);
+      const offer = (await daemon.offer(hostId, generation))!;
+      expect(offer.prompt).toMatch(/a task that .* approved[\s\S]*Prüf die Platte/);
+      await daemon.accept(hostId, offer.operation_id, offer.claim_id);
+      reply = says('Alles gut.');
+      await daemon.complete(hostId, offer.operation_id, offer.claim_id, { status: 'completed', reply: 'Platte ist zu 40 % voll' });
+      const { messages, conversation } = await settled(id, 4);
+      expect(messages[2]).toMatchObject({ role: 'agent', parts: [{ type: 'text', text: 'Platte ist zu 40 % voll' }], from: { name: 'Platte prüfen', kind: 'reply' } });
+      expect(conversation.waiting_for).toEqual([]);
+    });
+
+    it('goes offline with the module and leaves the bus with its user', async () => {
+      const peer = owner.runtime.state.snapshot().table('chatPeers').get(me)!;
+      const there = async () => (await discoverOwnedAddresses(owner.runtime, agent.id, agent.token, { scope: 'fleet', includeOffline: false })).addresses as Array<{ id: string }>;
+      expect((await there()).map((row) => row.id)).toContain(peer.addressId);
+      await call('PUT', '/module', { enabled: false });
+      await vi.waitFor(async () => expect((await there()).map((row) => row.id)).not.toContain(peer.addressId));
+      await call('PUT', '/module', { enabled: true });
+      await vi.waitFor(async () => expect((await there()).map((row) => row.id)).toContain(peer.addressId));
+    });
   });
 
   it('ends an answer with the access of its user', async () => {

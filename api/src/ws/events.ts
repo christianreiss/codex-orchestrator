@@ -26,6 +26,7 @@ export const WS_EVENT_TYPES = [
   // Iris Chat: conversation and user id only, never content.
   'chat.changed',
   'chat.module',
+  'chat.action',
   'host.daemon.changed',
   'host.daemon.operation.queued',
   'host.daemon.configured',

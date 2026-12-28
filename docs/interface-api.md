@@ -6993,6 +6993,8 @@ answers 503 `chat_disabled`. A conversation, message, file or memory of somebody
 | `POST /admin/chat/conversations/:id/messages` | Sends a message, 202 with question, answer and run; 409 `chat_run_active` while an answer runs; deduplicated by `client_message_id`. |
 | `POST /admin/chat/conversations/:id/messages/:mid/retry` | Another answer to the same question, 202. |
 | `POST /admin/chat/conversations/:id/branch` | Shows the branch with `message_id`. |
+| `POST /admin/chat/conversations/:id/seen` | Clears `unread`. |
+| `POST /admin/chat/actions/:id/decision` | `{approve}`: decides a card and returns it. The first decision counts; an approval also needs the capability of what it does (`agent_messaging.manage`, `memory.write`), and is recorded as `chat.action`. |
 | `GET /admin/chat/runs/:id/events` | The answer as server-sent events; continues after `Last-Event-ID`. |
 | `POST /admin/chat/runs/:id/stop` | Ends it; the text so far stays. |
 | `POST /admin/chat/files`, `GET /admin/chat/files/:id`, `DELETE /admin/chat/files/:id` | Raw body up to 30 MiB, `?name=`; download; discard before sending. |

@@ -3106,6 +3106,12 @@ export const chatConversations = mysqlTable('chat_conversations', {
   lastAccountId: bigint('last_account_id', { mode: 'number', unsigned: true }),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  /** 0235: whether the last question allowed web search; an answer that starts by itself follows it. */
+  webSearch: tinyint('web_search').notNull().default(1),
+  /** 0235: something arrived by itself since the user last looked. */
+  unread: tinyint('unread').notNull().default(0),
+  /** 0235: answers written since the user's last message without a question of theirs. */
+  autoTurns: int('auto_turns', { unsigned: true }).notNull().default(0),
 }, t => [index('idx_chat_conversations_user').on(t.userId, t.updatedAt)]);
 export const chatMessages = mysqlTable('chat_messages', {
   id: char('id', { length: 36 }).primaryKey(),
@@ -3162,6 +3168,53 @@ export const chatUserSettings = mysqlTable('chat_user_settings', {
   selection: json('selection').$type<import('../services/chat/contracts.js').ChatSelection>(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
 });
+// Iris Chat and the agents (0235). The user of a peer has no foreign key: the
+// service removes the external client after its user is gone.
+export const chatPeers = mysqlTable('chat_peers', {
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).primaryKey(),
+  clientId: char('client_id', { length: 36 }).notNull(),
+  addressId: char('address_id', { length: 36 }),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+});
+/** Ties a bus conversation (`bus`) or a started agent's first run (`start`: the daemon operation) to a chat. */
+export const chatThreads = mysqlTable('chat_threads', {
+  id: char('id', { length: 36 }).primaryKey(),
+  conversationId: char('conversation_id', { length: 36 }).notNull(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  source: varchar('source', { length: 8 }).notNull(),
+  addressId: char('address_id', { length: 36 }),
+  daemonSessionId: char('daemon_session_id', { length: 36 }),
+  name: varchar('name', { length: 160 }).notNull(),
+  engine: varchar('engine', { length: 16 }).notNull(),
+  /** The open work request; the reply to it is its result. */
+  workMessageId: char('work_message_id', { length: 36 }),
+  waitingUntil: varchar('waiting_until', { length: 100 }),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_threads_conversation').on(t.conversationId)]);
+/** Agent messages, under the id of the bus message, until the conversation is free. */
+export const chatArrivals = mysqlTable('chat_arrivals', {
+  id: char('id', { length: 36 }).primaryKey(),
+  conversationId: char('conversation_id', { length: 36 }).notNull(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  wantsAnswer: tinyint('wants_answer').notNull(),
+  bodyEnc: longtext('body_enc').notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_arrivals_conversation').on(t.conversationId)]);
+/** What waits for the user's click, and what became of it. */
+export const chatActions = mysqlTable('chat_actions', {
+  id: char('id', { length: 36 }).primaryKey(),
+  conversationId: char('conversation_id', { length: 36 }).notNull(),
+  messageId: char('message_id', { length: 36 }).notNull(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 24 }).notNull(),
+  state: varchar('state', { length: 16 }).notNull(),
+  bodyEnc: longtext('body_enc').notNull(),
+  resultEnc: longtext('result_enc'),
+  decidedAt: varchar('decided_at', { length: 100 }),
+  expiresAt: varchar('expires_at', { length: 100 }).notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_actions_conversation').on(t.conversationId)]);
 
 // Durable home/engine fence; retained until the owning local journal finishes.
 export const sessionHousekeepingReservations = mysqlTable('session_housekeeping_reservations', {

@@ -13,12 +13,15 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import { roleHasCapability } from '../../security/capabilities.js';
 import type { Keyring } from '../../security/keyring.js';
-import { decrypt, encrypt } from '../../security/secret-box.js';
 import { isEngine } from '../../util/engine.js';
 import { isTruthyFlagValue } from '../settings.js';
+import { ChatActions, type StoredAction } from './actions.js';
+import { seal, unseal } from './sealed.js';
+import { ChatThreads } from './threads.js';
 import {
   CHAT_ENABLED_FLAG,
   firstTitle,
+  MAX_AUTO_TURNS,
   MAX_MEMORIES,
   MAX_RUNS_PER_USER,
   PAGE,
@@ -29,6 +32,7 @@ import {
   type ConversationView,
   type FileRef,
   type MessageBody,
+  type MessageRole,
   type MessageStatus,
   type MessageView,
   type RetryInput,
@@ -70,11 +74,15 @@ export function leafBelow<T extends Node>(nodes: ReadonlyMap<string, T>, from: s
 
 export class ChatStore {
   readonly owner;
+  readonly threads: ChatThreads;
+  readonly actions: ChatActions;
   constructor(
     private readonly db: Database,
     private readonly keyring: Keyring,
   ) {
     this.owner = requireOwnerRuntime(db);
+    this.threads = new ChatThreads(db, keyring, this.owner);
+    this.actions = new ChatActions(db, keyring, this.owner);
   }
 
   private get snapshot(): OwnerStateSnapshot {
@@ -82,16 +90,16 @@ export class ChatStore {
     return this.owner.state.snapshot();
   }
   private seal(value: unknown): string {
-    return encrypt(JSON.stringify(value), this.keyring);
+    return seal(value, this.keyring);
   }
   private open<T>(sealed: string): T {
-    return JSON.parse(decrypt(sealed, this.keyring)) as T;
+    return unseal<T>(sealed, this.keyring);
   }
 
   // --- the module and its users
 
   enabled(snapshot = this.snapshot): boolean {
-    return snapshot.setting('api_disabled') !== '1' && isTruthyFlagValue(snapshot.setting(CHAT_ENABLED_FLAG), false);
+    return snapshot.setting('api_disabled') !== '1' && isTruthyFlagValue(snapshot.setting(CHAT_ENABLED_FLAG), true);
   }
   /** Whether this user may have answers written right now. */
   allowed(userId: number, snapshot = this.snapshot): boolean {
@@ -124,6 +132,8 @@ export class ChatStore {
       created_at: row.createdAt,
       updated_at: row.updatedAt,
       running: this.snapshot.table('chatRuns').by('conversationId', row.id).length > 0,
+      unread: row.unread === 1,
+      waiting_for: this.threads.waitingFor(row.id),
     };
   }
   async list(userId: number, filter: { archived: boolean; query: string; cursor: number }) {
@@ -148,7 +158,7 @@ export class ChatStore {
       const now = nowIso();
       const row: typeof chatConversations.$inferSelect = {
         id, userId, titleEnc: this.seal('New chat'), titleSource: 'auto', selection, pinned: 0, archivedAt: null,
-        headMessageId: null, lastAccountId: null, createdAt: now, updatedAt: now,
+        headMessageId: null, lastAccountId: null, createdAt: now, updatedAt: now, webSearch: 1, unread: 0, autoTurns: 0,
       };
       await mutateOwnerState(this.owner, {
         kind: 'chat.create',
@@ -206,7 +216,8 @@ export class ChatStore {
       payload: { userId, id },
       prepare: (c) => {
         this.conversation(userId, id, c.draft);
-        for (const run of [...c.draft.table('chatRuns').by('conversationId', id)]) stageDelete(c, 'chatRuns', run.id);
+        for (const table of ['chatRuns', 'chatThreads', 'chatArrivals', 'chatActions'] as const)
+          for (const row of [...c.draft.table(table).by('conversationId', id)]) stageDelete(c, table, row.id);
         for (const file of [...c.draft.table('chatFiles').by('conversationId', id)]) {
           files.push(file.id);
           stageDelete(c, 'chatFiles', file.id);
@@ -234,19 +245,25 @@ export class ChatStore {
     const rows = await this.db.select().from(chatMessages).where(inArray(chatMessages.id, [...ids]));
     return new Map(rows.map(({ bodyEnc, ...row }) => [row.id, { ...row, body: this.open<MessageBody>(bodyEnc) }]));
   }
-  private messageView(row: StoredMessage, nodes: ReadonlyMap<string, Node>): MessageView {
+  /** A card is stored as it was prepared; its state is the row's. */
+  private async cards(rows: Iterable<StoredMessage>): Promise<ReadonlyMap<string, StoredAction>> {
+    for (const row of rows) if (row.body.parts.some((part) => part.type === 'action')) return this.actions.of(row.conversationId);
+    return new Map();
+  }
+  private messageView(row: StoredMessage, nodes: ReadonlyMap<string, Node>, cards: ReadonlyMap<string, StoredAction>): MessageView {
     return {
       id: row.id,
       parent_id: row.parentId,
-      role: row.role as MessageView['role'],
+      role: row.role as MessageRole,
       created_at: row.createdAt,
       status: row.status as MessageStatus,
-      parts: row.body.parts,
+      parts: row.body.parts.map((part) => (part.type === 'action' ? { type: 'action', action: cards.get(part.action.id)?.action ?? part.action } : part)),
       files: row.body.files,
       selection: isEngine(row.engine) && row.model ? { engine: row.engine, model: row.model, effort: row.effort } : null,
       usage: row.body.usage,
       error: row.body.error,
       siblings: [...nodes.values()].filter((node) => node.parentId === row.parentId).sort(byAge).map((node) => node.id),
+      from: row.body.from ?? null,
     };
   }
   /** The messages from the root to `head`, opened. */
@@ -260,12 +277,13 @@ export class ChatStore {
     const nodes = await this.nodes(id);
     const path = branchOf(nodes, row.headMessageId);
     const rows = await this.load(path.map((node) => node.id));
+    const cards = await this.cards(rows.values());
     const run = this.snapshot.table('chatRuns').by('conversationId', id)[0];
     return {
       conversation: await this.head(userId, id),
       messages: path.flatMap((node) => {
         const message = rows.get(node.id);
-        return message ? [this.messageView(message, nodes)] : [];
+        return message ? [this.messageView(message, nodes, cards)] : [];
       }),
       run: run ? runView(run) : null,
     };
@@ -273,7 +291,7 @@ export class ChatStore {
   async message(userId: number, id: string): Promise<MessageView> {
     const row = (await this.load([id])).get(id);
     if (!row || row.userId !== userId) throw new NotFoundError('Message not found');
-    return this.messageView(row, await this.nodes(row.conversationId));
+    return this.messageView(row, await this.nodes(row.conversationId), await this.cards([row]));
   }
   async show(userId: number, id: string, messageId: string) {
     this.conversation(userId, id);
@@ -316,8 +334,9 @@ export class ChatStore {
     const before = await this.delivered(userId, input.client_message_id);
     if (before) return this.receipt(userId, before.answer.id, before.question.id);
     const nodes = await this.nodes(id);
-    if (input.parent_id !== null && nodes.get(input.parent_id)?.role !== 'assistant')
+    if (input.parent_id !== null && !['assistant', 'agent'].includes(nodes.get(input.parent_id)?.role ?? ''))
       throw new ValidationError('A message follows an answer', { param: 'parent_id' });
+    const parentId = this.afterAgents(nodes, input.parent_id, this.conversation(userId, id).headMessageId);
     const files = await this.files(userId, input.files);
     const questionId = randomUUID(), answerId = randomUUID();
     const first = nodes.size === 0;
@@ -334,7 +353,7 @@ export class ChatStore {
         }
         const now = this.stageRun(c, userId, id, answerId, input);
         this.stageMessage(c, {
-          id: questionId, conversationId: id, userId, parentId: input.parent_id, role: 'user', status: 'complete',
+          id: questionId, conversationId: id, userId, parentId, role: 'user', status: 'complete',
           clientMessageId: input.client_message_id, createdAt: now,
           body: { ...EMPTY, parts: input.text ? [{ type: 'text', text: input.text }] : [], files },
         });
@@ -348,6 +367,11 @@ export class ChatStore {
     });
     return this.receipt(userId, answerId, questionId);
   }
+  /** An agent message may have come in while the user was writing: the question follows it. */
+  private afterAgents(nodes: ReadonlyMap<string, Node>, parentId: string | null, head: string | null): string | null {
+    const shown = branchOf(nodes, head), later = shown.slice(shown.findIndex((node) => node.id === parentId) + 1);
+    return later.length && (parentId === null || later.length < shown.length) && later.every((node) => node.role === 'agent') ? head : parentId;
+  }
   /** Another answer to the question that `messageId` answered (or is). */
   async retry(userId: number, id: string, messageId: string, input: RetryInput) {
     this.conversation(userId, id);
@@ -356,7 +380,7 @@ export class ChatStore {
     const nodes = await this.nodes(id);
     const target = nodes.get(messageId);
     const question = target?.role === 'assistant' && target.parentId ? nodes.get(target.parentId) : target;
-    if (!question || question.role !== 'user') throw new NotFoundError('Message not found');
+    if (!question || question.role === 'assistant') throw new NotFoundError('Message not found');
     const answerId = randomUUID();
     await mutateOwnerState(this.owner, {
       kind: 'chat.retry',
@@ -372,8 +396,11 @@ export class ChatStore {
     });
     return this.receipt(userId, answerId);
   }
-  private stageRun(c: OwnerMutationContext, userId: number, id: string, answerId: string, input: Pick<SendInput, 'client_message_id' | 'selection' | 'web_search'>): string {
-    this.conversation(userId, id, c.draft);
+  private stageRun(
+    c: OwnerMutationContext, userId: number, id: string, answerId: string,
+    input: Pick<SendInput, 'client_message_id' | 'selection' | 'web_search'>, automatic = false,
+  ): string {
+    const conversation = this.conversation(userId, id, c.draft);
     const runs = c.draft.table('chatRuns');
     if (runs.by('conversationId', id).length) throw runActive();
     if (runs.by('userId', userId).length >= MAX_RUNS_PER_USER)
@@ -385,7 +412,10 @@ export class ChatStore {
     };
     c.draft.upsert('chatRuns', run);
     c.write((tx) => tx.insert(chatRuns).values(run));
-    stageUpdate(c, 'chatConversations', id, { headMessageId: answerId, selection: input.selection, updatedAt: now });
+    stageUpdate(c, 'chatConversations', id, {
+      headMessageId: answerId, selection: input.selection, updatedAt: now, webSearch: run.webSearch,
+      ...(automatic ? { unread: 1, autoTurns: conversation.autoTurns + 1 } : { unread: 0, autoTurns: 0 }),
+    });
     return now;
   }
   private stageMessage(
@@ -406,6 +436,69 @@ export class ChatStore {
       answer,
       run: run ? runView(run) : { id: answerId, message_id: answerId, status: 'running' as const, started_at: answer.created_at },
     };
+  }
+
+  // --- agent messages
+
+  /** Conversations where an agent message waits and no answer is being written. */
+  due(snapshot = this.snapshot): Array<{ conversationId: string; revision: string }> {
+    const waiting = Map.groupBy(snapshot.table('chatArrivals').all(), (row) => row.conversationId);
+    const runs = snapshot.table('chatRuns');
+    return [...waiting].flatMap(([conversationId, rows]) => {
+      if (runs.by('conversationId', conversationId).length) return [];
+      // At the user's limit of answers it waits, so that its own answer is not lost.
+      if (rows.some((row) => row.wantsAnswer === 1) && runs.by('userId', rows[0]!.userId).length >= MAX_RUNS_PER_USER) return [];
+      return [{ conversationId, revision: rows.map((row) => row.id).join() }];
+    });
+  }
+  /** Puts what waits at the end of the branch on show and, when one of them asks for it, starts the answer. */
+  async place(conversationId: string): Promise<{ userId: number } | null> {
+    const waiting = await this.threads.waiting(conversationId);
+    let placed: { userId: number } | null = null;
+    await mutateOwnerState(this.owner, {
+      kind: 'chat.place',
+      payload: { id: conversationId },
+      prepare: (c) => {
+        placed = null;
+        const arrivals = waiting.filter((row) => c.draft.table('chatArrivals').has(row.id));
+        const conversation = c.draft.table('chatConversations').get(conversationId);
+        const runs = c.draft.table('chatRuns');
+        if (!arrivals.length || !conversation || runs.by('conversationId', conversationId).length) return null;
+        const { userId, selection } = conversation, now = nowIso();
+        let parentId = conversation.headMessageId;
+        for (const { id, from, text } of arrivals) {
+          this.stageMessage(c, {
+            id, conversationId, userId, parentId, role: 'agent', status: 'complete', clientMessageId: null, createdAt: now,
+            body: { ...EMPTY, parts: [{ type: 'text', text }], from },
+          });
+          stageDelete(c, 'chatArrivals', id);
+          parentId = id;
+        }
+        stageUpdate(c, 'chatConversations', conversationId, { headMessageId: parentId, unread: 1, updatedAt: now });
+        placed = { userId };
+        const answers = arrivals.some((row) => row.wantsAnswer) && selection && conversation.autoTurns < MAX_AUTO_TURNS && runs.by('userId', userId).length < MAX_RUNS_PER_USER;
+        if (!answers) return null;
+        const answerId = randomUUID(), clientMessageId = randomUUID();
+        this.stageRun(c, userId, conversationId, answerId, { client_message_id: clientMessageId, selection, web_search: conversation.webSearch === 1 }, true);
+        this.stageMessage(c, {
+          id: answerId, conversationId, userId, parentId, role: 'assistant', status: 'running', clientMessageId: null, createdAt: now, body: EMPTY, selection,
+        });
+        return null;
+      },
+    });
+    return placed;
+  }
+  async seen(userId: number, id: string): Promise<void> {
+    if (this.conversation(userId, id).unread === 0) return;
+    await mutateOwnerState(this.owner, {
+      kind: 'chat.seen',
+      payload: { userId, id },
+      prepare: (c) => {
+        this.conversation(userId, id, c.draft);
+        stageUpdate(c, 'chatConversations', id, { unread: 0 });
+        return null;
+      },
+    });
   }
 
   // --- runs
@@ -531,21 +624,27 @@ export class ChatStore {
     const rows = await this.db.select().from(chatMemories).where(eq(chatMemories.userId, userId)).orderBy(asc(chatMemories.createdAt), asc(chatMemories.id));
     return rows.map((row) => ({ id: row.id, text: this.open<string>(row.textEnc), source: row.source, created_at: row.createdAt }));
   }
-  async remember(userId: number, text: string, source: 'chat' | 'user'): Promise<string> {
-    const now = nowIso();
-    const row: typeof chatMemories.$inferSelect = { id: randomUUID(), userId, textEnc: this.seal(text), source, createdAt: now, updatedAt: now };
+  /** Saves what is not known yet, all of it or nothing. Returns how many were new. */
+  async remember(userId: number, facts: readonly string[], source: 'chat' | 'user'): Promise<number> {
+    const known = new Set((await this.memories(userId)).map((memory) => memory.text));
+    const fresh = [...new Set(facts)].filter((text) => !known.has(text)), start = Date.now();
+    if (!fresh.length) return 0;
+    const rows = fresh.map((text, index): typeof chatMemories.$inferSelect => {
+      const now = new Date(start + index).toISOString(); // The order they were given in.
+      return { id: randomUUID(), userId, textEnc: this.seal(text), source, createdAt: now, updatedAt: now };
+    });
     await mutateOwnerState(this.owner, {
       kind: 'chat.memory.add',
-      payload: { userId, id: row.id },
+      payload: { userId, ids: rows.map((row) => row.id) },
       prepare: (c) => {
-        if (c.draft.table('chatMemories').by('userId', userId).length >= MAX_MEMORIES)
-          throw new ConflictError(`The memory holds ${MAX_MEMORIES} entries; remove one first`, 'chat_memory_full');
-        c.draft.upsert('chatMemories', row);
-        c.write((tx) => tx.insert(chatMemories).values(row));
+        const free = MAX_MEMORIES - c.draft.table('chatMemories').by('userId', userId).length;
+        if (rows.length > free) throw new ConflictError(`The memory holds ${MAX_MEMORIES} entries and has room for ${Math.max(0, free)} more`, 'chat_memory_full');
+        for (const row of rows) c.draft.upsert('chatMemories', row);
+        c.write((tx) => tx.insert(chatMemories).values(rows));
         return null;
       },
     });
-    return row.id;
+    return rows.length;
   }
   async rewriteMemory(userId: number, id: string, text: string): Promise<void> {
     await this.memoryChange(userId, id, (c) => stageUpdate(c, 'chatMemories', id, { textEnc: this.seal(text), updatedAt: nowIso() }));
