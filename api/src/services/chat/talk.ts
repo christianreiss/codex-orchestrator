@@ -55,6 +55,8 @@ export class Talk {
   private unsubscribe = () => {};
   /** One sentence after another, also when the second comes while the first is being sent. */
   private sending: Promise<void> = Promise.resolve();
+  /** What was said and is not sent yet. */
+  private unsent = 0;
   private next: { id: number; rate: number } | undefined;
 
   constructor(
@@ -147,6 +149,7 @@ export class Talk {
         this.browser.json(event);
         if (!event.final || this.start.mode !== 'talk') return;
         this.interrupt();
+        this.unsent += 1;
         this.sending = this.sending.then(() => this.ask(event.text)).catch((error) => this.trouble(error));
     }
   }
@@ -160,6 +163,7 @@ export class Talk {
   }
   private async ask(text: string): Promise<void> {
     const { start, chat, userId } = this;
+    this.unsent -= 1;
     if (start.mode !== 'talk' || this.closed) return;
     // Speaking over an answer ends it; the store takes one at a time.
     await chat.stopConversation(start.conversation_id);
@@ -181,6 +185,8 @@ export class Talk {
   private follow(runId: string): void {
     if (this.followed.has(runId) || this.closed) return;
     this.followed.add(runId);
+    // The user has gone on speaking: only the answer to their last words is worth hearing.
+    if (this.unsent) return;
     this.unfollow();
     const sentences = new Sentences(), { epoch } = this;
     let written = '';

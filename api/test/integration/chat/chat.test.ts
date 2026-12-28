@@ -1428,6 +1428,8 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       heard({ type: 'heard', text: 'Und zwei.', final: true });
       await talk.seen('end');
       expect(talk.events.filter((event) => event.type === 'error')).toEqual([]);
+      // Only the answer to the last words is spoken.
+      expect(talk.events.filter((event) => event.type === 'answer')).toHaveLength(1);
       const { messages } = (await call('GET', `/conversations/${id}`)).data as { messages: MessageView[] };
       expect(messages.filter((message) => message.role === 'user').map(text)).toEqual(['Eins.', 'Und zwei.']);
     });
