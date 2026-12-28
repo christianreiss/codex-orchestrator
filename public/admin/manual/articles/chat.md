@@ -3,7 +3,7 @@ title: Chat
 section: Work
 order: 170
 summary: Iris Chat, a general assistant with its own conversations and memory: asking, files, models, and what it remembers.
-sources: frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte
+sources: frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte
 ---
 
 **Iris Chat** is a general assistant beside the console. It answers on the
@@ -20,8 +20,9 @@ Write below and press **Enter**; **Shift+Enter** adds a line. On a touch screen
 Enter adds a line and the arrow sends. **Stop** ends a running answer and keeps
 what was written.
 
-- **Files:** the paperclip, paste or drop. Images, PDF and text files, within
-  the limits the page names when one is too large.
+- **Files:** the paperclip, paste or drop, several at once. Any kind of file
+  while the server can run code; otherwise images, PDF and text files. The page
+  says when one is too large.
 - **Search:** lets the model search the web. The sources stand under the answer.
 - **Model:** choose engine, model and effort next to the field. You can change
   them in the middle of a conversation.
@@ -52,6 +53,36 @@ Giving an agent a task, starting an agent and saving shared knowledge happen onl
 after you say so. The chat shows a card with the details and the exact text; the
 named button does it, **Decline** does not. A card can be decided for 24 hours.
 What became of it stands on the card.
+
+## Research
+
+For a question that takes real digging, switch on **Research** before you send.
+The chat plans up to six questions, searches them, reads the pages and writes a
+report with numbered sources as a document beside the conversation. Only pages it
+opened count as sources. This takes several minutes, goes on when you close the
+page, and can be stopped. The switch applies to one message.
+
+## Files and programs
+
+The chat can run Python, JavaScript and Bash on the files of a conversation, in
+an isolated place without network access. "Ran a program" opens to the code and
+what it printed. Files it makes stand in the answer: a chart as a picture, the
+others as cards. Select one for a preview (pictures, tables with their sheets,
+pages, text) or download it; **Download all** takes every file of an answer.
+
+## Documents
+
+A longer text, a page, a small app or a drawing opens beside the conversation,
+on a phone over it. There you can switch between preview and source, look at
+earlier versions and **Restore** one, edit and save, copy and download (text
+documents also as Word or PDF). If the document changed while you were editing,
+your text stays and you can load the new version.
+
+A page or app runs in a closed frame that reaches neither Iris nor the network.
+After a web page, a search or an agent had a say in the conversation it starts
+only when you press **Start preview**.
+
+The files button at the top lists all documents and files of the conversation.
 
 ## Conversations
 

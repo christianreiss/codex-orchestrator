@@ -3145,6 +3145,8 @@ export const chatRuns = mysqlTable('chat_runs', {
   status: varchar('status', { length: 16 }).notNull(),
   webSearch: tinyint('web_search').notNull().default(1),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
+  /** 0237: `chat` or `research`; a research goes on after a restart. */
+  mode: varchar('mode', { length: 16 }).notNull().default('chat'),
 }, t => [index('idx_chat_runs_conversation').on(t.conversationId)]);
 /** The bytes are under DATA_ROOT/chat/<id>. */
 export const chatFiles = mysqlTable('chat_files', {
@@ -3218,6 +3220,27 @@ export const chatActions = mysqlTable('chat_actions', {
   expiresAt: varchar('expires_at', { length: 100 }).notNull(),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
 }, t => [index('idx_chat_actions_conversation').on(t.conversationId)]);
+/** 0236: a text, page, app or drawing beside a conversation; `version` is the newest. */
+export const chatDocuments = mysqlTable('chat_documents', {
+  id: char('id', { length: 36 }).primaryKey(),
+  conversationId: char('conversation_id', { length: 36 }).notNull(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 16 }).notNull(),
+  language: varchar('language', { length: 32 }),
+  titleEnc: longtext('title_enc').notNull(),
+  version: int('version', { unsigned: true }).notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_documents_conversation').on(t.conversationId)]);
+export const chatDocumentVersions = mysqlTable('chat_document_versions', {
+  documentId: char('document_id', { length: 36 }).notNull(),
+  version: int('version', { unsigned: true }).notNull(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  author: varchar('author', { length: 16 }).notNull(),
+  trusted: tinyint('trusted').notNull(),
+  contentEnc: longtext('content_enc').notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+}, t => [primaryKey({ columns: [t.documentId, t.version] }), index('idx_chat_document_versions_user').on(t.userId)]);
 
 // Durable home/engine fence; retained until the owning local journal finishes.
 export const sessionHousekeepingReservations = mysqlTable('session_housekeeping_reservations', {

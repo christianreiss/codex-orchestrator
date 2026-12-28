@@ -668,7 +668,7 @@ step_prereqs() {
     fatal "Docker Compose v2 is required (install the compose plugin; the legacy docker-compose binary will not do)"
   fi
 
-  # media-worker, auth-login and chat-runner are limited to 2 CPUs, and Docker refuses a
+  # media-worker, auth-login, chat-runner and chat-sandbox are limited to 2 CPUs, and Docker refuses a
   # limit above the host's count: say so now, not after the image builds.
   local cpus mem_kb
   cpus="$(nproc 2>/dev/null || true)"
@@ -1173,7 +1173,7 @@ step_schema() {
 }
 
 step_apptier() {
-  (( DRY_RUN )) && { step_skipped "would start api, media-worker, slop-worker, auth-login, chat-runner and configured caddy"; return 0; }
+  (( DRY_RUN )) && { step_skipped "would start api, media-worker, slop-worker, auth-login, chat-runner, chat-sandbox and configured caddy"; return 0; }
   if [[ -z "$OWNER_CUTOVER_DIR" ]]; then
     instance_compose_init
     owner_cutover_prepare || fatal "writer quiescence failed"
@@ -1186,7 +1186,8 @@ step_apptier() {
   compose "${up[@]}" "${services[@]}" >&2 ||
     fatal "the API or a worker did not become healthy; check \`docker compose logs api media-worker slop-worker\`"
   # Optional: without auth-login only "Sign in here" on the Accounts page is
-  # missing, without chat-runner only the chat.
+  # missing, without chat-runner only the chat, without chat-sandbox only its
+  # files and programs.
   local login="" optional_up=(up -d)
   [[ " ${up[*]} " != *" --wait "* ]] || optional_up+=(--wait --wait-timeout 120)
   info "starting auth-login"
@@ -1195,6 +1196,9 @@ step_apptier() {
   info "starting chat-runner"
   compose "${optional_up[@]}" chat-runner >&2 ||
     warn "chat-runner did not become healthy; the chat cannot answer until it does. \`docker compose logs chat-runner\`"
+  info "starting chat-sandbox"
+  compose "${optional_up[@]}" chat-sandbox >&2 ||
+    warn "chat-sandbox did not become healthy; the chat reads only images, PDF and text and runs no programs until it does. \`docker compose logs chat-sandbox\`"
   # Provider usage deadlines run inside the API owner.
   step_done "api healthy$login"
 }
@@ -1355,7 +1359,7 @@ run_checks() {
 # ─── doctor ──────────────────────────────────────────────────────────────────
 
 # The API names its own failing checks; the other containers are only visible
-# from here. auth-login and chat-runner are optional, so their absence is a warning.
+# from here. auth-login, chat-runner and chat-sandbox are optional, so their absence is a warning.
 check_containers() {
   local services service id state level broken=0
   services="$(compose config --services 2>/dev/null)" || { fail "docker compose cannot read the configuration"; return 1; }
@@ -1367,7 +1371,7 @@ check_containers() {
       state="$(docker inspect --format '{{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' "$id" 2>/dev/null || echo unknown)"
     case "$state" in "running healthy"|running) good "container $service"; continue ;; esac
     level=fail
-    if [[ "$service" == auth-login || "$service" == chat-runner ]]; then level=warn; else broken=1; fi
+    if [[ "$service" == auth-login || "$service" == chat-runner || "$service" == chat-sandbox ]]; then level=warn; else broken=1; fi
     "$level" "container $service is $state — \`docker compose logs $service\`, then \`bin/orchestrator start\`"
   done
   return "$broken"

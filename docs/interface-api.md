@@ -6997,7 +6997,12 @@ answers 503 `chat_disabled`. A conversation, message, file or memory of somebody
 | `POST /admin/chat/actions/:id/decision` | `{approve}`: decides a card and returns it. The first decision counts; an approval also needs the capability of what it does (`agent_messaging.manage`, `memory.write`), and is recorded as `chat.action`. |
 | `GET /admin/chat/runs/:id/events` | The answer as server-sent events; continues after `Last-Event-ID`. |
 | `POST /admin/chat/runs/:id/stop` | Ends it; the text so far stays. |
-| `POST /admin/chat/files`, `GET /admin/chat/files/:id`, `DELETE /admin/chat/files/:id` | Raw body up to 30 MiB, `?name=`; download; discard before sending. |
+| `POST /admin/chat/files`, `GET /admin/chat/files/:id`, `DELETE /admin/chat/files/:id` | Raw body up to 30 MiB of any type while `chat-sandbox` answers, otherwise images, PDF and text (409 `chat_file_type`), `?name=`; download; discard before sending. |
+| `GET /admin/chat/files/:id/preview`, `GET /admin/chat/files/:id/pages/:page` | What a file shows: a table, pages as PNG, text; drawn by `chat-sandbox`. |
+| `GET /admin/chat/conversations/:id/files.zip` | Files the assistant made, `?message=` for those of one answer. |
+| `GET /admin/chat/documents/:id`, `PUT /admin/chat/documents/:id` | A document beside the chat, `?version=`; the user's change is a new version, 409 `chat_document_changed` when somebody was faster. |
+| `GET /admin/chat/documents/:id/view` | Its isolated preview, for the console's own frame only: opaque origin, no network, no cookie. |
+| `GET /admin/chat/documents/:id/download` | `?format=source`, for a text also `docx` and `pdf`. |
 | `GET /admin/chat/memories`, `POST /admin/chat/memories`, `PATCH /admin/chat/memories/:id`, `DELETE /admin/chat/memories/:id` | What the chat remembers about the caller; every change returns the list. |
 | `GET /admin/chat/settings`, `PUT /admin/chat/settings` | `{instructions, memory_enabled, selection}`. |
 | `GET /chat`, `GET /chat/:id` | The short address: 302 to `/admin/chat` and `/admin/chat/:id`. |

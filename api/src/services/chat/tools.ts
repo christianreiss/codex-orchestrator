@@ -13,15 +13,19 @@ import { sha256Hex } from '../../security/hash.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
 import type { ActionDraft } from './actions.js';
 import type { ChatAgents } from './agents.js';
-import { MAX_ASKS, MAX_CARDS, MAX_FACTS, MEMORY_CHARS, type Action } from './contracts.js';
+import { DOCUMENT_CHARS, DOCUMENT_KINDS, MAX_ASKS, MAX_CARDS, MAX_FACTS, MAX_PROGRAMS, MEMORY_CHARS, type DocumentRef, type Part } from './contracts.js';
+import { applyEdits, type ChatDocuments } from './documents.js';
 import type { ChatKnowledge } from './knowledge.js';
 import type { ChatRunner } from './runner.js';
 import type { ChatStore } from './store.js';
+import type { ChatWorkspace } from './workspace.js';
 
 export interface ToolSession {
   /** The answer being written: its run, conversation and user. */
   answer: { id: string; conversationId: string; userId: number };
   memory: boolean;
+  /** The sandbox answers. */
+  code: boolean;
   signal: AbortSignal;
   /** Addresses the user or an agent wrote, a search returned or an opened page linked to (`linkKey`). */
   links: Set<string>;
@@ -31,10 +35,19 @@ export interface ToolSession {
   foreign: boolean;
   asked: number;
   cards: number;
-  show(action: Action): void;
+  programs: number;
+  /** Only these tools, for a turn beside the conversation. */
+  only?: readonly string[];
+  /** Pages this turn opened with their text, by `linkKey`; kept for a research, which checks quotes against them. */
+  opened?: Map<string, { url: string; title: string; text: string }>;
+  onOpen?(): void;
+  /** What each program printed, by its code; the live answer shows it. */
+  outputs: Map<string, string>;
+  show(part: Extract<Part, { type: 'action' | 'file' | 'document' }>): void;
 }
 export interface ToolResult {
   text: string;
+  images?: Array<{ data: Buffer; type: string }>;
   isError?: boolean;
 }
 
@@ -96,8 +109,10 @@ export class ChatTools {
     private readonly runner: ChatRunner,
     private readonly agents: ChatAgents,
     knowledge: ChatKnowledge,
+    private readonly workspace: ChatWorkspace,
+    private readonly documents: ChatDocuments,
   ) {
-    const memory = (session: ToolSession) => session.memory, bus = () => agents.enabled();
+    const memory = (session: ToolSession) => session.memory, bus = () => agents.enabled(), code = (session: ToolSession) => session.code;
     this.tools = {
       open_page: tool({
         description: 'Read a web page (HTML, text or PDF) as text. Only addresses from the user, from a search in this conversation, or linked on a page opened here.',
@@ -107,6 +122,62 @@ export class ChatTools {
           return host ? `Read ${host.replace(/^www\./, '')}` : 'Read a page';
         },
         run: ({ url }, session) => this.openPage(session, url),
+      }),
+      run_code: tool({
+        description: 'Run a program in a closed sandbox. The working directory holds the files of this conversation; files the program writes there go to the user.',
+        input: z.object({ language: z.enum(['python', 'javascript', 'bash']), code: z.string().min(1).max(200_000) }).strict(),
+        on: code,
+        label: () => 'Ran a program',
+        run: ({ language, code }, session) => this.runCode(session, language, code),
+      }),
+      view_file: tool({
+        description: 'Look at a file of this conversation as an image: a picture, or pages of a PDF, document, spreadsheet or presentation.',
+        input: z.object({ name: line(200), page: z.number().int().min(1).optional().describe('First page to show; up to 4 are shown') }).strict(),
+        on: code,
+        label: ({ name }) => `Looked at ${short(name)}`,
+        run: ({ name, page }, session) => this.viewFile(session, name, page ?? 1),
+      }),
+      read_file: tool({
+        description: 'Read the text of a file of this conversation, for what did not fit into the message.',
+        input: z.object({ name: line(200), offset: z.number().int().min(0).optional() }).strict(),
+        on: code,
+        label: ({ name }) => `Read ${short(name)}`,
+        run: ({ name, offset }, session) => this.readFile(session, name, offset ?? 0),
+      }),
+      write_document: tool({
+        description: 'Write a new document beside the conversation. Returns its id.',
+        input: z.object({
+          title: line(200), kind: z.enum(DOCUMENT_KINDS), language: z.string().trim().max(32).optional().describe('For kind code: the language'),
+          content: z.string().min(1).max(DOCUMENT_CHARS),
+        }).strict(),
+        label: ({ title }) => `Wrote ${short(title) || 'a document'}`,
+        run: async ({ title, kind, language, content }, session) => {
+          const document = await documents.create(session.answer, { title, kind, language: language || null, content, trusted: !session.foreign });
+          return this.shown(session, document);
+        },
+      }),
+      edit_document: tool({
+        description: 'Change a document: replace exact pieces of its text, or all of it with content.',
+        input: z.object({
+          id: line(36), edits: z.array(z.object({ old_text: z.string().min(1), new_text: z.string() }).strict()).max(50).optional(),
+          content: z.string().min(1).max(DOCUMENT_CHARS).optional(), title: line(200).optional(),
+        }).strict().refine((value) => !!value.edits?.length !== !!value.content, { message: 'Give either edits or content' }),
+        label: () => 'Changed a document',
+        run: async ({ id, edits, content, title }, session) => {
+          const { id: documentId } = await documents.find(session.answer, id), before = await documents.get(session.answer.userId, documentId);
+          const next = content ?? applyEdits(before.content, edits ?? []);
+          return this.shown(session, await documents.change(session.answer.userId, documentId, before.version, 'assistant', { content: next, title, trusted: !session.foreign }));
+        },
+      }),
+      read_document: tool({
+        description: 'Read a document of this conversation as it is now.',
+        input: z.object({ id: line(36), offset: z.number().int().min(0).optional() }).strict(),
+        label: () => 'Read a document',
+        run: async ({ id, offset = 0 }, session) => {
+          const { id: documentId } = await documents.find(session.answer, id), { title, version, content } = await documents.get(session.answer.userId, documentId);
+          const end = Math.min(content.length, offset + RESULT_CHARS);
+          return { text: `${title}, version ${version}\n\n${content.slice(offset, end)}${end < content.length ? `\n\n(Goes on at offset ${end} of ${content.length}.)` : ''}` };
+        },
       }),
       remember: tool({
         description: 'Save lasting facts or preferences of the user for later conversations. Several at once in one call.',
@@ -249,10 +320,11 @@ export class ChatTools {
   session(token: string): ToolSession | undefined {
     return token ? this.sessions.get(sha256Hex(token)) : undefined;
   }
-  names(session: Pick<ToolSession, 'memory'> & { answer: { userId: number } }): string[] {
+  names(session: Pick<ToolSession, 'memory' | 'code' | 'only'> & { answer: { userId: number } }): string[] {
     const role = this.store.owner.state.snapshot().table('adminUsers').get(session.answer.userId)?.accessLevel ?? '';
     return Object.keys(this.tools).filter((name) => {
       const { needs, on } = this.tools[name]!;
+      if (session.only && !session.only.includes(name)) return false;
       return (!needs || roleHasCapability(role, needs)) && (on?.(session as ToolSession) ?? true);
     });
   }
@@ -293,7 +365,52 @@ export class ChatTools {
     if ('error' in page) return refuse(page.error);
     const final = linkKey(page.url);
     for (const link of [...(final ? [final] : []), ...linksIn(page.text)]) session.links.add(link);
+    if (session.opened) {
+      // Asked for under one address, answered from another: both name it.
+      for (const name of [key, final]) if (name) session.opened.set(name, page);
+      session.onOpen?.();
+    }
     return { text: `Address: ${page.url}\nTitle: ${page.title}\n\n${page.text}${page.truncated ? '\n\n(The page goes on; only its beginning is shown.)' : ''}` };
+  }
+  private shown(session: ToolSession, document: DocumentRef): ToolResult {
+    session.show({ type: 'document', document });
+    return { text: `The user sees "${document.title}" now, id ${document.id.slice(0, 8)}, version ${document.version}.` };
+  }
+  private async runCode(session: ToolSession, language: string, code: string): Promise<ToolResult> {
+    if (session.programs >= MAX_PROGRAMS) return refuse(`One answer can run at most ${MAX_PROGRAMS} programs.`);
+    session.programs++;
+    const result = await this.workspace.run(session.answer, language, code, session.signal);
+    if (result.error) return refuse('The sandbox could not run this program.');
+    for (const file of result.made) session.show({ type: 'file', file });
+    const printed = [result.stdout, result.stderr && `[stderr]\n${result.stderr}`].filter(Boolean).join('\n').trim();
+    session.outputs.set(code.slice(0, 40_000), printed.slice(0, 20_000));
+    const notes = [
+      result.timed_out ? 'Stopped after 120 seconds.' : result.exit_code !== 0 ? `Ended with exit code ${result.exit_code}.` : '',
+      result.made.length ? `Files given to the user: ${result.made.map((file) => file.name).join(', ')}` : '',
+      result.skipped.length ? `Left out, too many or too large: ${result.skipped.join(', ')}` : '',
+    ].filter(Boolean);
+    return { text: [printed.slice(0, RESULT_CHARS) || (notes.length ? '' : 'The program printed nothing.'), ...notes].filter(Boolean).join('\n\n'), isError: result.timed_out || result.exit_code !== 0 };
+  }
+  private async viewFile(session: ToolSession, name: string, first: number): Promise<ToolResult> {
+    const file = await this.workspace.find(session.answer, name);
+    if (file.kind === 'image') return { text: file.name, images: [{ data: await this.workspace.read(file), type: file.media_type }] };
+    const images: Array<{ data: Buffer; type: string }> = [];
+    let count = 0;
+    for (let page = first; page < first + 4; page++) {
+      const drawn = await this.workspace.page(file, page);
+      if (!drawn) break;
+      count = drawn.count;
+      images.push({ data: drawn.bytes, type: 'image/png' });
+      if (page >= count) break;
+    }
+    if (!images.length) return refuse(count ? 'There is no such page.' : 'This file cannot be shown as an image.');
+    return { text: `${file.name}: page ${first}${images.length > 1 ? ` to ${first + images.length - 1}` : ''} of ${count}`, images };
+  }
+  private async readFile(session: ToolSession, name: string, offset: number): Promise<ToolResult> {
+    const file = await this.workspace.find(session.answer, name), text = await this.workspace.text(file);
+    if (text === null) return refuse('This file has no text. A program can work with it.');
+    const end = Math.min(text.length, offset + RESULT_CHARS);
+    return { text: `${text.slice(offset, end)}${end < text.length ? `\n\n(Goes on at offset ${end} of ${text.length}.)` : ''}` };
   }
   private async remember(session: ToolSession, facts: string[]): Promise<ToolResult> {
     // A page or an agent must not be able to write into every later conversation.
@@ -330,7 +447,7 @@ export class ChatTools {
   private async card(session: ToolSession, draft: ActionDraft): Promise<ToolResult> {
     if (session.cards >= MAX_CARDS) return refuse(`One answer can prepare at most ${MAX_CARDS} cards.`);
     session.cards++;
-    session.show(await this.store.actions.add(session.answer, draft));
+    session.show({ type: 'action', action: await this.store.actions.add(session.answer, draft) });
     return { text: 'The user sees the card now. Nothing has happened yet: they decide, also after your answer, and you learn it with the next message. Do not repeat the text of the card.' };
   }
 }
@@ -349,7 +466,8 @@ export async function answerMcp(tools: ChatTools, session: ToolSession, message:
       return reply({ tools: tools.list(session) });
     case 'tools/call': {
       const result = await tools.call(session, String(call.params?.name ?? ''), call.params?.arguments ?? {}).catch(() => refuse('The tool failed.'));
-      return reply({ content: [{ type: 'text', text: result.text }], isError: result.isError === true });
+      const images = (result.images ?? []).map(({ data, type }) => ({ type: 'image', data: data.toString('base64'), mimeType: type }));
+      return reply({ content: [{ type: 'text', text: result.text }, ...images], isError: result.isError === true });
     }
     default:
       return { jsonrpc: '2.0', id: call.id, error: { code: -32601, message: 'Method not found' } };

@@ -345,7 +345,7 @@ class McpProxyTest(unittest.TestCase):
 
     def test_only_the_named_tools_pass(self):
         self.assertEqual(["remember"], [tool["name"] for tool in self.proxy.list_tools()])
-        self.assertEqual((True, "done"), self.proxy.call_tool("remember", {"text": "x"}))
+        self.assertEqual((True, "done", []), self.proxy.call_tool("remember", {"text": "x"}))
         self.assertFalse(self.proxy.call_tool("secret_read", {})[0])
         self.assertEqual(1, [method for method, _ in Upstream.seen].count("tools/call"))
         self.assertEqual({"Bearer the-token"}, {auth for _, auth in Upstream.seen})

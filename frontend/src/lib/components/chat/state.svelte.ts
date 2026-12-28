@@ -4,7 +4,21 @@ import type { Action, FileRef } from "#lib/api/chat.ts";
 /** What the server answered to a click on a card, until the conversation is read again. */
 export const decisions = $state<Record<string, Action>>({});
 
-export const chatUi = $state({ list: false, memory: false });
+export const chatUi = $state({
+  list: false,
+  memory: false,
+  /** The list of a conversation's documents and files. */
+  files: false,
+  preview: null as FileRef | null,
+  /** The document beside the conversation; `version` null follows the newest. */
+  document: null as { conversation: string; id: string; version: number | null } | null,
+  /** The card that opened the panel: it gets the keyboard back. */
+  opener: null as HTMLElement | null,
+  /** The panel holds text that is not saved. */
+  unsaved: false,
+});
+/** Documents the panel has opened by itself once, or the user has closed: they do not open by themselves again. */
+export const offered = new Set<string>();
 
 export interface Attachment { key: string; name: string; type: string; size: number; state: "uploading" | "ready" | "failed"; file?: FileRef; error?: string; source?: File }
 /** Unsent files per conversation ("new" before the first message). */

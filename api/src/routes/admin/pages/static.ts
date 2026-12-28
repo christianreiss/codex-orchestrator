@@ -34,6 +34,9 @@ function acceptsHtmlNavigation(req: FastifyRequest): boolean {
  * Browser navigations advertise text/html and should receive the SPA shell;
  * the Svelte API client sends application/json and keeps the JSON contract.
  */
+/** A frame of the console shows a document the chat wrote; it must not leave for another address (docs/chat.md). */
+const CONSOLE_POLICY = "frame-src 'self'";
+
 export function adminSpaHtmlPreHandler(ctx: RouteContext) {
   return async (req: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
     const root = ctx.env.STATIC_ROOT;
@@ -77,6 +80,7 @@ export async function registerStaticAdminRoutes(
         reply.header('Cache-Control', 'public, max-age=31536000, immutable');
       } else if (path.endsWith('.html')) {
         reply.header('Cache-Control', 'no-cache');
+        reply.header('Content-Security-Policy', CONSOLE_POLICY);
       }
     },
   });
@@ -96,6 +100,7 @@ export async function registerStaticAdminRoutes(
       reply.envelopeRaw = true;
       reply.header('content-type', 'text/html; charset=utf-8');
       reply.header('cache-control', 'no-cache');
+      reply.header('content-security-policy', CONSOLE_POLICY);
       return reply.send(indexHtml);
     }
     return notFoundHandler(req, reply);

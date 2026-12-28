@@ -137,8 +137,10 @@ async def run(turn: Turn) -> Outcome:
     async def request(method: str, params: dict) -> Optional[dict]:
         if method != "item/tool/call" or turn.mcp is None:
             return None  # approvals, questions and anything else: refused
-        ok, text = await asyncio.to_thread(turn.mcp.call_tool, params.get("tool"), params.get("arguments"))
-        return {"success": ok, "contentItems": [{"type": "inputText", "text": text}]}
+        ok, text, images = await asyncio.to_thread(turn.mcp.call_tool, params.get("tool"), params.get("arguments"))
+        return {"success": ok, "contentItems": [
+            {"type": "inputText", "text": text},
+            *({"type": "inputImage", "imageUrl": f"data:{media_type};base64,{data}"} for media_type, data in images)]}
 
     cli = await CliProcess.start(_command(turn), env=turn.env, cwd=turn.work)
     try:

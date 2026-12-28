@@ -67,7 +67,7 @@ def _command(turn: Turn, session: str) -> list[str]:
     mcp = turn.mcp is not None and bool(turn.tools)
     if mcp:
         _private(os.path.join(turn.home, ".grok", "config.toml"),
-                 f"[mcp_servers.iris]\nurl = {json.dumps(turn.mcp.address)}\n".encode())
+                 f"[mcp_servers.iris]\nurl = {json.dumps(turn.mcp.address)}\ntool_timeout_sec = 250\n".encode())
     # An empty allowlist is ignored, so without search it names a tool that is then removed.
     tools = "web_search" if turn.web_search else "todo_write"
     removed = ["web_fetch"] if turn.web_search else ["todo_write"]

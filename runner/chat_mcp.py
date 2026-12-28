@@ -17,7 +17,8 @@ import httpx
 SERVER_NAME = "iris"
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_REPLY_BYTES = 8 * 1024 * 1024
-UPSTREAM_TIMEOUT = 120.0
+# A program in the sandbox may wait a minute for its turn and then run for two.
+UPSTREAM_TIMEOUT = 240.0
 _FORWARDED = ("initialize", "tools/list", "tools/call", "ping")
 
 
@@ -96,15 +97,18 @@ class McpProxy:
             raise ConnectionError("the tool server did not list its tools")
         return reply["result"]["tools"]
 
-    def call_tool(self, name: str, arguments: object) -> tuple[bool, str]:
+    def call_tool(self, name: str, arguments: object) -> tuple[bool, str, list[tuple[str, str]]]:
+        """Whether it worked, its text, and its images as (media type, base64)."""
         reply = self.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                              "params": {"name": name, "arguments": arguments}})
         result = reply.get("result")
         if not isinstance(result, dict):
-            return False, "the tool is not available"
-        text = "\n".join(part["text"] for part in result.get("content") or []
-                         if isinstance(part, dict) and isinstance(part.get("text"), str))
-        return not result.get("isError"), text
+            return False, "the tool is not available", []
+        content = [part for part in result.get("content") or [] if isinstance(part, dict)]
+        text = "\n".join(part["text"] for part in content if isinstance(part.get("text"), str))
+        images = [(part["mimeType"], part["data"]) for part in content
+                  if part.get("type") == "image" and isinstance(part.get("data"), str) and isinstance(part.get("mimeType"), str)]
+        return not result.get("isError"), text, images
 
     def handle(self, message: dict) -> dict:
         method, request_id = message.get("method"), message.get("id")

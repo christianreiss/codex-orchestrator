@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { chatConversations, chatFiles, chatMemories, chatMessages, chatRuns, chatUserSettings } from '../../db/schema.js';
+import { chatConversations, chatDocumentVersions, chatFiles, chatMemories, chatMessages, chatRuns, chatUserSettings } from '../../db/schema.js';
 import { mutateOwnerState, requireOwnerRuntime, type OwnerMutationContext } from '../../control-plane/state/runtime.js';
 import { stageDelete, stageUpdate } from '../../control-plane/state/rows.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
@@ -16,6 +16,7 @@ import type { Keyring } from '../../security/keyring.js';
 import { isEngine } from '../../util/engine.js';
 import { isTruthyFlagValue } from '../settings.js';
 import { ChatActions, type StoredAction } from './actions.js';
+import { kindOf } from './files.js';
 import { seal, unseal } from './sealed.js';
 import { ChatThreads } from './threads.js';
 import {
@@ -216,13 +217,15 @@ export class ChatStore {
       payload: { userId, id },
       prepare: (c) => {
         this.conversation(userId, id, c.draft);
-        for (const table of ['chatRuns', 'chatThreads', 'chatArrivals', 'chatActions'] as const)
+        const documents = c.draft.table('chatDocuments').by('conversationId', id).map((row) => row.id);
+        for (const table of ['chatRuns', 'chatThreads', 'chatArrivals', 'chatActions', 'chatDocuments'] as const)
           for (const row of [...c.draft.table(table).by('conversationId', id)]) stageDelete(c, table, row.id);
         for (const file of [...c.draft.table('chatFiles').by('conversationId', id)]) {
           files.push(file.id);
           stageDelete(c, 'chatFiles', file.id);
         }
         c.write((tx) => tx.delete(chatMessages).where(eq(chatMessages.conversationId, id)));
+        if (documents.length) c.write((tx) => tx.delete(chatDocumentVersions).where(inArray(chatDocumentVersions.documentId, documents)));
         stageDelete(c, 'chatConversations', id);
         return null;
       },
@@ -258,7 +261,7 @@ export class ChatStore {
       created_at: row.createdAt,
       status: row.status as MessageStatus,
       parts: row.body.parts.map((part) => (part.type === 'action' ? { type: 'action', action: cards.get(part.action.id)?.action ?? part.action } : part)),
-      files: row.body.files,
+      files: row.body.files.map((file) => ({ ...file, kind: file.kind ?? kindOf(file.name, file.media_type) })),
       selection: isEngine(row.engine) && row.model ? { engine: row.engine, model: row.model, effort: row.effort } : null,
       usage: row.body.usage,
       error: row.body.error,
@@ -398,7 +401,7 @@ export class ChatStore {
   }
   private stageRun(
     c: OwnerMutationContext, userId: number, id: string, answerId: string,
-    input: Pick<SendInput, 'client_message_id' | 'selection' | 'web_search'>, automatic = false,
+    input: Pick<SendInput, 'client_message_id' | 'selection' | 'web_search'> & { mode?: SendInput['mode'] }, automatic = false,
   ): string {
     const conversation = this.conversation(userId, id, c.draft);
     const runs = c.draft.table('chatRuns');
@@ -408,7 +411,7 @@ export class ChatStore {
     const now = nowIso();
     const run: ChatRun = {
       id: answerId, conversationId: id, userId, clientMessageId: input.client_message_id, status: 'queued',
-      webSearch: input.web_search ? 1 : 0, createdAt: now,
+      webSearch: input.web_search ? 1 : 0, createdAt: now, mode: input.mode ?? 'chat',
     };
     c.draft.upsert('chatRuns', run);
     c.write((tx) => tx.insert(chatRuns).values(run));
@@ -436,6 +439,13 @@ export class ChatStore {
       answer,
       run: run ? runView(run) : { id: answerId, message_id: answerId, status: 'running' as const, started_at: answer.created_at },
     };
+  }
+
+  /** Files answers made, of the whole conversation or of one answer. */
+  async madeFiles(userId: number, id: string, messageId?: string): Promise<FileRef[]> {
+    const { headMessageId } = this.conversation(userId, id);
+    const messages = messageId ? [...(await this.load([messageId])).values()].filter((row) => row.conversationId === id) : await this.branch(id, headMessageId);
+    return messages.flatMap(({ body }) => body.parts.flatMap((part) => (part.type === 'file' ? [part.file] : [])));
   }
 
   // --- agent messages
@@ -523,6 +533,25 @@ export class ChatStore {
     });
     return claimed;
   }
+  /** A research whose process is gone goes on from its last checkpoint, up to three times. */
+  async resume(run: ChatRun): Promise<boolean> {
+    const message = (await this.load([run.id])).get(run.id), research = message?.body.research;
+    if (run.mode !== 'research' || !research || research.restarts >= 3) return false;
+    research.restarts++;
+    let resumed = false;
+    await mutateOwnerState(this.owner, {
+      kind: 'chat.resume',
+      payload: { id: run.id },
+      prepare: (c) => {
+        if (!c.draft.table('chatRuns').has(run.id)) return null;
+        stageUpdate(c, 'chatRuns', run.id, { status: 'queued' });
+        c.write((tx) => tx.update(chatMessages).set({ bodyEnc: this.seal(message!.body) }).where(eq(chatMessages.id, run.id)));
+        resumed = true;
+        return null;
+      },
+    });
+    return resumed;
+  }
   /** What is written so far, so a crash loses seconds and not the answer. */
   async checkpoint(run: ChatRun, body: MessageBody): Promise<void> {
     await mutateOwnerState(this.owner, {
@@ -566,15 +595,21 @@ export class ChatStore {
 
   // --- files (bytes: files.ts)
 
-  async addFile(userId: number, file: FileRef): Promise<void> {
+  /** Without a conversation it waits to be sent; one that an answer made belongs to its conversation at once. */
+  async addFile(userId: number, file: FileRef, conversationId: string | null = null, limit = Infinity): Promise<void> {
     const row: typeof chatFiles.$inferSelect = {
-      id: file.id, userId, conversationId: null, nameEnc: this.seal(file.name), mediaType: file.media_type,
+      id: file.id, userId, conversationId, nameEnc: this.seal(file.name), mediaType: file.media_type,
       sizeBytes: file.size_bytes, createdAt: nowIso(),
     };
     await mutateOwnerState(this.owner, {
       kind: 'chat.file',
       payload: { userId, id: file.id },
       prepare: (c) => {
+        if (conversationId) {
+          this.conversation(userId, conversationId, c.draft);
+          const held = c.draft.table('chatFiles').by('conversationId', conversationId).reduce((sum, other) => sum + other.sizeBytes, 0);
+          if (held + file.size_bytes > limit) throw new ConflictError('The files of this conversation are too large together', 'chat_files_full');
+        }
         c.draft.upsert('chatFiles', row);
         c.write((tx) => tx.insert(chatFiles).values(row));
         return null;
@@ -588,9 +623,18 @@ export class ChatStore {
     if (rows.length !== wanted.length) throw new NotFoundError('File not found');
     const found = new Map(rows.map((row) => [row.id, row]));
     return wanted.map((id) => {
-      const row = found.get(id)!;
-      return { id, name: this.open<string>(row.nameEnc), media_type: row.mediaType, size_bytes: row.sizeBytes };
+      return this.fileRef(found.get(id)!);
     });
+  }
+  private fileRef(row: typeof chatFiles.$inferSelect): FileRef {
+    const name = this.open<string>(row.nameEnc);
+    return { id: row.id, name, media_type: row.mediaType, size_bytes: row.sizeBytes, kind: kindOf(name, row.mediaType) };
+  }
+  /** Every file of a conversation, oldest first. */
+  async conversationFiles(userId: number, id: string): Promise<FileRef[]> {
+    this.conversation(userId, id);
+    const rows = await this.db.select().from(chatFiles).where(eq(chatFiles.conversationId, id));
+    return rows.sort(byAge).map((row) => this.fileRef(row));
   }
   /** Removes files nobody sent. Without a user: those left behind for a day. */
   async dropUnsent(userId: number | null, id?: string): Promise<string[]> {

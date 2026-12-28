@@ -4,7 +4,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import type { Action, AgentRef, ChatStatus, Conversation, ConversationDetail, Message, Part, Selection } from "../src/lib/api/chat";
+import type { Action, AgentRef, ChatDocument, ChatStatus, DocumentRef, FileRef, Preview, Conversation, ConversationDetail, Message, Part, Selection } from "../src/lib/api/chat";
 
 export const CHAT_ID = "11111111-1111-4111-8111-111111111111";
 export const OTHER_ID = "22222222-2222-4222-8222-222222222222";
@@ -63,7 +63,25 @@ export const ANSWER_TEXT = [
   "<img src=\"https://tracker.example/pixel\">![a chart](https://tracker.example/chart.png)",
 ].join("\n");
 
+export const fileRef = (id: string, name: string, kind: FileRef["kind"], size = 2048, type = "application/octet-stream"): FileRef => ({ id, name, media_type: type, size_bytes: size, kind });
+export const FILES: Array<{ ref: FileRef; preview: Preview }> = [
+  { ref: fileRef("chart", "traffic.png", "image", 48_000, "image/png"), preview: { type: "image" } },
+  { ref: fileRef("sheet", "costs.xlsx", "table", 12_300), preview: { type: "table", sheets: [
+    { name: "2025", rows: [["Month", "Cost"], ...Array.from({ length: 60 }, (_, i) => [`Month ${i + 1}`, String(100 + i)])], more: true },
+    { name: "Notes", rows: [["Note"], ["Prices without tax"]], more: false },
+  ] } },
+  { ref: fileRef("report", "report.pdf", "pdf", 220_000, "application/pdf"), preview: { type: "pages", count: 12 } },
+  { ref: fileRef("script", "cleanup.py", "text", 900, "text/plain"), preview: { type: "text", text: "import os\n\nfor name in os.listdir('.'):\n    print(name)\n", truncated: false } },
+  { ref: fileRef("blob", "firmware.bin", "other", 4_200_000), preview: { type: "none" } },
+];
+export const documentOf = (id: string, kind: ChatDocument["kind"], title: string, contents: string[], extra: Partial<ChatDocument> = {}): ChatDocument => ({
+  id, title, kind, language: kind === "code" ? "python" : null, version: contents.length, content: contents.at(-1)!, trusted: true,
+  versions: contents.map((_, i) => ({ version: i + 1, by: i ? "user" : "assistant", created_at: ago(0) })), ...extra,
+});
+export const refOf = ({ id, title, kind, language, version }: ChatDocument): DocumentRef => ({ id, title, kind, language, version });
+
 export const DETAIL: ConversationDetail = {
+  documents: [],
   conversation: conversation(CHAT_ID, "Nightly backups with systemd"),
   messages: [
     userMessage("m1", null, "How do I run a backup every night on Linux?"),
@@ -110,6 +128,8 @@ export const sse = (events: Array<[number, string, unknown]>) => events.map(([id
 export interface ChatServer {
   status: ChatStatus;
   details: Record<string, ConversationDetail>;
+  /** Every version's content of each document, oldest first. */
+  documents: Record<string, { doc: ChatDocument; contents: string[] }>;
   /** Every change the page asked for, in order. */
   calls: Array<{ method: string; path: string; body: any }>;
   /** `Last-Event-ID` of every request for a live answer. */
@@ -122,7 +142,7 @@ export interface ChatServer {
   leave: () => void;
 }
 
-export async function chatServer(page: Page, initial: { details?: Record<string, ConversationDetail>; status?: ChatStatus } = {}): Promise<ChatServer> {
+export async function chatServer(page: Page, initial: { details?: Record<string, ConversationDetail>; status?: ChatStatus; documents?: ChatDocument[] } = {}): Promise<ChatServer> {
   const waiting: Route[] = [];
   const ready: string[] = [];
   const answer = (route: Route, body: string) => route.fulfill({ contentType: "text/event-stream", body }).catch(() => {});
@@ -132,6 +152,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     details: structuredClone(initial.details ?? { [CHAT_ID]: DETAIL }),
     calls: [],
     outcome: "done",
+    documents: Object.fromEntries((initial.documents ?? []).map((doc) => [doc.id, { doc: structuredClone(doc), contents: doc.versions.map((v) => (v.version === doc.version ? doc.content : `${doc.content}\n(version ${v.version})`)) }])),
     streams: [],
     leave: () => { waiting.length = 0; },
     async feed(body) {
@@ -157,6 +178,9 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     else waiting.push(route);
   });
   const PNG = readFileSync("static/chat-icon-180.png");
+  // The isolated preview is a navigation of the frame, not an API read.
+  await page.route("**/admin/chat/documents/*/view*", (route) => route.fulfill({ contentType: "text/html", headers: { "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'" }, body: "<!doctype html><html><body style='font-family:sans-serif'><h1>Preview runs</h1><button onclick=\"this.textContent='clicked'\">Press</button></body></html>" }));
+  await page.route("**/admin/chat/files/*/pages/*", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
   await page.route("**/admin/chat/files/*", (route) => (route.request().method() === "DELETE" ? route.fallback() : route.fulfill({ contentType: "image/png", body: PNG })));
   await page.route(/\/admin\/chat\/(?!runs\/[^/]+\/events)[^?]*(\?.*)?$/, async (route) => {
     const request = route.request();
@@ -170,6 +194,22 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     try { body = request.postDataJSON(); } catch { body = undefined; }
     if (method !== "GET") server.calls.push({ method, path, body });
     if (path === "/status") return ok(server.status);
+    const preview = /^\/files\/([^/]+)\/preview$/.exec(path);
+    if (preview) return ok(FILES.find((f) => f.ref.id === preview[1])?.preview ?? { type: "none" });
+    const document = /^\/documents\/([^/]+)$/.exec(path);
+    if (document) {
+      const entry = server.documents[document[1]!];
+      if (!entry) return fail(404, "not_found", "Not found");
+      if (method === "PUT") {
+        if (body.base_version !== entry.contents.length) return fail(409, "chat_document_changed", "The document changed");
+        entry.contents.push(body.content);
+        entry.doc = { ...entry.doc, version: entry.contents.length, content: body.content, versions: [...entry.doc.versions, { version: entry.contents.length, by: "user", created_at: new Date().toISOString() }] };
+        for (const detail of Object.values(server.details)) detail.documents = detail.documents.map((d) => (d.id === entry.doc.id ? refOf(entry.doc) : d));
+        return ok(entry.doc);
+      }
+      const version = Number(url.searchParams.get("version")) || entry.contents.length;
+      return ok({ ...entry.doc, version, content: entry.contents[version - 1] });
+    }
     if (path === "/conversations" && method === "GET") {
       const query = url.searchParams.get("query")?.toLowerCase() ?? "";
       const archived = url.searchParams.get("archived") === "1";
@@ -177,7 +217,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
       return ok({ conversations: known.filter((c) => c.archived === archived && c.title.toLowerCase().includes(query)), next_cursor: null });
     }
     if (path === "/conversations") {
-      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null }), messages: [], run: null };
+      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null }), messages: [], run: null, documents: [] };
       return ok(server.details[body.id].conversation);
     }
     const decision = /^\/actions\/([^/]+)\/decision$/.exec(path);
@@ -207,7 +247,8 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
         return { run: { id: run, message_id: reply.id, status: "running" as const, started_at: new Date().toISOString() }, reply };
       };
       if (rest === "/messages") {
-        const question = userMessage(`u-${next + 1}`, body.parent_id, body.text, { files: body.files.map((id: string) => ({ id, name: "photo.png", media_type: "image/png", size_bytes: 10 })) });
+        // A research answers with its progress first; the test feeds what follows.
+        const question = userMessage(`u-${next + 1}`, body.parent_id, body.text, { files: body.files.map((id: string) => ({ id, name: "photo.png", media_type: "image/png", size_bytes: 10, kind: "image" as const })) });
         const replaced = detail.messages.findIndex((m) => m.parent_id === body.parent_id);
         if (replaced >= 0) question.siblings = [detail.messages[replaced].id, question.id];
         const { run, reply } = running(question.id, body.selection);
@@ -237,7 +278,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     }
     if (/^\/runs\/[^/]+\/stop$/.test(path)) return ok({ stopped: true });
     if (path === "/files" && url.searchParams.get("name")?.endsWith(".zip")) return fail(422, "unsupported_file", "The chat cannot read this kind of file.");
-    if (path === "/files") return ok({ id: `file-${++next}`, name: url.searchParams.get("name"), media_type: request.headers()["content-type"], size_bytes: 10 });
+    if (path === "/files") return ok({ id: `file-${++next}`, name: url.searchParams.get("name"), media_type: request.headers()["content-type"], size_bytes: 10, kind: request.headers()["content-type"]?.startsWith("image/") ? "image" : "other" });
     if (path === "/memories" || path.startsWith("/memories/")) return ok(MEMORIES);
     if (path === "/settings") return ok(SETTINGS);
     return ok({});

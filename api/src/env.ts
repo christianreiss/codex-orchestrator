@@ -133,6 +133,8 @@ const schema = z
     // CHAT_TOOLS_URL is how that sidecar reaches this API's /internal/chat/mcp.
     CHAT_RUNNER_URL: z.string().optional(),
     CHAT_TOOLS_URL: z.string().default('http://api:8080/internal/chat/mcp'),
+    // Where chat-sandbox listens, on the volume it shares with this API only.
+    CHAT_SANDBOX_SOCKET: z.string().default('/run/sandbox/sandbox.sock'),
 
     // Gateway upstream source (real provider API keys). Bodies up to
     // REPLAY_BYTES are buffered so failover can resend them; larger multipart

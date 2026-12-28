@@ -1,12 +1,17 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { NotFoundError } from '../../../src/http/errors.js';
-import { fileName, sniff } from '../../../src/services/chat/files.js';
+import { applyEdits, previewPolicy } from '../../../src/services/chat/documents.js';
+import { fileName, kindOf, newestByName, sniff } from '../../../src/services/chat/files.js';
+import { zip } from '../../../src/services/chat/zip.js';
 import { LiveRun, type LiveEvent } from '../../../src/services/chat/live.js';
 import { cleanTitle, historyText, newText, systemPrompt } from '../../../src/services/chat/prompt.js';
+import { cite, objectIn, says, sourcesOf } from '../../../src/services/chat/research.js';
 import { ChatRunner, type RunnerEvent, type TurnRequest } from '../../../src/services/chat/runner.js';
 import { branchOf, leafBelow, type StoredMessage } from '../../../src/services/chat/store.js';
 import { answerMcp, ChatTools, linkKey, linksIn, type ToolSession } from '../../../src/services/chat/tools.js';
-import { firstTitle, type Action } from '../../../src/services/chat/contracts.js';
+import { firstTitle, type Action, type Part } from '../../../src/services/chat/contracts.js';
 
 describe('live answer', () => {
   it('numbers its events, replays them after a reconnect and ends once', () => {
@@ -100,11 +105,21 @@ describe('tools of a turn', () => {
     ask: vi.fn(async () => {}),
   };
   const knowledge = { exists: vi.fn(async (): Promise<{ title: string } | null> => null), search: vi.fn(async () => ({ matches: ['x'.repeat(100_000)] })) };
-  const tools = new ChatTools(store as never, runner as never, bus as never, knowledge as never);
-  const shown: Action[] = [];
+  const made = { id: 'f', name: 'plan.xlsx', media_type: 'x', size_bytes: 3, kind: 'table' as const };
+  const workspace = {
+    run: vi.fn(async () => ({ exit_code: 0, timed_out: false, stdout: '42\n', stderr: '', skipped: [] as string[], made: [made], error: undefined as string | undefined })),
+    find: vi.fn(async () => made), page: vi.fn(async (_file: unknown, page: number) => (page <= 2 ? { bytes: Buffer.from('png'), count: 2 } : null)), text: vi.fn(async () => 'x'.repeat(70_000)),
+  };
+  const document = { id: 'abcdef12-0000', title: 'Brief', kind: 'markdown', language: null, version: 1 };
+  const documents = {
+    create: vi.fn(async () => document), find: vi.fn(async () => document), get: vi.fn(async () => ({ ...document, content: 'Hallo Welt' })),
+    change: vi.fn(async () => ({ ...document, version: 2 })),
+  };
+  const tools = new ChatTools(store as never, runner as never, bus as never, knowledge as never, workspace as never, documents as never);
+  const parts: Part[] = [], shown: Action[] = [];
   const session = (over: Partial<ToolSession> = {}): ToolSession => ({
-    answer: { id: 'a', conversationId: 'c', userId: 1 }, memory: true, signal: new AbortController().signal, links: new Set(['a.example/x']),
-    sawWeb: false, foreign: false, asked: 0, cards: 0, show: (action) => shown.push(action), ...over,
+    answer: { id: 'a', conversationId: 'c', userId: 1 }, memory: true, code: true, signal: new AbortController().signal, links: new Set(['a.example/x']),
+    sawWeb: false, foreign: false, asked: 0, cards: 0, programs: 0, outputs: new Map(), show: (part) => { parts.push(part); if (part.type === 'action') shown.push(part.action); }, ...over,
   });
 
   it('opens only addresses from the conversation', async () => {
@@ -148,6 +163,34 @@ describe('tools of a turn', () => {
     expect(await answerMcp(tools, turn, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).toMatchObject({ result: { tools: expect.arrayContaining([expect.objectContaining({ name: 'remember', inputSchema: expect.objectContaining({ type: 'object', required: ['facts'] }) })]) } });
     expect(await answerMcp(tools, turn, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'secret_get', arguments: {} } })).toMatchObject({ result: { isError: true } });
     expect(await answerMcp(tools, turn, { jsonrpc: '2.0', id: 4, method: 'resources/list' })).toMatchObject({ error: { code: -32601 } });
+  });
+  it('runs a program, hands its files over and shows the model what it made', async () => {
+    const turn = session();
+    expect(await tools.call(turn, 'run_code', { language: 'python', code: 'print(42)' })).toEqual({ text: '42\n\nFiles given to the user: plan.xlsx', isError: false });
+    expect(parts.at(-1)).toEqual({ type: 'file', file: made });
+    expect(turn.outputs.get('print(42)')).toBe('42');
+    workspace.run.mockResolvedValueOnce({ exit_code: 1, timed_out: false, stdout: '', stderr: 'boom', skipped: ['big.bin'], made: [], error: undefined });
+    const failed = await tools.call(turn, 'run_code', { language: 'python', code: 'x' });
+    expect(failed).toMatchObject({ isError: true, text: expect.stringMatching(/boom[\s\S]*exit code 1[\s\S]*big\.bin/) });
+    const seen = await answerMcp(tools, turn, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'view_file', arguments: { name: 'plan.xlsx' } } });
+    expect(seen).toMatchObject({ result: { isError: false, content: [{ type: 'text', text: 'plan.xlsx: page 1 to 2 of 2' }, { type: 'image', data: 'cG5n', mimeType: 'image/png' }, { type: 'image' }] } });
+    const read = await tools.call(turn, 'read_file', { name: 'plan.xlsx' });
+    expect(read.text).toContain('Goes on at offset 60000 of 70000');
+    for (let n = 0; n < 50; n++) await tools.call(turn, 'run_code', { language: 'python', code: 'x' });
+    expect(turn.programs).toBe(40);
+    // Without the sandbox there is nothing to offer.
+    expect(tools.names(session({ code: false }))).not.toContain('run_code');
+    expect(tools.names(session({ code: false }))).toContain('write_document');
+  });
+  it('writes documents and marks what a stranger had a say in', async () => {
+    const turn = session({ foreign: true });
+    expect((await tools.call(turn, 'write_document', { title: 'Brief', kind: 'html', content: '<p>x' })).text).toContain('id abcdef12, version 1');
+    expect(documents.create).toHaveBeenCalledWith(turn.answer, { title: 'Brief', kind: 'html', language: null, content: '<p>x', trusted: false });
+    await tools.call(session(), 'edit_document', { id: 'abcdef12', edits: [{ old_text: 'Welt', new_text: 'Chris' }] });
+    expect(documents.change).toHaveBeenLastCalledWith(1, 'abcdef12-0000', 1, 'assistant', { content: 'Hallo Chris', title: undefined, trusted: true });
+    expect(await tools.call(session(), 'edit_document', { id: 'abcdef12', edits: [{ old_text: 'fehlt', new_text: '' }] })).toMatchObject({ isError: true });
+    expect(await tools.call(session(), 'edit_document', { id: 'abcdef12' })).toMatchObject({ isError: true });
+    expect(parts.at(-1)).toMatchObject({ type: 'document', document: { version: 2 } });
   });
   it('labels an activity without the query of an address', () => {
     expect(tools.label('open_page', { url: 'https://www.a.example/x?token=1' })).toBe('Read a.example');
@@ -243,13 +286,25 @@ describe('what a turn is told', () => {
 });
 
 describe('files', () => {
-  it('goes by the bytes, not by the name', () => {
+  it('goes by the bytes; the name only tells office formats apart', () => {
     expect(sniff(Buffer.from('\x89PNG\r\n\x1a\n…', 'latin1'))).toBe('image/png');
     expect(sniff(Buffer.from('RIFF1234WEBP', 'latin1'))).toBe('image/webp');
-    expect(sniff(Buffer.from('%PDF-1.7'))).toBe('application/pdf');
-    expect(sniff(Buffer.from('größe;1\n'))).toBe('text/plain');
-    expect(sniff(Buffer.from('PK\x03\x04\0\0', 'latin1'))).toBeNull();
-    expect(sniff(Buffer.from([0xff, 0xfe, 0x41]))).toBeNull();
+    expect(sniff(Buffer.from('%PDF-1.7'), 'a.docx')).toBe('application/pdf');
+    expect(sniff(Buffer.from('größe;1\n'), 'a.csv')).toBe('text/plain');
+    expect(sniff(Buffer.from('PK\x03\x04\0\0', 'latin1'), 'a.zip')).toBe('application/zip');
+    expect(sniff(Buffer.from('PK\x03\x04\0\0', 'latin1'), 'A.XLSX')).toContain('spreadsheetml');
+    expect(sniff(Buffer.from('{\\rtf1 x}'), 'a.rtf')).toBe('application/rtf');
+    expect(sniff(Buffer.from([0xff, 0xfe, 0x41]), 'a.docx')).toBe('application/octet-stream');
+    const kinds = [['a.png', 'image/png'], ['a.pdf', 'application/pdf'], ['a.csv', 'text/plain'], ['a.txt', 'text/plain'], ['a.xlsx', 'x'], ['a.docx', 'x'], ['a.zip', 'application/zip'], ['a.bin', 'application/octet-stream']] as const;
+    expect(kinds.map(([name, type]) => kindOf(name, type))).toEqual(['image', 'pdf', 'table', 'text', 'table', 'office', 'archive', 'other']);
+  });
+  it('packs files into an archive other programs read, without two of one name', () => {
+    const bytes = zip([{ name: 'größe.txt', bytes: Buffer.from('eins') }, { name: 'Größe.txt', bytes: Buffer.from('zwei') }]);
+    // On stdin, so that nothing is left on the disk.
+    const read = 'import io,sys,zipfile; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); print(z.testzip(), [(i.filename, z.read(i).decode()) for i in z.infolist()])';
+    const listed = execFileSync('python3', ['-c', read], { input: bytes, encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+    expect(listed.trim()).toBe("None [('größe.txt', 'eins'), ('Größe (2).txt', 'zwei')]");
+    expect(newestByName([{ name: 'a', n: 1 }, { name: 'b', n: 2 }, { name: 'a', n: 3 }])).toEqual([{ name: 'a', n: 3 }, { name: 'b', n: 2 }]);
   });
   it('keeps a name a name', () => {
     expect(fileName('../../etc/passwd')).toBe('passwd');
@@ -277,5 +332,51 @@ describe('runner client', () => {
     expect((await read(stream(['{"type":"text","text":"a"}\n']))).at(-1)).toMatchObject({ type: 'error', code: 'provider_error' });
     expect(await read(Response.json({ detail: 'session_missing' }, { status: 409 }))).toMatchObject([{ type: 'error', code: 'session_missing' }]);
     expect(await read(Response.json({ detail: 'chat_runner_busy' }, { status: 429 }))).toMatchObject([{ type: 'error', code: 'busy' }]);
+  });
+});
+
+describe('documents', () => {
+  it('changes only what stands there exactly once', () => {
+    expect(applyEdits('a b c', [{ old_text: 'b', new_text: 'x' }, { old_text: 'x c', new_text: '$&' }])).toBe('a $&');
+    expect(() => applyEdits('a a', [{ old_text: 'a', new_text: 'b' }])).toThrow('more than once');
+    expect(() => applyEdits('a', [{ old_text: 'b', new_text: '' }])).toThrow('not in the document');
+  });
+  it('gives a preview no network, no cookie and scripts only where they are needed', () => {
+    for (const scripts of [true, false]) {
+      const policy = previewPolicy(scripts);
+      expect(policy).toContain("default-src 'none'");
+      expect(policy).not.toMatch(/https?:|allow-same-origin|allow-top|allow-popups|connect-src|\*/);
+      expect(/^sandbox allow-scripts;/.test(policy)).toBe(scripts);
+      expect(policy.includes('script-src')).toBe(scripts);
+    }
+  });
+});
+
+describe('research', () => {
+  const page = 'Der Umsatz [stieg](https://a.example/x) 2025 um\n12,5 % auf „3 Mio. Euro“ – so viel wie nie. Danach fiel er wieder.';
+  it('takes a quote only when the page says it', () => {
+    expect(says(page, 'Der Umsatz stieg 2025 um 12,5 % auf "3 Mio. Euro"')).toBe(true);
+    expect(says(page, 'Umsatz stieg 2025 … fiel er wieder')).toBe(true);
+    expect(says(page, 'Der Umsatz stieg 2025 um 21,5 %')).toBe(false);
+    expect(says(page, 'fiel er wieder … Der Umsatz stieg 2025')).toBe(false); // the wrong way round
+    for (const empty of ['', '…', 'Umsatz', '12,5 %']) expect(says(page, empty)).toBe(false);
+  });
+  it('links the numbers of known sources and removes every address the writer made up', () => {
+    const finding = (url: string, title: string) => ({ question: 0, claim: 'c', url, title, quote: 'q' });
+    const sources = sourcesOf([finding('https://a.example/x', 'A'), finding('https://b.example/(y)', 'B [2]'), finding('https://a.example/x#part', 'A')]);
+    expect(sources.map((source) => [source.number, source.findings.length])).toEqual([[1, 2], [2, 1]]);
+    const { text, cited } = cite('Eins [1]. Zwei [2, 9]. Drei [7]. [Klick](https://evil.example/?d=1) und https://evil.example/2 ![x](https://evil.example/p.png)', sources, 'Quellen');
+    expect(cited).toBe(2);
+    expect(text).toContain('Eins [\\[1\\]](<https://a.example/x>). Zwei [\\[2\\]](<https://b.example/(y)>). Drei.');
+    expect(text).toContain('## Quellen');
+    expect(text).toContain('- **1** [A](<https://a.example/x>)');
+    expect(text).not.toContain('evil.example');
+    expect(cite('Nichts [4].', sources, 'Quellen').cited).toBe(0);
+  });
+  it('finds the object in an answer that says more', () => {
+    const schema = z.object({ questions: z.array(z.string()) });
+    expect(objectIn('Gern:\n```json\n{"questions": ["a {b}"]}\n```', schema)).toEqual({ questions: ['a {b}'] });
+    expect(objectIn('{"questions": 1}', schema)).toBeNull();
+    expect(objectIn('nichts', schema)).toBeNull();
   });
 });

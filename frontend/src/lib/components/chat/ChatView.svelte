@@ -7,23 +7,29 @@
   import List from "@lucide/svelte/icons/panel-left";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ApiError } from "#lib/api/client.ts";
-  import { chatApi, chatKeys, eventsUrl, type ConversationDetail, type FileRef, type Message, type Selection } from "#lib/api/chat.ts";
+  import { chatApi, chatKeys, eventsUrl, type ConversationDetail, type FileRef, type Message, type Mode, type Selection } from "#lib/api/chat.ts";
   import { emptyRun, followRun, reduceRun, type RunState, type StreamState } from "#lib/chat/stream.ts";
   import { resolveSelection } from "#lib/chat/selection.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { PRODUCT_NAME } from "#lib/product.ts";
   import ChatComposer from "./ChatComposer.svelte";
   import ChatMessage from "./ChatMessage.svelte";
+  import DocumentPanel from "./DocumentPanel.svelte";
+  import FilesSheet from "./FilesSheet.svelte";
+  import Files from "@lucide/svelte/icons/files";
+  import { IconAction } from "#lib/components/page/index.ts";
+  import { conversationFiles, modeOf, newDocument } from "#lib/chat/parts.ts";
   import { mergeActions } from "#lib/chat/actions.ts";
   import { agentLine, waitingLine } from "#lib/chat/agents.ts";
   import { useUnread } from "./unread.svelte.ts";
   import { reasonText } from "./text.ts";
-  import { chatUi } from "./state.svelte.ts";
+  import { chatUi, offered } from "./state.svelte.ts";
 
   let { id = null }: { id?: string | null } = $props();
 
@@ -80,6 +86,8 @@
   function finish(at: string, message: Message) {
     qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => old && ({ ...old, run: null, messages: old.messages.map((m) => (m.id === message.id ? message : m)) }));
     announce = message.status === "complete" ? "Answer finished" : "Answer ended";
+    // A research hands its report over with the finished answer.
+    offer(at, qc.getQueryData<ConversationDetail>(chatKeys.conversation(at))?.messages ?? [], message.id);
     void qc.invalidateQueries({ queryKey: chatKeys.all });
   }
 
@@ -91,6 +99,26 @@
     return stored.map((m) => (m.id === run.message_id ? { ...m, status: "running", parts: parts ? mergeActions(parts, m.parts) : m.parts } : m));
   });
   const switched = $derived(!!live?.state.account && live.run === runId);
+
+  // --- documents and files -------------------------------------------------
+  const documents = $derived(id ? detail.data?.documents ?? [] : []);
+  const files = $derived(conversationFiles(messages));
+  const panel = $derived(id && chatUi.document?.conversation === id ? chatUi.document : null);
+  /** The newest version of the open document that the conversation knows of. */
+  const panelVersion = $derived(!panel ? 0 : Math.max(0, ...documents.filter((d) => d.id === panel.id).map((d) => d.version),
+    ...messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "document" && p.document.id === panel.id ? [p.document.version] : [])))));
+  // A document that appears while the answer is written opens beside it, once.
+  $effect(() => {
+    if (id && run) offer(id, messages, run.message_id);
+  });
+  function offer(at: string, shown: Message[], answer: string) {
+    const found = newDocument(shown, answer, offered);
+    if (!found) return;
+    offered.add(found.id);
+    if (!untrack(() => chatUi.unsaved)) chatUi.document = { conversation: at, id: found.id, version: null };
+  }
+  let row = $state(0);
+  const narrow = new MediaQuery("max-width: 1023px");
 
   // --- what arrives by itself ----------------------------------------------
   const unread = useUnread(() => id);
@@ -142,17 +170,17 @@
   let pending: { signature: string; conversation: string; message: string } | null = null;
   const words = (cause: unknown) => (cause instanceof ApiError && cause.code === "chat_run_active" ? "An answer is still running." : cause instanceof Error ? cause.message : "Could not send");
 
-  async function post(text: string, files: FileRef[], parent: string | null): Promise<boolean> {
+  async function post(text: string, files: FileRef[], parent: string | null, mode: Mode): Promise<boolean> {
     if (!selection || busy) return false;
     const chosen = selection;
-    const signature = JSON.stringify([id, parent, text, files.map((f) => f.id)]);
+    const signature = JSON.stringify([id, parent, text, files.map((f) => f.id), mode]);
     if (pending?.signature !== signature) pending = { signature, conversation: id ?? crypto.randomUUID(), message: crypto.randomUUID() };
     const { conversation: at, message: clientId } = pending;
     busy = true;
     failure = "";
     try {
       if (!id) await chatApi.create(at, chosen);
-      const sent = await chatApi.send(at, { client_message_id: clientId, parent_id: parent, text, files: files.map((f) => f.id), selection: chosen, web_search: searching(chosen.engine) });
+      const sent = await chatApi.send(at, { client_message_id: clientId, parent_id: parent, text, files: files.map((f) => f.id), selection: chosen, web_search: mode === "research" || searching(chosen.engine), mode });
       pending = null;
       atEnd = true;
       const now = new Date().toISOString();
@@ -163,6 +191,7 @@
           conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [] },
           messages: [...(cut < 0 ? kept : kept.slice(0, cut)), sent.message, sent.answer],
           run: sent.run,
+          documents: old?.documents ?? [],
         };
       });
       void qc.invalidateQueries({ queryKey: chatKeys.all });
@@ -175,8 +204,8 @@
       busy = false;
     }
   }
-  const onsend = (text: string, files: FileRef[]) => post(text, files, messages.at(-1)?.id ?? null);
-  const onEdit = (message: Message, text: string) => post(text, message.files, message.parent_id);
+  const onsend = (text: string, files: FileRef[], mode: Mode) => post(text, files, messages.at(-1)?.id ?? null, mode);
+  const onEdit = (message: Message, text: string) => post(text, message.files, message.parent_id, modeOf(messages[messages.indexOf(message) + 1]));
 
   async function retry(message: Message, other?: Selection) {
     const chosen = other ?? selection;
@@ -184,7 +213,7 @@
     busy = true;
     failure = "";
     try {
-      const sent = await chatApi.retry(id, message.id, { client_message_id: crypto.randomUUID(), selection: chosen, web_search: searching(chosen.engine) });
+      const sent = await chatApi.retry(id, message.id, { client_message_id: crypto.randomUUID(), selection: chosen, web_search: modeOf(message) === "research" || searching(chosen.engine), mode: modeOf(message) });
       atEnd = true;
       qc.setQueryData<ConversationDetail>(chatKeys.conversation(id), (old) => {
         if (!old) return old;
@@ -260,14 +289,18 @@
 
 <svelte:head><title>{unread.count ? `(${unread.count}) ` : ""}{title} · {PRODUCT_NAME}</title></svelte:head>
 
+<div class="flex h-full min-h-0 min-w-0" bind:clientWidth={row}>
 <!-- svelte-ignore a11y_no_static_element_interactions -- dropping files is a shortcut; the Attach button does the same -->
-<div class="relative flex h-full min-h-0 min-w-0 flex-col"
+<div class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col" inert={narrow.current && !!panel}
   ondragover={(event) => { if (hasFiles(event) && ready) { event.preventDefault(); dragging = true; } }}
   ondragleave={(event) => { if (!(event.currentTarget as Node).contains(event.relatedTarget as Node | null)) dragging = false; }}
   ondrop={(event) => { if (!hasFiles(event) || !ready) return; event.preventDefault(); dragging = false; composer?.add(Array.from(event.dataTransfer!.files)); }}>
   <header class="flex min-h-13 shrink-0 items-center gap-2 px-3 pt-[env(safe-area-inset-top)] md:px-6">
     <Button variant="ghost" size="icon" class="-ml-1 md:hidden pointer-coarse:h-11 pointer-coarse:w-11" aria-label="All conversations" onclick={() => (chatUi.list = true)}><List class="h-5 w-5" aria-hidden="true" /></Button>
     <h1 class={["min-w-0 flex-1 truncate text-h3", fresh && "text-muted-foreground"]}>{title}</h1>
+    {#if documents.length || files.length}
+      <IconAction label="Documents and files" onclick={() => (chatUi.files = true)}><Files aria-hidden="true" /></IconAction>
+    {/if}
   </header>
 
   {#if !may}
@@ -299,7 +332,7 @@
             <StateBlock state="loading" message="Loading the conversation" rows={3} tail={false} />
           {/if}
           {#each messages as message, i (message.id)}
-            <ChatMessage {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} />
+            <ChatMessage conversation={id!} {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} />
           {/each}
           {#if waiting}<p class="text-body-sm text-muted-foreground" role="status">{waiting}</p>{/if}
           {#if switched}<p class="text-body-sm text-muted-foreground" role="status">The account reached its limit; another one answers.</p>{/if}
@@ -331,3 +364,8 @@
     <div class="pointer-events-none absolute inset-2 grid place-items-center rounded-xl border-2 border-dashed border-primary bg-background/90 text-h3">Drop files to attach them</div>
   {/if}
 </div>
+{#if panel}
+  {#key panel.id}<DocumentPanel open={panel} latestKnown={panelVersion} available={row} />{/key}
+{/if}
+</div>
+{#if id}<FilesSheet conversation={id} {documents} {files} />{/if}

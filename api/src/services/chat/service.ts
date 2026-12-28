@@ -15,24 +15,31 @@ import { AdminEventsService } from '../admin-events.js';
 import {
   MAX_RUNS,
   TURN_SECONDS,
+  filesOf,
   textOf,
   type Action,
   type ChatSelection,
   type FileRef,
   type MessageBody,
   type MessageStatus,
+  type Part,
   type TurnError,
 } from './contracts.js';
 import { ChatAgents, RENEW_MS } from './agents.js';
 import type { StoredAction } from './actions.js';
+import { ChatDocuments } from './documents.js';
 import { ChatEngines } from './engines.js';
 import { ChatFileBytes, turnBudget } from './files.js';
 import { ChatKnowledge } from './knowledge.js';
 import { LiveRuns, type LiveRun } from './live.js';
 import { cleanTitle, historyText, newText, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
+import { ChatResearch, RESEARCH_SECONDS, ResearchFailed, type ResearchState } from './research.js';
 import { ChatRunner, type TurnRequest } from './runner.js';
+import { ChatSandbox } from './sandbox.js';
+import { SideTurnError, SideTurns } from './side.js';
 import { ChatStore, type ChatRun, type StoredMessage } from './store.js';
 import { ChatTools, linkKey, linksIn, type ToolSession } from './tools.js';
+import { ChatWorkspace } from './workspace.js';
 
 const CHECKPOINT_MS = 10_000;
 const TITLE_MS = 30_000;
@@ -62,7 +69,11 @@ export class ChatService {
   readonly bytes: ChatFileBytes;
   readonly agents: ChatAgents;
   readonly knowledge: ChatKnowledge;
+  readonly workspace: ChatWorkspace;
+  readonly documents: ChatDocuments;
   readonly tools: ChatTools;
+  private readonly side: SideTurns;
+  private readonly researcher: ChatResearch;
   readonly live = new LiveRuns();
   private readonly active = new Map<string, { run: ChatRun; controller: AbortController; done: Promise<void> }>();
   /** When each user's address was last renewed. */
@@ -84,7 +95,12 @@ export class ChatService {
     this.bytes = new ChatFileBytes(ctx.env.DATA_ROOT);
     this.agents = new ChatAgents(ctx, this.store);
     this.knowledge = new ChatKnowledge(ctx);
-    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge);
+    const sandbox = new ChatSandbox(ctx.env);
+    this.workspace = new ChatWorkspace(this.store, this.bytes, sandbox);
+    this.documents = new ChatDocuments(ctx.db, ctx.keyring, this.store.owner, sandbox);
+    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents);
+    this.side = new SideTurns(ctx.env, this.engines, this.runner, this.tools);
+    this.researcher = new ChatResearch(this.side);
   }
 
   // --- lifecycle
@@ -258,7 +274,7 @@ export class ChatService {
       if (this.active.has(run.id)) continue;
       if (run.status !== 'queued') {
         // Written by an API process that is gone; its last checkpoint is the answer.
-        await this.settle(run, this.live.open(run.id), 'interrupted');
+        if (!(await this.store.resume(run))) await this.settle(run, this.live.open(run.id), 'interrupted');
       } else if (!this.store.allowed(run.userId)) {
         await this.settle(run, this.live.open(run.id), 'stopped');
       } else if (this.active.size < MAX_RUNS && (await this.store.claim(run.id))) {
@@ -277,33 +293,47 @@ export class ChatService {
   // --- one answer
 
   private async write(run: ChatRun, stopped: AbortSignal): Promise<void> {
-    const live = this.live.open(run.id);
-    const signal = AbortSignal.any([stopped, AbortSignal.timeout((TURN_SECONDS + 30) * 1000)]);
-    let session: ToolSession | undefined;
+    const loaded = await this.store.turn(run), saved = loaded.messages.at(-1)?.body.research ?? null;
+    const live = this.live.open(run.id, (saved?.restarts ?? 0) * 1_000_000), research = run.mode === 'research';
+    const signal = AbortSignal.any([stopped, AbortSignal.timeout((research ? RESEARCH_SECONDS : TURN_SECONDS + 30) * 1000)]);
+    let session: ToolSession | undefined, progress: ResearchState | null = saved;
     const body = (error: TurnError | null = null): MessageBody => ({
       parts: live.parts, files: [], usage: live.usage, error, ...(session?.sawWeb ? { links: [...session.links].slice(0, 2000) } : {}),
+      ...(progress ? { research: progress } : {}),
     });
-    let saved = 0;
+    let written = 0;
     const checkpoint = setInterval(() => {
       const size = live.parts.length + textOf(live.parts).length;
-      if (size === saved) return;
-      saved = size;
+      if (size === written) return;
+      written = size;
       void this.store.checkpoint(run, body()).catch((error) => this.log.warn({ err: error, run: run.id }, 'chat checkpoint failed'));
     }, CHECKPOINT_MS);
     checkpoint.unref();
-    let turn: Turn, accountId: number | null = null, messages: StoredMessage[] = [];
+    let turn: Turn, accountId: number | null = null;
+    const { messages } = loaded;
     try {
-      const loaded = await this.store.turn(run);
-      messages = loaded.messages;
       session = this.toolSession(run, messages, live, signal);
-      ({ turn, accountId } = await this.answer(run, messages, loaded.accountId, session, live, signal));
+      if (research) {
+        await this.research(run, messages, session, live, saved, signal, async (state) => {
+          progress = state;
+          await this.store.checkpoint(run, body());
+        });
+        turn = { error: null, nativeSession: null };
+        progress = null;
+      } else ({ turn, accountId } = await this.answer(run, messages, loaded.accountId, session, live, signal));
     } catch (error) {
       if (!signal.aborted) this.log.warn({ err: error, run: run.id }, 'chat turn failed');
       turn = { error: turnError(error), nativeSession: null };
+      // The server goes down: the next process takes it from here.
+      if (this.closing && progress) return this.store.checkpoint(run, body());
+      progress = null;
     } finally {
       clearInterval(checkpoint);
     }
-    for (const part of live.parts) if (part.type === 'tool' && part.state === 'running') live.put({ ...part, state: 'failed' });
+    for (const part of live.parts) {
+      if ((part.type === 'tool' || part.type === 'code') && part.state === 'running') live.put({ ...part, state: 'failed' });
+      if (part.type === 'research' && part.state !== 'done') live.put({ ...part, state: 'failed' });
+    }
     if (stopped.aborted) await this.settle(run, live, this.closing ? 'interrupted' : 'stopped', { body: body(), accountId });
     else if (turn.error) await this.settle(run, live, 'failed', { body: body(turn.error), accountId });
     else {
@@ -339,8 +369,8 @@ export class ChatService {
     }
     links.delete('');
     return {
-      answer: { id: run.id, conversationId: run.conversationId, userId: run.userId }, memory: true, signal, links, sawWeb: false, foreign, asked: 0, cards: 0,
-      show: (action) => live.put({ type: 'action', action }),
+      answer: { id: run.id, conversationId: run.conversationId, userId: run.userId }, memory: true, code: false, signal, links, sawWeb: false, foreign, asked: 0, cards: 0, programs: 0, outputs: new Map(),
+      show: (part) => live.put(part),
     };
   }
 
@@ -351,6 +381,7 @@ export class ChatService {
     if (!answer || !fresh.length || !selection) throw new Error('The question of this answer is gone');
     const [settings, user] = [await this.store.settings(run.userId), this.store.owner.state.snapshot().table('adminUsers').get(run.userId)];
     session.memory = settings.memory_enabled;
+    session.code = await this.workspace.sandbox.available();
     const tools = this.tools.names(session), previous = earlier.at(-1);
     const cards = await this.store.actions.of(run.conversationId);
     const system = systemPrompt({
@@ -359,9 +390,10 @@ export class ChatService {
     });
     const own = await this.bytes.forTurn(fresh.flatMap((message) => message.body.files), turnBudget());
     const decided = previous ? [...cards.values()].filter((card) => card.decidedAt && card.decidedAt > previous.createdAt && before.some((message) => message.id === card.messageId)) : [];
+    const changed = previous ? await this.documents.changedByUser(session.answer, previous.createdAt) : [];
     const request: Omit<TurnRequest, 'auth_json' | 'mcp' | 'resume' | 'history' | 'history_attachments'> = {
       ...selection, system, conversation: run.conversationId, attachments: own.attachments, web_search: run.webSearch === 1,
-      prompt: [...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), newText(fresh, decided.map((card) => card.action))].filter(Boolean).join('\n\n'),
+      prompt: [...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), newText(fresh, decided.map((card) => card.action), changed)].filter(Boolean).join('\n\n'),
     };
     let resume = previous?.engine === selection.engine && previous.status === 'complete' ? previous.nativeSession : null;
     let history: Pick<TurnRequest, 'history' | 'history_attachments'> | undefined;
@@ -382,8 +414,8 @@ export class ChatService {
         await lease.release();
       }
       const accountId = lease.accountId;
-      // A second attempt would ask the agents and prepare the cards again.
-      if (!turn.error || live.wroteText || session.asked || session.cards) return { turn, accountId };
+      // A second attempt would ask the agents, prepare the cards and make the files again.
+      if (!turn.error || live.wroteText || session.asked || session.cards || session.programs) return { turn, accountId };
       if (resume && ['session_missing', 'invalid_input', 'provider_error'].includes(turn.error.code)) {
         // The transcript is a shortcut. Without it the turn starts from the history in Iris.
         resume = null;
@@ -400,7 +432,7 @@ export class ChatService {
 
   /** Runs one turn and mirrors it into the live answer. */
   private async follow(request: TurnRequest, session: ToolSession, live: LiveRun, signal: AbortSignal): Promise<Turn> {
-    const tools = new Map<string, { name: string; label: string }>();
+    const tools = new Map<string, { name: string; label: string }>(), programs = new Map<string, Omit<Extract<Part, { type: 'code' }>, 'state'>>();
     for await (const event of this.runner.turn(request, signal)) {
       switch (event.type) {
         case 'text':
@@ -416,12 +448,21 @@ export class ChatService {
           live.put({ type: 'search', id: event.id, query: event.query, results: event.results.slice(0, 20) });
           break;
         case 'tool_start': {
+          if (event.name === 'run_code') {
+            const { language, code } = (event.input ?? {}) as { language?: unknown; code?: unknown };
+            const program = { type: 'code' as const, id: event.id, language: String(language ?? ''), code: String(code ?? '').slice(0, 40_000), output: null };
+            programs.set(event.id, program);
+            live.put({ ...program, state: 'running' });
+            break;
+          }
           const tool = { name: event.name, label: this.tools.label(event.name, event.input) };
           tools.set(event.id, tool);
           live.put({ type: 'tool', id: event.id, ...tool, state: 'running' });
           break;
         }
         case 'tool_end': {
+          const program = programs.get(event.id);
+          if (program) live.put({ ...program, output: session.outputs.get(program.code) ?? '', state: event.ok ? 'ok' : 'failed' });
           const tool = tools.get(event.id);
           if (tool) live.put({ type: 'tool', id: event.id, ...tool, state: event.ok ? 'ok' : 'failed' });
           break;
@@ -440,13 +481,40 @@ export class ChatService {
     return { error: { code: 'provider_error', message: 'The answer broke off.' }, nativeSession: null };
   }
 
+  /** The report is a document of the conversation; the answer itself says what came out. */
+  private async research(
+    run: ChatRun, messages: readonly StoredMessage[], session: ToolSession, live: LiveRun, saved: ResearchState | null, signal: AbortSignal, keep: (state: ResearchState) => Promise<void>,
+  ): Promise<void> {
+    const selection = selectionOf(messages.at(-1)), before = messages.slice(0, -1), from = before.findLastIndex((message) => message.role === 'assistant') + 1;
+    if (!selection || !before.length) throw new Error('The question of this research is gone');
+    const settings = await this.store.settings(run.userId), earlier = before.slice(0, from);
+    const own = await this.bytes.forTurn(before.slice(from).flatMap((message) => message.body.files), { bytes: 0, files: 0 });
+    const context = [
+      settings.instructions && `<wishes>\nHow the user wants to be answered: ${settings.instructions}\n</wishes>\n\n`, earlier.length ? `${historyText(earlier.slice(-8), new Map()).slice(-30_000)}\n\n` : '',
+      own.texts.length ? `${own.texts.join('\n\n').slice(0, 100_000)}\n\n` : '',
+    ].join('');
+    session.sawWeb = session.foreign = true;
+    const result = await this.researcher.run(
+      {
+        task: newText(before.slice(from), []), context, selection, searcher: await this.engines.worker(selection), day: new Date().toISOString().slice(0, 10), keep,
+        session: () => ({ ...session, only: ['open_page'], links: new Set(session.links), signal }),
+        progress: (part) => live.put({ type: 'research', id: run.id, ...part }),
+      },
+      saved, signal,
+    );
+    if ('clarify' in result) return live.append('text', result.clarify);
+    const document = await this.documents.create(session.answer, { title: result.title, kind: 'markdown', language: null, content: result.report, trusted: false });
+    live.put({ type: 'document', document });
+    live.append('text', result.summary);
+  }
+
   /** The earlier turns as text with their files, newest files first in the budget. */
   private async history(earlier: readonly StoredMessage[], own: TurnRequest['attachments'], cards: ReadonlyMap<string, StoredAction>) {
     const budget = turnBudget();
     budget.files -= own.length;
     budget.bytes -= own.reduce((sum, file) => sum + (file.data.length * 3) / 4, 0);
     const texts = new Map<string, string>(), attachments: TurnRequest['attachments'] = [], seen = new Set<string>();
-    for (const file of earlier.flatMap((message) => message.body.files).reverse() as FileRef[]) {
+    for (const file of earlier.flatMap((message) => filesOf(message.body)).reverse() as FileRef[]) {
       if (seen.has(file.id)) continue;
       seen.add(file.id);
       const loaded = await this.bytes.forTurn([file], budget);
@@ -458,28 +526,11 @@ export class ChatService {
   }
 
   /** A short name from the smallest model. The first question stays the name when this fails. */
-  private async name(run: ChatRun, selection: ChatSelection, question: string, answer: string, account: number | null): Promise<void> {
-    // Its own throwaway conversation: the native session must not mix with the real one.
-    const conversation = crypto.randomUUID();
+  private async name(run: ChatRun, selection: ChatSelection, question: string, answer: string, prefer: number | null): Promise<void> {
     try {
       const model = await this.engines.smallest(selection.engine);
       if (!model || !question.trim()) return;
-      const lease = await this.engines.lease({ engine: selection.engine, model, effort: null }, account, []);
-      let text = '';
-      try {
-        for await (const event of this.runner.turn(
-          {
-            engine: selection.engine, model, effort: null, auth_json: lease.auth, system: TITLE_SYSTEM, conversation, resume: null, history: '',
-            history_attachments: [], prompt: titlePrompt(question, answer), attachments: [], web_search: false, mcp: null,
-          },
-          AbortSignal.timeout(TITLE_MS),
-        )) {
-          if (event.type === 'text') text += event.text;
-          if (event.type === 'error') return;
-        }
-      } finally {
-        await lease.release();
-      }
+      const { text } = await this.side.run({ selection: { engine: selection.engine, model, effort: null }, system: TITLE_SYSTEM, prompt: titlePrompt(question, answer), prefer }, AbortSignal.timeout(TITLE_MS));
       const title = cleanTitle(text);
       if (title) {
         await this.store.rename(run.userId, run.conversationId, title);
@@ -487,8 +538,6 @@ export class ChatService {
       }
     } catch (error) {
       this.log.warn({ err: error, run: run.id }, 'chat title failed');
-    } finally {
-      await this.runner.forget(conversation).catch(() => {});
     }
   }
 
@@ -507,6 +556,8 @@ function selectionOf(message: StoredMessage | undefined): ChatSelection | null {
 /** Leasing refuses with an ApiError; everything else is a fault of ours and stays in the log. */
 function turnError(error: unknown): TurnError {
   if (error instanceof DOMException && error.name === 'TimeoutError') return { code: 'timeout', message: MESSAGES.timeout! };
+  if (error instanceof ResearchFailed || error instanceof SideTurnError)
+    return { code: error.turn.code, message: MESSAGES[error.turn.code] ?? (error.turn.message || 'The provider could not answer.') };
   const code = error instanceof ApiError ? error.code : undefined;
   if (code === 'quota_exhausted' || code === 'quota_reserve') return { code: 'usage_limit', message: MESSAGES.usage_limit! };
   if (code === 'account_unavailable' || code === 'credential_expired' || code === 'grok_login_required' || code === 'kimi_login_required')

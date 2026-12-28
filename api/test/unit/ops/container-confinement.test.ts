@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 interface Service {
   read_only?: boolean;
+  init?: boolean;
+  network_mode?: string;
   cap_drop?: string[];
   security_opt?: string[];
   tmpfs?: string[];
@@ -72,6 +74,17 @@ describe('container confinement', () => {
     // The token and the agents' files are read-only for it, and it sees nothing else of the store.
     expect(browser.volumes!.filter((volume) => volume.includes('/store'))).toEqual([expect.stringMatching(/\/store\/browser:\/run\/iris:ro$/)]);
     expect(browser.image).toMatch(/^ghcr\.io\/browseros-ai\/neo-sdk:[\w.-]+@sha256:[0-9a-f]{64}$/);
+  });
+
+  it('gives programs a model wrote no network, no secret and no path but the socket', () => {
+    const sandbox = service('chat-sandbox');
+    expect(sandbox).toMatchObject({ network_mode: 'none', read_only: true, init: true, cap_drop: ['ALL'], security_opt: ['no-new-privileges:true'], volumes: ['chat_sandbox_run:/run/sandbox'] });
+    // For the supervisor only: a user per job, and the end of that user's processes.
+    expect(sandbox.cap_add).toEqual(['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL', 'SETGID', 'SETUID']);
+    expect([sandbox.environment, sandbox.ports, sandbox.networks]).toEqual([undefined, undefined, undefined]);
+    expect([sandbox.mem_limit, sandbox.cpus, sandbox.pids_limit].every(Boolean)).toBe(true);
+    const sharing = Object.entries(compose.services).filter(([, other]) => other.volumes?.some((volume) => volume.startsWith('chat_sandbox_run:'))).map(([name]) => name);
+    expect(sharing.sort()).toEqual(['api', 'chat-sandbox']);
   });
 
   it('tells the API the networks of browser and chat, so it never believes forwarded headers from there', () => {

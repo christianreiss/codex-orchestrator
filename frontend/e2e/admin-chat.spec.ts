@@ -133,7 +133,7 @@ test("shows no engine choice with one engine", async ({ page }) => {
 });
 
 test("keeps a draft per conversation and renames and deletes with a question", async ({ page }) => {
-  const server = await chatServer(page, { details: { [CHAT_ID]: DETAIL, other: { conversation: conversation("other", "Second"), messages: [], run: null } } });
+  const server = await chatServer(page, { details: { [CHAT_ID]: DETAIL, other: { conversation: conversation("other", "Second"), messages: [], run: null, documents: [] } } });
   await page.goto(`/admin/chat/${CHAT_ID}`);
   await field(page).fill("half a thought");
   await page.getByRole("link", { name: "Second" }).click();

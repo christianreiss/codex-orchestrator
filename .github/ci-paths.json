@@ -1,7 +1,7 @@
 {
   "api": [
     ".dockerignore", ".env.example", ".gitattributes", "AGENTS.md", "CHANGELOG.md", "DESIGN.md", "Dockerfile", "README.md", "docker-compose.yml",
-    ".github/", "advisor/", "api/", "bin/", "browser/", "caddy/", "docs/", "frontend/", "media-worker/", "public/", "runner/", "scripts/", "slop-worker/", "storage/", "wrappers/"
+    ".github/", "advisor/", "api/", "bin/", "browser/", "caddy/", "chat-sandbox/", "docs/", "frontend/", "media-worker/", "public/", "runner/", "scripts/", "slop-worker/", "storage/", "wrappers/"
   ],
   "frontend": [
     "Dockerfile", "api/", "docs/contracts/", "frontend/", "public/admin/", "scripts/slop-grep.sh"
@@ -25,7 +25,7 @@
     "frontend/.npmrc", "frontend/package-lock.json", "frontend/package.json", "scripts/test-website-language.mjs", "website/"
   ],
   "workers": [
-    "advisor/", "media-worker/", "runner/", "slop-worker/"
+    "advisor/", "chat-sandbox/", "media-worker/", "runner/", "scripts/test-chat-sandbox.sh", "slop-worker/"
   ],
   "e2e": [
     "api/src/contracts/", "api/src/services/account-view.ts", "api/src/services/manual-articles.ts", "api/src/services/topology/types.ts", "api/src/util/timestamp.ts",

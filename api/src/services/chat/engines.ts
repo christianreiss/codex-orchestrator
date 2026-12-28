@@ -109,6 +109,14 @@ export class ChatEngines {
     return lease;
   }
 
+  /** For many turns side by side: a middle model instead of a large one, where the engine has one. */
+  async worker(selection: ChatSelection): Promise<ChatSelection> {
+    const models = await this.backends.get(selection.engine).models.catalog(), tier = (id: string) => registryEntry(selection.engine, id)?.tier ?? 0;
+    const middle = models.map((model) => model.id).find((id) => tier(id) === 3);
+    const model = middle && tier(selection.model) > 3 ? middle : selection.model;
+    return { engine: selection.engine, model, effort: registryEntry(selection.engine, model)?.efforts?.includes('medium') ? 'medium' : null };
+  }
+
   /** A model for small side jobs: the cheapest one this engine offers. */
   async smallest(engine: Engine): Promise<string | null> {
     const models = await this.backends.get(engine).models.catalog();

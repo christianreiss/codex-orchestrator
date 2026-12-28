@@ -4,7 +4,8 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
-  import FileIcon from "@lucide/svelte/icons/file-text";
+  import Download from "@lucide/svelte/icons/download";
+  import FileMark from "./FileMark.svelte";
   import Info from "@lucide/svelte/icons/info";
   import Pencil from "@lucide/svelte/icons/pencil";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
@@ -14,21 +15,28 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import * as Popover from "#lib/components/ui/popover/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
-  import { fileUrl, type ChatEngine, type Message, type SearchResult, type Selection } from "#lib/api/chat.ts";
+  import { fileUrl, zipUrl, type ChatEngine, type Message, type SearchResult, type Selection } from "#lib/api/chat.ts";
   import { branchOf } from "#lib/chat/branch.ts";
   import { modelOf } from "#lib/chat/selection.ts";
   import { engineLabel } from "#lib/constants/engines.ts";
   import { copyTextToClipboard } from "#lib/utils/copy-text.ts";
-  import { formatDateTime } from "#lib/utils/format.ts";
+  import { formatBytes, formatDateTime } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
   import ActionCard from "./ActionCard.svelte";
   import Activity from "./Activity.svelte";
   import AgentMessage from "./AgentMessage.svelte";
   import ChatMarkdown from "./ChatMarkdown.svelte";
+  import CodeRuns from "./CodeRuns.svelte";
+  import DocumentCard from "./DocumentCard.svelte";
+  import FileCards from "./FileCards.svelte";
+  import Research from "./Research.svelte";
   import SourceList from "./SourceList.svelte";
   import { ending } from "./text.ts";
+  import { groupParts } from "#lib/chat/parts.ts";
+  import { chatUi } from "./state.svelte.ts";
 
   type Props = {
+    conversation: string;
     message: Message;
     engines: ChatEngine[];
     last: boolean;
@@ -38,11 +46,13 @@
     onRetry: (message: Message, selection?: Selection) => void;
     onEdit: (message: Message, text: string) => Promise<boolean>;
   };
-  let { message, engines, last, locked, onBranch, onRetry, onEdit }: Props = $props();
+  let { conversation, message, engines, last, locked, onBranch, onRetry, onEdit }: Props = $props();
 
   const user = $derived(message.role === "user");
   const running = $derived(message.status === "running");
   const text = $derived(message.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n\n"));
+  const groups = $derived(groupParts(message.parts));
+  const made = $derived(message.parts.filter((p) => p.type === "file").length);
   const branch = $derived(branchOf(message));
   const ended = $derived(message.role === "assistant" ? ending(message) : null);
   const sources = $derived.by(() => {
@@ -98,9 +108,9 @@
       <ul class="mb-1.5 flex flex-wrap justify-end gap-2" aria-label="Files">
         {#each message.files as file (file.id)}
           <li class="min-w-0 max-w-full">
-            <a href={fileUrl(file.id)} target="_blank" rel="noopener" class="flex min-h-11 min-w-0 items-center gap-2 overflow-hidden rounded-lg border outline-hidden transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring">
-              {#if file.media_type.startsWith("image/")}<img src={fileUrl(file.id)} alt={file.name} class="h-24 w-32 object-cover" />{:else}<FileIcon class="ml-3 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span class="min-w-0 truncate pr-3 text-body-sm">{file.name}</span>{/if}
-            </a>
+            <button type="button" onclick={() => (chatUi.preview = file)} class="flex min-h-11 min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-lg border text-left outline-hidden transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring">
+              {#if file.kind === "image"}<img src={fileUrl(file.id)} alt={file.name} class="h-24 w-32 object-cover" />{:else}<span class="ml-3 text-muted-foreground"><FileMark kind={file.kind} /></span><span class="min-w-0 truncate text-body-sm">{file.name}</span><span class="shrink-0 pr-3 text-caption text-muted-foreground">{formatBytes(file.size_bytes)}</span>{/if}
+            </button>
           </li>
         {/each}
       </ul>
@@ -125,26 +135,40 @@
     {/if}
   {:else}
     <div class="min-w-0 text-body-lg">
-      {#each message.parts as part, i (i)}
-        {@const live = running && i === message.parts.length - 1}
-        {#if part.type === "text"}
-          <ChatMarkdown text={part.text} streaming={live} />
-        {:else if part.type === "thinking"}
-          <Activity label={live ? "Thinking" : "Thought about it"} {live} line={part.text.trimEnd().split("\n").at(-1) ?? ""}>
-            <p class="whitespace-pre-wrap text-body-sm text-muted-foreground [overflow-wrap:anywhere]">{part.text}</p>
-          </Activity>
-        {:else if part.type === "search"}
-          <Activity label={`Searched the web for “${part.query}”`}>
-            {#if part.results.length}<SourceList results={part.results} />{:else}<p class="text-body-sm text-muted-foreground">Nothing found.</p>{/if}
-          </Activity>
-        {:else if part.type === "action"}
-          <ActionCard action={part.action} />
+      {#each groups as group (group.at)}
+        {@const live = running && group.at + group.length === message.parts.length}
+        {#if group.type === "codes"}
+          <CodeRuns runs={group.parts} />
+        {:else if group.type === "files"}
+          <FileCards files={group.files} />
         {:else}
-          <Activity label={part.state === "failed" ? `${part.label}: failed` : part.label} live={running && part.state === "running"} failed={part.state === "failed"} />
+          {@const part = group.part}
+          {#if part.type === "research"}
+            <Research research={part} {running} />
+          {:else if part.type === "text"}
+            <ChatMarkdown text={part.text} streaming={live} />
+          {:else if part.type === "thinking"}
+            <Activity label={live ? "Thinking" : "Thought about it"} {live} line={part.text.trimEnd().split("\n").at(-1) ?? ""}>
+              <p class="whitespace-pre-wrap text-body-sm text-muted-foreground [overflow-wrap:anywhere]">{part.text}</p>
+            </Activity>
+          {:else if part.type === "search"}
+            <Activity label={`Searched the web for “${part.query}”`}>
+              {#if part.results.length}<SourceList results={part.results} />{:else}<p class="text-body-sm text-muted-foreground">Nothing found.</p>{/if}
+            </Activity>
+          {:else if part.type === "action"}
+            <ActionCard action={part.action} />
+          {:else if part.type === "document"}
+            <DocumentCard {conversation} document={part.document} />
+          {:else if part.type === "tool"}
+            <Activity label={part.state === "failed" ? `${part.label}: failed` : part.label} live={running && part.state === "running"} failed={part.state === "failed"} />
+          {/if}
         {/if}
       {/each}
       {#if running && !message.parts.length}<Activity label="Working" live />{/if}
     </div>
+    {#if made > 1 && !running}
+      <p class="mt-1"><a class="link inline-flex min-h-7 items-center gap-1.5 text-body-sm pointer-coarse:min-h-11" href={zipUrl(conversation, message.id)} download><Download class="h-4 w-4" aria-hidden="true" />Download all</a></p>
+    {/if}
     {#if sources.length && !running}
       <div class="mt-3">
         <h2 class="mb-1 text-caption text-muted-foreground">Sources</h2>

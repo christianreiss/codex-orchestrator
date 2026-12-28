@@ -13,12 +13,14 @@ const asked = (extra: Partial<ConversationDetail["conversation"]> = {}, more: Me
   conversation: conversation(CHAT_ID, "How is web01 doing?", extra),
   messages: [userMessage("m1", null, "Ask Sabina how web01 is doing."), answerMessage("m2", "m1", [{ type: "text", text: "I asked her." }]), ...more],
   run: null,
+  documents: [],
 });
 const LONG = `The disk is fine.\n\n${"Nothing unusual in the journal for that unit.\n".repeat(60)}\nLast line of the report.`;
 const proposal = (extra = {}): ConversationDetail => ({
   conversation: conversation(CHAT_ID, "Fix the backup"),
   messages: [userMessage("m1", null, "Have Sabina look at it."), answerMessage("m2", "m1", [{ type: "text", text: "Shall I?" }, { type: "action", action: action(extra) }])],
   run: null,
+  documents: [],
 });
 const card = (page: Page) => page.getByRole("region", { name: "Give Sabina a task" });
 
@@ -112,7 +114,7 @@ test("shows what another tab decided, and lets a card be decided while the answe
 
 test("marks unread, counts it in the title and marks it seen only when looked at", async ({ page }) => {
   const update = await installOwnerUpdates(page);
-  const other: ConversationDetail = { conversation: conversation(OTHER_ID, "Disk space", { unread: true }), messages: [agentMessage("o1", null, "Full.")], run: null };
+  const other: ConversationDetail = { conversation: conversation(OTHER_ID, "Disk space", { unread: true }), messages: [agentMessage("o1", null, "Full.")], run: null, documents: [] };
   const server = await chatServer(page, { details: { [CHAT_ID]: asked(), [OTHER_ID]: other } });
   const seen = (id: string) => server.calls.filter((c) => c.path === `/conversations/${id}/seen`).length;
   await page.goto(`/admin/chat/${CHAT_ID}`);

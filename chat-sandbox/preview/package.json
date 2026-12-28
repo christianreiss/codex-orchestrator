@@ -1,0 +1,17 @@
+{
+  "name": "iris-chat-preview",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "d3": "7.9.2",
+    "date-fns": "4.4.0",
+    "esbuild": "0.28.2",
+    "lucide-react": "1.96.0",
+    "mermaid": "13.0.0",
+    "papaparse": "5.7.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "3.11.3",
+    "three": "0.188.0"
+  }
+}

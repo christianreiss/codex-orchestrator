@@ -313,7 +313,12 @@ describe.skipIf(!handle)('external clients over the owned messaging bus', () => 
       expect(liveLastPoll(guarded, client.id, null)).toBeNull();
     } finally {
       await close?.();
-      for (const id of clientIds) await handle!.db.delete(schema.externalClients).where(eq(schema.externalClients.id, id));
+      for (const id of clientIds) {
+        // The address outlives its client; left active, other suites would find an agent more.
+        const [client] = await handle!.db.select().from(schema.externalClients).where(eq(schema.externalClients.id, id));
+        if (client?.addressId) await handle!.db.update(schema.agentBusAddresses).set({ enabled: 0, archivedAt: now, currentSessionId: null }).where(eq(schema.agentBusAddresses.id, client.addressId));
+        await handle!.db.delete(schema.externalClients).where(eq(schema.externalClients.id, id));
+      }
     }
   });
 });

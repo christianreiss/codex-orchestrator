@@ -159,6 +159,8 @@ export const TABLE_POLICY = {
   chatThreads: 'owned',
   chatArrivals: 'owned',
   chatActions: 'owned',
+  chatDocuments: 'owned',
+  chatDocumentVersions: 'cold',
   sessionHousekeepingReservations: 'owned',
   agentRebootHandoffs: 'owned',
   agentChatAttachments: 'owned',

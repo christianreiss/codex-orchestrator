@@ -3,15 +3,18 @@
    * The chat's writing field: the console's one composer with files (button, paste, drop), the web search switch
    * and the model chip. The draft belongs to its conversation and outlives a reload.
    */
-  import FileIcon from "@lucide/svelte/icons/file-text";
+  import FileMark from "./FileMark.svelte";
+  import { guessKind } from "#lib/chat/files.ts";
+  import { formatBytes } from "#lib/utils/format.ts";
   import Globe from "@lucide/svelte/icons/globe";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Paperclip from "@lucide/svelte/icons/paperclip";
+  import Telescope from "@lucide/svelte/icons/telescope";
   import X from "@lucide/svelte/icons/x";
   import { untrack } from "svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ComposerField from "#lib/components/portal/ComposerField.svelte";
-  import { chatApi, fileUrl, type ChatEngine, type ChatStatus, type FileRef, type Selection } from "#lib/api/chat.ts";
+  import { chatApi, fileUrl, type ChatEngine, type ChatStatus, type FileRef, type Mode, type Selection } from "#lib/api/chat.ts";
   import { draftKey, readDraft, writeDraft } from "#lib/chat/drafts.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { cn } from "#lib/utils/cn.ts";
@@ -29,7 +32,7 @@
     onstop?: () => void;
     busy: boolean;
     /** Resolves true once the server has the message; the draft goes then. */
-    onsend: (text: string, files: FileRef[]) => Promise<boolean>;
+    onsend: (text: string, files: FileRef[], mode: Mode) => Promise<boolean>;
     error?: string | null;
     input?: HTMLTextAreaElement | null;
   };
@@ -43,6 +46,8 @@
 
   const items = $derived(attachments[key] ?? []);
   let problem = $state("");
+  /** For the next message only. */
+  let research = $state(false);
   const engine = $derived<ChatEngine | undefined>(status.engines.find((e) => e.engine === selection?.engine));
   const uploading = $derived(items.some((i) => i.state === "uploading"));
   const canSend = $derived(!onstop && !busy && !uploading && !!selection && items.every((i) => i.state === "ready") && text.trim().length > 0 && text.length <= status.limits.text_chars);
@@ -86,7 +91,8 @@
     const sent = text;
     const files = items.map((i) => i.file!);
     problem = "";
-    if (!(await onsend(sent, files))) return;
+    if (!(await onsend(sent, files, research && engine?.web_search ? "research" : "chat"))) return;
+    research = false;
     attachments[at] = [];
     // What was typed while it was on its way stays.
     if (readDraft(from) === sent) { writeDraft(from, ""); if (from === stored) text = ""; }
@@ -103,14 +109,15 @@
 
 <div onpaste={paste}>
   <ComposerField id="chat-message" label="Message" formLabel="Write a message" bind:input value={text} oninput={write} onsend={() => void send()} {canSend} {busy} {onstop}
-    placeholder="Ask anything" maxlength={status.limits.text_chars} quiet>
+    placeholder={research && engine?.web_search ? "Takes several minutes and ends with a report and its sources." : "Ask anything"} maxlength={status.limits.text_chars} quiet>
     {#snippet context()}
       {#if items.length}
         <ul class="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto px-1 pb-1 pt-1" aria-label="Attached files">
           {#each items as item (item.key)}
             <li class="flex min-w-0 max-w-full items-center gap-2 rounded-lg bg-muted py-1 pl-2 pr-1 text-body-sm">
-              {#if item.state === "uploading"}<LoaderCircle class="h-4 w-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />{:else if item.file?.media_type.startsWith("image/")}<img src={fileUrl(item.file.id)} alt="" class="h-6 w-6 shrink-0 rounded object-cover" />{:else}<FileIcon class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
+              {#if item.state === "uploading"}<LoaderCircle class="h-4 w-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />{:else if item.file?.media_type.startsWith("image/")}<img src={fileUrl(item.file.id)} alt="" class="h-6 w-6 shrink-0 rounded object-cover" />{:else}<span class="shrink-0 text-muted-foreground"><FileMark kind={item.file?.kind ?? guessKind(item.name, item.type)} /></span>{/if}
               <span class="min-w-0 max-w-48 truncate">{item.name}</span>
+              <span class="shrink-0 text-caption text-muted-foreground">{formatBytes(item.file?.size_bytes ?? item.size)}</span>
               {#if item.state === "uploading"}<span class="sr-only">uploading</span>{/if}
               {#if item.state === "failed"}<span class="text-destructive">{item.error}</span>{#if item.source}<button type="button" class="link" onclick={() => void upload(key, item)}>Retry</button>{/if}{/if}
               <Button type="button" variant="ghost" size="icon-sm" class="h-7 w-7 pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Remove ${item.name}`} onclick={() => remove(item)}><X class="h-4 w-4" aria-hidden="true" /></Button>
@@ -123,9 +130,13 @@
       <Button type="button" variant="ghost" size="icon" class="rounded-full pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Attach files" title="Attach files" onclick={() => picker?.click()}><Paperclip class="h-4 w-4" aria-hidden="true" /></Button>
       <input bind:this={picker} type="file" multiple class="hidden" data-testid="chat-files" onchange={(event) => { add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
       {#if engine?.web_search}
-        <button type="button" aria-pressed={webSearch} aria-label="Web search" title={webSearch ? "Web search is on" : "Web search is off"} onclick={() => onWebSearch(!webSearch)}
-          class={cn("inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-full px-2.5 text-body-sm font-medium outline-hidden transition-colors duration-operator focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11", webSearch ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}>
+        <button type="button" aria-pressed={webSearch || research} aria-label="Web search" title={research ? "Research searches the web" : webSearch ? "Web search is on" : "Web search is off"} aria-disabled={research || undefined} onclick={() => { if (!research) onWebSearch(!webSearch); }}
+          class={cn("inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-full px-2.5 text-body-sm font-medium outline-hidden transition-colors duration-operator focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11", webSearch || research ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}>
           <Globe class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:hidden">Search</span>
+        </button>
+        <button type="button" aria-pressed={research} aria-label="Research" title="Research: several searches and a report" onclick={() => { research = !research; input?.focus(); }}
+          class={cn("inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-full px-2.5 text-body-sm font-medium outline-hidden transition-colors duration-operator focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11", research ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}>
+          <Telescope class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:hidden">Research</span>
         </button>
       {/if}
       <ModelChip engines={status.engines} {selection} {onSelect} />

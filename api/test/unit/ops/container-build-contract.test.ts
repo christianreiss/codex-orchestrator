@@ -199,8 +199,23 @@ describe('a rebuild reuses the expensive layers', () => {
   });
 });
 
+/**
+ * chat-sandbox keeps root for its supervisor, with six capabilities and nothing else
+ * (container-confinement.test.ts): only root can give every program a user of its own.
+ * The programs themselves run without any right, which selftest.py proves in the image.
+ */
+const ROOT_SUPERVISOR = 'chat-sandbox/Dockerfile';
+
 describe('images drop root', () => {
-  it.each(IMAGE_DOCKERFILES)('%s ends as an unprivileged user', (rel) => {
+  it('has one image whose supervisor stays root, and that one starts every job as another user', () => {
+    expect(IMAGE_DOCKERFILES).toContain(ROOT_SUPERVISOR);
+    expect(instructions(read(ROOT_SUPERVISOR)).filter((line) => /^USER\s+/.test(line))).toEqual([]);
+    const supervisor = read('chat-sandbox/supervisor.py');
+    expect(supervisor.match(/subprocess\.(run|Popen)\(/g)).toHaveLength(2);
+    expect(supervisor.match(/user=(self\.)?uid, group=(self\.)?uid,\s+extra_groups=\[\]/g)).toHaveLength(2);
+  });
+
+  it.each(IMAGE_DOCKERFILES.filter((rel) => rel !== ROOT_SUPERVISOR))('%s ends as an unprivileged user', (rel) => {
     const users = instructions(read(rel))
       .filter((line) => /^USER\s+/.test(line))
       .map((line) => line.replace(/^USER\s+/, '').trim());

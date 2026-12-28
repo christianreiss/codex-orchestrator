@@ -32,7 +32,8 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
-MAX_TURNS = _int_env("CHAT_MAX_TURNS", 6)
+# Six answers, and the searchers of a research beside them.
+MAX_TURNS = _int_env("CHAT_MAX_TURNS", 10)
 ENGINES = runner_engines.runtime_snapshot()
 REQUIRED = runner_engines.required_engines()
 # Before uvicorn binds the port, like the auth runner.

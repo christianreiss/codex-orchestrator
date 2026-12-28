@@ -25,3 +25,8 @@
 .chat-code :is(.hljs-number, .hljs-meta, .hljs-variable, .hljs-template-variable, .hljs-attribute) { color: hsl(var(--info-muted-foreground)); }
 .chat-code :is(.hljs-title, .hljs-section) { font-weight: 650; }
 .chat-code .hljs-deletion { color: hsl(var(--destructive-muted-foreground)); }
+
+/* A citation in a report: small, raised, without pushing the lines apart. */
+.md-prose sup.chat-cite { font-size: .72em; line-height: 0; margin-left: .1em; }
+.md-prose sup.chat-cite a { text-decoration: none; font-variant-numeric: tabular-nums; }
+.md-prose sup.chat-cite a:hover { text-decoration: underline; }

@@ -196,6 +196,7 @@ export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
   chatThreads: ["chat.changed"],
   chatArrivals: ["chat.changed"],
   chatActions: ["chat.changed"],
+  chatDocuments: ["chat.changed"],
   feedbackItems: ["feedback.changed"],
   feedbackPipeline: ["feedback.changed"],
   // Plans (card #2)

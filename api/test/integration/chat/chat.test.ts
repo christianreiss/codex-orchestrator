@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { eq, like } from 'drizzle-orm';
+import { eq, inArray, like } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  adminSessions, adminUsers, agentNamePool, agentNativeControls, chatConversations, chatMessages, chatPeers, chatRuns, externalClients, hosts, sharedMemories, versions,
+  adminSessions, adminUsers, agentBusAddresses, agentNamePool, agentNativeControls, chatConversations, chatDocumentVersions, chatMessages, chatPeers, chatRuns, externalClients, hosts, sharedMemories, versions,
 } from '../../../src/db/schema.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { registerOwnedMessagingSession } from '../../../src/control-plane/state/session-registration.js';
@@ -18,7 +19,8 @@ import { daemonSettingsSchema } from '../../../src/services/host-daemon/policy.j
 import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 import { registerAdminChatRoutes } from '../../../src/routes/admin/chat/index.js';
 import { ChatEngines } from '../../../src/services/chat/engines.js';
-import type { Action, ConversationView, MessageView } from '../../../src/services/chat/contracts.js';
+import { ChatSandbox } from '../../../src/services/chat/sandbox.js';
+import type { Action, ConversationView, DocumentRef, DocumentView, FileRef, MessageView } from '../../../src/services/chat/contracts.js';
 import type { TurnRequest } from '../../../src/services/chat/runner.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { getTestDb } from '../../helpers/test-db.js';
@@ -34,7 +36,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   const db = handle ? handle.db : (undefined as never);
   let owner: SqlOwner, app: FastifyInstance, root: string, me: number, other: number, third: number, acting: number, hostId: number;
   const turns: Turn[] = [], forgotten: string[] = [];
-  let reply: Reply;
+  let reply: Reply, sandboxUp = false;
   const selection = { engine: 'claude', model: 'claude-sonnet-5-6', effort: null };
 
   /** The sidecar: titles answer by themselves, everything else is what the test says. */
@@ -46,7 +48,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     }
     if (url.pathname === '/capabilities')
       return Response.json({ protocol: 1, engines: { claude: { available: true, images: true, documents: 'native', web_search: true, thinking: true, efforts: true } } });
-    if (url.pathname === '/fetch') return Response.json({ url: 'https://a.example/x', title: 'X', text: 'page text', truncated: false });
+    if (url.pathname === '/fetch') return Response.json({ url: 'https://a.example/x', title: 'X', text: 'This is page text that is long enough.', truncated: false });
     const turn = JSON.parse(String(init.body)) as Turn;
     if (turn.system.startsWith('You name')) return ndjson((async function* () { yield { type: 'text', text: '"Ein Name."' }; yield { type: 'done', session: null, finish_reason: 'stop' }; })());
     turns.push(turn);
@@ -84,7 +86,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       (req as unknown as { admin: unknown }).admin = { user: { id: acting }, session: { id: session.id } };
     });
     vi.stubGlobal('fetch', runner);
-    await registerAdminChatRoutes(app, { db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root, CHAT_RUNNER_URL: 'http://runner', AUTH_RUNNER_SHARED_SECRET: 's' }, keyring: testKeyring() } as never);
+    await registerAdminChatRoutes(app, { db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root, CHAT_SANDBOX_SOCKET: join(root, 'sandbox.sock'), CHAT_RUNNER_URL: 'http://runner', AUTH_RUNNER_SHARED_SECRET: 's' }, keyring: testKeyring() } as never);
     await app.ready();
   }
   const call = async (method: string, url: string, body?: unknown) => {
@@ -134,8 +136,10 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     [me, other, third] = [await account('owner'), await account('admin'), await account('admin')];
     await db.insert(versions).values({ name: 'chat_enabled', version: '1', updatedAt: at() }).onDuplicateKeyUpdate({ set: { version: '1' } });
     await owner.sync();
+    vi.spyOn(ChatSandbox.prototype, 'available').mockImplementation(async () => sandboxUp);
     vi.spyOn(ChatEngines.prototype, 'resolve').mockImplementation(async (value) => value);
     vi.spyOn(ChatEngines.prototype, 'smallest').mockResolvedValue('claude-haiku-5-5');
+    vi.spyOn(ChatEngines.prototype, 'worker').mockImplementation(async (value) => value);
     vi.spyOn(ChatEngines.prototype, 'lease').mockImplementation(async (_selection, prefer, exclude) => {
       leases.push({ prefer, exclude: [...exclude] });
       return { accountId: 7 + exclude.length, auth: { token: 't' }, row: {} as never, release: async () => {} };
@@ -154,6 +158,9 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
     for (const id of [me, other, third]) await db.delete(adminUsers).where(eq(adminUsers.id, id));
+    // The address outlives its client; left active, other suites would find an agent more.
+    const left = (await db.select().from(chatPeers)).flatMap((peer) => peer.addressId ?? []);
+    if (left.length) await db.update(agentBusAddresses).set({ enabled: 0, archivedAt: at(), currentSessionId: null }).where(inArray(agentBusAddresses.id, left));
     for (const { clientId } of await db.select().from(chatPeers)) await db.delete(externalClients).where(eq(externalClients.id, clientId));
     await db.delete(chatPeers);
     await db.delete(hosts).where(eq(hosts.id, hostId));
@@ -344,7 +351,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     };
     const image = await upload('../bild.png', Buffer.from('\x89PNG\r\n\x1a\nxx', 'latin1')), csv = await upload('zahlen.csv', Buffer.from('a;b\n1;2'));
     expect(image.data).toMatchObject({ name: 'bild.png', media_type: 'image/png' });
-    expect((await upload('x.zip', Buffer.from('PK\x03\x04\0', 'latin1'))).status).toBe(422);
+    expect((await upload('x.zip', Buffer.from('PK\x03\x04\0', 'latin1'))).status).toBe(409);
     acting = other;
     expect((await call('GET', `/files/${image.data.id}`)).status).toBe(404);
     acting = me;
@@ -365,6 +372,220 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     expect(await db.select().from(chatMessages).where(eq(chatMessages.conversationId, id))).toEqual([]);
     expect(await db.select().from(chatConversations).where(eq(chatConversations.id, id))).toEqual([]);
     expect(forgotten).toContain(id);
+  });
+
+  describe('research', () => {
+    const pages: Record<string, string> = {};
+    /** Plays every part of a research: who is asked shows in the instructions. */
+    const plays = (over: { plan?: object; find?: (turn: Turn) => object; more?: string[]; report?: string; slow?: () => Promise<void> } = {}): Reply => async function* (turn) {
+      const say = (value: unknown) => ({ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) });
+      if (turn.system.startsWith('You plan')) yield say(over.plan ?? { title: 'Umsatz', sources_heading: 'Quellen', questions: ['Frage eins', 'Frage zwei'] });
+      else if (turn.system.startsWith('You are one of several searchers')) {
+        await over.slow?.();
+        expect(turn.mcp!.tools).toEqual(['open_page']);
+        yield { type: 'search', id: 's', query: 'q', results: [{ url: 'https://a.example/x', title: 'X' }] };
+        const opened = await app.inject({ method: 'POST', url: '/internal/chat/mcp', headers: { authorization: `Bearer ${turn.mcp!.token}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'open_page', arguments: { url: 'https://a.example/x' } } } });
+        pages.last = opened.json().result.content[0].text;
+        yield say(over.find?.(turn) ?? { findings: [{ claim: 'Die Seite sagt es', url: 'https://a.example/x', quote: 'page text that is long enough' }, { claim: 'Erfunden', url: 'https://a.example/x', quote: 'this is nowhere on the page' }, { claim: 'Nie geöffnet', url: 'https://b.example/', quote: 'page text that is long enough' }] });
+      } else if (turn.system.startsWith('You check')) yield say({ questions: over.more ?? [] });
+      else yield say(over.report ?? '<summary>\nKurz gesagt: ja [1].\n</summary>\n<report>\n## Antwort\n\nJa [1]. Siehe https://evil.example/ [5]\n</report>');
+      yield { type: 'done', session: null, finish_reason: 'stop' };
+    };
+    const search = (id: string, question: string, parent: string | null = null) => ask(id, question, parent, { mode: 'research' });
+    const documentOf = (message: MessageView) => message.parts.flatMap((part) => (part.type === 'document' ? [part.document] : []))[0]!;
+
+    it('writes a report whose every source was opened and says what was quoted', async () => {
+      const id = await start();
+      reply = plays({ more: ['Frage drei'] });
+      const answer = await search(id, 'Wie war der Umsatz?');
+      expect(answer.status, JSON.stringify(answer.error)).toBe('complete');
+      expect(answer.parts[0]).toMatchObject({ type: 'research', state: 'done', title: 'Umsatz', sources: 1 });
+      expect((answer.parts[0] as { questions: object[] }).questions).toEqual(['Frage eins', 'Frage zwei', 'Frage drei'].map((question) => ({ question, state: 'done', pages: 1, findings: 1 })));
+      expect(text(answer)).toBe('Kurz gesagt: ja.');
+      const report = (await call('GET', `/documents/${documentOf(answer).id}`)).data as DocumentView;
+      expect(report).toMatchObject({ title: 'Umsatz', kind: 'markdown', trusted: false });
+      expect(report.content).toContain('Ja [\\[1\\]](<https://a.example/x>).');
+      expect(report.content).toContain('## Quellen');
+      expect(report.content).not.toContain('evil.example');
+      const written = turns.find((turn) => turn.system.startsWith('You write the report'))!.prompt;
+      expect(written).toContain('Die Seite sagt es');
+      expect(written).not.toMatch(/Erfunden|Nie geöffnet/);
+      expect(turns.filter((turn) => turn.system.startsWith('You are one'))).toHaveLength(3);
+      // The conversation goes on as a chat that knows of the document.
+      reply = says('Gern.');
+      await ask(id, 'Und kürzer?', answer.id);
+      expect(turns.at(-1)!.history).toContain('You wrote the document "Umsatz"');
+    });
+
+    it('asks back when it must, and fails honestly without a source', async () => {
+      reply = plays({ plan: { clarify: 'Welche Firma?', questions: [] } });
+      expect(text(await search(await start(), 'Wie war der Umsatz?'))).toBe('Welche Firma?');
+      reply = plays({ find: () => ({ findings: [{ claim: 'x y z', url: 'https://a.example/x', quote: 'not on this page at all' }] }) });
+      const failed = await search(await start(), 'Wie war der Umsatz?');
+      expect(failed).toMatchObject({ status: 'failed', error: { code: 'no_sources' } });
+      expect(failed.parts[0]).toMatchObject({ type: 'research', state: 'failed' });
+      reply = plays({ report: '<report>Ohne Beleg</report>' });
+      expect(await search(await start(), 'Wie war der Umsatz?')).toMatchObject({ status: 'failed', error: { code: 'no_sources' } });
+    });
+
+    it('goes on after a restart with what it had found', async () => {
+      const id = await start();
+      let release!: () => void, searched = 0;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      reply = plays({ slow: async () => { if (++searched === 2) await held; } });
+      const sent = await send(id, 'Wie war der Umsatz?', null, { mode: 'research' });
+      await vi.waitFor(async () => {
+        const [row] = await db.select().from(chatMessages).where(eq(chatMessages.id, sent.data.run.id));
+        expect((await call('GET', `/conversations/${id}`)).data.messages[1].parts[0]?.questions?.filter((question: { state: string }) => question.state === 'done')).toHaveLength(1);
+        expect(row!.status).toBe('running');
+      }, { timeout: 8000 });
+      await app.close();
+      release();
+      expect((await db.select().from(chatRuns).where(eq(chatRuns.id, sent.data.run.id)))[0]).toMatchObject({ mode: 'research', status: 'running' });
+      turns.length = 0;
+      reply = plays();
+      await build();
+      const { message, events } = await follow(sent.data.run.id, 7);
+      expect(message.status, JSON.stringify(message.error)).toBe('complete');
+      expect(events[0]!.id).toBeGreaterThan(1_000_000);
+      // Planned once; only the question that was open is searched again.
+      expect(turns.filter((turn) => turn.system.startsWith('You plan'))).toHaveLength(0);
+      expect(turns.filter((turn) => turn.system.startsWith('You are one'))).toHaveLength(1);
+    }, 20_000);
+  });
+
+  describe('with the sandbox', () => {
+    type Job = (head: Record<string, unknown>, files: Record<string, string>) => { meta: object; files?: Record<string, string> };
+    let server: Server, job: Job;
+    const jobs: Array<{ kind: string; head: Record<string, unknown>; files: Record<string, string> }> = [];
+    beforeAll(async () => {
+      // Speaks the protocol of docs/chat.md over a real socket; what a program does is the test's to say.
+      server = createServer(async (req, res) => {
+        const parts: Buffer[] = [];
+        for await (const part of req) parts.push(part as Buffer);
+        const raw = Buffer.concat(parts), end = raw.indexOf(10), head = JSON.parse(raw.subarray(0, end).toString()), files: Record<string, string> = {};
+        let from = end + 1;
+        for (const { name, size } of head.files) files[name] = raw.subarray(from, (from += size)).toString();
+        expect(from).toBe(raw.length);
+        const kind = req.url!.slice(1), known: Record<string, Job> = {
+          read: (_head, given) => ({ meta: { text: `Text von ${Object.keys(given)[0]}`, truncated: false } }),
+          sheets: () => ({ meta: { sheets: [{ name: 'Tabelle', rows: [['a']], more: false }] } }),
+          pages: () => ({ meta: { count: 1 }, files: { '0001.png': 'png-1' } }),
+          build: (_head, given) => ({ meta: { html: `<html><script>${Object.values(given)[0]}</script></html>` } }),
+          export: (options) => ({ meta: {}, files: { [`text.${options.format as string}`]: 'exported' } }),
+          run: (...given) => job(...given),
+        };
+        jobs.push({ kind, head, files });
+        const answer = known[kind]!(head, files), out = Object.entries(answer.files ?? {}).map(([name, text]) => ({ name, bytes: Buffer.from(text) }));
+        res.end(Buffer.concat([Buffer.from(`${JSON.stringify({ ...answer.meta, files: out.map(({ name, bytes }) => ({ name, size: bytes.length })) })}\n`), ...out.map(({ bytes }) => bytes)]));
+      });
+      await new Promise<void>((resolve) => void server.listen(join(root, 'sandbox.sock'), resolve));
+    });
+    beforeEach(() => {
+      sandboxUp = true;
+      jobs.length = 0;
+    });
+    afterAll(() => {
+      sandboxUp = false;
+      server.close();
+    });
+    const upload = async (name: string, bytes: Buffer) =>
+      (await app.inject({ method: 'POST', url: `/admin/chat/files?name=${encodeURIComponent(name)}`, headers: { 'content-type': 'application/octet-stream' }, payload: bytes })).json().data as FileRef;
+    /** An answer that calls tools one after the other. */
+    const uses = (...calls: Array<[string, object]>): Reply => async function* (turn) {
+      for (const [index, [name, input]] of calls.entries()) {
+        yield { type: 'tool_start', id: `t${index}`, name, input };
+        const result = await app.inject({ method: 'POST', url: '/internal/chat/mcp', headers: { authorization: `Bearer ${turn.mcp!.token}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } } });
+        results.push(result.json().result.content[0].text);
+        yield { type: 'tool_end', id: `t${index}`, ok: !result.json().result.isError };
+      }
+      yield { type: 'text', text: 'Fertig.' };
+      yield { type: 'done', session: null, finish_reason: 'stop' };
+    };
+    const results: string[] = [];
+    beforeEach(() => void (results.length = 0));
+    const office = Buffer.from('PK\x03\x04 a workbook', 'latin1');
+
+    it('reads an office file, runs programs on it and hands out what they make', async () => {
+      const id = await start(), sheet = await upload('zahlen.xlsx', office);
+      expect(sheet).toMatchObject({ name: 'zahlen.xlsx', kind: 'table', media_type: expect.stringContaining('spreadsheetml') });
+      job = () => ({ meta: { exit_code: 0, timed_out: false, stdout: 'Summe 6\n', stderr: '', skipped: [] }, files: { 'zahlen.xlsx': 'PK\x03\x04 neu', 'bild.png': '\x89PNG' } });
+      reply = uses(['run_code', { language: 'python', code: 'print("Summe 6")' }]);
+      const first = await ask(id, 'Rechne', null, { files: [sheet.id] });
+      expect(turns[0]!.prompt).toContain('Text von zahlen.xlsx');
+      expect(turns[0]!.system).toContain('run_code runs a program');
+      expect(jobs.at(-1)).toMatchObject({ kind: 'read' }); // The new version of the workbook was read at once.
+      expect(jobs.find((entry) => entry.kind === 'run')).toMatchObject({ head: { language: 'python' }, files: { 'zahlen.xlsx': office.toString() } });
+      expect(first.parts[0]).toEqual({ type: 'code', id: 't0', language: 'python', code: 'print("Summe 6")', output: 'Summe 6', state: 'ok' });
+      const made = first.parts.flatMap((part) => (part.type === 'file' ? [part.file] : []));
+      expect(made.map((file) => [file.name, file.kind])).toEqual([['zahlen.xlsx', 'table'], ['bild.png', 'other']]);
+      // The next program finds the newest version, and the history names what was made.
+      job = (_head, files) => ({ meta: { exit_code: 1, timed_out: false, stdout: '', stderr: Object.keys(files).join(), skipped: [] } });
+      reply = uses(['run_code', { language: 'bash', code: 'ls' }], ['read_file', { name: 'ZAHLEN.xlsx' }], ['read_file', { name: 'fehlt.txt' }]);
+      const second = await ask(id, 'Weiter', first.id);
+      expect(jobs.filter((entry) => entry.kind === 'run').at(-1)!.files).toMatchObject({ 'zahlen.xlsx': 'PK\x03\x04 neu', 'bild.png': '\x89PNG' });
+      expect(second.parts[0]).toMatchObject({ type: 'code', state: 'failed', output: expect.stringContaining('bild.png') });
+      expect(results.slice(1)).toEqual(['Text von zahlen.xlsx', expect.stringContaining('Files here: zahlen.xlsx, bild.png')]);
+      expect(turns.at(-1)!.history).toContain('Text von zahlen.xlsx');
+      expect((await call('GET', `/files/${made[0]!.id}/preview`)).data).toEqual({ type: 'table', sheets: [{ name: 'Tabelle', rows: [['a']], more: false }] });
+      const word = await upload('brief.docx', office);
+      expect((await call('GET', `/files/${word.id}/preview`)).data).toEqual({ type: 'pages', count: 1 });
+      expect((await app.inject(`/admin/chat/files/${word.id}/pages/1`)).body).toBe('png-1');
+      expect((await app.inject(`/admin/chat/files/${word.id}/pages/2`)).statusCode).toBe(404);
+      const packed = await app.inject(`/admin/chat/conversations/${id}/files.zip?message=${first.id}`);
+      expect([packed.statusCode, packed.headers['content-type'], packed.rawPayload.subarray(0, 2).toString()]).toEqual([200, 'application/zip', 'PK']);
+      acting = other;
+      for (const url of [`/files/${made[0]!.id}/preview`, `/files/${word.id}/pages/1`, `/conversations/${id}/files.zip`]) expect((await call('GET', url)).status).toBe(404);
+      acting = me;
+      expect((await call('DELETE', `/conversations/${id}`)).status).toBe(200);
+      const rest = await readdir(join(root, 'chat'));
+      expect(rest.sort()).toEqual([word.id, `${word.id}.text`].sort());
+      await call('DELETE', `/files/${word.id}`);
+    });
+
+    it('keeps documents in versions, shows them isolated and tells the model what the user changed', async () => {
+      const id = await start();
+      reply = uses(['write_document', { title: 'Brief', kind: 'markdown', content: '# Hallo\n\nWelt' }], ['write_document', { title: 'Seite', kind: 'html', content: '<h1>Hi</h1><script>1</script>' }], ['write_document', { title: 'App', kind: 'react', content: 'export default 1' }]);
+      const first = await ask(id, 'Schreib was');
+      const [letter, site, tool] = first.parts.flatMap((part) => (part.type === 'document' ? [part.document] : [])) as [DocumentRef, DocumentRef, DocumentRef];
+      expect(letter).toMatchObject({ title: 'Brief', kind: 'markdown', version: 1 });
+      expect(((await call('GET', `/conversations/${id}`)).data.documents as DocumentRef[]).map((document) => document.title).sort()).toEqual(['App', 'Brief', 'Seite']);
+      const changed = await call('PUT', `/documents/${letter.id}`, { base_version: 1, content: '# Hallo\n\nChris' });
+      expect(changed.data as DocumentView).toMatchObject({ version: 2, content: '# Hallo\n\nChris', trusted: true, versions: [{ version: 1, by: 'assistant' }, { version: 2, by: 'user' }] });
+      expect(await call('PUT', `/documents/${letter.id}`, { base_version: 1, content: 'zu spät' })).toMatchObject({ status: 409, code: 'chat_document_changed' });
+      expect((await call('GET', `/documents/${letter.id}?version=1`)).data.content).toContain('Welt');
+      reply = uses(['read_document', { id: letter.id.slice(0, 8) }], ['edit_document', { id: letter.id.slice(0, 8), edits: [{ old_text: 'Chris', new_text: 'Du' }] }]);
+      const second = await ask(id, 'Kürzer', first.id);
+      expect(turns.at(-1)!.prompt).toContain('The user changed the document "Brief"');
+      expect(results.at(-2)).toContain('# Hallo\n\nChris');
+      expect(second.parts.find((part) => part.type === 'document')).toMatchObject({ document: { id: letter.id, version: 3 } });
+      // The answer above still shows the version it wrote.
+      expect((await call('GET', `/conversations/${id}`)).data.messages[1].parts.find((part: { type: string }) => part.type === 'document').document.version).toBe(1);
+
+      const view = await app.inject({ url: `/admin/chat/documents/${site.id}/view`, headers: { 'sec-fetch-dest': 'iframe' } });
+      expect(view.body).toContain('<h1>Hi</h1><script>1</script>');
+      expect(view.headers['content-security-policy']).toMatch(/^sandbox allow-scripts; default-src 'none'/);
+      expect(view.headers).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' });
+      expect((await app.inject({ url: `/admin/chat/documents/${site.id}/view`, headers: { 'sec-fetch-dest': 'document' } })).statusCode).toBe(404);
+      expect((await app.inject(`/admin/chat/documents/${tool.id}/view`)).body).toContain('export default 1');
+      expect((await app.inject(`/admin/chat/documents/${letter.id}/view`)).statusCode).toBe(404);
+      expect((await app.inject(`/admin/chat/documents/${letter.id}/download`)).headers['content-disposition']).toContain('Brief.md');
+      expect((await app.inject(`/admin/chat/documents/${letter.id}/download?format=pdf`)).body).toBe('exported');
+      expect((await app.inject(`/admin/chat/documents/${site.id}/download?format=pdf`)).statusCode).toBe(422);
+      acting = other;
+      for (const url of ['', '/view', '/download']) expect((await app.inject(`/admin/chat/documents/${site.id}${url}`)).statusCode).toBe(404);
+      expect((await call('PUT', `/documents/${letter.id}`, { base_version: 3, content: 'x' })).status).toBe(404);
+      acting = me;
+
+      // Once a page had a say, the preview waits for a click, and an edit does not change that.
+      reply = uses(['open_page', { url: 'https://a.example/x' }], ['write_document', { title: 'Fremd', kind: 'html', content: '<p>x</p>' }]);
+      const third = await ask(id, 'Lies https://a.example/x', second.id);
+      const foreign = third.parts.flatMap((part) => (part.type === 'document' ? [part.document] : []))[0]!;
+      expect((await call('GET', `/documents/${foreign.id}`)).data.trusted).toBe(false);
+      expect((await call('PUT', `/documents/${foreign.id}`, { base_version: 1, content: '<p>y</p>' })).data.trusted).toBe(false);
+      await call('DELETE', `/conversations/${id}`);
+      expect(await db.select().from(chatDocumentVersions).where(inArray(chatDocumentVersions.documentId, [letter.id, site.id, foreign.id]))).toEqual([]);
+    });
   });
 
   describe('with the agents of the fleet', () => {

@@ -342,6 +342,9 @@ describe('migrations against the test baseline', () => {
       'chat_threads',
       'chat_arrivals',
       'chat_actions',
+      // 0236: documents beside a conversation.
+      'chat_documents',
+      'chat_document_versions',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',
@@ -563,6 +566,7 @@ describe('migrations against the test baseline', () => {
       'chat_conversations.web_search',
       'chat_conversations.unread',
       'chat_conversations.auto_turns',
+      'chat_runs.mode',
     ]);
   });
 

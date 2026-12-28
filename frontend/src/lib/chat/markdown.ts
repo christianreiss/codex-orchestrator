@@ -68,7 +68,9 @@ marked.use({
     image: ({ href, title, text }) => (safeHref(href) ? link(href, title, escapeHtml(text || href)) : escapeHtml(text)),
     link({ href, title, tokens }) {
       const inner = this.parser.parseInline(tokens);
-      return safeHref(href) ? link(href, title, inner) : inner;
+      if (!safeHref(href)) return inner;
+      // A citation: small and raised, and the source's address shows on hover.
+      return /^\[\d{1,3}\]$/.test(inner) ? `<sup class="chat-cite">${link(href, title || href, inner)}</sup>` : link(href, title, inner);
     },
     code({ text, lang }) {
       const language = (lang ?? "").trim().split(/\s+/)[0].toLowerCase().replace(/[^\w+#.-]/g, "");

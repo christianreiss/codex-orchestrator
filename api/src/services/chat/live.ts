@@ -19,6 +19,9 @@ export class LiveRun {
   private readonly events: LiveEvent[] = [];
   private readonly listeners = new Set<Listener>();
 
+  /** `before`: numbers an earlier process may have given out, so that a page that comes back misses nothing. */
+  constructor(private readonly before = 0) {}
+
   /** Appends to the open part of this kind, or opens a new one. */
   append(type: 'text' | 'thinking', text: string): void {
     if (!text) return;
@@ -28,7 +31,7 @@ export class LiveRun {
     this.push('delta', { part: this.parts.length - 1, type, text });
   }
   /** Adds a search, tool or card, or replaces the one with the same id. */
-  put(part: Extract<Part, { type: 'search' | 'tool' | 'action' }>): void {
+  put(part: Extract<Part, { type: 'search' | 'tool' | 'action' | 'code' | 'file' | 'document' | 'research' }>): void {
     if (this.finished) return;
     const at = this.parts.findIndex((other) => other.type === part.type && idOf(other) === idOf(part));
     const index = at < 0 ? this.parts.push(part) - 1 : at;
@@ -56,13 +59,13 @@ export class LiveRun {
     return () => void this.listeners.delete(listener);
   }
   private push(event: LiveEvent['event'], data: unknown): void {
-    const entry = { id: this.events.length + 1, event, data: structuredClone(data) };
+    const entry = { id: this.before + this.events.length + 1, event, data: structuredClone(data) };
     this.events.push(entry);
     for (const listener of [...this.listeners]) listener(entry);
   }
 }
 
-const idOf = (part: Part) => (part.type === 'action' ? part.action.id : 'id' in part ? part.id : undefined);
+const idOf = (part: Part) => (part.type === 'action' ? part.action.id : part.type === 'file' ? part.file.id : 'id' in part ? part.id : undefined);
 
 /** A finished answer stays readable for late subscribers, then only the stored message remains. */
 const KEEP_MS = 60_000;
@@ -72,9 +75,9 @@ export class LiveRuns {
   get(id: string): LiveRun | undefined {
     return this.runs.get(id);
   }
-  open(id: string): LiveRun {
+  open(id: string, before = 0): LiveRun {
     let run = this.runs.get(id);
-    if (!run) this.runs.set(id, (run = new LiveRun()));
+    if (!run) this.runs.set(id, (run = new LiveRun(before)));
     return run;
   }
   retire(id: string): void {

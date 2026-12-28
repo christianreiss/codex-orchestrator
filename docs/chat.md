@@ -6,7 +6,7 @@ memory in Iris, and changes engine or model in the middle of a conversation. It 
 separate from [Chatty](chatty.md), which helps with the console itself, and from
 [agent chat](agent-chat.md), the conversation with managed agents.
 
-Fleet plan: `iris-chat`. This document describes phases 1 and 2. The module switch
+Fleet plan: `iris-chat`. This document describes the whole chat. The module switch
 `chat_enabled` is on by default; the capability is `chat.use` (owner and admin).
 
 ## Parts
@@ -17,6 +17,7 @@ Fleet plan: `iris-chat`. This document describes phases 1 and 2. The module swit
 | Service | `api/src/services/chat/`, `api/src/routes/admin/chat/` | Conversations, runs, accounts, live stream; runs in the control-plane owner |
 | Tools | `POST /internal/chat/mcp` on the API | The only MCP server a chat turn sees |
 | Runner | `chat-runner` Compose service, `runner/chat_app.py` | One vendor CLI process per turn, normalized to one event stream |
+| Sandbox | `chat-sandbox` Compose service, `chat-sandbox/` | Runs code a model wrote, reads office files, renders pages; no network, no credential |
 
 Every conversation belongs to one console user. Nobody else can read it, not even
 an owner; another user's id answers 404.
@@ -44,6 +45,89 @@ an owner; another user's id answers 404.
 - The native transcript a CLI leaves for resuming is kept on the `chat_sessions`
   volume, without a credential. The history in Iris is authoritative: when the
   transcript is missing or does not match, the turn starts from the history.
+
+- Code a model wrote runs only in `chat-sandbox`, never beside a credential. What it can
+  reach is the files of the conversation it belongs to.
+- A preview of a page or app a model wrote is a document of its own: opaque origin, no
+  network, no cookie (below, "Documents").
+
+## Files and code
+
+`chat-sandbox` has no network, no secret and no shared directory. The API talks to it over
+a Unix socket on the volume `chat_sandbox_run` and hands files over as bytes, so there is
+no queue that foreign code could read and no link the API could follow. Each job gets its
+own user id, its own directory on a tmpfs and limits for time, memory, processes and file
+size; at its end every process of that user is killed and its files are removed. Two jobs
+run at a time.
+
+**Protocol.** `POST /<job>` with one JSON line, then the bytes of its `files` in order; the
+answer has the same shape. `GET /health` answers `{"ok": true}`.
+
+| Job | Request | Answer |
+| --- | --- | --- |
+| `run` | `{language: 'python'\|'javascript'\|'bash', code, files: [{name, size}]}` | `{exit_code, timed_out, stdout, stderr, skipped, files}`: files that are new or changed |
+| `read` | `{files: [one]}` | `{text, truncated}`: office, OpenDocument, RTF, EPUB, HTML and PDF as text, a spreadsheet as its first rows, an archive as its listing |
+| `sheets` | `{files: [one]}` | `{sheets: [{name, rows, more}]}` |
+| `pages` | `{first, last, files: [one]}` | `{count, files}`: pages as PNG |
+| `build` | `{kind: 'react'\|'mermaid', files: [one]}` | `{html}` or `{error}`: one self-contained page |
+| `export` | `{format: 'docx'\|'pdf', files: [one]}` | `{files}`: Markdown as a Word document or PDF |
+
+**The conversation is the workspace.** `run_code` starts in a directory with every file of
+the conversation, newest version of a name first in line, and what it writes there is
+attached to the answer and there again next time. Files under `scratch/` are not kept.
+
+| Tool | Does |
+| --- | --- |
+| `run_code` | Runs Python, JavaScript or Bash and returns the output |
+| `view_file` | Shows the model an image or up to 4 pages of a document, so that it can check its own work |
+| `read_file` | A file as text, in parts |
+
+An attached file of any type is accepted while the sandbox answers. Its text is taken at
+upload and goes into the prompt, up to 200 000 characters; the rest is reachable with the
+tools. Without the sandbox the chat reads images, PDF and UTF-8 text, and has no `run_code`.
+One conversation holds up to 500 MiB, one run gives back up to 20 files of 30 MiB.
+
+## Documents
+
+A document stands beside the conversation instead of inside it: a text, a page, a small
+app, a drawing. The model writes it with `write_document` and changes it with
+`edit_document`; every change is a version, also those the user makes.
+
+| Kind | Shown as |
+| --- | --- |
+| `markdown`, `code` | Rendered by the page like an answer |
+| `html`, `svg` | Isolated preview |
+| `react` | One component as default export, bundled by the sandbox with `react`, `recharts`, `d3`, `three`, `lucide-react`, `date-fns` and `papaparse`; isolated preview |
+| `mermaid` | Drawn in an isolated preview |
+
+**The preview cannot reach anything.** `GET /documents/:id/view` answers with
+`Content-Security-Policy: sandbox allow-scripts; default-src 'none'` plus inline script,
+inline style and `data:` images: an opaque origin without cookies and network. The console
+sends `frame-src 'self'`, so the frame cannot carry data out by navigating either. When a
+page, a search or an agent had a say in the conversation, `trusted` is false and the page
+starts the preview only after a click.
+
+## Research
+
+A message sent with `mode: 'research'` is answered by a research that takes minutes, up to
+45, and goes on without a browser and after an API restart (`services/chat/research.ts`):
+
+1. **Plan.** The chosen model splits the task into at most six questions, or asks the user
+   for the one thing it cannot do without; then that question is the answer.
+2. **Search.** Up to four searchers at a time, each its own turn on a middle model with web
+   search and `open_page` and nothing else.
+3. **Gaps.** The chosen model looks at the findings and may add up to three questions, once.
+4. **Report.** It writes from the findings alone, as a `markdown` document beside the chat;
+   the answer holds a short summary.
+
+**Only a page that was opened is a source.** A finding needs a quote, and the server looks
+for it in the text of a page that this searcher opened; without a match the finding is
+dropped. In the report the writer can only name numbers. The server turns them into links
+to those pages, removes a number that does not exist and every other address, and adds the
+list of sources. A report without a single source fails with `no_sources`.
+
+A restart continues from the stored findings, at most three times. Stopping ends it and
+keeps nothing but the progress line.
 
 ## Agents and fleet knowledge
 
@@ -179,16 +263,23 @@ the standard envelope. While the module is off, everything except `status` answe
 | `GET /status` | Availability, engines, models, limits (below) |
 | `GET /conversations?archived=0&query=&cursor=` | `{conversations, next_cursor}`, pinned first, then newest; 50 a page; `query` matches titles |
 | `POST /conversations` `{id, selection?}` | Creates one; `id` is a client UUID, a repeat returns the same |
-| `GET /conversations/:id` | `{conversation, messages, run}`: the active branch, oldest first |
+| `GET /conversations/:id` | `{conversation, messages, run, documents}`: the active branch, oldest first; `documents: DocumentRef[]`, newest first |
 | `PATCH /conversations/:id` | `{title?, pinned?, archived?, selection?}` |
 | `DELETE /conversations/:id` | Deletes it with its messages, files and native sessions; stops a running answer |
-| `POST /conversations/:id/messages` | `{client_message_id, parent_id, text, files, selection, web_search}` → 202 `{message, answer, run}` |
-| `POST /conversations/:id/messages/:mid/retry` | `{client_message_id, selection, web_search}` → 202 `{answer, run}`: another answer to the same question |
+| `POST /conversations/:id/messages` | `{client_message_id, parent_id, text, files, selection, web_search, mode?}` → 202 `{message, answer, run}` |
+| `POST /conversations/:id/messages/:mid/retry` | `{client_message_id, selection, web_search, mode?}` → 202 `{answer, run}`: another answer to the same question |
 | `POST /conversations/:id/branch` `{message_id}` | Shows the branch that contains this message → like `GET` |
 | `GET /runs/:id/events` | Live answer as SSE (below) |
 | `POST /runs/:id/stop` | Stops it; what was written stays |
-| `POST /files?name=` | Raw body, `Content-Type` of the file → `{id, name, media_type, size_bytes}` |
+| `POST /files?name=` | Raw body, `Content-Type` of the file → `FileRef` |
 | `GET /files/:id` | The file |
+| `GET /files/:id/preview` | `Preview` (below) |
+| `GET /files/:id/pages/:page` | One page as PNG, from 1 |
+| `GET /conversations/:id/files.zip?message=` | Every file the assistant made, or those of one answer |
+| `GET /documents/:id?version=` | `Document`; without `version` the newest |
+| `PUT /documents/:id` `{base_version, content, title?}` | A new version by the user → `Document`; 409 `chat_document_changed` when `base_version` is not the newest |
+| `GET /documents/:id/view?version=` | The isolated preview (`html`, `svg`, `react`, `mermaid`) |
+| `GET /documents/:id/download?version=&format=` | `source`; for `markdown` also `docx` and `pdf` |
 | `DELETE /files/:id` | Discards an unsent file |
 | `GET /memories`, `POST /memories` `{text}`, `PATCH /memories/:id` `{text}`, `DELETE /memories/:id` | What the chat remembers about the user |
 | `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection}` |
@@ -245,16 +336,35 @@ type Part =
   | { type: 'thinking'; text: string }
   | { type: 'search'; id: string; query: string; results: Array<{ url: string; title: string }> }
   | { type: 'tool'; id: string; name: string; label: string; state: 'running' | 'ok' | 'failed' }
-  | { type: 'action'; action: Action };
-interface FileRef { id: string; name: string; media_type: string; size_bytes: number }
+  | { type: 'action'; action: Action }
+  | { type: 'code'; id: string; language: string; code: string; output: string | null;
+      state: 'running' | 'ok' | 'failed' }     // one run_code; output once it ended
+  | { type: 'file'; file: FileRef }            // made by the assistant, where it appeared
+  | { type: 'document'; document: DocumentRef }   // written or changed here; `version` is the one of this place
+  | { type: 'research'; id: string; title: string;          // first part of a research, replaced as it goes
+      state: 'planning' | 'searching' | 'writing' | 'done' | 'failed'; sources: number;
+      questions: Array<{ question: string; state: 'waiting' | 'running' | 'done' | 'failed';
+        pages: number; findings: number }> };
+interface FileRef { id: string; name: string; media_type: string; size_bytes: number;
+  kind: 'image' | 'pdf' | 'text' | 'table' | 'office' | 'archive' | 'other' }
+type Preview =
+  | { type: 'image' }                          // GET /files/:id
+  | { type: 'text'; text: string; truncated: boolean }
+  | { type: 'table'; sheets: Array<{ name: string; rows: string[][]; more: boolean }> }
+  | { type: 'pages'; count: number }           // GET /files/:id/pages/1…count
+  | { type: 'none' }
+type DocumentKind = 'markdown' | 'code' | 'html' | 'svg' | 'react' | 'mermaid'
+interface DocumentRef { id: string; title: string; kind: DocumentKind; language: string | null; version: number }
+interface Document extends DocumentRef { content: string; trusted: boolean;
+  versions: Array<{ version: number; by: 'assistant' | 'user'; created_at: string }> }
 interface Usage { input_tokens: number | null; output_tokens: number | null;
   cache_read_tokens: number | null; cache_write_tokens: number | null }
 interface Run { id: string; message_id: string; status: 'running'; started_at: string }
 ```
 
-`limits.accept` names the four image types, `application/pdf` and `text/plain`. The
-server goes by the bytes, not by the name or the type the browser sent: any UTF-8
-text file counts as `text/plain` and goes into the prompt as text. Anything else is
+`limits.accept` is `['*/*']` while the sandbox answers, otherwise the four image types,
+`application/pdf` and `text/plain`. The server goes by the bytes, not by the name or the
+type the browser sent: any UTF-8 text file counts as `text/plain`. What it cannot take is
 422.
 
 Only engines that are switched on fleet-wide appear in `Status.engines`.
@@ -270,7 +380,7 @@ beginning, so a reload in the middle of an answer loses nothing.
 | `event` | `data` |
 | --- | --- |
 | `delta` | `{part: <index>, type: 'text' or 'thinking', text}`: append to that part, creating it if new |
-| `part` | `{part: <index>, value: Part}`: set that part (search, tool, action) |
+| `part` | `{part: <index>, value: Part}`: set that part (everything but text and thinking) |
 | `account` | `{reason: 'usage_limit' or 'auth_rejected'}`: another account took over before the first word |
 | `done` | `{message: Message}`: the stored message; the stream ends |
 

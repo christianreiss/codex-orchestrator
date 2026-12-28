@@ -45,6 +45,7 @@ public/admin/*
 # Parts of the repository no image built from this context uses.
 advisor
 improver
+chat-sandbox
 media-worker
 mobile
 plasmoid

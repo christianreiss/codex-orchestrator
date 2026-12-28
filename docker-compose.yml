@@ -87,6 +87,8 @@ services:
       - ${DATA_ROOT:-/var/docker_data/codex-auth.example.com}/store:/app/storage
       # The browser's host socket; empty while the browser profile is off.
       - browser_run:/run/neo
+      # The socket of chat-sandbox. Only bytes pass it, never a path.
+      - chat_sandbox_run:/run/sandbox
     # auth_login is shared with the auth-login sidecar only (console sign-in),
     # browser with the browser container only, chat with chat-runner only.
     networks:
@@ -147,6 +149,35 @@ services:
     network_mode: none
     healthcheck:
       test: ["CMD", "node", "-e", "const fs=require('fs');const p='/app/storage/slop/runs';fs.accessSync(p,fs.constants.W_OK);fs.accessSync('/opt/slop/dist/cli.js')"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # Iris Chat (docs/chat.md, "Files and code"): runs programs a model wrote and
+  # reads files somebody sent. No network, no secret, no path shared with the
+  # API but its socket. The rights below let the supervisor give every job a
+  # user of its own and end it; a job keeps none of them.
+  chat-sandbox:
+    logging: *bounded-logging
+    build: ./chat-sandbox
+    init: true
+    volumes:
+      - chat_sandbox_run:/run/sandbox
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /jobs:size=1g,mode=0711,nr_inodes=200k
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: ${CHAT_SANDBOX_MEMORY:-4g}
+    cpus: ${CHAT_SANDBOX_CPUS:-2}
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.settimeout(4); s.connect('/run/sandbox/sandbox.sock'); s.sendall(b'GET /health HTTP/1.1\\r\\nhost: x\\r\\n\\r\\n'); raise SystemExit(0 if b' 200 ' in s.recv(64) else 1)"]
       interval: 20s
       timeout: 5s
       retries: 3
@@ -421,6 +452,7 @@ volumes:
   caddy_config:
   advisor_home:
   advisor_work:
+  chat_sandbox_run:
   browser_run:
   chat_sessions:
 
