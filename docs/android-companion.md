@@ -89,7 +89,7 @@ The start page, by the rules of the console's Overview (`dashboard/overview.ts`;
   re-read list then shows the host's access window open, the app reports the Allow as decided (with the window's end)
   instead of "Already handled". A 409 on Deny stays "Already handled".
 - **Usage:** one part per engine with both windows as bars, the average over its accounts, the next reset and the pace. It
-  opens the engine's tab in Accounts.
+  opens Accounts at that engine.
 - **Working now:** up to six agents mid-turn, the longest running first, each with its last line. The rest is a count that
   leads to Agents.
 - **At a glance:** hosts online, online agents working, accounts usable, each a number out of all with a bar and the way to
@@ -199,27 +199,22 @@ reply → Replied, `failed` → failed.
 From `GET /companion/v1/accounts`. The server computes every code with the console's rules, and the app
 translates them (EN and DE).
 
-- **One tab per engine** in server order (Codex, Claude, Grok, Kimi; switched-off engines are absent). On a phone a tab says
-  more than its name only when somebody has to act: a sign-in to repair, no usable account, a limit before the reset, a pace
-  too hot. From 600 dp a quiet line under the name says how the engine stands. The first tab with something to do is open;
-  a single engine has no tabs.
-- **The accounts** of the engine: the name, what it is doing ("In use · 2 sessions", "Not in use", "At limit · back 16:40",
-  "Draining → 80%", "Drain queued", "Drain done"), a sign-in only when it does not work (it stands first, in its tone), and
-  one bar per window, named as the console names them ("5-hour", "Weekly", "Monthly"; DE "5-Stunden", "Wöchentlich",
-  "Monatlich"), with percentage and reset. Bars are coloured by consequence, like the console: amber at 80 % and red at 95 %
-  (or the server's level) only while no account of the engine has room; while another has room, a full account stays in the
-  calm pine. A stale reading says "last known · 43 h ago". No reading shows "—", never 0 %.
-- **Pace** (operator rule C1, D-17): "Room to spare", "On course", "Tight", "Too hot" with its figure ("all accounts full in
-  1 d 9 h", "20 % of one account will go unused") and the server's advice; then the weekly average, the least used account and
-  how many have room. The server sends `dry_from`, `unused_points` and `paced_accounts` for these figures; an older server
-  sends none, and the word stands alone.
-- **Where sessions run:** each host with the account its sessions use. A row opens the host.
+- **One look answers it** (operator decision 2026-12-28): how full is each account, and where is room. All engines stand in one
+  list in server order (Codex, Claude, Grok, Kimi; switched-off engines are absent), without tabs.
+- **A row** is the name, one large percentage and one bar. The number is the account's fuller window, because that one stops it
+  first; an account whose 5 hours are used up reads 100 % although its week is at 71 %. Below stand what it is doing ("In use · 2
+  sessions", "At limit · back 16:40", "Draining → 80%", "Drain queued", "Drain done"; an idle account says nothing), a sign-in
+  only when it does not work, and both windows in small print ("5 h 36% · Week 45%"). Bars are coloured by consequence, like the
+  console: amber at 80 % and red at 95 % (or the server's level) only while no account of the engine has room. A stale reading is
+  faded and says "last known · 43 h ago". No reading shows "—", never 0 %.
+- **Beside the engine's name** stands only what no row can say: no usable account, no room left, or a limit before the reset.
 - **An account's sheet** (tap a row): a sign-in that needs a repair with the way to repair it, both windows with absolute and
-  relative reset and the age of the reading, what it is doing on which hosts and what a limit or a drain means, its pace, the
-  reserve, the sign-in. Its menu holds the actions below and "Open in console".
+  relative reset and the age of the reading, the buttons **Drain…** and **Pause…**, what it is doing on which hosts, the sign-in.
+  Its menu holds Quota limits, Verify and "Open in console".
+- **Only on the console:** pace, averages, the reserve in force, where sessions run, and banked resets. Overview keeps one line of pace.
 - "Updated 14:02" at the page's head reads everything again, as does pulling down.
 - **Account actions** (1.0.3; operator decision 2026-12-11, which supersedes the earlier read-only decision
-  #18). The menu of an account, in its row and in its sheet, offers them when the device has `auth.manage` ("Manage accounts" in Settings), `/me` says
+  #18). An account's sheet offers them (drain, pause and resume as buttons, the rest in its menu) when the device has `auth.manage` ("Manage accounts" in Settings), `/me` says
   `account_actions_protocol: 1` and the live link is up. All routes sit under `/companion/v1/accounts/{id}`
   and every write carries an `Idempotency-Key` that is kept across retries of one intent:
   - **Drain… / Change drain…** (`POST …/drain {target_percent, overdrive}`): a slider from `drain_min_percent`
@@ -239,7 +234,6 @@ translates them (EN and DE).
   - **Stays in the console:** sign-in, rename, remove, pool policy and scope switches. Without the right the
     sheet's note says draining, pausing, checking and limits need the "Manage accounts" permission; on a
     server without the flag or while offline it says so too.
-- On a wide window both windows of an account stand side by side.
 
 ## Hosts
 
@@ -537,6 +531,8 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.1.1 (2026-12-28) makes Accounts one list for one look: a large percentage and one bar per account, drain and pause as
+  buttons in its sheet. Pace, averages and where sessions run are on the console.
 - 1.1.0 (2026-12-27) is rebuilt after the new web console: Overview as the start page with what needs you, usage and who
   works now; agents and rooms in one list with a search that is always there; Accounts by engine; hosts with their own
   pages; Settings as a destination; the console's colours, Hanken Grotesk and Lucide icons. Usage is slim bars instead of

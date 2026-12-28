@@ -1241,7 +1241,7 @@ QR/exchange request payloads stay compatible.
 
 ## Android companion
 
-The app (1.1.0) is built on Companion API 2 (`/me.companion_api >= 2`; older servers
+The app (1.1.1) is built on Companion API 2 (`/me.companion_api >= 2`; older servers
 get "Server update needed") and has the console's pages, in the console's order and look:
 **Overview** (what needs you with its answers, usage per engine, who works now, the
 counts), **Agents** (agents and rooms in one list with search and filter, and the chats),

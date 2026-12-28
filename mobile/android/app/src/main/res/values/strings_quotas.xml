@@ -76,6 +76,10 @@
     <string name="quotas_window_month_total">Month total</string>
     <string name="quotas_window_month_code">Month · coding</string>
     <string name="quotas_window_current">Current</string>
+    <string name="quotas_short_week">Week</string>
+    <string name="quotas_short_month">Month</string>
+    <string name="quotas_short_estimated">~%1$d\u00A0h</string>
+    <string name="quotas_used">%1$s used</string>
     <string name="quotas_percent">%1$d%%</string>
     <string name="quotas_no_reading">—</string>
     <string name="quotas_no_reading_a11y">no reading</string>
@@ -158,7 +162,6 @@
     <string name="quotas_bound_admin">moved by an admin</string>
     <string name="quotas_bound_agent">moved by an agent</string>
     <string name="quotas_bound_host">moved by its host</string>
-    <string name="quotas_bound_other">moved</string>
     <string name="quotas_host_unknown">unknown host</string>
     <string name="quotas_account_other">another account</string>
 
@@ -251,25 +254,11 @@
     <string name="quotas_error_drain_provider_limit">The account is at its weekly limit; a drain can start after the reset. Nothing changed.</string>
     <string name="quotas_error_drain_changed">The account changed while you were looking. The view is up to date again; check it and try once more.</string>
     <!-- An engine's page: tabs, rows, the pool. -->
-    <string name="quotas_accounts_of">%1$s accounts</string>
     <string name="quotas_menu">Actions for %1$s</string>
     <string name="quotas_idle">Idle</string>
-    <string name="quotas_no_accounts_body">Accounts are added in the console.</string>
-    <string name="quotas_pace_none">No forecast yet</string>
-    <string name="quotas_average">%1$s on average</string>
-    <string name="quotas_least_used">least used: %1$s, %2$s</string>
-    <string name="quotas_read_of">read from %1$d of %2$d accounts</string>
-    <string name="quotas_room_label">Room in the 5-hour window</string>
-    <string name="quotas_room_value">%1$d of %2$d accounts</string>
-    <string name="quotas_where_run">Where %1$s sessions run</string>
-    <string name="quotas_scope_next">switching to %1$s</string>
 
     <!-- The account sheet. -->
     <string name="quotas_sheet_now">Now</string>
-    <string name="quotas_sheet_reserve">Reserve</string>
     <string name="quotas_sign_in_console">Open the console to sign in</string>
     <string name="quotas_near_covered">Near its limit; other accounts still have room.</string>
-    <string name="quotas_pace_mark_ahead">%1$s ahead of an even pace</string>
-    <string name="quotas_pace_mark_behind">%1$s below an even pace</string>
-    <string name="quotas_pace_mark_on">At an even pace</string>
 </resources>

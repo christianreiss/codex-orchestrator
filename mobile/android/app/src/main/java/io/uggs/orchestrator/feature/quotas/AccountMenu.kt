@@ -32,7 +32,7 @@ import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 
 /**
- * What can be done with an account, the same list in its row and in its sheet. Without the right to change accounts it only
+ * What is rarely done with an account; drain and pause are buttons of the sheet. Without the right to change accounts it only
  * leads to the console. While one of the account's actions runs the button turns and waits.
  */
 @Composable
@@ -50,15 +50,8 @@ internal fun AccountMenu(engine: String, account: Account, state: QuotasUiState,
                 DropdownMenuItem({ Text(stringResource(label)) }, { open = false; run() }, Modifier.widthIn(min = 200.dp).testTag(itemTag))
             }
             if (state.canManage) {
-                val draining = account.drain?.let { it.phase != "ended" } == true
-                if (account.drainMaxPercent != null) entry(if (draining) R.string.quotas_action_drain_change else R.string.quotas_action_drain, "act-drain") { actions.openDialog(AccountDialogKind.Drain, engine, account.id) }
-                if (draining) entry(R.string.quotas_action_drain_stop, "act-stop-drain") { actions.openDialog(AccountDialogKind.StopDrain, engine, account.id) }
                 entry(R.string.quotas_action_limits, "act-limits") { actions.openDialog(AccountDialogKind.Limits, engine, account.id) }
                 entry(R.string.quotas_action_verify, "act-verify") { actions.verify(account.id) }
-                when (account.state) {
-                    "enabled" -> entry(R.string.quotas_action_pause, "act-pause") { actions.openDialog(AccountDialogKind.Pause, engine, account.id) }
-                    "paused" -> entry(R.string.quotas_action_resume, "act-resume") { actions.resume(account.id) }
-                }
                 HorizontalDivider(Modifier.padding(vertical = Space.s1), color = MaterialTheme.colorScheme.outlineVariant)
             }
             DropdownMenuItem(

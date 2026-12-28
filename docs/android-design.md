@@ -214,7 +214,7 @@ case, never all-caps (`SectionHeader`, `Typography.sectionHeader`). No word take
   a row. Plain words are the rule: there are no filled status chips.
 - `DeliveryLabel`: delivery glyph + word (§ delivery vocabulary in `android-companion.md`). A visible word is the
   node's description; a glyph alone carries the word as its state description.
-- `UsageMeter` / `UsageBar`: name and percentage in front, "resets in …" at the other end, a 6 dp bar under them. The fill is
+- `UsageMeter` / `UsageBar`: name and percentage in front, "resets in …" at the other end, a 6 dp bar under them (10 dp in a row of Accounts, which has one bar and no tick). The fill is
   pine; it turns amber or red only where the server says that a limit has a consequence, and an account says why in words
   ("At limit · back 16:40"). A small tick marks the time passed in the period: used less than that, and it lasts; the line
   "Time passed in the period" explains it once per page. "No reading" is a dashed empty track, never 0 %; a stale reading is a
@@ -236,7 +236,7 @@ The parts of each page, top to bottom, as on the console:
 | Overview | one sentence (what needs you, or that nothing does) · Needs you with its buttons · Usage per engine: both windows, next reset, pace · Working now, the longest running first · At a glance: hosts, agents, usable accounts |
 | Agents | search and filter · Needs you · Working · Ready · Recent (folded) |
 | A chat | bar with face, name and what it does now, info button, menu · timeline · the open question above the field · the field |
-| Accounts | one tab per engine with its verdict · the accounts, both windows each · pace · where the engine runs · an account's sheet |
+| Accounts | all engines in one list · per account its name, one large percentage (its fuller window), one 10 dp bar, what it does · an account's sheet with drain and pause as buttons |
 | Hosts | one sentence · search and filter · the open window of all hosts · Offline and Online, a group with something to do first · a host's page: state, agents there, access, facts |
 | Settings | who is signed in · notifications · appearance · dictation · this device · help and about · sign out |
 | Start agent | host · engine · instruction · more options (folder, plan first) |
@@ -280,7 +280,7 @@ The parts of each page, top to bottom, as on the console:
 |---|---|---|
 | Compact (< 600 dp) | bottom bar | single pane; a chat covers the bar |
 | Medium (600–839 dp) | rail | single pane, content max-width centred; engine tabs take the width their verdict needs and scroll |
-| Expanded (≥ 840 dp) | rail | Overview in two columns; Agents list (a third of the width, 340–420 dp) + chat; Hosts list + host; Accounts with both windows of an account side by side |
+| Expanded (≥ 840 dp) | rail | Overview in two columns; Agents list (a third of the width, 340–420 dp) + chat; Hosts list + host |
 
 - Destinations in the console's order: **Overview · Agents · Accounts · Hosts · Settings**. Overview and Settings are always
   there, the others only with their capability. Projects are on the console only; Accounts have their place in the bar.

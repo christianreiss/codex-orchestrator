@@ -154,6 +154,16 @@ fun windowLabelText(label: WindowLabel): String = when (label) {
     WindowLabel.Current -> stringResource(R.string.quotas_window_current)
 }
 
+/** The window's name where it stands in front of its number in a row: "5 h", "Week". */
+@Composable @ReadOnlyComposable
+fun shortWindowText(label: WindowLabel): String = when (label) {
+    is WindowLabel.Hours -> stringResource(R.string.quotas_duration_h, label.hours)
+    is WindowLabel.Days -> if (label.days == 7) stringResource(R.string.quotas_short_week) else windowLabelText(label)
+    WindowLabel.Monthly -> stringResource(R.string.quotas_short_month)
+    is WindowLabel.Emulated -> label.hours?.let { stringResource(R.string.quotas_short_estimated, it) } ?: windowLabelText(label)
+    else -> windowLabelText(label)
+}
+
 /** A percentage as the console shows it: rounded, "42%" (DE "42 %"). */
 @Composable @ReadOnlyComposable
 fun percentText(percent: Double): String = stringResource(R.string.quotas_percent, kotlin.math.round(percent).toInt())

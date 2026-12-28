@@ -76,16 +76,18 @@ class QuotaFormatTest {
         assertEquals("Unnamed", accountName(account, "Unnamed"))
     }
 
-    @Test fun roomNowNeedsACountedAccountWithAFiveHourReading() {
-        val read = snapshot("""{"engines":[{"engine":"claude","pace":{"verdict":"room","with_room":2,"counted":3},
-            "accounts":[{"id":1,"windows":[{"slot":"short","used_percent":20},{"slot":"long","used_percent":40}]}]}]}""").engines.single()
-        assertEquals(2 to 3, roomNow(read))
-        // The server counts accounts without a 5-hour value as having room: hidden then, never "2 of 2".
-        val unread = snapshot("""{"engines":[{"engine":"claude","pace":{"verdict":"room","with_room":2,"counted":2},
-            "accounts":[{"id":1,"windows":[{"slot":"short","used_percent":null},{"slot":"long","used_percent":40}]}]}]}""").engines.single()
-        assertNull(roomNow(unread))
-        assertNull(roomNow(snapshot("""{"engines":[{"engine":"claude","pace":{"verdict":"no_data","with_room":0,"counted":0},"accounts":[{"id":1,"windows":[{"slot":"short","used_percent":5}]}]}]}""").engines.single()))
-        assertNull(roomNow(snapshot("""{"engines":[{"engine":"claude","pace":null}]}""").engines.single()))
+    @Test fun anAccountIsAsFullAsItsFullerWindow() {
+        val now = 1_000_000_000_000L
+        fun account(windows: String) = snapshot("""{"engines":[{"engine":"claude","accounts":[{"id":1,"windows":[$windows]}]}]}""").engines.single().accounts.single()
+        fun window(slot: String, percent: String, more: String = "") = """{"slot":"$slot","used_percent":$percent$more}"""
+        assertEquals(100.0, occupancy(account(window("short", "100") + "," + window("long", "71")), now)!!.percent, 0.0)
+        assertEquals(45.0, occupancy(account(window("short", "36") + "," + window("long", "45")), now)!!.percent, 0.0)
+        // Nothing read is not 0 %, and a reading from before the reset does not count.
+        assertNull(occupancy(account(window("short", "null")), now))
+        assertEquals(20.0, occupancy(account(window("short", "95", ""","reset_passed":true""") + "," + window("long", "20")), now)!!.percent, 0.0)
+        // Month totals stay in the sheet; an old reading says so.
+        assertNull(occupancy(account(window("extra", "80")), now))
+        assertEquals(true, occupancy(account(window("long", "80", ""","stale":true""")), now)!!.stale)
     }
 
     @Test fun resetsReadRelativeAndPassedAfter() {
@@ -109,19 +111,6 @@ class QuotaFormatTest {
         val accounts = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"brand_new"},"accounts":[{"id":1,"login":{"code":"brand_new"},"usage":{"code":"brand_new"}}]}]}""").engines.single()
         assertEquals(QuotaTone.Neutral, loginTone(accounts.accounts.single().login))
         assertEquals(QuotaTone.Danger, loginTone(snapshot("""{"engines":[{"engine":"c","accounts":[{"id":1,"login":{"code":"failed"}}]}]}""").engines.single().accounts.single().login))
-    }
-
-    @Test fun poolLineNamesLeastUsedAndUnreadAccounts() {
-        val engine = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok","accounts":3,"usable":2,
-            "usage_line":{"window":"weekly","percent":60,"reporting":1,"of":2,"least_used":{"account_id":5,"percent":15},
-              "unread":[{"account_id":6,"reason":"reset_passed"},{"account_id":7,"reason":"never_read"}]}},
-            "accounts":[{"id":5,"name":"alpha"},{"id":6,"name":"beta"},{"id":7,"name":"","label":"gamma"}]}]}""").engines.single()
-        val line = poolLine(engine)!!
-        assertEquals("weekly", line.window); assertEquals(60.0, line.percent!!, 0.0)
-        assertEquals("alpha", line.leastUsedName); assertEquals(listOf("beta"), line.unreadSinceReset); assertEquals(listOf("gamma"), line.neverRead)
-        assertEquals(2, line.usable); assertEquals(3, line.accounts)
-        // One account and no usage line: nothing to say.
-        assertNull(poolLine(snapshot("""{"engines":[{"engine":"codex","pool":{"code":"ok","accounts":1,"usable":1},"accounts":[{"id":1}]}]}""").engines.single()))
     }
 
     @Test fun deepLinksFindTheirAccount() {

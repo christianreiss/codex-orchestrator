@@ -17,8 +17,8 @@ all of its accounts, so the companion and the plasmoid stop showing it without a
 client release (see [Engine master switches](#engine-master-switches)).
 The read makes no provider call, account-maintenance change or credential read.
 
-The KDE Plasma widget reads this route, as the Android app did before 1.0. Since then the app's
-Accounts page reads `GET /companion/v1/accounts` (see [Companion API 2](#companion-api-2-app-10)),
+KDE Plasma widgets before 1.0 read this route, as the Android app did before 1.0. Since then both
+read `GET /companion/v1/accounts` (see [Companion API 2](#companion-api-2-app-10)),
 where the server computes every state.
 
 

@@ -97,23 +97,6 @@ class EngineUsageTest {
         assertEquals("14% will go unused.", inPercent("14 points expire at reset."))
     }
 
-    @Test fun aTabSaysTheFirstThingSomebodyHasToKnow() {
-        val hot = """{"verdict":"too_hot"}"""
-        val one = account(1, "Build", 40)
-        fun word(pool: String, pace: String = "null", accounts: String = one) = tabWord(usage(engine(accounts, pool, pace)))
-        assertEquals(TabWord.SignIns(2), word("""{"code":"logins_attention","count":2}""", hot))
-        assertEquals(TabWord.NoAccount, word("""{"code":"no_usable"}"""))
-        assertEquals(TabWord.Pace(PaceVerdict.TooHot), word("""{"code":"ok"}""", hot))
-        assertEquals(TabWord.Quota(QuotaWord.Near), word("""{"code":"near_quota"}""", """{"verdict":"on_course"}"""))
-        assertEquals(TabWord.Pace(PaceVerdict.OnCourse), word("""{"code":"ok"}""", """{"verdict":"on_course"}"""))
-        // Without a forecast there is nothing to say, and a code this app does not know is never a problem.
-        assertNull(word("""{"code":"ok"}""", """{"verdict":"no_data"}"""))
-        assertNull(word("""{"code":"brand_new"}""", """{"verdict":"brand_new"}"""))
-        // Only what a person can act on is loud.
-        assertTrue(listOf(TabWord.SignIns(1), TabWord.NoAccount, TabWord.Quota(QuotaWord.RunsOut), TabWord.Pace(PaceVerdict.TooHot)).all { it.loud })
-        assertTrue(listOf(TabWord.Quota(QuotaWord.Near), TabWord.Pace(PaceVerdict.Tight), TabWord.Pace(PaceVerdict.Room)).none { it.loud })
-    }
-
     @Test fun aStaleReadingKeepsItsBarAndItsAge() {
         val stale = usage(engine(account(1, "Build", 40, window = ""","stale":true,"reading_age":{"value":43,"unit":"h"}""")))
         assertNotNull(stale.stale)

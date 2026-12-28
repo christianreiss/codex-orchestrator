@@ -30,6 +30,8 @@ object Size {
     val AvatarMessage = 28.dp
     val EngineLogoSmall = 16.dp
     val UsageBar = 6.dp
+    /** The one bar of a row that is read at a glance (Accounts). */
+    val UsageBarLarge = 10.dp
     /** An icon inline with body or label text. */
     val IconInline = 16.dp
     val IconSmall = 18.dp

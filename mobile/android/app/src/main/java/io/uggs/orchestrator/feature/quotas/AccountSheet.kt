@@ -3,6 +3,8 @@ package io.uggs.orchestrator.feature.quotas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -59,9 +61,9 @@ import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 
 /**
- * The account sheet, in the console's order: name with its menu, a sign-in that needs a repair, the limits, then the facts
- * as a list (now, pace, reserve, sign-in). With `auth.manage` on a server that supports it (operator decision 2026-12-11)
- * the menu drains, pauses, verifies and sets limits; sign-in, rename, remove and the pool's policy stay in the console. It
+ * The account sheet: name with its menu, a sign-in that needs a repair, the limits, what one does on the road as buttons
+ * (drain, pause), then what it is doing and its sign-in. With `auth.manage` on a server that supports it (operator decision
+ * 2026-12-11) the buttons drain and pause and the menu verifies and sets limits; sign-in, rename, remove and the pool's policy stay in the console. It
  * always shows the latest data of [account]. [snackbar] shows the results here, because the page's own host sits under the sheet.
  */
 @Composable
@@ -85,13 +87,9 @@ fun AccountSheet(
             if (repair) SignInAlert(account, state, actions, onConsole)
             ActionFailures(account, state, actions)
             Limits(account, now, calm = engineHasRoom(engine))
+            if (state.canManage) Actions(engine.engine, account, state, actions)
             FactList {
                 Now(engine, account, now)
-                account.paceMark?.let { mark -> Fact(stringResource(R.string.overview_pace)) { FactValue(paceMarkText(mark, account.paceMarkKind), Modifier.testTag("pace-mark")) } }
-                if (account.reserveConfiguredPercent > 0) Fact(stringResource(R.string.quotas_sheet_reserve)) {
-                    FactValue(percentText(account.reserveConfiguredPercent.toDouble()))
-                    if (account.reserveSuspended) FactNote(stringResource(R.string.quotas_limits_reserve_suspended))
-                }
                 SignIn(account, now, explained = repair)
             }
             ManageNote(state.manage)
@@ -115,6 +113,23 @@ private fun SheetHead(engine: EngineAccounts, account: Account, state: QuotasUiS
         AccountMenu(engine.engine, account, state, actions, "sheet-menu", onConsole, onLine.offset(x = Space.s3))
         IconButton(onDismiss, onLine.offset(x = Space.s3).size(Size.TouchMin).testTag("sheet-close")) {
             Icon(AppIcons.Close, stringResource(R.string.action_close), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Moving work onto this account and taking it out of use: one tap from the row, never hidden in the menu. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Actions(engine: String, account: Account, state: QuotasUiState, actions: AccountActions) {
+    val enabled = !state.busy(account.id)
+    val draining = account.drain?.let { it.phase != "ended" } == true
+    val button = @Composable { label: Int, tag: String, run: () -> Unit -> SecondaryButton(run, Modifier.testTag(tag), enabled = enabled) { Text(stringResource(label)) } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        if (draining) button(R.string.quotas_action_drain_stop, "act-stop-drain") { actions.openDialog(AccountDialogKind.StopDrain, engine, account.id) }
+        if (account.drainMaxPercent != null) button(if (draining) R.string.quotas_action_drain_change else R.string.quotas_action_drain, "act-drain") { actions.openDialog(AccountDialogKind.Drain, engine, account.id) }
+        when (account.state) {
+            "enabled" -> button(R.string.quotas_action_pause, "act-pause") { actions.openDialog(AccountDialogKind.Pause, engine, account.id) }
+            "paused" -> button(R.string.quotas_action_resume, "act-resume") { actions.resume(account.id) }
         }
     }
 }
@@ -248,15 +263,4 @@ private fun timeWithRelative(epochMs: Long, now: Long): String {
     val relative = RelativeTime.between(now, epochMs)
     val words = if (relative.past) stringResource(R.string.quotas_ago, durationText(relative)) else stringResource(R.string.quotas_reset_in, durationText(relative))
     return stringResource(R.string.quotas_time_with_relative, fullTimeText(epochMs), words)
-}
-
-/** "8% faster than an even pace": the share used against the share of the week that has passed. */
-@Composable
-private fun paceMarkText(mark: Double, kind: String?): String {
-    val points = kotlin.math.abs(kotlin.math.round(mark))
-    return when {
-        kind == "on_pace" || points == 0.0 -> stringResource(R.string.quotas_pace_mark_on)
-        kind == "behind" || (kind != "ahead" && mark < 0) -> stringResource(R.string.quotas_pace_mark_behind, percentText(points))
-        else -> stringResource(R.string.quotas_pace_mark_ahead, percentText(points))
-    }
 }

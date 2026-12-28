@@ -8,6 +8,6 @@
     <entry name="deviceId" type="String"><default></default></entry>
     <entry name="pendingRevocations" type="StringList"></entry>
     <entry name="pollSeconds" type="Int"><default>30</default></entry>
-    <entry name="approveMinutes" type="Int"><default>60</default></entry>
+    <entry name="approveMinutes" type="Int"><default>0</default></entry>
   </group>
 </kcfg>

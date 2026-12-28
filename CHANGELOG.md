@@ -1,3 +1,8 @@
+# 2026-12-28
+
+- **Android: Accounts answers one question, how full is each account (app 1.1.1).** All engines stand in one list. Each account has one large percentage and one bar, the fuller of its two limits, and a line on what it is doing. An account whose 5 hours are used up reads 100%, even with room in its week. Tap it for the resets and the buttons **Drain** and **Pause**. Forecasts, averages and the list of hosts are on the console only.
+- **KDE widget 1.0: rebuilt.** Access can be opened and extended for 15 or 30 minutes, 1, 2, 4 or 8 hours instead of one fixed length, and for every host, not only one that is already open. Waiting requests stand on top with their buttons, also in the notification. Accounts show the same percentage and bar as the app, and rooms are a list with a conversation. The panel icon has the panel's colour, counts requests and marks open access. Upgrade with `kpackagetool6 -t Plasma/Applet -u plasmoid/org.codex.orchestrator`; a widget older than 0.2 has to be paired once more.
+
 # 2026-12-27
 
 - **Engines: the check for updates no longer runs in a circle.** While an engine's page was open, "Newest release" switched between "Checking…" and "Checked" without end and asked all four providers each time. The page now shows what the server already knows, and only "Check for updates" asks the providers. Whoever may only read the settings now sees the fleet version too. New: `GET /admin/versions`.

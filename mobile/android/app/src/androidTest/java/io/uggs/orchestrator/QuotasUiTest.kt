@@ -3,14 +3,6 @@ package io.uggs.orchestrator
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -19,13 +11,10 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -36,25 +25,15 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.uggs.orchestrator.app.MainActivity
-import io.uggs.orchestrator.feature.quotas.EngineTabs
-import io.uggs.orchestrator.feature.quotas.EngineUsage
 import io.uggs.orchestrator.feature.quotas.QuotaTimes
 import io.uggs.orchestrator.harness.CompanionTestServer
 import io.uggs.orchestrator.harness.Fixtures
 import io.uggs.orchestrator.harness.screenshot
 import io.uggs.orchestrator.harness.waitForTag
-import io.uggs.orchestrator.ui.components.LocalWindowClass
-import io.uggs.orchestrator.ui.components.WindowClass
-import io.uggs.orchestrator.ui.theme.OrchestratorTheme
 import org.junit.After
 import org.junit.Assert
 import org.junit.Before
@@ -65,8 +44,8 @@ import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The Accounts page against `GET /accounts` fixtures: a tab per engine, its accounts with their bars, what they add up to,
- * where its sessions run, and the account sheet with its menu. Display-neutral: the phone, large-font and dark runs come
+ * The Accounts page against `GET /accounts` fixtures: every engine in one list, how full each account is,
+ * and the account sheet with its buttons and its menu. Display-neutral: the phone, large-font and dark runs come
  * from `tools/screens/capture.sh`. Carries the 0.x `quotaTabShowsProviderUsageAndUnavailableEngines`.
  */
 @RunWith(AndroidJUnit4::class)
@@ -93,123 +72,48 @@ class QuotasUiTest {
         else ActivityScenario.launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(context, MainActivity::class.java))
     }
 
-    /** Opens the page and, with [engine], its tab; without tabs the only engine is the page. */
-    private fun openAccounts(fixture: String = "quotas/accounts-multi.json", engine: String? = null) {
+    private fun openAccounts(fixture: String = "quotas/accounts-multi.json") {
         accounts.set(fixture)
         launch()
         compose.waitForTag("nav-quotas")
         compose.onNodeWithTag("nav-quotas").performClick()
         compose.waitForTag("screen-quotas")
         compose.waitForTag("quotas-refresh")
-        if (engine != null) openEngine(engine)
     }
 
-    private fun openEngine(engine: String) {
-        compose.waitForTag("engine-tab:$engine")
-        compose.onNodeWithTag("engine-tab:$engine").performClick()
-        compose.waitUntil(5_000) { isOpen(engine) }
-        compose.waitForIdle()
-    }
-
-    private fun isOpen(engine: String) = compose.onAllNodes(hasTestTag("engine-tab:$engine").and(isSelected())).fetchSemanticsNodes().isNotEmpty()
     private fun exists(tag: String, unmerged: Boolean = false) = compose.onAllNodesWithTag(tag, useUnmergedTree = unmerged).fetchSemanticsNodes().isNotEmpty()
     private fun badge(tone: String) = exists("nav-badge-dot:$tone", unmerged = true)
-    private fun scrollTo(engine: String, tag: String) = compose.onNodeWithTag("quotas-list:$engine").performScrollToNode(hasTestTag(tag))
-    private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-
-    /** From 600 dp a tab says how its engine stands and takes the room that needs: four of them scroll, none is squeezed to nothing. */
-    @Test fun everyEngineTabKeepsItsWidthInAWideWindow() {
-        val engines = listOf("codex", "claude", "grok", "kimi").map { EngineUsage(it, 12, 3, null, null, null, emptyList(), null, null, null, null, null) }
-        val picked = AtomicReference<Int>()
-        server.seedPairing()
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario!!.onActivity { activity ->
-            activity.setContent {
-                OrchestratorTheme {
-                    // Normal text: with large text a tab has the logo over the name and is as wide as that.
-                    CompositionLocalProvider(LocalWindowClass provides WindowClass.Medium, LocalDensity provides Density(LocalDensity.current.density, 1f)) {
-                        Box(Modifier.safeDrawingPadding().width(280.dp)) { EngineTabs(engines, 0, rememberPagerState { engines.size }, picked::set) }
-                    }
-                }
-            }
-        }
-        compose.waitForTag("engine-tabs")
-        engines.forEachIndexed { index, engine ->
-            compose.onNodeWithTag("engine-tab:${engine.engine}").performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(80.dp).performClick()
-            compose.waitUntil(5_000) { picked.get() == index }
-        }
-    }
+    private fun scrollTo(tag: String) = compose.onNodeWithTag("quotas-list").performScrollToNode(hasTestTag(tag))
 
     @Test fun quotaTabShowsProviderUsageAndUnavailableEngines() {
         openAccounts()
-        // Nobody has to act: the first engine is open.
-        Assert.assertTrue(isOpen("codex"))
-        compose.onNodeWithTag("engine-tab:codex").assertIsDisplayed()
-        // Engines the server leaves out (switched off fleet-wide, or without an account) do not appear at all.
-        Assert.assertFalse(exists("engine-tab:grok") || exists("engine-tab:kimi"))
-        compose.onNodeWithText(str(R.string.quotas_accounts_of, "Codex")).assertIsDisplayed()
-        compose.onNodeWithText("main@example.org").assertIsDisplayed()
-        compose.onNodeWithTag("account:11").assert(hasDescription(weekly() + ", " + pct(33)))
-        // A hot pace is something to act on, so its tab says so (D-17); it raises no badge, and neither does the account
-        // at its limit: only a sign-in or no usable account does (operator rule C1).
-        compose.onNodeWithTag("engine-tab:claude").assert(hasDescription(context.resources.getQuantityString(R.plurals.overview_accounts, 2, 2) + ", " + str(R.string.quotas_pace_too_hot)))
+        // Both engines are on the page at once; those the server leaves out (switched off, or without an account) are not.
+        compose.onNodeWithTag("engine:codex").assertIsDisplayed()
+        compose.onNodeWithTag("engine:claude").assertExists()
+        Assert.assertFalse(exists("engine:grok") || exists("engine:kimi"))
+        compose.onNodeWithTag("account:11").assertIsDisplayed().assert(hasDescription(used(33)))
+        // An account at its limit resolves by itself: no badge (operator rule C1).
         Assert.assertFalse("no badge for what resolves by itself", badge("warning") || badge("error") || exists("nav-badge-count", unmerged = true))
         compose.screenshot("quotas-normal")
     }
 
-    @Test fun multiAccountEngineShowsActiveAccountBarsAndResets() {
-        openAccounts(engine = "claude")
-        // Server order (problems first): the account at its limit stands above the active one.
-        Assert.assertTrue(bounds("account:23").top < bounds("account:22").top)
-        compose.onNodeWithTag("account:22").assert(hasDescription(context.resources.getQuantityString(R.plurals.quotas_usage_in_use, 2, 2)))
-        Assert.assertTrue(exists("usage:active", unmerged = true))
-        compose.onNodeWithTag("account:22").assert(hasDescription(hours(5) + ", " + pct(42) + ", " + str(R.string.quotas_time_resets, str(R.string.quotas_reset_in, str(R.string.quotas_duration_hm, 1, 20)))))
-        compose.onNodeWithTag("account:22").assert(hasDescription(weekly() + ", " + pct(51) + ", " + str(R.string.quotas_time_resets, "").trim()))
-        compose.screenshot("quotas-multi-account")
-        // Whether it lasts: the verdict with its figure, and what the accounts add up to.
-        scrollTo("claude", "pace")
-        compose.onNodeWithTag("pace:claude").assert(hasText(str(R.string.quotas_pace_too_hot), substring = true))
-        val figures = compose.onNodeWithTag("pool-figures:claude")
-        listOf(pct(61), str(R.string.quotas_least_used, "work@acme.example", pct(51)), str(R.string.quotas_room_value, 1, 2)).forEach { figures.assert(hasAnyDescendant(hasText(it))) }
-        // Where its sessions run, with the switch that waits.
-        scrollTo("claude", "scope:sc-22b")
-        compose.onNodeWithTag("scope:sc-22").assert(hasText("work@acme.example · " + str(R.string.quotas_bound_policy)))
-        compose.onNodeWithTag("scope:sc-22b").assert(hasText(str(R.string.quotas_scope_next, "private")))
-        compose.screenshot("quotas-multi-account-end")
-        // On a wide window at normal text an account's bars stand side by side.
-        val config = context.resources.configuration
-        if (config.screenWidthDp >= 700 && config.fontScale < 1.3f) {
-            scrollTo("claude", "account:22")
-            val in22 = { slot: String -> compose.onNode(hasTestTag("window:$slot").and(hasAnyAncestor(hasTestTag("account:22"))), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
-            Assert.assertEquals("both bars share a line", in22("short").top, in22("long").top, 2f)
-        }
-    }
-
-    @Test fun swipingChangesTheEngineAndItsTab() {
+    @Test fun aRowSaysHowFullItsAccountIs() {
         openAccounts()
-        compose.onNodeWithTag("quotas-list:codex").performTouchInput { swipeLeft() }
-        compose.waitUntil(5_000) { isOpen("claude") }
-        compose.waitForIdle()
-        compose.onNodeWithTag("account:22").assertExists()
-        compose.onNodeWithTag("quotas-list:claude").performTouchInput { swipeRight() }
-        compose.waitUntil(5_000) { isOpen("codex") }
-    }
-
-    @Test fun aHostBelowTheAccountsOpensThatHost() {
-        server.on("GET", "/hosts") { """{"hosts":[{"id":3,"fqdn":"build-02.example.org","status":"ready","engines":["claude"]}],"generated_at":"${java.time.Instant.now()}"}""" }
-        openAccounts(engine = "claude")
-        scrollTo("claude", "scope:sc-22")
-        compose.onNodeWithTag("scope:sc-22").performClick()
-        compose.waitForTag("host-detail")
-        compose.onNode(hasTestTag("host-detail-status")).assertExists()
+        // The fuller window is the number: 5 hours at 100 % stop the account although its week is at 71 %.
+        scrollTo("account:23")
+        compose.onNodeWithTag("account:23").assert(hasDescription(used(100))).assert(hasDescription(windows(100, 71)))
+        scrollTo("account:22")
+        compose.onNodeWithTag("account:22").assert(hasDescription(used(51))).assert(hasDescription(windows(42, 51)))
+        compose.onNodeWithTag("account:22").assert(hasDescription(plural(R.plurals.quotas_usage_in_use, 2)))
+        compose.screenshot("quotas-multi-account")
+        // Forecasts, averages and running sessions by host are the console's; actions wait in the sheet.
+        Assert.assertFalse(exists("pace") || exists("scope:sc-22") || exists("account-menu:22"))
     }
 
     @Test fun signInNeededTurnsBadgeRed() {
         openAccounts("quotas/accounts-signin.json")
-        // The engine that needs somebody is the open one, its tab says how many, and so does the badge.
         compose.waitUntil(10_000) { exists("nav-badge-count", unmerged = true) }
-        Assert.assertTrue(isOpen("claude"))
-        compose.onNodeWithTag("engine-tab:claude").assert(hasDescription(plural(R.plurals.overview_need_you, 1)))
+        scrollTo("account:21")
         compose.onNodeWithTag("login:21", useUnmergedTree = true).assert(hasDescription(context.getString(R.string.quotas_login_rejected)))
         compose.screenshot("quotas-sign-in-needed")
         // The sheet says where the login was rejected and what to do.
@@ -224,17 +128,18 @@ class QuotasUiTest {
 
     @Test fun drainAndCooldownShowUntil() {
         openAccounts("quotas/accounts-drain.json")
-        // An unlimited account has no bars.
+        // An unlimited account has no bar.
+        scrollTo("account:35")
         compose.onNodeWithTag("unlimited:35", useUnmergedTree = true).assertExists()
-        openEngine("claude")
+        scrollTo("account:32")
         val back = QuotaTimes.whenText(answeredAt + 70 * 60_000L, answeredAt, locale)
         compose.onNodeWithTag("account:32").assert(hasDescription(context.getString(R.string.quotas_usage_cooldown_back, back)))
         compose.screenshot("quotas-drain-cooldown")
         listOf("31" to str(R.string.quotas_usage_draining_to, pct(80)), "33" to str(R.string.quotas_usage_drain_queued), "34" to str(R.string.quotas_usage_drain_done)).forEach { (id, says) ->
-            scrollTo("claude", "account:$id")
+            scrollTo("account:$id")
             compose.onNodeWithTag("account:$id").assert(hasDescription(says))
         }
-        scrollTo("claude", "account:31")
+        scrollTo("account:31")
         compose.onNodeWithTag("account:31").performClick()
         compose.waitForTag("account-sheet")
         val ends = context.getString(R.string.quotas_time_ends, "")
@@ -244,28 +149,24 @@ class QuotasUiTest {
     }
 
     @Test fun staleReadingSaysLastKnown() {
-        openAccounts("quotas/accounts-signin.json", engine = "claude")
+        openAccounts("quotas/accounts-signin.json")
+        scrollTo("account:21")
         compose.onNodeWithTag("account:21").assert(hasDescription(context.getString(R.string.quotas_last_known, context.getString(R.string.quotas_age_hours, 43))))
         // No reading is "—", never 0 %.
-        compose.onNodeWithTag("account:21").assert(hasDescription(hours(5) + ", " + str(R.string.quotas_no_reading_a11y)))
-        // A window past its reset drops its old figure, and the average says how many accounts it rests on.
-        scrollTo("claude", "account:24")
-        compose.onNodeWithTag("account:24").assert(hasDescription(context.getString(R.string.quotas_reset_passed_caption)))
+        compose.onNodeWithTag("account:21").assert(hasDescription(str(R.string.quotas_duration_h, 5) + "\u00A0" + str(R.string.quotas_no_reading)))
+        // A window past its reset drops its old figure, and the row says why.
+        scrollTo("account:24")
+        compose.onNodeWithTag("account:24").assert(hasDescription(str(R.string.quotas_reset_passed)))
         compose.screenshot("quotas-stale")
-        scrollTo("claude", "pace")
-        compose.onNodeWithTag("pool-figures:claude").assertExists()
     }
 
     @Test fun detailSheetShowsSessionsWindowsAndTheConsoleLink() {
-        openAccounts(engine = "claude")
-        scrollTo("claude", "account:22")
-        // A server without the account actions offers none, so the row has no menu.
-        Assert.assertFalse(exists("account-menu:22"))
+        openAccounts()
+        scrollTo("account:22")
         compose.onNodeWithTag("account:22").performClick()
         compose.waitForTag("account-sheet")
         compose.onNodeWithTag("usage-now", useUnmergedTree = true).assert(hasText(context.resources.getQuantityString(R.plurals.quotas_usage_in_use, 2, 2)))
         compose.onNodeWithTag("usage-hosts", useUnmergedTree = true).assert(hasText("build-02, nas"))
-        compose.onNodeWithTag("pace-mark", useUnmergedTree = true).assert(hasText(str(R.string.quotas_pace_mark_ahead, pct(8))))
         compose.screenshot("quotas-sheet")
         compose.onNodeWithTag("manage-note").assert(hasText(str(R.string.quotas_sheet_read_only_server)))
         openMenu("open-console")
@@ -278,18 +179,14 @@ class QuotasUiTest {
     }
 
     @Test fun grokAndKimiWindowsAndMonthTotals() {
-        openAccounts("quotas/accounts-grok-kimi.json", engine = "grok")
+        openAccounts("quotas/accounts-grok-kimi.json")
         // Kimi is near quota: plain words, no badge (operator rule C1).
         Assert.assertFalse("near quota raises no badge", badge("warning") || badge("error") || exists("nav-badge-count", unmerged = true))
-        compose.onNodeWithTag("account:41").assert(hasDescription(str(R.string.quotas_window_period) + ", " + pct(37)))
+        scrollTo("account:41")
+        compose.onNodeWithTag("account:41").assert(hasDescription(used(37)))
+        scrollTo("account:42")
         compose.onNodeWithTag("account:42").assert(hasDescription(context.getString(R.string.quotas_note_waiting)))
-        compose.screenshot("quotas-grok")
-        scrollTo("grok", "pace")
-        compose.onNodeWithTag("pace:grok").assert(hasText(str(R.string.quotas_pace_none)))
-        Assert.assertFalse("no room without a counted account", compose.onAllNodesWithText(str(R.string.quotas_room_label)).fetchSemanticsNodes().isNotEmpty())
-        openEngine("kimi")
-        compose.onNodeWithTag("pool:kimi").assert(hasDescription(str(R.string.quotas_pool_near_quota)))
-        compose.onNodeWithText(str(R.string.quotas_accounts_of, "Kimi Code")).assertExists()
+        scrollTo("account:51")
         compose.screenshot("quotas-kimi")
         compose.onNodeWithTag("account:51").performClick()
         compose.waitForTag("account-sheet")
@@ -373,10 +270,10 @@ class QuotasUiTest {
         Assert.assertFalse(exists("account-sheet"))
     }
 
-    @Test fun aLinkToAnEngineOpensItsPage() {
+    @Test fun aLinkToAnEngineShowsIt() {
         launch("orchestrator://quotas/claude")
-        compose.waitForTag("engine-tab:claude")
-        compose.waitUntil(5_000) { isOpen("claude") }
+        compose.waitForTag("engine:claude")
+        compose.onNodeWithTag("engine:claude").assertIsDisplayed()
         Assert.assertFalse(exists("account-sheet"))
     }
 
@@ -387,9 +284,7 @@ class QuotasUiTest {
         accounts.set("quotas/accounts-signin.json")
         server.changed("quotas")
         compose.waitUntil(15_000) { exists("nav-badge-count", unmerged = true) }
-        // The page a person reads stays open; the other engine's tab says what happened.
-        Assert.assertTrue(isOpen("codex"))
-        openEngine("claude")
+        scrollTo("account:21")
         compose.onNodeWithTag("account:21").assertIsDisplayed()
     }
 
@@ -400,13 +295,14 @@ class QuotasUiTest {
     private fun openSheet(id: Int, me: String = "quotas/me-account-actions.json") {
         server.me = Fixtures.read(me)
         openAccounts("quotas/accounts-actions.json")
-        scrollTo("claude", "account:$id")
+        scrollTo("account:$id")
         compose.onNodeWithTag("account:$id").performClick()
         compose.waitForTag("account-sheet")
     }
 
-    /** Opens the menu of the sheet, or of a row, and waits for the entry [entry]. */
-    private fun openMenu(entry: String, menu: String = "sheet-menu") {
+    /** Opens the menu of the sheet and waits for the entry [entry]. */
+    private fun openMenu(entry: String) {
+        val menu = "sheet-menu"
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag(menu).and(isEnabled())).fetchSemanticsNodes().isNotEmpty() }
         tap(menu)
         compose.waitForTag(entry)
@@ -437,12 +333,12 @@ class QuotasUiTest {
 
     @Test fun withTheRightTheSheetStartsADrainAtTheChosenTarget() {
         openSheet(61)
-        openMenu("act-verify")
+        compose.waitForTag("act-drain")
         Assert.assertFalse("an account without a drain has nothing to stop", exists("act-stop-drain"))
         compose.onNodeWithTag("act-drain").assert(hasText(str(R.string.quotas_action_drain)))
         compose.screenshot("quotas-sheet-actions")
         server.on("POST", "/accounts/61/drain") { drainStarted }
-        compose.onNodeWithTag("act-drain").performClick()
+        tap("act-drain")
         compose.waitForTag("drain-slider")
         Assert.assertFalse("this account has no overdrive", exists("drain-overdrive"))
         compose.onNodeWithTag("drain-target").assert(hasText(str(R.string.quotas_drain_target, pct(90))))
@@ -459,10 +355,10 @@ class QuotasUiTest {
 
     @Test fun aRunningDrainCanBeChangedWithOverdriveAndStoppedAfterConfirming() {
         openSheet(62)
-        openMenu("act-stop-drain")
+        compose.waitForTag("act-stop-drain")
         compose.onNodeWithTag("act-drain").assert(hasText(str(R.string.quotas_action_drain_change)))
         server.on("DELETE", "/accounts/62/drain") { """{"account_id":62,"drain":null,"superseded":[]}""" }
-        compose.onNodeWithTag("act-stop-drain").performClick()
+        tap("act-stop-drain")
         compose.waitForTag("confirm-dialog-confirm")
         Assert.assertTrue("nothing is sent before the confirmation", server.requests("DELETE", "/accounts/62/drain").isEmpty())
         compose.screenshot("quotas-stop-drain-confirm")
@@ -471,7 +367,7 @@ class QuotasUiTest {
         waitForNoDialog()
         // Changing the drain shows the overdrive switch of this account and starts from its current target.
         server.on("POST", "/accounts/62/drain") { drainStarted }
-        choose("act-drain")
+        tap("act-drain")
         compose.waitForTag("drain-overdrive")
         compose.onNodeWithTag("drain-target").assert(hasText(str(R.string.quotas_drain_target, pct(80))))
         compose.onNodeWithTag("drain-overdrive").performClick()
@@ -484,7 +380,7 @@ class QuotasUiTest {
     @Test fun pausingNamesTheSessionsAndAsksFirst() {
         openSheet(61)
         server.on("PATCH", "/accounts/61") { """{"status":"ok","state":"paused","state_changed":true,"reserve_percent":5,"reserve_changed":false}""" }
-        choose("act-pause")
+        tap("act-pause")
         compose.waitForTag("confirm-dialog-confirm")
         compose.onNodeWithText(context.resources.getQuantityString(R.plurals.quotas_pause_on, 2, 2, "build-02, nas")).assertExists()
         Assert.assertTrue(server.requests("PATCH", "/accounts/61").isEmpty())
@@ -498,9 +394,9 @@ class QuotasUiTest {
     @Test fun aPausedAccountResumesWithOneTap() {
         openSheet(63)
         server.on("PATCH", "/accounts/63") { """{"status":"ok","state":"enabled","state_changed":true,"reserve_percent":5,"reserve_changed":false}""" }
-        openMenu("act-resume")
+        compose.waitForTag("act-resume")
         Assert.assertFalse(exists("act-pause"))
-        compose.onNodeWithTag("act-resume").performClick()
+        tap("act-resume")
         waitForRequest("PATCH", "/accounts/63")
         Assert.assertEquals("""{"state":"enabled"}""", server.requests("PATCH", "/accounts/63").single().body)
         Assert.assertFalse("resume has no confirmation", exists("confirm-dialog-confirm"))
@@ -553,7 +449,7 @@ class QuotasUiTest {
     @Test fun aDrainTheServerRefusesShowsItsReasonInsideTheDialog() {
         openSheet(61)
         server.respond("POST", "/accounts/61/drain") { CompanionTestServer.error(409, "account_drain_no_reading") }
-        choose("act-drain")
+        tap("act-drain")
         compose.waitForTag("drain-slider")
         confirm()
         waitForRequest("POST", "/accounts/61/drain")
@@ -561,27 +457,14 @@ class QuotasUiTest {
         compose.onNodeWithTag("confirm-dialog-confirm").assertIsEnabled()
     }
 
-    @Test fun theMenuOfARowActsWithoutOpeningTheSheet() {
-        server.me = Fixtures.read("quotas/me-account-actions.json")
-        openAccounts("quotas/accounts-actions.json")
-        // One engine only: no tabs, its logo stands in the heading.
-        Assert.assertFalse(exists("engine-tabs"))
-        openMenu("act-pause", menu = "account-menu:61")
-        compose.screenshot("quotas-row-menu")
-        compose.onNodeWithTag("act-pause").performClick()
-        compose.waitForTag("confirm-dialog-confirm")
-        Assert.assertFalse(exists("account-sheet"))
-    }
-
     @Test fun aFailedCheckStaysWithItsAccountUntilDismissed() {
-        server.me = Fixtures.read("quotas/me-account-actions.json")
-        openAccounts("quotas/accounts-actions.json")
+        openSheet(61)
         server.respond("POST", "/accounts/61/verify") { CompanionTestServer.error(500, "internal") }
-        openMenu("act-verify", menu = "account-menu:61")
-        compose.onNodeWithTag("act-verify").performClick()
+        choose("act-verify")
         compose.waitUntil(10_000) { exists("act-failed:verify", unmerged = true) }
-        compose.screenshot("quotas-row-failed")
-        compose.onNodeWithText(str(R.string.quotas_action_dismiss)).performClick()
+        compose.screenshot("quotas-check-failed")
+        // The row behind the sheet says it too, for a check that ends after the sheet was closed.
+        compose.onNode(hasText(str(R.string.quotas_action_dismiss)).and(hasAnyAncestor(hasTestTag("account-sheet")))).performClick()
         compose.waitUntil(5_000) { !exists("act-failed:verify", unmerged = true) }
     }
 
@@ -596,7 +479,7 @@ class QuotasUiTest {
     @Test fun aForbiddenAnswerFallsBackToTheReadOnlyNote() {
         openSheet(61)
         server.respond("POST", "/accounts/61/drain") { CompanionTestServer.error(403, "forbidden") }
-        choose("act-drain")
+        tap("act-drain")
         compose.waitForTag("drain-slider")
         confirm()
         waitForRequest("POST", "/accounts/61/drain")
@@ -610,8 +493,9 @@ class QuotasUiTest {
     private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)
     private fun plural(id: Int, count: Int): String = context.resources.getQuantityString(id, count, count)
     private fun pct(value: Int) = str(R.string.quotas_percent, value)
-    private fun hours(value: Int) = str(R.string.quotas_window_hours, value)
-    private fun weekly() = str(R.string.quotas_window_weekly)
+    private fun used(value: Int) = str(R.string.quotas_used, pct(value))
+    /** "5 h 42% · Week 51%" as a row writes it. */
+    private fun windows(short: Int, week: Int) = str(R.string.quotas_duration_h, 5) + "\u00A0" + pct(short) + " · " + str(R.string.quotas_short_week) + "\u00A0" + pct(week)
 
     private fun hasDescription(text: String, substring: Boolean = true) = SemanticsMatcher("contentDescription contains \"$text\"") { node ->
         val all = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }

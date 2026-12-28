@@ -2,11 +2,11 @@
     "KPlugin": {
         "Id": "org.codex.orchestrator",
         "Name": "Codex Orchestrator",
-        "Description": "Insecure approvals, host windows, quotas and chats for the Codex Orchestrator",
+        "Description": "Answer access requests, open and close hosts, see how full each account is and write in rooms",
         "Icon": "security-medium",
         "Authors": [{ "Name": "Codex Orchestrator" }],
         "License": "MIT",
-        "Version": "0.2.1",
+        "Version": "1.0.0",
         "Category": "System Information",
         "EnabledByDefault": true
     },

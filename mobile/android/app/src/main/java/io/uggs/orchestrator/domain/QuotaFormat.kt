@@ -161,7 +161,7 @@ fun engineNeedsYou(engine: EngineAccounts): Boolean {
     return pool == PoolCode.LoginsAttention || pool == PoolCode.NoUsable || engine.accounts.any(::loginNeedsYou)
 }
 
-/** A sign-in only a person can repair: counted on the badge and on the engine's tab, explained on top of the sheet. */
+/** A sign-in only a person can repair: counted on the badge, explained on top of the sheet. */
 fun loginNeedsYou(account: Account): Boolean =
     account.login?.signIn == true || account.login?.code == LoginCode.Rejected || account.login?.code == LoginCode.Failed
 
@@ -178,53 +178,17 @@ fun quotaAlert(snapshot: AccountsSnapshot?): QuotaAlert {
     return if (danger) QuotaAlert.Danger else QuotaAlert.None
 }
 
-/**
- * "Room now 2 of 3": the pace's `with_room` of `counted`, only when something is counted and at least one
- * account of the engine has a current 5-hour reading. Without one the server counts every account below its
- * weekly target as having room (console `roomNowText` shows "—" then); null hides it.
- */
-fun roomNow(engine: EngineAccounts): Pair<Int, Int>? {
-    val pace = engine.pace ?: return null
-    val counted = pace.counted ?: return null
-    val withRoom = pace.withRoom ?: return null
-    if (counted <= 0) return null
-    val anyShort = engine.accounts.any { account -> account.windows.any { it.slot == "short" && it.usedPercent != null } }
-    return if (anyShort) withRoom to counted else null
-}
+/** How full an account is: its fuller window with a reading, because that one stops it first. */
+data class Occupancy(val window: UsageWindow, val percent: Double, val stale: Boolean)
 
-/** The engine header's muted line, as numbers (console `poolUsageText`); the feature words it. */
-data class PoolLine(
-    /** `weekly`, `short`, or null for "No usage reported yet". */
-    val window: String?,
-    val percent: Double?,
-    val reporting: Int,
-    val of: Int,
-    val leastUsedName: String?,
-    val leastUsedPercent: Double?,
-    val unreadSinceReset: List<String>,
-    val neverRead: List<String>,
-    val usable: Int,
-    val accounts: Int,
-)
-
-fun poolLine(engine: EngineAccounts, unnamed: String = ""): PoolLine? {
-    val pool = engine.pool ?: return null
-    val line = pool.usageLine
-    val names = engine.accounts.associate { it.id to accountName(it, unnamed) }
-    val least = line?.leastUsed
-    return PoolLine(
-        window = line?.window,
-        percent = line?.percent,
-        reporting = line?.reporting ?: 0,
-        of = line?.of ?: 0,
-        leastUsedName = least?.let { names[it.accountId] },
-        leastUsedPercent = least?.percent,
-        unreadSinceReset = line?.unread.orEmpty().filter { it.reason == "reset_passed" }.mapNotNull { names[it.accountId] },
-        neverRead = line?.unread.orEmpty().filter { it.reason == "never_read" }.mapNotNull { names[it.accountId] },
-        usable = pool.usable,
-        accounts = pool.accounts.takeIf { it > 0 } ?: engine.accounts.size,
-    ).takeIf { line != null || it.accounts > 1 }
-}
+/** Null without a reading that still applies ("—", never 0 %). The month totals of Kimi do not count; the sheet shows them. */
+fun occupancy(account: Account, now: Long): Occupancy? = rowWindows(account).toList().filterNotNull().mapNotNull { window ->
+    when (val reading = windowReading(window, now)) {
+        is WindowReading.Current -> Occupancy(window, reading.percent, stale = false)
+        is WindowReading.Stale -> Occupancy(window, reading.percent, stale = true)
+        else -> null
+    }
+}.maxByOrNull { it.percent }
 
 /** The display name (server `displayName`, documented as never empty); [unnamed] is the word for a guard case. */
 fun accountName(account: Account, unnamed: String = ""): String =

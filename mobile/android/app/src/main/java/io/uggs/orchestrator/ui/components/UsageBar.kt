@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.Motion
@@ -61,7 +62,7 @@ fun barFill(fraction: Float?): Float {
  * less than that, and it lasts. [muted] draws an old reading faded. The picture is decorative: [UsageMeter] speaks for it.
  */
 @Composable
-fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, muted: Boolean = false, elapsed: Float? = null) {
+fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, muted: Boolean = false, elapsed: Float? = null, thickness: Dp = Size.UsageBar) {
     val fill by animateFloatAsState(barFill(fraction), tween(Motion.BAR_MS, easing = Motion.EmphasizedDecelerate), label = "usage")
     val colors = MaterialTheme.colorScheme
     val track = colors.onSurfaceVariant.copy(alpha = 0.16f)
@@ -69,7 +70,7 @@ fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier,
     val color = level.fill().let { if (muted) it.copy(alpha = 0.45f) else it }
     val tick = colors.onSurface
     val ground = AppTheme.status.card
-    Canvas(modifier.fillMaxWidth().height(Size.UsageBar + TICK_REACH * 2)) {
+    Canvas(modifier.fillMaxWidth().height(thickness + TICK_REACH * 2)) {
         val reach = TICK_REACH.toPx()
         val thick = size.height - reach * 2
         val round = CornerRadius(thick / 2)

@@ -152,7 +152,7 @@ one click, send files or start its next job.
 ### Or from your phone
 
 <p align="center">
-  <img src="docs/img/android-companion.png" width="860" alt="The Android app: Overview with a waiting access request and its buttons, a chat with a question to answer, and the Claude accounts with their limits">
+  <img src="docs/img/android-companion.png" width="860" alt="The Android app: Overview with a waiting access request and its buttons, a chat with a question to answer, and the accounts, each with one percentage and one bar">
 </p>
 
 The **Android app** has the console's pages: what needs you with its answers,

@@ -69,6 +69,10 @@
     <string name="quotas_window_month_total">Monat gesamt</string>
     <string name="quotas_window_month_code">Monat · Coding</string>
     <string name="quotas_window_current">Aktuell</string>
+    <string name="quotas_short_week">Woche</string>
+    <string name="quotas_short_month">Monat</string>
+    <string name="quotas_short_estimated">~%1$d\u00A0h</string>
+    <string name="quotas_used">%1$s belegt</string>
     <string name="quotas_percent">%1$d\u00A0%%</string>
     <string name="quotas_no_reading">—</string>
     <string name="quotas_no_reading_a11y">kein Wert</string>
@@ -149,7 +153,6 @@
     <string name="quotas_bound_admin">von einem Admin verschoben</string>
     <string name="quotas_bound_agent">von einem Agent verschoben</string>
     <string name="quotas_bound_host">von seinem Host verschoben</string>
-    <string name="quotas_bound_other">verschoben</string>
     <string name="quotas_host_unknown">unbekannter Host</string>
     <string name="quotas_account_other">ein anderes Konto</string>
 
@@ -242,25 +245,11 @@
     <string name="quotas_error_drain_provider_limit">Das Konto ist an seinem Wochenlimit; Aufbrauchen geht erst nach dem Reset. Nichts wurde geändert.</string>
     <string name="quotas_error_drain_changed">Das Konto hat sich währenddessen geändert. Die Ansicht ist wieder aktuell; sieh nach und versuch es noch einmal.</string>
     <!-- Seite einer Engine: Reiter, Zeilen, alle Konten zusammen. -->
-    <string name="quotas_accounts_of">Konten bei %1$s</string>
     <string name="quotas_menu">Aktionen für %1$s</string>
     <string name="quotas_idle">Nicht in Benutzung</string>
-    <string name="quotas_no_accounts_body">Konten legst du in der Konsole an.</string>
-    <string name="quotas_pace_none">Noch keine Prognose</string>
-    <string name="quotas_average">%1$s im Schnitt</string>
-    <string name="quotas_least_used">am wenigsten genutzt: %1$s, %2$s</string>
-    <string name="quotas_read_of">aus %1$d von %2$d Konten</string>
-    <string name="quotas_room_label">Platz im 5-Stunden-Fenster</string>
-    <string name="quotas_room_value">%1$d von %2$d Konten</string>
-    <string name="quotas_where_run">Wo %1$s läuft</string>
-    <string name="quotas_scope_next">wechselt zu %1$s</string>
 
     <!-- Detailblatt eines Kontos. -->
     <string name="quotas_sheet_now">Jetzt</string>
-    <string name="quotas_sheet_reserve">Reserve</string>
     <string name="quotas_sign_in_console">In der Konsole anmelden</string>
     <string name="quotas_near_covered">Fast am Limit; andere Konten haben noch Platz.</string>
-    <string name="quotas_pace_mark_ahead">%1$s über gleichmäßigem Tempo</string>
-    <string name="quotas_pace_mark_behind">%1$s unter gleichmäßigem Tempo</string>
-    <string name="quotas_pace_mark_on">Gleichmäßiges Tempo</string>
 </resources>

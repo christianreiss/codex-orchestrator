@@ -7,6 +7,7 @@ import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.workspace.dbus as DBus
 import org.kde.notification
+import "Format.js" as Format
 
 PlasmoidItem {
     id: root
@@ -26,7 +27,21 @@ PlasmoidItem {
     property var windows: []
     property var fleet: ({ open: false, enabled_until: null })
     property var engines: []
+    property string accountsError: ""
+    property var hosts: []
     property var rooms: []
+    property int maxMinutes: 480
+    // The console's usual length, used until this widget has its own.
+    property int serverMinutes: 480
+    // Writes under way, by "host:<id>" or "request:<id>": their buttons wait, so one press is one write.
+    property var busy: ({})
+    // Ticks while something with a deadline is on screen.
+    property double now: Date.now()
+    readonly property int defaultMinutes: Math.min(Plasmoid.configuration.approveMinutes || serverMinutes, maxMinutes)
+    readonly property var pendingRevocations: Plasmoid.configuration.pendingRevocations
+    readonly property int openWindows: windows.length + (fleet.open ? 1 : 0)
+    readonly property int unread: rooms.reduce((sum, room) => sum + (room.unread || 0), 0)
+    readonly property string consoleUrl: pairedServer || Plasmoid.configuration.serverUrl
     readonly property alias events: history.events
     readonly property alias roomId: history.roomId
     property int seenMaxId: 0
@@ -38,7 +53,35 @@ PlasmoidItem {
     toolTipMainText: i18n("Codex Orchestrator")
     toolTipSubText: !paired ? i18n("Not paired")
         : !online ? (error || i18n("Offline"))
-        : i18n("%1 pending, %2 open windows", pending, windows.length)
+        : pending > 0 ? i18np("%1 host is waiting for access", "%1 hosts are waiting for access", pending)
+        : fleet.open ? i18n("All hosts are open")
+        : windows.length > 0 ? i18np("%1 host is open", "%1 hosts are open", windows.length)
+        : i18n("Nothing is waiting")
+    Plasmoid.icon: Qt.resolvedUrl("../icons/orchestrator-symbolic.svg")
+    Plasmoid.status: pending > 0 ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("Open the Console")
+            icon.name: "internet-services"
+            enabled: root.consoleUrl !== ""
+            onTriggered: root.openConsole("/admin/")
+        },
+        PlasmaCore.Action {
+            text: i18n("Disconnect This Widget")
+            icon.name: "network-disconnect"
+            visible: root.paired
+            onTriggered: root.unpair()
+        }
+    ]
+    function toggle() { expanded = !expanded }
+    function openConsole(path) { if (/^https:\/\//.test(consoleUrl)) Qt.openUrlExternally(consoleUrl + path) }
+    Timer {
+        interval: 15000
+        running: root.expanded
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.now = Date.now()
+    }
 
     // ── secret storage (libsecret → KWallet) ────────────────────────────────
     P5Support.DataSource {
@@ -121,7 +164,7 @@ PlasmoidItem {
         Plasmoid.configuration.deviceId = ""
         Plasmoid.configuration.serverUrl = ""
         token = ""; pairedServer = ""; online = false; requests = []; windows = []; rooms = []; history.clear()
-        engines = []; fleet = { open: false, enabled_until: null }
+        engines = []; accountsError = ""; hosts = []; busy = {}; fleet = { open: false, enabled_until: null }
         firstPoll = true; seenMaxId = 0; error = message
         schedule.forget()
         if (server) {
@@ -232,31 +275,38 @@ PlasmoidItem {
     }
 
     // ── polling ─────────────────────────────────────────────────────────────
-    function poll() {
+    function poll(refusal = "") {
         if (!paired) return
         // Armed before the read too: a read that never calls back must not end polling.
         pollTimer.restart()
         request("GET", "/companion/v1/approvals", null, (ok, d, msg) => {
             online = ok
-            error = ok ? "" : msg
+            error = ok ? refusal : msg
             if (ok) {
                 requests = d.requests || []
                 windows = d.active_windows || []
                 fleet = d.fleet_window || { open: false, enabled_until: null }
+                maxMinutes = d.max_duration_minutes || 480
+                serverMinutes = d.default_duration_minutes || maxMinutes
+                now = Date.now()
                 notifyNew()
             }
             // `generated_at` changes on every read; the rest only when something happened.
             schedule.observe(ok ? JSON.stringify([requests, windows, fleet]) : null)
             pollTimer.restart()
         })
-        // Approvals drive notifications and the badge. Quotas, rooms and an open
-        // room's history are only shown in the popup: read them while it is
+        // Approvals drive notifications and the badge. Hosts, accounts, rooms and an
+        // open room's history are only shown in the popup: read them while it is
         // open (and once when it opens), not on every tick in the panel.
         if (root.expanded) pollView()
     }
     function pollView() {
         if (!paired) return
-        request("GET", "/companion/v1/quotas", null, (ok, d) => { if (ok) engines = d.engines || [] })
+        request("GET", "/companion/v1/accounts", null, (ok, d, msg) => {
+            accountsError = ok ? "" : msg
+            if (ok) engines = d.engines || []
+        })
+        request("GET", "/companion/v1/hosts?view=fleet", null, (ok, d) => { if (ok) hosts = d.hosts || [] })
         request("GET", "/companion/v1/rooms", null, (ok, d) => {
             if (!ok) return
             rooms = d.rooms || []
@@ -264,7 +314,7 @@ PlasmoidItem {
         })
         if (roomId) loadRoom(roomId)
     }
-    onExpandedChanged: if (expanded) poll()
+    onExpandedChanged: if (root.expanded) poll()
 
     // Restarted after every approvals read, so its interval follows the schedule.
     PollSchedule {
@@ -281,32 +331,51 @@ PlasmoidItem {
     Component.onCompleted: loadToken()
 
     // ── approvals & hosts ───────────────────────────────────────────────────
+    function write(key, path, body) {
+        if (busy[key]) return
+        busy = Object.assign({}, busy, { [key]: true })
+        request("POST", path, body, (ok, d, msg) => {
+            const rest = Object.assign({}, busy)
+            delete rest[key]
+            busy = rest
+            schedule.reset()
+            // The read that follows clears the line of an error, so a refusal is shown after it.
+            poll(ok ? "" : msg)
+        })
+    }
     function decide(id, approve, minutes) {
-        request("POST", "/companion/v1/approvals/" + id + (approve ? "/approve" : "/deny"),
-            approve ? { duration_minutes: minutes } : {}, (ok, d, msg) => { if (!ok) error = msg; schedule.reset(); poll() })
+        write("request:" + id, "/companion/v1/approvals/" + id + (approve ? "/approve" : "/deny"), approve ? { duration_minutes: minutes } : {})
     }
-    function enableHost(hostId, minutes) {
-        request("POST", "/companion/v1/hosts/" + hostId + "/insecure/enable",
-            { duration_minutes: minutes }, (ok, d, msg) => { if (!ok) error = msg; schedule.reset(); poll() })
-    }
-    function disableHost(hostId) {
-        request("POST", "/companion/v1/hosts/" + hostId + "/insecure/disable", {},
-            (ok, d, msg) => { if (!ok) error = msg; schedule.reset(); poll() })
-    }
-    function closeFleet() {
-        request("POST", "/companion/v1/insecure/window/close", {}, (ok, d, msg) => { if (!ok) error = msg; schedule.reset(); poll() })
-    }
+    function enableHost(hostId, minutes) { write("host:" + hostId, "/companion/v1/hosts/" + hostId + "/insecure/enable", { duration_minutes: minutes }) }
+    function disableHost(hostId) { write("host:" + hostId, "/companion/v1/hosts/" + hostId + "/insecure/disable", {}) }
+    function closeFleet() { write("fleet", "/companion/v1/insecure/window/close", {}) }
 
     Notification {
         id: note
         componentName: "plasma_workspace"
         eventId: "notification"
-        iconName: "security-low"
-        title: i18n("Insecure access requested")
+        iconName: "dialog-password"
+        title: i18n("A host wants access")
+        actions: [
+            NotificationAction {
+                label: i18n("Allow for %1", Format.duration(root.defaultMinutes))
+                onActivated: root.answerNotified(true)
+            },
+            NotificationAction {
+                label: i18n("Deny")
+                onActivated: root.answerNotified(false)
+            }
+        ]
         defaultAction: NotificationAction {
             label: i18n("Open")
             onActivated: root.expanded = true
         }
+    }
+    // The buttons answer exactly the requests the notification names.
+    property var notified: []
+    function answerNotified(approve) {
+        for (const id of notified) if (requests.some(r => r.id === id)) decide(id, approve, defaultMinutes)
+        notified = []
     }
     function notifyNew() {
         let max = seenMaxId
@@ -318,6 +387,7 @@ PlasmoidItem {
         seenMaxId = max
         if (firstPoll) { firstPoll = false; return }
         if (fresh.length > 0) {
+            notified = fresh.map(r => r.id)
             note.text = fresh.map(r => r.fqdn + " (" + r.request_ip + ")").join("\n")
             note.sendEvent()
         }
@@ -335,6 +405,7 @@ PlasmoidItem {
         request: (method, path, body, cb) => root.request(method, path, body, cb)
     }
     function loadRoom(id) { history.loadRoom(id) }
+    function closeRoom() { history.clear() }
     function sendMessage(id, requestId, text, cb) {
         request("POST", "/companion/v1/rooms/send",
             { room_id: id, client_request_id: requestId, content: text, recipients: [], ask_all: false },
@@ -347,28 +418,6 @@ PlasmoidItem {
     }
 
     // ── representations ─────────────────────────────────────────────────────
-    compactRepresentation: MouseArea {
-        onClicked: root.expanded = !root.expanded
-        Kirigami.Icon {
-            anchors.fill: parent
-            source: !root.paired || !root.online ? "security-low"
-                : root.pending > 0 ? "security-low" : "security-high"
-            opacity: root.online ? 1 : 0.5
-        }
-        Rectangle {
-            visible: root.pending > 0
-            anchors { right: parent.right; top: parent.top }
-            width: Math.max(height, badge.implicitWidth + 4); height: Kirigami.Units.gridUnit * 0.9
-            radius: height / 2
-            color: Kirigami.Theme.negativeTextColor
-            PlasmaComponents.Label {
-                id: badge
-                anchors.centerIn: parent
-                text: root.pending
-                color: "white"
-                font.pixelSize: parent.height * 0.7
-            }
-        }
-    }
+    compactRepresentation: CompactView { app: root }
     fullRepresentation: FullView { app: root }
 }
