@@ -52,7 +52,7 @@ const HOST_CHOICES: Record<string, readonly [name: string, field: string]> = {
   "admin.host.auto_update": ["Automatic updates", "override"],
   "admin.host.launch_picker": ["Model picker", "override"],
   "admin.host.reverse_dns": ["DNS name check", "override"],
-  "admin.host.browseros_mcp": ["BrowserOS", "browseros_mcp_enabled"],
+  "admin.host.browser_access": ["Browser", "browser_access"],
 };
 const SURFACES: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic", claude: "Anthropic", grok: "Grok", kimi: "Kimi" };
 
@@ -128,6 +128,13 @@ const SENTENCES: Record<string, Say> = {
   "admin.login_failed": () => say`Sign-in to the console failed`,
   "wrapper.rollout.changed": ({ d }) => say`${link("cxx release", "/settings#wrapper-rollout")} is ${spaced(text(d.status)) || "changed"}`,
   "wrapper.rollout.canary": ({ d, host }) => say`${host} ${d.enabled ? "gets" : "no longer gets"} new releases first`,
+
+  // Browser
+  "admin.browser.settings": ({ d }) => (typeof d.enabled === "boolean" ? say`${link("Browser", "/browser")} switched ${d.enabled ? "on" : "off"} for agents` : say`${link("Browser", "/browser")} settings changed`),
+  "admin.browser.control": () => say`${link("Browser", "/browser")} controlled by hand`,
+  "admin.browser.takeover": () => say`Browser tab taken over from an agent`,
+  "admin.browser.takeover_released": () => say`Browser tab given back to the agent`,
+  "admin.browser.task_closed": () => say`Browser task closed`,
 
   // Accounts
   "account.enrolled": ({ account }) => say`${account()} added`,

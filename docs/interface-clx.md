@@ -838,7 +838,8 @@ durable fleet and workstream facts use `shared_memory_*` and
 Projects add the `#coco` / `project_*` hint. A whole-body shared-memory
 replacement requires a complete read from offset 0 through `truncated:false`,
 with one stable `memory.sha256`; excerpts, previews, chunks, and other partial
-reads must never be written back. BrowserOS remains Codex-only. The
+reads must never be written back. The built-in browser
+is named while it is on and the host may use it. The
 fleet secrets paragraph — the complete `secret_list` / `secret_search` /
 `secret_get` / `secret_store` / `secret_delete` lifecycle, with a read-only
 capability probe and value-passing craft; whether a credential may be stored,
@@ -4226,7 +4227,7 @@ reported with `git_release(request_id: "<request>", worktree_path: "<path>", out
 
 ## Coordination and suspend recovery
 
-All engines expose `agent_git_remote` and support `remote` FQDN/service resources as documented in [scope coordination](agent-coordination.md). The host BrowserOS toggle injects its local `http://127.0.0.1:9000/mcp` entry independently of fleet credentials for Codex, Claude, Grok and Kimi.
+All engines expose `agent_git_remote` and support `remote` FQDN/service resources as documented in [scope coordination](agent-coordination.md).
 
 The wrapper advertises `suspend_recovery_version:1`. For interactive sessions only, the server
 leaves an expired bridge nonterminal for up to 24 hours since its last heartbeat. Authentication and

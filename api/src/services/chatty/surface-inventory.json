@@ -395,7 +395,11 @@
       "POST /admin/plans/:id/coordinator",
       "POST /admin/plans/:id/cancel",
       "POST /admin/plans/:id/force-close",
-      "POST /admin/plans/:id/archive"
+      "POST /admin/plans/:id/archive",
+      "GET /admin/browser/state",
+      "PUT /admin/browser/state",
+      "GET /admin/browser/tasks",
+      "POST /admin/browser/tasks/:id/close"
     ]
   },
   "excluded": {
@@ -538,7 +542,10 @@
       "POST /admin/provider-keys/:id/state",
       "POST /admin/provider-keys/:id/verify",
       "POST /admin/provider-keys/order",
-      "POST /admin/provider-keys/preferred"
+      "POST /admin/provider-keys/preferred",
+      "POST /admin/browser/takeovers",
+      "POST /admin/browser/takeovers/:id/release",
+      "GET /admin/browser/display"
     ]
   }
 }

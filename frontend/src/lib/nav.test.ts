@@ -27,7 +27,7 @@ describe("route registry", () => {
   it("lists every destination of the sidebar under its plain name, in one level", () => {
     assert.deepEqual(RAIL.map((group) => [group.label, group.items.map((entry) => entry.id)]), [
       [undefined, ["overview", "agents", "projects", "hosts", "provider-accounts"]],
-      ["Automation", ["workflows", "plans", "schedules"]],
+      ["Automation", ["workflows", "plans", "schedules", "browser"]],
       ["Between agents", ["agent-messaging", "git-director", "transfers", "advisor"]],
       ["Knowledge", ["library", "secrets"]],
       ["System", ["activity", "reports", "settings"]],

@@ -13,7 +13,7 @@ The page shows the document as one host gets it. Beside it stands everything tha
 
 ## The document
 
-**As it reaches** names the host and the engine you are looking at; choose others there. The server renders the text again with every change (`POST /admin/agents/render`), before anything is saved. It adds the guidance for Skills, Memory, Projects, BrowserOS, Secrets, Agent Messaging, Git Director and File Transfer, depending on what that host has enabled (`api/src/services/host-agents.ts`, `managed-agents-features.ts`). In the list of hosts, **Only what is stored here** shows the document without these additions.
+**As it reaches** names the host and the engine you are looking at; choose others there. The server renders the text again with every change (`POST /admin/agents/render`), before anything is saved. It adds the guidance for Skills, Memory, Projects, Browser, Secrets, Agent Messaging, Git Director and File Transfer, depending on what that host has enabled (`api/src/services/host-agents.ts`, `managed-agents-features.ts`). In the list of hosts, **Only what is stored here** shows the document without these additions.
 
 The info icon opens **About this document**: the stored version, which version hosts get, size and checksum, what was added for this host, and what was left out and why.
 

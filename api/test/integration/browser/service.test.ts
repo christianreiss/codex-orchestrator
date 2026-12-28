@@ -107,8 +107,8 @@ describe.skipIf(!readDbConfig())('the built-in browser on MySQL', () => {
     owner = await sqlOwner(handle.db);
     const url = await neo.listen(join(root, 'host.sock'));
     ctx = { db: owner.db, keyring: testKeyring(), env: { ...loadTestEnv(), DATA_ROOT: root, PUBLIC_BASE_URL: 'https://iris.example.org/', BROWSER_LOCAL_URL: url, BROWSER_HOST_SOCKET: join(root, 'host.sock') } } as RouteContext;
-    host = owner.runtime.state.snapshot().hosts.get(HOST) as Host;
-    other = owner.runtime.state.snapshot().hosts.get(OTHER_HOST) as Host;
+    host = owner.runtime.state.snapshot().hosts.get(HOST) as unknown as Host;
+    other = owner.runtime.state.snapshot().hosts.get(OTHER_HOST) as unknown as Host;
   }, isolatedDbSetupTimeoutMs);
   beforeEach(() => {
     neo.reset();

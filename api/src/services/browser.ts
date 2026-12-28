@@ -33,6 +33,12 @@ import { BrowserTasks, browserCaller, neoTaskId, type BrowserCaller } from './br
 
 const SWEEP_EVERY_MS = 10 * 60_000;
 const MAX_WAIT_SECONDS = 25;
+/** While somebody looks at a browser that does not answer yet, ask it this often … */
+const WATCH_EVERY_MS = 3_000;
+/** … and stop this long after the last look. */
+const WATCH_FOR_MS = 10 * 60_000;
+/** An operator whose page is gone gets this long to come back before the agent goes on. */
+const TAKEOVER_GRACE_MS = 30_000;
 
 const waitSeconds = z.number().int().min(0).max(MAX_WAIT_SECONDS).default(20);
 const runInput = z.strictObject({
@@ -85,6 +91,8 @@ export class BrowserService {
   private readonly secrets: SecretsService;
   private client: { key: string; neo: NeoClient } | null = null;
   private sweptAt = 0;
+  private watch: { until: number; timer: ReturnType<typeof setTimeout>; last: string } | null = null;
+  private readonly screens = new Map<string, { open: number; timer?: ReturnType<typeof setTimeout> }>();
 
   constructor(private readonly ctx: Pick<RouteContext, 'db' | 'env' | 'keyring'>) {
     const settings = new SettingsService(ctx.db);
@@ -326,17 +334,48 @@ export class BrowserService {
 
   // ── console ───────────────────────────────────────────────────────────────
 
-  async adminState() {
-    const view = await this.config.view();
-    let reachable = false;
-    let reason: string | null = null;
+  private async probe(): Promise<{ reachable: boolean; reason: string | null }> {
     try {
       await (await this.neo()).settings();
-      reachable = true;
+      return { reachable: true, reason: null };
     } catch (error) {
-      reason = error instanceof ApiError ? String(error.extra?.['reason'] ?? error.code) : 'unreachable';
+      return { reachable: false, reason: error instanceof ApiError ? String(error.extra?.['reason'] ?? error.code) : 'unreachable' };
     }
-    return { ...view, reachable, reason, running: this.runs.running().length };
+  }
+
+  async adminState() {
+    const [view, probe] = await Promise.all([this.config.view(), this.probe()]);
+    if (!probe.reachable) this.watchFrom(probe.reason ?? '');
+    return { ...view, ...probe, running: this.runs.running().length };
+  }
+
+  /**
+   * An installation or a restart happens outside this process and sends no event.
+   * So the server looks for whoever has the page open, and says so when it changes.
+   */
+  private watchFrom(reason: string): void {
+    const until = Date.now() + WATCH_FOR_MS;
+    if (this.watch) {
+      this.watch.until = until;
+      this.watch.last = reason;
+      return;
+    }
+    const arm = () => {
+      const timer = setTimeout(() => void withOwnerBackgroundScope(async () => {
+        const watch = this.watch;
+        if (!watch) return;
+        const now = await this.probe();
+        if (now.reachable || Date.now() > watch.until) this.watch = null;
+        else watch.timer = arm();
+        if (now.reachable || (now.reason ?? '') !== watch.last) {
+          watch.last = now.reason ?? '';
+          this.publish();
+        }
+      }).catch(() => { this.watch = null; }), WATCH_EVERY_MS);
+      timer.unref?.();
+      return timer;
+    };
+    this.watch = { until, last: reason, timer: arm() };
   }
 
   async setState(raw: unknown, adminUserId: number) {
@@ -415,6 +454,33 @@ export class BrowserService {
     return this.takeoverView(takeover);
   }
 
+  /**
+   * A closed laptop must not keep an agent locked out for 20 minutes: when the
+   * last screen of a takeover is gone and none returns, it is given back.
+   */
+  private screenOf(takeoverId: string): () => void {
+    const screen = this.screens.get(takeoverId) ?? { open: 0 };
+    this.screens.set(takeoverId, screen);
+    screen.open += 1;
+    clearTimeout(screen.timer);
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      screen.open -= 1;
+      if (screen.open > 0) return;
+      screen.timer = setTimeout(() => {
+        this.screens.delete(takeoverId);
+        void withOwnerBackgroundScope(async () => {
+          // Already given back or ended is the usual case, and no error.
+          await (await this.neo()).releaseTakeover(takeoverId).catch(() => null);
+          this.publish();
+        }).catch(() => {});
+      }, TAKEOVER_GRACE_MS);
+      screen.timer.unref?.();
+    };
+  }
+
   async releaseTakeover(id: string, adminUserId: number) {
     const takeover = await (await this.neo()).releaseTakeover(id);
     await this.audit('admin.browser.takeover_released', { admin_user_id: adminUserId, takeover_id: id });
@@ -426,11 +492,13 @@ export class BrowserService {
   async openDisplay(query: { mode: 'view' | 'control'; task?: string; takeover?: string }, adminUserId: number): Promise<WebSocket> {
     const neo = await this.neo();
     if (query.mode === 'control') await this.audit('admin.browser.control', { admin_user_id: adminUserId, takeover_id: query.takeover ?? null });
-    return neo.openDisplay({
+    const screen = neo.openDisplay({
       mode: query.mode,
       ...(query.mode === 'view' && query.task ? { followTask: neoTaskId(query.task) } : {}),
       ...(query.mode === 'control' && query.takeover ? { release: query.takeover } : {}),
     });
+    if (query.mode === 'control' && query.takeover) screen.once('close', this.screenOf(query.takeover));
+    return screen;
   }
 }
 

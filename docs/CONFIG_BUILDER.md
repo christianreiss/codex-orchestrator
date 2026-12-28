@@ -41,9 +41,8 @@ Default notice mappings:
 - For each host, the server injects a managed entry ahead of any supplied MCP
   servers and filters out reserved orchestrator aliases (`codex-memory`,
   `codex-orchestrator`, `cdx`; Claude renders additionally reserve `clx`) from
-  the persisted list. The managed `browseros` entry (Codex hosts with the
-  BrowserOS toggle) and the `cxx-agent` stdio entry (Agent Messaging switch on)
-  are injected and reserved the same way.
+  the persisted list. The `cxx-agent` stdio entry (Agent Messaging switch on)
+  is injected and reserved the same way.
 - A usable managed Codex entry also owns the `skill-creator` disable rule described above. It is host-baked policy, not part of the stored operator template, and does not apply to Claude.
 - Keys are injected at bake time only; the server never stores host API keys inside the template. The exact TOML shape is derived from the internal settings and may change; treat it as implementation-defined rather than a user-editable block.
 

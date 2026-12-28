@@ -121,6 +121,17 @@ export const BUILDER_CATALOG = {
  * rather than importing the registry into Playwright: a stale test should
  * fail when a route is renamed without its browser contract being reviewed.
  */
+/** The browser answers, one agent works in it, one task waits, one is over. */
+export const BROWSER_STATE = { enabled: true, source: "local", remote_url: null, remote_token_set: false, remote_ca_set: false, reachable: true, reason: null, running: 1 };
+export const BROWSER_TASKS = {
+  tasks: [
+    { id: "b0000000-0000-4000-8000-000000000001", name: "Download the December invoice", host_id: 1, host: "atlas.example.org", agent: "Annika", status: "open", running: true, run_count: 7, last_run_status: "ok", created_at: "2026-12-20T12:00:00.000Z", updated_at: "2026-12-20T12:20:00.000Z", closed_at: null, tabs: [{ tab_id: 11, title: "Invoices", url: "https://billing.example.com/invoices" }] },
+    { id: "b0000000-0000-4000-8000-000000000002", name: "Order status", host_id: 2, host: "lab.example.org", agent: "Kai", status: "open", running: false, run_count: 2, last_run_status: "unknown", created_at: "2026-12-20T11:00:00.000Z", updated_at: "2026-12-20T11:20:00.000Z", closed_at: null, tabs: [{ tab_id: 12, title: "Orders", url: "https://shop.example.com/orders" }] },
+    { id: "b0000000-0000-4000-8000-000000000003", name: "Opening hours", host_id: 2, host: "lab.example.org", agent: null, status: "closed", running: false, run_count: 1, last_run_status: "ok", created_at: "2026-12-19T11:00:00.000Z", updated_at: "2026-12-19T11:20:00.000Z", closed_at: "2026-12-19T11:20:00.000Z", tabs: [] },
+  ],
+  other_tabs: [],
+};
+
 const ADVISOR_CALLER = { address_id: "4f1c2d3e-0000-4000-8000-00000000c0de", name: "Marianne", engine: "claude", host: "biest.example" };
 export const ADVISOR_HEALTH = {
   host: { id: 264, fqdn: "advisor.internal", engines: "codex,claude" },
@@ -172,6 +183,7 @@ export const CANONICAL_DESTINATIONS = [
   { path: "/git-director", heading: "Git merges", title: "Git merges" },
   { path: "/transfers", heading: "Shared files", title: "Shared files" },
   { path: "/advisor", heading: "Advisor", title: "Advisor" },
+  { path: "/browser", heading: "Browser", title: "Browser" },
   { path: "/library", heading: "Library", title: "Library" },
   { path: "/library?type=memories", heading: "Library", title: "Library" },
   { path: "/library?type=subagents", heading: "Library", title: "Library" },
@@ -409,6 +421,8 @@ export function fixture(pathname: string): Record<string, unknown> {
     case "/admin/git-director/commit-settings": return { message_style: "short", ai_attribution: true };
     case "/admin/transfers/state": return { enabled: true, updated_at: null, used_bytes: 0, live_count: 0, default_ttl_seconds: 3600, max_ttl_seconds: 86400, max_file_bytes: 1048576, quota_bytes: 10485760 };
     case "/admin/transfers": return { transfers: [] };
+    case "/admin/browser/state": return BROWSER_STATE;
+    case "/admin/browser/tasks": return BROWSER_TASKS;
     case "/admin/advisor/health": return ADVISOR_HEALTH;
     case "/admin/advisor/sessions": return { sessions: ADVISOR_SESSIONS, truncated: false };
     case "/admin/theme":
@@ -850,7 +864,7 @@ export function fixture(pathname: string): Record<string, unknown> {
           insecure_grace_until: null,
           insecure_window_minutes: 10,
           curl_insecure: false,
-          browseros_mcp_enabled: true,
+          browser_access: true,
           last_cron_check: "2026-08-01T08:00:00Z",
           reverse_dns_mode: null,
           lane_preference: "normal",

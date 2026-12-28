@@ -132,7 +132,7 @@ function makeHost(overrides: Partial<HostListItem> = {}): HostListItem {
     insecure_grace_until: null,
     insecure_window_minutes: null,
     curl_insecure: false,
-    browseros_mcp_enabled: false,
+    browser_access: true,
     wrapper_canary: false,
     last_cron_check: null,
     reverse_dns_mode: null,

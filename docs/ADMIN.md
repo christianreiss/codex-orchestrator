@@ -61,13 +61,13 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
   | Group | Pages |
   |---|---|
   | (first, without a heading) | Overview, Agents, Projects (tabs Projects, Questions, Changelog), Hosts, Accounts |
-  | Automation | Workflows, Plans, Wake-ups |
+  | Automation | Workflows, Plans, Wake-ups, Browser |
   | Between agents | Messaging, Git merges, Shared files, Advisor |
   | Knowledge | Library, Secrets |
   | System | Activity, Feedback, Settings |
 
   Plans is listed for everybody who holds `plans.manage`, and for other roles while the
-  module is on or a plan is open. The foot of the sidebar has the account menu, Chatty,
+  module is on or a plan is open; Browser the same way with `browser.control`. The foot of the sidebar has the account menu, Chatty,
   the manual and the appearance.
 - **Settings** (`/admin/settings`) has its own menu: *Fleet* (Hosts, Agents, Rollout &
   tools, Retention), *Engines* (Engines, Usage limits), *Access* (People, API keys,
@@ -505,7 +505,7 @@ Admin routes:
     - Toggle VIP: `POST /admin/hosts/{id}/vip` (`vip` bool). Turning it on also needs `hosts.security_transition` in both authorization modes, because a VIP host can be a System Spawn source; turning it off needs `hosts.manage`.
     - Per-host auto-update override: `POST /admin/hosts/{id}/auto-update` (tri-state; null inherits the fleet flag).
     - Toggle engines: `POST /admin/hosts/{id}/engines` (`hosts.security_transition`; a host keeps at least one engine).
-    - Toggle BrowserOS MCP: `POST /admin/hosts/{id}/browseros-mcp`.
+    - Allow or withdraw the built-in browser: `POST /admin/hosts/{id}/browser` (`browser_access` bool).
     - Release IP binding: `POST /admin/hosts/{id}/release-ip-binding` (clears `ip4` and `ip6`; the next successful auth re-binds). There is no `/ipv4` route.
     - Toggle curl insecure wrapper behavior: `POST /admin/hosts/{id}/curl-insecure` (`allow` bool).
     - Per-host reverse DNS mode: `POST /admin/hosts/{id}/reverse-dns` (`mode`).

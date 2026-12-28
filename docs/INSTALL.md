@@ -180,6 +180,19 @@ several owners; the password comes from `--admin-pass-file` or a prompt. There
 is no HTTP route for this: whoever controls Docker and `.env` on the server is
 the owner of the installation.
 
+### The browser for your agents
+
+```bash
+bin/install.sh browser on       # load it, test its sandbox, start it
+bin/install.sh browser status
+bin/install.sh browser off      # stop it; its logins stay
+```
+
+Optional. It adds the compose profile `browser` to `COMPOSE_PROFILES`, writes a token to
+`DATA_ROOT/store/browser` and starts one container that shares a network with the API
+only. Agents see it after you turn it on in the console. What it needs, how to run it on
+a machine of its own and what to sign it in to: [browser.md](browser.md).
+
 ### API traffic turned off
 
 ```bash

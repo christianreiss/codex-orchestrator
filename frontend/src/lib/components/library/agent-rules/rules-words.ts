@@ -28,7 +28,7 @@ export function freedomLabel(presets: readonly SecurityPreset[], levels: Securit
   return `${nearest!.preset.label}, ${nearest!.changed} changed`;
 }
 
-const SPELLED: Record<string, string> = { api: "API", browseros: "BrowserOS", mcp: "MCP" };
+const SPELLED: Record<string, string> = { api: "API", mcp: "MCP" };
 /** "api_keys_in_chat" as "API keys in chat". */
 export function sectionName(id: string): string {
   const words = id.split("_").map((word) => SPELLED[word] ?? word).join(" ");

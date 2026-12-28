@@ -81,9 +81,8 @@ these presentation options changes authentication, quotas or session handling.
   `wrapper_signing_keys` table via `wrapper-signing-key.ts`), re-baking and
   re-signing on every `GET /wrapper/v2/config` fetch and unconditionally
   bumping `hosts.config_version` each time —
-  it is a monotonic per-bake counter, not a content-change flag. Codex hosts
-  can opt into BrowserOS MCP per host; enabled hosts get a local
-  `browseros` MCP entry in their synced `config.toml` and a startup chip in `cdx`.
+  it is a monotonic per-bake counter, not a content-change flag. Websites are
+  reached through the fleet MCP ([Browser](browser)), so no host carries a browser entry.
 - **Config file location** — each wrapper checks `CDX_CONFIG_PATH` (or
   `CLX_CONFIG_PATH`) first, then falls back to
   `$XDG_CONFIG_HOME/codex-orchestrator/cdx.json` (or `clx.json`), and finally to

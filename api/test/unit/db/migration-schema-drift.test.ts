@@ -328,6 +328,7 @@ describe('migrations against the test baseline', () => {
       'insecure_agent_grants',
       // 0230: one row per Fleet Advisor turn.
       'advisor_turns',
+      'browser_tasks',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',
@@ -544,6 +545,8 @@ describe('migrations against the test baseline', () => {
       'host_daemon_sessions.effort',
       'provider_accounts.cvp_verified',
       'provider_account_sessions.model',
+      // 0233: whether agents on the host may use the built-in browser.
+      'hosts.browser_access',
     ]);
   });
 

@@ -382,7 +382,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "quota.pace.updated": [["accounts", "pace"]],
   "host.spawn.state_changed": [["settings", "host-spawn"], ["hosts"]],
   "server_retention.changed": [["settings", "server-retention"]],
-  "settings.changed": [["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
+  "settings.changed": [["browser"], ["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
   // Fleet engine master switch. Settings covers the switch rows and the
   // exposed API surfaces; hosts, overview, accounts, setup, messaging and the
   // runner card all render per-engine state that the switch suspends.
@@ -484,6 +484,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   // Plans (card #2): the detail of one plan, and list membership.
   "plan.changed": [["plans"], ["plan"]],
   "plans.changed": [["plans"]],
+  "browser.changed": [["browser"]],
 };
 
 /**

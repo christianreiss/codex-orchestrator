@@ -49,6 +49,7 @@ const ALL_DEPS = {
   taskMessaging: {},
   workflows: {},
   plans: {},
+  browser: {},
 } as unknown as ToolDeps;
 
 // 'operator' sees the host tools too, so this is the whole registry.
