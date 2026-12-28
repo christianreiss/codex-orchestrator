@@ -4,7 +4,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import type { Action, AgentRef, ChatDocument, ChatStatus, DocumentRef, FileRef, Preview, Conversation, ConversationDetail, Message, Part, Selection } from "../src/lib/api/chat";
+import type { Action, AgentRef, ChatDocument, ChatStatus, DocumentRef, FileRef, Preview, Conversation, ConversationDetail, Message, Part, Selection, ImportedConversation, Memory, MessageHit, Project, Task } from "../src/lib/api/chat";
 
 export const CHAT_ID = "11111111-1111-4111-8111-111111111111";
 export const OTHER_ID = "22222222-2222-4222-8222-222222222222";
@@ -27,7 +27,7 @@ export const STATUS: ChatStatus = {
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 export const conversation = (id: string, title: string, extra: Partial<Conversation> = {}): Conversation => ({
-  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, unread: false, waiting_for: [], ...extra,
+  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, unread: false, waiting_for: [], project_id: null, temporary_until: null, ...extra,
 });
 export const userMessage = (id: string, parent: string | null, text: string, extra: Partial<Message> = {}): Message => ({
   id, parent_id: parent, role: "user", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id], from: null, ...extra,
@@ -103,7 +103,13 @@ export const MEMORIES = { memories: [
   { id: "mem-1", text: "Works with Linux and prefers short answers.", source: "user", created_at: ago(2) },
   { id: "mem-2", text: "Lives in Hamburg.", source: "chat", created_at: ago(1) },
 ] };
-export const SETTINGS = { instructions: "Answer briefly.", memory_enabled: true, selection: null as Selection | null };
+export const SETTINGS = { instructions: "Answer briefly.", memory_enabled: true, selection: null as Selection | null, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone as string | null };
+
+export const PROJECT: Project = { id: "99999999-9999-4999-8999-999999999999", name: "Home server", instructions: "The server runs Debian.", conversations: 1, files: 1, created_at: ago(5), updated_at: ago(1) };
+export const task = (extra: Partial<Task> = {}): Task => ({
+  id: "task-1", name: "Morning news", prompt: "What happened overnight?", timing: { kind: "cron", at: null, cron: "0 7 * * 1-5", interval_minutes: null, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+  selection: null, web_search: true, mode: "chat", project_id: null, same_chat: false, enabled: true, next_at: "2027-01-04T06:00:00.000Z", last_at: "2027-01-01T06:00:00.000Z", conversation_id: CHAT_ID, created_at: ago(9), ...extra,
+});
 
 export const agentMessage = (id: string, parent: string | null, text: string, from: Partial<AgentRef> = {}): Message => ({
   id, parent_id: parent, role: "agent", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id],
@@ -119,6 +125,9 @@ export function chatFixture(pathname: string): unknown {
   if (pathname === "/admin/chat/conversations") return { conversations: LIST, next_cursor: null };
   if (pathname === `/admin/chat/conversations/${CHAT_ID}`) return DETAIL;
   if (pathname === "/admin/chat/memories") return MEMORIES;
+  if (pathname === "/admin/chat/projects") return { projects: [PROJECT] };
+  if (pathname === `/admin/chat/projects/${PROJECT.id}`) return { project: PROJECT, files: [FILES[3]!.ref], memories: [MEMORIES.memories[0]] };
+  if (pathname === "/admin/chat/tasks") return { tasks: [task()] };
   if (pathname === "/admin/chat/settings") return SETTINGS;
   return undefined;
 }
@@ -134,6 +143,13 @@ export interface ChatServer {
   calls: Array<{ method: string; path: string; body: any }>;
   /** `Last-Event-ID` of every request for a live answer. */
   streams: Array<string | null>;
+  projects: Array<{ project: Project; files: FileRef[]; memories: Memory[] }>;
+  tasks: Task[];
+  search: { results: MessageHit[]; complete: boolean };
+  /** Keys the server has from an earlier import, and what was sent now. */
+  known: string[];
+  imported: ImportedConversation[];
+  timeZone: string | null;
   /** What deciding a card ends in; `failed` for a card the server could not carry out. */
   outcome: "done" | "failed";
   /** Answers the next (or the waiting) request for the live answer with these events. */
@@ -152,6 +168,12 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     details: structuredClone(initial.details ?? { [CHAT_ID]: DETAIL }),
     calls: [],
     outcome: "done",
+    projects: [{ project: structuredClone(PROJECT), files: [FILES[3]!.ref], memories: [{ ...MEMORIES.memories[0]! }] }],
+    tasks: [task()],
+    search: { results: [], complete: true },
+    known: [],
+    imported: [],
+    timeZone: SETTINGS.time_zone,
     documents: Object.fromEntries((initial.documents ?? []).map((doc) => [doc.id, { doc: structuredClone(doc), contents: doc.versions.map((v) => (v.version === doc.version ? doc.content : `${doc.content}\n(version ${v.version})`)) }])),
     streams: [],
     leave: () => { waiting.length = 0; },
@@ -182,6 +204,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
   await page.route("**/admin/chat/documents/*/view*", (route) => route.fulfill({ contentType: "text/html", headers: { "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'" }, body: "<!doctype html><html><body style='font-family:sans-serif'><h1>Preview runs</h1><button onclick=\"this.textContent='clicked'\">Press</button></body></html>" }));
   await page.route("**/admin/chat/files/*/pages/*", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
   await page.route("**/admin/chat/files/*", (route) => (route.request().method() === "DELETE" ? route.fallback() : route.fulfill({ contentType: "image/png", body: PNG })));
+  await page.route("**/admin/chat/conversations/*/export*", (route) => route.fulfill({ contentType: "text/markdown", body: "# Export\n" }));
   await page.route(/\/admin\/chat\/(?!runs\/[^/]+\/events)[^?]*(\?.*)?$/, async (route) => {
     const request = route.request();
     if (!request.headers().accept?.includes("application/json")) return route.fallback();
@@ -194,6 +217,43 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     try { body = request.postDataJSON(); } catch { body = undefined; }
     if (method !== "GET") server.calls.push({ method, path, body });
     if (path === "/status") return ok(server.status);
+    if (path === "/search") return ok(server.search);
+    if (path === "/import/known") return ok({ keys: body.keys.filter((key: string) => server.known.includes(key)) });
+    if (path === "/import") {
+      server.imported.push(...body.conversations);
+      return ok({ imported: body.conversations.length, skipped: 0 });
+    }
+    if (path === "/projects") {
+      if (method === "GET") return ok({ projects: server.projects.map((p) => p.project) });
+      const made = { ...PROJECT, id: "88888888-8888-4888-8888-888888888888", name: body.name, instructions: "", conversations: 0, files: 0 };
+      server.projects.push({ project: made, files: [], memories: [] });
+      return ok(made);
+    }
+    const inProject = /^\/projects\/([^/]+)(?:\/files\/([^/]+))?$/.exec(path);
+    if (inProject) {
+      const entry = server.projects.find((p) => p.project.id === inProject[1]);
+      if (!entry) return fail(404, "not_found", "Project not found");
+      if (inProject[2]) entry.files = entry.files.filter((f) => f.id !== inProject[2]);
+      else if (method === "PATCH") Object.assign(entry.project, body);
+      else if (method === "DELETE") server.projects = server.projects.filter((p) => p !== entry);
+      return ok(method === "GET" ? entry : entry.project);
+    }
+    if (path === "/tasks/preview") return body.kind === "cron" && body.cron === "nonsense" ? fail(422, "validation_failed", "Invalid five-field cron expression") : ok({ next: ["2027-01-04T06:00:00.000Z", "2027-01-05T06:00:00.000Z"] });
+    if (path === "/tasks") {
+      if (method === "GET") return ok({ tasks: server.tasks });
+      const made = task({ ...body, id: `task-new-${++next}`, last_at: null, conversation_id: null });
+      server.tasks.push(made);
+      return ok(made);
+    }
+    const oneTask = /^\/tasks\/([^/]+)(\/run)?$/.exec(path);
+    if (oneTask) {
+      if (oneTask[2]) return ok({ conversation_id: CHAT_ID });
+      if (method === "DELETE") server.tasks = server.tasks.filter((t) => t.id !== oneTask[1]);
+      else server.tasks = server.tasks.map((t) => (t.id === oneTask[1] ? { ...t, ...body } : t));
+      return ok({});
+    }
+    if (path === "/push") return ok({ key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", devices: method === "POST" ? 1 : 0 });
+    if (path === "/push/test") return ok({ sent: 1 });
     const preview = /^\/files\/([^/]+)\/preview$/.exec(path);
     if (preview) return ok(FILES.find((f) => f.ref.id === preview[1])?.preview ?? { type: "none" });
     const document = /^\/documents\/([^/]+)$/.exec(path);
@@ -214,10 +274,11 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
       const query = url.searchParams.get("query")?.toLowerCase() ?? "";
       const archived = url.searchParams.get("archived") === "1";
       const known = Object.values(server.details).map((d) => d.conversation);
-      return ok({ conversations: known.filter((c) => c.archived === archived && c.title.toLowerCase().includes(query)), next_cursor: null });
+      const project = url.searchParams.get("project");
+      return ok({ conversations: known.filter((c) => c.archived === archived && !c.temporary_until && (!project || c.project_id === project) && c.title.toLowerCase().includes(query)), next_cursor: null });
     }
     if (path === "/conversations") {
-      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null }), messages: [], run: null, documents: [] };
+      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null, project_id: body.project_id ?? null, temporary_until: body.temporary ? "2027-01-02T12:00:00.000Z" : null }), messages: [], run: null, documents: [] };
       return ok(server.details[body.id].conversation);
     }
     const decision = /^\/actions\/([^/]+)\/decision$/.exec(path);
@@ -239,7 +300,11 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
       if (!detail) return fail(404, "not_found", "Not found");
       const rest = match[2] ?? "";
       if (!rest && method === "GET") return ok(detail);
-      if (!rest && method === "PATCH") { Object.assign(detail.conversation, body); return ok(detail.conversation); }
+      if (!rest && method === "PATCH") {
+        const { temporary, ...change } = body;
+        Object.assign(detail.conversation, change, temporary === false ? { temporary_until: null } : {});
+        return ok(detail.conversation);
+      }
       if (!rest && method === "DELETE") { delete server.details[match[1]]; return ok({ deleted: true }); }
       const running = (parent: string, selection: Selection) => {
         const run = `run-${++next}`;
@@ -277,10 +342,19 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
       }
     }
     if (/^\/runs\/[^/]+\/stop$/.test(path)) return ok({ stopped: true });
+    const forProject = path === "/files" ? server.projects.find((p) => p.project.id === url.searchParams.get("project")) : undefined;
+    if (forProject) {
+      const made = fileRef(`file-${++next}`, url.searchParams.get("name")!, "text", 10, "text/plain");
+      forProject.files.push(made);
+      return ok(made);
+    }
     if (path === "/files" && url.searchParams.get("name")?.endsWith(".zip")) return fail(422, "unsupported_file", "The chat cannot read this kind of file.");
     if (path === "/files") return ok({ id: `file-${++next}`, name: url.searchParams.get("name"), media_type: request.headers()["content-type"], size_bytes: 10, kind: request.headers()["content-type"]?.startsWith("image/") ? "image" : "other" });
     if (path === "/memories" || path.startsWith("/memories/")) return ok(MEMORIES);
-    if (path === "/settings") return ok(SETTINGS);
+    if (path === "/settings") {
+      if (method === "PUT") server.timeZone = body.time_zone;
+      return ok({ ...SETTINGS, time_zone: server.timeZone });
+    }
     return ok({});
   });
   return server;

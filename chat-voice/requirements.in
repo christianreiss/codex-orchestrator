@@ -1,0 +1,7 @@
+aiohttp
+num2words
+numpy
+onnx-asr
+# From 1.30 on it reports to Microsoft by itself.
+onnxruntime<1.28
+supertonic==1.3.1

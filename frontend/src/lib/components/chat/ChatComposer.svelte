@@ -35,8 +35,10 @@
     onsend: (text: string, files: FileRef[], mode: Mode) => Promise<boolean>;
     error?: string | null;
     input?: HTMLTextAreaElement | null;
+    /** The project a new chat will belong to; `onleave` takes it out again. */
+    project?: { name: string; onleave: () => void } | null;
   };
-  let { conversation, status, selection, onSelect, webSearch, onWebSearch, onstop, busy, onsend, error = null, input = $bindable(null) }: Props = $props();
+  let { conversation, status, selection, onSelect, webSearch, onWebSearch, onstop, busy, onsend, error = null, input = $bindable(null), project = null }: Props = $props();
 
   const key = $derived(conversation ?? "new");
   const stored = $derived(draftKey($authStore.user?.id ?? "", conversation));
@@ -111,6 +113,12 @@
   <ComposerField id="chat-message" label="Message" formLabel="Write a message" bind:input value={text} oninput={write} onsend={() => void send()} {canSend} {busy} {onstop}
     placeholder={research && engine?.web_search ? "Takes several minutes and ends with a report and its sources." : "Ask anything"} maxlength={status.limits.text_chars} quiet>
     {#snippet context()}
+      {#if project}
+        <p class="flex min-w-0 items-center gap-1 px-2 pt-1 text-body-sm text-muted-foreground">
+          <span class="min-w-0 truncate">In project <span class="font-medium text-foreground">{project.name}</span></span>
+          <Button type="button" variant="ghost" size="icon-sm" class="h-7 w-7 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Leave the project" onclick={project.onleave}><X class="h-4 w-4" aria-hidden="true" /></Button>
+        </p>
+      {/if}
       {#if items.length}
         <ul class="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto px-1 pb-1 pt-1" aria-label="Attached files">
           {#each items as item (item.key)}

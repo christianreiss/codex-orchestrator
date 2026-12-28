@@ -8,6 +8,10 @@
   import { MediaQuery } from "svelte/reactivity";
   import { mode } from "mode-watcher";
   import { resolve } from "$app/paths";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { chatApi, chatKeys } from "#lib/api/chat.ts";
+  import { browserZone } from "#lib/chat/timing.ts";
+  import { authStore } from "#lib/stores/auth.ts";
   import FilePreview from "#lib/components/chat/FilePreview.svelte";
   import ConversationList from "#lib/components/chat/ConversationList.svelte";
   import MemorySheet from "#lib/components/chat/MemorySheet.svelte";
@@ -21,6 +25,19 @@
   const narrow = new MediaQuery("max-width: 1023px");
   const covered = $derived(narrow.current && !!chatUi.document);
   $effect(() => () => { chatUi.list = false; chatUi.memory = false; chatUi.files = false; chatUi.preview = null; chatUi.document = null; });
+
+  // The server writes dates and runs tasks in the user's zone: told once a page load, when it differs.
+  const qc = useQueryClient();
+  const status = createQuery(() => ({ queryKey: chatKeys.status, queryFn: chatApi.status, enabled: $authStore.can("chat.use"), retry: false }));
+  const settings = createQuery(() => ({ queryKey: chatKeys.settings, queryFn: chatApi.settings, enabled: !!status.data?.enabled }));
+  let zoneTold = false;
+  $effect(() => {
+    const stored = settings.data;
+    const zone = browserZone();
+    if (!stored || zoneTold || !zone) return;
+    zoneTold = true;
+    if (stored.time_zone !== zone) void chatApi.saveSettings({ ...stored, time_zone: zone }).then(() => qc.invalidateQueries({ queryKey: chatKeys.settings })).catch(() => {});
+  });
 
   // The installed app's window bar follows the theme that is shown.
   let themeColor = $state("");
@@ -41,12 +58,13 @@
 
 <a class="skip-link" href="#main-content">Skip to content</a>
 <div class="flex h-full min-h-0 w-full bg-canvas">
-  <aside class={["sidebar-surface h-full min-h-0 shrink-0 flex-col md:flex md:w-72", listOnly ? "flex w-full" : "hidden"]} aria-label="Iris Chat" inert={covered}>
-    <ConversationList />
-  </aside>
-  <main id="main-content" tabindex="-1" class={["min-w-0 flex-1 overflow-hidden bg-background focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:my-2 md:mr-2 md:rounded-xl md:shadow-panel", listOnly && "hidden"]}><!-- slop-ok: skip-link target (tabindex=-1), not a control -->
+  <!-- On a phone the list alone is the page: its landmark is then the main one. -->
+  <svelte:element this={listOnly ? "main" : "aside"} id={listOnly ? "main-content" : undefined} tabindex={listOnly ? -1 : undefined} class={["sidebar-surface h-full min-h-0 shrink-0 flex-col md:flex md:w-72", listOnly ? "flex w-full" : "hidden"]} aria-label="Iris Chat" inert={covered}>
+    <ConversationList heading={listOnly} />
+  </svelte:element>
+  <svelte:element this={listOnly ? "div" : "main"} id={listOnly ? undefined : "main-content"} tabindex={listOnly ? undefined : -1} class={["min-w-0 flex-1 overflow-hidden bg-background focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:my-2 md:mr-2 md:rounded-xl md:shadow-panel", listOnly && "hidden"]}><!-- slop-ok: skip-link target (tabindex=-1), not a control -->
     {@render children?.()}
-  </main>
+  </svelte:element>
 </div>
 <MemorySheet />
 <FilePreview />

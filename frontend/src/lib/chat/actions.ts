@@ -17,7 +17,7 @@ export function mergeActions(parts: Part[], stored: Part[]): Part[] {
 
 /** The one line that takes the buttons' place, or null while there is something to decide. */
 export function actionLine(action: Pick<Action, "state" | "kind">): string | null {
-  const nothing = action.kind === "start_agent" ? "Nothing was started." : action.kind === "request_work" ? "Nothing was sent." : "Nothing was saved.";
+  const nothing = action.kind === "start_agent" ? "Nothing was started." : action.kind === "request_work" ? "Nothing was sent." : action.kind === "schedule_task" ? "Nothing was scheduled." : "Nothing was saved.";
   switch (action.state) {
     case "pending": return null;
     case "running": return "Working on it…";

@@ -21,6 +21,9 @@ export interface Conversation {
   unread: boolean;
   /** Names of agents that still owe an answer. */
   waiting_for: string[];
+  project_id: string | null;
+  /** A temporary chat is deleted then. */
+  temporary_until: string | null;
 }
 export interface SearchResult { url: string; title: string }
 export interface AgentRef {
@@ -29,7 +32,7 @@ export interface AgentRef {
   status: "succeeded" | "failed" | "blocked" | "unknown" | null;
 }
 export interface Action {
-  id: string; kind: "request_work" | "start_agent" | "save_knowledge" | "remember";
+  id: string; kind: "request_work" | "start_agent" | "save_knowledge" | "remember" | "schedule_task";
   title: string; detail: Array<{ label: string; value: string }>; text: string; confirm: string;
   state: "pending" | "running" | "done" | "failed" | "declined" | "expired";
   result: string | null;
@@ -79,7 +82,19 @@ export interface ConversationDetail { conversation: Conversation; messages: Mess
 export interface ConversationPage { conversations: Conversation[]; next_cursor: number | null }
 export interface Memory { id: string; text: string; source: string; created_at: string }
 export interface Memories { memories: Memory[] }
-export interface ChatSettings { instructions: string; memory_enabled: boolean; selection: Selection | null }
+export interface ChatSettings { instructions: string; memory_enabled: boolean; selection: Selection | null; time_zone: string | null }
+export interface Project { id: string; name: string; instructions: string; conversations: number; files: number; created_at: string; updated_at: string }
+export interface ProjectDetail { project: Project; files: FileRef[]; memories: Memory[] }
+export interface MessageHit { conversation_id: string; message_id: string; title: string; role: "user" | "assistant" | "agent"; excerpt: string; created_at: string }
+export interface ImportedConversation {
+  key: string; title: string; created_at: string; updated_at: string; archived?: boolean; project_id?: string | null;
+  messages: Array<{ role: "user" | "assistant"; text: string; created_at?: string | null; files?: Array<{ name: string; text: string }> }>;
+}
+export type ImportSource = "claude" | "chatgpt";
+export interface Timing { kind: "once" | "cron" | "interval"; at: string | null; cron: string | null; interval_minutes: number | null; time_zone: string }
+export interface TaskInput { name: string; prompt: string; timing: Timing; selection: Selection | null; web_search: boolean; mode: Mode; project_id: string | null; same_chat: boolean; enabled: boolean }
+export interface Task extends TaskInput { id: string; next_at: string | null; last_at: string | null; conversation_id: string | null; created_at: string }
+export interface PushState { key: string; devices: number }
 
 export const chatKeys = {
   all: ["chat"] as const,
@@ -92,6 +107,12 @@ export const chatKeys = {
   /** `0` is the newest version. */
   document: (id: string, version: number | null) => ["chat", "document", id, version ?? 0] as const,
   settings: ["chat", "settings"] as const,
+  projects: ["chat", "projects"] as const,
+  project: (id: string) => ["chat", "project", id] as const,
+  /** The conversations of one project. */
+  projectList: (id: string) => ["chat", "conversations", "project", id] as const,
+  search: (query: string) => ["chat", "search", query] as const,
+  tasks: ["chat", "tasks"] as const,
 };
 
 export const fileUrl = (id: string) => `/admin/chat/files/${encodeURIComponent(id)}`;
@@ -104,6 +125,8 @@ export const zipUrl = (conversation: string, message?: string) =>
 export const viewUrl = (id: string, version: number) => `/admin/chat/documents/${encodeURIComponent(id)}/view?version=${version}`;
 export const downloadUrl = (id: string, version: number, format: "source" | "docx" | "pdf") => `/admin/chat/documents/${encodeURIComponent(id)}/download?version=${version}&format=${format}`;
 
+export const exportUrl = (id: string, format: "md" | "docx" | "pdf") => `/admin/chat/conversations/${encodeURIComponent(id)}/export?format=${format}`;
+
 // Every path stands written out: api/test/unit/routes/frontend-path-coverage.test.ts reads them.
 export const chatApi = {
   status: () => api.get<ChatStatus>("/admin/chat/status"),
@@ -114,9 +137,15 @@ export const chatApi = {
     if (cursor != null) params.set("cursor", String(cursor));
     return api.get<ConversationPage>(`/admin/chat/conversations?${params}`);
   },
-  create: (id: string, selection?: Selection | null) => api.post<unknown>("/admin/chat/conversations", { id, ...(selection ? { selection } : {}) }),
+  projectConversations: (project: string, cursor?: number | null) => {
+    const params = new URLSearchParams({ archived: "0", project });
+    if (cursor != null) params.set("cursor", String(cursor));
+    return api.get<ConversationPage>(`/admin/chat/conversations?${params}`);
+  },
+  create: (id: string, selection?: Selection | null, options: { project_id?: string | null; temporary?: boolean } = {}) =>
+    api.post<unknown>("/admin/chat/conversations", { id, ...(selection ? { selection } : {}), ...(options.project_id ? { project_id: options.project_id } : {}), ...(options.temporary ? { temporary: true } : {}) }),
   get: (id: string) => api.get<ConversationDetail>(`/admin/chat/conversations/${encodeURIComponent(id)}`),
-  update: (id: string, patch: Partial<Pick<Conversation, "title" | "pinned" | "archived" | "selection">>) => api.patch<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`, patch),
+  update: (id: string, patch: Partial<Pick<Conversation, "title" | "pinned" | "archived" | "selection" | "project_id">> & { temporary?: false }) => api.patch<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`, patch),
   remove: (id: string) => api.delete<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`),
   send: (id: string, body: { client_message_id: string; parent_id: string | null; text: string; files: string[]; selection: Selection; web_search: boolean; mode?: Mode }) =>
     api.post<{ message: Message; answer: Message; run: Run }>(`/admin/chat/conversations/${encodeURIComponent(id)}/messages`, body),
@@ -141,4 +170,26 @@ export const chatApi = {
   deleteMemory: (id: string) => api.delete<Memories>(`/admin/chat/memories/${encodeURIComponent(id)}`),
   settings: () => api.get<ChatSettings>(`/admin/chat/settings`),
   saveSettings: (settings: ChatSettings) => api.put<unknown>(`/admin/chat/settings`, settings),
+  search: (query: string) => api.get<{ results: MessageHit[]; complete: boolean }>(`/admin/chat/search?${new URLSearchParams({ query })}`),
+  projects: () => api.get<{ projects: Project[] }>(`/admin/chat/projects`),
+  createProject: (name: string) => api.post<Project>(`/admin/chat/projects`, { name }),
+  project: (id: string) => api.get<ProjectDetail>(`/admin/chat/projects/${encodeURIComponent(id)}`),
+  updateProject: (id: string, patch: { name?: string; instructions?: string }) => api.patch<Project>(`/admin/chat/projects/${encodeURIComponent(id)}`, patch),
+  deleteProject: (id: string) => api.delete<unknown>(`/admin/chat/projects/${encodeURIComponent(id)}`),
+  uploadProjectFile: (project: string, file: File) =>
+    api.post<FileRef>(`/admin/chat/files?name=${encodeURIComponent(file.name)}&project=${encodeURIComponent(project)}`, file, { rawBody: true, headers: { "Content-Type": file.type || "application/octet-stream" } }),
+  deleteProjectFile: (project: string, file: string) => api.delete<unknown>(`/admin/chat/projects/${encodeURIComponent(project)}/files/${encodeURIComponent(file)}`),
+  importKnown: (source: ImportSource, keys: string[], signal?: AbortSignal) => api.post<{ keys: string[] }>(`/admin/chat/import/known`, { source, keys }, { signal }),
+  importConversations: (source: ImportSource, conversations: ImportedConversation[], signal?: AbortSignal) =>
+    api.post<{ imported: number; skipped: number }>(`/admin/chat/import`, { source, conversations }, { signal }),
+  tasks: () => api.get<{ tasks: Task[] }>(`/admin/chat/tasks`),
+  createTask: (task: TaskInput) => api.post<Task>(`/admin/chat/tasks`, task),
+  updateTask: (id: string, task: TaskInput) => api.put<Task>(`/admin/chat/tasks/${encodeURIComponent(id)}`, task),
+  deleteTask: (id: string) => api.delete<unknown>(`/admin/chat/tasks/${encodeURIComponent(id)}`),
+  runTask: (id: string) => api.post<{ conversation_id: string }>(`/admin/chat/tasks/${encodeURIComponent(id)}/run`),
+  previewTask: (timing: Timing) => api.post<{ next: string[] }>(`/admin/chat/tasks/preview`, timing),
+  push: () => api.get<PushState>(`/admin/chat/push`),
+  subscribePush: (subscription: PushSubscriptionJSON) => api.post<PushState>(`/admin/chat/push`, { subscription }),
+  unsubscribePush: (endpoint: string) => api.delete<PushState>(`/admin/chat/push`, { body: { endpoint } }),
+  testPush: () => api.post<{ sent: number }>(`/admin/chat/push/test`),
 };

@@ -247,8 +247,8 @@ test("lists in the sidebar and the search while the module is on", async ({ page
 test("edits memory and instructions in a sheet", async ({ page }) => {
   const server = await chatServer(page);
   await page.goto("/admin/chat");
-  await page.getByRole("button", { name: "Memory and instructions" }).click();
-  const sheet = page.getByRole("dialog", { name: "Memory and instructions" });
+  await page.getByRole("button", { name: "Chat settings" }).click();
+  const sheet = page.getByRole("dialog", { name: "Chat settings" });
   await expect(sheet.getByText("Lives in Hamburg.")).toBeVisible();
   await sheet.getByRole("textbox", { name: "Add something to remember" }).fill("Likes tea.");
   await sheet.getByRole("button", { name: "Add" }).click();

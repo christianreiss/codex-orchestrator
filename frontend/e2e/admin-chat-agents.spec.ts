@@ -138,14 +138,14 @@ test("marks unread, counts it in the title and marks it seen only when looked at
 test("imports what another assistant knows as an ordinary message without web search", async ({ page }) => {
   const server = await chatServer(page, { details: {} });
   await page.goto("/admin/chat");
-  await page.getByRole("button", { name: "Memory and instructions" }).click();
-  await page.getByRole("button", { name: "Import" }).click();
+  await page.getByRole("button", { name: "Chat settings" }).click();
+  await page.getByRole("button", { name: "Import", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Import from another assistant" });
   await expect(dialog).toContainText("one fact per line");
-  await dialog.getByRole("button", { name: "Import" }).click();
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Paste the answer first.");
   await dialog.getByRole("textbox", { name: "2. Paste its answer" }).fill("## Identity\n- Lives in Hamburg (2025)");
-  await dialog.getByRole("button", { name: "Import" }).click();
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/chat\/[0-9a-f-]{36}$/);
   await expect(dialog).toBeHidden();
   const send = server.calls.find((c) => c.path.endsWith("/messages"))!;

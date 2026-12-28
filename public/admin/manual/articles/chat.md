@@ -2,8 +2,8 @@
 title: Chat
 section: Work
 order: 170
-summary: Iris Chat, a general assistant with its own conversations and memory: asking, files, models, and what it remembers.
-sources: frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte
+summary: Iris Chat, a general assistant with its own conversations and memory: asking, files, projects, scheduled tasks, notifications and what it remembers.
+sources: frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte, frontend/src/lib/components/chat/ProjectPage.svelte, frontend/src/lib/components/chat/ScheduledPage.svelte, frontend/src/lib/components/chat/HistoryImportDialog.svelte, frontend/src/lib/components/chat/NotifySetting.svelte, frontend/src/lib/chat/history-reader.ts, frontend/static/chat-sw.js
 ---
 
 **Iris Chat** is a general assistant beside the console. It answers on the
@@ -86,12 +86,49 @@ The files button at the top lists all documents and files of the conversation.
 
 ## Conversations
 
-Search by title, pin, rename, archive or delete them from the list. Deleting
-removes messages and files and cannot be undone.
+Pin, rename, archive, export or delete them from their menu in the list.
+Deleting removes messages and files and cannot be undone. **Export as**
+Markdown, Word or PDF takes the version on show, with documents and programs.
+
+The search field finds titles at once and, from two characters on, words in
+messages. All words must stand in one message. Select a result to open the
+conversation at that message. The newest conversations are searched first; the
+page says so when there was no time for all of them.
+
+## Temporary chats
+
+Switch on **Temporary** above a new chat. It is not listed, not searched, not
+remembered and cannot look into other chats. It is deleted 24 hours after it
+started; press **Keep** to keep it.
+
+## Projects
+
+A project gathers conversations that share instructions, files and memories.
+Make one with **+** beside **Projects**, open it in the list to see its
+conversations, and move a conversation into one with **Move to project** in its
+menu. On the project's page you write the instructions, upload or drop files,
+change what the chat remembers there and start a new chat. Deleting a project
+deletes its files and memories; its conversations stay.
+
+## Scheduled tasks
+
+A task sends its text as your message once, daily, on working days, weekly,
+monthly, every few hours or by a cron expression, at most every 15 minutes.
+Create one under **Scheduled**, or ask the chat, which shows a card to approve.
+Each run is an ordinary answer, in a new conversation or always in the same one.
+What needs your click waits as a card. You can pause a task, run it now, change
+it or delete it; its conversations stay.
+
+## Notifications
+
+In **Chat settings** switch on **Notify me on this device** and allow
+notifications when the browser asks. You are told when an answer is finished and
+nobody is looking. A notification carries the conversation's title, never the
+answer. On an iPhone or iPad add the chat to the home screen first.
 
 ## Memory and instructions
 
-**Memory and instructions** below the list shows what the chat knows about you.
+**Chat settings** below the list shows what the chat knows about you.
 Add, edit or delete entries, or switch memory off. **Your instructions** apply to
 every answer, and the default model is what a new conversation starts with.
 
@@ -99,6 +136,15 @@ every answer, and the default model is what a new conversation starts with.
 it shows into the other assistant, paste the answer back and press **Import**. A
 new conversation opens in which the chat saves what still holds and tells you
 what it left out. Memory must be on, and it holds up to 200 entries.
+
+## Bringing conversations over
+
+Ask claude.ai or ChatGPT for your data export. In **Chat settings** press
+**Import from claude.ai or ChatGPT** and pick the ZIP file or
+`conversations.json`. The file is read in your browser. You see title, date and
+number of messages of each conversation, pick some or all, and only those are
+sent. What was imported before is skipped. Attachments are kept where the export
+holds their text; pictures and other files are not in it.
 
 ## On a phone
 

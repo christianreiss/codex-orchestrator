@@ -4,12 +4,19 @@
    * conversation; the first message creates it under an id made here, so an uncertain send is safe to repeat.
    */
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
+  import Download from "@lucide/svelte/icons/download";
   import List from "@lucide/svelte/icons/panel-left";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import { Switch } from "#lib/components/ui/switch/index.ts";
+  import { EXPORTS, exportConversation, type ExportFormat } from "#lib/chat/export.ts";
+  import { pushOn } from "#lib/chat/push.ts";
+  import { formatDateTime } from "#lib/utils/format.ts";
   import { StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ApiError } from "#lib/api/client.ts";
@@ -69,17 +76,35 @@
       };
       // At most one redraw a frame, however fast the words arrive.
       const show = () => { frame = 0; live = { run: current, state }; };
-      const stop = followRun({
-        url: eventsUrl(current),
-        onState: connected,
-        onGone: () => void detail.refetch(),
-        onEvent: (event) => {
-          state = reduceRun(state, event);
-          if (state.done) { cancelAnimationFrame(frame); finish(at, state.done); }
-          else frame ||= requestAnimationFrame(show);
-        },
-      });
-      return () => { stop(); clearTimeout(lost); cancelAnimationFrame(frame); live = null; };
+      let stop: (() => void) | null = null;
+      const start = () => {
+        stop = followRun({
+          url: eventsUrl(current),
+          lastEventId: state.lastId || null,
+          onState: connected,
+          onGone: () => void detail.refetch(),
+          onEvent: (event) => {
+            state = reduceRun(state, event);
+            if (state.done) { cancelAnimationFrame(frame); finish(at, state.done); }
+            else frame ||= requestAnimationFrame(show);
+          },
+        });
+      };
+      start();
+      // With notifications on, a hidden page lets go so that the server knows nobody looks and can say so.
+      let idle: ReturnType<typeof setTimeout> | undefined;
+      const look = () => {
+        clearTimeout(idle);
+        if (document.visibilityState === "hidden") {
+          if (pushOn()) idle = setTimeout(() => { stop?.(); stop = null; clearTimeout(lost); connection = "live"; }, 10_000);
+        } else if (!stop) {
+          start();
+          void detail.refetch();
+        }
+      };
+      document.addEventListener("visibilitychange", look);
+      look();
+      return () => { stop?.(); clearTimeout(lost); clearTimeout(idle); document.removeEventListener("visibilitychange", look); cancelAnimationFrame(frame); live = null; };
     });
   });
 
@@ -162,6 +187,57 @@
   }
   const searching = (engine: string) => webSearch && !!status.data?.engines.find((e) => e.engine === engine)?.web_search;
 
+  // --- projects and temporary chats ---------------------------------------
+  const wanted = $derived(id ? null : page.url.searchParams.get("project"));
+  const projectId = $derived(id ? conversation?.project_id ?? null : wanted);
+  const projects = createQuery(() => ({ queryKey: chatKeys.projects, queryFn: chatApi.projects, enabled: may && on && !!projectId }));
+  const project = $derived(projects.data?.projects.find((p) => p.id === projectId) ?? null);
+  let temporary = $state(false);
+  let keeping = $state(false);
+  async function keep() {
+    keeping = true;
+    failure = "";
+    try {
+      await chatApi.update(id!, { temporary: false });
+      await qc.invalidateQueries({ queryKey: chatKeys.all });
+    } catch (cause) {
+      failure = `Not kept: ${words(cause)}`;
+    }
+    keeping = false;
+  }
+  async function save(format: ExportFormat) {
+    failure = "";
+    try { await exportConversation(id!, title, format); }
+    catch (cause) { failure = `Not exported: ${words(cause)}`; }
+  }
+
+  // --- a found message ------------------------------------------------------
+  const target = $derived(id ? page.url.searchParams.get("message") : null);
+  let sought: string | null = null;
+  $effect(() => {
+    const wantedMessage = target;
+    if (!wantedMessage) { sought = null; return; }
+    if (!detail.data || sought === wantedMessage) return;
+    sought = wantedMessage;
+    untrack(() => void show(wantedMessage));
+  });
+  async function show(messageId: string) {
+    atEnd = false;
+    // It may stand on another branch than the one on show.
+    if (!detail.data!.messages.some((m) => m.id === messageId)) await branch(messageId);
+    await tick();
+    const node = scroller?.querySelector<HTMLElement>(`[data-message="${CSS.escape(messageId)}"]`);
+    if (node) {
+      node.scrollIntoView({ block: "center" });
+      // Reachable for this visit only, and marked so that the eye finds it too.
+      node.tabIndex = -1;
+      node.classList.add("rounded-lg", "outline-hidden", "ring-2", "ring-primary/40", "focus-visible:ring-ring");
+      node.focus({ preventScroll: true });
+    }
+    // Picking the same hit again finds it again.
+    await goto(resolve(`chat/${id}`), { replace: true, reset: false });
+  }
+
   // --- sending -------------------------------------------------------------
   let busy = $state(false);
   let failure = $state("");
@@ -178,7 +254,7 @@
     busy = true;
     failure = "";
     try {
-      if (!id) await chatApi.create(at, chosen);
+      if (!id) await chatApi.create(at, chosen, { project_id: wanted, temporary });
       const sent = await chatApi.send(at, { client_message_id: clientId, parent_id: parent, text, files: files.map((f) => f.id), selection: chosen, web_search: mode === "research" || searching(chosen.engine), mode });
       pending = null;
       atEnd = true;
@@ -187,7 +263,7 @@
         const kept = old?.messages ?? [];
         const cut = kept.findIndex((m) => m.parent_id === parent);
         return {
-          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [] },
+          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [], project_id: wanted, temporary_until: temporary ? new Date(Date.now() + 86_400_000).toISOString() : null },
           messages: [...(cut < 0 ? kept : kept.slice(0, cut)), sent.message, sent.answer],
           run: sent.run,
           documents: old?.documents ?? [],
@@ -257,7 +333,7 @@
     observer.observe(box);
     return () => observer.disconnect();
   }
-  $effect(() => { void id; untrack(() => { atEnd = true; picked = null; failure = ""; }); });
+  $effect(() => { void id; untrack(() => { atEnd = !page.url.searchParams.has("message"); picked = null; failure = ""; }); });
 
   // --- module ---------------------------------------------------------------
   let turning = $state(false);
@@ -296,7 +372,22 @@
   ondrop={(event) => { if (!hasFiles(event) || !ready) return; event.preventDefault(); dragging = false; composer?.add(Array.from(event.dataTransfer!.files)); }}>
   <header class="flex min-h-13 shrink-0 items-center gap-2 px-3 pt-[env(safe-area-inset-top)] md:px-6">
     <Button variant="ghost" size="icon" class="-ml-1 md:hidden pointer-coarse:h-11 pointer-coarse:w-11" aria-label="All conversations" onclick={() => (chatUi.list = true)}><List class="h-5 w-5" aria-hidden="true" /></Button>
+    {#if project && !fresh}
+      <a class="max-w-[40%] shrink-0 truncate rounded-md text-body text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={resolve(`chat/project/${project.id}`)}>{project.name}</a>
+      <span class="text-muted-foreground" aria-hidden="true">/</span>
+    {/if}
     <h1 class={["min-w-0 flex-1 truncate text-h3", fresh && "text-muted-foreground"]}>{title}</h1>
+    {#if fresh && ready}
+      <label class="flex min-h-8 shrink-0 items-center gap-2 text-body-sm text-muted-foreground pointer-coarse:min-h-11">Temporary<Switch bind:checked={temporary} aria-label="Temporary chat" /></label>
+    {/if}
+    {#if conversation?.temporary_until}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger class="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Export" title="Export"><Download class="h-4 w-4" aria-hidden="true" /></DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" class="w-40">
+          {#each EXPORTS as entry (entry.format)}<DropdownMenu.Item onSelect={() => void save(entry.format)}>{entry.label}</DropdownMenu.Item>{/each}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {/if}
     {#if documents.length || files.length}
       <IconAction label="Documents and files" onclick={() => (chatUi.files = true)}><Files aria-hidden="true" /></IconAction>
     {/if}
@@ -322,6 +413,7 @@
     {#if fresh}
       <div class="min-h-0 flex-1"></div>
       {#if ready}<p class="px-4 pb-6 text-center text-h1">{greeting}</p>{/if}
+      {#if temporary}<p class="px-4 pb-4 text-center text-body-sm text-muted-foreground">A temporary chat is not listed, searched or remembered, and is deleted after 24 hours unless you keep it.</p>{/if}
     {:else}
       <div bind:this={scroller} {onscroll} class="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]" data-testid="chat-scroll">
         <div {@attach follow} class="mx-auto flex w-full max-w-[calc(75ch+2rem)] flex-col gap-5 px-4 pb-6 pt-2 text-body-lg">
@@ -329,6 +421,12 @@
             <StateBlock state="error" message="Could not load this conversation" cause={detail.error} onRetry={() => void detail.refetch()} />
           {:else if !detail.data}
             <StateBlock state="loading" message="Loading the conversation" rows={3} tail={false} />
+          {/if}
+          {#if conversation?.temporary_until}
+            <p class="flex flex-wrap items-center justify-center gap-x-2 text-body-sm text-muted-foreground">
+              <span>Temporary chat, deleted {formatDateTime(conversation.temporary_until)}.</span>
+              <button type="button" class="link min-h-6 pointer-coarse:min-h-11" disabled={keeping} onclick={keep}>Keep</button>
+            </p>
           {/if}
           {#each messages as message, i (message.id)}
             <ChatMessage conversation={id!} {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} />
@@ -343,7 +441,7 @@
         <Button variant="outline" size="icon" class="absolute -top-11 left-1/2 -translate-x-1/2 rounded-full shadow-pop pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Scroll to the latest message" onclick={() => { atEnd = true; toEnd(); }}><ArrowDown class="h-4 w-4" aria-hidden="true" /></Button>
       {/if}
       {#if ready}
-        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} onstop={run ? stop : undefined} {busy} {onsend} error={failure} />
+        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} onstop={run ? stop : undefined} {busy} {onsend} error={failure} project={fresh && project ? { name: project.name, onleave: () => void goto(resolve("chat"), { reset: false }) } : null} />
       {:else}
         <div class="mb-4 flex flex-wrap items-center justify-center gap-3 rounded-lg bg-muted px-4 py-3 text-body" role="status">
           <span>{reasonText(status.data.reason)}</span>

@@ -1,0 +1,92 @@
+<script lang="ts">
+  /** The projects in the list: each opens to its conversations, and its name leads to its page. */
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import Plus from "@lucide/svelte/icons/plus";
+  import SquarePen from "@lucide/svelte/icons/square-pen";
+  import { createQueries, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { SvelteSet } from "svelte/reactivity";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import { resolve } from "$app/paths";
+  import { IconAction } from "#lib/components/page/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { chatApi, chatKeys } from "#lib/api/chat.ts";
+  import { cn } from "#lib/utils/cn.ts";
+  import { chatUi } from "./state.svelte.ts";
+
+  const qc = useQueryClient();
+  const projects = createQuery(() => ({ queryKey: chatKeys.projects, queryFn: chatApi.projects }));
+  const rows = $derived(projects.data?.projects ?? []);
+  const here = $derived(page.url.pathname.includes("/chat/project/") ? (page.params as { id?: string }).id : null);
+  const conversationId = $derived(here ? null : (page.params as { id?: string }).id);
+
+  const open = new SvelteSet<string>();
+  const shown = $derived(rows.filter((p) => open.has(p.id)));
+  const lists = createQueries(() => ({ queries: shown.map((p) => ({ queryKey: chatKeys.projectList(p.id), queryFn: () => chatApi.projectConversations(p.id) })) }));
+  const listOf = (id: string) => lists[shown.findIndex((p) => p.id === id)];
+
+  let adding = $state(false);
+  let name = $state("");
+  let busy = $state(false);
+  let problem = $state("");
+  async function create(event: Event) {
+    event.preventDefault();
+    if (!name.trim() || busy) return;
+    busy = true;
+    problem = "";
+    try {
+      const made = await chatApi.createProject(name.trim());
+      adding = false;
+      name = "";
+      await qc.invalidateQueries({ queryKey: chatKeys.projects });
+      chatUi.list = false;
+      await goto(resolve(`chat/project/${made.id}`));
+    } catch (cause) {
+      problem = `Not created: ${cause instanceof Error ? cause.message : "the server refused"}`;
+    }
+    busy = false;
+  }
+  const close = () => (chatUi.list = false);
+  const link = "flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-body outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
+</script>
+
+<div class="pt-2">
+  <div class="flex items-center justify-between pl-2.5">
+    <h2 class="text-caption text-muted-foreground" id="chat-projects">Projects</h2>
+    <IconAction label="New project" size="sm" onclick={() => { adding = !adding; problem = ""; }}><Plus aria-hidden="true" /></IconAction>
+  </div>
+  {#if adding}
+    <form onsubmit={create} class="pb-1" novalidate>
+      <Input {@attach (node: HTMLInputElement) => node.focus()} aria-label="Project name" placeholder="Project name" maxlength={200} bind:value={name}
+        onkeydown={(event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); adding = false; } }} />
+    </form>
+  {/if}
+  {#if problem}<p class="px-2.5 text-body-sm text-destructive" role="alert">{problem}</p>{/if}
+  {#if projects.isError && !projects.data}
+    <p class="px-2.5 text-body-sm text-destructive">Could not load projects. <button type="button" class="link" onclick={() => void projects.refetch()}>Retry</button></p>
+  {/if}
+  <ul class="space-y-px" aria-labelledby="chat-projects">
+    {#each rows as project (project.id)}
+      <li>
+        <div class={cn("flex items-center rounded-md transition-colors duration-operator", here === project.id ? "bg-card shadow-panel" : "hover:bg-foreground/5")}>
+          <button type="button" class="grid h-9 w-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+            aria-expanded={open.has(project.id)} aria-label={`Conversations of ${project.name}`} onclick={() => { if (!open.delete(project.id)) open.add(project.id); }}>
+            <ChevronRight class={cn("h-4 w-4 transition-transform duration-operator", open.has(project.id) && "rotate-90")} aria-hidden="true" />
+          </button>
+          <a class={link} href={resolve(`chat/project/${project.id}`)} aria-current={here === project.id ? "page" : undefined} onclick={close}><span class="min-w-0 truncate">{project.name}</span></a>
+        </div>
+        {#if open.has(project.id)}
+          {@const list = listOf(project.id)}
+          <ul class="ml-4 space-y-px border-l pl-2" aria-label={`In ${project.name}`}>
+            {#each list?.data?.conversations ?? [] as conversation (conversation.id)}
+              <li><a class={cn(link, conversationId === conversation.id ? "bg-card shadow-panel" : "hover:bg-foreground/5")} href={resolve(`chat/${conversation.id}`)} aria-current={conversationId === conversation.id ? "page" : undefined} onclick={close}><span class="min-w-0 truncate">{conversation.title || "New chat"}</span></a></li>
+            {/each}
+            {#if list?.isError}<li class="px-1.5 text-body-sm text-destructive">Could not load them.</li>{/if}
+            {#if list?.data?.next_cursor != null}<li><a class={cn(link, "text-muted-foreground")} href={resolve(`chat/project/${project.id}`)} onclick={close}>All conversations</a></li>{/if}
+            <li><a class={cn(link, "text-muted-foreground hover:text-foreground")} href={`${resolve("chat")}?project=${project.id}`} onclick={close}><SquarePen class="h-4 w-4 shrink-0" aria-hidden="true" />New chat here</a></li>
+          </ul>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+</div>

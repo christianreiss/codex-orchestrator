@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** What the chat knows about the user, the user's own instructions, and the model a new conversation starts with. */
+  /** The chat's settings: memory, the user's own instructions, the default model, notifications and the import. */
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -13,7 +13,9 @@
   import { chatApi, chatKeys, type ChatSettings, type Memories, type Memory, type Selection } from "#lib/api/chat.ts";
   import { resolveSelection } from "#lib/chat/selection.ts";
   import ImportDialog from "./ImportDialog.svelte";
+  import HistoryImportDialog from "./HistoryImportDialog.svelte";
   import ModelChip from "./ModelChip.svelte";
+  import NotifySetting from "./NotifySetting.svelte";
   import { chatUi } from "./state.svelte.ts";
 
   const qc = useQueryClient();
@@ -59,6 +61,7 @@
     if (change.text.trim() && (await memory(change.id, () => chatApi.editMemory(change.id, change.text.trim())))) editing = null;
   }
   let importing = $state(false);
+  let history = $state(false);
   let deleting = $state<Memory | null>(null);
   let asking = $state(false);
 </script>
@@ -66,8 +69,8 @@
 <Sheet.Root bind:open={chatUi.memory}>
   <Sheet.Content class="w-full sm:max-w-lg" focusSelf tabindex={-1}>
     <Sheet.Header>
-      <Sheet.Title>Memory and instructions</Sheet.Title>
-      <Sheet.Description class="sr-only">What the chat knows about you, your instructions and the default model.</Sheet.Description>
+      <Sheet.Title>Chat settings</Sheet.Title>
+      <Sheet.Description class="sr-only">Memory, instructions, default model, notifications and import.</Sheet.Description>
     </Sheet.Header>
     {#if settings.isError || memories.isError}
       <StateBlock state="error" message="Could not load your settings" cause={settings.error ?? memories.error} onRetry={() => { void settings.refetch(); void memories.refetch(); }} />
@@ -130,6 +133,13 @@
           {#if failure?.at === "model"}<p class="text-body-sm text-destructive" role="alert">{failure.text}</p>{/if}
         </section>
       {/if}
+
+      <NotifySetting />
+
+      <section class="mt-6 space-y-2" aria-labelledby="chat-history-title">
+        <h3 id="chat-history-title" class="text-h2">Conversations from elsewhere</h3>
+        <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => (history = true)}>Import from claude.ai or ChatGPT</Button>
+      </section>
     {/if}
   </Sheet.Content>
 </Sheet.Root>
@@ -137,5 +147,7 @@
 {#if status.data && settings.data && memories.data}
   <ImportDialog bind:open={importing} status={status.data} {selection} memoryOn={settings.data.memory_enabled} entries={memories.data.memories.length} />
 {/if}
+
+<HistoryImportDialog bind:open={history} />
 
 <ConfirmDialog bind:open={asking} title="Delete this memory?" description={deleting ? `“${deleting.text}”` : ""} confirmLabel="Delete memory" destructive onConfirm={async () => { asking = false; await memory(deleting!.id, () => chatApi.deleteMemory(deleting!.id)); }} />

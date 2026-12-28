@@ -1,8 +1,9 @@
 <script lang="ts">
-  /** The conversations: search by title, pinned first, then Today and Earlier; each can be renamed, pinned, archived or deleted. */
+  /** Projects and conversations: one search for titles and messages, pinned first, then Today and Earlier, each with its menu. */
   import Archive from "@lucide/svelte/icons/archive";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Brain from "@lucide/svelte/icons/brain";
+  import CalendarClock from "@lucide/svelte/icons/calendar-clock";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Pin from "@lucide/svelte/icons/pin";
   import SquarePen from "@lucide/svelte/icons/square-pen";
@@ -22,9 +23,15 @@
   import { cn } from "#lib/utils/cn.ts";
   import { attachments, chatUi } from "./state.svelte.ts";
   import { useUnread } from "./unread.svelte.ts";
+  import { EXPORTS, exportConversation, type ExportFormat } from "#lib/chat/export.ts";
+  import MoveDialog from "./MoveDialog.svelte";
+  import ProjectsNav from "./ProjectsNav.svelte";
+  import SearchHits from "./SearchHits.svelte";
 
+  let { heading = false }: { heading?: boolean } = $props();
   const qc = useQueryClient();
-  const current = $derived((page.params as { id?: string }).id ?? null);
+  const inProject = $derived(page.url.pathname.includes("/chat/project/"));
+  const current = $derived(inProject ? null : (page.params as { id?: string }).id ?? null);
   const may = $derived($authStore.can("chat.use"));
   const status = createQuery(() => ({ queryKey: chatKeys.status, queryFn: chatApi.status, enabled: may, retry: false }));
   const on = $derived(may && !!status.data?.enabled);
@@ -63,6 +70,14 @@
     catch (cause) { failed = { id: conversation.id, text: `Not saved: ${cause instanceof Error ? cause.message : "the server refused"}` }; }
     await qc.invalidateQueries({ queryKey: chatKeys.all });
   }
+
+  async function save(conversation: Conversation, format: ExportFormat) {
+    failed = null;
+    try { await exportConversation(conversation.id, conversation.title, format); }
+    catch (cause) { failed = { id: conversation.id, text: `Not exported: ${cause instanceof Error ? cause.message : "the server refused"}` }; }
+  }
+  let moving = $state<Conversation | null>(null);
+  let moveOpen = $state(false);
 
   let renaming = $state<string | null>(null);
   let name = $state("");
@@ -104,15 +119,16 @@
 <div class="flex h-full min-h-0 flex-col pt-[env(safe-area-inset-top)]">
   <div class="flex h-13 shrink-0 items-center gap-2 px-4">
     <BrandMark class="h-6 w-6 shrink-0" />
-    <p class="min-w-0 flex-1 truncate text-body font-semibold">Iris Chat</p>
+    <svelte:element this={heading ? "h1" : "p"} class="min-w-0 flex-1 truncate text-body font-semibold">Iris Chat</svelte:element>
     <Button variant="ghost" size="icon" class="md:hidden pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Close the list" onclick={close}><X class="h-5 w-5" aria-hidden="true" /></Button>
   </div>
   <div class="shrink-0 space-y-1.5 px-3 pb-2">
     <a href={resolve("chat")} class={cn(line, "font-medium")} onclick={close}><SquarePen class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />New chat</a>
-    {#if on && (rows.length || search || archived)}<Input type="search" aria-label="Search conversations by title" placeholder="Search titles" bind:value={search} />{/if}
+    {#if on && (rows.length || search || archived)}<Input type="search" aria-label="Search chats" placeholder="Search chats" bind:value={search} />{/if}
   </div>
 
   <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3" aria-label="Conversations">
+    {#if on && !archived && !query}<ProjectsNav />{/if}
     {#if archived}<h2 class="px-2.5 pb-1 pt-2 text-h3">Archived</h2>{/if}
     {#if !on}
       <!-- The conversation pane says why. -->
@@ -124,7 +140,7 @@
       <p class="px-2.5 py-3 text-body-sm text-muted-foreground">{query ? `No title matches “${query}”.` : archived ? "Nothing is archived." : "Your conversations appear here."}</p>
     {/if}
     {#each groups as group (group.label)}
-      <h3 class="px-2.5 pb-1 pt-3 text-caption text-muted-foreground" id="chat-group-{group.label}">{group.label}</h3>
+      <h2 class="px-2.5 pb-1 pt-3 text-caption text-muted-foreground" id="chat-group-{group.label}">{group.label}</h2>
       <ul class="space-y-px" aria-labelledby="chat-group-{group.label}">
         {#each group.rows as conversation (conversation.id)}
           {@const fresh = conversation.unread && !(current === conversation.id && unread.looking)}
@@ -143,10 +159,16 @@
                 </a>
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 outline-hidden hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:h-11 pointer-coarse:w-11 pointer-coarse:opacity-100" aria-label={`Options for ${conversation.title || "New chat"}`}><Ellipsis class="h-4 w-4" aria-hidden="true" /></DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="end" class="w-44" onCloseAutoFocus={(event: Event) => { if (renaming) event.preventDefault(); }}>
+                  <DropdownMenu.Content align="end" class="w-48" onCloseAutoFocus={(event: Event) => { if (renaming) event.preventDefault(); }}>
                     <DropdownMenu.Item onSelect={() => rename(conversation)}>Rename</DropdownMenu.Item>
                     <DropdownMenu.Item onSelect={() => void patch(conversation, { pinned: !conversation.pinned })}>{conversation.pinned ? "Unpin" : "Pin"}</DropdownMenu.Item>
                     <DropdownMenu.Item onSelect={() => void patch(conversation, { archived: !conversation.archived })}>{conversation.archived ? "Unarchive" : "Archive"}</DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={() => { moving = conversation; moveOpen = true; }}>Move to project…</DropdownMenu.Item>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Group>
+                      <DropdownMenu.Label>Export as</DropdownMenu.Label>
+                      {#each EXPORTS as entry (entry.format)}<DropdownMenu.Item onSelect={() => void save(conversation, entry.format)}>{entry.label}</DropdownMenu.Item>{/each}
+                    </DropdownMenu.Group>
                     <DropdownMenu.Separator />
                     <DropdownMenu.Item onSelect={() => { deleting = conversation; removeError = ""; asking = true; }}>Delete…</DropdownMenu.Item>
                   </DropdownMenu.Content>
@@ -158,16 +180,19 @@
         {/each}
       </ul>
     {/each}
+    {#if on && !archived}<SearchHits {search} />{/if}
     {#if list.hasNextPage}<Button variant="ghost" size="sm" class="mt-2 w-full" disabled={list.isFetchingNextPage} onclick={() => void list.fetchNextPage()}>Show more</Button>{/if}
   </nav>
 
   <div class="shrink-0 space-y-px border-t px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
     {#if on}
+      <a href={resolve("chat/scheduled")} class={line} aria-current={page.url.pathname.endsWith("/chat/scheduled") ? "page" : undefined} onclick={close}><CalendarClock class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />Scheduled</a>
       <button type="button" class={line} aria-pressed={archived} onclick={() => (archived = !archived)}><Archive class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />{archived ? "Show current" : "Archived"}</button>
-      <button type="button" class={line} onclick={() => { close(); chatUi.memory = true; }}><Brain class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />Memory and instructions</button>
+      <button type="button" class={line} onclick={() => { close(); chatUi.memory = true; }}><Brain class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />Chat settings</button>
     {/if}
     <a href={resolve("dashboard")} class={cn(line, "text-muted-foreground hover:text-foreground")}><ArrowLeft class="h-4 w-4 shrink-0" aria-hidden="true" />Back to console</a>
   </div>
 </div>
 
+<MoveDialog bind:open={moveOpen} conversation={moving} />
 <ConfirmDialog bind:open={asking} title="Delete conversation?" description={deleting ? `“${deleting.title || "New chat"}” is deleted with its messages and files. This cannot be undone.` : ""} confirmLabel="Delete conversation" destructive busy={removing} error={removeError} onConfirm={remove} />

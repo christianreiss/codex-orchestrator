@@ -18,6 +18,7 @@ Fleet plan: `iris-chat`. This document describes the whole chat. The module swit
 | Tools | `POST /internal/chat/mcp` on the API | The only MCP server a chat turn sees |
 | Runner | `chat-runner` Compose service, `runner/chat_app.py` | One vendor CLI process per turn, normalized to one event stream |
 | Sandbox | `chat-sandbox` Compose service, `chat-sandbox/` | Runs code a model wrote, reads office files, renders pages; no network, no credential |
+| Voice | `chat-voice` Compose service, `chat-voice/` | Speech to text and text to speech on the processor; gets raw sound and text only, holds no credential |
 
 Every conversation belongs to one console user. Nobody else can read it, not even
 an owner; another user's id answers 404.
@@ -175,6 +176,71 @@ and nobody watches it. They carry the title of the conversation, the kind of eve
 its address, never text of an answer. Only the push services of browser vendors are
 accepted as targets. The server's key pair is made at first use and kept sealed; an
 address that is gone is forgotten.
+
+## Speaking
+
+Every engine can be talked to, because Iris listens and speaks itself: `chat-voice` turns
+speech into text (Parakeet v3) and text into speech (Supertonic 3), and the engine answers
+in between like any other message. **No sound is kept anywhere**, neither the microphone's
+nor the answer's.
+
+- **A conversation** (`talk`): the page streams the microphone. The service notices when
+  the user is done, their words become an ordinary message with the mode `voice`, and the
+  answer is spoken from its first half sentence on, while the rest is still being written.
+  Speaking over it stops the answer; a "mhm" or a cough does not. What an agent's reply
+  starts meanwhile is spoken too.
+- **Dictation** (`dictate`): only the words, for the input field.
+- **Reading out** (`read`): one answer, without code, formulas and addresses.
+- **A recording** sent as a file (OGG, MP3, M4A, WAV, FLAC, WebM, up to 15 minutes) becomes
+  its text. `chat-sandbox` opens the file, `chat-voice` gets the raw sound; the recording
+  itself is not kept.
+
+A spoken answer uses the conversation's model at its lowest effort, with the same tools and
+the same clicks; what is better read than heard goes into a document. The pause is about:
+0.2 s of silence, understanding (0.5 to 1 s), the model's first words (about 1 s) and the
+first half sentence as sound (0.5 to 1 s).
+
+**The models are not part of Iris.** `chat-voice` downloads them (1.1 GB) after a click on
+the page, pinned and checked by hash: Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), Supertonic
+3 by Supertone (OpenRAIL-M, with rules for its use, for example no imitation of real people)
+and Silero VAD (MIT). They leave the memory after 15 minutes without use. The switch
+`chat_voice_enabled` turns speaking off, without touching the rest.
+
+### The socket `GET /admin/chat/voice/session`
+
+A WebSocket for one microphone and one loudspeaker; same origin, a live session and
+`chat.use` for as long as it is open. The page's first message starts it:
+
+```json
+{ "type": "start", "mode": "talk", "conversation_id": "…", "selection": { }, "web_search": true, "voice": "F2", "speed": 1.05 }
+{ "type": "start", "mode": "dictate" }
+{ "type": "start", "mode": "read", "conversation_id": "…", "message_id": "…", "voice": "F2", "speed": 1.05 }
+```
+
+Binary messages of the page are its microphone: 16-bit little-endian samples, one channel,
+16 kHz, best 512 samples each. It may send them at once, also before `ready`.
+
+| The page sends | Meaning |
+| --- | --- |
+| `{type: 'played', id}` | This piece was played to its end; without it only three pieces come |
+| `{type: 'hush'}` | Stop speaking; the answer is still written |
+| `{type: 'finish'}` | The microphone is off; what was said until now is all |
+
+| The server sends | Meaning |
+| --- | --- |
+| `{type: 'ready'}` | The models are loaded (the first time that takes some seconds) |
+| `{type: 'speech'}` | Somebody speaks: pause the loudspeaker |
+| `{type: 'resume'}` | It was nothing: go on where it paused |
+| `{type: 'heard', text, final}` | What was understood; until `final` it may change |
+| `{type: 'hush'}` | Throw away every piece, also the paused one |
+| `{type: 'answer', run_id}` | An answer is being written; its events come from `GET /runs/:id/events` |
+| `{type: 'audio', id, rate, text}` | The next binary message is this piece: 16-bit little-endian samples, one channel, at `rate` |
+| `{type: 'end'}` | Everything of this answer was sent and played |
+| `{type: 'finished'}` | Answers `finish`, after the last `heard` |
+| `{type: 'error', code, message}` | The answer failed; the conversation goes on |
+
+It closes with 4001 (signed out), 4003 (`voice_missing`, `voice_unreachable` or another
+`code` as the reason) or 1000.
 
 ## Agents and fleet knowledge
 
@@ -348,7 +414,9 @@ the standard envelope. While the module is off, everything except `status` answe
 | `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection, time_zone}`; the page stores the browser's IANA time zone |
 | `POST /actions/:id/decision` `{approve}` | Approves or declines a card → the `Action`. Only the first decision counts |
 | `POST /conversations/:id/seen` | The user has seen it: clears `unread` |
-| `GET /module`, `PUT /module` `{enabled}` | The switch; needs `settings.manage` to change |
+| `POST /voice/prepare` | Downloads the speech models → `Voice` (below) |
+| `GET /voice/session` | WebSocket ("Speaking") |
+| `GET /module`, `PUT /module` `{enabled, voice?}` | The switches; need `settings.manage` to change |
 
 `parent_id` is the message the new one follows: the last answer or agent message, or
 null for the first message. **Editing** an earlier question sends the new text with the
@@ -369,7 +437,13 @@ interface Status {
     models: Array<{ id: string; label: string; efforts: string[]; default_effort: string | null }> }>;
   default: Selection | null;
   limits: { text_chars: number; files: number; file_bytes: number; accept: string[] };
+  voice: Voice;
 }
+interface Voice {
+  state: 'off' | 'unreachable' | 'missing' | 'downloading' | 'ready';  // missing: the models were never downloaded
+  bytes: number; done: number;                 // the download, in bytes
+  error: string | null;                        // why the last download failed
+  voices: string[] }                           // F1 to F5 female, M1 to M5 male
 interface Conversation { id: string; title: string; selection: Selection | null;
   pinned: boolean; archived: boolean; created_at: string; updated_at: string; running: boolean;
   unread: boolean;                             // something arrived by itself since the user last looked

@@ -207,6 +207,8 @@ All paths under `/admin`. Add a row in the change that adds a page.
 | `/account` | Settings | My sign-in, my look, my devices |
 | `/assistant` (Chatty) | Workspace | Ask and look back |
 | `/chat`, `/chat/[id]` (Iris Chat, its own frame) | Workspace | Ask anything, and pick up an earlier conversation |
+| `/chat/project/[id]` (Iris Chat) | Detail | What do these conversations share? |
+| `/chat/scheduled` (Iris Chat) | List | What does the chat ask by itself, and when? |
 | `/manual`, `/manual/[slug]` | Reading | How does this work? |
 | `/login`, `/password/reset`, `/setup` | One task | Get in, get started |
 | `/[...legacy]`, error pages, `public/admin/error.css` | One task | Old links; what failed and what to do |
