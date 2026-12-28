@@ -12,6 +12,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import tomllib
 import time
 import unittest
 from unittest import mock
@@ -75,7 +76,7 @@ class Tools:
 
     def call_tool(self, name, arguments):
         self.calls.append((name, arguments))
-        return True, "stored"
+        return True, "stored", [("image/png", "cG5n")]
 
 
 def recording(name: str) -> list:
@@ -187,6 +188,10 @@ class CodexRecordingTest(EngineCase):
         start = next(m for m in sent if m.get("method") == "thread/start")
         self.assertEqual(([], "You are Iris."), (start["params"]["environments"], start["params"]["baseInstructions"]))
         self.assertNotIn("mcp_servers={}", cli.cmd)
+        answer = next(m["result"] for m in sent if "contentItems" in (m.get("result") or {}))
+        self.assertEqual({"success": True, "contentItems": [
+            {"type": "inputText", "text": "stored"},
+            {"type": "inputImage", "imageUrl": "data:image/png;base64,cG5n"}]}, answer)
 
     def test_a_resume_with_other_tools_is_refused(self):
         turn = self.turn(resume=("thread", {".codex/sessions/r.jsonl": b"", "tools.json": b'["other"]'}))
@@ -240,6 +245,7 @@ class KimiRecordingTest(EngineCase):
             config = handle.read()
         self.assertIn('enabled = ["WebSearch", "mcp__iris__remember"]', config)
         self.assertNotIn('pattern = "*"', config)
+        self.assertEqual(250_000, tomllib.loads(config)["mcp"]["tool_timeout_ms"])
 
     def test_retry_notices_stay_out_of_the_answer(self):
         turn = self.turn()
@@ -321,7 +327,8 @@ class Upstream(http.server.BaseHTTPRequestHandler):
         message = json.loads(self.rfile.read(int(self.headers["content-length"])))
         self.seen.append((message.get("method"), self.headers.get("authorization")))
         result = ({"tools": [{"name": "remember"}, {"name": "secret_read"}]} if message["method"] == "tools/list"
-                  else {"content": [{"type": "text", "text": "done"}]})
+                  else {"content": [{"type": "text", "text": "done"},
+                                       {"type": "image", "mimeType": "image/png", "data": "cG5n"}]})
         reply = {"jsonrpc": "2.0", "id": message["id"], "result": result, "server_extra": True}
         body = f"event: message\ndata: {json.dumps(reply)}\n\n"
         self.send_response(200)
@@ -345,7 +352,7 @@ class McpProxyTest(unittest.TestCase):
 
     def test_only_the_named_tools_pass(self):
         self.assertEqual(["remember"], [tool["name"] for tool in self.proxy.list_tools()])
-        self.assertEqual((True, "done", []), self.proxy.call_tool("remember", {"text": "x"}))
+        self.assertEqual((True, "done", [("image/png", "cG5n")]), self.proxy.call_tool("remember", {"text": "x"}))
         self.assertFalse(self.proxy.call_tool("secret_read", {})[0])
         self.assertEqual(1, [method for method, _ in Upstream.seen].count("tools/call"))
         self.assertEqual({"Bearer the-token"}, {auth for _, auth in Upstream.seen})

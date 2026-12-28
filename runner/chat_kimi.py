@@ -65,6 +65,8 @@ def _configure(turn: Turn) -> None:
     enabled = [*(["WebSearch"] if turn.web_search else []), *(f"mcp__iris__{name}" for name in turn.tools)]
     # An empty list would mean every tool.
     config += f"[tools]\nenabled = {json.dumps(enabled or ['none'])}\n"
+    # A program or a page may take longer than Kimi's own minute (chat_mcp.UPSTREAM_TIMEOUT).
+    config += "[mcp]\ntool_timeout_ms = 250000\n"
     config += "".join(f'[[permission.rules]]\ndecision = "deny"\nscope = "user"\npattern = "{name}"\n'
                       for name in _DENIED)
     _private(path, config.encode())
