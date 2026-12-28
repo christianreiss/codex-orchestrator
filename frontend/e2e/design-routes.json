@@ -64,6 +64,10 @@
     "path": "/admin/browser"
   },
   {
+    "source": "src/routes/(coordination)/browser/window/+page.svelte",
+    "path": "/admin/browser/window"
+  },
+  {
     "source": "src/routes/(library)/library/+page.svelte",
     "path": "/admin/library"
   },

@@ -39,6 +39,8 @@
 
   // Iris Chat is signed in like the console, but brings its own shell: no console sidebar.
   const chat = $derived(path === "/chat" || path.startsWith("/chat/"));
+  // The browser's screen in a window of its own: only the screen, no console around it.
+  const detached = $derived(path === "/browser/window");
 
   // PageShell/AuthShell own titles, including resolved object names.
 
@@ -206,8 +208,8 @@
       Escape: () => commandPalette.close(),
       "?": () => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")),
       // Read at the keypress: a role that cannot register a host or use Chatty gets no shortcut for it.
-      n: () => { if (!chat && auth.can("hosts.security_transition")) openNewHostSheet(); },
-      c: () => { if (!chat && auth.can("chatty.use")) window.dispatchEvent(new CustomEvent("codex:toggle-chatty")); },
+      n: () => { if (!chat && !detached && auth.can("hosts.security_transition")) openNewHostSheet(); },
+      c: () => { if (!chat && !detached && auth.can("chatty.use")) window.dispatchEvent(new CustomEvent("codex:toggle-chatty")); },
     });
   });
 </script>
@@ -229,6 +231,8 @@
     {:else if auth.loading || !auth.enforced || !auth.authenticated || !shell}
       <!-- Settling the session or loading the shell, or the gate above is already sending us to /setup or /login. -->
       <LoadingFrame />
+    {:else if detached}
+      {@render children?.()}
     {:else if chat}
       {@render children?.()}
       {#if auth.authenticated && wsHandle}

@@ -91,7 +91,9 @@ On the page of a host, **Browser** withdraws the tools from that host.
 
 The console page needs the capability `browser.control`, which only Owner and Admin hold: whoever
 has the screen has every login in it. It shows the tasks, their agents and sites, and the live
-screen.
+screen, which takes all the room the page has. **Full screen** gives it the whole monitor. **Open in
+its own window** moves it into a window without the console (`/admin/browser/window`), for a second
+monitor; the list in the console still chooses what that window shows.
 
 **Take over** gives the operator keyboard and pointer. With a task selected it brings that tab to the
 front and locks the agent out of it; its scripts there fail with `owner_has_control` until **Give back**. Without one it only

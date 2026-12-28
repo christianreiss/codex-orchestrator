@@ -13,7 +13,7 @@
   import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import { INSTALL_COMMAND } from "./browser-words";
 
-  let { open, state: browser, onClose }: { open: boolean; state: BrowserState; onClose: () => void } = $props();
+  let { open, state: browser, start, onClose }: { open: boolean; state: BrowserState; /** Open with this place chosen. */ start?: BrowserSource; onClose: () => void } = $props();
 
   const PLACES: { value: BrowserSource; label: string }[] = [{ value: "local", label: `Beside ${PRODUCT_NAME}` }, { value: "remote", label: "Own machine" }];
   const blank = () => ({ source: browser.source, url: browser.remote_url ?? "", token: "", ca: "" });
@@ -23,7 +23,7 @@
   const save = browserChangeMutation(() => onClose());
   $effect(() => {
     if (!open) return;
-    untrack(() => { opened = blank(); form = { ...opened }; errors = {}; save.reset(); });
+    untrack(() => { opened = blank(); form = { ...opened, source: start ?? opened.source }; errors = {}; save.reset(); });
   });
 
   const dirty = $derived(open && JSON.stringify(form) !== JSON.stringify(opened));
