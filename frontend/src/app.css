@@ -224,9 +224,10 @@
   /* The navigation lies on the canvas; inside it "background" is the canvas, so focus offsets and
      solid fills match what is around them. */
   .sidebar-surface { --background: var(--canvas); --muted: var(--secondary); --nav-row: 2rem; --nav-head: 2.25rem; --nav-gap: 0.375rem; background: hsl(var(--canvas)); }
+  @media (pointer: fine) { .sidebar-surface { --nav-row: 1.75rem; } }
   /* A low window gets lower rows, so the last destinations stay in view without scrolling. */
-  @media (max-height: 56.75rem) and (pointer: fine) { .sidebar-surface { --nav-row: 1.8125rem; --nav-head: 1.75rem; --nav-gap: 0.125rem; } }
-  @media (max-height: 51.5rem) and (pointer: fine) { .sidebar-surface { --nav-row: 1.625rem; --nav-head: 1.5rem; --nav-gap: 0rem; } }
+  @media (max-height: 57.5rem) and (pointer: fine) { .sidebar-surface { --nav-row: 1.625rem; --nav-head: 1.75rem; --nav-gap: 0.125rem; } }
+  @media (max-height: 52.5rem) and (pointer: fine) { .sidebar-surface { --nav-row: 1.5rem; --nav-head: 1.5rem; --nav-gap: 0rem; } }
 
   /* In the dark theme a sheet, dialog or menu is as light as --muted: a muted box on it takes the next step. */
   .dark .bg-popover { --muted: var(--secondary); }

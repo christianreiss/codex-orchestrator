@@ -110,6 +110,20 @@ test("the sidebar's rows share one height, and what is normal takes no room", as
   await expect(page.getByRole("dialog")).toContainText("Keyboard shortcuts");
 });
 
+test("the list of pages fits without scrolling, with Chat in it", async ({ page }) => {
+  await shell(page);
+  await page.goto("/admin/activity");
+  const nav = page.getByRole("navigation", { name: "Primary navigation", exact: true });
+  await expect(nav.getByRole("link", { name: "Hosts", exact: true })).toBeVisible();
+  // Two status lines stand below the list in this fixture; without them it fits a lower window too.
+  for (const height of [1000, 910, 860]) {
+    await page.setViewportSize({ width: 1440, height });
+    await expect.poll(() => nav.evaluate((el) => el.scrollHeight - el.clientHeight), { message: `${height} px` }).toBeLessThanOrEqual(0);
+    // WCAG 2.5.8: a target is at least 24 px high.
+    expect((await nav.getByRole("link").first().boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  }
+});
+
 test("the highlight stays on the current page's row while the window gets lower and higher", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await shell(page);

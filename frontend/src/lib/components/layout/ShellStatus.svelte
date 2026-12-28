@@ -79,8 +79,8 @@
   // others. The status region reports the actual state. Silent where the page says it, or could not load for the same reason.
   const shownConnection = $derived($updatesMissing && !shownFailures.updates && !(shownFailures.any && $wsStatus !== "disabled") ? connection : null);
 
-  const row = "flex min-h-8 w-full items-center rounded-md text-left text-body-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
-  const cell = "grid h-8 w-9 shrink-0 place-items-center";
+  const row = "flex min-h-(--nav-row) w-full items-center rounded-md text-left text-body-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
+  const cell = "grid h-(--nav-row) w-9 shrink-0 place-items-center";
   const motion = $derived({ duration: prefersReducedMotion.current ? 0 : 160 });
 </script>
 
