@@ -18,6 +18,7 @@ export const CAPABILITIES = [
   "admin.read",
   "chatty.use",
   "chatty.manage",
+  "chat.use",
 
   "account.self_manage",
   "users.read",

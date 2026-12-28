@@ -9,6 +9,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import ArrowUpIcon from "@lucide/svelte/icons/arrow-up";
   import LoaderCircleIcon from "@lucide/svelte/icons/loader-circle";
+  import SquareIcon from "@lucide/svelte/icons/square";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { isSendKey } from "#lib/utils/send-key.ts";
@@ -22,6 +23,8 @@
     oninput: (text: string) => void;
     onsend: () => void;
     canSend: boolean;
+    /** While something runs that can be stopped, Stop stands where Send was; typing goes on. */
+    onstop?: () => void;
     busy?: boolean;
     /** "Send" is the arrow; any other word ("Continue", "Retry send") is written out. */
     sendLabel?: string;
@@ -46,7 +49,7 @@
   };
   let {
     id, label, formLabel, value, oninput, onsend, canSend, busy = false, sendLabel = "Send", placeholder, describedBy, maxlength,
-    modifierOnly = false, readonly = false, disabled = false, input = $bindable(null), attachments, context, tools, note, noteId, below, quiet = false,
+    modifierOnly = false, readonly = false, disabled = false, input = $bindable(null), attachments, context, tools, note, noteId, below, quiet = false, onstop,
   }: Props = $props();
 
   const coarse = new MediaQuery("(pointer: coarse)");
@@ -80,9 +83,13 @@
       class={cn("chat-input block max-h-48 min-h-9 w-full resize-none bg-transparent px-1.5 py-1.5 text-body-lg leading-6 outline-hidden [field-sizing:content] placeholder:text-muted-foreground pointer-coarse:py-2.5", tools && "col-span-full px-3")}
     ></textarea>
     {#if tools}<div class="flex min-w-0 flex-wrap items-center gap-1">{@render attachments?.()}{@render tools()}</div>{/if}
-    <Button type="submit" size={arrow ? "icon" : "default"} class="rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={busy ? "Sending…" : arrow ? sendLabel : undefined} title={arrow && !busy ? sendLabel : undefined} disabled={busy || !canSend}>
-      {#if busy}<LoaderCircleIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{:else if arrow}<ArrowUpIcon class="h-4 w-4" aria-hidden="true" />{:else}{sendLabel}{/if}
-    </Button>
+    {#if onstop}
+      <Button type="button" size="icon" class="rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Stop" title="Stop" onclick={onstop}><SquareIcon class="h-3.5 w-3.5 fill-current" aria-hidden="true" /></Button>
+    {:else}
+      <Button type="submit" size={arrow ? "icon" : "default"} class="rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={busy ? "Sending…" : arrow ? sendLabel : undefined} title={arrow && !busy ? sendLabel : undefined} disabled={busy || !canSend}>
+        {#if busy}<LoaderCircleIcon class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{:else if arrow}<ArrowUpIcon class="h-4 w-4" aria-hidden="true" />{:else}{sendLabel}{/if}
+      </Button>
+    {/if}
   </div>
   <p id={noteId} class="min-h-5 px-3 pt-1 text-caption font-normal text-muted-foreground">{@render note?.()}{#if !quiet && !coarse.current}<span class={modifierOnly ? "" : "opacity-0 transition-opacity duration-operator group-focus-within/composer:opacity-100"}>{modifierOnly ? " Ctrl/⌘+Enter sends." : `${note ? " · " : ""}Enter sends · Shift+Enter adds a line`}</span>{/if}</p>
   {@render below?.()}
