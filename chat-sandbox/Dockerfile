@@ -20,6 +20,7 @@ COPY --from=preview /preview ./preview
 COPY --chmod=0644 supervisor.py tasks.py selftest.py ./
 # The font list is built once here; a job starts with a copy of it.
 RUN MPLCONFIGDIR=/opt/sandbox/mpl python -c "import matplotlib.pyplot" && chmod -R a+rX /opt/sandbox && mkdir -p /jobs /run/sandbox
+RUN for id in $(seq 20000 20999); do echo "job$id:x:$id:$id::/nonexistent:/bin/bash" >> /etc/passwd; echo "job$id:x:$id:" >> /etc/group; done
 # The supervisor keeps the few rights it needs to give every job a user of its own
 # (docker-compose.yml, cap_add); a job has none.
 CMD ["python", "-I", "/opt/sandbox/supervisor.py"]

@@ -35,6 +35,16 @@ describe('live answer', () => {
     expect(late.at(-1)!.event).toBe('done');
     expect(late.map((event) => event.id)).toEqual(late.map((_, index) => index + 1));
   });
+  it('keeps documents and files apart, and numbers on after a restart', () => {
+    const run = new LiveRun(), document = (id: string, version: number) => ({ type: 'document', document: { id, title: id, kind: 'markdown', language: null, version } }) as const;
+    run.startAfter(1_000_000);
+    for (const part of [document('a', 1), document('b', 1), document('a', 2)]) run.put(part);
+    expect(run.parts).toEqual([document('a', 2), document('b', 1)]);
+    run.startAfter(5);
+    const seen: LiveEvent[] = [];
+    run.follow(40, (event) => seen.push(event));
+    expect(seen.map((event) => event.id)).toEqual([1_000_001, 1_000_002, 1_000_003]);
+  });
   it('keeps earlier events as they were', () => {
     const run = new LiveRun();
     run.append('text', 'a');

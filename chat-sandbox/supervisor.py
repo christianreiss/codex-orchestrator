@@ -42,8 +42,9 @@ INTERPRETERS = {"python": ("main.py", ["/usr/local/bin/python3"]), "javascript":
                 "bash": ("main.sh", ["/bin/bash"])}
 
 _slots = threading.BoundedSemaphore(MAX_PARALLEL)
-# A fresh id per job: nothing one job leaves in the kernel belongs to the next.
-_uids = itertools.cycle(range(20_000, 60_000))
+# A fresh id per job, with an entry in the image's /etc/passwd, because LibreOffice
+# and others refuse to run for a user nobody knows.
+_uids = itertools.cycle(range(20_000, 21_000))
 _uid_lock = threading.Lock()
 
 

@@ -196,9 +196,9 @@ def build(name: str, kind: str) -> dict:
 
 
 def export(name: str, out: str, target: str) -> dict:
-    """Markdown to Word, and from there to PDF. Nothing outside the text is read: no image, no include."""
+    """Markdown to Word, and from there to PDF. (pandoc's own --sandbox cannot find its template in Debian 12.)"""
     document = os.path.join(os.environ["TMPDIR"], "text.docx")
-    subprocess.run(["pandoc", "--sandbox", "--from", "gfm+tex_math_dollars", "--to", "docx", "--output", document, name], check=True, timeout=60)
+    subprocess.run(["pandoc", "--from", "gfm+tex_math_dollars", "--to", "docx", "--output", document, name], check=True, timeout=60)
     os.replace(convert(document, "pdf") if target == "pdf" else document, os.path.join(out, f"text.{target}"))
     return {}
 

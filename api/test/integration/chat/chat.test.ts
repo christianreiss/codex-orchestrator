@@ -377,11 +377,11 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   describe('research', () => {
     const pages: Record<string, string> = {};
     /** Plays every part of a research: who is asked shows in the instructions. */
-    const plays = (over: { plan?: object; find?: (turn: Turn) => object; more?: string[]; report?: string; slow?: () => Promise<void> } = {}): Reply => async function* (turn) {
+    const plays = (over: { plan?: object; find?: (turn: Turn) => object; more?: string[]; report?: string; slow?: () => Promise<void> } = {}): Reply => async function* (turn, signal) {
       const say = (value: unknown) => ({ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) });
       if (turn.system.startsWith('You plan')) yield say(over.plan ?? { title: 'Umsatz', sources_heading: 'Quellen', questions: ['Frage eins', 'Frage zwei'] });
       else if (turn.system.startsWith('You are one of several searchers')) {
-        await over.slow?.();
+        if (over.slow) await Promise.race([over.slow(), new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))]);
         expect(turn.mcp!.tools).toEqual(['open_page']);
         yield { type: 'search', id: 's', query: 'q', results: [{ url: 'https://a.example/x', title: 'X' }] };
         const opened = await app.inject({ method: 'POST', url: '/internal/chat/mcp', headers: { authorization: `Bearer ${turn.mcp!.token}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'open_page', arguments: { url: 'https://a.example/x' } } } });
@@ -509,7 +509,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     it('reads an office file, runs programs on it and hands out what they make', async () => {
       const id = await start(), sheet = await upload('zahlen.xlsx', office);
       expect(sheet).toMatchObject({ name: 'zahlen.xlsx', kind: 'table', media_type: expect.stringContaining('spreadsheetml') });
-      job = () => ({ meta: { exit_code: 0, timed_out: false, stdout: 'Summe 6\n', stderr: '', skipped: [] }, files: { 'zahlen.xlsx': 'PK\x03\x04 neu', 'bild.png': '\x89PNG' } });
+      job = () => ({ meta: { exit_code: 0, timed_out: false, stdout: 'Summe 6\n', stderr: '', skipped: [] }, files: { 'zahlen.xlsx': 'PK\x03\x04 neu', 'notiz.txt': 'hallo' } });
       reply = uses(['run_code', { language: 'python', code: 'print("Summe 6")' }]);
       const first = await ask(id, 'Rechne', null, { files: [sheet.id] });
       expect(turns[0]!.prompt).toContain('Text von zahlen.xlsx');
@@ -518,14 +518,14 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       expect(jobs.find((entry) => entry.kind === 'run')).toMatchObject({ head: { language: 'python' }, files: { 'zahlen.xlsx': office.toString() } });
       expect(first.parts[0]).toEqual({ type: 'code', id: 't0', language: 'python', code: 'print("Summe 6")', output: 'Summe 6', state: 'ok' });
       const made = first.parts.flatMap((part) => (part.type === 'file' ? [part.file] : []));
-      expect(made.map((file) => [file.name, file.kind])).toEqual([['zahlen.xlsx', 'table'], ['bild.png', 'other']]);
+      expect(made.map((file) => [file.name, file.kind])).toEqual([['zahlen.xlsx', 'table'], ['notiz.txt', 'text']]);
       // The next program finds the newest version, and the history names what was made.
       job = (_head, files) => ({ meta: { exit_code: 1, timed_out: false, stdout: '', stderr: Object.keys(files).join(), skipped: [] } });
       reply = uses(['run_code', { language: 'bash', code: 'ls' }], ['read_file', { name: 'ZAHLEN.xlsx' }], ['read_file', { name: 'fehlt.txt' }]);
       const second = await ask(id, 'Weiter', first.id);
-      expect(jobs.filter((entry) => entry.kind === 'run').at(-1)!.files).toMatchObject({ 'zahlen.xlsx': 'PK\x03\x04 neu', 'bild.png': '\x89PNG' });
-      expect(second.parts[0]).toMatchObject({ type: 'code', state: 'failed', output: expect.stringContaining('bild.png') });
-      expect(results.slice(1)).toEqual(['Text von zahlen.xlsx', expect.stringContaining('Files here: zahlen.xlsx, bild.png')]);
+      expect(jobs.filter((entry) => entry.kind === 'run').at(-1)!.files).toMatchObject({ 'zahlen.xlsx': 'PK\x03\x04 neu', 'notiz.txt': 'hallo' });
+      expect(second.parts[0]).toMatchObject({ type: 'code', state: 'failed', output: expect.stringContaining('notiz.txt') });
+      expect(results.slice(-2)).toEqual(['Text von zahlen.xlsx', expect.stringContaining('Files here: zahlen.xlsx, notiz.txt')]);
       expect(turns.at(-1)!.history).toContain('Text von zahlen.xlsx');
       expect((await call('GET', `/files/${made[0]!.id}/preview`)).data).toEqual({ type: 'table', sheets: [{ name: 'Tabelle', rows: [['a']], more: false }] });
       const word = await upload('brief.docx', office);

@@ -19,8 +19,12 @@ export class LiveRun {
   private readonly events: LiveEvent[] = [];
   private readonly listeners = new Set<Listener>();
 
-  /** `before`: numbers an earlier process may have given out, so that a page that comes back misses nothing. */
-  constructor(private readonly before = 0) {}
+  private before = 0;
+
+  /** Numbers an earlier process may have given out are left out, so that a page that comes back misses nothing. */
+  startAfter(before: number): void {
+    if (!this.events.length) this.before = before;
+  }
 
   /** Appends to the open part of this kind, or opens a new one. */
   append(type: 'text' | 'thinking', text: string): void {
@@ -65,7 +69,13 @@ export class LiveRun {
   }
 }
 
-const idOf = (part: Part) => (part.type === 'action' ? part.action.id : part.type === 'file' ? part.file.id : 'id' in part ? part.id : undefined);
+/** What makes two parts the same one; a document changed twice in one answer stays one card. */
+function idOf(part: Part): string | undefined {
+  if (part.type === 'action') return part.action.id;
+  if (part.type === 'file') return part.file.id;
+  if (part.type === 'document') return part.document.id;
+  return 'id' in part ? part.id : undefined;
+}
 
 /** A finished answer stays readable for late subscribers, then only the stored message remains. */
 const KEEP_MS = 60_000;
@@ -77,7 +87,9 @@ export class LiveRuns {
   }
   open(id: string, before = 0): LiveRun {
     let run = this.runs.get(id);
-    if (!run) this.runs.set(id, (run = new LiveRun(before)));
+    if (!run) this.runs.set(id, (run = new LiveRun()));
+    // The page may have been here first.
+    if (before) run.startAfter(before);
     return run;
   }
   retire(id: string): void {
