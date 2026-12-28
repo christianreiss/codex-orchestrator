@@ -328,6 +328,13 @@ describe('migrations against the test baseline', () => {
       'insecure_agent_grants',
       // 0230: one row per Fleet Advisor turn.
       'advisor_turns',
+      // 0234: Iris Chat.
+      'chat_conversations',
+      'chat_messages',
+      'chat_runs',
+      'chat_files',
+      'chat_memories',
+      'chat_user_settings',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',

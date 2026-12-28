@@ -41,6 +41,7 @@ export const CAPABILITIES = [
   'admin.read',
   'chatty.use',
   'chatty.manage',
+  'chat.use',
 
 
   // Acting on your *own* account — logout, password change, your own passkeys.

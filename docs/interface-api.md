@@ -6977,6 +6977,29 @@ Portal/Admin/Companion timelines carry these events under existing transcript ga
 The UIs correlate them and `assistant_message.message_id` to each outgoing bubble;
 uncorrelated replies and receiver keep-alives never advance a message's read status.
 
+## Iris Chat
+
+A general chat on the fleet's own accounts, private to each console user. [chat.md](chat.md)
+is the contract: routes, shapes, the live stream and the runner protocol. Everything needs
+`chat.use`; while the module switch `chat_enabled` is off, everything but `status` and `module`
+answers 503 `chat_disabled`. A conversation, message, file or memory of somebody else is 404.
+
+| Endpoint | Contract |
+| --- | --- |
+| `GET /admin/chat/status` | Availability, engines with models and efforts, the caller's default, limits. |
+| `GET /admin/chat/module`, `PUT /admin/chat/module` | `{enabled}`; changing it needs `settings.manage` and stops running answers when off. |
+| `GET /admin/chat/conversations`, `POST /admin/chat/conversations` | List (`archived`, `query`, `cursor`; 50 a page) and create with a client UUID. |
+| `GET /admin/chat/conversations/:id`, `PATCH /admin/chat/conversations/:id`, `DELETE /admin/chat/conversations/:id` | The branch on show with its running answer; title, pin, archive, selection; delete with messages, files and native sessions. |
+| `POST /admin/chat/conversations/:id/messages` | Sends a message, 202 with question, answer and run; 409 `chat_run_active` while an answer runs; deduplicated by `client_message_id`. |
+| `POST /admin/chat/conversations/:id/messages/:mid/retry` | Another answer to the same question, 202. |
+| `POST /admin/chat/conversations/:id/branch` | Shows the branch with `message_id`. |
+| `GET /admin/chat/runs/:id/events` | The answer as server-sent events; continues after `Last-Event-ID`. |
+| `POST /admin/chat/runs/:id/stop` | Ends it; the text so far stays. |
+| `POST /admin/chat/files`, `GET /admin/chat/files/:id`, `DELETE /admin/chat/files/:id` | Raw body up to 30 MiB, `?name=`; download; discard before sending. |
+| `GET /admin/chat/memories`, `POST /admin/chat/memories`, `PATCH /admin/chat/memories/:id`, `DELETE /admin/chat/memories/:id` | What the chat remembers about the caller; every change returns the list. |
+| `GET /admin/chat/settings`, `PUT /admin/chat/settings` | `{instructions, memory_enabled, selection}`. |
+| `POST /internal/chat/mcp` | MCP for the CLI of one running answer. The bearer token of that answer is the only way in and ends with it. Not a console route. |
+
 ## Chatty personal product assistant
 
 Owner/Admin only through always-enforced `chatty.use`; settings require

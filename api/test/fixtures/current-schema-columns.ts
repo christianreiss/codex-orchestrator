@@ -398,5 +398,12 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
       throw new Error(`Migration 0231 must declare ${table}.${column}; cannot project the bootstrap schema`);
     tables.get(table)!.add(column);
   }
+  // Migration 0234 creates the six Iris Chat tables.
+  const chat = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0234_chat.sql'), 'utf8');
+  const chatTables = [...chat.matchAll(/CREATE TABLE IF NOT EXISTS (chat_[a-z_]+) \(([\s\S]*?)\n\) ENGINE/g)];
+  if (chatTables.length !== 6)
+    throw new Error('Migration 0234 table inventory changed; cannot project the bootstrap schema');
+  for (const [, table, body] of chatTables)
+    tables.set(table!, new Set([...body!.matchAll(/^\s+([a-z_]+)\s+(?:char|varchar|bigint|longtext|tinyint|json)\b/gim)].map((m) => m[1]!)));
   return tables;
 }

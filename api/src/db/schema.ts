@@ -3090,6 +3090,79 @@ export const chattyConversations = mysqlTable('chatty_conversations', {
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
 }, t => [primaryKey({ columns: [t.userId, t.generation] }), index('idx_chatty_conversations_retention').on(t.updatedAt)]);
 
+// Iris Chat (docs/chat.md): private to one console user, content under secretbox.
+export const chatConversations = mysqlTable('chat_conversations', {
+  id: char('id', { length: 36 }).primaryKey(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  titleEnc: longtext('title_enc').notNull(),
+  /** `auto` until the user names it; only an automatic title is ever rewritten. */
+  titleSource: varchar('title_source', { length: 8 }).notNull().default('auto'),
+  selection: json('selection').$type<import('../services/chat/contracts.js').ChatSelection>(),
+  pinned: tinyint('pinned').notNull().default(0),
+  archivedAt: varchar('archived_at', { length: 100 }),
+  /** The last message of the branch on show. */
+  headMessageId: char('head_message_id', { length: 36 }),
+  /** The account that answered last; preferred, because its prompt cache is warm. */
+  lastAccountId: bigint('last_account_id', { mode: 'number', unsigned: true }),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_conversations_user').on(t.userId, t.updatedAt)]);
+export const chatMessages = mysqlTable('chat_messages', {
+  id: char('id', { length: 36 }).primaryKey(),
+  conversationId: char('conversation_id', { length: 36 }).notNull(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  parentId: char('parent_id', { length: 36 }),
+  role: varchar('role', { length: 16 }).notNull(),
+  status: varchar('status', { length: 16 }).notNull(),
+  engine: varchar('engine', { length: 16 }),
+  model: varchar('model', { length: 128 }),
+  effort: varchar('effort', { length: 16 }),
+  /** The runner's saved native transcript that ends with this answer. */
+  nativeSession: char('native_session', { length: 36 }),
+  clientMessageId: char('client_message_id', { length: 36 }),
+  bodyEnc: longtext('body_enc').notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => [
+  index('idx_chat_messages_conversation').on(t.conversationId, t.createdAt),
+  uniqueIndex('uq_chat_messages_client').on(t.userId, t.clientMessageId),
+]);
+/** One row per answer being written, with the id of that answer; gone when it ends. */
+export const chatRuns = mysqlTable('chat_runs', {
+  id: char('id', { length: 36 }).primaryKey(),
+  conversationId: char('conversation_id', { length: 36 }).notNull(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  clientMessageId: char('client_message_id', { length: 36 }).notNull(),
+  status: varchar('status', { length: 16 }).notNull(),
+  webSearch: tinyint('web_search').notNull().default(1),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_runs_conversation').on(t.conversationId)]);
+/** The bytes are under DATA_ROOT/chat/<id>. */
+export const chatFiles = mysqlTable('chat_files', {
+  id: char('id', { length: 36 }).primaryKey(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  conversationId: char('conversation_id', { length: 36 }),
+  nameEnc: longtext('name_enc').notNull(),
+  mediaType: varchar('media_type', { length: 100 }).notNull(),
+  sizeBytes: bigint('size_bytes', { mode: 'number', unsigned: true }).notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_files_user').on(t.userId), index('idx_chat_files_conversation').on(t.conversationId)]);
+export const chatMemories = mysqlTable('chat_memories', {
+  id: char('id', { length: 36 }).primaryKey(),
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  textEnc: longtext('text_enc').notNull(),
+  source: varchar('source', { length: 8 }).notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => [index('idx_chat_memories_user').on(t.userId, t.createdAt)]);
+export const chatUserSettings = mysqlTable('chat_user_settings', {
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).primaryKey().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  instructionsEnc: longtext('instructions_enc').notNull(),
+  memoryEnabled: tinyint('memory_enabled').notNull().default(1),
+  selection: json('selection').$type<import('../services/chat/contracts.js').ChatSelection>(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+});
+
 // Durable home/engine fence; retained until the owning local journal finishes.
 export const sessionHousekeepingReservations = mysqlTable('session_housekeeping_reservations', {
   hostId: bigint('host_id', { mode: 'number', unsigned: true }).notNull().references(() => hosts.id, { onDelete: 'cascade' }),

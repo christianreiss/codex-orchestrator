@@ -69,6 +69,7 @@ services:
       AUTH_RUNNER_SHARED_SECRET: ${AUTH_RUNNER_SHARED_SECRET:-}
       AUTH_LOGIN_URL: ${AUTH_LOGIN_URL:-http://auth-login:8080}
       AUTH_LOGIN_SHARED_SECRET: ${AUTH_LOGIN_SHARED_SECRET:-}
+      CHAT_RUNNER_URL: ${CHAT_RUNNER_URL:-http://chat-runner:8080}
       TRUST_X_FORWARDED: ${TRUST_X_FORWARDED:-0}
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       MCP_ALLOW_REQUEST_HOST_ORIGIN: ${MCP_ALLOW_REQUEST_HOST_ORIGIN:-0}
@@ -82,10 +83,12 @@ services:
       DATA_ROOT: /app/storage
     volumes:
       - ${DATA_ROOT:-/var/docker_data/codex-auth.example.com}/store:/app/storage
-    # auth_login is shared with the auth-login sidecar only (console sign-in).
+    # auth_login is shared with the auth-login sidecar only (console sign-in),
+    # chat with chat-runner only.
     networks:
       - codex_auth
       - auth_login
+      - chat
     read_only: true
     tmpfs:
       - /tmp
@@ -258,6 +261,50 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Iris Chat (docs/chat.md): the auth-runner image started in `chat` mode, one
+  # vendor CLI per answer. Its CLIs read web pages, so it shares a network with
+  # the api alone, for the chat's tools; internet egress reaches the providers.
+  # Run homes with the leased credential live on the /runs tmpfs and end with the
+  # answer; only native transcripts, without a credential, stay in the volume.
+  # Optional: without it the chat page says that it cannot answer.
+  chat-runner:
+    logging: *bounded-logging
+    build:
+      context: ./runner
+    command: ["chat"]
+    environment:
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-}
+      RUNNER_HOME_PARENT: /runs
+      CHAT_SESSIONS_DIR: /sessions
+      # The engine version probes at boot write their caches here, not into
+      # the read-only root.
+      HOME: /tmp
+    volumes:
+      - chat_sessions:/sessions
+    networks:
+      - chat
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /runs:size=1g,mode=0700,uid=65534,gid=65534
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 1024
+    mem_limit: ${CHAT_RUNNER_MEMORY:-4g}
+    cpus: ${CHAT_RUNNER_CPUS:-2}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
   # Fleet Advisor (opt-in: --profile advisor or COMPOSE_PROFILES=advisor).
   # Runs `cxx daemon run` for a server-owned host the API provisions itself and
   # never lists; each advisor is one daemon session. Its credential arrives via
@@ -320,6 +367,7 @@ volumes:
   caddy_config:
   advisor_home:
   advisor_work:
+  chat_sessions:
 
 networks:
   codex_auth:
@@ -336,3 +384,10 @@ networks:
       config:
         - subnet: ${AUTH_LOGIN_SUBNET:-172.31.250.0/24}
           gateway: ${AUTH_LOGIN_GATEWAY:-172.31.250.1}
+  # api <-> chat-runner only.
+  chat:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${CHAT_SUBNET:-172.31.252.0/24}
+          gateway: ${CHAT_GATEWAY:-172.31.252.1}

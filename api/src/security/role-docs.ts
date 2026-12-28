@@ -85,6 +85,7 @@ const CAPABILITY_TEXT: Record<Capability, string> = {
   'admin.read': 'See the overview, manual and usage counters',
   'chatty.use': 'Use Chatty',
   'chatty.manage': 'Change Chatty settings',
+  'chat.use': 'Use Iris Chat',
   'account.self_manage': 'Change own password, passkeys and paired devices',
   'users.read': 'See who has an account',
   'users.manage': 'Create, change and delete accounts',

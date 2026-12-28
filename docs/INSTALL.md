@@ -32,7 +32,7 @@ GitHub redirects the old clone address.
 - **Python 3, `curl`, `openssl`, `awk`, `flock`, `tar`, and GNU coreutils**
   (including `du`, `df`, `realpath`, and `sha256sum`) on the host. The installer
   checks these before proceeding; Python validates rollback configuration.
-- At least 2 CPUs. `media-worker` and `auth-login` are limited to 2 CPUs each and
+- At least 2 CPUs. `media-worker`, `auth-login` and `chat-runner` are limited to 2 CPUs each and
   Docker refuses a limit above the host's count, so the installer stops a
   one-CPU host before it builds anything. It warns below 3 GB of memory, which
   the API image build needs.
@@ -88,7 +88,7 @@ Twelve, in order, each independently re-runnable:
 | `datatier` | Builds images, starts `mysql` and `auth-runner`, waits for both to be healthy. |
 | `schema` | `migrate.js --init-schema` — creates the schema on an empty database, then migrates. |
 | `signer` | Imports the private signing key encrypted into the database, then deletes the plaintext copy. |
-| `apptier` | Starts `api`, `media-worker`, `slop-worker` and configured `caddy`, waiting for health when Compose supports it, then `auth-login` (console sign-in), which may fail without stopping the install. Provider usage runs inside the API owner. Starts only — image building happens in `datatier`. |
+| `apptier` | Starts `api`, `media-worker`, `slop-worker` and configured `caddy`, waiting for health when Compose supports it, then `auth-login` (console sign-in) and `chat-runner` (Iris Chat), which may fail without stopping the install. Provider usage runs inside the API owner. Starts only — image building happens in `datatier`. |
 | `owner` | Creates the first owner through the one-time claim and signs it in. |
 | `verify` | `/healthz`, all six critical `/readyz` checks, and the public URL. |
 
@@ -159,7 +159,8 @@ bin/install.sh print-env    # resolved configuration, secrets masked
 
 `doctor` works with the stack down: it reports what it can reach and names the
 API as unreachable rather than failing inside it. It checks every container (a
-stopped `auth-login` is a warning: only console sign-in is missing) and warns
+stopped `auth-login` or `chat-runner` is a warning: only console sign-in or the
+chat is missing) and warns
 when a database password is still the published default.
 
 ### Locked-out owner
@@ -428,7 +429,7 @@ data root and wrapper matrix already exist:
 docker compose up -d --wait mysql auth-runner
 docker compose run --rm -T api node migrate.js --init-schema
 docker compose up -d --wait --wait-timeout 420 api media-worker slop-worker
-docker compose up -d auth-login
+docker compose up -d auth-login chat-runner
 ```
 
 These commands do not generate secrets, build or sign the wrapper matrix, or
@@ -500,7 +501,7 @@ if wrapper sources changed since the served binary's commit without a
 `VERSION` bump it warns and continues. `--skip-wrappers` opts out, and the step
 refuses to run while a signing-key rotation leaves more than one active key.
 
-- Starts `api`, `auth-runner`, `auth-login`, `mysql`, `media-worker` and `slop-worker`. Add `--profile caddy`
+- Starts `api`, `auth-runner`, `auth-login`, `chat-runner`, `mysql`, `media-worker` and `slop-worker`. Add `--profile caddy`
   for the TLS proxy.
 - API defaults to `http://localhost:8488`.
 - Setup wizard: `/admin/setup`. Nine steps from a bare console to a configured

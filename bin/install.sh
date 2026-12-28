@@ -652,7 +652,7 @@ step_prereqs() {
     fatal "Docker Compose v2 is required (install the compose plugin; the legacy docker-compose binary will not do)"
   fi
 
-  # media-worker and auth-login are limited to 2 CPUs, and Docker refuses a
+  # media-worker, auth-login and chat-runner are limited to 2 CPUs, and Docker refuses a
   # limit above the host's count: say so now, not after the image builds.
   local cpus mem_kb
   cpus="$(nproc 2>/dev/null || true)"
@@ -750,20 +750,20 @@ step_dataroot() {
   [[ "$chosen" != /* ]] && chosen="$ROOT_DIR/${chosen#./}"
 
   if (( ! DRY_RUN )); then
-    mkdir -p "$chosen"/{store,store/transfers,store/agent-chat,store/advisor,store/slop,store/board-exports,mysql_data,caddy/tls} ||
+    mkdir -p "$chosen"/{store,store/transfers,store/agent-chat,store/chat,store/advisor,store/slop,store/board-exports,mysql_data,caddy/tls} ||
       fatal "cannot create data directories under $chosen (try sudo, or pick a writable path)"
     # Deliberately not `chmod -R` over the whole store: the wrapper signing key
     # lives under it at mode 0600, and a recursive widen would quietly publish
     # this installation's private key to every local user. Directories only.
     find "$chosen/store" "$chosen/caddy" \
-      -type d -not -path "*/wrapper/v2/keys*" -not -path "*/agent-chat*" -not -path "*/advisor*" -not -path "*/slop*" -not -path "*/board-exports*" -exec chmod 775 {} + 2>/dev/null || true
+      -type d -not -path "*/wrapper/v2/keys*" -not -path "*/agent-chat*" -not -path "*/store/chat*" -not -path "*/advisor*" -not -path "*/slop*" -not -path "*/board-exports*" -exec chmod 775 {} + 2>/dev/null || true
     # Private runtime files are written by the API and media worker (uid 10001).
     # Keep the rest of the store root-owned and preserve existing media modes.
     local runtime_path foreign="" quoted
     # Fail harmlessly when the path already belongs to the container user.
     mkdir -p "$chosen/store/slop/runs" 2>/dev/null || true
     (umask 077; : >> "$chosen/store/.control-plane-owner.lock") 2>/dev/null || true
-    for runtime_path in "$chosen"/store/{slop/runs,slop,transfers,agent-chat,advisor,board-exports,.control-plane-owner.lock}; do
+    for runtime_path in "$chosen"/store/{slop/runs,slop,transfers,agent-chat,chat,advisor,board-exports,.control-plane-owner.lock}; do
       [[ ! -d "$runtime_path" ]] || chmod 700 "$runtime_path" 2>/dev/null || true
       chown 10001:10001 "$runtime_path" 2>/dev/null && continue
       # Without root, slop/runs cannot be looked up once slop itself is right.
@@ -1157,7 +1157,7 @@ step_schema() {
 }
 
 step_apptier() {
-  (( DRY_RUN )) && { step_skipped "would start api, media-worker, slop-worker, auth-login and configured caddy"; return 0; }
+  (( DRY_RUN )) && { step_skipped "would start api, media-worker, slop-worker, auth-login, chat-runner and configured caddy"; return 0; }
   if [[ -z "$OWNER_CUTOVER_DIR" ]]; then
     instance_compose_init
     owner_cutover_prepare || fatal "writer quiescence failed"
@@ -1169,12 +1169,16 @@ step_apptier() {
   info "starting ${services[*]}"
   compose "${up[@]}" "${services[@]}" >&2 ||
     fatal "the API or a worker did not become healthy; check \`docker compose logs api media-worker slop-worker\`"
-  # Optional: without it only "Sign in here" on the Accounts page is missing.
-  local login="" login_up=(up -d)
-  [[ " ${up[*]} " != *" --wait "* ]] || login_up+=(--wait --wait-timeout 120)
+  # Optional: without auth-login only "Sign in here" on the Accounts page is
+  # missing, without chat-runner only the chat.
+  local login="" optional_up=(up -d)
+  [[ " ${up[*]} " != *" --wait "* ]] || optional_up+=(--wait --wait-timeout 120)
   info "starting auth-login"
-  if compose "${login_up[@]}" auth-login >&2; then login=", console sign-in ready"
+  if compose "${optional_up[@]}" auth-login >&2; then login=", console sign-in ready"
   else warn "auth-login did not become healthy; signing in to a provider from the console stays unavailable. \`docker compose logs auth-login\`"; fi
+  info "starting chat-runner"
+  compose "${optional_up[@]}" chat-runner >&2 ||
+    warn "chat-runner did not become healthy; the chat cannot answer until it does. \`docker compose logs chat-runner\`"
   # Provider usage deadlines run inside the API owner.
   step_done "api healthy$login"
 }
@@ -1335,7 +1339,7 @@ run_checks() {
 # ─── doctor ──────────────────────────────────────────────────────────────────
 
 # The API names its own failing checks; the other containers are only visible
-# from here. auth-login is optional, so its absence is a warning.
+# from here. auth-login and chat-runner are optional, so their absence is a warning.
 check_containers() {
   local services service id state level broken=0
   services="$(compose config --services 2>/dev/null)" || { fail "docker compose cannot read the configuration"; return 1; }
@@ -1347,7 +1351,7 @@ check_containers() {
       state="$(docker inspect --format '{{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' "$id" 2>/dev/null || echo unknown)"
     case "$state" in "running healthy"|running) good "container $service"; continue ;; esac
     level=fail
-    if [[ "$service" == auth-login ]]; then level=warn; else broken=1; fi
+    if [[ "$service" == auth-login || "$service" == chat-runner ]]; then level=warn; else broken=1; fi
     "$level" "container $service is $state — \`docker compose logs $service\`, then \`bin/orchestrator start\`"
   done
   return "$broken"

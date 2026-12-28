@@ -1,0 +1,153 @@
+/** Iris Chat: the shapes of docs/chat.md, "Console API". */
+import { z } from 'zod';
+import type { Engine } from '../../util/engine.js';
+
+export const CHAT_ENABLED_FLAG = 'chat_enabled';
+export const RUNNER_PROTOCOL = 1;
+/** One turn may think, search and write for this long. */
+export const TURN_SECONDS = 600;
+/** Answers written at the same time: by everybody, and by one user. */
+export const MAX_RUNS = 6;
+export const MAX_RUNS_PER_USER = 3;
+
+export const TEXT_CHARS = 200_000;
+export const MAX_FILES = 10;
+export const FILE_BYTES = 30 * 1024 * 1024;
+/** What one request to the runner may carry, all files together. */
+export const TURN_FILE_BYTES = 32 * 1024 * 1024;
+export const TEXT_FILE_CHARS = 200_000;
+export const MAX_MEMORIES = 200;
+export const MEMORY_CHARS = 500;
+export const PAGE = 50;
+export const UNSENT_FILE_MS = 24 * 3_600_000;
+
+export interface ChatSelection {
+  engine: Engine;
+  model: string;
+  effort: string | null;
+}
+export type MessageStatus = 'complete' | 'running' | 'stopped' | 'failed' | 'interrupted';
+export interface SearchHit {
+  url: string;
+  title: string;
+}
+export type Part =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; text: string }
+  | { type: 'search'; id: string; query: string; results: SearchHit[] }
+  | { type: 'tool'; id: string; name: string; label: string; state: 'running' | 'ok' | 'failed' };
+export interface FileRef {
+  id: string;
+  name: string;
+  media_type: string;
+  size_bytes: number;
+}
+export interface Usage {
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+}
+export interface TurnError {
+  code: string;
+  message: string;
+}
+/** What `chat_messages.body_enc` holds. */
+export interface MessageBody {
+  parts: Part[];
+  files: FileRef[];
+  usage: Usage | null;
+  error: TurnError | null;
+  /** Addresses of the pages this answer opened and the links they carried (`tools.ts`). */
+  links?: string[];
+}
+export interface MessageView {
+  id: string;
+  parent_id: string | null;
+  role: 'user' | 'assistant';
+  created_at: string;
+  status: MessageStatus;
+  parts: Part[];
+  files: FileRef[];
+  selection: ChatSelection | null;
+  usage: Usage | null;
+  error: TurnError | null;
+  siblings: string[];
+}
+export interface ConversationView {
+  id: string;
+  title: string;
+  selection: ChatSelection | null;
+  pinned: boolean;
+  archived: boolean;
+  created_at: string;
+  updated_at: string;
+  running: boolean;
+}
+export interface RunView {
+  id: string;
+  message_id: string;
+  status: 'running';
+  started_at: string;
+}
+
+const id = z.guid().transform((value) => value.toLowerCase());
+export const selectionSchema = z
+  .object({
+    engine: z.enum(['codex', 'claude', 'grok', 'kimi']),
+    model: z.string().trim().min(1).max(128),
+    effort: z.string().trim().min(1).max(16).nullable().default(null),
+  })
+  .strict();
+export const createSchema = z.object({ id, selection: selectionSchema.nullable().optional() }).strict();
+export const patchSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+    selection: selectionSchema.optional(),
+  })
+  .strict();
+export const sendSchema = z
+  .object({
+    client_message_id: id,
+    parent_id: id.nullable(),
+    text: z.string().max(TEXT_CHARS),
+    files: z.array(id).max(MAX_FILES).default([]),
+    selection: selectionSchema,
+    web_search: z.boolean().default(true),
+  })
+  .strict()
+  .refine((value) => value.text.trim() !== '' || value.files.length > 0, { message: 'Write something or add a file', path: ['text'] });
+export const retrySchema = z
+  .object({ client_message_id: id, selection: selectionSchema, web_search: z.boolean().default(true) })
+  .strict();
+export const branchSchema = z.object({ message_id: id }).strict();
+export const memorySchema = z.object({ text: z.string().trim().min(1).max(MEMORY_CHARS) }).strict();
+export const settingsSchema = z
+  .object({
+    instructions: z.string().max(8000).default(''),
+    memory_enabled: z.boolean().default(true),
+    selection: selectionSchema.nullable().default(null),
+  })
+  .strict();
+export const moduleSchema = z.object({ enabled: z.boolean() }).strict();
+export const listSchema = z
+  .object({
+    archived: z.enum(['0', '1']).default('0'),
+    query: z.string().trim().max(200).default(''),
+    cursor: z.coerce.number().int().min(0).default(0),
+  })
+  .strict();
+export const idSchema = z.object({ id }).passthrough();
+export type SendInput = z.output<typeof sendSchema>;
+export type RetryInput = z.output<typeof retrySchema>;
+export type ChatSettings = z.output<typeof settingsSchema>;
+
+/** A conversation is named by its first question until a model or the user names it. */
+export function firstTitle(text: string, files: readonly FileRef[]): string {
+  const flat = text.replace(/\s+/g, ' ').trim() || files[0]?.name || 'New chat';
+  return flat.length <= 60 ? flat : `${flat.slice(0, 59).trimEnd()}…`;
+}
+export const textOf = (parts: readonly Part[]) =>
+  parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');

@@ -129,6 +129,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 | `admin.read` | yes | yes | yes | yes | yes | yes |
 | `chatty.use` | yes | yes | — | — | — | — |
 | `chatty.manage` | yes | yes | — | — | — | — |
+| `chat.use` | yes | yes | — | — | — | — |
 | `account.self_manage` | yes | yes | yes | yes | yes | yes |
 | `users.read` | yes | yes | yes | yes | yes | yes |
 | `users.manage` | yes | yes | — | — | — | — |
