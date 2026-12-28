@@ -192,6 +192,10 @@ export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
   chatFiles: ["chat.changed"],
   chatMemories: ["chat.changed"],
   chatUserSettings: ["chat.changed"],
+  chatPeers: ["chat.changed"],
+  chatThreads: ["chat.changed"],
+  chatArrivals: ["chat.changed"],
+  chatActions: ["chat.changed"],
   feedbackItems: ["feedback.changed"],
   feedbackPipeline: ["feedback.changed"],
   // Plans (card #2)
@@ -228,6 +232,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "chatty.changed": [["chatty"]],
   "chat.changed": [["chat"]],
   "chat.module": [["chat"]],
+  "chat.action": [["chat"]],
  "host.daemon.changed": [["host-daemons"], ["daemon-sessions"], ["topology"], ["advisor"]],
  "host.daemon.configured": [["host-daemons"]],
  "host.daemon.start_requested": [["host-daemons"], ["daemon-sessions"]],

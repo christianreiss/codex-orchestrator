@@ -1,5 +1,8 @@
 /** What the chat keeps beside the server while the console is open: the phone's pane, and files not yet sent. */
-import type { FileRef } from "#lib/api/chat.ts";
+import type { Action, FileRef } from "#lib/api/chat.ts";
+
+/** What the server answered to a click on a card, until the conversation is read again. */
+export const decisions = $state<Record<string, Action>>({});
 
 export const chatUi = $state({ list: false, memory: false });
 

@@ -21,12 +21,15 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { cn } from "#lib/utils/cn.ts";
   import { attachments, chatUi } from "./state.svelte.ts";
+  import { useUnread } from "./unread.svelte.ts";
 
   const qc = useQueryClient();
   const current = $derived((page.params as { id?: string }).id ?? null);
   const may = $derived($authStore.can("chat.use"));
   const status = createQuery(() => ({ queryKey: chatKeys.status, queryFn: chatApi.status, enabled: may, retry: false }));
   const on = $derived(may && !!status.data?.enabled);
+
+  const unread = useUnread(() => current);
 
   let search = $state("");
   let query = $state("");
@@ -124,6 +127,7 @@
       <h3 class="px-2.5 pb-1 pt-3 text-caption text-muted-foreground" id="chat-group-{group.label}">{group.label}</h3>
       <ul class="space-y-px" aria-labelledby="chat-group-{group.label}">
         {#each group.rows as conversation (conversation.id)}
+          {@const fresh = conversation.unread && !(current === conversation.id && unread.looking)}
           <li class="group/row relative">
             {#if renaming === conversation.id}
               <form onsubmit={(event) => { event.preventDefault(); saveName(conversation); }}>
@@ -134,7 +138,8 @@
               <div class={cn("flex items-center rounded-md transition-colors duration-operator", current === conversation.id ? "bg-card shadow-panel" : "hover:bg-foreground/5")}>
                 <a href={resolve(`chat/${conversation.id}`)} class="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md pl-2.5 text-body outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11" aria-current={current === conversation.id ? "page" : undefined} onclick={close}>
                   {#if conversation.running}<span class="live-dot" aria-hidden="true"></span><span class="sr-only">Answering: </span>{/if}
-                  <span class="min-w-0 truncate">{conversation.title || "New chat"}</span>
+                  <span class={cn("min-w-0 truncate", fresh && "font-semibold")}>{conversation.title || "New chat"}</span>
+                  {#if fresh}<span class="ml-auto h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" data-unread></span><span class="sr-only">, unread</span>{/if}
                 </a>
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 outline-hidden hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:h-11 pointer-coarse:w-11 pointer-coarse:opacity-100" aria-label={`Options for ${conversation.title || "New chat"}`}><Ellipsis class="h-4 w-4" aria-hidden="true" /></DropdownMenu.Trigger>

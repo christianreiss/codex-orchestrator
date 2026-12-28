@@ -19,6 +19,9 @@
   import { PRODUCT_NAME } from "#lib/product.ts";
   import ChatComposer from "./ChatComposer.svelte";
   import ChatMessage from "./ChatMessage.svelte";
+  import { mergeActions } from "#lib/chat/actions.ts";
+  import { agentLine, waitingLine } from "#lib/chat/agents.ts";
+  import { useUnread } from "./unread.svelte.ts";
   import { reasonText } from "./text.ts";
   import { chatUi } from "./state.svelte.ts";
 
@@ -84,9 +87,36 @@
     const stored = id ? detail.data?.messages ?? [] : [];
     if (!run) return stored;
     const parts = live?.run === run.id && live.state.lastId > 0 ? live.state.parts.filter(Boolean) : null;
-    return stored.map((m) => (m.id === run.message_id ? { ...m, status: "running", parts: parts ?? m.parts } : m));
+    // A card decided while the answer is still written is newer in the stored message than in the stream.
+    return stored.map((m) => (m.id === run.message_id ? { ...m, status: "running", parts: parts ? mergeActions(parts, m.parts) : m.parts } : m));
   });
   const switched = $derived(!!live?.state.account && live.run === runId);
+
+  // --- what arrives by itself ----------------------------------------------
+  const unread = useUnread(() => id);
+  const waiting = $derived(!run && conversation?.waiting_for.length ? waitingLine(conversation.waiting_for) : "");
+  let known: string | null = null;
+  $effect(() => {
+    if (!detail.data) return;
+    const last = detail.data.messages.findLast((m) => m.role === "agent");
+    if (known !== null && last && last.id !== known) announce = agentLine(last.from);
+    known = last?.id ?? "";
+  });
+  /** Opened or arrived while somebody looks: the server is told once. */
+  let telling = false;
+  $effect(() => {
+    if (!id || !conversation?.unread || !unread.looking || telling) return;
+    const at = id;
+    telling = true;
+    void chatApi.seen(at)
+      .then(async () => {
+        qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => old && { ...old, conversation: { ...old.conversation, unread: false } });
+        await qc.invalidateQueries({ queryKey: chatKeys.lists });
+        telling = false;
+      })
+      // Refused or unreachable: the next look or the next change tries again.
+      .catch(() => setTimeout(() => (telling = false), 10_000));
+  });
 
   // --- who answers -------------------------------------------------------
   let picked = $state<Selection | null>(null);
@@ -130,7 +160,7 @@
         const kept = old?.messages ?? [];
         const cut = kept.findIndex((m) => m.parent_id === parent);
         return {
-          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true },
+          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [] },
           messages: [...(cut < 0 ? kept : kept.slice(0, cut)), sent.message, sent.answer],
           run: sent.run,
         };
@@ -228,7 +258,7 @@
   const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes("Files");
 </script>
 
-<svelte:head><title>{title} · {PRODUCT_NAME}</title></svelte:head>
+<svelte:head><title>{unread.count ? `(${unread.count}) ` : ""}{title} · {PRODUCT_NAME}</title></svelte:head>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -- dropping files is a shortcut; the Attach button does the same -->
 <div class="relative flex h-full min-h-0 min-w-0 flex-col"
@@ -271,6 +301,7 @@
           {#each messages as message, i (message.id)}
             <ChatMessage {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} />
           {/each}
+          {#if waiting}<p class="text-body-sm text-muted-foreground" role="status">{waiting}</p>{/if}
           {#if switched}<p class="text-body-sm text-muted-foreground" role="status">The account reached its limit; another one answers.</p>{/if}
           {#if run && connection === "reconnecting"}<p class="text-body-sm text-muted-foreground" role="status">Reconnecting…</p>{/if}
         </div>

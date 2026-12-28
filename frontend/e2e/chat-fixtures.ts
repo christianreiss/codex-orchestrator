@@ -4,7 +4,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import type { ChatStatus, Conversation, ConversationDetail, Message, Part, Selection } from "../src/lib/api/chat";
+import type { Action, AgentRef, ChatStatus, Conversation, ConversationDetail, Message, Part, Selection } from "../src/lib/api/chat";
 
 export const CHAT_ID = "11111111-1111-4111-8111-111111111111";
 export const OTHER_ID = "22222222-2222-4222-8222-222222222222";
@@ -27,15 +27,15 @@ export const STATUS: ChatStatus = {
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 export const conversation = (id: string, title: string, extra: Partial<Conversation> = {}): Conversation => ({
-  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, ...extra,
+  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, unread: false, waiting_for: [], ...extra,
 });
 export const userMessage = (id: string, parent: string | null, text: string, extra: Partial<Message> = {}): Message => ({
-  id, parent_id: parent, role: "user", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id], ...extra,
+  id, parent_id: parent, role: "user", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id], from: null, ...extra,
 });
 export const answerMessage = (id: string, parent: string, parts: Part[], extra: Partial<Message> = {}): Message => ({
   id, parent_id: parent, role: "assistant", created_at: ago(0), status: "complete", parts, files: [],
   selection: { engine: "claude", model: "claude-sonnet", effort: "medium" },
-  usage: { input_tokens: 1234, output_tokens: 321, cache_read_tokens: 1000, cache_write_tokens: null }, error: null, siblings: [id], ...extra,
+  usage: { input_tokens: 1234, output_tokens: 321, cache_read_tokens: 1000, cache_write_tokens: null }, error: null, siblings: [id], from: null, ...extra,
 });
 
 export const ANSWER_TEXT = [
@@ -87,6 +87,15 @@ export const MEMORIES = { memories: [
 ] };
 export const SETTINGS = { instructions: "Answer briefly.", memory_enabled: true, selection: null as Selection | null };
 
+export const agentMessage = (id: string, parent: string | null, text: string, from: Partial<AgentRef> = {}): Message => ({
+  id, parent_id: parent, role: "agent", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id],
+  from: { address: "agent:sabina", name: "Sabina", engine: "claude", kind: "reply", status: null, ...from },
+});
+export const action = (extra: Partial<Action> = {}): Action => ({
+  id: "act-1", kind: "request_work", title: "Give Sabina a task", detail: [{ label: "Agent", value: "Sabina" }, { label: "Host", value: "web01.example.org" }],
+  text: "Check why the backup on web01 failed last night and report the cause.", confirm: "Send task", state: "pending", result: null, ...extra,
+});
+
 export function chatFixture(pathname: string): unknown {
   if (pathname === "/admin/chat/status") return STATUS;
   if (pathname === "/admin/chat/conversations") return { conversations: LIST, next_cursor: null };
@@ -105,6 +114,8 @@ export interface ChatServer {
   calls: Array<{ method: string; path: string; body: any }>;
   /** `Last-Event-ID` of every request for a live answer. */
   streams: Array<string | null>;
+  /** What deciding a card ends in; `failed` for a card the server could not carry out. */
+  outcome: "done" | "failed";
   /** Answers the next (or the waiting) request for the live answer with these events. */
   feed: (body: string) => Promise<void>;
   /** Forgets the requests of a page that is about to be left, so `feed` cannot answer one nobody reads. */
@@ -120,6 +131,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     status: initial.status ?? STATUS,
     details: structuredClone(initial.details ?? { [CHAT_ID]: DETAIL }),
     calls: [],
+    outcome: "done",
     streams: [],
     leave: () => { waiting.length = 0; },
     async feed(body) {
@@ -168,6 +180,19 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
       server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null }), messages: [], run: null };
       return ok(server.details[body.id].conversation);
     }
+    const decision = /^\/actions\/([^/]+)\/decision$/.exec(path);
+    if (decision) {
+      for (const detail of Object.values(server.details)) for (const message of detail.messages) for (const part of message.parts) {
+        if (part.type !== "action" || part.action.id !== decision[1]) continue;
+        // Only the first decision counts.
+        if (part.action.state === "pending") {
+          part.action.state = body.approve ? server.outcome : "declined";
+          part.action.result = !body.approve ? null : server.outcome === "done" ? "Sabina has the task." : "Sabina is not running any more.";
+        }
+        return ok(part.action);
+      }
+      return fail(404, "not_found", "Not found");
+    }
     const match = /^\/conversations\/([^/]+)(\/.*)?$/.exec(path);
     if (match) {
       const detail = server.details[match[1]];
@@ -201,6 +226,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
         detail.run = run;
         return ok({ answer: reply, run }, 202);
       }
+      if (rest === "/seen") { detail.conversation.unread = false; return ok({}); }
       if (rest === "/branch") {
         const index = detail.messages.findIndex((m) => m.siblings.includes(body.message_id));
         const current = detail.messages[index];
