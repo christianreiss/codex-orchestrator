@@ -1,10 +1,12 @@
 <!-- The mark of the console (frontend/static/favicon.svg). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-<group android:scaleX="2.3" android:scaleY="2.3" android:translateX="17.028" android:translateY="17.200">
-<path android:strokeColor="#FFFFFF" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9,16h4.25c2.9,0 3.55,-6 6.5,-6H23"/>
-<path android:strokeColor="#FFFFFF" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M13.25,16c2.9,0 3.55,6 6.5,6H23"/>
-<path android:fillColor="#FFFFFF" android:pathData="M9,12.8L12.2,16L9,19.2L5.8,16Z"/>
-<path android:fillColor="#FFFFFF" android:pathData="M21.65,10a2.35,2.35 0,1 1,4.7 0a2.35,2.35 0,1 1,-4.7 0Z"/>
-<path android:fillColor="#FFFFFF" android:pathData="M21.65,22a2.35,2.35 0,1 1,4.7 0a2.35,2.35 0,1 1,-4.7 0Z"/>
+<group android:scaleX="2.3" android:scaleY="2.3" android:translateX="17.2" android:translateY="16.74">
+<path android:strokeColor="#FF5468" android:strokeWidth="1.5" android:pathData="M4.32,18a11.68,11.68 0,0 1,23.36 0"/>
+<path android:strokeColor="#FFB02E" android:strokeWidth="1.5" android:pathData="M5.76,18a10.24,10.24 0,0 1,20.48 0"/>
+<path android:strokeColor="#2FD98B" android:strokeWidth="1.5" android:pathData="M7.2,18a8.8,8.8 0,0 1,17.6 0"/>
+<path android:strokeColor="#3D9BFF" android:strokeWidth="1.5" android:pathData="M8.64,18a7.36,7.36 0,0 1,14.72 0"/>
+<path android:strokeColor="#8F62FF" android:strokeWidth="1.5" android:pathData="M10.08,18a5.92,5.92 0,0 1,11.84 0"/>
+<path android:fillColor="#FFFFFF" android:pathData="M13.3,17.3a2.7,2.7 0,1 1,5.4 0a2.7,2.7 0,1 1,-5.4 0Z"/>
+<path android:strokeColor="#FFFFFF" android:strokeWidth="2.3" android:strokeLineCap="round" android:pathData="M9.6,23a9,9 0,0 0,12.8 0"/>
 </group>
 </vector>

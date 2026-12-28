@@ -531,6 +531,7 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.1.3 (2026-12-28) wears the Iris mark: launcher icon, themed icon, splash screen and start of the pairing.
 - 1.1.2 (2026-12-28) carries the product's new name, Iris. Same package and signing key: it installs over 1.1.1 and keeps the
   pairing.
 - 1.1.1 (2026-12-28) makes Accounts one list for one look: a large percentage and one bar per account, drain and pause as

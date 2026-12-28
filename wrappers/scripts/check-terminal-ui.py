@@ -99,9 +99,11 @@ def verify(output, width, mode):
             continue
         assert visible_width(line) <= width, f"line {index} exceeds {width} columns: {line!r}"
     lines = plain.splitlines()
-    if lines and lines[0].startswith("╭"):
-        frame_width = visible_width(lines[0])
-        for line in lines:
+    # A launch draws the Iris mark above its card when both fit the window.
+    first = next((index for index, line in enumerate(lines) if line.startswith("╭")), None)
+    if first is not None and (first == 0 or not lines[0]):
+        frame_width = visible_width(lines[first])
+        for line in lines[first:]:
             assert visible_width(line) == frame_width, f"misaligned frame edge: {line!r}"
     if mode in ("minimal", "dumb", "pipe", "no-color") or width < 40:
         assert "\x1b" not in output, "ANSI in a plain destination"

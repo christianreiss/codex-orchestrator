@@ -7,7 +7,7 @@
     "Dockerfile", "api/", "docs/contracts/", "frontend/", "public/admin/", "scripts/slop-grep.sh"
   ],
   "wrappers": [
-    "docs/contracts/", "wrappers/"
+    "docs/contracts/", "frontend/static/favicon.svg", "wrappers/"
   ],
   "images": [
     ".dockerignore", "Dockerfile", "README.md", "api/", "docs/", "frontend/", "public/", "runner/README.md", "scripts/smoke-image.sh", "wrappers/README.md"

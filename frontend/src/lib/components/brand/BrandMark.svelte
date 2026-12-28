@@ -5,35 +5,26 @@
 </script>
 
 <!--
-  Switchyard: one source forks into the engines it serves. One ink on the accent, like every primary
-  mark of the console. Keep the path/circle geometry aligned with static/favicon.svg and
-  public/admin/error-logo.svg; brand-mark.test.ts pins the shared silhouette.
+  Iris: a rainbow over a bright pupil, with a lower lid. The five bands are the mark's own colours,
+  neither a status nor an engine (DESIGN.md, BRAND-1), on the same dark tile in both themes. Keep the
+  drawing aligned with static/favicon.svg and public/admin/error-logo.svg; brand-mark.test.ts pins it.
 -->
 <span
-  data-brand-mark="switchyard"
+  data-brand-mark="iris"
   class={cn(
-    "relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[28%] bg-primary text-primary-foreground", // slop-ok: the mark keeps its shape at every size
+    "relative inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[28%]", // slop-ok: the mark keeps its shape at every size
     className,
   )}
   aria-hidden="true"
 >
   <svg viewBox="0 0 32 32" class="h-full w-full" fill="none" focusable="false">
-    <path
-      d="M9 16h4.25c2.9 0 3.55-6 6.5-6H23"
-      stroke="currentColor"
-      stroke-width="2.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    />
-    <path
-      d="M13.25 16c2.9 0 3.55 6 6.5 6H23"
-      stroke="currentColor"
-      stroke-width="2.5"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    />
-    <path d="M9 12.8 12.2 16 9 19.2 5.8 16Z" fill="currentColor" />
-    <circle cx="24" cy="10" r="2.35" fill="currentColor" />
-    <circle cx="24" cy="22" r="2.35" fill="currentColor" />
+    <rect width="32" height="32" fill="#0F141B" /> <!-- slop-ok: the mark's own colours -->
+    <path d="M4.32 18a11.68 11.68 0 0 1 23.36 0" stroke="#FF5468" stroke-width="1.5" /> <!-- slop-ok -->
+    <path d="M5.76 18a10.24 10.24 0 0 1 20.48 0" stroke="#FFB02E" stroke-width="1.5" /> <!-- slop-ok -->
+    <path d="M7.2 18a8.8 8.8 0 0 1 17.6 0" stroke="#2FD98B" stroke-width="1.5" /> <!-- slop-ok -->
+    <path d="M8.64 18a7.36 7.36 0 0 1 14.72 0" stroke="#3D9BFF" stroke-width="1.5" /> <!-- slop-ok -->
+    <path d="M10.08 18a5.92 5.92 0 0 1 11.84 0" stroke="#8F62FF" stroke-width="1.5" /> <!-- slop-ok -->
+    <circle cx="16" cy="17.3" r="2.7" fill="#fff" /> <!-- slop-ok -->
+    <path d="M9.6 23a9 9 0 0 0 12.8 0" stroke="#fff" stroke-width="2.3" stroke-linecap="round" /> <!-- slop-ok -->
   </svg>
 </span>

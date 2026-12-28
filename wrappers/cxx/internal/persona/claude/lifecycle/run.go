@@ -519,6 +519,7 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		bootPrinted = true
 		if !opts.SkipBoot {
 			state.Launch = launchInfo
+			state.Logo = !opts.SyncOnly
 			launchcard.AddDaemon(&state.Launch, daemonStatus)
 			if !opts.SyncOnly {
 				launchcard.AddCommunicator(&state.Launch, commStats)
