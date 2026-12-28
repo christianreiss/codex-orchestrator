@@ -83,11 +83,14 @@ services:
       DATA_ROOT: /app/storage
     volumes:
       - ${DATA_ROOT:-/var/docker_data/codex-auth.example.com}/store:/app/storage
+      # The browser's host socket; empty while the browser profile is off.
+      - browser_run:/run/neo
     # auth_login is shared with the auth-login sidecar only (console sign-in),
-    # chat with chat-runner only.
+    # browser with the browser container only, chat with chat-runner only.
     networks:
       - codex_auth
       - auth_login
+      - browser
       - chat
     read_only: true
     tmpfs:
@@ -331,6 +334,55 @@ services:
       - codex_auth
     restart: unless-stopped
 
+  # The fleet's browser (opt-in: bin/install.sh browser on, docs/browser.md).
+  # BrowserOS Neo, unchanged from upstream, AGPL-3.0-or-later. It opens foreign
+  # websites with real logins, so it shares a network with the API alone (not
+  # MySQL, not the runners) and publishes no port. Its MCP port has no login of
+  # its own; that network is the lock. Move tag and digest together.
+  browser:
+    logging: *bounded-logging
+    profiles: ["browser"]
+    image: ghcr.io/browseros-ai/neo-sdk:0.53.0.1-f37711999@sha256:f636be31354857022663d658b745afe3104c66da3091d3efb52741696da97a9a
+    environment:
+      TZ: ${BROWSER_TZ:-}
+      # Neo runs as 10002, never as the API's user. The group is the API's: it
+      # opens the host socket and lets Neo read its token and the agents' files.
+      PUID: "10002"
+      PGID: "10001"
+      NEO_HOST_GID: "10001"
+      CLAW_HOST_TOKEN_FILE: /run/iris/host-token
+      # Chromium's own sandbox. bin/install.sh browser on proves it works here.
+      NEO_SANDBOX: "true"
+      # Admits the API's container; the network keeps everybody else out.
+      NEO_MCP_REMOTE: "true"
+      NEO_SLIMVIEWER: "0"
+      # Never restore old tabs with typed values; logins stay.
+      NEO_CLEAR_SESSIONS: "true"
+      # Empty turns the CAPTCHA solvers off: the image carries upstream's keys.
+      BROWSEROS_CAPSOLVER_API_KEY_FILE: ""
+      BROWSEROS_2CAPTCHA_API_KEY_FILE: ""
+    volumes:
+      - ${DATA_ROOT:-/var/docker_data/codex-auth.example.com}/browser:/data
+      - ${DATA_ROOT:-/var/docker_data/codex-auth.example.com}/store/browser:/run/iris:ro
+      - browser_run:/run/neo
+      - ./browser/settings.json:/etc/neo/settings.json:ro
+    networks:
+      - browser
+    shm_size: 1g
+    # At the limit a tab dies, not the server.
+    mem_limit: ${BROWSER_MEMORY:-4g}
+    cpus: ${BROWSER_CPUS:-2}
+    pids_limit: 2048
+    cap_drop: [ALL]
+    # The entrypoint starts as root, takes over /data and drops to 10002.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+      # Docker's default profile plus chroot, clone and unshare for that sandbox.
+      - seccomp=./browser/seccomp.json
+    stop_grace_period: 30s
+    restart: unless-stopped
+
   caddy:
     logging: *bounded-logging
     profiles: ["caddy"]
@@ -367,6 +419,7 @@ volumes:
   caddy_config:
   advisor_home:
   advisor_work:
+  browser_run:
   chat_sessions:
 
 networks:
@@ -384,6 +437,13 @@ networks:
       config:
         - subnet: ${AUTH_LOGIN_SUBNET:-172.31.250.0/24}
           gateway: ${AUTH_LOGIN_GATEWAY:-172.31.250.1}
+  # api <-> browser only, outside the runner bypass networks for the same reason.
+  browser:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${BROWSER_SUBNET:-172.31.251.0/24}
+          gateway: ${BROWSER_GATEWAY:-172.31.251.1}
   # api <-> chat-runner only.
   chat:
     driver: bridge

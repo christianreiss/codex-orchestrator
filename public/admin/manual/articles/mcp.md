@@ -249,7 +249,7 @@ Each entry supports the following fields:
 
 | Field | Type | Description |
 |---|---|---|
-| `name` | string | Server identifier. Reserved names — `cdx`, `codex-memory`, `codex-orchestrator` on every host, `clx` and `cgx` additionally on Claude and Grok hosts, `browseros` on Codex hosts with the BrowserOS MCP toggle on, and `cxx-agent` while the Agent Messaging fleet switch is on — are filtered out at render time to avoid colliding with managed entries. |
+| `name` | string | Server identifier. Reserved names — `cdx`, `codex-memory`, `codex-orchestrator` on every host, `clx` and `cgx` additionally on Claude and Grok hosts, and `cxx-agent` while the Agent Messaging fleet switch is on — are filtered out at render time to avoid colliding with managed entries. |
 | `command` | string | Executable to launch (stdio transport). |
 | `args` | array | Arguments to pass to `command`. |
 | `url` | string | HTTP/SSE endpoint URL (HTTP transport). Use instead of `command`. |
@@ -260,7 +260,7 @@ Each entry supports the following fields:
 | `startup_timeout_sec` | int | Seconds to wait for the server process to become ready. |
 | `tool_timeout_sec` | int | Per-tool-call timeout in seconds. |
 
-The console has no editor for MCP servers. To add or change an entry, `POST` the full `settings` object, including the existing `mcp_servers` array, to `/admin/config/store` (Codex engine), `/admin/claude/config/store` (Claude engine), `/admin/grok/config/store` (Grok engine) or `/admin/kimi/config/store` (Kimi engine). The page of a host only has the **BrowserOS MCP** setting (`browseros_mcp_enabled`), not a server list.
+The console has no editor for MCP servers. To add or change an entry, `POST` the full `settings` object, including the existing `mcp_servers` array, to `/admin/config/store` (Codex engine), `/admin/claude/config/store` (Claude engine), `/admin/grok/config/store` (Grok engine) or `/admin/kimi/config/store` (Kimi engine).
 
 ### Managed server injection
 
@@ -278,10 +278,6 @@ Injection is skipped entirely when:
 - `baseUrl` or `apiKey` are not available for that host.
 
 `orchestrator_mcp_enabled` defaults to `true` and, like `mcp_servers`, has no control in the console.
-
-**BrowserOS entry**
-
-When a Codex host has `browserosMcpEnabled=1`, a second entry named `browseros` pointing to `http://127.0.0.1:9000/mcp` is also injected. This is the **BrowserOS MCP** setting on the page of a host.
 
 **Agent Messaging entry (`cxx-agent`)**
 

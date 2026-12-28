@@ -138,7 +138,6 @@ export const PRE_MATRIX_ROUTES: ReadonlySet<string> = new Set([
   'POST /admin/config/store',
   'POST /admin/hosts/:id/agents-version',
   'POST /admin/hosts/:id/auto-update',
-  'POST /admin/hosts/:id/browseros-mcp',
   'POST /admin/hosts/:id/claude-version',
   'POST /admin/hosts/:id/codex-version',
   'POST /admin/hosts/:id/curl-insecure',

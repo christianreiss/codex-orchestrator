@@ -96,6 +96,9 @@ GET /admin/auth/status
 GET /admin/authorization
 GET /admin/auto-update
 GET /admin/board/exports/:id/download
+GET /admin/browser/display
+GET /admin/browser/state
+GET /admin/browser/tasks
 GET /admin/cdx-silent
 GET /admin/chat/conversations
 GET /admin/chat/conversations/:id
@@ -375,6 +378,9 @@ HEAD /admin/auth/status
 HEAD /admin/authorization
 HEAD /admin/auto-update
 HEAD /admin/board/exports/:id/download
+HEAD /admin/browser/display
+HEAD /admin/browser/state
+HEAD /admin/browser/tasks
 HEAD /admin/cdx-silent
 HEAD /admin/chat/conversations
 HEAD /admin/chat/conversations/:id
@@ -707,6 +713,9 @@ POST /admin/auto-update
 POST /admin/board/op/manage/:name
 POST /admin/board/op/participate/:name
 POST /admin/board/op/read/:name
+POST /admin/browser/takeovers
+POST /admin/browser/takeovers/:id/release
+POST /admin/browser/tasks/:id/close
 POST /admin/cdx-silent
 POST /admin/chat/actions/:id/decision
 POST /admin/chat/conversations
@@ -775,7 +784,7 @@ POST /admin/guidance/messaging-inline
 POST /admin/host-spawn/state
 POST /admin/hosts/:id/agents-version
 POST /admin/hosts/:id/auto-update
-POST /admin/hosts/:id/browseros-mcp
+POST /admin/hosts/:id/browser
 POST /admin/hosts/:id/claude-version
 POST /admin/hosts/:id/codex-version
 POST /admin/hosts/:id/curl-insecure
@@ -1129,6 +1138,7 @@ POST /v1/completions
 POST /v1/embeddings
 POST /v1/responses
 PUT /admin/accounts/:id/quota-policy
+PUT /admin/browser/state
 PUT /admin/chat/module
 PUT /admin/chat/settings
 PUT /admin/chatty/selection

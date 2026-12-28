@@ -50,8 +50,8 @@ export interface GuidanceSwitches {
   advisor: boolean;
   /** System Spawn: a VIP host with the fleet switch on. */
   vip: boolean;
-  /** BrowserOS: a Codex host capability. */
-  browseros: boolean;
+  /** The built-in browser: fleet switch and host switch both on. */
+  browser: boolean;
   tiers: boolean;
   subagent: boolean;
   apiKeys: boolean;
@@ -71,16 +71,16 @@ export interface GuidanceProfile {
 
 const PRODUCTION: GuidanceSwitches = {
   mcp: true, skills: true, messaging: true, projects: true, workflows: true, plans: false, board: false,
-  director: true, transfers: true, secrets: true, feedback: true, advisor: true, vip: false, browseros: false,
+  director: true, transfers: true, secrets: true, feedback: true, advisor: true, vip: false, browser: false,
   tiers: true, subagent: true, apiKeys: true,
 };
 const off = (o: Partial<GuidanceSwitches>): GuidanceSwitches => ({ ...PRODUCTION, ...o });
 
 export const GUIDANCE_PROFILES: readonly GuidanceProfile[] = [
   { id: 'fleet', label: 'Production host: every stored switch on, not VIP', production: true, budget: true, switches: PRODUCTION },
-  { id: 'fleet-vip', label: 'Production VIP host: adds System Spawn (and BrowserOS on Codex)', production: true, budget: true, switches: off({ vip: true, browseros: true }) },
-  { id: 'all-on', label: 'Every switch on, Plans and the project board included', production: false, budget: true, switches: off({ vip: true, browseros: true, plans: true, board: true }) },
-  { id: 'all-on-standard', label: 'As `all-on`, at the Standard posture a fresh install starts with', production: false, budget: true, preset: 'standard', switches: off({ vip: true, browseros: true, plans: true, board: true }) },
+  { id: 'fleet-vip', label: 'Production VIP host: adds System Spawn', production: true, budget: true, switches: off({ vip: true }) },
+  { id: 'all-on', label: 'Every switch on, Plans, the project board and the browser included', production: false, budget: true, switches: off({ vip: true, browser: true, plans: true, board: true }) },
+  { id: 'all-on-standard', label: 'As `all-on`, at the Standard posture a fresh install starts with', production: false, budget: true, preset: 'standard', switches: off({ vip: true, browser: true, plans: true, board: true }) },
   { id: 'messaging-off', label: 'Synthetic: Agent Messaging off (takes Advisor, Workflows and Plans with it)', production: false, budget: false, switches: off({ messaging: false }) },
   { id: 'plain', label: 'Synthetic: no Projects, Workflows, Advisor or Feedback', production: false, budget: false, switches: off({ projects: false, workflows: false, advisor: false, feedback: false }) },
   { id: 'solo', label: 'Synthetic: also no messaging, Director or transfers', production: false, budget: false, switches: off({ messaging: false, director: false, transfers: false, projects: false, workflows: false, advisor: false, feedback: false }) },
@@ -125,7 +125,7 @@ export function profileContext(engine: Engine, s: GuidanceSwitches, table: Model
     slopJobs: on(),
     projectChangelog: on(),
     projectBoard: s.board ? on() : no('project_board_disabled'),
-    browseros: engine === ENGINE_CODEX && mcp && s.browseros ? on() : no(engine === ENGINE_CODEX ? 'host_disabled' : 'unsupported_engine'),
+    browser: mcp && s.browser ? on() : no('browser_disabled'),
     secrets: mcp && s.secrets ? on(177) : no('secrets_disabled'),
     apiKeysInChat: s.apiKeys ? on() : no('disabled'),
     agentMessaging: s.messaging ? on() : no('master_disabled'),

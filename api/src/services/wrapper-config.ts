@@ -107,7 +107,6 @@ export interface WrapperConfigPayload {
     id: number;
     fqdn: string;
     secure: boolean;
-    browseros_mcp_enabled?: boolean;
     /** The wrapper shows its model picker before an interactive launch; absent when off. */
     launch_picker?: true;
     engines: string;
@@ -607,7 +606,6 @@ if (engine === 'kimi') {
         id: host.id,
         fqdn: host.fqdn,
         secure: Boolean(host.secure),
-        browseros_mcp_enabled: Boolean(host.browserosMcpEnabled),
         // Absent when off, so hosts that never turn it on keep their config fingerprint.
         ...(launchPicker ? { launch_picker: true as const } : {}),
         engines: host.engines,

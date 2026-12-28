@@ -417,7 +417,7 @@ test("desktop shell lists every destination by name, keeps settings in one menu,
     ["Overview", "/admin/dashboard"], ["Agents", "/admin/agents"], ["Projects", "/admin/projects"], ["Hosts", "/admin/hosts"], ["Accounts", "/admin/accounts"],
   ];
   const groups: Array<[string, Array<[string, string]>]> = [
-    ["Automation", [["Workflows", "/admin/workflows"], ["Plans", "/admin/plans"], ["Wake-ups", "/admin/schedules"]]],
+    ["Automation", [["Workflows", "/admin/workflows"], ["Plans", "/admin/plans"], ["Wake-ups", "/admin/schedules"], ["Browser", "/admin/browser"]]],
     ["Between agents", [["Messaging", "/admin/agent-messaging"], ["Git merges", "/admin/git-director"], ["Shared files", "/admin/transfers"], ["Advisor", "/admin/advisor"]]],
     ["Knowledge", [["Library", "/admin/library"], ["Secrets", "/admin/secrets"]]],
     ["System", [["Activity", "/admin/activity"], ["Feedback", "/admin/reports"], ["Settings", "/admin/settings"]]],
@@ -1525,7 +1525,7 @@ test("failed initial auth status preserves the route instead of opening setup", 
 test("daily navigation reaches every page by its name on desktop, in the folded sidebar and on a phone", async ({ page }, info) => {
   await page.goto("/admin/dashboard");
   const primary = page.getByRole("navigation", { name: "Primary navigation" });
-  for (const name of ["Overview", "Agents", "Projects", "Hosts", "Accounts", "Chat", "Workflows", "Wake-ups", "Messaging", "Git merges", "Shared files", "Library", "Secrets", "Activity", "Feedback", "Settings"]) {
+  for (const name of ["Overview", "Agents", "Projects", "Hosts", "Accounts", "Chat", "Workflows", "Wake-ups", "Browser", "Messaging", "Git merges", "Shared files", "Library", "Secrets", "Activity", "Feedback", "Settings"]) {
     await expect(primary.getByRole("link", { name, exact: true })).toBeVisible();
   }
   await page.screenshot({ path: info.outputPath("workspace-desktop.png") });
@@ -1566,7 +1566,7 @@ test("daily navigation reaches every page by its name on desktop, in the folded 
   await page.screenshot({ path: info.outputPath("workspace-mobile-menu.png") });
   // The menu lists what the tab bar does not, under the sidebar's own headings.
   const sheet = page.getByRole("dialog", { name: "Navigation" });
-  await expect(sheet.getByRole("region", { name: "Automation" }).getByRole("link")).toHaveCount(3);
+  await expect(sheet.getByRole("region", { name: "Automation" }).getByRole("link")).toHaveCount(4);
   await expect(sheet.getByRole("region", { name: "Between agents" }).getByRole("link")).toHaveCount(4);
   await expect(sheet.getByRole("region", { name: "System" }).getByRole("link", { name: /^Settings/ })).toBeVisible();
   await expect(sheet.getByRole("link", { name: "Overview", exact: true })).toHaveCount(0);

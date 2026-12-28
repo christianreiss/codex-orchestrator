@@ -3,7 +3,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { ReadOnly, SettingsGroup, SettingsRow } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { createAgentsVersionMutation, createBrowserOsMcpToggleMutation, createLaunchPickerMutation, hostEngines } from "#lib/api/hosts.ts";
+  import { createAgentsVersionMutation, createBrowserAccessMutation, createLaunchPickerMutation, hostEngines } from "#lib/api/hosts.ts";
   import type { HostDetail, HostDetailResponse } from "#lib/api/types.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { runQuiet } from "./actions";
@@ -17,7 +17,7 @@
 
   const qc = useQueryClient();
   const picker = createLaunchPickerMutation(qc);
-  const browserOs = createBrowserOsMcpToggleMutation(qc);
+  const browserAccess = createBrowserAccessMutation(qc);
   const agentsVersion = createAgentsVersionMutation(qc);
   const canManage = $derived($authStore.can("hosts.manage"));
 </script>
@@ -35,6 +35,6 @@
   <HostChoice label="Model picker at the start" description="A bare start in a terminal asks first." value={host.launch_picker_override} fleet={overview?.launch_picker_enabled} disabled={!canManage} save={(value) => picker.mutateAsync({ id, value })}>
     {#snippet info()}<p>Needs cxx 1.1.1; applies after the next sync.</p>{/snippet}
   </HostChoice>
-  <HostToggle label="BrowserOS MCP" description="Agents here can use the BrowserOS browser." checked={host.browseros_mcp_enabled} disabled={!canManage} save={(value) => browserOs.mutateAsync({ id, value })} />
+  <HostToggle label="Browser" description="Agents here may use the fleet's browser while it is on." checked={host.browser_access} disabled={!canManage} save={(value) => browserAccess.mutateAsync({ id, value })} />
   <HostOutputFilter {id} engines={hostEngines(host)} />
 </SettingsGroup>

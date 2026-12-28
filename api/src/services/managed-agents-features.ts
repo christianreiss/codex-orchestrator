@@ -1,5 +1,5 @@
 import { AUTHENTICATED_PEER_GUIDANCE, SERVER_MESSAGE_GUIDANCE } from './agent-messaging-guidance.js';
-import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINES, type Engine } from '../util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINES, type Engine } from '../util/engine.js';
 import { buildManagedMemoryBlock, MANAGED_MEMORY_HEADING } from './managed-agents-memory.js';
 import { HISTORIC_MANAGED_MEMORY_BLOCKS } from './managed-agents-memory-legacy.js';
 import { API_KEYS_IN_CHAT_GUIDANCE } from './api-keys-in-chat.js';
@@ -56,7 +56,8 @@ export interface ManagedAgentFeatureContext {
   projectChangelog?: ManagedFeatureState;
   /** Project board fleet switch (`project_board_enabled`); its guidance rides in the Projects section. Absent counts as on. */
   projectBoard?: ManagedFeatureState;
-  browseros: ManagedFeatureState;
+  /** The built-in browser: the fleet switch and the host's own one (docs/browser.md). */
+  browser: ManagedFeatureState;
   secrets: ManagedFeatureState;
   apiKeysInChat: ManagedFeatureState;
   agentMessaging: ManagedFeatureState;
@@ -107,7 +108,7 @@ export interface ManagedAgentFeatureSections {
   /** Compatibility alias for clients that consumed the former memory block. */
   memory_routing: ManagedAgentFeatureSection;
   projects: ManagedAgentFeatureSection;
-  browseros: ManagedAgentFeatureSection;
+  browser: ManagedAgentFeatureSection;
   secrets: ManagedAgentFeatureSection;
   api_keys_in_chat: ManagedAgentFeatureSection;
   host_spawn?: ManagedAgentFeatureSection;
@@ -150,7 +151,7 @@ const FEATURE_SECTION_LABELS: Partial<Record<keyof ManagedAgentFeatureSections, 
   skills: 'Skills (host capability)',
   memories: 'Memory (host capability)',
   projects: 'Projects / CoCo (host capability)',
-  browseros: 'BrowserOS (host capability)',
+  browser: 'Browser (fleet setting)',
   secrets: 'Secrets (host capability)',
   api_keys_in_chat: 'API keys in chat (fleet setting)',
   // A fleet setting, not a host capability: there is deliberately no per-host
@@ -413,13 +414,15 @@ Read \`project_summary\` for the active project first, then relevant memories an
   );
 }
 
-function browserOsSection(context: ManagedAgentFeatureContext): RenderedSection | null {
-  if (!context.browseros.enabled || context.engine !== ENGINE_CODEX) return null;
+/** One text for all four engines: the tools are fleet MCP tools, not an engine's own. */
+function browserSection(context: ManagedAgentFeatureContext): RenderedSection | null {
+  if (!context.browser.enabled) return null;
   return present(
-    context.browseros,
-    `## BrowserOS
+    context.browser,
+    `## Browser
 
-Use this Codex host's local BrowserOS MCP tools for interactive browser automation or live page inspection.`,
+For work on websites use the fleet's shared browser: read \`skill://fleet-browser\`, then the
+\`browser_*\` tools. All agents share its logins; a login being there is no permission to use it.`,
   );
 }
 
@@ -794,7 +797,7 @@ function stripManagedContent(body: string): { body: string; changed: boolean } {
 
 /**
  * Render enabled feature guidance in fixed provider order: Skills, Memory,
- * Projects, BrowserOS, Secrets, API keys in chat, Agent Messaging. The returned managed digest
+ * Projects, Browser, Secrets, API keys in chat, Agent Messaging. The returned managed digest
  * covers the exact delimited block appended to the body, including its final
  * newline.
  */
@@ -827,7 +830,7 @@ export function renderManagedAgentFeatures(
   const skills = skillsSection(context);
   const memory = memorySection(context);
   const projects = projectsSection(context);
-  const browseros = browserOsSection(context);
+  const browser = browserSection(context);
   const secrets = secretsSection(context);
   const apiKeysInChat = apiKeysInChatSection(context);
   const hostSpawn = context.hostSpawn?.enabled ? present(context.hostSpawn, `## System Spawn
@@ -911,11 +914,6 @@ when the original request, Conference or Wake delivery requires it.
   const skillsMetadata = skills?.metadata ?? absent(context.skills);
   const memoryMetadata = memory?.metadata ?? absent(context.memory);
   const projectsMetadata = projects?.metadata ?? absent(context.projects);
-  const browserOsState =
-    context.engine === ENGINE_CODEX
-      ? context.browseros
-      : { ...context.browseros, enabled: false, reason: 'unsupported_engine' };
-  const browserOsMetadata = browseros?.metadata ?? absent(browserOsState);
   // Hash the section's actual rendered bytes. The previous renderer hashed the
   // heading literal, which was constant across every policy revision — harmless
   // while the text was frozen, actively misleading now that it varies by level,
@@ -940,7 +938,7 @@ when the original request, Conference or Wake delivery requires it.
     memories: memoryMetadata,
     memory_routing: memoryMetadata,
     projects: projectsMetadata,
-    browseros: browserOsMetadata,
+    browser: browser?.metadata ?? absent(context.browser),
     secrets: secrets?.metadata ?? absent(context.secrets),
     api_keys_in_chat: apiKeysInChat?.metadata ?? absent(context.apiKeysInChat),
     host_spawn: hostSpawn?.metadata ?? absent(context.hostSpawn ?? { enabled: false, reason: 'disabled' }),
@@ -963,7 +961,7 @@ when the original request, Conference or Wake delivery requires it.
     { key: 'skills', section: skills },
     { key: 'memories', section: memory },
     { key: 'projects', section: projects },
-    { key: 'browseros', section: browseros },
+    { key: 'browser', section: browser },
     { key: 'secrets', section: secrets },
     { key: 'api_keys_in_chat', section: apiKeysInChat },
     { key: 'agent_messaging', section: agentMessaging },

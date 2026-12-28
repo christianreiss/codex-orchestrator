@@ -79,6 +79,7 @@ const AREAS: Record<string, string> = {
   external_clients: 'External clients',
   audit: 'Activity',
   plans: 'Plans',
+  browser: 'Browser',
 };
 
 const CAPABILITY_TEXT: Record<Capability, string> = {
@@ -132,6 +133,7 @@ const CAPABILITY_TEXT: Record<Capability, string> = {
   'plans.read': 'Read plans (the operator’s order only for its requester)',
   'plans.review': 'Accept or reject plan steps, raise complaints, change agent decisions',
   'plans.manage': 'Read every plan’s order, switch plans on, assign coordinators, cancel, force-close and archive plans',
+  'browser.control': 'Watch and control the fleet browser with its logins, take tabs over, and choose where it runs',
 };
 
 function areaOf(capability: Capability): string {

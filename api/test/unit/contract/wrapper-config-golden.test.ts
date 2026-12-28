@@ -202,7 +202,7 @@ function host(overrides: Partial<Host>): Host {
     insecureWindowMinutes: null,
     insecureSessionRenewalBlocked: 0,
     curlInsecure: 0,
-    browserosMcpEnabled: 0,
+    browserosMcpEnabled: 0, browserAccess: 1,
     expiresAt: null,
     vip: 0,
     lanePreference: null,
@@ -296,7 +296,6 @@ const FIXTURES: Fixture[] = [
       apiKey: 'sk-golden-codex-not-a-real-key',
       secure: 1,
       curlInsecure: 0,
-      browserosMcpEnabled: 1,
       engines: 'codex,claude',
       modelOverride: 'gpt-5.4-codex',
       reasoningEffortOverride: 'high',
@@ -326,7 +325,7 @@ const FIXTURES: Fixture[] = [
       apiKey: 'sk-golden-insecure-not-a-real-key',
       secure: 0,
       curlInsecure: 1,
-      browserosMcpEnabled: 0,
+      browserosMcpEnabled: 0, browserAccess: 1,
       // On 0.7.8+, so the pre-0.7.8 compatibility hold-back does not apply and
       // this stays the fixture for "insecure host still gets the bus". The
       // host's reported version is not part of the signed payload, so this
@@ -357,7 +356,7 @@ const FIXTURES: Fixture[] = [
       apiKey: 'sk-golden-claude-not-a-real-key',
       secure: 1,
       curlInsecure: 0,
-      browserosMcpEnabled: 0,
+      browserosMcpEnabled: 0, browserAccess: 1,
       engines: 'claude',
       claudeModelOverride: 'claude-opus-4.7',
       configVersion: 7,

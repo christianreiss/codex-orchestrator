@@ -136,7 +136,7 @@ function hostRow(): Record<string, unknown> {
     engines: 'codex,claude',
     vip: 0,
     curlInsecure: 0,
-    browserosMcpEnabled: 0,
+    browserosMcpEnabled: 0, browserAccess: 1,
     configVersion: 0,
     wrapperCanary: 0, internalRole: null,
     lastRefresh: null,

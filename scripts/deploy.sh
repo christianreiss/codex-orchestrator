@@ -561,7 +561,20 @@ if [[ "${no_wait}" -eq 0 ]]; then
     up_args+=(--wait)
   fi
 fi
-if [[ "${#services[@]}" -gt 0 ]]; then
+# The browser is optional and slow to load a new image: it is started on its own
+# afterwards, so it can neither delay nor fail the release of the API.
+browser_enabled=0
+if [[ "${#services[@]}" -eq 0 ]]; then
+  mapfile -t enabled_services < <("${compose[@]}" config --services)
+  for service in "${enabled_services[@]}"; do
+    [[ "$service" != browser ]] || browser_enabled=1
+  done
+  if [[ "$browser_enabled" -eq 1 ]]; then
+    for service in "${enabled_services[@]}"; do
+      [[ "$service" == browser ]] || up_args+=("$service")
+    done
+  fi
+else
   up_args+=("${services[@]}")
 fi
 [[ -z "$OWNER_CUTOVER_DIR" ]] || owner_cutover_phase replacement-started
@@ -570,6 +583,11 @@ log "starting compose services"
 if [[ "$advisor_was_running" -eq 1 ]]; then
   log "recreating advisor to load the current host CA bundle"
   advisor_deploy_refresh
+fi
+if [[ "$browser_enabled" -eq 1 ]]; then
+  # Unchanged image and settings leave the container, its tabs and tasks alone.
+  "${compose[@]}" up -d --no-deps browser \
+    || log "WARNING: the browser did not start; the API is live without it. See: docker compose --profile browser logs browser"
 fi
 if [[ "$deploys_api" -eq 1 && "${#services[@]}" -gt 0 && " ${services[*]} " != *" media-worker "* ]] && grep -q '^media-worker' "$OWNER_CUTOVER_DIR/previous-images.tsv"; then
   "${compose[@]}" up -d --no-deps media-worker

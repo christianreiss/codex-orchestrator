@@ -17,18 +17,18 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | `fleet` | yes | claude | 31,084 | ~8,634 | 31,100 | 16 |
 | `fleet` | yes | grok | 30,691 | ~8,525 | 30,700 | 9 |
 | `fleet` | yes | kimi | 30,614 | ~8,504 | 30,700 | 86 |
-| `fleet-vip` | yes | codex | 32,075 | ~8,910 | 32,100 | 25 |
+| `fleet-vip` | yes | codex | 31,952 | ~8,876 | 32,100 | 148 |
 | `fleet-vip` | yes | claude | 31,847 | ~8,846 | 31,900 | 53 |
 | `fleet-vip` | yes | grok | 31,454 | ~8,737 | 31,500 | 46 |
 | `fleet-vip` | yes | kimi | 31,377 | ~8,716 | 31,400 | 23 |
-| `all-on` | no | codex | 33,400 | ~9,278 | 33,400 | 0 |
-| `all-on` | no | claude | 33,172 | ~9,214 | 33,200 | 28 |
-| `all-on` | no | grok | 32,779 | ~9,105 | 32,800 | 21 |
-| `all-on` | no | kimi | 32,702 | ~9,084 | 32,800 | 98 |
-| `all-on-standard` | no | codex | 34,273 | ~9,520 | 34,300 | 27 |
-| `all-on-standard` | no | claude | 34,045 | ~9,457 | 34,100 | 55 |
-| `all-on-standard` | no | grok | 33,652 | ~9,348 | 33,700 | 48 |
-| `all-on-standard` | no | kimi | 33,575 | ~9,326 | 33,600 | 25 |
+| `all-on` | no | codex | 33,478 | ~9,299 | 33,500 | 22 |
+| `all-on` | no | claude | 33,373 | ~9,270 | 33,500 | 127 |
+| `all-on` | no | grok | 32,980 | ~9,161 | 33,100 | 120 |
+| `all-on` | no | kimi | 32,903 | ~9,140 | 33,100 | 197 |
+| `all-on-standard` | no | codex | 34,351 | ~9,542 | 34,400 | 49 |
+| `all-on-standard` | no | claude | 34,246 | ~9,513 | 34,400 | 154 |
+| `all-on-standard` | no | grok | 33,853 | ~9,404 | 34,000 | 147 |
+| `all-on-standard` | no | kimi | 33,776 | ~9,382 | 33,900 | 124 |
 | `messaging-off` | no | codex | 23,432 | ~6,509 |  |  |
 | `messaging-off` | no | claude | 23,327 | ~6,480 |  |  |
 | `messaging-off` | no | grok | 22,934 | ~6,371 |  |  |
@@ -51,8 +51,8 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | `no-skills` | no | kimi | 31,515 | ~8,754 |  |  |
 
 - `fleet`: Production host: every stored switch on, not VIP.
-- `fleet-vip`: Production VIP host: adds System Spawn (and BrowserOS on Codex).
-- `all-on`: Every switch on, Plans and the project board included.
+- `fleet-vip`: Production VIP host: adds System Spawn.
+- `all-on`: Every switch on, Plans, the project board and the browser included.
 - `all-on-standard`: As `all-on`, at the Standard posture a fresh install starts with.
 - `messaging-off`: Synthetic: Agent Messaging off (takes Advisor, Workflows and Plans with it).
 - `plain`: Synthetic: no Projects, Workflows, Advisor or Feedback.

@@ -60,6 +60,10 @@
     "path": "/admin/advisor"
   },
   {
+    "source": "src/routes/(coordination)/browser/+page.svelte",
+    "path": "/admin/browser"
+  },
+  {
     "source": "src/routes/(library)/library/+page.svelte",
     "path": "/admin/library"
   },

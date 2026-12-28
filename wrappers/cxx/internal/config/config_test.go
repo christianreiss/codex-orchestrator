@@ -55,7 +55,6 @@ func validCfg() *Config {
 func TestLoadRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	fixture := validCfg()
-	fixture.Host.BrowserOSMCPEnabled = true
 	fixture.Host.AgentMessagingEnabled = true
 	fixture.AgentMessaging = AgentMessaging{Enabled: true, RelayPollSeconds: 25, QueuedTTLSeconds: 86400}
 	cfgPath, pub := writeSignedFixture(t, dir, fixture)
@@ -65,9 +64,6 @@ func TestLoadRoundTrip(t *testing.T) {
 	}
 	if cfg.Host.ID != 42 {
 		t.Fatalf("host id mismatch: %d", cfg.Host.ID)
-	}
-	if !cfg.Host.BrowserOSMCPEnabled {
-		t.Fatal("expected browseros_mcp_enabled to round-trip")
 	}
 	if !cfg.AgentMessaging.Enabled || cfg.AgentMessaging.QueuedTTLSeconds != 86400 {
 		t.Fatal("expected agent_messaging to round-trip")

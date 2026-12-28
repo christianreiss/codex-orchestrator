@@ -38,6 +38,7 @@
   import ThemeMenu from "./ThemeMenu.svelte";
   import { useChatNav } from "./chat-nav.ts";
   import { usePlansNav } from "./plans-nav.ts";
+  import { useBrowserNav } from "./browser-nav.ts";
   import { shellLayout } from "./shell.svelte";
   import { PRODUCT_NAME } from "#lib/product.ts";
 
@@ -46,10 +47,11 @@
   const auth = $derived($authStore);
   const rail = $derived(shellLayout.rail);
   const plansNav = usePlansNav();
+  const browserNav = useBrowserNav();
   const chatNav = useChatNav();
   // Engine-specific pages stay listed while their engine is off; the entry says so.
   const fleet = useFleetEngines();
-  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, chat: chatNav.visible }) || isActive(item, path);
+  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, browser: browserNav.visible, chat: chatNav.visible }) || isActive(item, path);
   const manual = navItem("manual");
   const account = navItem("account");
 

@@ -17,13 +17,12 @@ type ScreenInput struct {
 	CodexTone    Tone
 	CodexTarget  string
 
-	HostFQDN  string
-	Insecure  bool
-	BrowserOS bool
-	Model     string
-	Effort    string
-	Lane      string
-	APICalls  int64
+	HostFQDN string
+	Insecure bool
+	Model    string
+	Effort   string
+	Lane     string
+	APICalls int64
 
 	Concurrent     bool
 	ConcurrentNote string
@@ -62,7 +61,6 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		EngineTarget:   in.CodexTarget,
 		HostFQDN:       in.HostFQDN,
 		Insecure:       in.Insecure,
-		BrowserOS:      in.BrowserOS,
 		Model:          in.Model,
 		Effort:         in.Effort,
 		Lane:           in.Lane,

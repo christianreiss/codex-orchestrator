@@ -24,6 +24,9 @@ import { buildManagedRebootSafeSkill, isManagedRebootSafeSlug } from './managed-
 import { buildManagedAccountSwitchSkill, isManagedAccountSwitchSlug } from './managed-account-switch-skill.js';
 import { buildManagedMessagingSkill, isManagedMessagingSlug } from './managed-messaging-skill.js';
 import { buildManagedClaimsSkill, isManagedClaimsSlug } from './managed-claims-skill.js';
+import { buildManagedBrowserSkill, isManagedBrowserSlug } from './managed-browser-skill.js';
+import { BROWSER_ENABLED_FLAG } from './browser/config.js';
+import { SettingsService } from './settings.js';
 
 export interface ManagedSkillManifest {
   slug: string;
@@ -57,11 +60,12 @@ export function isManagedSkillSlug(slug: string): boolean {
     || isManagedAccountSwitchSlug(slug)
     || isManagedMessagingSlug(slug)
     || isManagedClaimsSlug(slug)
+    || isManagedBrowserSlug(slug)
   );
 }
 
 /**
- * Every managed skill currently served. `coco` is gated on the Projects module.
+ * Every managed skill currently served. `coco` is gated on the Projects module, `fleet-browser` on the browser.
  */
 export async function listManagedSkills(db: Database): Promise<ManagedSkillManifest[]> {
   const out: ManagedSkillManifest[] = [buildManagedWakeCronSkill(MANAGED_UPDATED_AT),buildManagedWatchdogSkill(MANAGED_UPDATED_AT)];
@@ -74,6 +78,7 @@ export async function listManagedSkills(db: Database): Promise<ManagedSkillManif
   out.push(buildManagedAccountSwitchSkill(MANAGED_UPDATED_AT));
   out.push(buildManagedMessagingSkill(MANAGED_UPDATED_AT));
   out.push(buildManagedClaimsSkill(MANAGED_UPDATED_AT));
+  if (await new SettingsService(db).getFlag(BROWSER_ENABLED_FLAG, false)) out.push(buildManagedBrowserSkill(MANAGED_UPDATED_AT));
   out.push(...await managedWorkflowSkills(db, MANAGED_UPDATED_AT));
   out.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   return out;

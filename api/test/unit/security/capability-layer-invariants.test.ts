@@ -105,11 +105,11 @@ describe('the routes compatibility keeps', () => {
     // `compatible` opens these to every role it opened them to before the
     // matrix; every other route is held to the matrix. Adding one here opens it
     // on every `compatible` installation, so the list is pinned by count and
-    // digest: the routes at `bb1fe4ddc` (225) minus the 41 removed since.
+    // digest: the routes at `bb1fe4ddc` (225) minus the 42 removed since.
     const keys = [...PRE_MATRIX_ROUTES].sort();
-    expect(keys).toHaveLength(184);
+    expect(keys).toHaveLength(183);
     expect(createHash('sha256').update(keys.join('\n')).digest('hex')).toBe(
-      '03e74b6d57bb804c402b78ea364b07fc8e54e40226e530fb8538ab56216d0e19',
+      'e2173fd9f73c737217efa5694b7cadf49f57ee3b0abd75a772dcc39e89f5ebde',
     );
     expect(keys.filter((key) => !(key in ROUTE_CAPABILITIES)), 'a pinned route that no longer exists').toEqual([]);
     expect([...LEGACY_OWNER_ADMIN_ROUTES].filter((key) => !PRE_MATRIX_ROUTES.has(key))).toEqual([]);

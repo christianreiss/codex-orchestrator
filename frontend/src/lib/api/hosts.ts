@@ -223,7 +223,7 @@ type BoolToggleField =
   | "roaming"
   | "auto_update"
   | "curl_insecure"
-  | "browseros_mcp"
+  | "browser_access"
   | "allow";
 
 type ToggleEndpointPath =
@@ -232,7 +232,7 @@ type ToggleEndpointPath =
   | "roaming"
   | "auto-update"
   | "curl-insecure"
-  | "browseros-mcp"
+  | "browser"
   | "agent-messaging";
 
 interface ToggleConfig {
@@ -403,11 +403,11 @@ export function createCurlInsecureToggleMutation(qc: QueryClient) {
   });
 }
 
-export function createBrowserOsMcpToggleMutation(qc: QueryClient) {
+export function createBrowserAccessMutation(qc: QueryClient) {
   return makeBoolToggle(qc, {
-    endpoint: "browseros-mcp",
-    detailField: "browseros_mcp_enabled",
-    bodyKey: "browseros_mcp",
+    endpoint: "browser",
+    detailField: "browser_access",
+    bodyKey: "browser_access",
   });
 }
 

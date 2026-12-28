@@ -160,6 +160,8 @@ export const ALWAYS_ENFORCED: readonly Capability[] = [
   'hosts.security_transition',
   // Plans (card #2) are a new surface with no legacy caller (phase 7 decision S-02).
   'plans.read', 'plans.review', 'plans.manage',
+  // The built-in browser is a new surface, and its screen is every login in it.
+  'browser.control',
 ];
 
 export function isAlwaysEnforced(capability: Capability): boolean {

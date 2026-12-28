@@ -328,6 +328,8 @@ describe('migrations against the test baseline', () => {
       'insecure_agent_grants',
       // 0230: one row per Fleet Advisor turn.
       'advisor_turns',
+      // 0233: the built-in browser.
+      'browser_tasks',
       // 0234: Iris Chat.
       'chat_conversations',
       'chat_messages',
@@ -556,6 +558,8 @@ describe('migrations against the test baseline', () => {
       'host_daemon_sessions.effort',
       'provider_accounts.cvp_verified',
       'provider_account_sessions.model',
+      // 0233: whether agents on the host may use the built-in browser.
+      'hosts.browser_access',
       'chat_conversations.web_search',
       'chat_conversations.unread',
       'chat_conversations.auto_turns',

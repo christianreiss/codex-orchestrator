@@ -200,7 +200,7 @@ function host(spec: HostSpec, extra: Record<string, unknown> = {}): never {
     kimiWrapperVersion: spec.wrapper,
     clientVersion: spec.client ?? null,
     claudeClientVersion: spec.client ?? null,
-    browserosMcpEnabled: 0,
+    browserosMcpEnabled: 0, browserAccess: 1,
     ...extra,
   } as never;
 }
@@ -277,7 +277,7 @@ describe('client-config golden', () => {
     record('codex-host', out);
   });
 
-  it('codex: host overrides, browseros and no host', () => {
+  it('codex: host overrides and no host', () => {
     const out: Record<string, unknown> = {};
     out['no-host'] = capture(() => renderTomlForHost(opts(ENGINE_CODEX, CODEX_STRUCTURED, null)));
     out['no-host-native'] = capture(() => renderTomlForHost(opts(ENGINE_CODEX, CODEX_NATIVE, null)));
@@ -285,7 +285,6 @@ describe('client-config golden', () => {
       model: { modelOverride: 'gpt-6-sol', reasoningEffortOverride: 'xhigh' },
       effort: { reasoningEffortOverride: 'low' },
       bogus: { modelOverride: 'nope' },
-      browseros: { browserosMcpEnabled: 1 },
     })) {
       for (const [sname, settings] of [['structured', CODEX_STRUCTURED], ['native', CODEX_NATIVE]] as const) {
         out[`${name}/${sname}`] = capture(() =>
@@ -366,7 +365,6 @@ describe('client-config golden', () => {
       effortOnly: { claudeReasoningEffortOverride: 'high' },
       haiku: { claudeModelOverride: 'claude-haiku-4-5-20251001', claudeReasoningEffortOverride: 'high' },
       fable: { claudeModelOverride: 'claude-fable-5-1' },
-      browseros: { browserosMcpEnabled: 1 },
     })) {
       out[name] = capture(() => renderClaudeSettingsPartialForHost(opts(ENGINE_CLAUDE, CLAUDE_FULL, host({ secure: 1, wrapper: '0.9.140', client: '2.1.310' }, extra))));
     }
@@ -396,7 +394,6 @@ describe('client-config golden', () => {
     for (const [name, extra] of Object.entries({
       model: { grokModelOverride: 'grok-build', grokReasoningEffortOverride: 'high' },
       bogus: { grokModelOverride: 'nope', grokReasoningEffortOverride: 'nope' },
-      browseros: { browserosMcpEnabled: 1 },
     })) {
       out[`override/${name}`] = capture(() => renderTomlForHost(opts(ENGINE_GROK, GROK_FULL, host({ secure: 1, wrapper: '0.9.71' }, extra))));
     }
@@ -425,7 +422,6 @@ describe('client-config golden', () => {
     for (const [name, extra] of Object.entries({
       model: { kimiModelOverride: 'kimi-for-coding', kimiReasoningEffortOverride: 'high' },
       bogus: { kimiModelOverride: 'nope', kimiReasoningEffortOverride: 'nope' },
-      browseros: { browserosMcpEnabled: 1 },
     })) {
       out[`override/${name}`] = capture(() => renderTomlForHost(opts(ENGINE_KIMI, KIMI_FULL, host({ secure: 1, wrapper: '0.9.71' }, extra))));
     }

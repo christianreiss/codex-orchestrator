@@ -76,7 +76,7 @@ Open an engine by its name to give this host its own version, model or effort. A
 
 - **Remote starts**: whether agents can be started here from the console, under which service account and in which directory. *More options* limits how many run at once (1 to 64), when an idle one ends (1 to 1440 minutes) and how long a question may stay open (1 to 10080 minutes). An untrusted host needs open access for this; running sessions keep it open.
 - **Extra instructions**: rules for this host only, up to 32 KiB. They are added after the fleet's agent rules for every engine, under `## Host-specific instructions (<fqdn>)`, with the next sync. If somebody else changed them while you were writing, your draft is kept. To remove them, save an empty text and confirm. The audit trail records the size and a checksum, never the text.
-- **Model picker at the start**, **BrowserOS MCP** and **Command output filtering**: *Fleet default* follows [Settings](settings).
+- **Model picker at the start**, **Browser** (whether agents here may use the [fleet's browser](browser)) and **Command output filtering**: *Fleet default* follows [Settings](settings).
 
 ### Network, updates and limits
 
@@ -158,7 +158,7 @@ For scripts; `docs/interface-api.md` has the fields.
 - Install and key: `POST /admin/hosts/{id}/installer`, `POST /admin/hosts/{id}/rotate-key`, `DELETE /admin/hosts/{id}`, `POST /admin/hosts/{id}/temporary`
 - Trust and engines: `POST /admin/hosts/{id}/secure`, `POST /admin/hosts/{id}/engines` (`409 engine_disabled` for an engine that is off fleet-wide)
 - Version and model: `POST /admin/hosts/{id}/codex-version`, `POST /admin/hosts/{id}/claude-version`, `POST /admin/hosts/{id}/grok-version`, `POST /admin/hosts/{id}/kimi-version`, `POST /admin/hosts/{id}/model`
-- Settings: `POST /admin/hosts/{id}/vip`, `POST /admin/hosts/{id}/roaming`, `POST /admin/hosts/{id}/release-ip-binding`, `POST /admin/hosts/{id}/reverse-dns`, `POST /admin/hosts/{id}/curl-insecure`, `POST /admin/hosts/{id}/auto-update`, `POST /admin/hosts/{id}/browseros-mcp`, `PUT /admin/hosts/{id}/agents-extra`
+- Settings: `POST /admin/hosts/{id}/vip`, `POST /admin/hosts/{id}/roaming`, `POST /admin/hosts/{id}/release-ip-binding`, `POST /admin/hosts/{id}/reverse-dns`, `POST /admin/hosts/{id}/curl-insecure`, `POST /admin/hosts/{id}/auto-update`, `POST /admin/hosts/{id}/browser`, `PUT /admin/hosts/{id}/agents-extra`
 - Answer a request: `POST /admin/insecure-approvals/{id}/approve` (`duration_minutes`, 480 by default), `POST /admin/insecure-approvals/{id}/deny`, `POST /admin/insecure-approvals/{id}/allow-domain` (`duration_minutes` or `permanent: true`), `POST /admin/insecure-domain-allows/{id}/revoke`
 - Open access: `POST /admin/hosts/{id}/insecure/enable`, `POST /admin/hosts/{id}/insecure/disable`, `POST /admin/hosts/insecure/extend`, `POST /admin/hosts/insecure/disable-all`, `POST /admin/hosts/insecure/window` (5 to 1440 minutes, 480 by default), `POST /admin/hosts/insecure/window/close`
 - Removal: `POST /admin/prune-policy`, `POST /admin/prune-policy/preview`

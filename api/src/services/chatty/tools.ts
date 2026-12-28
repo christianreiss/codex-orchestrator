@@ -609,7 +609,7 @@ export function administrationTools(): ChattyTool[] {
     ['roaming', 'setRoaming', 'hosts.manage', true],
     ['secure', 'setSecure', 'hosts.security_transition', true],
     ['curl_insecure', 'setCurlInsecure', 'hosts.manage', true],
-    ['browseros_mcp', 'setBrowserOsMcp', 'hosts.manage', true],
+    ['browser_access', 'setBrowserAccess', 'hosts.manage', true],
   ] as const;
   for (const [name, method, cap, confirm] of toggles)
     tools.push(

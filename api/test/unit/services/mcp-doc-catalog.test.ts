@@ -39,6 +39,7 @@ const GROUPS = [
   'Git Director',
   'File transfer',
   'Slop jobs',
+  'Built-in browser',
   'Operator work grants',
   'Wake / Cron',
   'Plans',

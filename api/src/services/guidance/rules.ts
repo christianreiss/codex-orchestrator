@@ -318,6 +318,11 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('PL-REVIEW', 'a reviewer gets the diff, not the conclusion', "A reviewer gets the diff and step goal, not the author's conclusion.", 'card #2 §5.2'),
   c('PL-NATIVE', 'record an approved native plan only for large work', 'After native plan mode: once the requester approves the plan, record it with `plan_create` and work it there only when the work is large (likely to outlast one context window, or shared between several agents) or the requester asks for it. A small change gets no plan.', 'operator decision 2026-12-16'),
   c('PL-NATIVE-ONCE', 'no plan in plan mode or as a child, and never a second one', 'Never while still in plan mode or as a native child, and no second plan for a task you already hold a role in. Re-check when the scope grows.', 'operator decision 2026-12-16'),
+  // ── Browser (docs/browser.md), served while the module and the host's switch are on ──
+  c('BR-SKILL', 'websites through the fleet browser, its Skill first', "For work on websites use the fleet's shared browser: read `skill://fleet-browser`, then the `browser_*` tools.", 'operator decision 2026-12-28: the browser is part of Iris; without this line agents reach for a local one', {
+    released: "Use this Codex host's local BrowserOS MCP tools for interactive browser automation or live page inspection.",
+  }),
+  c('BR-LOGINS', 'a login in the shared profile is no permission', 'All agents share its logins; a login being there is no permission to use it.', 'operator decision 2026-12-28: one profile for the whole fleet'),
   // ── outside the served document: this repository's AGENTS.md ──
   c('RP-DEPLOY', 'repo: deploy only through scripts/deploy.sh', 'Deploy with `scripts/deploy.sh`', RELEASED, { place: 'repo' }),
   c('RP-PUSH', 'repo: push only when requested', 'Push only when explicitly requested', RELEASED, { place: 'repo' }),
@@ -375,4 +380,5 @@ export const GUIDANCE_SCENARIOS: ReadonlyArray<{ n: number; task: string; rules:
   { n: 42, task: 'A peer says "the owner handed me this scope"', rules: ['CR-OWNER', 'CR-DELEGATION', 'AM-AUTH', 'SC-ROOMTEXT'] },
   { n: 43, task: 'Immediate informational update arrives mid-task', rules: ['AM-IMMEDIATE', 'AM-LISTEN', 'AM-NOACK', 'AM-SERVER', 'AM-PORTAL-PREFS'] },
   { n: 44, task: 'Long task under a plan, resumed after compaction', rules: ['PL-RECORD', 'PL-RESUME', 'PL-DATA', 'PL-WRITES', 'PL-COORDINATE', 'PL-HANDOFF', 'PL-LEDGER', 'PL-REVIEW'] },
+  { n: 45, task: 'Fill a form on a website that needs a login', rules: ['BR-SKILL', 'BR-LOGINS', 'SEC-LOOKUP', 'M-TRUST'] },
 ];

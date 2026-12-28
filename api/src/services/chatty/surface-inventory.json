@@ -65,7 +65,7 @@
     "POST /admin/config/store": "config_store",
     "POST /admin/engines/:engine/state": "engine_set",
     "POST /admin/grok/keys/:id/toggle": "gateway_key_active",
-    "POST /admin/hosts/:id/browseros-mcp": "host_browseros_mcp",
+    "POST /admin/hosts/:id/browser": "host_browser_access",
     "POST /admin/hosts/:id/curl-insecure": "host_curl_insecure",
     "POST /admin/hosts/:id/engines": "host_engines",
     "POST /admin/hosts/:id/roaming": "host_roaming",
@@ -395,7 +395,11 @@
       "POST /admin/plans/:id/coordinator",
       "POST /admin/plans/:id/cancel",
       "POST /admin/plans/:id/force-close",
-      "POST /admin/plans/:id/archive"
+      "POST /admin/plans/:id/archive",
+      "GET /admin/browser/state",
+      "PUT /admin/browser/state",
+      "GET /admin/browser/tasks",
+      "POST /admin/browser/tasks/:id/close"
     ]
   },
   "excluded": {
@@ -539,6 +543,9 @@
       "POST /admin/provider-keys/:id/verify",
       "POST /admin/provider-keys/order",
       "POST /admin/provider-keys/preferred",
+      "POST /admin/browser/takeovers",
+      "POST /admin/browser/takeovers/:id/release",
+      "GET /admin/browser/display",
       "GET /admin/chat/status",
       "GET /admin/chat/module",
       "PUT /admin/chat/module",

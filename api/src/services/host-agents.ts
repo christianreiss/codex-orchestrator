@@ -73,6 +73,7 @@ import {
 } from './agent-response-style.js';
 import { ADDRESS_FORM_SETTINGS_KEY, DEFAULT_ADDRESS_FORM, normalizeAddressForm, type AddressForm } from './agent-address-form.js';
 import { SLOP_JOBS_ENABLED_FLAG } from './slop-jobs-tool-names.js';
+import { BROWSER_ENABLED_FLAG } from './browser/config.js';
 import { PROJECT_CHANGELOG_ENABLED_FLAG } from './project-changelog-flags.js';
 import { PROJECT_BOARD_ENABLED_FLAG } from './board/module.js';
 import { sha256Hex } from '../security/hash.js';
@@ -508,6 +509,7 @@ export class HostAgentsService {
       slopJobsEnabled,
       projectChangelogEnabled,
       projectBoardEnabled,
+      browserEnabled,
     ] = await Promise.all([
       owner.state.snapshot().table('clientConfigDocuments').by('engine', engine),
       this.skills.availableCount(engine).catch(() => null),
@@ -543,6 +545,7 @@ export class HostAgentsService {
       this.settings.getFlag(SLOP_JOBS_ENABLED_FLAG, true).catch(() => null),
       this.settings.getFlag(PROJECT_CHANGELOG_ENABLED_FLAG, true).catch(() => null),
       this.settings.getFlag(PROJECT_BOARD_ENABLED_FLAG, false).catch(() => null),
+      this.settings.getFlag(BROWSER_ENABLED_FLAG, false).catch(() => null),
     ]);
     // db-fake ignores WHERE, so do not borrow another engine's row in tests.
     const configRow = configRows.find((candidate) => candidate.engine === engine) ?? null;
@@ -587,14 +590,14 @@ export class HostAgentsService {
           : projectsEnabled
             ? state(true, 'ok')
             : state(false, 'projects_disabled');
-    const browseros =
-      engine !== ENGINE_CODEX
-        ? state(false, 'unsupported_engine')
+    const browser =
+      browserEnabled !== true
+        ? state(false, 'browser_disabled')
         : !mcp.enabled
           ? state(false, mcp.reason)
-          : host.browserosMcpEnabled === 1
-            ? state(true, 'ok')
-            : state(false, 'host_disabled');
+          : host.browserAccess === 0
+            ? state(false, 'host_disabled')
+            : state(true, 'ok');
 
     // An empty enabled store still needs guidance: `secret_store` is how an
     // agent creates its first credential. Count is diagnostic metadata, not an
@@ -727,7 +730,7 @@ export class HostAgentsService {
       projectChangelog:
         projectChangelogEnabled === false ? state(false, 'project_changelog_disabled') : state(true, 'ok'),
       projectBoard: projectBoardEnabled === true ? state(true, 'ok') : state(false, 'project_board_disabled'),
-      browseros,
+      browser,
       secrets,
       apiKeysInChat,
       agentMessaging,

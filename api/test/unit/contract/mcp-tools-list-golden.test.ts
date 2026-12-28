@@ -40,6 +40,7 @@ const ALL_DEPS = {
   slopJobs: on,
   changelog: on,
   plans: { toolsVisible: async () => true },
+  browser: { toolsVisible: async () => true },
 } as unknown as ToolDeps;
 
 /** Only the services `ToolDeps` requires: what a narrow registry lists. */

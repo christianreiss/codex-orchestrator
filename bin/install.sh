@@ -152,6 +152,7 @@ SKIP_OWNER=0
 SKIP_PUBLIC_READY=0
 SKIP_BUILD=0
 ARG_TRAFFIC_ACTION=""
+ARG_BROWSER_ACTION=""
 
 ALL_STEPS=(prereqs secrets urls dataroot tls wrappers datatier schema signer apptier owner verify)
 
@@ -182,6 +183,13 @@ Subcommands
                      traffic was turned off and no console session is left:
                      sign-in answers 503 too. `on` and `off` stop the API for a
                      moment and start it again; `status` changes nothing.
+  browser on|off|status
+                     Install and start the fleet's browser beside the API, stop
+                     it again, or print its state. `on` loads about 1.6 GB, needs
+                     about 1 GB of memory (4 GB at most) and first proves that
+                     Chromium's sandbox works on this server. `off` keeps the
+                     profile with its logins. Agents see the browser only after
+                     you switch it on in the console under Browser.
 
 Options
   --json                     One JSON object per step on stdout; the human UI
@@ -240,6 +248,7 @@ Examples
   bin/install.sh doctor
   bin/install.sh reset-owner-password --admin-user ada
   bin/install.sh api-traffic on
+  bin/install.sh browser on
   bin/install.sh --from wrappers --force wrappers
 EOF
 }
@@ -260,6 +269,13 @@ parse_args() {
       case "${1-}" in
         on|off|status) ARG_TRAFFIC_ACTION="$1"; shift ;;
         *) die_usage "api-traffic needs one of: on, off, status" ;;
+      esac
+      ;;
+    browser)
+      SUBCOMMAND="$1"; shift
+      case "${1-}" in
+        on|off|status) ARG_BROWSER_ACTION="$1"; shift ;;
+        *) die_usage "browser needs one of: on, off, status" ;;
       esac
       ;;
   esac
@@ -1629,6 +1645,118 @@ cmd_api_traffic() {
   api_traffic_json "$label" "$action" true
 }
 
+# ── the fleet's browser (docs/browser.md) ─────────────────────────────────────
+# One optional container beside the API. Its profile in COMPOSE_PROFILES is what
+# keeps it across start, update and deploy; its token is what lets the API use
+# its host API. The console switch `browser_enabled` stays a separate decision:
+# installed is not the same as offered to every agent.
+browser_json() {
+  (( JSON_MODE )) || return 0
+  printf '{"step":"browser","ok":true,"detail":"%s","browser":"%s"}\n' "$(json_escape "$1")" "$2"
+}
+
+# stopped | starting | healthy | unhealthy | absent
+browser_state() {
+  local id state
+  id="$(compose --profile browser ps -a -q browser 2>/dev/null | head -n 1)"
+  [[ -n "$id" ]] || { printf 'absent'; return 0; }
+  state="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id" 2>/dev/null || true)"
+  case "$state" in
+    "running healthy") printf 'healthy' ;;
+    "running starting") printf 'starting' ;;
+    running*) printf 'unhealthy' ;;
+    *) printf 'stopped' ;;
+  esac
+}
+
+browser_profile() {
+  local want="$1" profile csv=""
+  local -a configured=()
+  # A setup from before COMPOSE_PROFILES was recorded: writing it now would end
+  # the search for its running Caddy, so record that one first.
+  if ! env_get COMPOSE_PROFILES >/dev/null; then
+    instance_adopt_caddy || fatal "could not read the running services"
+    for profile in "${INSTANCE_PROFILES[@]}"; do
+      [[ ",$csv," == *",$profile,"* ]] || csv+="${csv:+,}$profile"
+    done
+  fi
+  IFS=',' read -r -a configured <<< "$(env_get COMPOSE_PROFILES || printf '%s' "${COMPOSE_PROFILES:-}")"
+  for profile in "${configured[@]}"; do
+    [[ -z "$profile" || "$profile" == browser ]] || csv+="${csv:+,}$profile"
+  done
+  [[ "$want" != on ]] || csv+="${csv:+,}browser"
+  env_set COMPOSE_PROFILES "$csv"
+}
+
+# Directory, token and modes. Idempotent; the token of a running browser stays.
+browser_prepare_store() {
+  local root="$1" dir="$1/store/browser"
+  mkdir -p "$dir/files" "$root/browser" || fatal "cannot create the browser folders under $root (try sudo)"
+  if [[ ! -s "$dir/host-token" ]]; then
+    (umask 077; openssl rand -hex 32 > "$dir/host-token.new") || fatal "cannot create the browser token"
+    mv -f "$dir/host-token.new" "$dir/host-token"
+  fi
+  # The API (10001) owns them; the browser (10002) reads through the group.
+  chown 10001:10001 "$dir" "$dir/files" "$dir/host-token" 2>/dev/null ||
+    [[ "$(stat -c '%u:%g' "$dir/host-token")" == 10001:10001 ]] ||
+    fatal "cannot give $dir to the API user; run this command with sudo"
+  # files: passable, not listable, so a script cannot read what other agents upload.
+  chmod 750 "$dir" && chmod 710 "$dir/files" && chmod 640 "$dir/host-token" || fatal "cannot set the modes of $dir"
+}
+
+cmd_browser() {
+  banner
+  CURRENT_STEP="browser"
+  local action="$ARG_BROWSER_ACTION" root state output i
+  [[ -f "$ENV_PATH" ]] || fatal "no env file at $ENV_PATH; run this on the server of an installed instance"
+  detect_compose || fatal "Docker Compose v2 is required"
+  instance_compose_init
+  root="$(env_get DATA_ROOT || true)"
+  [[ -n "$root" ]] || fatal "DATA_ROOT is not set in $ENV_PATH"
+  state="$(browser_state)"
+
+  if [[ "$action" == status ]]; then
+    (( JSON_MODE )) || printf 'Browser: %s\n' "$state"
+    browser_json "Browser: $state" "$state"
+    return 0
+  fi
+
+  if [[ "$action" == off ]]; then
+    if (( DRY_RUN )); then ui "  dry run: would stop and remove the browser container and keep its profile in $root/browser"; return 0; fi
+    browser_profile off
+    compose --profile browser rm --stop --force browser >/dev/null 2>&1 || fatal "could not stop the browser; \`docker compose --profile browser ps\`"
+    good "browser stopped; its profile with the logins stays in $root/browser"
+    browser_json "browser stopped" absent
+    return 0
+  fi
+
+  if (( DRY_RUN )); then ui "  dry run: would create the token and folders under $root, load the browser image, test its sandbox and start it"; return 0; fi
+  info "loading the browser image"
+  compose --profile browser pull browser >&2 || fatal "could not load the browser image"
+  # Chromium builds its sandbox from user namespaces. Ask the kernel through the
+  # very profile the service runs with, before anything is changed for good.
+  info "testing the browser sandbox"
+  if ! output="$(compose --profile browser run --rm -T --no-deps --user 10002:10001 --entrypoint /usr/bin/unshare browser --user --map-root-user --pid --fork true 2>&1)"; then
+    warn "$(printf '%s\n' "$output" | tail -n 1)"
+    if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]]; then
+      warn "this system forbids unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1, the default since Ubuntu 24.04)"
+    fi
+    fatal "Chromium's sandbox does not work here, so the browser was not started. Allow user namespaces for containers, or run the browser on a machine of its own (docs/browser.md)"
+  fi
+  browser_prepare_store "$root"
+  browser_profile on
+  info "starting the browser"
+  compose --profile browser up -d --no-deps browser >&2 || fatal "could not start the browser; \`docker compose --profile browser logs browser\`"
+  for ((i = 1; i <= 45; i++)); do
+    state="$(browser_state)"
+    [[ "$state" == healthy ]] && break
+    sleep 2
+  done
+  [[ "$state" == healthy ]] || fatal "the browser did not become ready ($state); \`docker compose --profile browser logs browser\`"
+  good "browser is running; switch it on for your agents in the console under Browser"
+  browser_json "browser is running" healthy
+}
+
 # Owner password reset without email (D-1). Proof of ownership is control of
 # this server: Docker and the env file. The tool runs in the API image with the
 # API stopped, because the API owns the accounts in memory, and it is never
@@ -1705,6 +1833,7 @@ main() {
     print-env) cmd_print_env ;;
     reset-owner-password) cmd_reset_owner_password ;;
     api-traffic) cmd_api_traffic ;;
+    browser) cmd_browser ;;
   esac
 }
 

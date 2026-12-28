@@ -24,6 +24,7 @@ const PALETTE_STUB = "stub:palette-store";
 /** Every icon `commands.ts` and `nav.ts` import; the values are never rendered. */
 const ICON_NAMES = [
   "Activity",
+  "AppWindow",
   "Archive",
   "BookOpen",
   "Bot",

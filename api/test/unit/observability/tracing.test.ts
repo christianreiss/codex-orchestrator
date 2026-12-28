@@ -83,7 +83,7 @@ function fakeHost(overrides: Partial<Host> = {}): Host {
     insecureWindowMinutes: null,
     insecureSessionRenewalBlocked: 0,
     curlInsecure: 0,
-    browserosMcpEnabled: 0,
+    browserosMcpEnabled: 0, browserAccess: 1,
     expiresAt: null,
     vip: 0,
     lanePreference: null,

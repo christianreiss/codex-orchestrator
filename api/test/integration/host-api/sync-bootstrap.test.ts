@@ -237,7 +237,7 @@ function hostRow(apiKey: string, overrides: Record<string, unknown> = {}): Recor
     engines: 'codex',
     vip: 0,
     curlInsecure: 0,
-    browserosMcpEnabled: 0,
+    browserosMcpEnabled: 0, browserAccess: 1,
     configVersion: 0,
     wrapperCanary: 0, internalRole: null,
     lastRefresh: null,
@@ -499,11 +499,12 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     const configSha = createHash('sha256').update(configBody).digest('hex');
 
     const db = createDbFake();
-    db.tables.set(hostsTable, [hostRow(apiKey, { engines: 'codex,claude', browserosMcpEnabled: 1 })]);
+    db.tables.set(hostsTable, [hostRow(apiKey, { engines: 'codex,claude', browserAccess: 1 })]);
     db.tables.set(versionsTable, [
       { name: 'client_version_codex', version: '0.130.0' },
       { name: 'wrapper_version_codex', version: '0.6.5' },
       { name: 'projects_module_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
+      { name: 'browser_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
     ]);
     db.tables.set(skillsTable, [
       {
@@ -576,7 +577,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
         memories: { present: true },
         memory_routing: { present: true },
         projects: { present: true },
-        browseros: { present: true },
+        browser: { present: true },
       },
     });
     expect(body.agents.managed_sha256).toMatch(/^[a-f0-9]{64}$/);
@@ -593,7 +594,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     expect(servedAgents).toContain('memory_*');
     expect(servedAgents).toContain('#coco');
     expect(servedAgents).toContain('project_*');
-    expect(servedAgents).toContain('BrowserOS');
+    expect(servedAgents).toContain('## Browser');
     expect(servedAgents).not.toContain('fleet-helper');
     expect(body.config.status).toBe('updated');
     expect(body.config.base_sha256).toBe(configSha);
@@ -601,7 +602,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     await app.close();
   });
 
-  it('serves Claude-native Skill wording and never advertises BrowserOS', async () => {
+  it('serves Claude-native Skill wording and names no browser while it is off', async () => {
     const apiKey = 'sk-bootstrap-claude-features';
     const agentsBody = '# CLAUDE.md\n';
     const configBody = '{}\n';
@@ -609,7 +610,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     const agentsSha = createHash('sha256').update(agentsBody).digest('hex');
 
     const db = createDbFake();
-    db.tables.set(hostsTable, [hostRow(apiKey, { engines: 'codex,claude', browserosMcpEnabled: 1 })]);
+    db.tables.set(hostsTable, [hostRow(apiKey, { engines: 'codex,claude', browserAccess: 1 })]);
     db.tables.set(versionsTable, [
       { name: 'projects_module_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
     ]);
@@ -680,7 +681,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
         memories: { present: true },
         memory_routing: { present: true },
         projects: { present: true },
-        browseros: { present: false, reason: 'unsupported_engine' },
+        browser: { present: false, reason: 'browser_disabled' },
       },
     });
     expect(servedAgents).toContain('skill_list');
@@ -689,7 +690,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     expect(servedAgents).toContain('shared_memory_list');
     expect(servedAgents).toContain('~/.claude/projects/');
     expect(servedAgents).toContain('#coco');
-    expect(servedAgents).not.toContain('BrowserOS');
+    expect(servedAgents).not.toContain('## Browser');
     expect(servedAgents).not.toContain('fleet-helper');
     await app.close();
   });
@@ -701,8 +702,9 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     const agentsSha = createHash('sha256').update(agentsBody).digest('hex');
 
     const db = createDbFake();
-    db.tables.set(hostsTable, [hostRow(apiKey, { browserosMcpEnabled: 1 })]);
+    db.tables.set(hostsTable, [hostRow(apiKey, { browserAccess: 1 })]);
     db.tables.set(versionsTable, [
+      { name: 'browser_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
       { name: 'projects_module_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
     ]);
     db.tables.set(agentsDocuments, [
@@ -756,7 +758,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
         memories: { present: false, reason: 'mcp_disabled' },
         memory_routing: { present: false, reason: 'mcp_disabled' },
         projects: { present: false, reason: 'mcp_disabled' },
-        browseros: { present: false, reason: 'mcp_disabled' },
+        browser: { present: false, reason: 'mcp_disabled' },
         git_commit_messages: { present: true, reason: 'mandatory' },
       },
     });

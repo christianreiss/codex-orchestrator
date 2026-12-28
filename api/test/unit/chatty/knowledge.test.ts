@@ -22,7 +22,7 @@ const CASES: Array<[string, string, string]> = [
   ['Wie arbeitet agent_conf_dispatch?', 'How does conference task dispatch work?', 'conf'],
   ['Wie funktioniert transfer_put?', 'How long does a transfer upload live?', 'transfer'],
   ['Wie nutze ich secret_search?', 'How can an agent search credential metadata?', 'secret'],
-  ['Was ist BrowserOS MCP?', 'How does BrowserOS integrate with MCP?', 'browseros'],
+  ['Was macht browser_run?', 'How do agents use browser_run?', 'browser_run'],
   ['Wie funktioniert quota_hard_fail?', 'What does quota_hard_fail enforce?', 'quota'],
   ['Wie funktionieren Claude output styles?', 'Where are Claude output styles stored?', 'output'],
   ['Wie läuft Grok OIDC refresh?', 'Who owns Grok OIDC token refresh?', 'grok'],

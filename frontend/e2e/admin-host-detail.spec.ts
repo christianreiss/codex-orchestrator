@@ -468,7 +468,7 @@ test('a role without the capability sees every group read only, with the capabil
   await expect(page.getByRole('switch', { name: 'Allow IP changes', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Release IP binding' })).toBeDisabled();
   await expect(page.locator('#host-agents')).toContainText('Read only. Changes need hosts.manage.');
-  await expect(page.getByRole('switch', { name: 'BrowserOS MCP', exact: true })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Browser', exact: true })).toBeDisabled();
   await openRow(page, 'host-engine-codex');
   await expect(row(page, 'host-engine-codex').getByRole('combobox', { name: 'Model', exact: true })).toBeDisabled();
   for (const [name, needs] of [['Reinstall…', 'hosts.manage'], ['Renew key…', 'hosts.security_transition'], ['Delete host…', 'hosts.security_transition']]) {

@@ -82,7 +82,10 @@ export const hosts = mysqlTable(
     insecureWindowMinutes: int('insecure_window_minutes'),
     insecureSessionRenewalBlocked: tinyint('insecure_session_renewal_blocked').notNull().default(0),
     curlInsecure: tinyint('curl_insecure').notNull().default(0),
+    /** Retired (migration 0233): no longer read or written; dropped one release later. */
     browserosMcpEnabled: tinyint('browseros_mcp_enabled').notNull().default(0),
+    /** Whether agents on this host may use the built-in browser (migration 0233). */
+    browserAccess: tinyint('browser_access').notNull().default(1),
     expiresAt: varchar('expires_at', { length: 100 }),
     vip: tinyint('vip').notNull().default(0),
     lanePreference: varchar('lane_preference', { length: 16 }),
@@ -3930,3 +3933,24 @@ export const planRevisions = mysqlTable('plan_revisions', {
   diff: json('diff').$type<Record<string, unknown>>(),
   snapshot: longtext('snapshot').notNull(),
 }, (t) => ({ pk: primaryKey({ columns: [t.planId, t.revision] }) }));
+
+/** Built-in browser (docs/browser.md): whose task it is and when it was last used, never what a script did. */
+export const browserTasks = mysqlTable('browser_tasks', {
+  id: char('id', { length: 36 }).primaryKey(),
+  name: varchar('name', { length: 120 }).notNull(),
+  hostId: bigint('host_id', { mode: 'number', unsigned: true }).notNull(),
+  addressId: char('address_id', { length: 36 }),
+  agentName: varchar('agent_name', { length: 255 }),
+  source: varchar('source', { length: 8 }).notNull(),
+  status: varchar('status', { length: 16 }).notNull().default('open'),
+  runCount: int('run_count', { unsigned: true }).notNull().default(0),
+  lastRunId: char('last_run_id', { length: 36 }),
+  lastRunStatus: varchar('last_run_status', { length: 16 }),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  closedAt: varchar('closed_at', { length: 100 }),
+}, (t) => ({
+  status: index('idx_browser_tasks_status').on(t.status, t.updatedAt),
+  host: index('idx_browser_tasks_host').on(t.hostId, t.status),
+}));
+export type BrowserTask = typeof browserTasks.$inferSelect;

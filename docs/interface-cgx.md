@@ -2653,7 +2653,7 @@ reported with `git_release(request_id: "<request>", worktree_path: "<path>", out
 
 ## Coordination and suspend recovery
 
-All engines expose `agent_git_remote` and support `remote` FQDN/service resources as documented in [scope coordination](agent-coordination.md). The host BrowserOS toggle injects its local `http://127.0.0.1:9000/mcp` entry independently of fleet credentials for Codex, Claude, Grok and Kimi.
+All engines expose `agent_git_remote` and support `remote` FQDN/service resources as documented in [scope coordination](agent-coordination.md).
 
 The wrapper advertises `suspend_recovery_version:1`. For interactive sessions
 only, the server leaves an expired bridge nonterminal for up to 24 hours since

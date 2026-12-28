@@ -29,6 +29,8 @@ import { fsTools } from './mcp-tools/fs.js';
 import { agentMessagingTools } from './mcp-tools/agent-messaging.js';
 import { scheduleTools } from './mcp-tools/schedules.js';
 import { planTools, PLAN_TOOL_PREFIX } from './mcp-tools/plans.js';
+import { BROWSER_TOOL_PREFIX, browserTools } from './mcp-tools/browser.js';
+import type { BrowserService } from './browser.js';
 import { isReadOnlyTool } from './mcp-tools/read-only.js';
 import type { PlansService } from './plans.js';
 /**
@@ -136,6 +138,12 @@ export interface ToolDeps {
    * for a host whose agent address still holds a role in an open plan (drain).
    */
   plans?: PlansService;
+  /**
+   * The built-in browser. Optional: when omitted the browser_* tools are neither
+   * listed nor callable. When present they are listed while `browser_enabled` is
+   * on and the calling host may use it; every call checks both again.
+   */
+  browser?: BrowserService;
 }
 
 export type ToolResult =
@@ -183,6 +191,7 @@ export class McpToolsRegistry {
     const slop = await this.deps.slopJobs?.getEnabled().catch(() => false) ?? false;
     const changelog = await this.deps.changelog?.getEnabled().catch(() => false) ?? false;
     const plans = host ? await this.deps.plans?.toolsVisible(host).catch(() => false) ?? false : false;
+    const browser = host ? await this.deps.browser?.toolsVisible(host).catch(() => false) ?? false : false;
     const board = (await this.deps.board?.toolsVisible().catch(() => false)) ?? false;
     return this.list(capability).filter(
       (entry) =>
@@ -190,6 +199,7 @@ export class McpToolsRegistry {
         (slop || !entry.name.startsWith('slop_job_')) &&
         (changelog || !entry.name.startsWith(PROJECT_CHANGELOG_TOOL_PREFIX)) &&
         (plans || !entry.name.startsWith(PLAN_TOOL_PREFIX)) &&
+        (browser || !entry.name.startsWith(BROWSER_TOOL_PREFIX)) &&
         (board || !BOARD_TOOL_NAMES.has(entry.name)),
     );
   }
@@ -412,6 +422,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     ...agentMessagingTools(deps),
     ...scheduleTools(deps),
     ...planTools(deps),
+    ...browserTools(deps),
   ];
 
   const entries = new Map<string, ToolEntry>();

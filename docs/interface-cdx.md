@@ -146,10 +146,12 @@ The console Agents page and Android use the existing session/receiver contracts 
 operator access requires a console account or its paired device. Session
 settings and remote-session controls are available in the console Agents page.
 
-## BrowserOS availability
+## Built-in browser
 
-The Codex host BrowserOS toggle injects the loopback MCP server independently
-of the orchestrator MCP switch, fleet URL and fleet bearer availability.
+Websites are reached through the `browser_*` tools of the fleet MCP
+([browser.md](browser.md)). The former per-host BrowserOS toggle and its injected
+loopback server are gone; a `browseros` entry a sync once wrote disappears with the
+next one, and one you added yourself stays.
 
 ## Native shutdown
 
@@ -518,7 +520,6 @@ The config:
     "id": 42,
     "fqdn": "host01.example.com",
     "secure": true,
-    "browseros_mcp_enabled": false,
     "engines": "codex,claude",
     "engines_list": ["codex", "claude"]
   },
@@ -612,8 +613,8 @@ whole-body shared-memory replacement requires a complete read from offset 0
 through `truncated:false`, with one stable `memory.sha256`; excerpts, previews,
 chunks, and other partial reads must never be written back. The block points
 enabled project coordination at `#coco` /
-`project_*`, and advertises BrowserOS only when both the host toggle and
-orchestrator MCP are active. It routes working credentials — API tokens,
+`project_*`, and names the built-in browser only while it is on, the host may use
+it and the orchestrator MCP is active. It routes working credentials — API tokens,
 database passwords, service accounts — at the fleet secrets store via
 `secret_list` / `secret_search` / `secret_get` / `secret_store` /
 `secret_delete`, ahead of asking the operator or reading env files, config files,
@@ -764,10 +765,10 @@ cron content tick. This is the Codex counterpart of clx's
 
 - **Ownership:** `$CODEX_HOME/.cxx-managed-mcp.json` lists the `mcp_servers`
   names in the server text of the last sync (fleet list, native settings, the
-  managed `cdx` entry, BrowserOS). A name in that list or in the new server text
+  managed `cdx` entry). A name in that list or in the new server text
   is fleet-owned and is never copied from the old file, so a rotated or
   withdrawn credential cannot survive the merge, and a server the fleet stopped
-  shipping (for example BrowserOS switched off for the host) disappears. On a
+  shipping (for example the retired `browseros` entry) disappears. On a
   name collision the fleet wins.
 - **A sync without a manifest** adopts nothing: it writes the server text alone
   and records ownership. Servers added from then on are kept.
@@ -4348,7 +4349,7 @@ reported with `git_release(request_id: "<request>", worktree_path: "<path>", out
 
 ## Coordination and suspend recovery
 
-All engines expose `agent_git_remote` and support `remote` FQDN/service resources as documented in [scope coordination](agent-coordination.md). The host BrowserOS toggle injects its local `http://127.0.0.1:9000/mcp` entry independently of fleet credentials for Codex, Claude, Grok and Kimi.
+All engines expose `agent_git_remote` and support `remote` FQDN/service resources as documented in [scope coordination](agent-coordination.md).
 
 The wrapper advertises `suspend_recovery_version:1`. For interactive sessions
 only, the server leaves an expired bridge nonterminal for up to 24 hours since

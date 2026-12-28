@@ -105,7 +105,6 @@ const WORDS: Record<string, string> = {
   api: 'API',
   ip: 'IP',
   id: 'ID',
-  browseros: 'BrowserOS',
   claude: 'Claude',
   codex: 'Codex',
   grok: 'Grok',
@@ -119,7 +118,7 @@ const TOOL_TITLES: Record<string, string> = {
   host_roaming: 'Set host roaming',
   host_secure: 'Set secure host',
   host_curl_insecure: 'Set host TLS verification',
-  host_browseros_mcp: 'Set host BrowserOS MCP',
+  host_browser_access: 'Set host browser access',
   engines_read: 'Read engine switches',
   engine_set: 'Set an engine switch',
   models_read: 'Read models',
@@ -491,7 +490,7 @@ const HOST_TOGGLES: Record<string, { column: string; label: string; on: string; 
   host_roaming: { column: 'allowRoamingIps', label: 'Roaming IPs', on: 'the host may authenticate from changing IP addresses', off: 'the host is bound to its registered IP address again' },
   host_secure: { column: 'secure', label: 'Secure host', on: 'the host may keep credentials on disk between runs', off: 'the host purges local credentials after each run' },
   host_curl_insecure: { column: 'curlInsecure', label: 'Skip TLS verification', on: 'the host stops verifying the server’s TLS certificate', off: 'the host verifies the server’s TLS certificate again' },
-  host_browseros_mcp: { column: 'browserosMcpEnabled', label: 'BrowserOS MCP', on: 'agents on the host get the BrowserOS MCP server', off: 'agents on the host lose the BrowserOS MCP server' },
+  host_browser_access: { column: 'browserAccess', label: 'Browser', on: 'agents on the host may use the fleet browser', off: 'agents on the host may no longer use the fleet browser' },
 };
 
 const SYNC = 'Hosts pick this up at their next synchronization; Chatty does not push it.';

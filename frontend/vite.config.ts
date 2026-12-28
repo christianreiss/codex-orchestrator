@@ -83,6 +83,7 @@ export default defineConfig({
     fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../docs/contracts/agent-states.json", "../api/src/services/account-view.ts"] },
     proxy: {
       "/admin/ws": { target: "ws://127.0.0.1:8488", ws: true },
+      "/admin/browser/display": { target: "ws://127.0.0.1:8488", ws: true },
       "/admin": adminProxy,
     },
   },

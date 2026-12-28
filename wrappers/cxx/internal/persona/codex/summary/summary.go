@@ -103,10 +103,8 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	wrapperTarget := ""
 
 	insecure := false
-	browserOS := false
 	if cfg != nil {
 		insecure = !cfg.Host.Secure
-		browserOS = cfg.Host.BrowserOSMCPEnabled
 	}
 	fqdn := ""
 	model := ""
@@ -141,7 +139,6 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	if auth != nil {
 		if auth.Host != nil {
 			insecure = !auth.Host.Secure
-			browserOS = auth.Host.BrowserOSMCPEnabled
 			laneStr = auth.Host.LanePreference
 			if codex.LaneModel(laneStr) != "" {
 				launchLane = strings.ToLower(strings.TrimSpace(laneStr))
@@ -282,7 +279,6 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		CodexTarget:    codexTarget,
 		HostFQDN:       fqdn,
 		Insecure:       insecure,
-		BrowserOS:      browserOS,
 		Model:          model,
 		Effort:         effort,
 		Lane:           laneStr,

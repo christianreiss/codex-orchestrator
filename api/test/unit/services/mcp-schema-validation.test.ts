@@ -36,6 +36,7 @@ const ALL_DEPS = {
   transfers: {},
   workflows: {},
   slopJobs: {},
+  browser: {},
   changelog: {},
 } as unknown as ToolDeps;
 const TOOLS = new McpToolsRegistry(ALL_DEPS).list('operator');

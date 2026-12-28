@@ -66,6 +66,7 @@ export const CAPABILITIES = [
   "plans.read",
   "plans.review",
   "plans.manage",
+  "browser.control",
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];

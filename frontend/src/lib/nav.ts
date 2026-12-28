@@ -19,6 +19,7 @@
  * depends on the grouping.
  */
 import {
+  AppWindow,
   Archive,
   BookOpen,
   Bot,
@@ -92,7 +93,7 @@ export interface NavItem {
 }
 
 /** The modules whose navigation entry follows the module's state. */
-export type NavGate = "plans" | "chat";
+export type NavGate = "plans" | "browser" | "chat";
 
 /** Whether the sidebar and the phone menu list `item`: ungated, or its module says so, or it is the current page. */
 export function navItemVisible(item: Pick<NavItem, "gate">, open: Readonly<Partial<Record<NavGate, boolean>>>): boolean {
@@ -179,6 +180,10 @@ export const NAV: NavItem[] = [
   {
     id: "schedules", rail: "automation", route: "/schedules", label: "Wake-ups",
     description: "Agents woken at a set time", keywords: ["timed wake-ups", "schedules", "wake", "cron", "schedule", "interval", "resume"], icon: CalendarClock,
+  },
+  {
+    id: "browser", rail: "automation", route: "/browser", label: "Browser",
+    description: "The browser your agents share, live", keywords: ["website", "web", "login", "sign in", "screen", "neo", "browseros", "captcha", "take over"], icon: AppWindow, gate: "browser",
   },
   {
     id: "agent-messaging", rail: "between", route: "/agent-messaging", label: "Messaging",
