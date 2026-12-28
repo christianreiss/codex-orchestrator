@@ -88,7 +88,7 @@
     {#if canControl && works}
       {#if take.error}<StateBlock state="error" message="Could not take the browser over" cause={take.error} />{/if}
       {#if give.error}<StateBlock state="error" message="Could not give the browser back" cause={give.error} onRetry={giveBack} />{/if}
-      <div class="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <div class="grid grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <div class="space-y-3">
           {#if control}<p class="text-body font-medium" role="status">{control.takeover && selected ? `You control the tab of ${taskOwner(selected)}. The agent waits.` : "You control the browser."}</p>{/if}
           <BrowserScreen control={control !== null} task={selected?.id} takeover={control?.takeover?.id} onLeave={() => document.getElementById(buttonId)?.focus()} onEnded={ended} />
