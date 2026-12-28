@@ -110,7 +110,7 @@
     <!-- Covered while it connects, never hidden: a hidden screen could not take the focus, and the first keys would go to the console. -->
     <div bind:this={target} class="absolute inset-0"></div>
     {#if phase === "loading"}<div class="absolute inset-0 grid place-items-center bg-muted text-body-sm text-muted-foreground" role="status">Connecting to the screen…</div>
-    {:else if phase === "gone"}<div class="absolute inset-0 grid place-items-center bg-muted p-4"><StateBlock state="error" message="The screen was disconnected" onRetry={() => (attempt += 1)} retryLabel="Retry the screen" /></div>{/if}
+    {:else if phase === "gone"}<div class="absolute inset-0 grid grid-cols-1 items-center overflow-y-auto bg-muted p-4"><StateBlock state="error" message="The screen was disconnected" onRetry={() => (attempt += 1)} retryLabel="Retry the screen" /></div>{/if}
   </div>
   {#if control && phase === "on"}
     <div class="flex flex-wrap items-end gap-3">

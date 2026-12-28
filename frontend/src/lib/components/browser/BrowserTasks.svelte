@@ -20,9 +20,8 @@
       {@const site = siteOf(task.tabs.at(-1)?.url)}
       <ListRow title={task.name} selected={selected === task.id} onclick={task.status === "open" ? () => onSelect(selected === task.id ? "" : task.id) : undefined} testId="browser-task">
         {#snippet leading()}<StatusDot state={now.dot} />{/snippet}
-        {#snippet metaContent()}<span class="fact-line"><span>{now.words}</span><span>{taskOwner(task)}</span>{#if site}<span>{site}</span>{/if}{#if task.last_run_status === "unknown"}<span>last step unconfirmed</span>{/if}</span>{/snippet}
+        {#snippet metaContent()}<span class="fact-line wrap-anywhere"><span>{now.words}</span><span>{taskOwner(task)}</span>{#if site}<span>{site}</span>{/if}{#if task.last_run_status === "unknown"}<span>last step unconfirmed</span>{/if}<span><Timestamp value={task.updated_at} /></span></span>{/snippet}
         {#snippet actions()}{#if task.status === "open"}<IconAction label="Close {task.name}" size="sm" disabled={task.running} onclick={() => onClose(task)}><X aria-hidden="true" /></IconAction>{/if}{/snippet}
-        {#snippet trailing()}<span class="whitespace-nowrap text-body-sm text-muted-foreground"><Timestamp value={task.updated_at} /></span>{/snippet}
       </ListRow>
     {/each}
   </RowList>
