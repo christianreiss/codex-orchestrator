@@ -11,6 +11,12 @@ interface Service {
   mem_limit?: string;
   cpus?: number | string;
   logging?: { driver: string; options: Record<string, string> };
+  networks?: string[];
+  ports?: string[];
+  cap_add?: string[];
+  profiles?: string[];
+  image?: string;
+  volumes?: string[];
   environment?: Record<string, string>;
 }
 
@@ -50,6 +56,34 @@ describe('container confinement', () => {
     expect(service('auth-runner').environment!.RUNNER_CODEX_PROBE_MODEL).toBe(
       `\${AUTH_RUNNER_CODEX_PROBE_MODEL:-${fallback}}`,
     );
+  });
+
+  it('keeps the browser, which opens foreign websites, away from everything but the API', () => {
+    const browser = service('browser');
+    const together = Object.entries(compose.services).filter(([, other]) => other.networks?.some((network) => browser.networks!.includes(network))).map(([name]) => name);
+    expect(together.sort()).toEqual(['api', 'browser']);
+    expect(browser.profiles).toEqual(['browser']);
+    // Its agent port has no login, so it is never published, not even on loopback.
+    expect(browser.ports).toBeUndefined();
+    expect(browser.cap_drop).toEqual(['ALL']);
+    expect(browser.cap_add).toEqual(['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL', 'SETGID', 'SETUID']);
+    expect(browser.security_opt).toEqual(['no-new-privileges:true', 'seccomp=./browser/seccomp.json']);
+    expect([browser.mem_limit, browser.cpus, browser.pids_limit].every(Boolean)).toBe(true);
+    // The token and the agents' files are read-only for it, and it sees nothing else of the store.
+    expect(browser.volumes!.filter((volume) => volume.includes('/store'))).toEqual([expect.stringMatching(/\/store\/browser:\/run\/iris:ro$/)]);
+    expect(browser.image).toMatch(/^ghcr\.io\/browseros-ai\/neo-sdk:[\w.-]+@sha256:[0-9a-f]{64}$/);
+  });
+
+  it('runs the browser sandboxed, without the image\'s CAPTCHA keys and without a record of what was typed', () => {
+    const env = service('browser').environment!;
+    expect(env).toMatchObject({ NEO_SANDBOX: 'true', NEO_CLEAR_SESSIONS: 'true', BROWSEROS_CAPSOLVER_API_KEY_FILE: '', BROWSEROS_2CAPTCHA_API_KEY_FILE: '' });
+    // Its own user, in the API's group: that opens the host socket and nothing of the API's private files.
+    expect([env.PUID, env.PGID, env.NEO_HOST_GID]).toEqual(['10002', '10001', '10001']);
+    const settings = JSON.parse(readFileSync(new URL('../../../../browser/settings.json', import.meta.url), 'utf8'));
+    expect(settings).toMatchObject({ trace: { values: 'off', screenshots: 'off' }, tabs: { scope: 'task' } });
+    const seccomp = JSON.parse(readFileSync(new URL('../../../../browser/seccomp.json', import.meta.url), 'utf8'));
+    expect(seccomp.defaultAction).toBe('SCMP_ACT_ERRNO');
+    expect(seccomp.syscalls.at(-1)).toMatchObject({ names: ['chroot', 'clone', 'unshare'], action: 'SCMP_ACT_ALLOW' });
   });
 
   it.each(Object.keys(compose.services))('%s cannot fill the disk with its log', (name) => {

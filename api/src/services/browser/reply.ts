@@ -39,6 +39,13 @@ function neoBytes(value: unknown): { base64: string } | { blob: string } | null 
   return null;
 }
 
+/** Neo writes a string as a JSON literal. A snapshot of a page reads better, and costs less, with real line breaks. */
+function plain(text: string, value: unknown): string {
+  if (typeof value !== 'string') return text;
+  const literal = JSON.stringify(value);
+  return text.startsWith(literal) ? value + text.slice(literal.length) : text;
+}
+
 export async function replyContent(reply: NeoReply, sinks: ReplySinks): Promise<McpContent[]> {
   const images: McpContent[] = [];
   let files = 0;
@@ -72,7 +79,7 @@ export async function replyContent(reply: NeoReply, sinks: ReplySinks): Promise<
   };
 
   const value = await convert(reply.value, 0);
-  if (!replaced) return reply.text.map((text) => ({ type: 'text' as const, text }));
+  if (!replaced) return reply.text.map((text) => ({ type: 'text' as const, text: plain(text, reply.value) }));
   // Neo's own text would repeat the bytes; the converted value takes its place.
   return [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }, ...images];
 }

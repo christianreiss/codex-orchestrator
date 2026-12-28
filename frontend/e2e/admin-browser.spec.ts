@@ -76,9 +76,12 @@ test("taking over locks the agent's tab, sends keys only then, and gives it back
   await expect(page.getByText("You control the tab of Kai on lab. The agent waits.")).toBeVisible();
   await expect.poll(() => view.urls.at(-1)).toBe("?mode=control&takeover=take-1");
   await on(page);
-  await page.getByTestId("browser-screen").click();
-  await page.keyboard.type("a");
-  await expect.poll(() => view.input.includes(4)).toBe(true);
+  // The screen has the focus at once, and none of its keys is a shortcut of the console.
+  await expect(page.getByTestId("browser-screen").locator("canvas")).toBeFocused();
+  await page.keyboard.type("Hallo gh c / ?");
+  await expect.poll(() => view.input.filter((type) => type === 4).length).toBeGreaterThan(20);
+  await expect(page).toHaveURL(/\/admin\/browser\?task=/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // The screen takes every key, so there is one that leaves it.
   await page.keyboard.press("Shift+Escape");
   await expect(page.getByRole("button", { name: "Give back" })).toBeFocused();

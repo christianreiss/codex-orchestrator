@@ -33,7 +33,9 @@ describe('Neo answers', () => {
 describe('results for the model', () => {
   it('hands Neo\'s own text on when the result holds no bytes', async () => {
     const out = sinks();
-    expect(await replyContent(reply('- button "Go" [ref=e1]', ['- button "Go" [ref=e1]\nTip: …']), out)).toEqual([{ type: 'text', text: '- button "Go" [ref=e1]\nTip: …' }]);
+    const page = '- text: Hi\n- button "Go" [ref=e1]';
+    expect(await replyContent(reply(page, [`${JSON.stringify(page)}\nTip: …`]), out)).toEqual([{ type: 'text', text: `${page}\nTip: …` }]);
+    expect(await replyContent(reply({ n: 1 }), out)).toEqual([{ type: 'text', text: '{"n":1}' }]);
     expect(out.store).not.toHaveBeenCalled();
   });
 

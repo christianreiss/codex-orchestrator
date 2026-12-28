@@ -3,7 +3,7 @@
    * The browser's screen, live. Watching sends no input; in `control` the operator's keys and pointer go
    * to the browser. The viewer is loaded with the first screen, not with the console.
    *
-   * A screen that takes every key would trap the keyboard, so Shift+Escape always leaves it (`onLeave`).
+   * What is typed there never reaches the console's own shortcuts. A screen that takes every key would trap the keyboard, so Shift+Escape always leaves it (`onLeave`).
    */
   import type RFB from "@novnc/novnc";
   import ClipboardPaste from "@lucide/svelte/icons/clipboard-paste";
@@ -59,7 +59,10 @@
       mine.scaleViewport = true;
       mine.focusOnClick = steer;
       mine.background = "transparent";
-      mine.addEventListener("connect", () => { phase = "on"; if (steer) mine?.focus(); });
+      mine.addEventListener("connect", () => {
+        phase = "on";
+        if (steer) mine?.focus();
+      });
       mine.addEventListener("disconnect", () => {
         if (stopped) return;
         screen = null;
@@ -103,10 +106,11 @@
 
 <div class="space-y-3">
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class={cn("relative aspect-[16/10] w-full overflow-hidden rounded-xl border bg-muted", control && "border-primary ring-2 ring-ring")} role="group" aria-label={control ? "Browser screen, you control it. Shift Escape leaves it." : "Browser screen, live"} onkeydowncapture={leave} data-testid="browser-screen" data-phase={phase}>
-    <div bind:this={target} class={cn("absolute inset-0", phase !== "on" && "invisible")}></div>
-    {#if phase === "loading"}<div class="absolute inset-0 grid place-items-center text-body-sm text-muted-foreground" role="status">Connecting to the screen…</div>
-    {:else if phase === "gone"}<div class="absolute inset-0 grid place-items-center p-4"><StateBlock state="error" message="The screen was disconnected" onRetry={() => (attempt += 1)} retryLabel="Retry the screen" /></div>{/if}
+  <div class={cn("relative aspect-[16/10] w-full overflow-hidden rounded-xl border bg-muted", control && "border-primary ring-2 ring-ring")} role="group" aria-label={control ? "Browser screen, you control it. Shift Escape leaves it." : "Browser screen, live"} onkeydowncapture={leave} onkeydown={(event) => { if (control) event.stopPropagation(); }} data-testid="browser-screen" data-phase={phase}>
+    <!-- Covered while it connects, never hidden: a hidden screen could not take the focus, and the first keys would go to the console. -->
+    <div bind:this={target} class="absolute inset-0"></div>
+    {#if phase === "loading"}<div class="absolute inset-0 grid place-items-center bg-muted text-body-sm text-muted-foreground" role="status">Connecting to the screen…</div>
+    {:else if phase === "gone"}<div class="absolute inset-0 grid place-items-center bg-muted p-4"><StateBlock state="error" message="The screen was disconnected" onRetry={() => (attempt += 1)} retryLabel="Retry the screen" /></div>{/if}
   </div>
   {#if control && phase === "on"}
     <div class="flex flex-wrap items-end gap-3">

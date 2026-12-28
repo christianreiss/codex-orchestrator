@@ -1672,7 +1672,9 @@ browser_profile() {
   # the search for its running Caddy, so record that one first.
   if ! env_get COMPOSE_PROFILES >/dev/null; then
     instance_adopt_caddy || fatal "could not read the running services"
-    for profile in "${INSTANCE_PROFILES[@]}"; do csv+="${csv:+,}$profile"; done
+    for profile in "${INSTANCE_PROFILES[@]}"; do
+      [[ ",$csv," == *",$profile,"* ]] || csv+="${csv:+,}$profile"
+    done
   fi
   IFS=',' read -r -a configured <<< "$(env_get COMPOSE_PROFILES || printf '%s' "${COMPOSE_PROFILES:-}")"
   for profile in "${configured[@]}"; do

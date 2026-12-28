@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import yaml from 'js-yaml';
@@ -44,6 +44,7 @@ if a == ['compose', 'version']:
 if 'config' in a and '--services' in a:
     print('api\\nmysql\\nauth-runner\\nmedia-worker\\nquota-cron')
     if 'caddy' in a: print('caddy')
+    if 'browser' in a: print('browser')
 elif 'config' in a and '--format' not in a:
     # Plain \`compose config\` prints YAML, project name first.
     print('name: codex-orchestrator\\nservices: {}')
@@ -83,6 +84,9 @@ elif 'exec' in a and 'api' in a:
     if os.environ.get('READY_EXIT'): sys.exit(int(os.environ['READY_EXIT']))
     print(json.dumps({'ok': not bool(os.environ.get('NOT_READY')),
                       'checks': [{'id': 'database', 'ok': not bool(os.environ.get('NOT_READY')), 'critical': True}]}))
+elif 'run' in a and '/usr/bin/unshare' in a:
+    if os.environ.get('NO_SANDBOX'):
+        print('unshare: unshare failed: Operation not permitted', file=sys.stderr); sys.exit(1)
 elif 'run' in a and 'api-traffic.js' in a:
     action = a[-1]
     if action == 'status':
@@ -252,6 +256,73 @@ describe('deploy.sh deploys the committed checkout at once', () => {
     const r = deploy('--require-tested-commit', '--allow-untested-commit');
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain('WARNING: --allow-untested-commit');
+  });
+});
+
+describe('install.sh browser installs the optional browser', () => {
+  const HEALTHY = { CONTAINER_STATES: JSON.stringify({ browser: 'running healthy' }) };
+  function browser(args: string[], overrides: NodeJS.ProcessEnv = {}, envFile?: string) {
+    const f = fixture();
+    if (envFile !== undefined) writeFileSync(join(f.repo, '.env'), `DATA_ROOT=${f.data}\nAUTH_ENCRYPTION_KEY=fixture-secret\n${envFile}`);
+    // The fixture has no root; what matters is whom the installer hands the files to.
+    writeFileSync(join(f.mock, 'chown'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${join(f.dir, 'chown.log')}\n`);
+    chmodSync(join(f.mock, 'chown'), 0o755);
+    const r = spawnSync('bash', [join(f.repo, 'bin/install.sh'), 'browser', ...args], { cwd: f.dir, encoding: 'utf8', timeout: 20000, env: { ...f.env, ...overrides } });
+    const store = join(f.data, 'store/browser');
+    return {
+      ...r, store, f,
+      profiles: /^COMPOSE_PROFILES=(.*)$/m.exec(readFileSync(join(f.repo, '.env'), 'utf8'))?.[1]?.replaceAll(/["']/g, ''),
+      did: (word: string) => f.calls().some((c) => c.args.includes(word)),
+    };
+  }
+  const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
+
+  it('needs on, off or status, and status changes nothing', () => {
+    expect(browser([]).stderr).toContain('browser needs one of: on, off, status');
+    const r = browser(['status', '--json'], HEALTHY);
+    expect(JSON.parse(r.stdout)).toEqual({ step: 'browser', ok: true, detail: 'Browser: healthy', browser: 'healthy' });
+    expect(browser(['status']).stdout).toBe('Browser: absent\n');
+    expect([r.did('up'), r.did('pull'), existsSync(r.store)]).toEqual([false, false, false]);
+  });
+
+  it('starts it with a private token and keeps the other profiles', () => {
+    const r = browser(['on', '--json'], HEALTHY, 'COMPOSE_PROFILES=caddy,advisor\n');
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim())).toMatchObject({ ok: true, browser: 'healthy' });
+    expect(r.profiles).toBe('caddy,advisor,browser');
+    const token = readFileSync(join(r.store, 'host-token'), 'utf8');
+    expect(token).toMatch(/^[0-9a-f]{64}\n$/);
+    expect(r.stdout + r.stderr).not.toContain(token.trim());
+    expect([mode(r.store), mode(join(r.store, 'files')), mode(join(r.store, 'host-token'))]).toEqual(['750', '750', '640']);
+    expect(readFileSync(join(r.f.dir, 'chown.log'), 'utf8')).toContain('10001:10001');
+    const up = r.f.calls().find((c) => c.args.includes('up'))!;
+    expect(up.args.slice(-4)).toEqual(['up', '-d', '--no-deps', 'browser'].slice(-4));
+    // A second run finds everything in place and does not replace a token in use.
+    const again = spawnSync('bash', [join(r.f.repo, 'bin/install.sh'), 'browser', 'on'], { cwd: r.f.dir, encoding: 'utf8', env: { ...r.f.env, ...HEALTHY } });
+    expect(again.status, again.stderr).toBe(0);
+    expect(readFileSync(join(r.store, 'host-token'), 'utf8')).toBe(token);
+  });
+
+  it('leaves nothing behind where Chromium cannot build its sandbox', () => {
+    const r = browser(['on'], { ...HEALTHY, NO_SANDBOX: '1' });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("Chromium's sandbox does not work here");
+    expect([r.did('up'), existsSync(r.store), r.profiles]).toEqual([false, false, '']);
+  });
+
+  it('does not lose the bundled proxy of an installation that never recorded its profiles', () => {
+    const r = browser(['on'], { CONTAINER_STATES: JSON.stringify({ browser: 'running healthy', caddy: 'running' }) }, '');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.profiles).toBe('caddy,browser');
+  });
+
+  it('stops it and keeps the profile with its logins', () => {
+    const r = browser(['off'], HEALTHY, 'COMPOSE_PROFILES=caddy,browser\n');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.profiles).toBe('caddy');
+    const rm = r.f.calls().find((c) => c.args.includes('rm'))!;
+    expect(rm.args.slice(-4)).toEqual(['rm', '--stop', '--force', 'browser']);
+    expect(r.did('--volumes')).toBe(false);
   });
 });
 

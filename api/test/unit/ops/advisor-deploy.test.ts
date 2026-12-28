@@ -26,6 +26,18 @@ describe('advisor CA bind refresh on deploy', () => {
     const output = execFileSync('bash', ['-c', `advisor_was_running=$1; shift; services=("$@"); ${build}printf '%s\\n' "${'$'}{build_args[@]}"`, '--', String(running), ...services], { encoding: 'utf8' });
     expect(output.trim().split('\n')).toEqual(expected);
   });
+  it.each([
+    [['api', 'mysql'], [], ['up', '-d'], 0],
+    [['api', 'browser', 'mysql'], [], ['up', '-d', 'api', 'mysql'], 1],
+    [['api', 'browser', 'mysql'], ['api'], ['up', '-d', 'api'], 0],
+  ] as const)('starts the browser apart from the release (%j, %j)', (all, services, expected, enabled) => {
+    const deploy = readFileSync(resolve(root, 'scripts/deploy.sh'), 'utf8');
+    const part = deploy.slice(deploy.indexOf('browser_enabled=0'), deploy.indexOf('[[ -z "$OWNER_CUTOVER_DIR" ]] || owner_cutover_phase replacement-started'));
+    const output = execFileSync('bash', ['-euc', `config_services() { printf '%s\\n' $ALL; }; compose=(config_services); up_args=(up -d); services=("$@"); ${part}printf '%s\n' "${'$'}{up_args[@]}" "$browser_enabled"`, '--', ...services], { encoding: 'utf8', env: { ...process.env, ALL: all.join(' ') } });
+    expect(output.trim().split('\n')).toEqual([...expected, String(enabled)]);
+    // Its failure is a warning: the API is already live.
+    expect(deploy).toMatch(/up -d --no-deps browser \\\n\s+\|\| log "WARNING/);
+  });
   it('keeps custom bundle mounts and verified TLS and does not recreate the whole stack', () => {
     const compose = readFileSync(resolve(root, 'docker-compose.yml'), 'utf8');
     expect(compose).toContain('${ADVISOR_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}:/etc/ssl/certs/ca-certificates.crt:ro');
