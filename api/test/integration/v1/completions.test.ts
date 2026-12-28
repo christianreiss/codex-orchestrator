@@ -31,6 +31,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
     source: null,
     fallback: null,
     providerKeyId: null,
+    lastRefusal: null,
   };
 
   const adapter = {

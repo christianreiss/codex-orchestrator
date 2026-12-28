@@ -58,12 +58,10 @@ export interface WebSearchResultBlock {
   page_age: string | null;
 }
 
-export interface ServerToolUseBlock {
-  type: 'server_tool_use';
-  id: string;
-  name: typeof WEB_SEARCH_TOOL_NAME;
-  input: { query: string };
-}
+export type ServerToolUseBlock = { type: 'server_tool_use'; id: string } & (
+  | { name: typeof WEB_SEARCH_TOOL_NAME; input: { query: string } }
+  | { name: 'web_fetch'; input: { url: string } }
+);
 
 export interface WebSearchToolResultBlock {
   type: 'web_search_tool_result';
@@ -177,6 +175,49 @@ export function emulatedWebSearch(payload: Record<string, unknown>, engine: Engi
     throw unsupportedOption('tool_choice: This backend cannot force a web search; use {"type": "auto"}.', 'tool_choice.type');
   }
   throw invalidTool('tool_choice.type: Use "auto", "any", "tool" or "none".', 'tool_choice.type');
+}
+
+/**
+ * The request without the search options this backend cannot honor, for one
+ * that was written for the provider's API and fell back from it: the search
+ * runs without them, and `ignored` names them. Everything else is left to
+ * `emulatedWebSearch`.
+ */
+export function relaxWebSearch(payload: Record<string, unknown>): { payload: Record<string, unknown>; ignored: string[] } {
+  const tools = payload.tools as unknown[];
+  const isSearch = (tool: unknown) => !!tool && typeof tool === 'object' && isWebSearchType((tool as Record<string, unknown>).type);
+  if (!tools.some(isSearch)) return { payload, ignored: [] };
+  const ignored: string[] = [];
+  const { type: choice, name: named, disable_parallel_tool_use: noParallel } = (payload.tool_choice ?? {}) as Record<string, unknown>;
+  const alone = tools.every(isSearch);
+  // A call of the client's tools is asked for: that is the point of the turn, the search is not.
+  if (choice === 'any' && !alone) return { payload: { ...payload, tools: tools.filter((tool) => !isSearch(tool)) }, ignored: [WEB_SEARCH_TOOL_NAME] };
+  const next: Record<string, unknown> = {
+    ...payload,
+    tools: tools.map((raw) => {
+      if (!isSearch(raw)) return raw;
+      const tool = { ...(raw as Record<string, unknown>) };
+      const callers = tool.allowed_callers;
+      const drop = Object.keys(tool).filter((key) =>
+        !TOOL_KEYS[tool.type as keyof typeof TOOL_KEYS].has(key) || (key === 'user_location' && tool[key] != null)
+        || (key === 'allowed_callers' && Array.isArray(callers) && !callers.includes('direct')));
+      for (const key of drop) {
+        delete tool[key];
+        ignored.push(`${WEB_SEARCH_TOOL_NAME}.${key}`);
+      }
+      if (typeof tool.max_uses === 'number' && tool.max_uses > WEB_SEARCH_MAX_USES_LIMIT) {
+        tool.max_uses = WEB_SEARCH_MAX_USES_LIMIT;
+        ignored.push(`${WEB_SEARCH_TOOL_NAME}.max_uses`);
+      }
+      return tool;
+    }),
+  };
+  const forced = choice === 'any' || (choice === 'tool' && named === WEB_SEARCH_TOOL_NAME);
+  if (forced || (alone && noParallel === true)) {
+    next.tool_choice = { type: choice === 'none' ? 'none' : 'auto' };
+    ignored.push(forced ? 'tool_choice' : 'tool_choice.disable_parallel_tool_use');
+  }
+  return { payload: next, ignored };
 }
 
 /** The runner's neutral transcript (`runner/websearch.py` `parse_stream_result`). */

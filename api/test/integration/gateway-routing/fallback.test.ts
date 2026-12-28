@@ -231,8 +231,8 @@ describe('upstream source with the emulated fallback', () => {
       () => chat(h, GW_UPF, { model: OPENAI_DEFAULT_MODEL, tool_choice: 'required', messages: [{ role: 'user', content: 'hi' }] }),
       // A server tool the emulated handler cannot run (custom tools it can).
       () => messages(h, ANT_UPF, { tools: [{ type: 'bash_20250124', name: 'bash' }] }),
-      // Without anthropic-version the emulated route answers 400; the forward sends a default.
-      () => messages(h, ANT_UPF, {}, {}),
+      // A version the emulated route does not know (a missing one gets the forward's default).
+      () => messages(h, ANT_UPF, {}, { 'anthropic-version': '2020-01-01' }),
     ];
     // One key per provider: without exhaustible mode a cooling key is still tried.
     for (const send of cases) {
@@ -245,7 +245,7 @@ describe('upstream source with the emulated fallback', () => {
     expect(h.runner).not.toHaveBeenCalled();
   });
 
-  it('falls back with the web_search server tool only when the forward sent nothing, and never with an option it cannot honor', async () => {
+  it('falls back with the web_search server tool only when the forward sent nothing, names an option it cannot honor, and never drops a tool of the client', async () => {
     const webSearch = { tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 1 }] };
     const unconfigured = await harness();
     const searched = await messages(unconfigured, ANT_UPF, webSearch);
@@ -262,18 +262,19 @@ describe('upstream source with the emulated fallback', () => {
     const refused = await messages(h, ANT_UPF, webSearch);
     expect(refused.statusCode, refused.body).toBe(200);
     expectFallback(refused, 'upstream_refused');
-    const passThrough = [
-      { tools: [...webSearch.tools, { type: 'bash_20250124', name: 'bash' }] },
-      { tools: [{ type: 'web_search_20260209', name: 'web_search', user_location: { type: 'approximate', country: 'DE' } }] },
-      { tools: webSearch.tools, tool_choice: { type: 'tool', name: 'web_search' } },
-    ];
-    const calls = h.runner.mock.calls.length;
-    for (const extra of passThrough) {
+    for (const [extra, ignored] of [
+      [{ tools: [{ ...webSearch.tools[0], user_location: { type: 'approximate', country: 'DE' } }] }, 'web_search.user_location'],
+      [{ tools: webSearch.tools, tool_choice: { type: 'tool', name: 'web_search' } }, 'tool_choice'],
+    ] as const) {
       const reply = await messages(h, ANT_UPF, extra);
-      expect(reply.statusCode, reply.body).toBe(429);
-      expect(reply.payload).toBe(answer);
-      expectNoGatewayHeaders(reply);
+      expect(reply.statusCode, reply.body).toBe(200);
+      expect(reply.headers['x-gateway-ignored']).toBe(ignored);
     }
+    const calls = h.runner.mock.calls.length;
+    const bash = await messages(h, ANT_UPF, { tools: [...webSearch.tools, { type: 'bash_20250124', name: 'bash' }] });
+    expect(bash.statusCode, bash.body).toBe(429);
+    expect(bash.payload).toBe(answer);
+    expectNoGatewayHeaders(bash);
     expect(h.runner.mock.calls.length).toBe(calls);
 
     // A committed provider error stays the answer.

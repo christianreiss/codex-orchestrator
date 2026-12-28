@@ -430,6 +430,8 @@ export function fixture(pathname: string): Record<string, unknown> {
       return { theme: "auto" };
     case "/admin/openai/keys":
     case "/admin/claude/keys":
+    case "/admin/grok/keys":
+    case "/admin/kimi/keys":
       return [];
     case "/admin/passkeys":
       return {

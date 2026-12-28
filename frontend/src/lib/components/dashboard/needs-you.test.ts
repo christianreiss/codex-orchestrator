@@ -111,7 +111,7 @@ describe("needs you", () => {
     assert.equal(only.notices[0]!.text, "1 agent is waiting for an operator");
     assert.equal(needsYou({ ...quiet, runner: ok("unavailable"), act: { runner: false } }).notices[0]!.text, "The credential check cannot run until an operator fixes it");
     // Every signal names the capability that acts on it.
-    assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "questions", "resets", "runner", "stops", "wakes"]);
+    assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "keys", "questions", "resets", "runner", "stops", "wakes"]);
   });
 
   it("lists work waiting for a fresh-start approval and stuck wake-ups only when readable (D-12)", () => {
@@ -149,10 +149,24 @@ describe("needs you", () => {
     assert.equal(needsYou({ ...quiet, questions: { status: "hidden" } }).calm, true);
     assert.deepEqual(needsYou({ ...quiet, questions: { status: "error" } }).failed, [{ id: "questions", label: "project questions" }]);
     assert.equal(NEEDS_YOU_ACTION.questions, "projects.participate");
-    // Nine kinds, nine rows at most: the cap never hides a kind.
-    const all = needsYou({ ...quiet, approvals: ok(1), agents: ok(1), questions: ok(1), runner: ok("unavailable"), accounts: ok({ attention: 1 }), resets: ok({ useNow: 1, inWindow: 0 }), stops: ok(1), freshStarts: ok(1), wakes: ok(1) });
-    assert.equal(all.rows.length, 9);
-    assert.equal(NEEDS_YOU_LIMIT, 9);
+    // Ten kinds, ten rows at most: the cap never hides a kind.
+    const all = needsYou({ ...quiet, approvals: ok(1), agents: ok(1), questions: ok(1), runner: ok("unavailable"), accounts: ok({ attention: 1 }), keys: ok({ refused: 2, name: null }), resets: ok({ useNow: 1, inWindow: 0 }), stops: ok(1), freshStarts: ok(1), wakes: ok(1) });
+    assert.equal(all.rows.length, 10);
+    assert.equal(NEEDS_YOU_LIMIT, 10);
+  });
+
+  it("names the app key whose requests are refused, in red, and opens the keys", () => {
+    assert.deepEqual(needsYou({ ...quiet, keys: ok({ refused: 1, name: "Jarvis" }) }).rows, [
+      { id: "keys", count: 1, tone: "danger", href: "/api-keys", text: "Requests with the app key Jarvis are refused" },
+    ]);
+    assert.equal(needsYou({ ...quiet, keys: ok({ refused: 2, name: null }) }).rows[0]!.text, "Requests with 2 app keys are refused");
+    assert.equal(needsYou({ ...quiet, keys: ok({ refused: 0, name: null }) }).calm, true);
+    assert.equal(needsYou({ ...quiet, keys: { status: "hidden" } }).calm, true);
+    assert.deepEqual(needsYou({ ...quiet, keys: { status: "error" } }).failed, [{ id: "keys", label: "app keys" }]);
+    // Who may only look reads it as plain words (D-8).
+    assert.deepEqual(needsYou({ ...quiet, keys: ok({ refused: 1, name: "Jarvis" }), act: { keys: false } }).notices, [
+      { id: "keys", text: "1 app key with refused requests waits for an operator", href: "/api-keys" },
+    ]);
   });
 
   it("lists open quota stops after accounts, and leaves them out when hidden", () => {

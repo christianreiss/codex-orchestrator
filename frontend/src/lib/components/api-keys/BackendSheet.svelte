@@ -26,7 +26,9 @@
   import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import BackendPicker from "./BackendPicker.svelte";
   import KeyFacts from "./KeyFacts.svelte";
+  import RefusedRequests from "./RefusedRequests.svelte";
   import { BACKEND_LABEL, summaryContext } from "./connection";
+  import { standingRefusal } from "./key-refusals";
   import {
     FOLLOW_API, answerOf, backendSummary, draftRoute, effectiveRoute, keyApiLabel, keyDraft, keyDraftPatch, providerEngine, routingErrorText, sameDraft, startsBilling,
     summaryPhrase, surfaceDraft, surfaceDraftSteps, usesProvider, type BackendDraft,
@@ -73,6 +75,7 @@
 
   const target = $derived(record ? record.name : surface?.base_path ?? "the API");
   const expired = $derived(Boolean(record?.expires_at) && Date.parse(record!.expires_at!) < Date.now());
+  const refusal = $derived(record ? standingRefusal(record) : null);
   const provider = $derived(surface?.provider_label ?? "the provider");
   const backendChanged = $derived(!sameDraft(draft, stored.draft));
   const nameChanged = $derived(Boolean(record) && name.trim() !== stored.name);
@@ -151,6 +154,7 @@
 
 <DraftGuard {dirty} />
 <SideSheet {open} onOpenChange={setOpen} title={record ? record.name : `Who answers ${target}?`} about={record ? about : undefined} description="For every app key without its own choice." onsubmit={() => void submit()}>
+  {#if refusal}<RefusedRequests {refusal} full />{/if}
   {#if record}
     <FormField id="backend-key-name" label="Name" error={nameError}>
       {#snippet children(f)}<Input id="backend-key-name" bind:value={name} maxlength={255} autocomplete="off" disabled={saving} aria-describedby={f.describedBy} aria-invalid={f.invalid} />{/snippet}

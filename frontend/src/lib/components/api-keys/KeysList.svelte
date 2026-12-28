@@ -27,8 +27,10 @@
   import BackendSheet from "./BackendSheet.svelte";
   import BackendWarning from "./BackendWarning.svelte";
   import KeyFacts from "./KeyFacts.svelte";
+  import RefusedRequests from "./RefusedRequests.svelte";
   import SetAllBackendsSheet from "./SetAllBackendsSheet.svelte";
   import { summaryContext } from "./connection";
+  import { standingRefusal } from "./key-refusals";
   import { GATEWAY_SURFACES, backendSummary, effectiveRoute, engineDraft, keyApiLabel, keyDraft, keySurface, type BackendDraft } from "./gateway-model";
 
   type KeyRow = AdminApiKey & { format: ApiKeyEngine };
@@ -77,7 +79,7 @@
 
   const GROUPS = { waiting: "Needs you", working: "Working", off: "Off" } as const;
   type Group = keyof typeof GROUPS;
-  const groupOf = (key: KeyRow): Group => (!works(key) ? "off" : summaryOf(key).warning ? "waiting" : "working");
+  const groupOf = (key: KeyRow): Group => (!works(key) ? "off" : summaryOf(key).warning || standingRefusal(key) ? "waiting" : "working");
   const RANK: Record<Group, number> = { waiting: 0, working: 1, off: 2 };
 
   let sort = $state<{ key: "name" | "last_used"; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
@@ -92,8 +94,9 @@
     if (!everyKey.length || !surfaces.data || sources.some((entry) => !entry.query.data)) { verdict = null; return; }
     const count = (group: Group) => everyKey.filter((key) => groupOf(key) === group).length;
     const [waits, working, off] = [count("waiting"), count("working"), count("off")];
+    const refused = everyKey.some((key) => standingRefusal(key));
     const parts: VerdictPart[] = [
-      ...(waits ? [{ text: plural(waits, "app key needs you", "app keys need you"), tone: "warning" as const }] : []),
+      ...(waits ? [{ text: plural(waits, "app key needs you", "app keys need you"), tone: refused ? "danger" as const : "warning" as const }] : []),
       ...(working || !waits ? [{ text: plural(working, "app key works", "app keys work"), tone: "muted" as const }] : []),
       ...(off ? [{ text: `${off} off`, tone: "muted" as const }] : []),
     ];
@@ -163,6 +166,8 @@
 
 {#snippet wayOut(key: KeyRow, space: string)}<BackendWarning class={space} target={key.name} summary={summaryOf(key)} surface={surfaceOf(key)} alternative={$fleet.enabled[0]} onAnswerWith={canManage ? (engine) => edit(key, engineDraft(engine)) : undefined} />{/snippet}
 
+{#snippet refusedRequests(key: KeyRow, space: string)}{@const standing = standingRefusal(key)}{#if standing}<RefusedRequests refusal={standing} class={space} />{/if}{/snippet}
+
 {#if everyKey.length}
   <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search app keys" count={q || api ? `${rows.length} of ${everyKey.length}` : undefined}>
     {#snippet filters()}
@@ -200,7 +205,7 @@
       <Table.Cell class={cn("whitespace-nowrap", off && "text-muted-foreground")}>{keyApiLabel(key.format)}</Table.Cell>
       <Table.Cell id={`key-backend-${key.format}-${key.id}`} class={cn("max-w-sm whitespace-normal", off && "text-muted-foreground")}>
         <AnsweredBy engine={summary.engine} title={summary.title} detail={answerDetail(key)} />
-        {#if !off}{@render wayOut(key, "mt-1 pl-6")}{/if}
+        {#if !off}{@render refusedRequests(key, "mt-1")}{@render wayOut(key, "mt-1 pl-6")}{/if}
       </Table.Cell>
       <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground">{@render lastUsed(key)}</Table.Cell>
       {#if canManage}
@@ -217,7 +222,7 @@
     {@const summary = summaryOf(key)}
     {@render name(key, true)}
     <p class="text-body-sm text-muted-foreground">{keyApiLabel(key.format)}{#if summary.title !== keyApiLabel(key.format)}{" · "}{summary.title}{/if} · {@render lastUsed(key)}</p>
-    {#if groupOf(key) === "waiting"}{@render wayOut(key, "mt-1")}{/if}
+    {#if groupOf(key) === "waiting"}{@render refusedRequests(key, "mt-1")}{@render wayOut(key, "mt-1")}{/if}
     {@render refusal(key)}
   {/snippet}
 </DataTable>
@@ -239,6 +244,8 @@
 {:else if edited}
   {@const summary = summaryOf(edited)}
   <SideSheet open={editOpen} onOpenChange={(next) => (editOpen = next)} title={edited.name} description={`${keyApiLabel(edited.format)} API · ${edited.key_prefix}…`}>
+    {@const standing = standingRefusal(edited)}
+    {#if standing}<RefusedRequests refusal={standing} full />{/if}
     <KeyFacts record={edited}><Fact label="Answered by"><AnsweredBy engine={summary.engine} title={summary.title} detail={answerDetail(edited)} /></Fact></KeyFacts>
   </SideSheet>
 {/if}

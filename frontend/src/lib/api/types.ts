@@ -329,6 +329,14 @@ export interface PasswordChangeResponse {
 
 export type ApiKeyEngine = "openai" | "claude" | "grok" | "kimi";
 
+/** The last request of an app key that this server refused itself (402 or its own failure), for a day or until such a request is answered again. */
+export interface KeyRefusal {
+  /** ISO time of the last refused request. */
+  at: string;
+  code: string;
+  message: string;
+}
+
 /**
  * Shape of a row returned by `GET /admin/{openai|claude}/keys`.
  *
@@ -353,6 +361,8 @@ export interface AdminApiKey {
   use_count: number;
   last_used_at?: string | null;
   expires_at?: string | null;
+  /** Omitted by an older server. */
+  refusal?: KeyRefusal | null;
   engine?: string;
   created_at?: string | null;
   updated_at?: string | null;

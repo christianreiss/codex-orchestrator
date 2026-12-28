@@ -18,7 +18,10 @@ import { agentMessagingStateQuery } from "#lib/api/agentMessaging.ts";
 import { stuckWakeUpsQuery } from "#lib/api/schedules.ts";
 import { boardDisabled, inboxQueryOptions, waitingForYou, type InboxView } from "#lib/api/board.ts";
 import { ApiError } from "#lib/api/client.ts";
-import { accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
+import { keyQueryKeys, keysApi } from "#lib/api/keys.ts";
+import type { AdminApiKey } from "#lib/api/types.ts";
+import { GATEWAY_SURFACES } from "../api-keys/gateway-model";
+import { accountsSignal, agentsSignal, keysSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
 import { actionableRequests } from "../hosts/access-requests";
 import { NEEDS_YOU_ACTION, needsYou, type NeedsYouId, type NeedsYouState, type Source } from "./needs-you";
 
@@ -44,6 +47,7 @@ export function createNeedsYou(): NeedsYouReads {
   const canReadStops = $derived(auth.can("agent_messaging.read"));
   // Fresh-start approvals and stuck wake-ups: only for an operator who may release them (D-12).
   const canRelease = $derived(auth.can("agent_messaging.read") && auth.can("agent_messaging.manage"));
+  const canReadKeys = $derived(auth.can("auth.read_metadata"));
   // Board questions can only be addressed to someone who may take part (N5).
   const canAnswer = $derived(auth.can("projects.read") && auth.can("projects.participate"));
 
@@ -60,6 +64,14 @@ export function createNeedsYou(): NeedsYouReads {
   const wakes = stuckWakeUpsQuery(() => canRelease);
   // Same key as the Projects badge and the Questions page; question changes keep it current.
   const inbox = createQuery(() => inboxQueryOptions(canAnswer));
+
+  // The server keeps the app keys per API: same four keys as the API keys page; apikey.updated keeps them current.
+  const keyLists = GATEWAY_SURFACES.map(({ keys: engine }) => createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list(engine), queryFn: () => keysApi.list(engine), enabled: canReadKeys })));
+  const appKeys = $derived.by((): Readable<AdminApiKey[]> => {
+    const failed = keyLists.find((query) => query.isError);
+    const loaded = keyLists.every((query) => query.data !== undefined);
+    return { isPending: !loaded, isError: !!failed, error: failed?.error, data: loaded ? keyLists.flatMap((query) => query.data ?? []) : undefined };
+  });
 
   type Readable<D> = { isPending: boolean; isError: boolean; error?: unknown; data: D | undefined };
   function read<D, T>(allowed: boolean, query: Readable<D>, pick: (data: D) => T): Source<T> {
@@ -79,6 +91,7 @@ export function createNeedsYou(): NeedsYouReads {
         : read(canReadAgents, sessions, (data) => agentsSignal(data.sessions ?? [])),
       runner: read(auth.can("admin.read"), runner, (data) => runnerSignal(data.runner, fleetState.enabled)),
       accounts: read(auth.can("auth.read_metadata"), accounts, (data) => accountsSignal(data.accounts ?? [], fleetState.isEnabled, auth.can("auth.login"))),
+      keys: read(canReadKeys, appKeys, (data) => keysSignal(data)),
       resets: read(auth.can("auth.read_metadata"), accounts, (data) => resetsSignal(data.accounts ?? [], fleetState.isEnabled)),
       stops: read(canReadStops, stops, (data) => data.actionable_count ?? data.open_count ?? 0),
       freshStarts: read(canRelease, messaging, (data) => data.needs_fresh_start ?? 0),
@@ -101,6 +114,7 @@ export function createNeedsYou(): NeedsYouReads {
         agents: () => sessions.refetch(),
         runner: () => runner.refetch(),
         accounts: () => accounts.refetch(),
+        keys: () => Promise.all(keyLists.filter((query) => query.isError).map((query) => query.refetch())),
         resets: () => accounts.refetch(),
         stops: () => stops.refetch(),
         freshStarts: () => messaging.refetch(),

@@ -580,6 +580,8 @@ describe('migrations against the test baseline', () => {
       'chat_memories.project_id',
       'chat_user_settings.time_zone',
       'chat_projects.fleet_project_id',
+      // 0241: the last refusal of an app key.
+      'openai_api_keys.last_refusal',
     ]);
   });
 

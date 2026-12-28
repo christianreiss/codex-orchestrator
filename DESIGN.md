@@ -169,7 +169,7 @@ Everything is exported from [components/page](frontend/src/lib/components/page/i
 
 **Accounts and quota.** "Near quota" is 80 %. A bar is pine while another account of the engine has room, amber or red only when none has. A sign-in is a problem only after a check or renewal failed: then it is red in its row and its sheet and counts in the amber sentence under the title. One that is being checked is plain text.
 
-**API keys.** The page says API and "Answered by", never frontend or backend, and says what a choice costs. A warning appears only when requests get no answer or not the intended one.
+**API keys.** The page says API and "Answered by", never frontend or backend, and says what a choice costs. A warning appears only when requests get no answer or not the intended one. A key whose requests the server refused stands first in red, with when and why, until one is answered again; the Overview lists it.
 
 **Library and agent rules.** The document first; modules, versions and options beside it.
 

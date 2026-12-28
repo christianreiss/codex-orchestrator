@@ -154,7 +154,7 @@ export async function harness(
   });
   vi.stubGlobal('fetch', runner);
   const keyring = testKeyring();
-  const env = { AUTH_RUNNER_URL: 'http://runner/verify', AUTH_RUNNER_SHARED_SECRET: 'secret', AUTH_RUNNER_EXEC_TIMEOUT: 600 } as never;
+  const env = { AUTH_RUNNER_URL: 'http://runner/verify', AUTH_RUNNER_SHARED_SECRET: 'secret', AUTH_RUNNER_EXEC_TIMEOUT: 600, CHAT_RUNNER_URL: 'http://chat-runner/' } as never;
   const ctx = { db: owner.db, env, keyring };
   const config = { ...upstreamConfigFromEnv({ GATEWAY_UPSTREAM_PRIVATE_HOSTS: '127.0.0.1' } as never), ...options.config };
   const upstream = createGatewayUpstream(ctx, { config });

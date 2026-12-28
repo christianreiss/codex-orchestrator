@@ -104,7 +104,7 @@ export class OpenAiKeyService {
 
     const owner=ownerRuntimeFor(this.deps.db);
     return await mutateOwnerState(owner,{kind:'gateway.key.issue',payload:{name,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,keyHash,expiresAt:input.expiresAt??null},prepare(ctx){
-      let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,createdAt:now,updatedAt:now};
+      let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,lastRefusal:null,createdAt:now,updatedAt:now};
       ctx.write(async tx=>{const [inserted]=await tx.insert(openaiApiKeys).values(row);record={...row,id:Number(inserted.insertId)};ctx.draft.upsert('openaiApiKeys',record);});adminAudit(ctx,'gateway.key.issued',()=>({key_id:record.id,name,engine}));return ()=>({key,record});
     }}) as unknown as IssuedKey;
   }

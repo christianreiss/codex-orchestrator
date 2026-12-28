@@ -873,3 +873,45 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(axe.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual([]);
   });
 }
+
+const REFUSED = { at: new Date(Date.now() - 12 * 60_000).toISOString(), code: 'credit_used_up', message: 'The monthly credit of every Anthropic key is used up. A subscription cannot answer this request: tools.43: The server tool "web_fetch_20260318" is not supported by this backend.' };
+const refusedKeys = { claude: [
+  { id: 1, name: 'Docs bot', key_prefix: 'sk-ant-0123456789', is_active: true, use_count: 12, last_used_at: REFUSED.at, created_at: '2026-10-15T00:00:00Z', refusal: null },
+  { id: 2, name: 'Jarvis', key_prefix: 'sk-ant-abcdef0123', is_active: true, use_count: 4711, last_used_at: REFUSED.at, created_at: '2026-10-15T00:00:00Z', refusal: REFUSED },
+  { id: 3, name: 'Old phone', key_prefix: 'sk-ant-fedcba9876', is_active: false, use_count: 3, last_used_at: null, created_at: '2026-10-15T00:00:00Z', refusal: REFUSED },
+] };
+for (const colorScheme of ['light', 'dark'] as const) for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } })) {
+  test(`a key whose requests are refused stands first in red, on its page and on the Overview (${colorScheme}, ${device})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize(viewport);
+    await fixture(page, { keys: refusedKeys });
+    await page.goto('/admin/dashboard');
+    const row = page.getByRole('list', { name: 'Needs you' }).getByRole('listitem').filter({ hasText: 'app key' });
+    await expect(row).toHaveText('Requests with the app key Jarvis are refused');
+    await expect(row).toHaveAttribute('data-tone', 'danger');
+    await page.screenshot({ path: `test-results/refused-key-overview-${colorScheme}-${device}.png`, animations: 'disabled' });
+    await row.getByRole('link').click();
+    await expect(page).toHaveURL(/\/admin\/api-keys$/);
+
+    // One refusal: the switched-off key had one too, but nobody waits for it.
+    const refusal = page.getByTestId('key-refusal');
+    await expect(refusal).toHaveCount(1);
+    await expect(refusal).toContainText('Requests refused, last 12 minutes ago');
+    await expect(refusal).toContainText('web_fetch_20260318');
+    await expect(refusal.locator('[data-glyph="cross"]')).toBeVisible();
+    await expect(page.getByText('1 app key needs you', { exact: true })).toBeVisible();
+    const names = page.getByRole('button', { name: /^(Jarvis|Docs bot|Old phone)$/ });
+    await expect(names).toHaveText(['Jarvis', 'Docs bot', 'Old phone']);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/refused-key-list-${colorScheme}-${device}.png`, animations: 'disabled' });
+    const axe = await new AxeBuilder({ page }).include('main').analyze();
+    expect(axe.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual([]);
+
+    await openKey(page, 'Jarvis').click();
+    await expect(page.getByRole('dialog').getByTestId('key-refusal')).toContainText(REFUSED.message);
+    await assertNoOverflow(page);
+    await page.screenshot({ path: `test-results/refused-key-sheet-${colorScheme}-${device}.png`, animations: 'disabled' });
+    const sheet = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+    expect(sheet.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))).toEqual([]);
+  });
+}

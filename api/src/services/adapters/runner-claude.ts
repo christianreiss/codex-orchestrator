@@ -41,6 +41,7 @@ import {
   type WebSearchToolResultBlock,
 } from '../anthropic-web-search.js';
 import type { AnthropicToolUseBlock } from '../gateway-tools/anthropic.js';
+import type { WebFetchToolResultBlock } from '../gateway-tools/web-fetch.js';
 import type { AuthSnapshotRequest } from '../auth-traffic-verification.js';
 
 export interface ClaudeMessage {
@@ -73,17 +74,17 @@ export interface ClaudeUsage {
   cache_read_input_tokens: number | null;
   reasoning_tokens?: number | null;
   usage_known?: boolean;
-  /** Present only on a web search turn (`messages(..., { webSearch })`). */
-  server_tool_use?: { web_search_requests: number };
+  /** Present only when a server tool ran: a web search turn (`messages(..., { webSearch })`), or pages opened by the gateway. */
+  server_tool_use?: { web_search_requests: number; web_fetch_requests?: number };
 }
 
-export type ClaudeResponseBlock = { type: 'text'; text: string } | ServerToolUseBlock | WebSearchToolResultBlock | AnthropicToolUseBlock;
+export type ClaudeResponseBlock = { type: 'text'; text: string } | ServerToolUseBlock | WebSearchToolResultBlock | WebFetchToolResultBlock | AnthropicToolUseBlock;
 
 export interface ClaudeMessageResponse {
   id: string;
   type: 'message';
   role: 'assistant';
-  /** One text block, except on a web search turn (text, `server_tool_use`, `web_search_tool_result`). */
+  /** One text block, except when server tools ran (text, `server_tool_use` and their results). */
   content: ClaudeResponseBlock[];
   model: string;
   /**

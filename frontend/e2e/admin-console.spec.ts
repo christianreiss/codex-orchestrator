@@ -959,8 +959,8 @@ test("Overview Refresh re-reads everything the page shows while live updates are
   const reads = new Map<string, number>();
   await installFixtures(page, (path) => { reads.set(path, (reads.get(path) ?? 0) + 1); return undefined; });
   await page.goto("/admin/dashboard");
-  // Needs you (access requests, agents, stopped sessions, fresh starts, wake-ups, project questions), the notices (setup status) and the sections.
-  const paths = ["/admin/insecure-approvals/pending", "/admin/agent-sessions", "/admin/quota-stops", "/admin/agent-messaging/state", "/admin/schedules", "/admin/board/op/read/inbox_get", "/admin/setup/status", "/admin/overview", "/admin/accounts", "/admin/runner"];
+  // Needs you (access requests, agents, stopped sessions, app keys, fresh starts, wake-ups, project questions), the notices (setup status) and the sections.
+  const paths = ["/admin/insecure-approvals/pending", "/admin/agent-sessions", "/admin/quota-stops", "/admin/openai/keys", "/admin/claude/keys", "/admin/grok/keys", "/admin/kimi/keys", "/admin/agent-messaging/state", "/admin/schedules", "/admin/board/op/read/inbox_get", "/admin/setup/status", "/admin/overview", "/admin/accounts", "/admin/runner"];
   await expect.poll(() => paths.filter((path) => !reads.get(path))).toEqual([]);
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   await expect(refresh).toBeEnabled();

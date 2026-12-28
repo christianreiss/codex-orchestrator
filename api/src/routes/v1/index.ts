@@ -2,6 +2,7 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, 
 import type { RouteContext } from '../index.js';
 import { ApiError } from '../../http/errors.js';
 import { createGatewayLifecycle } from '../../http/gateway-lifecycle.js';
+import { installKeyRefusals } from '../../http/gateway-refusals.js';
 import {
   catchAllHandler,
   installGatewayBodyCapture,
@@ -94,6 +95,7 @@ export async function registerOpenAiCompatRoutes(
 ): Promise<void> {
   await parent.register(async (app) => {
     installGatewayBodyCapture(app);
+    installKeyRefusals(app, ctx.db);
     await mountOpenAiCompatRoutes(app, ctx, overrides);
   });
 }

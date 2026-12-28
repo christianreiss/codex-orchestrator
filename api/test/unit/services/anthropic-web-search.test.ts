@@ -143,9 +143,10 @@ describe('web search history', () => {
       .toBe('[web_search error: too_many_requests]');
   });
 
-  it('still refuses server tool blocks in user turns and other server tools', () => {
+  it('still refuses server tool blocks in user turns, and drops another server tool\'s call', () => {
     expect(() => normalizeChatMessages([{ role: 'user', content: [{ type: 'server_tool_use', name: 'web_search', input: {} }] }])).toThrow(/not supported/);
-    expect(() => normalizeChatMessages([{ role: 'assistant', content: [{ type: 'server_tool_use', name: 'web_fetch', input: {} }] }])).toThrow(/not supported/);
+    expect(normalizeChatMessages([{ role: 'assistant', content: [{ type: 'server_tool_use', name: 'code_execution', input: {} }, { type: 'text', text: '42' }] }]))
+      .toEqual([{ role: 'assistant', content: '42' }]);
   });
 });
 

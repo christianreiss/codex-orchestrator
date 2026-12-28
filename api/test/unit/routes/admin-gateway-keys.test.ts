@@ -142,6 +142,7 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
       source: null,
       fallback: null,
       provider_key_id: null,
+      refusal: null,
       created_at: expect.any(String),
       updated_at: expect.any(String),
     });

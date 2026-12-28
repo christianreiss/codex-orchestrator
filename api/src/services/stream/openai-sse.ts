@@ -103,6 +103,7 @@ export async function streamOpenAiWithKeepalive(
     for (const ev of events) write(formatSseFrame(ev));
     if (wire === 'chat') write(SSE_DONE);
   } catch (err) {
+    reply.request.gatewayFailure = err;
     const e = err && typeof err === 'object' ? (err as { message?: unknown; type?: unknown; code?: unknown }) : {};
     const message = typeof e.message === 'string' && e.message ? e.message : 'Internal server error';
     const code = typeof e.code === 'string' ? e.code : null;

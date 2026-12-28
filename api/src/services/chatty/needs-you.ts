@@ -14,7 +14,7 @@
 import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
 import type { Capability } from '../../security/capabilities.js';
 
-export type NeedsYouId = 'approvals' | 'agents' | 'questions' | 'freshStarts' | 'runner' | 'accounts' | 'resets' | 'stops' | 'wakes';
+export type NeedsYouId = 'approvals' | 'agents' | 'questions' | 'freshStarts' | 'runner' | 'accounts' | 'keys' | 'resets' | 'stops' | 'wakes';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
 export interface NeedsYouInput {
   approvals: Source<number>;
@@ -30,6 +30,8 @@ export interface NeedsYouInput {
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
   /** `engine`: the first listed engine in Accounts tab order, the tab the row opens. */
   accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
+  /** App keys whose requests this server refuses, and the name when it is only one. Absent: hidden. */
+  keys?: Source<{ refused: number; name: string | null }>;
   /** Claude banked resets of switched-on engines the server advises spending: now, or in a recommended window. Absent: hidden. */
   resets?: Source<{ useNow: number; inWindow: number }>;
   stops: Source<number>;
@@ -49,6 +51,7 @@ export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
   freshStarts: 'agent_messaging.manage',
   runner: 'settings.manage',
   accounts: 'auth.login',
+  keys: 'keys.manage',
   resets: 'auth.login',
   stops: 'agent_messaging.manage',
   wakes: 'agent_messaging.manage',
@@ -75,14 +78,15 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 9;
-const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'questions', 'freshStarts', 'runner', 'accounts', 'resets', 'stops', 'wakes'];
+export const NEEDS_YOU_LIMIT = 10;
+const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'questions', 'freshStarts', 'runner', 'accounts', 'keys', 'resets', 'stops', 'wakes'];
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
   questions: 'project questions',
   runner: 'the credential runner',
   accounts: 'accounts',
+  keys: 'app keys',
   resets: 'banked resets',
   stops: 'stopped sessions',
   freshStarts: 'fresh-start approvals',
@@ -125,6 +129,12 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const single = n === 1 && typeof renew === 'number' && Number.isInteger(renew) && renew > 0;
       const href = single ? `/accounts?login=${renew}` : engine ? `/accounts?engine=${engine}` : '/accounts';
       return { id, count: n, tone: 'danger', href, text: `${n} account ${plural(n, 'sign-in needs', 'sign-ins need')} attention` };
+    }
+    case 'keys': {
+      const s = input.keys ?? HIDDEN;
+      if (s.status !== 'ok' || s.value.refused <= 0) return null;
+      const { refused: n, name } = s.value;
+      return { id, count: n, tone: 'danger', href: '/api-keys', text: n === 1 && name ? `Requests with the app key ${name} are refused` : `Requests with ${n} app ${plural(n, 'key', 'keys')} are refused` };
     }
     case 'resets': {
       const s = input.resets ?? HIDDEN;
@@ -169,6 +179,7 @@ function noticeText(entry: NeedsYouRow): string {
     case 'questions': return `${n} ${plural(n, 'question waits', 'questions wait')} for an operator's answer`;
     case 'runner': return 'The credential check cannot run until an operator fixes it';
     case 'accounts': return `${n} account ${plural(n, 'sign-in waits', 'sign-ins wait')} for an operator`;
+    case 'keys': return `${n} app ${plural(n, 'key', 'keys')} with refused requests ${plural(n, 'waits', 'wait')} for an operator`;
     case 'resets': return `${n} banked ${plural(n, 'reset waits', 'resets wait')} for an operator to use ${plural(n, 'it', 'them')}`;
     case 'stops': return `${n} ${plural(n, 'session stopped', 'sessions stopped')} at a usage limit ${plural(n, 'waits', 'wait')} for an operator`;
     case 'freshStarts': return `${n} work ${plural(n, 'item waits', 'items wait')} for an operator's fresh-start approval`;
@@ -250,6 +261,16 @@ export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly 
   return { useNow, inWindow };
 }
 
+// ── App keys (api-keys/key-refusals.ts `keysSignal`) ────────────────────────
+/**
+ * App keys over `GET /admin/{openai|claude|grok|kimi}/keys` rows whose requests this server refuses
+ * (`refusal`). A key that is off or expired is refused on purpose and waits for nobody.
+ */
+export function keysSignal(rows: readonly unknown[], now: number): { refused: number; name: string | null } {
+  const refused = rows.map(obj).filter((key) => key.refusal && key.is_active && !(typeof key.expires_at === 'string' && Date.parse(key.expires_at) <= now));
+  return { refused: refused.length, name: refused.length === 1 ? String(refused[0]!.name) : null };
+}
+
 // ── Agents (frontend lib/agents/inbox.ts `countNeedsOperator`) ─────────────
 /**
  * Listed agents whose server S5 `needs_operator` is set: live and not
@@ -305,6 +326,7 @@ const PROMPTS: Record<NeedsYouId, string> = {
   questions: 'Which project questions wait for my answer, and what do they ask?',
   runner: 'Why can the credential check not run, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
+  keys: 'Which app keys get refused requests, why, and what do I need to change?',
   resets: 'Which Claude banked resets are worth using now or in their window, and how do I use them?',
   stops: 'Which sessions stopped at a usage limit, and can they resume?',
   freshStarts: 'Which work items wait for a fresh-start approval, and what does approving one do?',

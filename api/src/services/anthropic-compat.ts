@@ -16,6 +16,7 @@ import type {
 import { claudeOpenAiUsage, runnerOpenAiUsage, responseUsage } from './adapters/runner-openai.js';
 import { ENGINE_CLAUDE, ENGINE_GROK, type Engine } from '../util/engine.js';
 import { webSearchHistoryText } from './anthropic-web-search.js';
+import { webFetchHistoryText } from './gateway-tools/web-fetch.js';
 
 /** The Messages wire format requires integers even when a CLI omitted a count. */
 export function anthropicWireUsage(usage: ClaudeUsage) {
@@ -25,7 +26,7 @@ export function anthropicWireUsage(usage: ClaudeUsage) {
     cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0,
     cache_read_input_tokens: usage.cache_read_input_tokens ?? 0,
     ...(usage.reasoning_tokens == null ? {} : { output_tokens_details: { thinking_tokens: usage.reasoning_tokens } }),
-    ...(usage.server_tool_use ? { server_tool_use: { web_search_requests: usage.server_tool_use.web_search_requests } } : {}),
+    ...(usage.server_tool_use ? { server_tool_use: usage.server_tool_use } : {}),
   };
 }
 
@@ -61,15 +62,23 @@ const UNSUPPORTED_CONTENT_BLOCK_TYPES = new Set([
 
 function normalizeContentPart(part: Record<string, unknown>, role: Role): ClaudeContentBlock | null {
   const rawType = typeof part.type === 'string' ? part.type.toLowerCase().trim() : '';
-  // A web search from an earlier assistant turn (this gateway's or the
+  // A web search or page from an earlier assistant turn (this gateway's or the
   // Anthropic API's) continues the conversation as prompt text.
-  const history = role === 'assistant' ? webSearchHistoryText({ ...part, type: rawType }) : null;
+  const earlier = { ...part, type: rawType };
+  const history = role === 'assistant' ? webSearchHistoryText(earlier) ?? webFetchHistoryText(earlier) : null;
   if (history !== null) return { type: 'text', text: history };
+  // The other server tools ran at Anthropic; what they gave stands in the text after them.
+  if (role === 'assistant' && rawType === 'server_tool_use') return null;
   // An earlier assistant turn's reasoning (from the Anthropic API, e.g. before
   // the key moved to a subscription backend) cannot be continued here: the
   // backend cannot verify its signature. Drop it like the Messages API drops
   // a thinking block the current model cannot read.
   if (role === 'assistant' && (rawType === 'thinking' || rawType === 'redacted_thinking')) return null;
+  const source = role === 'user' && rawType === 'document' ? (part.source as Record<string, unknown> | null | undefined) : null;
+  if (source?.type === 'text' && typeof source.data === 'string' && source.data.trim()) {
+    const title = typeof part.title === 'string' && part.title ? ` ${JSON.stringify(part.title)}` : '';
+    return { type: 'text', text: `[document${title}:\n${source.data.trim()}]` };
+  }
   if (UNSUPPORTED_CONTENT_BLOCK_TYPES.has(rawType)) {
     throw new ApiError(
       `messages: content block of type "${rawType}" is not supported by this backend`,

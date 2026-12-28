@@ -418,5 +418,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
       tables.set(table!, new Set([...body!.matchAll(/^\s+([a-z0-9_]+)\s+(?:char|varchar|int|bigint|longtext|tinyint|json)\b/gim)].map((m) => m[1]!)));
     for (const [, table, column] of chat.matchAll(/'ALTER TABLE (chat_[a-z_]+) ADD COLUMN ([a-z_]+) /g)) tables.get(table!)!.add(column!);
   }
+  // Migration 0241 keeps the last refusal of an app key.
+  const refusal = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0241_gateway_key_refusal.sql'), 'utf8');
+  if (!refusal.includes("'ALTER TABLE openai_api_keys ADD COLUMN last_refusal TEXT NULL'"))
+    throw new Error('Migration 0241 must declare openai_api_keys.last_refusal; cannot project the bootstrap schema');
+  tables.get('openai_api_keys')!.add('last_refusal');
   return tables;
 }

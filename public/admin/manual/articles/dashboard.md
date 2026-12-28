@@ -22,11 +22,12 @@ One row for each kind of thing that waits for you, in this order:
 | Work that lost its transcript and needs your approval for a fresh start | [Messaging](agent-messaging), filtered to that work |
 | A credential check that is set up but cannot run | *Credential check*, further down |
 | Account sign-ins that ran out or failed | [Accounts](accounts); a single one opens its renewal |
+| App keys whose requests this server refuses | [API keys](shortcuts-api), where the reason stands |
 | Claude banked resets worth using now, or in their window | Accounts, Claude |
 | Sessions that stopped at a usage limit and wait for a resume | Accounts, stopped sessions |
 | Wake-ups that stay stuck until you act | Wake-ups |
 
-To act you need `hosts.activate_insecure` for access requests, `agent_portal.manage` for agents, `projects.participate` for project questions, `settings.manage` for the credential check, `auth.login` for sign-ins and banked resets, and `agent_messaging.manage` for the rest.
+To act you need `hosts.activate_insecure` for access requests, `agent_portal.manage` for agents, `projects.participate` for project questions, `settings.manage` for the credential check, `auth.login` for sign-ins and banked resets, `keys.manage` for app keys, and `agent_messaging.manage` for the rest.
 
 A wake-up is stuck when it was stopped after repeated failed recoveries, or when its own host or session blocks it at every due time.
 

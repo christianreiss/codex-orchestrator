@@ -55,6 +55,7 @@ async function buildHarness(opts: HarnessOverrides = {}): Promise<{
     source: null,
     fallback: null,
     providerKeyId: null,
+    lastRefusal: null,
     ...opts.keyOverrides,
   };
 

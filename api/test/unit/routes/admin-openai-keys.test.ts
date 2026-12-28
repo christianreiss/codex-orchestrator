@@ -31,6 +31,7 @@ describe('admin OpenAI key wire shape', () => {
       source: null,
       fallback: null,
       provider_key_id: null,
+      refusal: null,
       created_at: '2026-05-20T10:00:00Z',
       updated_at: '2026-05-20T10:30:00Z',
     });

@@ -117,7 +117,7 @@ Reading the tab needs `auth.read_metadata`; every change needs `keys.manage`. `G
 
 ### The App keys tab
 
-The list shows each key's name and first characters, its **API**, who answers it and when it was last used. Keys that get no answer stand first, under **Needs you**, with the reason and the way out: **Answer with …** opens the editor with an engine that is on already chosen, and **Save changes** applies it. Keys that are off or expired stand last. A key that expires within 14 days says so beside its name, and *Own choice* marks one that does not follow its API.
+The list shows each key's name and first characters, its **API**, who answers it and when it was last used. Keys that get no answer stand first, under **Needs you**, with the reason and the way out: **Answer with …** opens the editor with an engine that is on already chosen, and **Save changes** applies it. A key whose requests this server refused stands there in red: **Requests refused**, when that last happened and why, for example that the monthly credit is used up and a subscription cannot answer such a request. It goes away when such a request is answered again, at the latest after a day, and the [Overview](dashboard) lists it too. Keys that are off or expired stand last. A key that expires within 14 days says so beside its name, and *Own choice* marks one that does not follow its API.
 
 A key works on its own API only: a `sk-cdx-` key belongs to `/v1`, and changing who answers there never invalidates it. The search finds names and first characters; **Filter** narrows the list to one API, and **New key** then starts with that API.
 

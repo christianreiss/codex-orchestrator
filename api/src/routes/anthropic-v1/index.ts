@@ -34,6 +34,7 @@ import { randomBytes } from 'node:crypto';
 import type { RouteContext } from '../index.js';
 import { ApiError } from '../../http/errors.js';
 import { createGatewayLifecycle } from '../../http/gateway-lifecycle.js';
+import { installKeyRefusals } from '../../http/gateway-refusals.js';
 import {
   catchAllHandler,
   installGatewayBodyCapture,
@@ -70,6 +71,7 @@ import {
 } from '../../services/anthropic-compat.js';
 import { messageStreamEvents, streamWithKeepalive, writeSseResponse } from '../../http/stream/anthropic-sse.js';
 import { API_SURFACES } from '../../services/api-surfaces.js';
+import { ANTHROPIC_DEFAULT_VERSION } from '../../services/gateway-upstream/providers.js';
 import {
   anthropicModelObject,
   assertBackendRequestControls,
@@ -84,9 +86,11 @@ import type { Engine } from '../../util/engine.js';
 import { assertImagesSupported, assertNoProviderState, cutMessage, cutText, fallbackControls } from '../../services/gateway-emulated/controls.js';
 import { messagesFormat, responsesFormat, runStructured } from '../../services/gateway-emulated/structured-output.js';
 import { responsesStreamEvents, streamOpenAiWithKeepalive } from '../../services/stream/openai-sse.js';
-import { emulatedTools, rewriteToolHistory, sumUsage, toolUseBlocks } from '../../services/gateway-tools/anthropic.js';
+import { emulatedTools, rewriteToolHistory, sumUsage } from '../../services/gateway-tools/anthropic.js';
+import { answerBlocks, messageText, runToolMessages } from '../../services/gateway-tools/anthropic-turn.js';
+import { pagesOf, WebFetcher } from '../../services/gateway-tools/web-fetch.js';
+import { ChatRunner } from '../../services/chat/runner.js';
 import type { ClaudeMessageResponse } from '../../services/adapters/runner-claude.js';
-import { runToolTurn, toolCallTags, toolEndTexts, toolInstructions, toolQuotedTags, toolStopTexts } from '../../services/gateway-tools/protocol.js';
 
 /** The surface's model operations, in the Anthropic Models API shape. */
 interface AnthropicModels {
@@ -131,6 +135,7 @@ export async function registerAnthropicCompatRoutes(
 ): Promise<void> {
   await parent.register(async (app) => {
     installGatewayBodyCapture(app);
+    installKeyRefusals(app, ctx.db);
     await mountAnthropicCompatRoutes(app, ctx, options);
   });
 }
@@ -212,6 +217,7 @@ async function mountAnthropicCompatRoutes(
   const dispatch = { surface: SURFACE.id, gateway, run: runGeneration, backendEnabled: deps.backendEnabled };
   const dispatchHook = makeGatewayDispatch(dispatch);
   const lenient = (req: FastifyRequest) => ({ lenient: req.gatewayFallback != null });
+  const loadPage = pagesOf(new ChatRunner(ctx.env));
 
   /**
    * Fallback-capable routes (everything but embeddings and the catch-alls):
@@ -226,9 +232,10 @@ async function mountAnthropicCompatRoutes(
   ) =>
     makeGatewayDispatch(dispatch, {
       fallbackRefusal: (req) => refusalOf(async () => {
-        const version = headerVersion(req);
+        // The forward adds a missing version header; so does the fallback.
+        const version = headerVersion(req) ?? ANTHROPIC_DEFAULT_VERSION;
         if (!isAnthropicApiVersion(version)) {
-          throw new ApiError('The anthropic-version header is missing or not supported.', { status: 400, code: 'invalid_request', type: 'invalid_request_error' });
+          throw new ApiError('The anthropic-version header is not supported.', { status: 400, code: 'invalid_request', type: 'invalid_request_error' });
         }
         const payload = (req.body ?? {}) as Record<string, unknown>;
         if (options.messagesRules) assertMessagesRequestForApiVersion(version, payload);
@@ -241,9 +248,9 @@ async function mountAnthropicCompatRoutes(
   const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
   const messagesHook = fallbackDispatch(async (req, { backend, models }) => {
     const payload = body(req);
-    // The handler's own rule (custom tools on every backend, the web_search
-    // server tool on Claude); anything else keeps the provider's answer.
-    emulatedTools(payload, backend.engine);
+    // The handler's own rule (custom tools and web_fetch on every backend, the
+    // web_search server tool on Claude); anything else keeps the provider's answer.
+    emulatedTools(payload, backend.engine, { lenient: true });
     messagesFormat(payload);
     assertImagesSupported(backend.engine, payload.messages);
     assertBackendRequestControls(backend.engine, { stream: payload.stream });
@@ -297,8 +304,9 @@ async function mountAnthropicCompatRoutes(
       const { backend, adapter, models } = await deps.backend(req);
       const payload = (req.body ?? {}) as Record<string, unknown>;
       // Custom tools run through the gateway tool protocol on every backend;
-      // the web_search server tool runs natively on Claude (`anthropic-web-search.ts`).
-      const { webSearch, protocol } = emulatedTools(payload, backend.engine);
+      // the web_search server tool runs natively on Claude (`anthropic-web-search.ts`),
+      // and the gateway opens the pages of web_fetch (`gateway-tools/web-fetch.ts`).
+      const { webSearch, webFetch, protocol, ignored } = emulatedTools(payload, backend.engine, lenient(req));
       let messages = normalizeChatMessages(protocol ? rewriteToolHistory(payload.messages, protocol) : payload.messages);
       if (!messages) {
         throw new ApiError('Missing required parameter: messages', {
@@ -311,7 +319,7 @@ async function mountAnthropicCompatRoutes(
       assertBackendRequestControls(backend.engine, { stream: payload.stream });
       const model = await models.resolveRequestedModel(payload.model, lenient(req));
       const format = messagesFormat(payload);
-      const { params, stops } = fallbackControls(req, reply, backend.engine, extractParams(payload, { requireMaxTokens: true }));
+      const { params, stops } = fallbackControls(req, reply, backend.engine, extractParams(payload, { requireMaxTokens: true }), ignored);
 
       // Prefer top-level `system` over inline system messages. `extractParams`
       // already normalized the string-or-block-array form onto params.system.
@@ -330,40 +338,23 @@ async function mountAnthropicCompatRoutes(
       const attempt = async (rules: string | null): Promise<ClaudeMessageResponse> => {
         const system = [params.system, rules].filter(Boolean).join('\n\n') || undefined;
         if (protocol) {
-          const instructions = toolInstructions(protocol);
-          const { results, turn: parsed } = await runToolTurn(
-            protocol,
-            (correction) => adapter.messages(
-              messages,
-              model,
-              { ...params, system: [system, instructions, correction].filter(Boolean).join('\n\n') },
-              signal,
-              { ...(webSearch ? { webSearch } : {}), toolTurn: true, stopTexts: toolStopTexts(protocol), callTags: toolCallTags(protocol), endTexts: toolEndTexts(), quotedTags: toolQuotedTags(protocol) },
+          return runToolMessages({
+            protocol, webSearch, messages, signal,
+            fetcher: webFetch ? new WebFetcher(webFetch, payload.messages, loadPage) : null,
+            ask: (conversation, instructions, turnOptions) => adapter.messages(
+              conversation, model, { ...params, system: [system, ...instructions].filter(Boolean).join('\n\n') }, signal, turnOptions,
             ),
-            (r) => messageText(afterSearch(r.content)),
-            (problem) => req.log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),
-          );
-          const last = results[results.length - 1]!;
-          return {
-            ...last,
-            // The searches and what was said between them, then the parsed end of the answer.
-            content: [
-              ...last.content.slice(0, last.content.length - afterSearch(last.content).length),
-              ...(parsed.text ? [{ type: 'text' as const, text: parsed.text }] : []),
-              ...toolUseBlocks(parsed.calls),
-            ],
-            stop_reason: parsed.calls.length > 0 ? 'tool_use' : last.stop_reason,
-            usage: sumUsage(results.map((r) => r.usage)),
-          };
+            onRetry: (problem) => req.log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),
+          });
         }
         return adapter.messages(messages, model, { ...params, ...(system === undefined ? {} : { system }) }, signal, webSearch ? { webSearch } : undefined);
       };
       const turn = (): Promise<ClaudeMessageResponse> => runStructured(format, async (rules) => cutMessage(await attempt(rules), stops), {
         textOf: (message) =>
-          ['tool_use', 'max_tokens', 'refusal'].includes(message.stop_reason ?? '') ? null : messageText(afterSearch(message.content)),
+          ['tool_use', 'max_tokens', 'refusal'].includes(message.stop_reason ?? '') ? null : messageText(answerBlocks(message.content)),
         withText: (message, json) => ({
           ...message,
-          content: [...message.content.slice(0, message.content.length - afterSearch(message.content).length), { type: 'text', text: json }],
+          content: [...message.content.slice(0, message.content.length - answerBlocks(message.content).length), { type: 'text', text: json }],
         }),
         merge: (first, second) => ({ ...second, usage: sumUsage([first.usage, second.usage]) }),
       }, (problem) => req.log.warn({ problem }, 'gateway structured output: corrected retry'));
@@ -630,6 +621,7 @@ function headerVersion(req: FastifyRequest): string | undefined {
 function versionHeaderHook() {
   return async function checkAnthropicVersion(req: FastifyRequest) {
     const version = headerVersion(req);
+    if (version === undefined && req.gatewayFallback) return;
     if (!isAnthropicApiVersion(version)) {
       throw new ApiError(
         `anthropic-version: "${version ?? ''}" is not a supported version. Use one of: ${ANTHROPIC_API_VERSIONS.join(', ')}`,
@@ -661,14 +653,6 @@ function asAnthropicNotFound(err: unknown): never {
     throw new ApiError(err.message, { status: 404, code: err.code, type: 'not_found_error', param: err.param ?? 'model' });
   }
   throw err;
-}
-
-const messageText = (content: ClaudeMessageResponse['content']): string =>
-  content.map((block) => (block.type === 'text' ? block.text : '')).join('');
-
-/** The blocks after the last web search result: the answer itself, without what was said between searches. */
-function afterSearch(content: ClaudeMessageResponse['content']): ClaudeMessageResponse['content'] {
-  return content.slice(content.findLastIndex((block) => block.type !== 'text') + 1);
 }
 
 function ensureAdapter(adapter: RunnerClaudeAdapter | null): asserts adapter is RunnerClaudeAdapter {

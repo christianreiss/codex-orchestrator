@@ -227,7 +227,7 @@ section) are executed by the console through the ordinary admin endpoints.
 **Starters.** An empty conversation reads `GET /admin/chatty/starters?page=&kind=`.
 The server evaluates the Overview's "Needs you" signals (access approvals, agents
 waiting, work waiting for a fresh-start approval, a credential check that cannot run,
-accounts whose login needs attention, banked resets the server advises using now or in
+accounts whose login needs attention, app keys whose requests are refused, banked resets the server advises using now or in
 their window, quota stops, wake-ups stuck until the operator acts; the fresh-start and
 wake-up rows need `agent_messaging.manage`, as on the Overview; a signal the operator may read
 but not act on, `NEEDS_YOU_ACTION`, gets no starter, operator decision D-8) with

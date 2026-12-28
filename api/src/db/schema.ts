@@ -1886,6 +1886,8 @@ export const openaiApiKeys = mysqlTable(
      * applies). No FK: a provider key delete clears it.
      */
     providerKeyId: bigint('provider_key_id', { mode: 'number', unsigned: true }),
+    /** The last request this server refused itself (0241), JSON; see `services/gateway-key-refusals.ts`. */
+    lastRefusal: text('last_refusal'),
   },
   (t) => ({
     keyHashUnique: uniqueIndex('key_hash').on(t.keyHash),

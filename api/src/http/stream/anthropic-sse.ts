@@ -107,8 +107,8 @@ export function messageStreamEvents(message: ClaudeMessageResponse): AnthropicSs
 /**
  * The event sequence of a web search turn: every block in order, as the
  * Messages API streams it. A `server_tool_use` block starts with an empty
- * input and receives its query as one `input_json_delta`; a
- * `web_search_tool_result` arrives whole in its `content_block_start`;
+ * input and receives it as one `input_json_delta`; a server tool's result
+ * arrives whole in its `content_block_start`;
  * `message_delta.usage` carries `server_tool_use`.
  */
 function serverToolStreamEvents(
@@ -249,6 +249,7 @@ export function openSseStream(reply: FastifyReply): SseStream {
     send: (events) => events.forEach(write),
     ping: () => write({ event: 'ping', data: { type: 'ping' } }),
     fail: (err) => {
+      reply.request.gatewayFailure = err;
       write({ event: 'error', data: streamErrorBody(err) });
       if (!raw.writableEnded) raw.end();
     },

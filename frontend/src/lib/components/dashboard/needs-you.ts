@@ -23,7 +23,7 @@
  */
 import type { Capability } from "../../auth/capabilities";
 
-export type NeedsYouId = "approvals" | "agents" | "questions" | "freshStarts" | "runner" | "accounts" | "resets" | "stops" | "wakes";
+export type NeedsYouId = "approvals" | "agents" | "questions" | "freshStarts" | "runner" | "accounts" | "keys" | "resets" | "stops" | "wakes";
 
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
@@ -62,6 +62,11 @@ export interface NeedsYouInput {
    */
   accounts: Source<{ attention: number; renew?: number | null; engine?: string | null }>;
   /**
+   * App keys whose requests this server refuses (`api-keys/key-refusals.ts` `keysSignal`), and the
+   * name when it is only one (operator request 2026-12-28). Absent: hidden.
+   */
+  keys?: Source<{ refused: number; name: string | null }>;
+  /**
    * Claude banked resets of switched-on engines the server advises spending: now (`useNow`) or in
    * a recommended window (`inWindow`). Absent: hidden.
    */
@@ -87,8 +92,8 @@ export interface NeedsYouInput {
 
 /**
  * The capability that acts on each signal (D-8): answering an access request, answering an agent,
- * fixing the server's credential check, renewing a sign-in, using a banked reset, resuming a
- * stopped session, approving a fresh start, repairing a wake-up.
+ * fixing the server's credential check, renewing a sign-in, changing who answers an app key, using a
+ * banked reset, resuming a stopped session, approving a fresh start, repairing a wake-up.
  */
 export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
   approvals: "hosts.activate_insecure",
@@ -97,6 +102,7 @@ export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
   freshStarts: "agent_messaging.manage",
   runner: "settings.manage",
   accounts: "auth.login",
+  keys: "keys.manage",
   resets: "auth.login",
   stops: "agent_messaging.manage",
   wakes: "agent_messaging.manage",
@@ -137,10 +143,10 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 9;
+export const NEEDS_YOU_LIMIT = 10;
 
 /** Rows appear in this order: what expires or blocks someone first. */
-const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "questions", "freshStarts", "runner", "accounts", "resets", "stops", "wakes"];
+const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "questions", "freshStarts", "runner", "accounts", "keys", "resets", "stops", "wakes"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
@@ -148,6 +154,7 @@ const SOURCE_LABEL: Record<NeedsYouId, string> = {
   questions: "project questions",
   runner: "the credential runner",
   accounts: "accounts",
+  keys: "app keys",
   resets: "banked resets",
   stops: "stopped sessions",
   freshStarts: "fresh-start approvals",
@@ -194,6 +201,12 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       const href = single ? `/accounts?login=${renew}` : engine ? `/accounts?engine=${engine}` : "/accounts";
       return { id, count: n, tone: "danger", href, text: `${n} account ${plural(n, "sign-in needs", "sign-ins need")} attention` };
     }
+    case "keys": {
+      const source = input.keys ?? HIDDEN;
+      if (source.status !== "ok" || source.value.refused <= 0) return null;
+      const { refused: n, name } = source.value;
+      return { id, count: n, tone: "danger", href: "/api-keys", text: n === 1 && name ? `Requests with the app key ${name} are refused` : `Requests with ${n} app ${plural(n, "key", "keys")} are refused` };
+    }
     case "resets": {
       const source = input.resets ?? HIDDEN;
       if (source.status !== "ok") return null;
@@ -238,6 +251,7 @@ function noticeText(entry: NeedsYouRow): string {
     case "questions": return `${n} ${plural(n, "question waits", "questions wait")} for an operator's answer`;
     case "runner": return "The credential check cannot run until an operator fixes it";
     case "accounts": return `${n} account ${plural(n, "sign-in waits", "sign-ins wait")} for an operator`;
+    case "keys": return `${n} app ${plural(n, "key", "keys")} with refused requests ${plural(n, "waits", "wait")} for an operator`;
     case "resets": return `${n} banked ${plural(n, "reset waits", "resets wait")} for an operator to use ${plural(n, "it", "them")}`;
     case "stops": return `${n} ${plural(n, "session stopped", "sessions stopped")} at a usage limit ${plural(n, "waits", "wait")} for an operator`;
     case "freshStarts": return `${n} work ${plural(n, "item waits", "items wait")} for an operator's fresh-start approval`;

@@ -15,12 +15,16 @@ import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import { countNeedsFreshStart } from '../../../services/agent-messaging/fresh-start-queue.js';
 import { SchedulesService } from '../../../services/schedules.js';
 import { SettingsService } from '../../../services/settings.js';
+import { OpenAiKeyService } from '../../../services/openai-keys.js';
+import { ENGINES } from '../../../util/engine.js';
+import { toAdminApiKey } from '../keys/gateway-keys.js';
 import { ownerRuntimeFor } from '../../../control-plane/state/runtime.js';
 import { needsYouQuestionCount } from '../../../services/board/questions/inbox.js';
 import { PROJECT_BOARD_ENABLED_FLAG } from '../../../services/board/module.js';
 import {
   accountsSignal,
   approvalsSignal,
+  keysSignal,
   resetsSignal,
   agentsSignal,
   needsYou,
@@ -77,6 +81,11 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
       }),
       runner: await read(can('admin.read'), async () => runnerSignal(await runner.status(), enabled)),
       accounts: await read(can('auth.read_metadata'), async () => accountsSignal(await consoleAccounts(), enabled, can('auth.login'), now)),
+      // The rows of the four key lists, as the Overview reads them.
+      keys: await read(can('auth.read_metadata'), async () => {
+        const keys = new OpenAiKeyService({ db: ctx.db });
+        return keysSignal((await Promise.all(ENGINES.map((engine) => keys.listByEngine(engine)))).flat().map(toAdminApiKey), now);
+      }),
       resets: await read(can('auth.read_metadata'), async () => resetsSignal(await consoleAccounts(), enabled)),
       stops: await read(can('agent_messaging.read'), async () => (await listQuotaStops(ctx.db, { all: false })).actionable_count),
       // Only for an operator who may release them (D-12), as on the Overview.

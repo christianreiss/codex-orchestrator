@@ -13,7 +13,7 @@ registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^
 const signalsModule: string = "./needs-you-signals.ts";
 const needsYouModule: string = "./needs-you.ts";
 const accessModule: string = "../hosts/access-requests.ts";
-const { accountsSignal, agentsSignal, resetsSignal, runnerSignal } = (await import(signalsModule)) as typeof import("./needs-you-signals");
+const { accountsSignal, agentsSignal, keysSignal, resetsSignal, runnerSignal } = (await import(signalsModule)) as typeof import("./needs-you-signals");
 const { needsYou } = (await import(needsYouModule)) as typeof import("./needs-you");
 const { actionableRequests } = (await import(accessModule)) as typeof import("../hosts/access-requests");
 
@@ -31,19 +31,20 @@ describe("Needs you parity fixture", () => {
     const runner = runnerSignal(fixture.runner, enabled);
     const accounts = accountsSignal(fixture.accounts, (engine: string) => enabled.includes(engine), fixture.can_login);
     const resets = resetsSignal(fixture.accounts, (engine: string) => enabled.includes(engine));
-    assert.deepEqual({ agents, runner, accounts, resets }, {
-      agents: fixture.expected.agents, runner: fixture.expected.runner, accounts: fixture.expected.accounts, resets: fixture.expected.resets,
+    const keys = keysSignal(fixture.keys, now);
+    assert.deepEqual({ agents, runner, accounts, keys, resets }, {
+      agents: fixture.expected.agents, runner: fixture.expected.runner, accounts: fixture.expected.accounts, keys: fixture.expected.keys, resets: fixture.expected.resets,
     });
     const state = needsYou({
       approvals: ok(approvals), agents: ok(agents), runner: ok(runner),
-      accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
+      accounts: ok(accounts), keys: ok(keys), resets: ok(resets), stops: ok(fixture.stops),
       freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), questions: ok(fixture.questions),
     });
     assert.deepEqual(state.rows, fixture.expected.rows);
     // D-8: what this role may not act on is a neutral notice, never a row.
     const limited = needsYou({
       approvals: ok(approvals), agents: ok(agents), runner: ok(runner),
-      accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
+      accounts: ok(accounts), keys: ok(keys), resets: ok(resets), stops: ok(fixture.stops),
       freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), questions: ok(fixture.questions), act: fixture.without_action.act,
     });
     assert.deepEqual(limited.rows.map((row) => row.id), fixture.without_action.rows);

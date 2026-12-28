@@ -15,6 +15,9 @@ import { liveGrants, loginNeedsRenewal, needsAttention } from "../accounts/accou
 import { countNeedsOperator } from "../../agents/inbox";
 import { runnerHealth, type RunnerHealth } from "./runner-state";
 
+/** App keys whose requests this server refuses: the API keys page's own rule. */
+export { keysSignal } from "../api-keys/key-refusals";
+
 /**
  * Accounts of switched-on engines whose login needs attention, and the one to renew. Near quota is
  * not counted (owner decision 2026-12-04): a full account waits on its reset, not on a person, and

@@ -13,6 +13,12 @@
       { "id": 5, "host_id": 15, "fqdn": "ws05.example.org", "status": "approved", "live": true, "requested_at": "2026-11-29T13:58:00.000Z", "expires_at": "2026-11-29T14:03:00.000Z" }
     ]
   },
+  "keys": [
+    { "name": "Jarvis", "is_active": true, "expires_at": null, "refusal": { "at": "2026-11-28T11:50:00.000Z", "code": "credit_used_up", "message": "The monthly credit is used up." } },
+    { "name": "Docs bot", "is_active": true, "expires_at": "2027-01-01T00:00:00.000Z", "refusal": null },
+    { "name": "Off", "is_active": false, "expires_at": null, "refusal": { "at": "2026-11-28T11:50:00.000Z", "code": "credit_used_up", "message": "The monthly credit is used up." } },
+    { "name": "Expired", "is_active": true, "expires_at": "2026-01-01T00:00:00.000Z", "refusal": { "at": "2026-11-28T11:50:00.000Z", "code": "credit_used_up", "message": "The monthly credit is used up." } }
+  ],
   "stops": 1,
   "fresh_starts": 2,
   "wakes": 1,
@@ -52,14 +58,15 @@
     { "id": 7, "engine": "kimi", "state": "removing", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": null, "weekly_used_percent": null }, "pool": { "usable": false, "score": null }, "drain": null, "quota_policy": { "unlimited": false } }
   ],
   "without_action": {
-    "description": "Operator decision D-8: the same signals for a role that may read but not act on access requests, agents, project questions and the credential check (NEEDS_YOU_ACTION). Those become neutral notices in words, without tone, glyph or count; the other rows stay. Chatty offers no starter for a notice.",
-    "act": { "approvals": false, "agents": false, "questions": false, "runner": false },
+    "description": "Operator decision D-8: the same signals for a role that may read but not act on access requests, agents, project questions, the credential check and app keys (NEEDS_YOU_ACTION). Those become neutral notices in words, without tone, glyph or count; the other rows stay. Chatty offers no starter for a notice.",
+    "act": { "approvals": false, "agents": false, "questions": false, "runner": false, "keys": false },
     "rows": ["freshStarts", "accounts", "resets", "stops", "wakes"],
     "notices": [
       { "id": "approvals", "text": "2 hosts are asking an operator for access", "href": "/hosts?insecure=1" },
       { "id": "agents", "text": "6 agents are waiting for an operator", "href": "/agents" },
       { "id": "questions", "text": "3 questions wait for an operator's answer", "href": "/project-questions" },
-      { "id": "runner", "text": "The credential check cannot run until an operator fixes it", "href": "/dashboard#runner" }
+      { "id": "runner", "text": "The credential check cannot run until an operator fixes it", "href": "/dashboard#runner" },
+      { "id": "keys", "text": "1 app key with refused requests waits for an operator", "href": "/api-keys" }
     ]
   },
   "expected": {
@@ -67,6 +74,7 @@
     "agents": 6,
     "runner": "unavailable",
     "accounts": { "attention": 2, "renew": null, "engine": "claude" },
+    "keys": { "refused": 1, "name": "Jarvis" },
     "resets": { "useNow": 2, "inWindow": 1 },
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are asking for access" },
@@ -75,6 +83,7 @@
       { "id": "freshStarts", "count": 2, "tone": "warning", "href": "/agent-messaging?view=deliveries&needs=fresh_start", "text": "2 work items wait for a fresh-start approval" },
       { "id": "runner", "count": 1, "tone": "danger", "href": "/dashboard#runner", "text": "The credential check cannot run: new credentials cannot be stored" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts?engine=claude", "text": "2 account sign-ins need attention" },
+      { "id": "keys", "count": 1, "tone": "danger", "href": "/api-keys", "text": "Requests with the app key Jarvis are refused" },
       { "id": "resets", "count": 3, "tone": "warning", "href": "/accounts?engine=claude", "text": "2 banked resets are worth using now", "detail": "1 banked reset is worth using in its window" },
       { "id": "stops", "count": 1, "tone": "warning", "href": "/accounts#quota-stops", "text": "1 session stopped at a usage limit waits for a resume" },
       { "id": "wakes", "count": 1, "tone": "warning", "href": "/schedules", "text": "1 wake-up is stuck until you act" }

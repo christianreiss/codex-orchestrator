@@ -5,6 +5,7 @@ import {
   accountsSignal,
   agentsSignal,
   approvalsSignal,
+  keysSignal,
   needsYou,
   needsYouStarters,
   pageStarters,
@@ -25,10 +26,12 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     const runner = runnerSignal(fixture.runner, fixture.enabled_engines);
     const accounts = accountsSignal(fixture.accounts, fixture.enabled_engines, fixture.can_login, now);
     const resets = resetsSignal(fixture.accounts, fixture.enabled_engines);
-    expect({ agents, runner, accounts, resets }).toEqual({
+    const keys = keysSignal(fixture.keys, now);
+    expect({ agents, runner, accounts, keys, resets }).toEqual({
       agents: fixture.expected.agents,
       runner: fixture.expected.runner,
       accounts: fixture.expected.accounts,
+      keys: fixture.expected.keys,
       resets: fixture.expected.resets,
     });
     const state = needsYou({
@@ -36,6 +39,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
       agents: ok(agents),
       runner: ok(runner),
       accounts: ok(accounts),
+      keys: ok(keys),
       resets: ok(resets),
       stops: ok(fixture.stops),
       freshStarts: ok(fixture.fresh_starts),
@@ -49,7 +53,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     for (const starter of starters) expect(starter.prompt).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
     // D-8: what this role may not act on is a notice, and Chatty offers no starter for it.
     const limited = needsYou({
-      approvals: ok(approvals), agents: ok(agents), runner: ok(runner), accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
+      approvals: ok(approvals), agents: ok(agents), runner: ok(runner), accounts: ok(accounts), keys: ok(keys), resets: ok(resets), stops: ok(fixture.stops),
       freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), questions: ok(fixture.questions), act: fixture.without_action.act,
     });
     expect(limited.rows.map((r) => r.id)).toEqual(fixture.without_action.rows);

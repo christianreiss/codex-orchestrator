@@ -35,6 +35,7 @@ import { normalizeBool } from '../../../services/config-normalizer.js';
 import { OpenAiKeyService } from '../../../services/openai-keys.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../../../util/engine.js';
 import { isRfc3339, nowIso } from '../../../util/timestamp.js';
+import { shownRefusal } from '../../../services/gateway-key-refusals.js';
 import { wsPublisher } from '../../../ws/publisher.js';
 
 /** URL namespace → key namespace stored in `openai_api_keys.engine`. */
@@ -98,7 +99,7 @@ export function toAdminApiKey(
     | 'engine'
     | 'createdAt'
     | 'updatedAt'
-  > & { backendEngine?: string | null; source?: string | null; fallback?: string | null; providerKeyId?: number | null },
+  > & { backendEngine?: string | null; source?: string | null; fallback?: string | null; providerKeyId?: number | null; lastRefusal?: string | null },
 ) {
   return {
     id: row.id,
@@ -114,6 +115,7 @@ export function toAdminApiKey(
     source: row.source ?? null,
     fallback: row.fallback ?? null,
     provider_key_id: row.providerKeyId ?? null,
+    refusal: shownRefusal(row),
     created_at: row.createdAt ?? null,
     updated_at: row.updatedAt ?? null,
   };

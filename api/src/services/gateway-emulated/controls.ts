@@ -30,15 +30,20 @@ interface Controls {
   stop_sequences?: string[];
 }
 
-/** The controls this turn runs with, and the stop sequences the gateway applies itself. */
+/**
+ * The controls this turn runs with, and the stop sequences the gateway applies
+ * itself. `dropped` names what the tool rule left out (`emulatedTools`).
+ */
 export function fallbackControls<P extends Controls>(
-  req: FastifyRequest, reply: FastifyReply, engine: Engine, params: P,
+  req: FastifyRequest, reply: FastifyReply, engine: Engine, params: P, dropped: readonly string[] = [],
 ): { params: P; stops: string[] } {
   if (!req.gatewayFallback) return { params, stops: [] };
   const { controls } = capabilitiesFor('runner-cli', engine);
   const next = { ...params };
-  const ignored = DROPPABLE.filter((name) => next[name] !== undefined && next[name] !== null && controls[name] === 'unsupported');
-  for (const name of ignored) delete next[name];
+  const unsupported = DROPPABLE.filter((name) => next[name] !== undefined && next[name] !== null && controls[name] === 'unsupported');
+  for (const name of unsupported) delete next[name];
+  // An option name comes from the client; only a plain one may stand in a header.
+  const ignored = [...unsupported, ...dropped.filter((name) => /^[\w.]{1,80}$/.test(name))].slice(0, 20);
   const stops = [next.stop, next.stop_sequences].flat().filter((stop): stop is string => typeof stop === 'string' && stop !== '');
   delete next.stop;
   delete next.stop_sequences;

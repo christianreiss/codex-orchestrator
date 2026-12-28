@@ -30,6 +30,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
     source: null,
     fallback: null,
     providerKeyId: null,
+    lastRefusal: null,
   };
 
   app.decorateRequest('clientIp', '127.0.0.1');

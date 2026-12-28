@@ -45,6 +45,7 @@ function makeRecord(overrides: Partial<OpenaiApiKey> = {}): OpenaiApiKey {
     source: null,
     fallback: null,
     providerKeyId: null,
+    lastRefusal: null,
     ...overrides,
   };
 }

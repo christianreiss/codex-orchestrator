@@ -132,11 +132,12 @@ export class ChatRunner {
     if (!ended) yield { type: 'error', code: 'provider_error', message: 'The answer broke off.' };
   }
 
-  async fetchPage(url: string, signal: AbortSignal): Promise<FetchedPage | { error: string }> {
+  async fetchPage(url: string, signal: AbortSignal): Promise<FetchedPage | { error: string; refused: boolean }> {
     const response = await this.call('/fetch', { method: 'POST', body: JSON.stringify({ url }), signal });
     const body = (await response.json().catch(() => ({}))) as FetchedPage & { detail?: unknown };
     if (response.ok) return body;
-    return { error: body.detail === 'url_refused' ? 'This address may not be opened.' : 'The page could not be loaded.' };
+    const refused = body.detail === 'url_refused';
+    return { error: refused ? 'This address may not be opened.' : 'The page could not be loaded.', refused };
   }
 
   async forget(conversation: string): Promise<void> {

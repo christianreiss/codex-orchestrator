@@ -96,7 +96,7 @@
   });
 </script>
 
-<PageShell title="API keys" description="Let your apps use AI through this server." verdict={verdicts[current]} phoneVerdict={verdicts[current]?.lead.tone === "warning" ? "lead" : "hidden"} width="wide" inlineActions>
+<PageShell title="API keys" description="Let your apps use AI through this server." verdict={verdicts[current]} phoneVerdict={["warning", "danger"].includes(verdicts[current]?.lead.tone ?? "") ? "lead" : "hidden"} width="wide" inlineActions>
   {#snippet actions()}
     {#if current === "keys"}
       <IconAction label="Addresses" onclick={() => (addressesOpen = true)} class={canManage ? "max-sm:hidden" : undefined}><Link aria-hidden="true" /></IconAction>
