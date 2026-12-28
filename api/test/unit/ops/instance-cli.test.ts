@@ -99,6 +99,10 @@ elif 'up' in a:
     sys.exit(int(os.environ.get('UP_EXIT', '0')))
 `);
   chmodSync(docker, 0o755);
+  // The installer stops below two CPUs, and nproc counts the CPU quota of the
+  // cgroup a test runs in: the fixture's host has its own number.
+  writeFileSync(join(mock, 'nproc'), '#!/bin/sh\necho 4\n');
+  chmodSync(join(mock, 'nproc'), 0o755);
   const log = join(dir, 'docker.log');
   const env = { ...process.env, PATH: `${mock}:${process.env.PATH}`, MOCK_LOG: log,
     ENV_FILE: '', COMPOSE_PROFILES: '', ORCHESTRATOR_UPDATE_PHASE: '',
