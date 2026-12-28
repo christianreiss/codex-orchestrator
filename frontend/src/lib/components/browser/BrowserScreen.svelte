@@ -25,8 +25,10 @@
     onLeave: () => void;
     /** A controlled screen ended: given back, expired, or cut off. */
     onEnded: () => void;
+    /** How much room the picture takes; it scales to fit and keeps its shape. */
+    class?: string;
   };
-  let { control, task, takeover, onLeave, onEnded }: Props = $props();
+  let { control, task, takeover, onLeave, onEnded, class: className }: Props = $props();
 
   const uid = $props.id();
   const touch = new MediaQuery("pointer: coarse");
@@ -104,25 +106,23 @@
   }
 </script>
 
-<div class="space-y-3">
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class={cn("relative aspect-[16/10] w-full overflow-hidden rounded-xl border bg-muted", control && "border-primary ring-2 ring-ring")} role="group" aria-label={control ? "Browser screen, you control it. Shift Escape leaves it." : "Browser screen, live"} onkeydowncapture={leave} onkeydown={(event) => { if (control) event.stopPropagation(); }} data-testid="browser-screen" data-phase={phase}>
-    <!-- Covered while it connects, never hidden: a hidden screen could not take the focus, and the first keys would go to the console. -->
-    <div bind:this={target} class="absolute inset-0"></div>
-    {#if phase === "loading"}<div class="absolute inset-0 grid place-items-center bg-muted text-body-sm text-muted-foreground" role="status">Connecting to the screen…</div>
-    {:else if phase === "gone"}<div class="absolute inset-0 grid grid-cols-1 items-center overflow-y-auto bg-muted p-4"><StateBlock state="error" message="The screen was disconnected" onRetry={() => (attempt += 1)} retryLabel="Retry the screen" /></div>{/if}
-  </div>
-  {#if control && phase === "on"}
-    <div class="flex flex-wrap items-end gap-3">
-      {#if touch.current}
-        <form class="flex min-w-0 flex-1 items-end gap-2" onsubmit={(event) => { event.preventDefault(); put(text); text = ""; }}>
-          <div class="min-w-0 flex-1 space-y-1.5"><Label for="{uid}-text">Text for the page</Label><Input id="{uid}-text" bind:value={text} type="password" autocomplete="off" /></div>
-          <Button type="submit" variant="outline">Type it</Button>
-        </form>
-      {:else}
-        <p class="text-body-sm text-muted-foreground"><kbd class="font-mono text-caption">Shift Esc</kbd> leaves the screen.</p>
-        <IconAction label="Paste your clipboard into the page" onclick={() => void paste()} class="ml-auto"><ClipboardPaste aria-hidden="true" /></IconAction>
-      {/if}
-    </div>
-  {/if}
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class={cn("relative w-full overflow-hidden border-2 border-transparent bg-muted", control && "border-primary", className)} role="group" aria-label={control ? "Browser screen, you control it. Shift Escape leaves it." : "Browser screen, live"} onkeydowncapture={leave} onkeydown={(event) => { if (control) event.stopPropagation(); }} data-testid="browser-screen" data-phase={phase}>
+  <!-- Covered while it connects, never hidden: a hidden screen could not take the focus, and the first keys would go to the console. -->
+  <div bind:this={target} class="absolute inset-0"></div>
+  {#if phase === "loading"}<div class="absolute inset-0 grid place-items-center bg-muted text-body-sm text-muted-foreground" role="status">Connecting to the screen…</div>
+  {:else if phase === "gone"}<div class="absolute inset-0 grid grid-cols-1 items-center overflow-y-auto bg-muted p-4"><StateBlock state="error" message="The screen was disconnected" onRetry={() => (attempt += 1)} retryLabel="Retry the screen" /></div>{/if}
 </div>
+{#if control && phase === "on"}
+  <div class="flex flex-wrap items-end gap-3 border-t px-3 py-2">
+    {#if touch.current}
+      <form class="flex min-w-0 flex-1 items-end gap-2" onsubmit={(event) => { event.preventDefault(); put(text); text = ""; }}>
+        <div class="min-w-0 flex-1 space-y-1.5"><Label for="{uid}-text">Text for the page</Label><Input id="{uid}-text" bind:value={text} type="password" autocomplete="off" /></div>
+        <Button type="submit" variant="outline">Type it</Button>
+      </form>
+    {:else}
+      <p class="text-body-sm text-muted-foreground"><kbd class="font-mono text-caption">Shift Esc</kbd> leaves the screen.</p>
+      <IconAction label="Paste your clipboard into the page" onclick={() => void paste()} class="ml-auto"><ClipboardPaste aria-hidden="true" /></IconAction>
+    {/if}
+  </div>
+{/if}

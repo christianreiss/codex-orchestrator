@@ -45,7 +45,7 @@ test("the page shows who works in the browser and its screen, and passes axe", a
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/browser");
   await expect(page.getByRole("heading", { name: "Browser", level: 1, exact: true })).toBeVisible();
-  await expect(page.getByTestId("verdict")).toContainText("1 agent working in it");
+  await expect(page.getByTestId("verdict").filter({ visible: true })).toContainText("1 agent working in it");
   await on(page);
   expect(view.urls).toEqual(["?mode=view"]);
   const rows = page.getByTestId("browser-task");
@@ -55,6 +55,67 @@ test("the page shows who works in the browser and its screen, and passes axe", a
   await expect(page).toHaveURL(/task=b0000000-0000-4000-8000-000000000002/);
   await expect.poll(() => view.urls.at(-1)).toBe("?mode=view&task=b0000000-0000-4000-8000-000000000002");
   await page.screenshot({ path: testInfo.outputPath("browser.png"), fullPage: true });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test("the screen fills the page beside the tasks, and the whole monitor on request", async ({ page }) => {
+  await screens(page);
+  await installFixtures(page);
+  for (const [width, height] of [[1440, 900], [1920, 1080]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/admin/browser");
+    await on(page);
+    const box = (await page.getByTestId("browser-screen").boundingBox())!;
+    expect(box.height).toBeGreaterThan(height * 0.85);
+    expect(box.width).toBeGreaterThan(width * 0.55);
+    // Screen and tasks are both in view: nothing on this page scrolls.
+    await expect(page.getByTestId("browser-task").last()).toBeInViewport({ ratio: 1 });
+    expect(await page.locator("main").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  }
+  await page.getByRole("button", { name: "Full screen", exact: true }).click();
+  const stage = page.getByTestId("browser-stage");
+  await expect(stage.getByRole("button", { name: "Leave full screen" })).toBeVisible();
+  await expect(stage.getByRole("button", { name: "Take over" })).toBeVisible();
+  await expect.poll(async () => (await page.getByTestId("browser-screen").boundingBox())!.width).toBeGreaterThan(1900);
+  await stage.getByRole("button", { name: "Leave full screen" }).click();
+  await expect(stage.getByRole("button", { name: "Leave full screen" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Full screen", exact: true })).toBeVisible();
+});
+
+test("the screen moves into its own window, follows the list there, and comes back", async ({ page, context }, testInfo) => {
+  await screens(page);
+  await installFixtures(page);
+  await page.goto("/admin/browser?task=b0000000-0000-4000-8000-000000000001");
+  await on(page);
+  const opening = context.waitForEvent("page");
+  await page.getByRole("button", { name: "Open in its own window" }).click();
+  const own = await opening;
+  await own.waitForURL("**/admin/browser/window?task=b0000000-0000-4000-8000-000000000001");
+  await expect(page.getByRole("heading", { name: "The screen is in its own window" })).toBeVisible();
+  await expect(page.getByTestId("browser-screen")).toHaveCount(0);
+  // The list goes on choosing what that window shows.
+  const heard = own.evaluate(() => new Promise((resolve) => addEventListener("message", (event) => resolve(event.data), { once: true })));
+  await page.getByRole("button", { name: "Order status", exact: true }).click();
+  expect(await heard).toEqual({ browserTask: "b0000000-0000-4000-8000-000000000002" });
+  await page.screenshot({ path: testInfo.outputPath("detached.png") });
+  await own.close();
+  await on(page);
+});
+
+test("the window of its own shows only the screen, its task and the controls, and passes axe", async ({ page }, testInfo) => {
+  const view = await screens(page);
+  await installFixtures(page);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/admin/browser/window?task=b0000000-0000-4000-8000-000000000001");
+  await on(page);
+  await expect(page.getByRole("heading", { name: "Browser", level: 1 })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Task on this screen" })).toHaveText("Download the December invoice");
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  expect((await page.getByTestId("browser-screen").boundingBox())!.height).toBeGreaterThan(780);
+  await page.getByRole("combobox", { name: "Task on this screen" }).click();
+  await page.getByRole("option", { name: "Order status" }).click();
+  await expect.poll(() => view.urls.at(-1)).toBe("?mode=view&task=b0000000-0000-4000-8000-000000000002");
+  await page.screenshot({ path: testInfo.outputPath("window.png") });
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
@@ -126,6 +187,10 @@ test("an installation shows its command and only the steps the server saw", asyn
   const steps = page.getByRole("list", { name: "Browser installation" }).getByRole("listitem");
   await expect(steps.nth(0)).toHaveAttribute("aria-current", "step");
   await expect(page.getByTestId("browser-screen")).toHaveCount(0);
+  // Somebody who runs one already does not need that command.
+  await page.getByRole("button", { name: "Enter address and token" }).click();
+  await expect(page.getByRole("dialog", { name: "Where the browser runs" }).getByLabel("Address")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   state = { ...state, reason: "not_running" };
   await page.reload();
   await expect(steps.nth(1)).toHaveAttribute("aria-current", "step");

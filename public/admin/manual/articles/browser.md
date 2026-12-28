@@ -4,7 +4,7 @@ section: Automation
 order: 260
 summary: One real browser that all your agents share. How to install it, sign it in, watch it, take a tab over and decide which hosts may use it.
 tags: [browser, websites, login, captcha, takeover, agents]
-sources: api/src/services/browser.ts, api/src/services/browser/config.ts, api/src/services/browser/tasks.ts, api/src/services/mcp-tools/browser.ts, api/src/services/managed-browser-skill.ts, api/src/routes/admin/browser/index.ts, api/src/routes/admin/browser/display.ts, frontend/src/routes/(coordination)/browser/+page.svelte, docker-compose.yml, bin/install.sh
+sources: api/src/services/browser.ts, api/src/services/browser/config.ts, api/src/services/browser/tasks.ts, api/src/services/mcp-tools/browser.ts, api/src/services/managed-browser-skill.ts, api/src/routes/admin/browser/index.ts, api/src/routes/admin/browser/display.ts, frontend/src/routes/(coordination)/browser/+page.svelte, frontend/src/routes/(coordination)/browser/window/+page.svelte, docker-compose.yml, bin/install.sh
 ---
 
 **Browser** (`/browser`, in the *Automation* group) is one real browser for the whole fleet, always on, with the logins you set up in it. Agents on every host and with every engine use it for work on websites. No host needs a browser, an address or a token for it.
@@ -13,7 +13,7 @@ The page is there for everybody with `browser.control` (Owner and Admin). Whoeve
 
 ## Set it up
 
-1. Run `bin/install.sh browser on` on the server. The page shows each step as it happens. The image is about 1.6 GB, and the browser needs about 1 GB of memory.
+1. Run `bin/install.sh browser on` on the server. The page shows each step as it happens. The image is about 1.6 GB, and the browser needs about 1 GB of memory. If you already run a BrowserOS Neo on another machine, press **Enter address and token** instead.
 2. Press **Take over** and sign in to the sites your agents should work with. Choose "stay signed in", so the login survives a restart.
 3. Turn it on: the options button beside the title, **Agents may use the browser**.
 
@@ -27,7 +27,10 @@ A login being there is no permission to use it: agents are told to post, buy or 
 
 ## Watch and take over
 
-The list shows each task: what for, which agent on which host, and the site. Select one and the screen follows it.
+The screen takes all the room the page has. Beside it, the list shows each task: what for, which agent on which host, and the site. Select one and the screen follows it.
+
+- **Full screen** gives the browser your whole monitor. While you control it there, keys like `Ctrl W` go to the website, not to your own browser. Hold `Esc` to leave.
+- **Open in its own window** takes the screen out of the console, for a second monitor. The list stays in the console and chooses what that window shows. Close the window, or press **Bring it back**, and the screen returns to the page.
 
 **Take over** gives you keyboard and pointer. With a task selected, the agent cannot touch that tab until you press **Give back**. `Shift Esc` leaves the screen by keyboard. A takeover ends by itself after 20 minutes, and half a minute after you close the page.
 

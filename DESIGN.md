@@ -197,7 +197,7 @@ All paths under `/admin`. Add a row in the change that adds a page.
 | `/workflows`, `/workflows/runs`, `…/[id]`, `/workflows/new` | List; Detail; Editor | Which reusable goals exist, how did a run go? |
 | `/plans`, `/plans/[id]` | List; Detail | Which long tasks run, what do they wait for? |
 | `/schedules` (Wake-ups) | List | Who is woken when? |
-| `/browser` | List beside a live screen | Does the browser work, who uses it, does a site need me? |
+| `/browser`, `/browser/window` (the screen alone, its own frame) | Workspace: a live screen beside its tasks | Does the browser work, who uses it, does a site need me? |
 | `/agent-messaging`, `/git-director`, `/transfers`, `/advisor` | List | What agents do among themselves |
 | `/library`, `/library/[type]/[name]`, `/library/agent-rules` | List; Editor | What do agents know and follow? |
 | `/secrets` | List | Which credentials may agents read? |
