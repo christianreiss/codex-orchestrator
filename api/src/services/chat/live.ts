@@ -34,7 +34,7 @@ export class LiveRun {
     this.parts[index] = part;
     this.push('part', { part: index, value: part });
   }
-  /** A turn that starts over before its first word leaves nothing behind. */
+  /** Until the first word a turn may start over, on another account or from the history. */
   get wroteText(): boolean {
     return this.parts.some((part) => part.type === 'text');
   }

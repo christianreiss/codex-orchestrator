@@ -22,7 +22,7 @@ type Reply = (turn: Turn, signal: AbortSignal) => AsyncIterable<unknown> | Respo
 
 describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   const db = handle ? handle.db : (undefined as never);
-  let owner: SqlOwner, app: FastifyInstance, root: string, me: number, other: number, acting: number;
+  let owner: SqlOwner, app: FastifyInstance, root: string, me: number, other: number, third: number, acting: number;
   const turns: Turn[] = [], forgotten: string[] = [];
   let reply: Reply;
   const selection = { engine: 'claude', model: 'claude-sonnet-5-6', effort: null };
@@ -114,7 +114,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'chat-test-'));
     owner = await sqlOwner(db);
-    [me, other] = [await account('owner'), await account('admin')];
+    [me, other, third] = [await account('owner'), await account('admin'), await account('admin')];
     await db.insert(versions).values({ name: 'chat_enabled', version: '1', updatedAt: at() }).onDuplicateKeyUpdate({ set: { version: '1' } });
     await owner.sync();
     vi.spyOn(ChatEngines.prototype, 'resolve').mockImplementation(async (value) => value);
@@ -136,7 +136,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
-    for (const id of [me, other]) await db.delete(adminUsers).where(eq(adminUsers.id, id));
+    for (const id of [me, other, third]) await db.delete(adminUsers).where(eq(adminUsers.id, id));
     await db.delete(versions).where(eq(versions.name, 'chat_enabled'));
     await handle!.pool.end();
   });
@@ -220,6 +220,27 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     await ask(id, 'Weiter', message.id);
     expect(turns.at(-1)).toMatchObject({ resume: null });
     expect(turns.at(-1)!.history).toContain('Anfang');
+  });
+
+  it('never starts an answer that was stopped while it waited', async () => {
+    reply = waits;
+    const running: Array<[number, string]> = [];
+    for (const person of [me, me, me, other, other, other]) {
+      acting = person;
+      running.push([person, (await send(await start(), 'Belegt')).data.run.id]);
+    }
+    await vi.waitFor(() => expect(turns).toHaveLength(6));
+    expect(await send(await start(), 'Eine zu viel')).toMatchObject({ status: 409, code: 'chat_too_many_runs' });
+    acting = third;
+    const waiting = await send(await start(), 'Wartet');
+    await call('POST', `/runs/${waiting.data.run.id}/stop`);
+    expect((await follow(waiting.data.run.id)).message).toMatchObject({ status: 'stopped', parts: [] });
+    for (const [person, run] of running) {
+      acting = person;
+      await call('POST', `/runs/${run}/stop`);
+      await follow(run);
+    }
+    expect(turns).toHaveLength(6);
   });
 
   it('branches on an edited question and on a second answer', async () => {

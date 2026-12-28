@@ -30,8 +30,9 @@ an owner; another user's id answers 404.
   that the user wrote, a search in this conversation returned or a page opened here
   linked to, and only public ones (`runner/network_policy.py`). A model that was
   told to by a page therefore cannot invent an address that carries data out.
-- A turn that has read from the web cannot save a memory, so a page cannot plant
-  one.
+- An answer that read from the web cannot save or remove a memory. A later answer in
+  the same conversation can, so a page could still talk the model into it there; every
+  saved memory is therefore shown in the conversation, word for word, and can be removed.
 - `secret_*` and `memory_*` are never chat tools.
 - The native transcript a CLI leaves for resuming is kept on the `chat_sessions`
   volume, without a credential. The history in Iris is authoritative: when the

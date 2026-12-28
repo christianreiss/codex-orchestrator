@@ -105,7 +105,8 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     ok(await store.show(user(req), id(req), parse(branchSchema, req.body).message_id)));
 
   app.post('/admin/chat/runs/:id/stop', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
-    if (store.ownRun(user(req), id(req))) chat.stop(id(req));
+    const run = store.ownRun(user(req), id(req));
+    if (run) await chat.stop(run);
     return ok({ stopped: true });
   });
   const perUser = new Map<number, number>();

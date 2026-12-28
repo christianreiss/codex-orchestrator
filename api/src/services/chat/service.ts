@@ -106,8 +106,11 @@ export class ChatService {
     for (const { controller } of this.active.values()) controller.abort();
     await Promise.all([...this.active.values()].map((entry) => entry.done));
   }
-  stop(id: string): void {
-    this.active.get(id)?.controller.abort();
+  /** Also before the answer began: a stopped one never starts. */
+  async stop(run: ChatRun): Promise<void> {
+    const entry = this.active.get(run.id);
+    if (entry) entry.controller.abort();
+    else await this.settle(run, this.live.open(run.id), 'stopped');
   }
   /** Waits for the answers of a conversation that is about to go. */
   async stopConversation(conversationId: string): Promise<void> {
