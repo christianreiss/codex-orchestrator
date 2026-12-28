@@ -120,7 +120,7 @@ COPY requirements.txt requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Runtime code belongs to root and must remain readable in a private checkout.
-COPY --chmod=0644 app.py assist.py claude.py codex.py engine_env.py engines.py no_tools.py probe_no_tools.py probe_chat.py runner_engines.py grok.py kimi.py images.py network_policy.py chatty.py exec_process.py oauth_refresh.py login_app.py login_adapters.py websearch.py claude_stream.py chat_app.py chat_turn.py chat_engines.py chat_claude.py chat_codex.py chat_grok.py chat_kimi.py chat_process.py chat_events.py chat_mcp.py chat_sessions.py chat_attachments.py chat_extract.py chat_fetch.py /app/
+COPY --chmod=0644 app.py assist.py claude.py codex.py engine_env.py engines.py no_tools.py probe_no_tools.py probe_chat.py runner_engines.py grok.py kimi.py images.py network_policy.py chatty.py exec_process.py oauth_refresh.py login_app.py login_adapters.py websearch.py claude_stream.py chat_app.py chat_turn.py chat_engines.py chat_claude.py chat_codex.py chat_grok.py chat_kimi.py chat_process.py chat_events.py chat_mcp.py chat_warm.py chat_sessions.py chat_attachments.py chat_extract.py chat_fetch.py /app/
 COPY --chmod=0755 entrypoint.sh /app/
 # The pinned Codex's model catalog without tools; also fails the build when a
 # new pin no longer knows one of the switches.

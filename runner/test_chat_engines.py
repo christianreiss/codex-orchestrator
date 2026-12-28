@@ -346,8 +346,8 @@ class McpProxyTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         Upstream.seen = []
         self.calls = []
-        self.proxy = McpProxy(f"http://127.0.0.1:{server.server_address[1]}/mcp", "the-token", ["remember"],
-                              lambda *args: self.calls.append(args), lambda *args: self.calls.append(args))
+        self.proxy = McpProxy(f"http://127.0.0.1:{server.server_address[1]}/mcp", ["remember"])
+        self.proxy.serve("the-token", lambda *args: self.calls.append(args), lambda *args: self.calls.append(args))
         self.addCleanup(self.proxy.close)
 
     def test_only_the_named_tools_pass(self):
@@ -361,6 +361,17 @@ class McpProxyTest(unittest.TestCase):
         self.assertEqual({"jsonrpc", "id", "result"}, set(reply))
         for method in ("resources/read", "prompts/list"):
             self.assertIn("error", self.proxy.handle({"jsonrpc": "2.0", "id": 1, "method": method}))
+
+    def test_a_waiting_cli_learns_its_tools_without_a_token(self):
+        self.proxy.list_tools()
+        waiting = McpProxy(self.proxy.url, ["remember"], self.proxy.known)
+        self.addCleanup(waiting.close)
+        before = len(Upstream.seen)
+        self.assertEqual(["remember"], [tool["name"] for tool in waiting.list_tools()])
+        self.assertEqual(before, len(Upstream.seen))
+        waiting.serve("the-next-token", lambda *args: None, lambda *args: None)
+        self.assertTrue(waiting.call_tool("remember", {"text": "x"})[0])
+        self.assertEqual("Bearer the-next-token", Upstream.seen[-1][1])
 
 
 class AttachmentTest(unittest.TestCase):

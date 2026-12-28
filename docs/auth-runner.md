@@ -623,10 +623,14 @@ Iris Chat's answers come from the same image, started with `entrypoint.sh chat`
 - No CLI gets the Iris bearer token. It gets a loopback address of the turn
   (`runner/chat_mcp.py`) which lists and forwards only the tools in `mcp.tools`,
   and reports `tool_start` / `tool_end` for all four engines.
+- A process that waits for the next turn of a spoken conversation (`runner/chat_warm.py`) has
+  a private home with that account's credential for at most a minute. It has no bearer token:
+  what it asks about the tools is answered from the turn before, and the turn that takes it
+  brings its own.
 - Attachments: images are native everywhere, PDFs native for Claude; for the
   others the text is extracted (pypdf) in a child process with time and memory
   limits.
-- Settings: `RUNNER_SHARED_SECRET` (required), `CHAT_MAX_TURNS` (6),
+- Settings: `RUNNER_SHARED_SECRET` (required), `CHAT_MAX_TURNS` (10),
   `CHAT_SESSIONS_DIR` (`/sessions`), `RUNNER_HOME_PARENT` (run homes).
 - `probe_no_tools.py` also runs chat turns of all four CLIs against its stand-in
   provider (`probe_chat.py`): run it after every CLI pin change.

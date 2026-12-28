@@ -13,7 +13,7 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { ApiError } from "#lib/api/client.ts";
-  import { chatApi, chatKeys, takenBy, type FileRef, type Memory } from "#lib/api/chat.ts";
+  import { chatApi, chatKeys, projectListQuery, takenBy, type FileRef, type Memory } from "#lib/api/chat.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { formatBytes, formatDateTime } from "#lib/utils/format.ts";
   import { PRODUCT_NAME } from "#lib/product.ts";
@@ -26,7 +26,7 @@
   const qc = useQueryClient();
   const may = $derived($authStore.can("chat.use"));
   const detail = createQuery(() => ({ queryKey: chatKeys.project(id), queryFn: () => chatApi.project(id), enabled: may, retry: false }));
-  const conversations = createQuery(() => ({ queryKey: chatKeys.projectList(id), queryFn: () => chatApi.projectConversations(id), enabled: may }));
+  const conversations = createQuery(() => ({ ...projectListQuery(id), enabled: may }));
   const project = $derived(detail.data?.project);
   const missing = $derived(detail.error instanceof ApiError && detail.error.status === 404);
   const words = (cause: unknown) => (cause instanceof Error ? cause.message : "the server refused");

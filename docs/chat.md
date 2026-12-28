@@ -247,8 +247,14 @@ nor the answer's.
 A spoken answer uses the conversation's model at its lowest effort, with the same tools and
 the same clicks; what is better read than heard goes into a document. The pause is about:
 0.2 s of silence, understanding (0.5 to 1 s), the model's first words (about 1 s) and the
-first half sentence as sound (0.5 to 1 s). A long speech is cut at a breath after six seconds
-and understood while the speaker goes on, so the pause stays about the same.
+first half sentence as sound (0.5 to 1 s). On eight cores of a 2014 Xeon that was 3 s in
+the mean with Claude Opus. A long speech is cut at a breath after six seconds and understood
+while the speaker goes on, so the pause stays about the same.
+
+Starting an engine's CLI costs another third of a second. After a spoken answer the runner
+therefore starts the next process at once (`keep_warm`, Claude only so far). It waits for its
+prompt for at most a minute, two of them at a time, and serves only a turn with the same
+account, model, instructions and tools; for every other turn it is thrown away.
 
 **The models are not part of Iris.** `chat-voice` downloads them (1.1 GB) after a click on
 the page, pinned and checked by hash: Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), Supertonic
@@ -374,7 +380,8 @@ extracts the text).
   "web_search": true,
   "mcp": { "url": "http://api:8080/internal/chat/mcp", "token": "…",
            "tools": ["open_page", "remember"] },
-  "timeout_seconds": 600 }
+  "timeout_seconds": 600,
+  "keep_warm": false }
 ```
 
 `resume` names a saved native session of this conversation. A turn is either a
@@ -385,7 +392,7 @@ the session, or it belongs to another engine, it answers 409 `session_missing`;
 when the CLI cannot load it, the stream ends with `error` `session_missing` before
 any text. The service then repeats the turn as a fresh start, so a lost session
 costs nothing but the prompt cache. `mcp` may be null. Only the tools named in
-`mcp.tools` are allowed.
+`mcp.tools` are allowed. `keep_warm` asks for the next turn's process in advance ("Speaking").
 
 The answer is `application/x-ndjson`, one event per line, written as it happens:
 

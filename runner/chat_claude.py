@@ -184,7 +184,8 @@ class _Stream:
         return Outcome(finish_reason={"max_tokens": "length", "refusal": "refusal"}.get(reason, "stop"))
 
 
-async def run(turn: Turn) -> Outcome:
+async def start(turn: Turn) -> CliProcess:
+    """The process, which waits for its prompt."""
     if turn.resume:
         session, files = turn.resume
         if set(files) != {"session.jsonl"}:
@@ -192,8 +193,12 @@ async def run(turn: Turn) -> Outcome:
         _private(_transcript(turn, session), files["session.jsonl"])
     else:
         session = str(uuid.uuid4())
+    return await CliProcess.start(_command(turn, session), env=turn.env, cwd=turn.work)
+
+
+async def run(turn: Turn) -> Outcome:
     stream = _Stream(turn)
-    cli = await CliProcess.start(_command(turn, session), env=turn.env, cwd=turn.work)
+    cli = turn.cli or await start(turn)
     try:
         turn.events.ready(turn.resume is not None)
         await cli.write(_message(turn))
@@ -210,7 +215,9 @@ async def run(turn: Turn) -> Outcome:
         outcome = stream.finish()
     finally:
         await cli.stop()
-    outcome.native_id = stream.session or session
+    if stream.session is None:
+        return outcome
+    outcome.native_id = stream.session
     for path in glob.glob(_transcript(turn, glob.escape(outcome.native_id))):
         with open(path, "rb") as handle:
             outcome.files = {"session.jsonl": handle.read()}

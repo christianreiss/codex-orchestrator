@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import re
-import shutil
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import chat_attachments
 import chat_engines
 import chat_sessions
+import chat_warm
 from chat_events import MESSAGES, Events
 from chat_mcp import McpProxy
 from chat_process import TurnError
@@ -60,6 +60,8 @@ class TurnRequest(BaseModel):
     web_search: bool = False
     mcp: Optional[Mcp] = None
     timeout_seconds: int = Field(default=600, ge=1, le=3600)
+    #: The next turn follows soon: start its process now, if the engine can.
+    keep_warm: bool = False
 
 
 class Refused(Exception):
@@ -103,11 +105,14 @@ class PreparedTurn:
 
     async def _execute(self, events: Events) -> None:
         payload = self.payload
-        home = proxy = None
+        home = proxy = cli = None
         try:
-            env, home = self.adapter.prepare(payload.auth_json)
-            work = os.path.join(home, "work")
-            os.makedirs(work, mode=0o700)
+            if waiting := chat_warm.take(payload):
+                env, home, work, proxy, cli = waiting.env, waiting.home, waiting.work, waiting.proxy, waiting.cli
+            else:
+                env, home = self.adapter.prepare(payload.auth_json)
+                work = os.path.join(home, "work")
+                os.makedirs(work, mode=0o700)
             prompt, documents = self._prompt(), self.documents
             if documents and self.adapter.capabilities["documents"] == "text":
                 try:
@@ -117,8 +122,9 @@ class PreparedTurn:
                 documents = []
             if payload.mcp and payload.mcp.tools:
                 loop = asyncio.get_running_loop()
-                proxy = McpProxy(
-                    payload.mcp.url, payload.mcp.token, payload.mcp.tools,
+                proxy = proxy or McpProxy(payload.mcp.url, payload.mcp.tools)
+                proxy.serve(
+                    payload.mcp.token,
                     lambda call, name, arguments: loop.call_soon_threadsafe(
                         lambda: events.emit("tool_start", id=call, name=name, input=arguments)),
                     lambda call, ok: loop.call_soon_threadsafe(lambda: events.emit("tool_end", id=call, ok=ok)))
@@ -126,7 +132,7 @@ class PreparedTurn:
                 model=payload.model, effort=payload.effort if self.adapter.capabilities["efforts"] else None,
                 system=payload.system, prompt=prompt, images=self.images, documents=documents,
                 web_search=payload.web_search, tools=payload.mcp.tools if proxy else [], mcp=proxy,
-                events=events, home=home, env=env, work=work, resume=self.saved)
+                events=events, home=home, env=env, work=work, resume=self.saved, cli=cli)
             try:
                 outcome = await asyncio.wait_for(self.adapter.run(turn), payload.timeout_seconds)
             except asyncio.TimeoutError:
@@ -139,6 +145,9 @@ class PreparedTurn:
                 except OSError:
                     log.warning("could not save a %s session", payload.engine)
             events.emit("done", session=session, finish_reason=outcome.finish_reason)
+            if payload.keep_warm and session and hasattr(self.adapter, "start"):
+                await chat_warm.keep(payload, self.adapter, session, (outcome.native_id, outcome.files),
+                                     proxy.known if proxy else {})
         except TurnError as exc:
             events.emit("error", code=exc.code, message=exc.message)
         except asyncio.CancelledError:
@@ -148,10 +157,9 @@ class PreparedTurn:
             log.error("%s turn failed: %s", payload.engine, type(exc).__name__)
             events.emit("error", code="provider_error", message=MESSAGES["provider_error"])
         finally:
-            if proxy:
-                await asyncio.to_thread(proxy.close)
-            if home:
-                shutil.rmtree(home, ignore_errors=True)
+            if cli:
+                await cli.stop()
+            await chat_warm.clear(home, proxy)
 
     async def lines(self):
         """The NDJSON lines. Closing the generator stops the turn."""

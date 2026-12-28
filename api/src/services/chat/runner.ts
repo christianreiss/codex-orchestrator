@@ -54,6 +54,8 @@ export interface TurnRequest {
   attachments: TurnAttachment[];
   web_search: boolean;
   mcp: { url: string; token: string; tools: string[] } | null;
+  /** The next turn follows soon: its process may start before its prompt is known. */
+  keep_warm?: boolean;
 }
 export interface FetchedPage {
   url: string;

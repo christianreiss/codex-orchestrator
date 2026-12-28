@@ -20,7 +20,7 @@
   import { StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ApiError } from "#lib/api/client.ts";
-  import { chatApi, chatKeys, eventsUrl, type ConversationDetail, type FileRef, type Message, type Mode, type Selection } from "#lib/api/chat.ts";
+  import { chatApi, chatKeys, conversationQuery, eventsUrl, type ConversationDetail, type FileRef, type Message, type Mode, type Selection } from "#lib/api/chat.ts";
   import { emptyRun, followRun, reduceRun, type RunState, type StreamState } from "#lib/chat/stream.ts";
   import { resolveSelection } from "#lib/chat/selection.ts";
   import { authStore } from "#lib/stores/auth.ts";
@@ -49,7 +49,7 @@
   const may = $derived(auth.can("chat.use"));
   const status = createQuery(() => ({ queryKey: chatKeys.status, queryFn: chatApi.status, enabled: may, retry: false, refetchOnWindowFocus: true }));
   const on = $derived(!!status.data?.enabled);
-  const detail = createQuery(() => ({ queryKey: chatKeys.conversation(id ?? ""), queryFn: () => chatApi.get(id!), enabled: may && on && !!id, retry: false }));
+  const detail = createQuery(() => ({ ...conversationQuery(id ?? ""), enabled: may && on && !!id }));
   const settings = createQuery(() => ({ queryKey: chatKeys.settings, queryFn: chatApi.settings, enabled: may && on && !id }));
 
   const conversation = $derived(id ? detail.data?.conversation : undefined);
@@ -266,9 +266,11 @@
     chatUi.reveal = null;
     // On a small screen the document covers the conversation.
     if (narrow.current) chatUi.document = null;
-    atEnd = false;
+    // At the end, so that the agent's answer is followed when it comes.
+    atEnd = true;
     void tick().then(() => {
       const node = scroller?.querySelector<HTMLElement>(`[data-action="${CSS.escape(card)}"]`);
+      toEnd();
       node?.scrollIntoView({ block: "nearest" });
       // After the dialog has given the keyboard back.
       setTimeout(() => node?.focus({ preventScroll: true }), 100);

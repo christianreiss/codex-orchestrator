@@ -4,12 +4,12 @@
   import { resolve } from "$app/paths";
   import { Button } from "#lib/components/ui/button/index.ts";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog.svelte";
-  import { chatApi, chatKeys, takenBy, type Kept } from "#lib/api/chat.ts";
+  import { chatApi, chatKeys, conversationQuery, takenBy, type Kept } from "#lib/api/chat.ts";
 
   let { conversation, id, version }: { conversation: string; id: string; version: number } = $props();
   const qc = useQueryClient();
   // The conversation beside it loads this; here it is only read.
-  const detail = createQuery(() => ({ queryKey: chatKeys.conversation(conversation), queryFn: () => chatApi.get(conversation), enabled: false }));
+  const detail = createQuery(() => ({ ...conversationQuery(conversation), enabled: false }));
   const inside = $derived(detail.data?.conversation.project_id);
   const projects = createQuery(() => ({ queryKey: chatKeys.projects, queryFn: chatApi.projects, enabled: !!inside }));
   const project = $derived(projects.data?.projects.find((p) => p.id === inside));

@@ -2,7 +2,8 @@
 
 An adapter has four parts: `capabilities`, `check` (refuse a credential before
 any event), `prepare` (the private home) and `run` (the native stream as
-`chat_events`, returning what a later turn needs to resume).
+`chat_events`, returning what a later turn needs to resume). One with `start`
+can have its process started before the prompt is known (`chat_warm`).
 """
 
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from typing import Optional
 import engine_env
 from chat_events import Events
 from chat_mcp import McpProxy
+from chat_process import CliProcess
 
 #: A credential must outlast the turn's start by this much.
 MINIMUM_CREDENTIAL_SECONDS = 300
@@ -48,6 +50,8 @@ class Turn:
     work: str
     #: (native session id, {name: bytes}) as `run` returned them earlier
     resume: Optional[tuple[str, dict]] = None
+    #: a process that `start` made for this turn earlier
+    cli: Optional[CliProcess] = None
 
 
 @dataclass

@@ -507,7 +507,7 @@ export class ChatService {
     const decided = previous ? [...cards.values()].filter((card) => card.decidedAt && card.decidedAt > previous.createdAt && before.some((message) => message.id === card.messageId)) : [];
     const changed = previous ? await this.documents.changedByUser(session.answer, previous.createdAt) : [];
     const request: Omit<TurnRequest, 'auth_json' | 'mcp' | 'resume' | 'history' | 'history_attachments'> = {
-      ...selection, system, conversation: run.conversationId, attachments: own.attachments, web_search: run.webSearch === 1,
+      ...selection, system, conversation: run.conversationId, attachments: own.attachments, web_search: run.webSearch === 1, keep_warm: voice,
       prompt: [`(It is ${moment(new Date().toISOString(), zone)}.)`, ...(voice ? [SPOKEN] : []), ...own.texts, ...own.omitted.map((name) => `(The file ${name} is too large to attach.)`), newText(fresh, decided.map((card) => card.action), changed)].filter(Boolean).join('\n\n'),
     };
     let resume = previous?.engine === selection.engine && previous.status === 'complete' ? previous.nativeSession : null;

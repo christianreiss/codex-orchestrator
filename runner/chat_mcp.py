@@ -23,12 +23,13 @@ _FORWARDED = ("initialize", "tools/list", "tools/call", "ping")
 
 
 class McpProxy:
-    def __init__(self, url: str, token: str, tools: list[str],
-                 on_start: Callable[[str, str, object], None], on_end: Callable[[str, bool], None]):
+    def __init__(self, url: str, tools: list[str], known: Optional[dict] = None):
+        """`known` holds the tool server's answers about itself, so a CLI can start before the turn has a token."""
         self.url, self.tools = url, set(tools)
-        self.on_start, self.on_end = on_start, on_end
-        self._client = httpx.Client(timeout=UPSTREAM_TIMEOUT, trust_env=False,
-                                    headers={"Authorization": f"Bearer {token}"})
+        self.known = dict(known or {})
+        self.on_start: Callable[[str, str, object], None] = lambda *call: None
+        self.on_end: Callable[[str, bool], None] = lambda *call: None
+        self._client = httpx.Client(timeout=UPSTREAM_TIMEOUT, trust_env=False)
         self._session: Optional[str] = None
         self._path = "/" + secrets.token_urlsafe(24)
         proxy = self
@@ -79,6 +80,12 @@ class McpProxy:
         self._server = Server(("127.0.0.1", 0), Handler)
         threading.Thread(target=self._server.serve_forever, args=(0.1,), daemon=True).start()
 
+    def serve(self, token: str, on_start: Callable[[str, str, object], None],
+              on_end: Callable[[str, bool], None]) -> None:
+        """From here on the calls belong to the turn with this token."""
+        self._client.headers["Authorization"] = f"Bearer {token}"
+        self.on_start, self.on_end = on_start, on_end
+
     @property
     def address(self) -> str:
         return f"http://127.0.0.1:{self._server.server_address[1]}{self._path}"
@@ -118,6 +125,8 @@ class McpProxy:
 
         if method not in _FORWARDED:
             return error(-32601, "method not available")
+        if method in self.known:
+            return {"jsonrpc": "2.0", "id": request_id, "result": self.known[method]}
         params = message.get("params") if isinstance(message.get("params"), dict) else {}
         call = None
         if method == "tools/call":
@@ -149,6 +158,8 @@ class McpProxy:
             # Nothing but tools passes the door.
             result["capabilities"] = {"tools": {}}
             result.pop("instructions", None)
+        if method in ("initialize", "tools/list") and isinstance(result, dict):
+            self.known[method] = result
         return reply
 
     def _forward(self, message: dict) -> Optional[dict]:

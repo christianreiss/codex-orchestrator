@@ -19,6 +19,7 @@ import chat_engines
 import chat_fetch
 import chat_sessions
 import chat_turn
+import chat_warm
 import runner_engines
 
 MAX_BODY_BYTES = 64 * 1024 * 1024
@@ -63,6 +64,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         task.cancel()
+        await chat_warm.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -172,8 +174,9 @@ def fetch(payload: FetchRequest) -> dict:
 
 
 @app.delete("/sessions/{conversation}", dependencies=[Depends(require_secret)])
-def delete_sessions(conversation: str) -> dict:
+async def delete_sessions(conversation: str) -> dict:
     if not chat_sessions.UUID_RE.fullmatch(conversation):
         raise HTTPException(400, "invalid_request")
+    chat_warm.drop(conversation)
     chat_sessions.delete(conversation)
     return {"status": "ok"}

@@ -126,6 +126,13 @@ export const chatKeys = {
   tasks: ["chat", "tasks"] as const,
 };
 
+/**
+ * What several components ask for. A query keeps the function of the component that came last, even after that
+ * one is gone, so the function holds the id itself and never a component's property.
+ */
+export const conversationQuery = (id: string) => ({ queryKey: chatKeys.conversation(id), queryFn: () => chatApi.get(id), retry: false as const });
+export const projectListQuery = (id: string) => ({ queryKey: chatKeys.projectList(id), queryFn: () => chatApi.projectConversations(id) });
+
 export const fileUrl = (id: string) => `/admin/chat/files/${encodeURIComponent(id)}`;
 export const eventsUrl = (runId: string) => `/admin/chat/runs/${encodeURIComponent(runId)}/events`;
 

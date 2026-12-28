@@ -13,7 +13,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { chatApi, chatKeys } from "#lib/api/chat.ts";
+  import { chatApi, chatKeys, projectListQuery } from "#lib/api/chat.ts";
   import { cn } from "#lib/utils/cn.ts";
   import ShareTarget from "./ShareTarget.svelte";
   import { chatUi } from "./state.svelte.ts";
@@ -26,7 +26,7 @@
 
   const open = new SvelteSet<string>();
   const shown = $derived(rows.filter((p) => open.has(p.id)));
-  const lists = createQueries(() => ({ queries: shown.map((p) => ({ queryKey: chatKeys.projectList(p.id), queryFn: () => chatApi.projectConversations(p.id) })) }));
+  const lists = createQueries(() => ({ queries: shown.map((p) => projectListQuery(p.id)) }));
   const listOf = (id: string) => lists[shown.findIndex((p) => p.id === id)];
 
   let adding = $state(false);
