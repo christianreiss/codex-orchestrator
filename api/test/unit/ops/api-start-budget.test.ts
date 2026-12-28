@@ -53,7 +53,7 @@ describe('api startup health budget', () => {
     const apptier = install.slice(install.indexOf('step_apptier() {'), install.indexOf('\n}\n', install.indexOf('step_apptier() {')));
     expect(apptier).toContain('--wait --wait-timeout "$INSTANCE_API_WAIT_TIMEOUT"');
     const orchestrator = read('bin/orchestrator');
-    expect(orchestrator).toContain('instance_compose up -d --no-build --wait --wait-timeout "$INSTANCE_API_WAIT_TIMEOUT" ||');
+    expect(orchestrator).toContain('instance_compose up -d --no-build --wait --wait-timeout "$INSTANCE_API_WAIT_TIMEOUT" "${services[@]}" ||');
     // A literal bound is only for the database tier, which has its own check.
     for (const line of orchestrator.split('\n').filter((l) => /--wait-timeout \d/.test(l)))
       expect(line.trim()).toMatch(/ mysql$/);
