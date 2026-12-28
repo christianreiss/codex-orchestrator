@@ -504,6 +504,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
       { name: 'client_version_codex', version: '0.130.0' },
       { name: 'wrapper_version_codex', version: '0.6.5' },
       { name: 'projects_module_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
+      { name: 'browser_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
     ]);
     db.tables.set(skillsTable, [
       {
@@ -703,6 +704,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     const db = createDbFake();
     db.tables.set(hostsTable, [hostRow(apiKey, { browserAccess: 1 })]);
     db.tables.set(versionsTable, [
+      { name: 'browser_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
       { name: 'projects_module_enabled', version: '1', updatedAt: '2026-05-01T00:00:00Z' },
     ]);
     db.tables.set(agentsDocuments, [

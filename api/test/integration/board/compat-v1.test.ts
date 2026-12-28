@@ -14,7 +14,7 @@ import { SettingsService } from '../../../src/services/settings.js';
 import { PROJECT_BOARD_ENABLED_FLAG } from '../../../src/services/board/module.js';
 import { boardView } from '../../../src/routes/companion/tools.js';
 import { connectNativeAgent } from '../../helpers/native-agent.js';
-import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { createIsolatedTestDb, isolatedDbTeardownTimeoutMs, readDbConfig, type TestDb } from '../../helpers/test-db.js';
 import { sqlOwner, type SqlOwner } from '../../helpers/test-owner.js';
 import { normaliseWire } from '../../helpers/board-v1-wire.js';
 import { boardV1 } from '../../helpers/board-v1.js';
@@ -25,7 +25,8 @@ const FIXTURE = JSON.parse(
 ) as Record<string, unknown>;
 const FQDN = 'ztest-board-v1.example';
 const SLUG = 'ztest-board-v1';
-const handle = await getTestDb();
+// Its own database: the recorded directory answer lists every board there is.
+const handle = readDbConfig() ? await createIsolatedTestDb('board') : null;
 
 /**
  * The deliberate differences, by answer path. Anything else that differs from
@@ -133,7 +134,10 @@ describe.skipIf(!handle)('the 1.0 board tools over the new board', () => {
     out.admin_archive = await board.archiveCard({ slug: SLUG, card: 4 });
   });
 
-  afterAll(() => owner?.close());
+  afterAll(async () => {
+    owner?.close();
+    await handle?.close();
+  }, isolatedDbTeardownTimeoutMs);
 
   it('answers what 1.0 answered', () => {
     const got = normaliseWire(out) as Record<string, unknown>;

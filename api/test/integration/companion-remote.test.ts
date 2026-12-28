@@ -2,9 +2,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import Fastify from 'fastify';
-import { getTestDb } from '../helpers/test-db.js';
+import { createIsolatedTestDb, isolatedDbTeardownTimeoutMs, readDbConfig } from '../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
-import { runMigrations } from '../../src/db/migrator.js';
 import {
   adminUsers,
   agentBusAddresses,
@@ -33,7 +32,8 @@ import { SettingsService } from '../../src/services/settings.js';
 import { nowIso } from '../../src/util/timestamp.js';
 import { sqlOwner, type SqlOwner } from '../helpers/test-owner.js';
 
-const handle = await getTestDb();
+// Its own database: the agents snapshot reads every session, and other suites leave some sealed with other keys.
+const handle = readDbConfig() ? await createIsolatedTestDb('companion') : null;
 describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
   const raw = handle?.db as NonNullable<typeof handle>['db'];
   const instance = randomUUID();
@@ -55,7 +55,6 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     return response.json().data.agents as Array<Record<string, unknown>>;
   };
   beforeAll(async () => {
-    await runMigrations(handle!.pool, { appliedBy: 'companion-remote-test' });
     const unique = randomUUID();
     const [u] = await raw
       .insert(adminUsers)
@@ -129,8 +128,8 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     owner.close();
     await raw.delete(hosts).where(eq(hosts.id, hostId));
     await raw.delete(adminUsers).where(eq(adminUsers.id, userId));
-    await handle?.pool.end();
-  });
+    await handle?.close();
+  }, isolatedDbTeardownTimeoutMs);
   it('rejects offline hosts and engines outside the assignment before creating work', async () => {
     connected.detach();
     const offline = await app.inject({ method: 'POST', url: '/companion/v1/daemon-sessions', headers: headers(), payload: request() });
