@@ -541,8 +541,11 @@ nothing, exits 0, reports idle and leaves pending mail unrung, so its
 once-per-message ring and Stop chain step stay available for the next prompt or
 `Stop`. The interactive TUI runs the continuation turn. In `-p` mode the process
 can exit before it (and may not call `Stop` or `SessionEnd` at all), so a headless
-run relies on neither hook for its idle report. A blocking `Stop` in a headless
-run spends that message's Stop ring without the model seeing it; the message
+run relies on neither hook for its idle report. The worker, the host daemon and a
+headless reboot mark their runs with `CXX_AGENT_HEADLESS_TURN`; there `Stop` never
+blocks, because the last message of the run is the answer its caller stores. In any
+other `-p` run a blocking `Stop` can spend that message's Stop ring without the model
+seeing it. Either way the message
 stays queued in the mailbox for a later prompt or `agent_listen`. A callback
 marker and process exit are no delivery acknowledgement: work still needs its
 ordinary durable claim and explicit result. The opt-in

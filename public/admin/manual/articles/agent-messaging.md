@@ -414,6 +414,10 @@ How it works:
   can never end its turn. A ledger under `~/.cache/codex-orchestrator/agent-ring/`
   records what has already rung, and if it cannot be written the hook does not
   block. A missed message is recoverable; a wedged session is not.
+- **A turn in the background is never held open for mail.** When the worker wakes an
+  offline agent, the last message of that turn is the answer the sender gets. `Stop`
+  does not ring there; a waiting message gets a turn of its own afterwards or rings at
+  the start of the next one.
 - **The hook command ends in `|| true`.** A `Stop` hook that exits non-zero blocks
   the turn with its stderr as feedback, so a wrapper too old to know `agent poll`
   would otherwise wedge every turn on an unknown-command error. Forcing exit 0

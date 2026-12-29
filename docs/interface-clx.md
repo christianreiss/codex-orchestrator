@@ -2105,6 +2105,11 @@ cannot be reached. Each message rings at most once per event, and at most three
 the next `UserPromptSubmit` ring), so a conference of quick replies cannot cost one
 empty turn per peer. A `Stop` ring that cannot be recorded in the per-session
 ring ledger is dropped rather than emitted, so it can never block every turn end.
+In a headless turn (`CXX_AGENT_HEADLESS_TURN`, see
+[interface-cdx.md](interface-cdx.md)) `Stop` never blocks: the last message of that turn
+is the answer its caller stores, and an answer to the ring would replace a finished
+result. The mail stays queued for a turn of its own or for the next `UserPromptSubmit`
+ring.
 The command prints nothing
 when there is nothing to report or the
 orchestrator is unreachable, and `|| true` keeps a wrapper too old to know
