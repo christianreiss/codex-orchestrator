@@ -84,9 +84,9 @@ still holds a role in an open plan.
 | `plan_create` | Create a plan from an order; you become coordinator. |
 | `plan_update` | Coordinator: patch structure, add or patch steps, assess criteria, pause or activate. |
 | `plan_coordinate` | Take or renew coordination and get a new coordinator token. |
-| `plan_step` | `claim`, `handoff`, `update` (status, result, branch, worktree, links), `release`. |
+| `plan_step` | `claim`, `handoff`, `update` (status, result, branch, worktree, links), `release`. `steps` submits several at once (*Several steps in one call*). |
 | `plan_check` | Record one check run for a step. Append-only. |
-| `plan_review` | Accept or reject a step in review. |
+| `plan_review` | Accept or reject a step in review, or several with `steps`. |
 | `plan_complaint` | `open`, `resolve`, `reject`. |
 | `plan_decision` | `open`, `ask`, `decide`, `record_answer`, `withdraw`. |
 | `plan_ledger` | `add`, `mark_removed`, `verify`, `keep`. |
@@ -148,6 +148,33 @@ SHA-256 only.
   the old token stops at once. Fences prevent accidents, not a hostile process;
   the ledger cannot be deleted by anyone either way.
 
+### Several steps in one call
+
+The steps of a plan nobody maintained close in two calls instead of two per
+step. Both take `steps` (1 to 25 entries, each step once) in place of the
+per-step fields; a per-step field beside `steps` is `validation_failed`.
+
+- **Submit:** `plan_step {action: claim, status: review, steps: [{step, result,
+  force?}]}`. Every entry claims its step and submits its own result. An entry
+  that waits on another one of the same call still needs `force: true`, because
+  that step is in review and not accepted. The answer carries no claim tokens: a
+  step in review takes none. `handoff`, `update` and `release` stay one step per
+  call.
+- **Review:** `plan_review {coordinator_token, steps: [{step, expected_revision,
+  verdict, evidence, complaints?}]}`. Every entry has its own evidence. A review
+  hand-off covers one step, so only the coordinator token reviews several.
+
+Each entry runs the single-step command, in order, inside one owner command, so
+no rule is weaker: readiness, `require_proven_review`, and the token that
+submitted a result never reviews it. **All or nothing:** the first entry that is
+refused ends the call with its usual code, a message that starts with
+`steps.<index> (<step>):` and `entry: {index, step_key}`; nothing is written and
+the `request_id` stays free. The answer is one acknowledgement with `object:
+steps`, `status` of the plan and `steps: [{object_key, object_revision, status,
+independence?, complaints?}]`; the `object_revision` of a submit is the
+`expected_revision` of its review. A separate assignee with several steps
+reopened by one call gets one notice.
+
 ### Writes: `request_id`, `expected_revision`, `dry_run`
 
 - Every write needs `request_id` matching `^[A-Za-z0-9._:-]{8,64}$`. A retry of
@@ -161,7 +188,9 @@ SHA-256 only.
   `steps_patch` each step's revision, and `plan_step update`, `plan_review`,
   `plan_decision`, `plan_complaint` and `plan_ledger` the object's own.
   Appends (journal, check, ledger `add`) take none, so parallel subagents on
-  different steps never conflict. Ledger `mark_removed`, `verify` and `keep`
+  different steps never conflict. A `plan_review` with `steps` has no revision of
+  its own: each entry carries its step's, and a review does not move the plan's.
+  Ledger `mark_removed`, `verify` and `keep`
   take the entry's revision (`plan_get` section `ledger`); a server entry that
   the auto-ledger verified has moved on, so a stale revision conflicts. A
   stale revision is `409 plan_revision_conflict` with `current`.
@@ -396,7 +425,8 @@ into a plan it leaves open, because every write would restart the three days.
   8,000; changelog body: 16,000.
 - Counts per call: steps 200 at creation and 100 per update, decisions 200,
   options 26 per decision, criteria 50, rules lists 50, `ask` 25 decisions per
-  call, `plan_list` 50 per page, `plan_get` 100.
+  call, `steps` in `plan_step` and `plan_review` 25, `plan_list` 50 per page,
+  `plan_get` 100.
 - Owner state has the usual per-table row budget; only open plans count (above).
 - `request_id`: 8 to 64 characters. Receipts replay for 14 days.
 - **`plans_enabled`** (a fleet setting, default **off**) is read through the

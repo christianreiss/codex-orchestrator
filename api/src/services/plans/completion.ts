@@ -49,7 +49,7 @@ export function hasBlockers(blockers: PlanBlockers): boolean {
 
 /** How each kind of blocker is cleared, in the order of `PlanBlockers`. */
 const CLEAR_BLOCKER: Record<keyof PlanBlockers, string> = {
-  steps: 'steps: plan_step claim or handoff, update status review with result (or claim with status review and result), then plan_review accept; or drop a pending step (update status dropped).',
+  steps: 'steps: plan_step claim or handoff, update status review with result (or claim with status review and result), then plan_review accept, each for several steps at once with steps; or drop a pending step (update status dropped).',
   complaints: 'complaints: plan_complaint resolve or reject.',
   decisions: 'decisions: plan_decision decide, record_answer or withdraw (an asked one settles through its question).',
   criteria: 'criteria: plan_update criteria_assess [{id, met, evidence}] with the plan expected_revision (it bumps the revision).',
