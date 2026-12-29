@@ -4,6 +4,7 @@
    * line of the instruction names the session. A retry after a lost response reuses the request id, so the host
    * never starts the same work twice.
    */
+  import { untrack } from "svelte";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import { resolve } from "$app/paths";
   import { api } from "#lib/api/client.ts";
@@ -40,8 +41,10 @@
     /** The host list is being re-read. */
     refreshing?: boolean;
     onstarted: (sessionId: string) => void;
+    /** What the sheet starts with, for a job the page already knows; the person can change it. */
+    instruction?: string;
   };
-  let { open = $bindable(false), hostId: preselected, hosts, stale, onrefresh, refreshing = false, onstarted }: Props = $props();
+  let { open = $bindable(false), hostId: preselected, hosts, stale, onrefresh, refreshing = false, onstarted, instruction = "" }: Props = $props();
 
   const canManage = $derived($authStore.can("agent_messaging.manage"));
   const fleet = useFleetEngines();
@@ -50,6 +53,7 @@
   let title = $state("");
   let cwd = $state("");
   let prompt = $state("");
+  $effect(() => { if (open && instruction) untrack(() => { if (!prompt.trim()) prompt = instruction; }); });
   let planFirst = $state(false);
   /** Start was pressed without an instruction. */
   let asked = $state(false);
@@ -108,7 +112,7 @@
   }
 </script>
 
-<DraftGuard preserveOnSamePath dirty={!!prompt.trim()} />
+<DraftGuard preserveOnSamePath dirty={!!prompt.trim() && prompt.trim() !== instruction} />
 <Sheet.Root bind:open>
   <Sheet.Content class="flex w-full flex-col sm:max-w-lg" onOpenAutoFocus={focusInstruction}>
     <Sheet.Header><Sheet.Title>Start agent</Sheet.Title><Sheet.Description class="sr-only">Choose a host and give the agent its first instruction.</Sheet.Description></Sheet.Header>

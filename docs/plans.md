@@ -78,7 +78,7 @@ still holds a role in an open plan.
 
 | Tool | Purpose |
 | --- | --- |
-| `plan_list` | Plans with your role, current step and decisions waiting on the operator; `mine`, `state`, `project_slug`. |
+| `plan_list` | Plans with your role, `standing`, current step and decisions waiting on the operator; `mine`, `state`, `project_slug`. |
 | `plan_next` | Where am I: the `PLAN/1` brief, ready and blocked steps, whether the coordinator is connected. Read-only; after compaction, resume, switch or wake. With two or more roles it also lists server resources not recorded in a ledger. |
 | `plan_get` | Read a section: `brief`, `base`, `start`, `target`, `steps`, `step`, `decisions`, `complaints`, `ledger`, `handoffs`, `journal`, `checks`, `full`. `revision` reads a snapshot. The verbatim order only reaches participants (below). |
 | `plan_create` | Create a plan from an order; you become coordinator. |
@@ -338,6 +338,39 @@ The operator can cancel a plan (`closing`, outcome `canceled`: no new work, only
 the ledger gate remains; a clear ledger completes it at once) or force-close it
 (reason, typed slug; every uncleared ledger entry is recorded as "left behind").
 Archiving hides a completed plan from default lists.
+
+## Unfinished plans
+
+Agents leave without closing their plan: on 2026-12-29, 17 of 21 open plans had
+no agent any more, several of them done long ago. The server never closes or
+deletes such a plan, because it cannot know whether the work is done or only
+waits (operator decision 2026-12-29). Three things deal with them.
+
+**Standing.** Derived on every read (`planStanding` in `plans/admin.ts`), never
+stored:
+
+| `standing` | When | Console tab |
+| --- | --- | --- |
+| `working` | `active` and the coordinator is connected | In progress |
+| `open` | every other plan that is not completed | Open |
+| `resting` | like `open`, with no agent connected, no asked decision, and three days (`PLAN_RESTING_MS`) since the last change or since the coordinator left, whichever came later | Open, "Untouched for 3 days" |
+| `finished` | `completed` | Finished |
+
+A lost coordinator is a warning until the plan rests; then `coordinator_lost`
+and `needs_operator` are false. Any write, or the agent coming back, ends the
+rest by itself. The console cuts the list into tabs from the eleventh plan on.
+
+**Closing rule.** The managed guidance tells every coordinator to keep the step
+status current and to close its plan before the final response, or to say which
+steps are left (rule `PL-CLOSE`).
+
+**Check unfinished plans.** The button on the Open tab (`plans.manage` and
+`agent_messaging.manage`) opens Start agent with an instruction that points to
+the managed Skill `plan-tidy` (`api/src/services/managed-plan-tidy-skill.ts`,
+served while the module is on). The agent takes over a plan only when it has
+seen the evidence for every step and criterion itself, and closes it with
+`plan_complete`. It never closes what waits for the operator, and writes nothing
+into a plan it leaves open, because every write would restart the three days.
 
 ## Limits and the module switch
 

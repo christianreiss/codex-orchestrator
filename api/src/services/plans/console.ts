@@ -7,12 +7,12 @@
 import { z } from 'zod';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { jsonRecord } from '../agent-messaging/normalize.js';
-import { COORDINATOR_TAKEOVER_MS, PLAN_STATES, type PlanHead } from './contract.js';
+import { COORDINATOR_TAKEOVER_MS, PLAN_STANDINGS, PLAN_STATES, PLAN_VIEWS, type PlanHead, type PlanListView, type PlanStanding } from './contract.js';
 import { currentStep, type PlanView } from './brief.js';
 import { coordinatorConnected, coordinatorSession, plansEnabled } from './module.js';
 import { complaintView, decisionView, handoffView, ledgerView, planSummary, stepView } from './store.js';
 import { isReady, waitingOn } from './steps.js';
-import { operatorAttention, stepCounts } from './admin.js';
+import { operatorAttention, planStanding, stepCounts } from './admin.js';
 import { hasBlockers, planBlockers } from './completion.js';
 import { renderPlanBrief } from './brief.js';
 import { boardBatchKey } from './questions.js';
@@ -20,6 +20,7 @@ import { boardBatchKey } from './questions.js';
 export const adminListQuery = z.object({
   project: z.string().trim().min(1).max(191).optional(),
   state: z.enum(PLAN_STATES).optional(),
+  view: z.enum(Object.keys(PLAN_VIEWS) as [PlanListView, ...PlanListView[]]).optional(),
   attention: z.enum(['1', 'true', '0', 'false']).optional(),
   archived: z.enum(['1', 'true', '0', 'false']).optional(),
   q: z.string().trim().max(200).optional(),
@@ -79,6 +80,8 @@ export function adminState(snapshot: OwnerStateSnapshot) {
     enabled: plansEnabled(snapshot),
     protocol_hosts: protocolHosts(snapshot),
     open_plans: plans.filter((plan) => plan.state !== 'completed').length,
+    // The navigation's mark: how many plans an agent is on right now.
+    working_plans: plans.filter((plan) => plan.state === 'active' && coordinatorConnected(snapshot, plan)).length,
   };
 }
 
@@ -92,13 +95,15 @@ function projectOf(snapshot: OwnerStateSnapshot, projectId: number | null) {
 export function listRow(snapshot: OwnerStateSnapshot, view: PlanView, now = Date.now()) {
   const plan = view.plan;
   const coordinator = coordinatorView(snapshot, plan, now);
-  const attention = operatorAttention(plan, view.decisions, { connected: coordinator?.connected ?? false, takeover_open: coordinator?.takeover_open ?? false });
+  const standing = planStanding(plan, view.decisions, coordinator?.connected ?? false, now);
+  const attention = operatorAttention(plan, view.decisions, { connected: coordinator?.connected ?? false, takeover_open: coordinator?.takeover_open ?? false }, standing);
   return {
     id: plan.id,
     slug: plan.slug,
     title: plan.title,
     state: plan.state,
     outcome: plan.outcome,
+    standing,
     revision: plan.revision,
     project: projectOf(snapshot, plan.projectId),
     current_step: currentStep(view)?.stepKey ?? null,
@@ -117,16 +122,30 @@ export function listRow(snapshot: OwnerStateSnapshot, view: PlanView, now = Date
 
 /**
  * The list order (§8): plans that need the operator (answerable decisions)
- * first, then lost coordinators, then most recent activity.
+ * first, then lost coordinators, then by standing (work under way, open,
+ * resting, finished), then most recent activity. A page break therefore never
+ * splits one group into two.
  */
-export function sortRows<T extends { operator_decisions: number; coordinator_lost: boolean; updated_at: string; slug: string }>(rows: T[]): T[] {
+export function sortRows<T extends { operator_decisions: number; coordinator_lost: boolean; standing: PlanStanding; updated_at: string; slug: string }>(rows: T[]): T[] {
   return rows.sort(
     (a, b) =>
       Number(b.operator_decisions > 0) - Number(a.operator_decisions > 0) ||
       Number(b.coordinator_lost) - Number(a.coordinator_lost) ||
+      PLAN_STANDINGS.indexOf(a.standing) - PLAN_STANDINGS.indexOf(b.standing) ||
       b.updated_at.localeCompare(a.updated_at) ||
       a.slug.localeCompare(b.slug),
   );
+}
+
+export const inView = (view: PlanListView, standing: PlanStanding): boolean => (PLAN_VIEWS[view] as readonly PlanStanding[]).includes(standing);
+
+/** Per tab: how many plans it lists, and how many of them need the operator. */
+export function viewCounts(rows: readonly { standing: PlanStanding; needs_operator: boolean }[]): Record<PlanListView, { total: number; needs_operator: number }> {
+  const count = (view: PlanListView) => {
+    const listed = rows.filter((row) => inView(view, row.standing));
+    return { total: listed.length, needs_operator: listed.filter((row) => row.needs_operator).length };
+  };
+  return { progress: count('progress'), open: count('open'), finished: count('finished') };
 }
 
 export function listFilter(snapshot: OwnerStateSnapshot, query: z.infer<typeof adminListQuery>): (plan: PlanHead) => boolean {

@@ -16,6 +16,8 @@
     badge?: string | number;
     /** A count that waits on the operator takes the attention pill; plain counts stay neutral (C1). */
     badgeVariant?: "secondary" | "attention";
+    /** Of what the plain badge counts, how many wait on the operator: an attention pill of its own behind it. */
+    waiting?: number;
     /** What the badge counts, for screen readers ("2 questions wait for your answer"). */
     badgeLabel?: string;
     /**
@@ -96,6 +98,7 @@
       <Badge variant={item.badgeVariant ?? "secondary"} aria-hidden={item.badgeLabel ? "true" : undefined}>{item.badge}</Badge>
       {#if item.badgeLabel}<span class="sr-only">({item.badgeLabel})</span>{/if}
     {/if}
+    {#if item.waiting}<Badge variant="attention" aria-hidden="true">{item.waiting}</Badge><span class="sr-only">({item.waiting} {item.waiting === 1 ? "needs" : "need"} you)</span>{/if}
   </a>
 {/snippet}
 

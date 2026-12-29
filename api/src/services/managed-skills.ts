@@ -25,7 +25,9 @@ import { buildManagedAccountSwitchSkill, isManagedAccountSwitchSlug } from './ma
 import { buildManagedMessagingSkill, isManagedMessagingSlug } from './managed-messaging-skill.js';
 import { buildManagedClaimsSkill, isManagedClaimsSlug } from './managed-claims-skill.js';
 import { buildManagedBrowserSkill, isManagedBrowserSlug } from './managed-browser-skill.js';
+import { buildManagedPlanTidySkill, isManagedPlanTidySlug } from './managed-plan-tidy-skill.js';
 import { BROWSER_ENABLED_FLAG } from './browser/config.js';
+import { PLANS_ENABLED_FLAG } from './plans/contract.js';
 import { SettingsService } from './settings.js';
 
 export interface ManagedSkillManifest {
@@ -61,11 +63,12 @@ export function isManagedSkillSlug(slug: string): boolean {
     || isManagedMessagingSlug(slug)
     || isManagedClaimsSlug(slug)
     || isManagedBrowserSlug(slug)
+    || isManagedPlanTidySlug(slug)
   );
 }
 
 /**
- * Every managed skill currently served. `coco` is gated on the Projects module, `fleet-browser` on the browser.
+ * Every managed skill currently served. `coco` is gated on the Projects module, `fleet-browser` on the browser, `plan-tidy` on Plans.
  */
 export async function listManagedSkills(db: Database): Promise<ManagedSkillManifest[]> {
   const out: ManagedSkillManifest[] = [buildManagedWakeCronSkill(MANAGED_UPDATED_AT),buildManagedWatchdogSkill(MANAGED_UPDATED_AT)];
@@ -78,7 +81,9 @@ export async function listManagedSkills(db: Database): Promise<ManagedSkillManif
   out.push(buildManagedAccountSwitchSkill(MANAGED_UPDATED_AT));
   out.push(buildManagedMessagingSkill(MANAGED_UPDATED_AT));
   out.push(buildManagedClaimsSkill(MANAGED_UPDATED_AT));
-  if (await new SettingsService(db).getFlag(BROWSER_ENABLED_FLAG, false)) out.push(buildManagedBrowserSkill(MANAGED_UPDATED_AT));
+  const settings = new SettingsService(db);
+  if (await settings.getFlag(BROWSER_ENABLED_FLAG, false)) out.push(buildManagedBrowserSkill(MANAGED_UPDATED_AT));
+  if (await settings.getFlag(PLANS_ENABLED_FLAG, false)) out.push(buildManagedPlanTidySkill(MANAGED_UPDATED_AT));
   out.push(...await managedWorkflowSkills(db, MANAGED_UPDATED_AT));
   out.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   return out;

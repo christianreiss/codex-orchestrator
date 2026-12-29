@@ -12,6 +12,10 @@ import { api } from "./client";
 
 export type PlanState = "draft" | "active" | "paused" | "closing" | "completed";
 export type PlanOutcome = "succeeded" | "partial" | "failed" | "canceled";
+/** Where a plan stands, by the server: an agent is on it, open, untouched for three days, over. */
+export type PlanStanding = "working" | "open" | "resting" | "finished";
+/** The tabs of the list; `open` holds the resting plans too. */
+export type PlanView = "progress" | "open" | "finished";
 export type StepStatus = "pending" | "in_progress" | "blocked" | "review" | "accepted" | "reopened" | "dropped" | "declined";
 export type DecisionState = "open" | "asked" | "answered" | "decided" | "withdrawn";
 export type LedgerState = "active" | "removed" | "verified" | "kept";
@@ -40,6 +44,7 @@ export interface PlanRow {
   title: string;
   state: PlanState;
   outcome: PlanOutcome | null;
+  standing: PlanStanding;
   revision: number;
   project: { id: number; slug: string | null } | null;
   current_step: string | null;
@@ -49,7 +54,7 @@ export interface PlanRow {
   coordinator: PlanCoordinator | null;
   coordinator_connected: boolean;
   needs_operator: boolean;
-  /** Coordinator detached five minutes or ended, with nobody assigned (C1 b). */
+  /** Coordinator detached five minutes or ended, with nobody assigned (C1 b); never for a resting plan. */
   coordinator_lost: boolean;
   created_at: string;
   updated_at: string;
@@ -61,6 +66,8 @@ export interface PlanListPage {
   enabled: boolean;
   needs_operator: number;
   active: number;
+  /** Per tab, over everything the search and the filters leave. */
+  views: Record<PlanView, { total: number; needs_operator: number }>;
   items: PlanRow[];
   next_cursor: string | null;
 }
@@ -69,6 +76,8 @@ export interface PlanModuleState {
   enabled: boolean;
   protocol_hosts: { ready: number; outdated: number };
   open_plans: number;
+  /** Plans whose coordinator is connected right now. */
+  working_plans: number;
 }
 
 export interface ChecksSummary {

@@ -18,13 +18,13 @@ If a page needs a paragraph to be understood, change the page.
 
 ## 2. Finding things
 
-**NAV-1 — One map.** [nav.ts](frontend/src/lib/nav.ts) owns every label, destination, active state and palette entry. A setting has one editable home; other places link to it. Engine names are Codex, Claude, Grok and Kimi Code (`engineLabel`). An amber count on an entry says how many things wait for you there: agents on Agents, questions on Projects, access requests on Hosts, reports that need your decision on Feedback. A plain number only informs (open reports). A settings page that shares a word with a page says so ("Host settings").
+**NAV-1 — One map.** [nav.ts](frontend/src/lib/nav.ts) owns every label, destination, active state and palette entry. A setting has one editable home; other places link to it. Engine names are Codex, Claude, Grok and Kimi Code (`engineLabel`). An amber count on an entry says how many things wait for you there: agents on Agents, questions on Projects, access requests on Hosts, reports that need your decision on Feedback. A plain number only informs (open reports). A turning circle on Plans says that an agent is on at least one of them; it asks for nothing. A settings page that shares a word with a page says so ("Host settings").
 
 **NAV-2 — Where am I.** One `h1` per page equal to the document title, the current place lit in the sidebar. On a detail page the path stands in front of the name ("Hosts / atlas…"), on a phone a back arrow does; `PageShell` draws both. Long names wrap; with large text the actions move under the name instead of squeezing it. Nothing essential hides in a tooltip.
 
 **NAV-3 — One primary action.** At most one filled button per page. It stands last, at the right end of the title row; page-wide extras stand before it as icons or in the More menu. Row actions belong to the row, bulk actions to the selection. What is urgent is never folded away. Destructive things come last (the last entry of the More menu, on a settings page the last row) and open a confirmation.
 
-**NAV-4 — One level of tabs.** The sidebar lists the pages in groups (work, Automation, Between agents, Knowledge, System). Settings keeps its own second column. On a page, **underlined tabs switch to another kind of content** (`TabNav` when each has an address, `Tabs` inside one page), **the grey `SegmentedControl` narrows or redraws the same list** and stands in the toolbar. One row of tabs at most, one toolbar at most. A single tab is not drawn.
+**NAV-4 — One level of tabs.** The sidebar lists the pages in groups (work, Automation, Between agents, Knowledge, System). Settings keeps its own second column. On a page, **underlined tabs switch to another kind of content** (`TabNav` when each has an address, `Tabs` inside one page) or to another stage of the work when a list is too long to be read as one (Plans, PLN-2), **the grey `SegmentedControl` narrows or redraws the same list** and stands in the toolbar. One row of tabs at most, one toolbar at most. A single tab is not drawn.
 
 There is no top bar and no breadcrumb row. Search (`Ctrl K`, `/`) opens the palette, `C` opens Chatty, `?` the shortcuts. Phones get five entries at the bottom: Overview, Agents, Projects, Hosts, More.
 
@@ -92,7 +92,7 @@ Sentence case everywhere. Numbers in columns are `tabular-nums` and right-aligne
 
 **VIS-5 — Depth and ornament.** Structure comes from space, alignment and type, then from a hairline, last from a fill. Shadows only on what floats (`shadow-pop`) and on the panel. No gradients, glass, glows, coloured edges, decorative icons or illustrations. The one fade is the edge of a strip that has more to scroll (`edgeFade`).
 
-**Motion.** 150 ms `ease-operator` for hover, press and selection; up to 250 ms for something opening. Use the shared pieces: `slideIndicator` (tabs, segments, navigation), `animate:flip` and `transition:` with `motionMs()` for rows, `.live-dot` for work in progress (three rings, then one that stands still), `animate-saved` for a confirmed save. Never animate layout on load twice, never loop for attention. Reduced motion turns all of it off.
+**Motion.** 150 ms `ease-operator` for hover, press and selection; up to 250 ms for something opening. Use the shared pieces: `slideIndicator` (tabs, segments, navigation), `animate:flip` and `transition:` with `motionMs()` for rows, `.live-dot` for work in progress (three rings, then one that stands still), the turning circle (`LoaderCircle`) for a step under way, for a plan an agent is on and for a save, `animate-saved` for a confirmed save. Never animate layout on load twice, never loop for attention. Reduced motion turns all of it off.
 
 ## 5. Blocks
 
@@ -111,7 +111,7 @@ Everything is exported from [components/page](frontend/src/lib/components/page/i
 | loading, failed, stale, denied, empty, no match, disabled | `StateBlock`, never an own text |
 | search, quick views, rare filters | `Toolbar`, `SegmentedControl`, `FilterMenu` + `FilterOptions` |
 | an icon button with a name | `IconAction` |
-| there / not there / working / waits / failed | `StatusDot` beside words: dot, hollow dot, dot in a ring, amber, red |
+| there / not there / working / waits / failed | `StatusDot` beside words: dot, hollow dot, dot in a ring, amber, red; `progress` is the turning circle, only on Plans and its navigation entry (operator decision 2026-12-29) |
 | parts of a whole, a limit | `StackBar`, its parts named below it (`named` leaves out the part the figure beside it already says), the shared usage meter |
 | steps of remote work, a queue | `LiveSteps` |
 | what merges into what | `Branches` (git-director), whose arrow is drawn |
@@ -163,7 +163,7 @@ Everything is exported from [components/page](frontend/src/lib/components/page/i
 
 **Projects.** BRD-1: what waits for you is the only amber on the board; the Board tab counts the questions, their cards lead the Questions lane, and a card with more than one says how many. BRD-2: a card with an open question sits in the Questions lane and keeps its lane word; a lane counts the cards it shows and says how many more are in Questions, and a WIP limit counts both; Board and List are one switch; phones default to the list. BRD-3: the card sheet opens with what needs you, then the next step, then the rest. BRD-4: Questions lists what waits for your answer first, answered in place.
 
-**Plans.** PLN-1: verdict, what needs you, then the steps as live steps; journal, resources and technical details fold.
+**Plans.** PLN-1: verdict, what needs you, then the steps as live steps; journal, resources and technical details fold. PLN-2: the turning circle means an agent is on the plan (its coordinator is connected), in the list, on its page and at the navigation entry; a plan that waits for the operator keeps its amber mark. With more than ten plans the list has the tabs In progress, Open and Finished and opens at the first that holds something, chosen once per visit; up to ten are one grouped list. PLN-3: a plan without an agent is amber for three days; after three days without a change it stands under "Untouched for 3 days", grey and not counted. Nothing closes or deletes a plan by itself: "Check unfinished plans" starts an agent that closes only what is provably done.
 
 **Conversations and Chatty.** The operator's messages are a tinted bubble at the right, agents read at the left behind their avatar; 75ch measure; one composer. Chatty is one panel that docks, floats or fills the phone and never loses its draft. It confirms every change in the conversation with one card (what, before and after, what happens). It speaks in the first person only in its own messages. Its face has one meaning per pose.
 

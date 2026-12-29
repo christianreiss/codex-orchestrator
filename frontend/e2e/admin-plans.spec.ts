@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { installFixtures } from "./admin-fixtures";
 import { boardData, boardFixture } from "./board-fixture";
 import { installOwnerUpdates } from "./owner-stream";
-import { BOARD_BATCH, PLAN_ID, QUESTION_ID, listRow, planDetail, planFixture } from "./plan-fixtures";
+import { BOARD_BATCH, PLAN_ID, QUESTION_ID, listPage, listRow, manyRows, planDetail, planFixture } from "./plan-fixtures";
 
 // Plans (card #2): the list and the plan page. Plan routes are plain GETs and
 // POSTs under /admin/plans; asked decisions are answered through the board's ops.
@@ -59,7 +59,7 @@ test("list filters survive opening a plan and going back", async ({ page }) => {
   await expect(page).toHaveURL(/state=active/);
   await expect(page.getByRole("textbox", { name: "Search plans" })).toHaveValue("audit");
   await expect(page.getByRole("search")).toContainText(/\d+ found/);
-  await expect(page.getByRole("group", { name: "Show plans" }).getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Filter, 1 set" })).toBeVisible();
 });
 
 test("the list narrows by view, project and state, in the address", async ({ page }) => {
@@ -70,9 +70,117 @@ test("the list narrows by view, project and state, in the address", async ({ pag
   // A project the server did not list stays choosable while it is set.
   await expect(page.getByRole("combobox", { name: "Project" })).toContainText("website");
   await page.keyboard.press("Escape");
-  await page.getByRole("group", { name: "Show plans" }).getByRole("button", { name: "Needs you" }).click();
+  await page.getByRole("button", { name: "Filter, 2 set" }).click();
+  await page.getByRole("combobox", { name: "Show" }).click();
+  await page.getByRole("option", { name: "Needs you" }).click();
   await expect(page).toHaveURL(/attention=1/);
   await expect(page).toHaveURL(/project=website/);
+});
+
+/** The list as the server cuts it, over `rows`; the navigation's status goes with it. */
+async function serveList(page: Page, rows: () => ReturnType<typeof manyRows>) {
+  await serve(page);
+  await page.route(/\/admin\/plans(\?|$)/, (route) => {
+    if (!route.request().headers().accept?.includes("application/json")) return route.fallback();
+    return route.fulfill({ json: listPage(rows(), new URL(route.request().url()).searchParams) });
+  });
+  await page.route("**/admin/plans/state", (route) => route.fulfill({ json: { enabled: true, protocol_hosts: { ready: 1, outdated: 0 }, open_plans: rows().filter((row) => row.state !== "completed").length, working_plans: rows().filter((row) => row.standing === "working").length } }));
+}
+const tabsOf = (page: Page) => page.getByRole("navigation", { name: "Plans by progress" });
+
+test("more than ten plans come in tabs and open at the work under way (PLN-2)", async ({ page }) => {
+  await serveList(page, () => manyRows());
+  await page.goto("/admin/plans");
+  const tabs = tabsOf(page), table = page.getByRole("table", { name: "Plans" });
+  await expect(tabs.getByRole("link", { name: /^In progress/ })).toHaveAttribute("aria-current", "page");
+  await expect(table.getByRole("link")).toHaveText(["Under way 1"]);
+  // A circle that turns marks the work; the tab says the group's name already.
+  await expect(table.locator('[data-status="progress"]')).toHaveCount(1);
+  await expect(table.locator("[data-group]")).toHaveCount(0);
+  await expect(tabs.getByRole("link", { name: /^Open/ })).toHaveAccessibleName("Open 3 (1 needs you)");
+  await tabs.getByRole("link", { name: /^Open/ }).click();
+  await expect(page).toHaveURL(/view=open/);
+  await expect(table.locator("[data-group]")).toHaveText([/^Needs you 1$/, /^Untouched for 3 days 2$/]);
+  // What nobody touched is no warning.
+  await expect(table.getByRole("row", { name: /Old camera/ })).toContainText("No agent, step P3");
+  await expect(table.locator('[data-status="attention"]')).toHaveCount(1);
+  await expect(page.getByTestId("verdict-lead")).toHaveText("1 plan needs you");
+  await tabs.getByRole("link", { name: /^Finished/ }).click();
+  await expect(table.getByRole("link")).toHaveCount(8);
+  // The search stays, and every tab says what it found.
+  await page.getByRole("textbox", { name: "Search plans" }).fill("shadow");
+  await expect(tabs.getByRole("link", { name: /^Open/ })).toHaveAccessibleName("Open 1");
+  await tabs.getByRole("link", { name: /^Open/ }).click();
+  await expect(table.getByRole("link")).toHaveText(["Shadow run"]);
+  await expect(page).toHaveURL(/q=shadow/);
+});
+
+test("without work under way the tabs open at what is open, then at the history", async ({ page }) => {
+  let rows = manyRows(0);
+  await serveList(page, () => rows);
+  await page.goto("/admin/plans");
+  await expect(tabsOf(page).getByRole("link", { name: /^Open/ })).toHaveAttribute("aria-current", "page");
+  // An agent that starts while somebody reads does not turn the page over.
+  rows = manyRows(2);
+  await page.getByRole("textbox", { name: "Search plans" }).fill("o");
+  await expect(tabsOf(page).getByRole("link", { name: /^Open/ })).toHaveAttribute("aria-current", "page");
+  rows = Array.from({ length: 11 }, (_, i) => listRow({ id: `7777777${i % 10}-7777-4777-8777-7777777777${10 + i}`, slug: `done-${i}`, title: `Done ${i}`, state: "completed", standing: "finished", outcome: "succeeded", operator_decisions: 0, needs_operator: false }));
+  await page.goto("/admin/plans");
+  await expect(tabsOf(page).getByRole("link", { name: /^Finished/ })).toHaveAttribute("aria-current", "page");
+});
+
+test("up to ten plans are one list, and a link to a state is about every tab", async ({ page }) => {
+  let rows = manyRows().slice(0, 10);
+  await serveList(page, () => rows);
+  await page.goto("/admin/plans");
+  await expect(page.getByRole("table", { name: "Plans" }).locator("[data-group]")).toHaveText([/^Needs you 1$/, /^In progress 1$/, /^Untouched for 3 days 2$/, /^Finished 6$/]);
+  await expect(tabsOf(page)).toHaveCount(0);
+  rows = manyRows();
+  await page.goto("/admin/plans?state=active");
+  await expect(tabsOf(page)).toBeVisible();
+  await expect(tabsOf(page).locator('[aria-current="page"]')).toHaveCount(0);
+  await expect(page.getByRole("table", { name: "Plans" }).getByRole("link")).toHaveCount(4);
+});
+
+test("the navigation shows that an agent is on a plan, folded and on a phone too", async ({ page }) => {
+  let rows = manyRows();
+  await serveList(page, () => rows);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/schedules");
+  const entry = page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: /^Plans/ });
+  await expect(entry).toHaveAccessibleName("Plans (1 plan in progress)");
+  await expect(entry.getByTestId("plans-nav-working")).toBeVisible();
+  // Reduced motion stands still; without that wish the circle turns.
+  const turning = () => entry.locator('[data-status="progress"]').evaluate((mark) => getComputedStyle(mark).animationName);
+  expect(await turning()).toBe("none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect(await turning()).toBe("spin");
+  await page.getByRole("button", { name: "Collapse the sidebar" }).click();
+  await expect(entry.getByTestId("plans-nav-working")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /^More/ }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: /^Plans/ }).getByTestId("plans-nav-working")).toBeVisible();
+  rows = manyRows(0);
+  await page.reload();
+  await page.getByRole("button", { name: /^More/ }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Plans", exact: true })).toBeVisible();
+  await expect(page.getByTestId("plans-nav-working")).toHaveCount(0);
+});
+
+test("an agent can be started to check the unfinished plans, with the job written out", async ({ page }) => {
+  await serveList(page, () => manyRows());
+  await page.goto("/admin/plans");
+  // It belongs to what is open, not to the work under way.
+  await expect(tabsOf(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check unfinished plans" })).toHaveCount(0);
+  await tabsOf(page).getByRole("link", { name: /^Open/ }).click();
+  await page.getByRole("button", { name: "Check unfinished plans" }).click();
+  const sheet = page.getByRole("dialog", { name: "Start agent" });
+  await expect(sheet.getByLabel("Instruction")).toHaveValue(/^Read skill:\/\/plan-tidy and follow it/);
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  // Nothing was typed, so nothing is held back.
+  await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Wake-ups" }).click();
+  await expect(page).toHaveURL(/\/admin\/schedules/);
 });
 
 test("the plan page leads with what needs you and stays quiet about agent work", async ({ page }) => {
@@ -222,6 +330,18 @@ test("a lost coordinator is the one other warning, with the way to assign one", 
   await expect(page.getByRole("dialog", { name: "Assign coordinator" })).toBeVisible();
 });
 
+test("a plan nobody touched for three days says so quietly, and an agent can still take it over", async ({ page }) => {
+  const detail = planDetail();
+  detail.list = { ...detail.list, standing: "resting", operator_decisions: 0, needs_operator: false, coordinator_connected: false };
+  detail.decisions = detail.decisions.filter((decision) => decision.state !== "asked");
+  await serve(page, { detail });
+  await page.goto(PLAN);
+  await expect(page.getByTestId("plan-state")).toHaveText("No agent, step P3");
+  await expect(page.getByTestId("plan-resting")).toContainText("Untouched for 3 days");
+  await expect(page.getByTestId("plan-coordinator-lost")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Assign coordinator" })).toBeVisible();
+});
+
 test("a plan closed early keeps the question it left, folded, and says who worked on what", async ({ page }) => {
   const detail = planDetail();
   const ended = { state: "completed" as const, outcome: "canceled" as const, completed_at: "2026-12-16T09:00:00.000Z" };
@@ -262,7 +382,7 @@ test("the rail lists Plans while the module is on, a plan is open, or the reader
   await page.goto("/admin/agent-messaging");
   const rail = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(rail.getByRole("link", { name: "Plans" })).toBeVisible();
-  const off = { enabled: false, protocol_hosts: { ready: 0, outdated: 0 }, open_plans: 0 };
+  const off = { enabled: false, protocol_hosts: { ready: 0, outdated: 0 }, open_plans: 0, working_plans: 0 };
   await page.unroute("**/admin/**");
   await installFixtures(page, (path) => (path === "/admin/plans/state" ? off : undefined));
   await page.goto("/admin/schedules");
@@ -276,7 +396,7 @@ test("the rail lists Plans while the module is on, a plan is open, or the reader
 });
 
 test("a switched-off module with no plan is the disabled state", async ({ page }) => {
-  await installFixtures(page, (path) => (path === "/admin/plans" ? { enabled: false, needs_operator: 0, active: 0, items: [], next_cursor: null } : path === "/admin/plans/state" ? { enabled: false, protocol_hosts: { ready: 0, outdated: 0 }, open_plans: 0 } : undefined));
+  await installFixtures(page, (path) => (path === "/admin/plans" ? { ...listPage([]), enabled: false } : path === "/admin/plans/state" ? { enabled: false, protocol_hosts: { ready: 0, outdated: 0 }, open_plans: 0, working_plans: 0 } : undefined));
   await page.goto("/admin/plans");
   // Said once, and no line beside it that sounds as if all were well.
   await expect(page.getByText("Plans are off")).toBeVisible();
@@ -285,7 +405,7 @@ test("a switched-off module with no plan is the disabled state", async ({ page }
 });
 
 test("an empty list shows no search, and leads to the archived plans when there are some", async ({ page }) => {
-  const kept = listRow({ title: "Archived audit", state: "completed", outcome: "succeeded", operator_decisions: 0, needs_operator: false, archived_at: "2026-12-16T09:00:00.000Z" });
+  const kept = listRow({ title: "Archived audit", state: "completed", standing: "finished", outcome: "succeeded", operator_decisions: 0, needs_operator: false, archived_at: "2026-12-16T09:00:00.000Z" });
   let archived = false;
   await serve(page);
   // The server lists an archived plan only to a reader who asks for it or for finished plans.
@@ -293,7 +413,7 @@ test("an empty list shows no search, and leads to the archived plans when there 
     if (!route.request().headers().accept?.includes("application/json")) return route.fallback();
     const query = new URL(route.request().url()).searchParams;
     const items = archived && (query.has("archived") || query.get("state") === "completed") ? [kept] : [];
-    return route.fulfill({ json: { enabled: true, needs_operator: 0, active: 0, items, next_cursor: null } });
+    return route.fulfill({ json: listPage(items) });
   });
   const main = page.locator("main"), way = main.getByRole("button", { name: "Show finished plans", exact: true });
   await page.goto("/admin/plans");

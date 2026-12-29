@@ -78,9 +78,10 @@ import {
   adminOverrideInput,
   adminReview,
   adminReviewInput,
+  planStanding,
   type AdminPlanCaller,
 } from './plans/admin.js';
-import { adminJournalQuery, adminListQuery, adminState, consoleOrderVisible, detail, listFilter, listRow, sortRows, type ConsoleOrderViewer } from './plans/console.js';
+import { adminJournalQuery, adminListQuery, adminState, consoleOrderVisible, detail, inView, listFilter, listRow, sortRows, viewCounts, type ConsoleOrderViewer } from './plans/console.js';
 import { SettingsService } from './settings.js';
 import { wsPublisher } from '../ws/publisher.js';
 
@@ -284,6 +285,7 @@ export class PlansService {
         title: plan.title,
         state: plan.state,
         outcome: plan.outcome,
+        standing: planStanding(plan, view.decisions, coordinatorConnected(snapshot, plan)),
         your_role: mine.get(plan.id) ?? 'none',
         current_step: currentStep(view)?.stepKey ?? null,
         steps: { accepted: view.steps.filter((step) => step.status === 'accepted').length, total: view.steps.length },
@@ -466,7 +468,8 @@ export class PlansService {
     // Sorting never needs cold data: a completed plan has no operator decision and no lost coordinator.
     const rows = heads.map((plan) => listRow(snapshot, liveView(snapshot, plan), now));
     const attention = args.attention === '1' || args.attention === 'true';
-    const sorted = sortRows(attention ? rows.filter((row) => row.needs_operator) : rows);
+    const asked = attention ? rows.filter((row) => row.needs_operator) : rows;
+    const sorted = sortRows(args.view ? asked.filter((row) => inView(args.view!, row.standing)) : asked);
     const offset = Number(args.cursor ?? 0);
     const limit = args.limit ?? 50;
     const page = sorted.slice(offset, offset + limit);
@@ -480,6 +483,8 @@ export class PlansService {
       enabled: adminState(snapshot).enabled,
       needs_operator: rows.filter((row) => row.needs_operator).length,
       active: rows.filter((row) => row.state === 'active').length,
+      // Over what the search and the filters leave, whichever tab is open.
+      views: viewCounts(asked),
       items: page,
       next_cursor: offset + limit < sorted.length ? String(offset + limit) : null,
     };

@@ -18,7 +18,7 @@ import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { PlansService, type PlanContext } from '../../../src/services/plans.js';
-import { PLANS_ENABLED_FLAG } from '../../../src/services/plans/contract.js';
+import { PLAN_RESTING_MS, PLANS_ENABLED_FLAG } from '../../../src/services/plans/contract.js';
 import type { PlanCaller } from '../../../src/services/plans/owner.js';
 import { registerPlanNotifier, sendPlanNotices } from '../../../src/services/plans/notice-events.js';
 import { planNoticeId } from '../../../src/services/plans/notices.js';
@@ -490,7 +490,7 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     const plan = await create(coordinator);
     await plans.setEnabled(false);
     try {
-      expect(await plans.adminState()).toMatchObject({ enabled: false, protocol_hosts: { ready: expect.any(Number), outdated: expect.any(Number) } });
+      expect(await plans.adminState()).toMatchObject({ enabled: false, protocol_hosts: { ready: expect.any(Number), outdated: expect.any(Number) }, open_plans: expect.any(Number), working_plans: 0 });
       expect(await plans.adminList({})).toMatchObject({ enabled: false });
       expect(await plans.update({ request_id: rid(), plan: plan.slug, expected_revision: 1, coordinator_token: plan.coordinator_token, patch: { title: 'Draining' } }, as(coordinator))).toMatchObject({ revision: 2 });
       await rejects(create(agent()), 'plans_disabled');
@@ -507,6 +507,31 @@ describe.skipIf(!config)('plan console routes and observers (MySQL)', { timeout:
     // A synthetic coordinator has no session: its plan counts as a lost coordinator (C1 b).
     expect(listed.items[0]).toMatchObject({ coordinator_lost: true, needs_operator: true, operator_decisions: 0, steps: { accepted: 0, total: 2 } });
     expect(((await plans.adminList({ attention: '1', limit: 100 })) as Result).items.every((row: Result) => row.needs_operator)).toBe(true);
+  });
+
+  it('rests a plan nobody touched for three days: listed under Open, not as something that needs the operator, and unchanged', async () => {
+    const coordinator = agent();
+    const plan = await create(coordinator, { title: 'Quiet since Monday' });
+    await settle();
+    const q = 'quiet since monday';
+    const row = async (): Promise<Result> => ((await plans.adminList({ q })) as Result).items[0];
+    expect(await row()).toMatchObject({ standing: 'open', coordinator_lost: true, needs_operator: true });
+    const before = snapshot().table('plans').get(plan.plan_id)!;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + PLAN_RESTING_MS + 60_000 });
+    try {
+      expect(await row()).toMatchObject({ standing: 'resting', state: 'active', coordinator_lost: false, needs_operator: false });
+      expect(await plans.adminList({ q, view: 'open' })).toMatchObject({ items: [{ slug: plan.slug }], views: { progress: { total: 0 }, open: { total: 1, needs_operator: 0 }, finished: { total: 0 } } });
+      // The counts belong to every tab; only the rows follow the open one.
+      expect(await plans.adminList({ q, view: 'progress' })).toMatchObject({ items: [], views: { open: { total: 1 } } });
+      expect(((await plans.list({ limit: 50 }, as(coordinator))) as Result).items.find((item: Result) => item.id === plan.plan_id)).toMatchObject({ standing: 'resting' });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(snapshot().table('plans').get(plan.plan_id)).toEqual(before);
+    // Work on it brings it back.
+    await plans.adminCancel(plan.slug, { request_id: rid(), reason: 'not needed' }, ADMIN);
+    expect(await plans.adminList({ q, view: 'finished' })).toMatchObject({ items: [{ slug: plan.slug, standing: 'finished' }] });
+    await rejects(plans.adminList({ view: 'everything' }), 'validation_failed');
   });
 
   it('auto-records a claim for the one open plan of its creator and verifies it in the command that releases it', async () => {

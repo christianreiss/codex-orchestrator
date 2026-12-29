@@ -1,16 +1,21 @@
 <script lang="ts">
   /**
    * Plans (pattern "List"): the long tasks agents carry out in steps, those that wait for the operator on top.
+   * With more than ten plans the list is cut into tabs and opens at the work under way (PLN-2).
    * The verdict counts over every plan (C1), never over the filtered page.
    */
-  import { MediaQuery } from "svelte/reactivity";
   import { createMutation, createQuery, keepPreviousData, useQueryClient } from "@tanstack/svelte-query";
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import { sharedDenial } from "#lib/api/access-denied.ts";
-  import { plansApi, planKeys } from "#lib/api/plans.ts";
+  import { hostDaemonsQuery } from "#lib/api/hostDaemons.ts";
+  import { plansApi, planKeys, type PlanView } from "#lib/api/plans.ts";
   import { fetchProjects, projectKeys } from "#lib/api/projects.ts";
-  import { FilterMenu, FilterOptions, Notice, PageShell, SaveState, SegmentedControl, StateBlock, Timestamp, Toolbar } from "#lib/components/page/index.ts";
-  import { groupPlans, PLAN_STATE_FILTERS, takeoverDueAt } from "#lib/components/plans/plan-model.ts";
+  import StartAgentSheet from "#lib/components/agents/StartAgentSheet.svelte";
+  import TabNav from "#lib/components/layout/TabNav.svelte";
+  import { FilterMenu, Notice, PageShell, SaveState, StateBlock, Timestamp, Toolbar } from "#lib/components/page/index.ts";
+  import { groupPlans, PLAN_GROUPS, PLAN_STATE_FILTERS, PLAN_VIEWS, plansTotal, startView, TABS_ABOVE, takeoverDueAt, TIDY_INSTRUCTION } from "#lib/components/plans/plan-model.ts";
   import { plansVerdict, type PlansRead } from "#lib/components/plans/plans-verdict.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
@@ -20,17 +25,35 @@
   import StepsBar from "#lib/components/workflows/StepsBar.svelte";
   import { recheckAt } from "#lib/components/workflows/helpers.ts";
   import { PagedFilters } from "#lib/components/workflows/paged-filters.svelte.ts";
-  import { RUN_GROUPS, RUN_TONE } from "#lib/components/workflows/run-state.ts";
+  import { RUN_TONE } from "#lib/components/workflows/run-state.ts";
   import { authStore } from "#lib/stores/auth.ts";
 
   const canRead = $derived($authStore.can("plans.read"));
   const canManage = $derived($authStore.can("plans.manage"));
   const narrowed = new PagedFilters({ q: "", project: "", state: "", attention: "", cursor: "" });
-  const phone = new MediaQuery("max-width: 639px");
 
   const client = useQueryClient();
-  const list = createQuery(() => ({ queryKey: planKeys.list(narrowed.query), queryFn: ({ signal }: { signal: AbortSignal }) => plansApi.list(narrowed.query, signal), enabled: canRead, placeholderData: keepPreviousData }));
   const summary = createQuery(() => ({ queryKey: planKeys.summary, queryFn: ({ signal }: { signal: AbortSignal }) => plansApi.list({ limit: 1 }, signal), enabled: canRead }));
+  // The start tab is chosen once: an agent that leaves while somebody reads does not turn the page over.
+  let start = $state<PlanView | null>(null);
+  $effect(() => { if (!start && summary.data) start = startView(summary.data.views); });
+  const tabbed = $derived(plansTotal(summary.data?.views) > TABS_ABOVE);
+  const linked = $derived(PLAN_VIEWS.find(({ id }) => id === page.url.searchParams.get("view"))?.id);
+  // A link to one state, or to all that needs you, is about every plan, whichever tab it stands in.
+  const view = $derived<PlanView | undefined>(tabbed ? (linked ?? (narrowed.values.state || narrowed.values.attention ? undefined : (start ?? undefined))) : undefined);
+  // The rows are asked for once it is known which ones; without the summary the list comes whole.
+  const ready = $derived(!summary.isPending && (!tabbed || !!start));
+  const asked = $derived({ ...narrowed.query, ...(view ? { view } : {}) });
+  const list = createQuery(() => ({ queryKey: planKeys.list(asked), queryFn: ({ signal }: { signal: AbortSignal }) => plansApi.list(asked, signal), enabled: canRead && ready, placeholderData: keepPreviousData }));
+  /** The address of a tab: search, project and "Needs you" go with it, a state belongs to one tab and stays behind. */
+  function address(id: PlanView): string {
+    const query = new URLSearchParams({ view: id });
+    for (const key of ["q", "project", "attention"] as const) if (narrowed.values[key]) query.set(key, narrowed.values[key]);
+    return `${resolve("plans")}?${query}`;
+  }
+  const counts = $derived(list.data?.views ?? summary.data?.views);
+  const tabs = $derived(PLAN_VIEWS.map(({ id, label }) => ({ href: address(id), label, active: view === id, badge: counts?.[id].total, waiting: counts?.[id].needs_operator })));
+
   const projects = createQuery(() => ({ queryKey: projectKeys.list, queryFn: fetchProjects, enabled: canRead && $authStore.can("projects.read") }));
   // A detached coordinator counts as lost five minutes later, and no event says so: look once then.
   $effect(() => recheckAt(list.data?.items.map(takeoverDueAt), () => { void list.refetch(); void summary.refetch(); }));
@@ -49,21 +72,20 @@
   const toggle = createMutation(() => ({ mutationFn: (next: boolean) => plansApi.setEnabled(next), onSuccess: () => client.invalidateQueries({ queryKey: planKeys.all }) }));
   const read = $derived<PlansRead>(!canRead || refusal ? { status: "denied" } : summary.data ? { status: "ok", waiting: summary.data.needs_operator } : summary.isError ? { status: "error" } : { status: "pending" });
 
-  type View = "all" | "needs" | "active";
-  const VIEWS: { value: View; label: string }[] = [{ value: "all", label: "All" }, { value: "needs", label: "Needs you" }, { value: "active", label: "Active" }];
-  const view = $derived<View>(narrowed.values.attention ? "needs" : narrowed.values.state === "active" ? "active" : "all");
-  function show(next: View): void {
-    narrowed.values.attention = next === "needs" ? "1" : "";
-    narrowed.values.state = next === "active" ? "active" : narrowed.values.state === "active" ? "" : narrowed.values.state;
-  }
-  // What the segments already show is not counted again on the Filter button.
-  const hidden = $derived(narrowed.set("project") + (view === "active" ? 0 : narrowed.set("state")) + (phone.current && view !== "all" ? 1 : 0));
+  /** A tab that holds one group says its name already. */
+  const single = $derived(!!view && new Set(rows.map(({ state }) => state.group)).size === 1);
+  const group = (id: string) => (single && id !== "waiting" && id !== "resting" ? { id, label: "" } : PLAN_GROUPS.find((entry) => entry.id === id)!);
+
+  // An agent that looks through the plans nobody works on (Skill plan-tidy). Starting it is remote work on a host.
+  const canTidy = $derived(canManage && $authStore.can("agent_messaging.manage") && (summary.data?.views.open.total ?? 0) > 0 && (!view || view === "open"));
+  const daemons = hostDaemonsQuery(() => canTidy);
+  let tidying = $state(false);
   // A project the server did not list stays choosable while it is set.
   const slugs = $derived([...new Set([...(projects.data?.projects ?? []).map((project) => project.slug), narrowed.values.project])].filter(Boolean));
 </script>
 
 {#snippet turnOn()}{#if canManage}<Button variant="outline" size="sm" disabled={toggle.isPending} onclick={() => toggle.mutate(true)}>Turn plans on</Button>{/if}{/snippet}
-{#snippet choice(label: string, key: "project" | "state", options: { value: string; label: string }[])}
+{#snippet choice(label: string, key: "project" | "state" | "attention", options: { value: string; label: string }[])}
   <div class="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-3"><span class="text-body-sm text-muted-foreground" aria-hidden="true">{label}</span><SimpleSelect aria-label={label} bind:value={narrowed.values[key]} {options} /></div>
 {/snippet}
 
@@ -82,24 +104,25 @@
     {#if enabled === false && nothing && !kept}<StateBlock state="disabled" message="Plans are off" description="No new plan can be created." action={turnOn} />
     {:else}
       {#if enabled === false}<Notice title="Plans are off" description="No new plan can be created. Plans under way can finish." action={turnOn} />{/if}
+      {#if tabbed}<TabNav items={tabs} aria-label="Plans by progress" />{/if}
       {#if !nothing && !lost}<Toolbar bind:search={narrowed.values.q} searchPlaceholder="Search plans" count={narrowed.found(list.data)}>
         {#snippet filters()}
-          {#if !phone.current}<SegmentedControl label="Show plans" options={VIEWS} value={view} onChange={show} />{/if}
-          <FilterMenu active={hidden} onClear={() => { if (phone.current) show("all"); narrowed.clear("project", ...(view === "active" ? [] : ["state" as const])); }}>
-            {#if phone.current}<FilterOptions label="Show plans" options={VIEWS} value={view} onChange={show} />{/if}
+          <FilterMenu active={narrowed.set("project", "state", "attention")} onClear={() => narrowed.clear("project", "state", "attention")}>
             <div class="space-y-2">
+              {@render choice("Show", "attention", [{ value: "", label: "Every plan" }, { value: "1", label: "Needs you" }])}
               {@render choice("Project", "project", [{ value: "", label: "Any project" }, ...slugs.map((slug) => ({ value: slug, label: slug }))])}
               {@render choice("State", "state", PLAN_STATE_FILTERS)}
             </div>
           </FilterMenu>
         {/snippet}
+        {#snippet actions()}{#if canTidy}<Button variant="outline" size="sm" aria-haspopup="dialog" onclick={() => (tidying = true)}>Check unfinished plans</Button>{/if}{/snippet}
       </Toolbar>{/if}
       <ObjectList
         items={list.data ? rows : undefined} key={({ plan }) => plan.id} name={({ plan }) => plan.title} href={({ plan }) => resolve(`plans/${plan.id}`)}
-        dot={({ state }) => state.dot} group={({ state }) => RUN_GROUPS.find((group) => group.id === state.group)!}
+        dot={({ state }) => state.dot} group={({ state }) => group(state.group)}
         loading={list.isPending || list.isPlaceholderData} error={list.error} onRetry={() => list.refetch()} filtered={narrowed.active} onClearFilters={() => narrowed.clear()}
         caption="Plans" columns={3} nameHead="Plan" nameWidth="w-[52%]"
-        emptyTitle={kept ? "Every plan is archived" : "No plans yet"} emptyDescription={kept ? undefined : "An agent creates one for a long task, then it appears here."}
+        emptyTitle={kept ? "Every plan is archived" : (PLAN_VIEWS.find(({ id }) => id === view)?.empty ?? "No plans yet")} emptyDescription={kept || view ? undefined : "An agent creates one for a long task, then it appears here."}
       >
         {#snippet emptyAction()}{#if kept}<Button variant="outline" onclick={() => (narrowed.values.state = "completed")}>Show finished plans</Button>{/if}{/snippet}
         {#snippet head()}<Table.Head>State</Table.Head><Table.Head>Steps</Table.Head><Table.Head>Last change</Table.Head>{/snippet}
@@ -120,3 +143,8 @@
     {/if}
   {/if}
 </PageShell>
+
+{#if canTidy || tidying}
+  <StartAgentSheet bind:open={tidying} hosts={daemons.data?.hosts ?? []} stale={daemons.isError || !daemons.dataUpdatedAt} onrefresh={() => void daemons.refetch()} refreshing={daemons.isFetching}
+    instruction={TIDY_INSTRUCTION} onstarted={(id) => void goto(`${resolve("agents")}?remote=${encodeURIComponent(id)}`)} />
+{/if}

@@ -3,10 +3,11 @@
  * what needs the operator (`operator_decisions`, `coordinator_lost` on every row); this only words it.
  *
  * Operator rule C1 (DESIGN.md): two things on a plan carry a warning or a count, asked decisions waiting
- * for the operator and a coordinator that is not connected with nobody assigned. Open complaints, uncleared
+ * for the operator and a coordinator that is not connected with nobody assigned, until the plan has rested
+ * for three days (operator decision 2026-12-29). Open complaints, uncleared
  * resources, failed checks, stalled steps, agent-decided decisions and expired logs are plain words.
  */
-import type { ChecksSummary, DecisionState, LedgerState, PlanAcceptance, PlanCheck, PlanDecision, PlanLedgerEntry, PlanOutcome, PlanRow, PlanState, PlanStep, StepStatus } from "../../api/plans";
+import type { ChecksSummary, DecisionState, LedgerState, PlanAcceptance, PlanCheck, PlanDecision, PlanLedgerEntry, PlanListPage, PlanOutcome, PlanRow, PlanState, PlanStep, PlanView, StepStatus } from "../../api/plans";
 import type { LiveStep, StepState } from "../page/live-steps";
 import type { RunState } from "../workflows/run-state";
 
@@ -16,23 +17,52 @@ export const TAKEOVER_MS = 5 * 60_000;
 const STATE_WORDS: Record<PlanState, string> = { draft: "Draft", active: "Active", paused: "Paused", closing: "Closing", completed: "Finished" };
 const OUTCOME_WORDS: Record<PlanOutcome, string> = { succeeded: "Succeeded", partial: "Partly done", failed: "Failed", canceled: "Canceled" };
 
+export type PlanGroup = "waiting" | "working" | "open" | "resting" | "finished";
+export type PlanStateView = Omit<RunState, "dot" | "group"> & { dot: "progress" | "attention" | null; group: PlanGroup };
+/** What waits for the operator first, then work under way, then what lies open, what nobody touched, and history. */
+export const PLAN_GROUPS: readonly { id: PlanGroup; label: string }[] = [
+  { id: "waiting", label: "Needs you" },
+  { id: "working", label: "In progress" },
+  { id: "open", label: "Open" },
+  { id: "resting", label: "Untouched for 3 days" },
+  { id: "finished", label: "Finished" },
+];
+
 /** One plan in a phrase, the same in the list and on its page: what it waits for from the operator, else where it is. */
-export function planState(plan: Pick<PlanRow, "state" | "outcome" | "current_step" | "operator_decisions" | "coordinator_lost" | "coordinator_connected">): RunState {
-  const waiting = (text: string): RunState => ({ dot: "attention", text, tone: "attention", group: "waiting" });
+export function planState(plan: Pick<PlanRow, "state" | "standing" | "outcome" | "current_step" | "operator_decisions" | "coordinator_lost" | "coordinator_connected">): PlanStateView {
+  const waiting = (text: string): PlanStateView => ({ dot: "attention", text, tone: "attention", group: "waiting" });
   const decisions = plan.operator_decisions === 1 ? "1 decision" : `${plan.operator_decisions} decisions`;
   if (plan.state !== "completed" && plan.operator_decisions > 0) return waiting(plan.coordinator_lost ? `${decisions}, coordinator not connected` : decisions);
   if (plan.state !== "completed" && plan.coordinator_lost) return waiting("Coordinator not connected");
   if (plan.state === "completed") return { dot: null, text: plan.outcome ? OUTCOME_WORDS[plan.outcome] : STATE_WORDS.completed, tone: "plain", group: "finished" };
-  const active = plan.state === "active";
-  const word = STATE_WORDS[plan.state] ?? plan.state;
-  return { dot: active && plan.coordinator_connected ? "working" : null, text: active && plan.current_step ? `${word}, step ${plan.current_step}` : word, tone: "plain", group: "active" };
+  // An active plan is in progress only while its agent is there; without one it says so.
+  const working = plan.standing === "working";
+  const word = plan.state !== "active" ? (STATE_WORDS[plan.state] ?? plan.state) : working ? "In progress" : "No agent";
+  return { dot: working ? "progress" : null, text: plan.state === "active" && plan.current_step ? `${word}, step ${plan.current_step}` : word, tone: "plain", group: plan.standing };
 }
 
-/** What waits for the operator first, then work under way, then history; each group keeps the server's order. */
-export function groupPlans(plans: readonly PlanRow[]): { plan: PlanRow; state: RunState }[] {
+/** The rows by `PLAN_GROUPS`; each group keeps the server's order. */
+export function groupPlans(plans: readonly PlanRow[]): { plan: PlanRow; state: PlanStateView }[] {
   const rows = plans.map((plan) => ({ plan, state: planState(plan) }));
-  return (["waiting", "active", "finished"] as const).flatMap((group) => rows.filter((row) => row.state.group === group));
+  return PLAN_GROUPS.flatMap(({ id }) => rows.filter((row) => row.state.group === id));
 }
+
+// ─────────────────────────── tabs ─────────────────────────────
+
+/** From this many plans on the list is cut into tabs (operator decision 2026-12-29: "more than 10"). */
+export const TABS_ABOVE = 10;
+export const PLAN_VIEWS: readonly { id: PlanView; label: string; empty: string }[] = [
+  { id: "progress", label: "In progress", empty: "No agent works on a plan right now" },
+  { id: "open", label: "Open", empty: "No open plan" },
+  { id: "finished", label: "Finished", empty: "No finished plan yet" },
+];
+type ViewCounts = PlanListPage["views"];
+export const plansTotal = (views: ViewCounts | undefined): number => (views ? PLAN_VIEWS.reduce((sum, { id }) => sum + views[id].total, 0) : 0);
+/** Where the page opens: at the work under way, else at what is open, else at the history. */
+export const startView = (views: ViewCounts): PlanView => PLAN_VIEWS.find(({ id }) => views[id].total > 0)?.id ?? "open";
+
+/** What the agent gets that "Check unfinished plans" starts; the Skill holds the rules. */
+export const TIDY_INSTRUCTION = "Read skill://plan-tidy and follow it: check the open plans that no agent works on, close those that are provably done, and tell me what is left of the others.";
 
 export const TERMINAL_STEPS: ReadonlySet<StepStatus> = new Set(["accepted", "dropped", "declined"]);
 

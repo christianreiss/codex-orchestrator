@@ -5,7 +5,7 @@
  * `api/src/services/plans/console.ts`. Open complaints, failed checks and an
  * uncleared ledger are in the data on purpose: the page must not count them (C1).
  */
-import type { PlanDetail, PlanRow } from "../src/lib/api/plans";
+import type { PlanDetail, PlanListPage, PlanRow } from "../src/lib/api/plans";
 
 export const PLAN_ID = "11111111-1111-4111-8111-111111111111";
 export const LOST_ID = "22222222-2222-4222-8222-222222222222";
@@ -21,16 +21,37 @@ const coordinator = (connected: boolean, lost: boolean) => ({
 });
 
 export const listRow = (changes: Partial<PlanRow>): PlanRow => ({
-  id: PLAN_ID, slug: "audit-2026-12-14", title: "Audit follow-up", state: "active", outcome: null, revision: 14, project: { id: 1, slug: "fleet-console" }, current_step: "P3",
+  id: PLAN_ID, slug: "audit-2026-12-14", title: "Audit follow-up", state: "active", outcome: null, standing: "working", revision: 14, project: { id: 1, slug: "fleet-console" }, current_step: "P3",
   steps: { accepted: 1, terminal: 1, total: 4 }, operator_decisions: 1, coordinator: coordinator(true, false), coordinator_connected: true, needs_operator: true, coordinator_lost: false,
   created_at: "2026-12-14T08:00:00.000Z", updated_at: T, completed_at: null, archived_at: null, ...changes,
 });
 
 export const planRows = (): PlanRow[] => [
   listRow({}),
-  listRow({ id: LOST_ID, slug: "docs-sweep", title: "Documentation sweep", operator_decisions: 0, coordinator: coordinator(false, true), coordinator_connected: false, coordinator_lost: true, current_step: "S-02", updated_at: "2026-12-15T08:30:00.000Z" }),
-  listRow({ id: DONE_ID, slug: "readme-shots", title: "README screenshots", project: { id: 2, slug: "website" }, state: "completed", outcome: "succeeded", current_step: null, steps: { accepted: 3, terminal: 3, total: 3 }, operator_decisions: 0, needs_operator: false, coordinator: null, coordinator_connected: false, updated_at: "2026-12-14T18:00:00.000Z", completed_at: "2026-12-14T18:00:00.000Z" }),
+  listRow({ id: LOST_ID, slug: "docs-sweep", title: "Documentation sweep", standing: "open", operator_decisions: 0, coordinator: coordinator(false, true), coordinator_connected: false, coordinator_lost: true, current_step: "S-02", updated_at: "2026-12-15T08:30:00.000Z" }),
+  listRow({ id: DONE_ID, slug: "readme-shots", title: "README screenshots", project: { id: 2, slug: "website" }, state: "completed", outcome: "succeeded", standing: "finished", current_step: null, steps: { accepted: 3, terminal: 3, total: 3 }, operator_decisions: 0, needs_operator: false, coordinator: null, coordinator_connected: false, updated_at: "2026-12-14T18:00:00.000Z", completed_at: "2026-12-14T18:00:00.000Z" }),
 ];
+
+/** Twelve plans: enough for tabs. One is worked on, one lost its agent today, two lie untouched, eight are over. */
+export const manyRows = (working = 1): PlanRow[] => [
+  ...Array.from({ length: working }, (_, i) => listRow({ id: `44444444-4444-4444-8444-44444444444${i}`, slug: `under-way-${i}`, title: `Under way ${i + 1}`, operator_decisions: 0, needs_operator: false })),
+  ...planRows().slice(1, 2),
+  ...["Old camera", "Shadow run"].map((title, i) => listRow({ id: `55555555-5555-4555-8555-55555555555${i}`, slug: `resting-${i}`, title, standing: "resting", operator_decisions: 0, needs_operator: false, coordinator: coordinator(false, true), coordinator_connected: false, updated_at: "2026-12-10T09:00:00.000Z" })),
+  ...Array.from({ length: 9 - working }, (_, i) => listRow({ id: `66666666-6666-4666-8666-66666666666${i}`, slug: `over-${i}`, title: `Finished work ${i + 1}`, state: "completed", outcome: "succeeded", standing: "finished", current_step: null, operator_decisions: 0, needs_operator: false, coordinator: null, coordinator_connected: false, completed_at: T })),
+];
+
+const VIEW_OF = { working: "progress", open: "open", resting: "open", finished: "finished" } as const;
+/** `GET /admin/plans` over `rows`, as the server answers it (`adminList`). */
+export function listPage(rows: PlanRow[], query = new URLSearchParams()): PlanListPage {
+  const q = query.get("q")?.toLowerCase(), state = query.get("state"), view = query.get("view");
+  const asked = rows.filter((row) => (!q || row.title.toLowerCase().includes(q)) && (!state || row.state === state) && (!query.get("attention") || row.needs_operator));
+  const count = (id: string) => { const listed = asked.filter((row) => VIEW_OF[row.standing] === id); return { total: listed.length, needs_operator: listed.filter((row) => row.needs_operator).length }; };
+  return {
+    enabled: true, needs_operator: rows.filter((row) => row.needs_operator).length, active: rows.filter((row) => row.state === "active").length,
+    views: { progress: count("progress"), open: count("open"), finished: count("finished") },
+    items: asked.filter((row) => !view || VIEW_OF[row.standing] === view), next_cursor: null,
+  };
+}
 
 const step = (key: string, position: number, status: PlanDetail["steps"][number]["status"], extra: Partial<PlanDetail["steps"][number]> = {}): PlanDetail["steps"][number] => ({
   id: `st-${key}`, step_key: key, position, kind: null, title: `Step ${key}`, goal: `Goal of ${key}: do the work and record the result.`, depends_on: [], status, blocked_reason: null, revision: 2,
@@ -81,8 +102,8 @@ export function planDetail(changes: Partial<PlanDetail> = {}): PlanDetail {
 }
 
 export function planFixture(path: string): Record<string, unknown> | undefined {
-  if (path === "/admin/plans/state") return { enabled: true, protocol_hosts: { ready: 1, outdated: 0 }, open_plans: 2 };
-  if (path === "/admin/plans") return { enabled: true, needs_operator: 2, active: 2, items: planRows(), next_cursor: null };
+  if (path === "/admin/plans/state") return { enabled: true, protocol_hosts: { ready: 1, outdated: 0 }, open_plans: 2, working_plans: 1 };
+  if (path === "/admin/plans") return listPage(planRows()) as unknown as Record<string, unknown>;
   const match = /^\/admin\/plans\/([^/]+)(?:\/(journal|checks))?$/.exec(path);
   if (!match) return undefined;
   if (match[2] === "journal") return { items: [{ seq: 9, at: T, kind: "status", step_key: "P3", text: "P3 started", actor: { kind: "agent" } }, { seq: 8, at: "2026-12-15T08:00:00.000Z", kind: "system", step_key: null, text: "plan activated", actor: { kind: "system" } }, { seq: 7, at: "2026-12-15T07:30:00.000Z", kind: "note", step_key: "P2", text: "Rebuilt the index twice.", actor: { kind: "agent" } }], next_cursor: null };

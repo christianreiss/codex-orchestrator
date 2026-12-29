@@ -417,7 +417,7 @@ test("desktop shell lists every destination by name, keeps settings in one menu,
     ["Overview", "/admin/dashboard"], ["Agents", "/admin/agents"], ["Projects", "/admin/projects"], ["Hosts", "/admin/hosts"], ["Accounts", "/admin/accounts"],
   ];
   const groups: Array<[string, Array<[string, string]>]> = [
-    ["Automation", [["Workflows", "/admin/workflows"], ["Plans", "/admin/plans"], ["Wake-ups", "/admin/schedules"], ["Browser", "/admin/browser"]]],
+    ["Automation", [["Workflows", "/admin/workflows"], ["Plans (1 plan in progress)", "/admin/plans"], ["Wake-ups", "/admin/schedules"], ["Browser", "/admin/browser"]]],
     ["Between agents", [["Messaging", "/admin/agent-messaging"], ["Git merges", "/admin/git-director"], ["Shared files", "/admin/transfers"], ["Advisor", "/admin/advisor"]]],
     ["Knowledge", [["Library", "/admin/library"], ["Secrets", "/admin/secrets"]]],
     ["System", [["Activity", "/admin/activity"], ["Feedback", "/admin/reports"], ["Settings", "/admin/settings"]]],

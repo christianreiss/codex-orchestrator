@@ -36,19 +36,43 @@ or that several agents work on. A small change does not. You can always ask for 
 
 ## The list
 
-Plans that need you come first, then those in progress, then the finished ones. Each row
-says what the plan waits for or which step it is at, and how many of its steps are
-accepted. **All**, **Needs you** and **Active** narrow the list; **Filter** holds project
-and state. Archived plans appear with the state **Finished**.
+Plans that need you come first, then those in progress, then the open and the finished
+ones. Each row says what the plan waits for or which step it is at, and how many of its
+steps are accepted. A **turning circle** marks a plan an agent is on right now. The same
+circle stands beside **Plans** in the menu while that is true for at least one plan.
+
+With more than ten plans the list has three tabs, and opens at the first one that holds
+something:
+
+- **In progress:** the agent in charge is connected.
+- **Open:** not finished, and nobody is on it.
+- **Finished:** closed, whatever the outcome.
+
+An amber number on a tab counts the plans in it that need you. **Filter** holds "Needs
+you", project and state. Archived plans appear with the state **Finished**.
 
 Only two things need you:
 
 - a **decision** that you can answer now;
 - a **coordinator that is not connected**: the agent in charge has been gone for five
-  minutes, or its session ended, and nobody else is assigned.
+  minutes, or its session ended, and nobody else is assigned. After three days without a
+  change this is no longer a warning.
 
 Complaints, failed checks, slow steps and resources not cleaned up are the agent's work.
 They are shown as plain text.
+
+## Plans nobody finished
+
+Agents sometimes do the work and leave without closing their plan. After three days
+without an agent and without a change such a plan moves to **Untouched for 3 days** at the
+end of the open plans. It stays exactly as it is: nothing is closed or deleted by itself,
+and it moves back as soon as somebody works on it.
+
+**Check unfinished plans** starts an agent that goes through them. Choose the host where
+the projects are; the instruction is already filled in. The agent closes a plan only when
+it finds proof that everything is done. It leaves alone what waits for your test or your
+answer, and lists the rest for you. What you no longer want you cancel on the page of the
+plan. You need `plans.manage` and `agent_messaging.manage` for the button.
 
 ## The page of a plan
 

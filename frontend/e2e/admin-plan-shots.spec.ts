@@ -1,7 +1,7 @@
 import { test } from "@playwright/test";
 import { installFixtures } from "./admin-fixtures";
 import { boardData, boardFixture } from "./board-fixture";
-import { PLAN_ID, planFixture } from "./plan-fixtures";
+import { listPage, manyRows, PLAN_ID, planFixture } from "./plan-fixtures";
 
 // Screenshots of the plan list and a plan, light and dark, at 1440 and 390 px. Opt-in:
 // PLAN_SHOTS=<dir> writes them there; without it the test is skipped.
@@ -18,6 +18,12 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto("/admin/plans");
       await page.getByRole("link", { name: "Audit follow-up", exact: true }).waitFor();
       await page.screenshot({ path: `${dir}/plans-list-${scheme}-${width}.png`, fullPage: true });
+      await page.route(/\/admin\/plans(\?|$)/, (route) => (route.request().headers().accept?.includes("application/json") ? route.fulfill({ json: listPage(manyRows(3), new URL(route.request().url()).searchParams) }) : route.fallback()));
+      for (const view of ["progress", "open"]) {
+        await page.goto(`/admin/plans?view=${view}`);
+        await page.getByRole("link", { name: view === "open" ? "Shadow run" : "Under way 1", exact: true }).waitFor();
+        await page.screenshot({ path: `${dir}/plans-tab-${view}-${scheme}-${width}.png`, fullPage: true });
+      }
       await page.goto(`/admin/plans/${PLAN_ID}`);
       await page.getByTestId("plan-needs-you").getByText("Rotate now").first().waitFor();
       await page.locator('[data-step="P2"] button[aria-expanded]').first().click();
