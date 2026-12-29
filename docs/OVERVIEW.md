@@ -508,7 +508,7 @@ key: follow the API (keys only), one of the engines or the provider keys; **Set 
 See [Upstream source](interface-api.md#upstream-source-provider-api-keys).
 The emulated paths run a client's own tools on every backend, web search through the Claude CLI
 (`/anthropic/v1`, `/v1`) or the Codex CLI (`/v1`), JSON output formats, and streaming on every
-generation route; `upstream` forwards everything unchanged. See
+generation route (live from a Claude backend on plain turns, otherwise from the finished answer); `upstream` forwards everything unchanged. See
 [Client tools](interface-api.md#client-tools-on-the-emulated-source-gateway-tool-protocol),
 [Web search](interface-api.md#web-search-web_search-server-tool) and
 [JSON output](interface-api.md#json-output-on-the-emulated-source).

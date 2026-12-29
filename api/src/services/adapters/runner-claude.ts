@@ -1,5 +1,6 @@
-import { assertRunnerPrompt } from './runner-prompt.js';
+import { assertRunnerPrompt, promptParts } from './runner-prompt.js';
 import { RUNNER_FETCH, runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
+import { readRunnerAnswer, type RunnerLive } from './runner-stream.js';
 /**
  * Runner-backed Anthropic adapter.
  *
@@ -14,15 +15,17 @@ import { RUNNER_FETCH, runnerFetchFailure, withRunnerCancellation } from './runn
  *     model: <claude-…>,
  *     engine: 'claude',
  *     timeout_seconds: <seconds>,
- *     max_tokens?, temperature?, top_p?, top_k?, stop_sequences?, system?, effort?
+ *     max_tokens?, temperature?, top_p?, top_k?, stop_sequences?, system?, effort?,
+ *     prompt_parts?, stream?
  *   }
  *
  * The runner returns either `{status:'ok', output:'…', input_tokens, …}` or
  * `{status:'fail', error:'…'}`. Failures bubble up as 502 ApiError; the
  * envelope plugin then renders them in the Anthropic shape.
  *
- * Streaming is implemented in the route handler: the runner has no token
- * streaming, so SSE events are synthesised from the completed response.
+ * With `options.live` the runner answers as NDJSON and the text arrives while
+ * the CLI writes it (`runner-stream.ts`). Every other SSE stream is synthesised
+ * by the route handler from the completed response.
  */
 import { ApiError } from '../../http/errors.js';
 import type { Env } from '../../env.js';
@@ -121,6 +124,12 @@ export interface ClaudeTurnOptions {
   endTexts?: string[];
   /** Quoted call tags of a tool turn (`toolQuotedTags`): no stop, end or call tag counts inside an open one. */
   quotedTags?: [string, string][];
+  /**
+   * Gets the answer's text while the CLI writes it, on a backend whose
+   * `stream` control is enforced; the others only answer at the end. For
+   * turns without web search and stop texts.
+   */
+  live?: RunnerLive;
 }
 
 export interface RunnerClaudeAdapter {
@@ -199,7 +208,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
           : messages;
       if (transcript !== messages) system = undefined;
       const maxTokens = capabilities.controls.max_tokens === 'unsupported' ? undefined : params.max_tokens;
-      const { prompt, images } = buildPromptPayload(transcript);
+      const { prompt, images, lines } = buildPromptPayload(transcript);
 
       assertRunnerPrompt(engine, prompt, system);
       if ((engine === ENGINE_GROK || engine === ENGINE_KIMI) && images.length > 0) {
@@ -238,6 +247,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         const payload: Record<string, unknown> = {
           auth_json: auth,
           prompt,
+          ...promptParts(engine, lines),
           images,
           model,
           engine,
@@ -247,6 +257,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         if (system !== undefined && system !== null) payload.system = system;
         if (params.effort !== undefined) payload.effort = params.effort;
         if (webSearch) payload.web_search = webSearch;
+        if (options?.live && capabilities.controls.stream === 'enforced') payload.stream = true;
         if (options?.toolTurn) payload.builtin_tools = false;
         if (options?.stopTexts?.length) payload.stop_texts = options.stopTexts;
         if (options?.callTags?.length) payload.call_tags = options.callTags;
@@ -279,7 +290,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
 
           let data: unknown;
           try {
-            data = await res.json();
+            data = await readRunnerAnswer(res, options?.live);
           } catch {
             activeSignal.throwIfAborted();
             throw new ApiError('Invalid runner response (not JSON)', {
@@ -391,6 +402,8 @@ function randomHex16(): string {
 export function buildPromptPayload(messages: ClaudeMessage[]): {
   prompt: string;
   images: Array<{ url: string; detail?: string }>;
+  /** The transcript turn by turn; `prompt` is these lines joined. */
+  lines: string[];
 } {
   const lines: string[] = [];
   const images: Array<{ url: string; detail?: string }> = [];
@@ -404,7 +417,7 @@ export function buildPromptPayload(messages: ClaudeMessage[]): {
     lines.push(`${role}: ${content}`);
   }
 
-  return { prompt: lines.join('\n'), images };
+  return { prompt: lines.join('\n'), images, lines };
 }
 
 function renderContent(

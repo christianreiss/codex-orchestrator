@@ -11,7 +11,9 @@ import {
   makeGatewayDispatch,
   refusalOf,
 } from '../../http/gateway-dispatch.js';
-import { runChatTurn, type ChatTurnRequest } from '../../services/gateway-emulated/chat-turn.js';
+import { canStreamLive, runChatTurn, type ChatTurnRequest } from '../../services/gateway-emulated/chat-turn.js';
+import { streamLive } from '../../http/stream/live.js';
+import type { RunnerLive } from '../../services/adapters/runner-stream.js';
 import { assertImagesSupported, assertNoProviderState, cutText, fallbackControls } from '../../services/gateway-emulated/controls.js';
 import { turnEffort } from '../../services/gateway-emulated/effort.js';
 import { chatSearchPolicy } from '../../services/gateway-emulated/openai-web-search.js';
@@ -31,6 +33,7 @@ import {
 } from '../../services/adapters/runner-openai.js';
 import {
   chatCompletionStreamEvents,
+  chatLiveWriter,
   pipeOpenAiStream,
   responsesStreamEvents,
   streamOpenAiWithKeepalive,
@@ -235,14 +238,19 @@ async function mountOpenAiCompatRoutes(
       const model = await resolveRequested(backend, payload.model, req);
       const { params, stops } = turnControls(req, reply, backend.engine, payload, ['max_completion_tokens', 'max_tokens']);
       Object.assign(params, turnEffort(reply, backend.engine, model, payload, 'chat'));
-      const turn = async (): Promise<ChatCompletionResult> => {
+      const turn = async (live?: RunnerLive, stop?: AbortSignal): Promise<ChatCompletionResult> => {
         const { completion, calls } = await runChatTurn(adapter, {
-          messages, model, params, stops, protocol: tools?.protocol ?? null, webSearch, format, signal, onRetry: retryLog(req.log),
+          messages, model, params, stops, protocol: tools?.protocol ?? null, webSearch, format, onRetry: retryLog(req.log),
+          signal: stop ? AbortSignal.any([signal, stop]) : signal, ...(live ? { live } : {}),
         });
         if (!tools) return completion;
         return chatToolAnswer(completion, { text: completion.choices[0]?.message.content ?? '', calls }, tools.legacy, completion.usage);
       };
 
+      if (payload.stream === true && canStreamLive(backend.engine, { tools, webSearch, format, stops })) {
+        await streamLive(turn, () => chatLiveWriter(reply, model, { includeUsage: wantsUsageChunk(payload) }));
+        return reply;
+      }
       if (payload.stream === true) {
         // Headers and keepalives go out while the backend works: a CLI turn
         // can outlast a client's idle timeout.

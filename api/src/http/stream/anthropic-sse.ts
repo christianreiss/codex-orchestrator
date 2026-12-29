@@ -11,8 +11,9 @@ import {ownerRuntimeFor,ownerReadResponseGuard} from '../../control-plane/state/
  *   event: message_delta         data: { type:'message_delta', delta:{…}, usage:{…} }
  *   event: message_stop          data: { type:'message_stop' }
  *
- * Events are generated from a *completed* response object (the runner has no
- * token streaming), in one shot at flush time.
+ * `messageStreamEvents` builds them from a *completed* response object, in one
+ * shot at flush time; `messageLiveWriter` writes a turn whose text arrives while
+ * the backend writes it (`live.ts`).
  *
  * Callers set `reply.envelopeRaw = true` and the correct content-type before
  * invoking this module; we only touch `reply.raw` (the Node `ServerResponse`).
@@ -21,6 +22,8 @@ import { anthropicWireUsage } from '../../services/anthropic-compat.js';
 import type { FastifyReply } from 'fastify';
 import type { ClaudeMessageResponse } from '../../services/adapters/runner-claude.js';
 import { CLAUDE_DEFAULT_MODEL } from '../../services/claude-models.js';
+import type { LiveUsage } from '../../services/adapters/runner-stream.js';
+import type { LiveWriter } from './live.js';
 
 export interface AnthropicSseEvent {
   event: string;
@@ -266,6 +269,53 @@ function streamErrorBody(err: unknown): Record<string, unknown> {
   const type = typeof e.type === 'string' && e.type ? e.type : typeof e.status === 'number' && e.status < 500 ? 'invalid_request_error' : 'api_error';
   return { type: 'error', error: { type, message } };
 }
+
+/** A Messages stream whose text arrives while the turn runs (`streamLive`). Commits the headers. */
+export function messageLiveWriter(reply: FastifyReply, model: string): LiveWriter<ClaudeMessageResponse> {
+  const stream = openSseStream(reply);
+  let started = false;
+  let streamed: string | null = null;
+  const start = (usage: LiveUsage): void => {
+    if (started) return;
+    started = true;
+    stream.send([{ event: 'message_start', data: { type: 'message_start', message: {
+      id: `msg_${randomHex(16)}`, type: 'message', role: 'assistant', content: [], model, stop_reason: null, stop_sequence: null,
+      usage: { ...inputUsage(usage), output_tokens: 0 },
+    } } }]);
+  };
+  const text = (delta: string): void => {
+    start({ input_tokens: null, cache_creation_input_tokens: null, cache_read_input_tokens: null });
+    if (streamed === null) {
+      stream.send([{ event: 'content_block_start', data: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } }]);
+    }
+    streamed = (streamed ?? '') + delta;
+    stream.send([{ event: 'content_block_delta', data: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: delta } } }]);
+  };
+  return {
+    ping: stream.ping,
+    recheck: stream.recheck,
+    start,
+    text,
+    finish(message) {
+      start(message.usage);
+      const whole = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
+      const sent = streamed ?? '';
+      if (streamed === null || whole.length > sent.length) text(whole.slice(sent.length));
+      const [blockStop, delta, stop] = messageStreamEvents(message).slice(-3);
+      // The counts are cumulative: the input's again, known by now if it was not at the start.
+      const usage = { ...inputUsage(message.usage), ...(delta!.data.usage as Record<string, unknown>) };
+      stream.send([blockStop!, { ...delta!, data: { ...delta!.data, usage } }, stop!]);
+      stream.end();
+    },
+    fail: stream.fail,
+  };
+}
+
+const inputUsage = (usage: LiveUsage) => ({
+  input_tokens: usage.input_tokens ?? 0,
+  cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0,
+  cache_read_input_tokens: usage.cache_read_input_tokens ?? 0,
+});
 
 /** Seconds between keepalive pings while a turn runs (clients drop a stream silent for 120 s). */
 export const SSE_KEEPALIVE_MS = 15_000;

@@ -72,6 +72,8 @@ A fallback happens only when no provider key could take the request (with the mo
 
 A subscription follows the **effort** a request asks for (`reasoning_effort`, `reasoning.effort`, `output_config.effort`), as far as the model has that level; otherwise the model's default applies and `x-gateway-ignored` names the field. Kimi Code always uses its default. High levels can take minutes: up to ten per answer, so give the app a long timeout or let it stream.
 
+With `stream: true` a Claude subscription sends its text **while it writes**. With tools, web search, a JSON format, on the Responses API and with the other engines the stream begins when the answer is finished.
+
 The API's own engine switch under **Settings → Engines** gates both kinds of provider answers (Codex for `/v1`, Claude for `/anthropic/v1`, and so on). Choosing a provider answer needs the `keys.manage` capability.
 
 ### The Who answers tab

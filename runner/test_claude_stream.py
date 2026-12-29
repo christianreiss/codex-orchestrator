@@ -4,6 +4,7 @@ import json
 import sys
 import time
 
+import claude
 import claude_stream
 import exec_process
 
@@ -78,6 +79,91 @@ def test_run_prompt_process_stops_the_process_at_the_stop_text(tmp_path):
     assert time.monotonic() - started < 10
     assert proc.returncode == 0 and proc.stopped_early is True
     assert watch.answer() == "<tool_call_ab12>{}</tool_call_ab12>"
+
+
+def message_start(**usage):
+    return event("message_start", message={"id": "m", "usage": usage})
+
+
+def message_end():
+    return event("message_delta", delta={"stop_reason": "end_turn"}) + event("message_stop")
+
+
+def blocks(*texts):
+    """The finished answer as the CLI reports it, for `claude.answer_text`."""
+    return [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}} for text in texts]
+
+
+def text_stream(*chunks):
+    events = []
+    stream = claude_stream.TextStream(events.append)
+    results = [stream.feed(chunk.encode()) for chunk in chunks]
+    return stream, events, results
+
+
+def test_text_stream_emits_the_answer_the_finished_run_reports():
+    thinking = event("content_block_start", index=0, content_block={"type": "thinking"}) + event(
+        "content_block_delta", index=0, delta={"type": "thinking_delta", "thinking": "secret"})
+    whole = (message_start(input_tokens=11, cache_read_input_tokens=5) + thinking + text_start() + text_delta(" \n")
+             + text_start() + text_delta("\nHel") + text_delta("lo ") + thinking
+             + text_start() + text_delta("wor") + text_delta("ld") + message_end())
+    # Cut at every byte offset that is not a multiple of seven: lines arrive in pieces.
+    stream, events, results = text_stream(*(whole[at:at + 7] for at in range(0, len(whole), 7)))
+
+    assert not any(results) and not stream.resumed
+    assert events[0] == {"type": "start", "input_tokens": 11, "cache_creation_input_tokens": None,
+                         "cache_read_input_tokens": 5}
+    assert [item["text"] for item in events[1:]] == ["\nHel", "lo ", "\n\nwor", "ld"]
+    assert stream.text == claude.answer_text(blocks(" \n", "\nHello ", "world"))
+    assert stream.settle(stream.text) == stream.text and len(events) == 5
+    # What the stream lacks follows; another answer is refused.
+    assert stream.settle(stream.text + "!") == stream.text and events[-1] == {"type": "text", "text": "!"}
+    assert stream.settle("something else") is None
+
+
+def test_text_stream_ends_when_the_cli_begins_its_answer_anew():
+    partial = message_start() + text_start() + text_delta("PARTIAL ")
+    stream, events, results = text_stream(partial, message_start() + text_start() + text_delta("again"))
+    assert results == [False, True] and stream.broken
+    assert [item["text"] for item in events[1:]] == ["PARTIAL "]
+
+    # Nothing was out yet: the caller never learns of the retry.
+    stream, events, results = text_stream(message_start(input_tokens=1) + text_start() + text_delta("  "),
+                                          message_start(input_tokens=1) + text_start() + text_delta("answer"))
+    assert results == [False, False] and stream.text == "answer"
+    assert [item["type"] for item in events] == ["start", "text"]
+
+
+def test_text_stream_keeps_the_whole_answer_of_a_run_resumed_at_the_output_limit():
+    go_on = json.dumps({"type": "user", "message": {"content": "Output token limit hit. Resume directly"}}) + "\n"
+    stream, events, _ = text_stream(message_start() + text_start() + text_delta("one tw") + message_end() + go_on
+                                    + message_start() + text_start() + text_delta("o three") + message_end())
+    assert stream.resumed and stream.text == "one two three"
+    # The finished run reports only the last part.
+    assert stream.settle("o three") == "one two three"
+
+
+def test_a_stopped_run_does_not_wait_for_a_cli_that_ignores_sigterm(tmp_path):
+    script = tmp_path / "fake_cli.py"
+    script.write_text(
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"print({(text_start() + text_delta('answer' + STOP))!r}, end='', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    watch = claude_stream.StopWatch([STOP])
+    seen = []
+
+    def feed(chunk):
+        stop = watch.feed(chunk)
+        if stop:
+            seen.append(time.monotonic())
+        return stop
+
+    proc = exec_process.run_prompt_process([sys.executable, str(script)], env=None, timeout=30, stop_when=feed)
+
+    assert time.monotonic() - seen[0] < exec_process.TERMINATE_GRACE_SECONDS / 2
+    assert proc.stopped_early is True and watch.answer() == "answer"
 
 
 def test_run_prompt_process_without_a_stop_runs_to_the_end(tmp_path):

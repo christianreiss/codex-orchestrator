@@ -158,6 +158,8 @@ class RunnerAppTest(unittest.TestCase):
             self.assertIn("--strict-mcp-config", cmd)
             self.assertEqual(["Read"], json.loads(cmd[cmd.index("--settings") + 1])["permissions"]["deny"])
             self.assertEqual("1", env["CLAUDE_CODE_DISABLE_ATTACHMENTS"])
+            # The CLI's exit waits for its telemetry, half a second after the answer.
+            self.assertEqual("1", env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
 
     def test_every_codex_turn_runs_without_tools_or_an_execution_environment(self):
         seen = []
@@ -179,7 +181,8 @@ class RunnerAppTest(unittest.TestCase):
         for cmd, env in seen:
             settings = cmd[:cmd.index("--")]
             for setting in ("features.shell_tool=false", "features.unified_exec=false", "features.view_image=false",
-                            "agents.enabled=false", "mcp_servers={}", 'web_search="disabled"'):
+                            "agents.enabled=false", "analytics.enabled=false", "mcp_servers={}",
+                            'web_search="disabled"'):
                 self.assertIn(setting, settings)
             self.assertEqual("none", env["CODEX_EXEC_SERVER_URL"])
         # The catalog without tools covers the models of the pinned CLI. The
@@ -271,6 +274,55 @@ class RunnerAppTest(unittest.TestCase):
         cmd, stdin = seen[1]
         self.assertNotIn("--input-format", cmd)
         self.assertEqual("user: hi", stdin)
+
+    def test_a_conversation_reaches_claude_as_one_block_per_turn(self):
+        parts = ["user: one", "\nassistant: /two @three", "\nuser: four"]
+        auth = {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
+        seen = []
+
+        def run(cmd, **kwargs):
+            stdin = None
+            if kwargs.get("stdin_path"):
+                with open(kwargs["stdin_path"], encoding="utf-8") as handle:
+                    stdin = handle.read()
+            seen.append((cmd, stdin))
+            lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "five"}]}},
+                     {"type": "result", "subtype": "success", "result": "five", "usage": {
+                         "input_tokens": 2, "output_tokens": 3, "cache_read_input_tokens": 50,
+                         "cache_creation_input_tokens": 4}, "stop_reason": "end_turn", "ttft_ms": 900}]
+            return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(map(json.dumps, lines)), stderr="")
+
+        def ask(**extra):
+            with patch_launch(side_effect=run), self.assertLogs("uvicorn.error", level="INFO") as logs:
+                result = runner_app._exec_prompt(runner_app.ExecRequest(**{
+                    "auth_json": auth, "engine": "claude", "prompt": "".join(parts), "prompt_parts": parts,
+                    "timeout_seconds": 2, **extra}))
+            self.assertEqual(("ok", "five"), (result["status"], result["output"]))
+            return logs.output
+
+        logged = ask()[0]
+        for field in ("parts=3", "input=2", "cache_read=50", "cache_write=4", "output=3", "ttft_ms=900"):
+            self.assertIn(f" {field}", logged)
+        self.assertNotIn("four", logged)
+        ask(stop_texts=["<stop"])
+        with patch_launch(side_effect=run):
+            runner_app._exec_prompt(runner_app.ExecRequest(
+                auth_json=auth, engine="claude", prompt="".join(parts), prompt_parts=parts, web_search={}))
+        for cmd, stdin in seen:
+            message = json.loads(stdin)
+            self.assertIs(True, message["client_composed"])
+            self.assertEqual([{"type": "text", "text": part} for part in parts], message["message"]["content"])
+            self.assertEqual("stream-json", cmd[cmd.index("--input-format") + 1])
+        # Text deltas only where somebody reads them.
+        self.assertEqual([False, True, False], ["--include-partial-messages" in cmd for cmd, _ in seen])
+
+        # Parts that are not the prompt are never trusted, and one turn needs no split.
+        seen.clear()
+        ask(prompt_parts=["user: something else"])
+        ask(prompt="user: one", prompt_parts=None)
+        for cmd, stdin in seen:
+            self.assertIsNone(stdin)
+            self.assertNotIn("--input-format", cmd)
 
     def test_claude_exec_logs_each_run_and_the_cli_trace_of_a_cancelled_one(self):
         payload = runner_app.ExecRequest(
@@ -2525,7 +2577,7 @@ class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
         "CODEX_EXEC_SERVER_URL",
     }
     CLAUDE_OWN_KEYS = {"HOME", "TMPDIR", "TMP", "TEMP", "ANTHROPIC_API_KEY", "ENABLE_CLAUDEAI_MCP_SERVERS",
-                       "CLAUDE_CODE_DISABLE_ATTACHMENTS"}
+                       "CLAUDE_CODE_DISABLE_ATTACHMENTS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}
 
     def setUp(self):
         self._home_parent = tempfile.mkdtemp(prefix="runner-env-isolation-")

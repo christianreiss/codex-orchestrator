@@ -4,6 +4,9 @@
  * and the stop sequences of a fallen-back request, in any combination.
  */
 import type { WebSearchPolicy } from '../anthropic-web-search.js';
+import type { RunnerLive } from '../adapters/runner-stream.js';
+import { capabilitiesFor } from '../transport-capabilities.js';
+import type { Engine } from '../../util/engine.js';
 import type { ChatCompletionResult, OpenAiGenerationParams, OpenAiMessage, RunnerOpenAiAdapter, RunnerTurnOptions } from '../adapters/runner-openai.js';
 import { sumChatUsage, withToolInstructions } from '../gateway-tools/openai.js';
 import {
@@ -22,8 +25,22 @@ export interface ChatTurnRequest {
   webSearch: WebSearchPolicy | null;
   format: JsonFormat | null;
   signal: AbortSignal;
+  /** Gets the text of a plain turn while it is written (`canStreamLive`). */
+  live?: RunnerLive;
   /** A turn that is run again, and why (never its content). */
   onRetry(problem: string, kind: 'tool turn' | 'structured output'): void;
+}
+
+/**
+ * Whether a turn's text may go out while the backend writes it. Not when the
+ * finished answer may still be changed, corrected or run again: tools, web
+ * search, a JSON format, or stop sequences the gateway cuts at itself.
+ */
+export function canStreamLive(
+  engine: Engine, turn: { tools: unknown; webSearch: unknown; format: unknown; stops: readonly string[] },
+): boolean {
+  return capabilitiesFor('runner-cli', engine).controls.stream === 'enforced'
+    && !turn.tools && !turn.webSearch && !turn.format && turn.stops.length === 0;
 }
 
 export interface ChatTurn {
@@ -70,7 +87,7 @@ export async function runChatTurn(adapter: RunnerOpenAiAdapter, request: ChatTur
       completion = { ...withText(results.at(-1)!, turn.text), usage: sumChatUsage(results.map((result) => result.usage)) };
       calls = turn.calls;
     } else {
-      completion = await run(messages);
+      completion = await run(messages, request.live ? { live: request.live } : undefined);
     }
     const cut = cutChatAnswer(completion, request.stops);
     // Calls follow the text: an answer that ended at a stop sequence never reached them.

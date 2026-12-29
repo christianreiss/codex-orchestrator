@@ -567,6 +567,8 @@ remaining group members before removal of the private home.
 
 Each gateway call owns a process group. Timeout, client disconnect and cancellation send SIGTERM, allow two seconds of cleanup, then SIGKILL remaining group members. The private home is removed after process cleanup. A disconnect/cancellation reports HTTP 499 when a response can still be delivered; an execution deadline remains HTTP 504.
 
+With `"stream": true` the answer is NDJSON: `ping`, `start` and `text` lines while Claude writes, then one `result` (the object below) or `error`. See `docs/auth-runner.md`.
+
 Request body:
 
 ```json

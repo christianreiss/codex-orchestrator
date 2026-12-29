@@ -24,8 +24,6 @@ ENV = {
     "ENABLE_TOOL_SEARCH": "false",  # offer the named tools themselves, not a search over them
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
     "DISABLE_AUTOUPDATER": "1",
-    # Telemetry and update checks delay the first word and the exit.
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     # The service moves to another account itself; long retries only hold the turn.
     "CLAUDE_CODE_MAX_RETRIES": "2",
 }

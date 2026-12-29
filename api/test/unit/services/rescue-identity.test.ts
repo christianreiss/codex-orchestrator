@@ -9,7 +9,7 @@ it('projects access credentials without refresh tokens or unrelated account fiel
 });
 
 it('reserves only named non-VIP insecure media', () => {
-  for (const fqdn of ['rescue-owl', 'rescue-dalason']) {
+  for (const fqdn of ['rescue-owl', 'rescue-dalason', 'rescue-glacier']) {
     expect(isRescueMediaHost({ fqdn, secure: 0, vip: 0 })).toBe(true);
     expect(isRescueMediaHost({ fqdn, secure: 1, vip: 0 })).toBe(false);
     expect(isRescueMediaHost({ fqdn, secure: 0, vip: 1 })).toBe(false);

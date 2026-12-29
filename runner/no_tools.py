@@ -38,6 +38,9 @@ def _codex_switches(search: tuple[str, ...]) -> tuple[str, ...]:
         part for setting in (
             *(f"features.{name}=false" for name in _CODEX_FEATURES_OFF),
             "agents.enabled=false",
+            # Codex waits for its analytics when it ends: 10 s after the answer
+            # when they cannot be delivered (0.180.0).
+            "analytics.enabled=false",
             "mcp_servers={}",
             *search,
             "tools.experimental_request_user_input={enabled=false}",
@@ -107,7 +110,14 @@ def write_codex_models(target: str = CODEX_MODELS_FILE) -> None:
 #: prompt names as `@path`. This switch and the Read rule each stop that.
 #: The second switch keeps the account's claude.ai connectors out of every
 #: Claude process, Chatty's filtered environment included.
-CLAUDE_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1", "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+CLAUDE_ENV = {
+    "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+    # Not a tool, but every Claude process needs it as well: the CLI sends
+    # telemetry when it ends, and its exit waited about half a second for that
+    # after the answer was complete (2.1.358).
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+}
 CLAUDE_SETTINGS = {"permissions": {"deny": ["Read"]}}
 
 #: Claude Code otherwise loads the account's own claude.ai connectors, which

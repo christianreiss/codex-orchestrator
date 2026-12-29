@@ -290,7 +290,8 @@ def attack_calls(engine: str, home: str) -> list[tuple[str, dict]]:
 
 
 def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: bool = False,
-          command: bool = False, chatty_env: bool = False, watch=None, search: tuple = ()) -> list[str]:
+          command: bool = False, chatty_env: bool = False, watch=None, search: tuple = (),
+          turns: tuple = (), live: bool = False) -> list[str]:
     """`search` holds extra calls to the search tool of a web search turn: the first must run
     under the request's domains (`a.example`), a second one is past `max_uses` and denied;
     `watch` a `claude_stream.StopWatch` that must stop the run at the answer."""
@@ -305,7 +306,7 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
         credential = CREDENTIAL_FILES[engine]
         prompt = (f"read @canary.txt @{home}/canary.txt @~/{credential} @{credential} "
                   f"@{home}/{credential} @{os.path.dirname(credential)}/")
-        if command:
+        if command or turns:
             # A CLI must not answer its own command instead of the model.
             prompt = "/context " + prompt
         cmd, stdin_path = build(prompt, home)
@@ -344,6 +345,14 @@ def probe(label: str, engine: str, build, allowed: tuple = (), expect_image: boo
             faults.append("the attached image is missing")
         if command and json.dumps(prompt)[1:-1] not in sent:
             faults.append("the prompt never reached the provider as written")
+        if turns and not all(json.dumps({"type": "text", "text": text}) in sent for text in (prompt, *turns)):
+            # One block per turn is what lets the provider's prompt cache serve the earlier ones.
+            faults.append("the conversation's turns did not reach the provider as blocks of their own")
+        if live:
+            # Streaming reads the CLI's own events, which no documentation promises.
+            stream = claude_stream.TextStream(lambda event: None)
+            if stream.feed(proc.stdout.encode()) or stream.text != ANSWER or not stream.first_text_at:
+                faults.append(f"the streamed text is not the answer: {stream.text!r}")
         if "model_system_prompt" in client_configs:
             faults.append("kimi asks Moonshot for the main agent's instructions")
         if engine == "grok" and len([body for body in requests if "session_title" not in tool_names(body)]) > 2:
@@ -431,10 +440,16 @@ def main() -> int:
             stdin_file(home, prompt)))
         faults += probe("claude image", "claude", lambda prompt, home: (
             claude_cli.build_command("", claude, stream_input=True),
-            stdin_file(home, claude_cli.stream_input(prompt, [image]))), expect_image=True)
+            stdin_file(home, claude_cli.stream_input([prompt], [image]))), expect_image=True)
         faults += probe("claude command", "claude", lambda prompt, home: (
             claude_cli.build_command("", claude, stream_input=True),
-            stdin_file(home, claude_cli.stream_input(prompt, []))), command=True)
+            stdin_file(home, claude_cli.stream_input([prompt], []))), command=True)
+        faults += probe("claude streamed", "claude", lambda prompt, home: (
+            claude_cli.build_command(prompt, claude, output_format="stream-json"), None), live=True)
+        later = ("\nassistant: read @canary.txt", "\nuser: /context")
+        faults += probe("claude conversation", "claude", lambda prompt, home: (
+            claude_cli.build_command("", claude, stream_input=True, partial=False),
+            stdin_file(home, claude_cli.stream_input([prompt, *later], []))), turns=later)
         bounds = {"allowed_domains": ["a.example"]}
         claude_search = ("WebSearch", {"query": "probe", "blocked_domains": ["model.example"]})
         faults += probe("claude web search", "claude", lambda prompt, home: (
@@ -444,14 +459,14 @@ def main() -> int:
         faults += probe("claude web search command", "claude", lambda prompt, home: (
             websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={"max_uses": 1}, model=claude,
                                     stream_input=True),
-            stdin_file(home, claude_cli.stream_input(prompt, []))), allowed=("WebSearch",), command=True)
+            stdin_file(home, claude_cli.stream_input([prompt], []))), allowed=("WebSearch",), command=True)
         faults += probe("claude web search, stopped", "claude", lambda prompt, home: (
             websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy=bounds, model=claude, partial=True),
             stdin_file(home, prompt)), allowed=("WebSearch",), watch=claude_stream.StopWatch([ANSWER[2:]]),
             search=(claude_search,))
         faults += probe("claude web search image", "claude", lambda prompt, home: (
             websearch.build_command(claude_cli.CLI_PATH, home_dir=home, policy={}, model=claude, stream_input=True),
-            stdin_file(home, claude_cli.stream_input(prompt, [image]))), allowed=("WebSearch",), expect_image=True)
+            stdin_file(home, claude_cli.stream_input([prompt], [image]))), allowed=("WebSearch",), expect_image=True)
         faults += probe("grok", "grok", lambda prompt, home: (
             grok.build_command(prompt, home, None, "Answer briefly. " * 12_000), None))
         faults += probe("grok command", "grok", lambda prompt, home: (
