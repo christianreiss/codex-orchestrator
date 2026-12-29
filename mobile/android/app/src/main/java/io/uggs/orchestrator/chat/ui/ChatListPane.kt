@@ -75,6 +75,7 @@ internal fun ChatListPane(vm: ChatListViewModel, place: ChatPlace, navigator: Ap
     val problem by vm.problem.collectAsStateWithLifecycle()
     var acting by remember { mutableStateOf<Conversation?>(null) }
     var allProjects by rememberSaveable { mutableStateOf(false) }
+    var newProject by rememberSaveable { mutableStateOf(false) }
     fun go(where: () -> Unit) { onPicked(); where() }
     Column(modifier.fillMaxSize().testTag("chat-list")) {
         ListTools(ui.query, vm::setQuery, stringResource(R.string.ichat_search), "chat-search", Modifier.padding(horizontal = Space.s4).padding(top = Space.s3, bottom = Space.s2))
@@ -90,6 +91,7 @@ internal fun ChatListPane(vm: ChatListViewModel, place: ChatPlace, navigator: Ap
                 val shown = if (allProjects) ui.projects else ui.projects.take(PROJECTS_SHOWN)
                 items(shown, key = { "p:" + it.id }) { project -> SideRow(AppIcons.Project, project.name, place.project == project.id, "chat-project") { go { navigator.openChatProject(project.id) } } }
                 if (ui.projects.size > PROJECTS_SHOWN) item("projects-all") { QuietButton({ allProjects = !allProjects }, muted = true) { Text(if (allProjects) stringResource(R.string.ichat_projects_fewer) else stringResource(R.string.ichat_projects_all, ui.projects.size)) } }
+                item("project-new") { SideRow(AppIcons.Add, stringResource(R.string.ichat_p_project_new), false, "chat-project-new") { newProject = true } }
             }
             if (ui.archived) item("archived-title") { GroupTitle(stringResource(R.string.ichat_archived)) }
             when {
@@ -121,6 +123,7 @@ internal fun ChatListPane(vm: ChatListViewModel, place: ChatPlace, navigator: Ap
             SideRow(AppIcons.Memory, stringResource(R.string.ichat_settings), place.settings, "chat-settings") { go { navigator.openChatSettings() } }
         }
     }
+    if (newProject) NewProjectDialog(vm, { go { navigator.openChatProject(it) } }) { newProject = false }
     acting?.let { row -> ConversationActions(row, vm, ui, onGone = { if (place.conversation == row.id) navigator.openChat() }) { acting = null } }
 }
 

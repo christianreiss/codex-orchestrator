@@ -17,7 +17,7 @@ sealed class AppError(val serverMessage: String? = null) {
     /** [code] is the server code; for a capability refusal it often names the capability. */
     class Forbidden(val code: String?, message: String? = null) : AppError(message)
     class NotFound(val code: String?, message: String? = null) : AppError(message)
-    /** [body] is the whole answer: some refusals name what stands in the way. */
+    /** [body] is the whole answer: some refusals name what stands in the way, or what stands there now. */
     class Conflict(val code: String?, message: String? = null, val body: JsonObject? = null) : AppError(message)
     class RateLimited(val retryAfterSeconds: Int?, val code: String? = null, message: String? = null) : AppError(message)
     /** Any other 4xx (400, 410, 413, 422, …): the request itself was refused. */
