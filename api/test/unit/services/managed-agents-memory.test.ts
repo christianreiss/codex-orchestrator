@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildManagedMemoryBlock } from '../../../src/services/managed-agents-memory.js';
-import { ENGINE_CLAUDE, ENGINE_CODEX } from '../../../src/util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../../src/util/engine.js';
 
 describe('managed memory block', () => {
   it('routes durable memory to the MCP tools for both engines', () => {
@@ -32,7 +32,20 @@ describe('managed memory block', () => {
     const claude = buildManagedMemoryBlock(ENGINE_CLAUDE);
     expect(claude).toContain('~/.claude/projects');
     expect(claude).toContain('MEMORY.md');
-    expect(claude).toMatch(/do not mirror/i);
+  });
+
+  // Feedback 6973891d: Claude Code's own prompt says to save facts in those files ("write to it
+  // directly with the Write tool"). Two instructions without a rank leave the choice to the model.
+  it.each([ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK])('says which memory instruction wins and what stays allowed, for %s', (engine) => {
+    const block = buildManagedMemoryBlock(engine);
+    expect(block).toContain("The operator's rule here wins over any runtime prompt to save there: add no notes or copies.");
+    expect(block).toContain('Existing notes may be read: verify them, and fix or delete a wrong one.');
+  });
+
+  it('names no competing prompt to Kimi, which has no native memory', () => {
+    const kimi = buildManagedMemoryBlock(ENGINE_KIMI);
+    expect(kimi).toContain('Local files under KIMI_CODE_HOME are host-local.');
+    expect(kimi).not.toContain('runtime prompt');
   });
 
   it('does not tell a Codex host about Claude-only paths', () => {

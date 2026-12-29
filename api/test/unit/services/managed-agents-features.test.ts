@@ -507,11 +507,13 @@ describe('served document byte invariance', () => {
     // 2026-12-28: the Browser section replaces the Codex-only BrowserOS sentence (operator decision).
     // 2026-12-29: the Secrets section names api_key_request (rule SEC-KEYREQUEST, operator request).
     // 2026-12-29: the fallbacks of quota_get and agent_work_state gave way to the one in the scope clause (rule P-OLDSESSION).
-    expect(out.features_sha256).toBe('a99c31a6972f27b7370071c27c7a46023f305779aa147558627f1eca7aca9a6f');
-    expect(out.managed_sha256).toBe('43d63d86b1ca08258d333bcca91c2eec0871cf967f27b5043842b1ac82cf08d5');
+    // 2026-12-29: the Memory section says that it wins over a runtime prompt to save facts locally, and what the
+    // local notes are still for (rules MEM-LOCAL*, feedback 6973891d).
+    expect(out.features_sha256).toBe('c06a794ebf22cdd99421cc3bd31f199095f48dc0158b7c9fcfa5356f4857e407');
+    expect(out.managed_sha256).toBe('b1d91a112ee400cdb67c40e6aad9ca8021d7c9a5cf3b4f42ada89da855f47d36');
     // 2026-12-18/20: the whole body follows the base digest above (time-estimate and shell-command paragraphs, M-ESTIMATE, M-SHELL);
     // the policy, feature and managed blocks are unchanged.
-    expect(sha256(out.body)).toBe('2f468b112eb51f62a9ba485db56c3c38e93c223dc58aa06ad79f5283ce0607a2');
+    expect(sha256(out.body)).toBe('c03ab2dbb1db0a0c89cfd57b0aa407368eb1139f2468eb84de158ca9fab40fdc');
   });
 });
 
@@ -550,7 +552,7 @@ describe('renderManagedAgentFeatures', () => {
     const rendered = renderManagedAgentFeatures(base, context('grok', { skills: enabled(2), memory: enabled(), projects: enabled(), secrets: enabled(1), agentMessaging: enabled() }));
     expect(rendered.body).toContain('## Skills');
     expect(rendered.body).toContain('## Memory');
-    expect(rendered.body).toContain('Local files under the Grok home');
+    expect(rendered.body).toContain("Grok's own memory and any notes file under its home");
     expect(rendered.body).not.toContain("Codex's own local memories");
     expect(rendered.body).not.toContain('## Memory (managed)');
     expect(rendered.sections.skills.present).toBe(true);
@@ -671,7 +673,7 @@ describe('renderManagedAgentFeatures', () => {
     }
     expect(codex.body).toContain("Codex's own local memories feature");
     expect(codex.body).not.toContain('~/.claude/projects');
-    expect(claude.body).toContain('~/.claude/projects/**/memory/*.md');
+    expect(claude.body).toContain('~/.claude/projects/**/memory/');
     expect(claude.body).toContain('MEMORY.md');
   });
 

@@ -2740,6 +2740,8 @@ The Codex reminder is maintained in `$CODEX_HOME/memories/MEMORY.md` and
 `$CODEX_HOME/memories/memory_summary.md`, with `~/.codex` as the default home.
 Managed sync preserves existing notes and native memory settings. A generated
 summary can replace the reminder between runs; the next managed sync restores it.
+Reminder and served Memory section say that the operator's rule wins over a runtime prompt to save
+facts there, and what existing notes are still for (*Which memory instruction wins* in the link below).
 
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
 documented in [interface-api.md](interface-api.md#native-memory-reminders).

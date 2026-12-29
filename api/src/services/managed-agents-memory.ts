@@ -39,31 +39,20 @@ import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, type Engine } from '../util/en
 export const MANAGED_MEMORY_HEADING = '## Memory (managed)';
 
 /**
- * The engine-specific sentence naming the local memory this block overrides.
- * Naming the actual path matters: a generic "do not use local files" is easy to
- * read as not applying to a first-class harness feature.
+ * The engine-specific sentences naming the local memory this block overrides, and which
+ * instruction wins. Naming the actual path matters: a generic "do not use local files" is easy to
+ * read as not applying to a first-class harness feature. The rule calls itself the operator's
+ * because the document ranks runtime instructions above fleet policy, and Claude Code's memory
+ * prompt is one ("write to it directly"). Kimi has no native memory, so nothing competes there.
  */
 function localMemoryOverride(engine: Engine): string {
   if (engine === ENGINE_KIMI) return 'Local files under KIMI_CODE_HOME are host-local. Use fleet shared memory and project memory for durable context; do not mirror it locally.';
-  if (engine === ENGINE_GROK) {
-    return [
-      'Local files under the Grok home and ad-hoc notes on this host are host-local: another host',
-      'and a reinstalled workstation cannot see them. Do not use them for anything durable or shared,',
-      'and do not mirror orchestrator memory into them.',
-    ].join(' ');
-  }
-  if (engine === ENGINE_CLAUDE) {
-    return [
-      "Claude Code's built-in file memory (`~/.claude/projects/**/memory/*.md` and its `MEMORY.md`",
-      'index) is host-local: another host and a reinstalled workstation cannot see it. Do not use it',
-      'for anything durable or shared, and do not mirror orchestrator memory into it.',
-    ].join(' ');
-  }
-  return [
-    'Codex\'s own local memories feature and any ad-hoc notes file under the Codex home are',
-    'host-local: another host and a reinstalled workstation cannot see them. Do not use them for',
-    'anything durable or shared, and do not mirror orchestrator memory into them.',
-  ].join(' ');
+  const where = engine === ENGINE_GROK
+    ? "Grok's own memory and any notes file under its home are host-local."
+    : engine === ENGINE_CLAUDE
+      ? "Claude Code's built-in file memory (`~/.claude/projects/**/memory/`, `MEMORY.md`) is host-local."
+      : "Codex's own local memories feature and any note file under the Codex home are host-local.";
+  return `${where} The operator's rule here wins over any runtime prompt to save there: add no notes or copies. Existing notes may be read: verify them, and fix or delete a wrong one.`;
 }
 
 export function buildManagedMemoryBlock(engine: Engine): string {
