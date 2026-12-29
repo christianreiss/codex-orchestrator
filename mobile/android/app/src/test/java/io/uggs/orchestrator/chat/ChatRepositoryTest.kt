@@ -74,7 +74,10 @@ class ChatRepositoryTest {
         assertEquals("the first message says that it follows nothing", JsonNull, body["parent_id"])
         assertEquals(listOf("Hallo?", "Hallo"), repo.until("c") { it.live?.lastId == 1L }.messages.map { it.text })
 
-        api.on("GET /chat/conversations/c", detail("c", message("q1", "user", "Hallo?", null) + "," + message("a1", "assistant", "Hallo Chris", "q1")))
+        // Whoever comes back reads a conversation that still runs, and only then its end.
+        withTimeout(5_000) { while (repo.watched("c") || api.calls("GET /chat/conversations/c").isEmpty()) kotlinx.coroutines.delay(10) }
+        api.on("GET /chat/conversations/c", detail("c", message("q1", "user", "Hallo?", null) + "," + message("a1", "assistant", "", "q1", "running"), run),
+            detail("c", message("q1", "user", "Hallo?", null) + "," + message("a1", "assistant", "Hallo Chris", "q1")))
             .on("GET /chat/runs/a1/events", stream("id: 2\nevent: delta\ndata: {\"part\":0,\"type\":\"text\",\"text\":\" Chris\"}", "id: 3\nevent: done\ndata: {\"message\":${message("a1", "assistant", "Hallo Chris", "q1")}}"))
         val end = repo.until("c") { it.detail?.run == null && it.detail != null }
         assertEquals("Hallo Chris", end.messages.last().text)

@@ -10,12 +10,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,6 +44,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -427,9 +432,14 @@ internal fun ActionCard(action: ChatAction, context: RowContext, actions: ChatAc
             }
             if (waiting) {
                 val word = change?.confirmText?.takeIf { danger && it.isNotBlank() }
+                // The keyboard leaves room for the field only: once the name is right, the button it unlocks comes into view.
+                val decision = remember { BringIntoViewRequester() }
+                val right = word != null && typed.trim() == word
+                val keyboard = if (right) WindowInsets.ime.getBottom(LocalDensity.current) else 0
+                LaunchedEffect(right, keyboard) { if (right) decision.bringIntoView() }
                 if (word != null) AppField(typed, { typed = it }, stringResource(R.string.ichat_card_type, word), Modifier.testTag("card-confirm-text"), enabled = deciding == null, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.monospace)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
-                    PrimaryButton({ haptics.confirm(); actions.decide(action.id, true, typed.trim().takeIf { word != null }) }, Modifier.testTag("card-approve"), enabled = deciding == null && (word == null || typed.trim() == word), danger = danger) {
+                FlowRow(Modifier.bringIntoViewRequester(decision), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
+                    PrimaryButton({ haptics.confirm(); actions.decide(action.id, true, typed.trim().takeIf { word != null }) }, Modifier.testTag("card-approve"), enabled = deciding == null && (word == null || right), danger = danger) {
                         if (deciding == true) CircularProgressIndicator(Modifier.padding(end = Space.s2).size(Size.IconInline), strokeWidth = 2.dp)
                         Text(change?.confirmLabel?.takeIf { it.isNotBlank() } ?: action.confirm)
                     }

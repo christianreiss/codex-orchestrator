@@ -37,6 +37,7 @@ import { InsecureWindowAdminService } from '../../services/insecure-window-admin
 import { makeAdminEventsWriter } from '../../services/admin-events-writer.js';
 import { ApiError, ForbiddenError, ServiceUnavailableError } from '../../http/errors.js';
 import { createSseLifecycle } from '../../http/sse-lifecycle.js';
+import { roomAuthorRole } from '../../services/agent-room-chat/contracts.js';
 
 const id = (req: FastifyRequest) => z.object({ id: z.guid() }).parse(req.params).id;
 const message = z.object({ client_message_id: z.guid(), metadata: chatMetadataSchema.optional(),
@@ -256,7 +257,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         // Room sends accept `delivery_timing` (`immediate` asks during the current turn).
         room_send_timing_protocol: 1,
         // What the fleet owner writes in a room is an order and interrupts a turn by default; the app presets its switch.
-        owner: user.accessLevel === 'owner',
+        owner: roomAuthorRole(`admin:${user.id}`, user.accessLevel).author_role === 'owner',
         // The operator's room actor key: room events with this `actor` are the operator's own.
         actor: `admin:${user.id}`,
         name: user.name,

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -33,6 +35,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import io.uggs.orchestrator.app.MainActivity
+import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.harness.CompanionTestServer
 import io.uggs.orchestrator.harness.Fixtures
 import io.uggs.orchestrator.harness.screenshot
@@ -49,6 +52,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.TimeUnit
 
 /** Iris Chat in the app (docs/chat.md): a server that keeps conversations as the real one does, as far as the app can tell. */
 @RunWith(AndroidJUnit4::class)
@@ -89,11 +93,11 @@ class ChatUiTest {
         context.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
-    private fun launch(intent: Intent? = null) {
+    private fun launch(intent: Intent? = null, before: (SessionGraph) -> Unit = {}) {
         server.seedPairing()
         // A choice of the device, which outlives the test that made it.
         until("the session is there") { server.graph.session.value != null }
-        instrumentation.runOnMainSync { server.graph.session.value!!.chatPrefs.setWebSearch(true) }
+        instrumentation.runOnMainSync { server.graph.session.value!!.let { it.chatPrefs.setWebSearch(true); before(it) } }
         if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch<MainActivity>(intent)
     }
     private fun link(uri: String) = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setClass(context, MainActivity::class.java)
@@ -183,8 +187,9 @@ class ChatUiTest {
         compose.onNodeWithText("Remove host").assertIsNotEnabled()
         compose.onNodeWithTag("card-confirm-text").performTextInput("web01")
         compose.screenshot("chat-card-danger")
+        compose.waitUntil("the button it unlocks is in view", 10_000) { runCatching { compose.onNodeWithText("Remove host").assertIsDisplayed() }.isSuccess }
         compose.onNodeWithText("Remove host").performClick()
-        until("approved") { server.requests("POST", "/chat/actions/z/decision").isNotEmpty() }
+        until("removed") { server.requests("POST", "/chat/actions/z/decision").isNotEmpty() }
         assertEquals("web01", JSONObject(server.requests("POST", "/chat/actions/z/decision").single().body).getString("confirm_text"))
     }
 
@@ -252,15 +257,52 @@ class ChatUiTest {
         assertEquals(made.getString("id"), JSONObject(server.requests("POST", "/chat/conversations")[1].body).getString("id"))
     }
 
+    /** A message that is sent before the conversation is known would begin a second branch and hide the rest. */
+    @Test fun aDraftStandsInTheFieldAndIsSentOnlyBehindTheNewestMessage() {
+        list(row("c", "Eier kochen"))
+        server.respond("GET", "/chat/conversations/c") { CompanionTestServer.error(503, "unavailable") }
+        launch(link("orchestrator://iris/c")) { it.chatDrafts.setText("c", "Halb fertig") }
+        waitFor("chat-composer")
+        compose.onNodeWithTag("chat-field").assertTextContains("Halb fertig")
+        waitText(context.getString(R.string.action_retry))
+        compose.onNodeWithTag("chat-send").assertIsNotEnabled()
+        compose.screenshot("chat-not-read")
+        compose.onNode(hasText("Eier kochen") and hasAnyAncestor(hasTestTag("screen-chat")), useUnmergedTree = true).assertIsDisplayed()
+
+        conversation("c", "Eier kochen", words("q", "user", "Wie lange?"), words("a", "assistant", "Sieben Minuten", "q"))
+        server.respond("POST", "/chat/conversations/c/messages") { CompanionTestServer.error(409, "chat_run_active").setBodyDelay(1500, TimeUnit.MILLISECONDS) }
+        compose.onNodeWithText(context.getString(R.string.action_retry)).performClick()
+        waitText("Sieben Minuten")
+        compose.onNodeWithTag("chat-send").assertIsEnabled()
+        tap("chat-send")
+        until("sent") { server.requests("POST", "/chat/conversations/c/messages").isNotEmpty() }
+        assertEquals("a", JSONObject(server.requests("POST", "/chat/conversations/c/messages").single().body).getString("parent_id"))
+        // Whoever turns to something else meanwhile finds the failure at the draft.
+        compose.onNodeWithContentDescription(context.getString(R.string.ichat_new)).performClick()
+        waitFor("chat-greeting")
+        until("the answer to the send is there") { server.graph.session.value!!.chatDrafts.current("c").notSent != null }
+        tap("chat-open-list")
+        compose.onNodeWithTag("chat-row").performClick()
+        waitFor("chat-problem")
+        compose.onNodeWithTag("chat-field").assertTextContains("Halb fertig")
+    }
+
     @Test fun aQuestionIsAskedAgainInOtherWords() {
         list(row("c", "Eier kochen"))
         conversation("c", "Eier kochen", words("q", "user", "Wie lange?", "p"), words("a", "assistant", "Sieben Minuten", "q"))
         server.respond("POST", "/chat/conversations/c/messages") { CompanionTestServer.error(409, "chat_run_active") }
         launch(link("orchestrator://iris/c"))
         waitText("Sieben Minuten")
+        // What stands in the field waits while a question is changed, and comes back.
+        compose.onNodeWithTag("chat-field").performTextInput("Später fragen")
         tap("message-edit")
         waitFor("chat-editing")
         compose.onNodeWithTag("chat-field").assertTextContains("Wie lange?")
+        compose.onNodeWithContentDescription(context.getString(R.string.ichat_editing_stop)).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("chat-editing").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("chat-field").assertTextContains("Später fragen")
+        tap("message-edit")
+        waitFor("chat-editing")
         compose.onNodeWithTag("chat-field").performTextReplacement("Wie lange genau?")
         SystemClock.sleep(1500)
         compose.screenshot("chat-editing")

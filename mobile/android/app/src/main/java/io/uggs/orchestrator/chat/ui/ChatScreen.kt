@@ -136,7 +136,8 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
 
     val conversation = ui.thread?.detail?.conversation
     val projectName = (conversation?.projectId ?: project)?.let { id -> sidebar.projects.firstOrNull { it.id == id }?.name }
-    val title = if (vm.id == null) "" else ui.title.ifBlank { stringResource(R.string.ichat_new) }
+    // Until it was read, the list may know its name.
+    val title = if (vm.id == null) "" else ui.title.ifBlank { sidebar.rows?.firstOrNull { it.id == vm.id }?.title.orEmpty() }.ifBlank { stringResource(R.string.ichat_new) }
     val actions = remember(vm, navigator) {
         ChatActions(
             openFile = navigator::openChatFile, openDocument = { navigator.openChatDocument(vm.id.orEmpty(), it.id, it.version) }, edit = { vm.edit(it); runCatching { focus.requestFocus() } },
@@ -269,9 +270,11 @@ private fun Conversation(ui: ChatUi, rows: List<ChatRow>, vm: ChatViewModel, con
     val markedAt = if (context.marked == null) -1 else rows.indexOfFirst { it.message.id == context.marked }
     LaunchedEffect(context.marked, markedAt >= 0) { if (markedAt >= 0) { follow = false; state.scrollToItem(markedAt) } }
     Box(modifier.fillMaxWidth()) {
-        if (rows.isEmpty()) {
-            if (thread?.error != null && thread.detail == null) ErrorState(stringResource(R.string.ichat_conversation_failed), body = errorText(thread.error), onRetry = vm::refresh)
-            else if (thread?.detail == null) SkeletonList(Modifier.padding(Layout.gutter), count = 4)
+        if (thread?.detail == null) {
+            // In place of the list, which would lie over it and take every tap.
+            if (thread?.error != null) ErrorState(stringResource(R.string.ichat_conversation_failed), body = errorText(thread.error), onRetry = vm::refresh)
+            else SkeletonList(Modifier.padding(Layout.gutter), count = 4)
+            return@Box
         }
         LazyColumn(Modifier.fillMaxSize().testTag("chat-messages").pointerInput(Unit) { detectTapGestures { keyboard.clearFocus() } }, state, contentPadding = PaddingValues(horizontal = Layout.gutter, vertical = Space.s3)) {
             itemsIndexed(rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
