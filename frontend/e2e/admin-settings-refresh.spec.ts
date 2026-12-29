@@ -18,12 +18,15 @@ test('background refreshes never lock controls or flash status text', async ({ p
     if (SECTION_FIXTURES.has(path)) return json(adminFixture(path));
     if (path === '/admin/agent-supervisor') return json({ enabled: true, effective: true, dependencies: [], states: [] });
     if (path === '/admin/agent-messaging/scopes/state') return json({ enabled: true });
+    if (path === '/admin/calls') return json({ enabled: true, voice: 'ready', phones: 1 });
     if (/auto-update|reverse-dns|host-spawn|api-keys-in-chat|model-tier|subagent/.test(path)) return json({ status: 'ok', data: { enabled: true } });
     return json({});
   });
   for (const group of ['hosts', 'agents']) {
     await page.goto(`/admin/settings?group=${group}`);
     await expect(page.getByRole('switch').first()).toBeEnabled();
+    // The first reading is over when the page says so, however many requests it takes.
+    await expect.poll(() => page.evaluate(() => /Loading|Refreshing|Saving/.test(document.body.innerText))).toBe(false);
     await page.waitForTimeout(400);
     await page.evaluate(() => {
       const w = window as any; w.__log = []; let prev = '';
