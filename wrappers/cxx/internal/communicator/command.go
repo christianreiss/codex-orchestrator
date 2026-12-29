@@ -84,6 +84,11 @@ func mcp(ctx context.Context, engine string, in io.Reader, out io.Writer) error 
 	if err != nil {
 		return err
 	}
+	// This adapter lives exactly as long as the native session, which can outlive
+	// the wrapper that started it. A failure to watch never stops MCP.
+	if stop, err := WatchUpload(ctx, cfg.Orchestrator.BaseURL, engine); err == nil {
+		defer stop()
+	}
 	client := &http.Client{Transport: Wrap(direct), Timeout: 120 * time.Second, CheckRedirect: httpguard.Redirect}
 	var brokerClient *http.Client
 	if socket := os.Getenv("CXX_AGENT_PORTAL_SOCKET"); socket != "" {

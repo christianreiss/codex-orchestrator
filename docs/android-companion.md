@@ -17,8 +17,9 @@ workflows and administration are on the console only. The visual standard is [`a
   pending outbox items (the encrypted outbox file keeps its format), the unread ledger and the cached
   chat history. On first start, the six 0.x notification channels (`approvals`, `agents`, `agent-replies`,
   `unread-replies`, `quota-warnings`, `rooms`) are deleted once. The four 1.0 channels replace them, and
-  per-channel settings start fresh. After pairing or upgrading, the device registers `push_protocol: 2`
-  once (`PATCH /device`).
+  per-channel settings start fresh. After pairing or upgrading, the device registers `push_protocol: 4`
+  once (`PATCH /device`); an older server gets the highest value it accepts. Protocol 4 (app 1.1.4) adds the
+  `account_login` notification (channel "Needs you"): a sign-in that could not be repaired; a tap opens the account.
 
 ## Navigation
 
@@ -390,7 +391,7 @@ unknown ones.
   `push_protocol`, `resolved_push_protocol`, the view flags `accounts_protocol`, `delivery_protocol`,
   `rooms_live_protocol`, `hosts_fleet_protocol`, `room_send_timing_protocol` (gates the room composer's "Deliver during the current turn"), and the 0.x flags it still reads (`read_sync_protocol`,
   `room_delta_protocol`, `search_protocol`, `portal_queue_protocol`, `feedback_protocol`, …).
-- `PATCH /device`: `fcm_token`, `notifications`, `push_protocol: 2`, `visible_session_id`.
+- `PATCH /device`: `fcm_token`, `notifications`, `push_protocol: 4`, `visible_session_id`.
 - `GET /agents`: per agent `liveness`, `needs_operator` (`kind`, `summary`, `prompt_id`, `answer_mode`,
   `choices`, `severity`, `since`), `active_turn_started_at`, `last_operator_message` with its `delivery`
   (`state`, `reason`, `attempts`, `max_attempts`, `retry_at`), `pending_prompt`, `remote_status`,

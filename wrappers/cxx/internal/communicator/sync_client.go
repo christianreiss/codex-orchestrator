@@ -332,6 +332,29 @@ func CachedContent(ctx context.Context) bool {
 	return v
 }
 
+// UploadResult is the outcome of an UploadOnly pass. A refusal is final for this
+// login: the server has answered, so nothing is pending and nothing is retried
+// until the file changes or the server asks again. Only a missing or temporary
+// answer (no HTTP status, 408, 425, 429, 5xx) stays an error.
+func UploadResult(wire *SyncError, refused bool) SyncResult {
+	if wire != nil {
+		var h struct {
+			StatusCode int
+			Code       string
+		}
+		_ = json.Unmarshal(wire.HTTP, &h)
+		switch {
+		case h.Code == "communicator_outcome_unknown", h.StatusCode == 408, h.StatusCode == 425, h.StatusCode == 429:
+		case h.StatusCode >= 400 && h.StatusCode < 500:
+			refused = true
+		}
+		if !refused {
+			return SyncResult{Error: wire}
+		}
+	}
+	return SyncResult{PendingResolved: true}
+}
+
 func submitSync(ctx context.Context, base string, request SyncRequest) (SyncResult, error) {
 	ep := endpointFor(base)
 	if ep == nil {
@@ -373,6 +396,32 @@ func WatchAuth(ctx context.Context, base, engine, authPath string, account int64
 		return nil, err
 	}
 	job.Auth, job.AccountID, job.SessionID, job.Broker = true, account, session, broker
+	return watchJob(ctx, base, job, observe, fallback)
+}
+
+// WatchUpload keeps a claude or codex native home watched for as long as ctx
+// lives: a login the native client renewed is uploaded even when the wrapper
+// that started the session is gone (2026-12-29: a session outlived its wrapper
+// by days, renewed the login unseen, and the server then declared it broken).
+// Nothing is ever downloaded for it. A no-op without central sync, for Grok and
+// Kimi (the server renews those), and beside a live wrapper of the same home.
+func WatchUpload(ctx context.Context, base, engine string) (func(), error) {
+	name := map[string]string{"claude": ".credentials.json", "codex": "auth.json"}[engine]
+	if name == "" || !SyncManaged(base) {
+		return func() {}, nil
+	}
+	job, err := newSyncJob(ctx, base, engine, "")
+	if err != nil {
+		return nil, err
+	}
+	job.AuthPath, job.UploadOnly = filepath.Join(jobHome(job), name), true
+	if err := validateJob(job); err != nil {
+		return nil, err
+	}
+	return watchJob(ctx, base, job, nil, nil)
+}
+
+func watchJob(ctx context.Context, base string, job syncJob, observe func(AuthStatus), fallback func(context.Context) func()) (func(), error) {
 	ep := endpointFor(base)
 	if ep == nil {
 		return nil, errors.New("communicator not configured")

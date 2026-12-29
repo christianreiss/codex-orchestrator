@@ -12,7 +12,7 @@ import { drainOwnedProviders, isLiveLease, ownedAccountProof, ownedAccountUsable
 import { anyOwnedDrain } from '../services/account-drain/store.js';
 import { accountProverFor, type AccountProver } from '../services/account-live-proof.js';
 import { ACCESS_PROOF_MARGIN_MS, PROOF_MAX_AGE_MS } from '../services/account-proof.js';
-import { NATIVE_REFRESH_WINDOW_MS } from '../services/account-refresh-spend.js';
+import { loginRecoveryUntil, NATIVE_REFRESH_WINDOW_MS } from '../services/account-refresh-record.js';
 import { serverRenewalEngines } from '../services/account-renewal.js';
 import { ENGINES, type Engine } from '../util/engine.js';
 import { sha256Hex } from '../security/hash.js';
@@ -20,6 +20,8 @@ import { sha256Hex } from '../security/hash.js';
 const EVALUATE_EVERY_MS = 60_000;
 /** Never sooner than this, however close a pause deadline is. */
 const PAUSE_LOOK_AGAIN_MIN_MS = 1_000;
+/** A login repair past its end that could not be settled (engine off, runner busy) is tried again this often at most. */
+const LOGIN_RECOVERY_LOOK_AGAIN_MS = 15_000;
 
 /** Pre-verification: a proof is renewed once it is this old, well before it lapses at PROOF_MAX_AGE_MS. */
 export const PREVERIFY_AFTER_MS = PROOF_MAX_AGE_MS - 10 * 60_000;
@@ -75,7 +77,8 @@ export function accountPolicyObligations(snapshot: OwnerStateSnapshot, now: numb
     .some((r) => engines.has(r.engine as never) && r.hostId > 0 && isLiveLease(r, now));
   // A pool keeps the worker running for pre-verification: launches and moves
   // then find a fresh proof even while nothing runs.
-  if (!live && !anyOwnedDrain(snapshot.settings) && !poolEngines(snapshot).length) return [];
+  // A login being repaired must be settled at its deadline, pool or not.
+  if (!live && !anyOwnedDrain(snapshot.settings) && !poolEngines(snapshot).length && !loginRecoveries(snapshot).length) return [];
   return [{ key: 'account-policy', revision: `${dependencyRevision(snapshot, REVISION_TABLES)}:${proofRevision(snapshot, now)}`, dueAt: 0 }];
 }
 
@@ -122,6 +125,22 @@ function startProviderDrainWorker(app: FastifyInstance, db: Database): void {
   });
 }
 
+/** Enabled accounts whose refused login a host may still repair, with the end of that wait. */
+export function loginRecoveries(snapshot: OwnerStateSnapshot): { engine: Engine; id: number; until: number }[] {
+  return snapshot.accounts.all().flatMap((account) => {
+    if (account.mergedIntoAccountId || !ownedAccountUsable(snapshot, account)) return [];
+    const until = loginRecoveryUntil(snapshot, account);
+    return until === null ? [] : [{ engine: account.engine as Engine, id: account.id, until }];
+  });
+}
+
+/** Settles every repair whose wait is over: the spend fails the login for good (`recovering` → `rejected`). */
+export async function settleLoginRecoveries(snapshot: OwnerStateSnapshot, prover: AccountProver, now: number = Date.now()): Promise<number[]> {
+  const due = loginRecoveries(snapshot).filter((r) => r.until <= now);
+  await Promise.allSettled(due.map((r) => prover(r.engine, r.id, { reason: 'login_recovery', trigger: 'policy_worker', allowSpend: true, actor: null })));
+  return due.map((r) => r.id);
+}
+
 /**
  * Pre-verification (decision 4): live-proves usable accounts of every pool
  * whose proof is about to lapse or has lapsed, so a move or launch finds a
@@ -141,6 +160,8 @@ export async function preverifyAccounts(
   for (const engine of poolEngines(snapshot)) {
     for (const account of snapshot.accounts.by('engine', engine)) {
       if (account.mergedIntoAccountId || !ownedAccountUsable(snapshot, account)) continue;
+      // Being repaired: only a host's upload or the deadline ends that (`settleLoginRecoveries`).
+      if (loginRecoveryUntil(snapshot, account) !== null) continue;
       if (now - (attempts.get(account.id) ?? -Infinity) < PREVERIFY_GAP_MS) continue;
       const payload = account.payloadId ? snapshot.table('authPayloads').get(account.payloadId) : undefined;
       const checked = payload?.verificationCheckedAt ? Date.parse(payload.verificationCheckedAt) : NaN;
@@ -195,6 +216,11 @@ export function startAccountPolicyWorker(app: FastifyInstance, env: Env, db: Dat
       } catch (err) {
         app.log.warn({ err }, 'abandoned provider leases not removed');
       }
+      try {
+        await settleLoginRecoveries(owner.state.snapshot(), prover);
+      } catch (err) {
+        app.log.warn({ err }, 'login repair not settled');
+      }
       // Engines without live switching return after latching their drains.
       for (const engine of ENGINES) await switches.evaluate(engine);
       // Evaluate first, then prove: a probe's own write wakes the next pass.
@@ -211,6 +237,7 @@ export function startAccountPolicyWorker(app: FastifyInstance, env: Env, db: Dat
         const next = switches.pauseNextAt(engine);
         if (next > 0) retryAt = Math.min(retryAt, Math.max(next, Date.now() + PAUSE_LOOK_AGAIN_MIN_MS));
       }
+      for (const { until } of loginRecoveries(owner.state.snapshot())) retryAt = Math.min(retryAt, Math.max(until, Date.now() + LOGIN_RECOVERY_LOOK_AGAIN_MS));
       return { retryAt };
     },
     error: (error) => app.log.warn({ err: error }, 'account policy evaluation failed'),

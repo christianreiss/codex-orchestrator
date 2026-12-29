@@ -43,7 +43,8 @@
       "ok": { "en": "Sign-in OK", "de": "Anmeldung OK", "glyph": null, "tone": null },
       "attention": { "en": "Sign-in needs attention", "de": "Anmeldung braucht Aufmerksamkeit", "glyph": "cross", "tone": "danger" },
       "renews": { "en": "Renews at {time}", "de": "Wird um {time} erneuert", "glyph": null, "tone": "muted", "note": "A resting Claude/Codex sign-in whose expired access token the server renews by itself at `renewal.due_at`, local clock time. It heals by itself, so it is muted and counted nowhere (operator rule C1, 2026-12-15)." },
-      "renewal_pending": { "en": "Renewal pending", "de": "Erneuerung steht aus", "glyph": null, "tone": "muted", "note": "The planned renewal is past its time (a host may still hold the sign-in). Still muted: only a renewal that ran and failed warns (2026-12-15)." }
+      "renewal_pending": { "en": "Renewal pending", "de": "Erneuerung steht aus", "glyph": null, "tone": "muted", "note": "The planned renewal is past its time (a host may still hold the sign-in). Still muted: only a renewal that ran and failed warns (2026-12-15)." },
+      "repairing": { "en": "Repairing sign-in", "de": "Anmeldung wird repariert", "glyph": null, "tone": "muted", "note": "The provider refused the server's renewal and the hosts that used the sign-in are asked for a newer one until `renewal.due_at` (10 minutes). Never OK, never a switch target; muted until the wait ends without a repair (2026-12-29)." }
     },
     "credential_check": {
       "name": { "en": "Credential check", "de": "Zugangsprüfung", "glyph": null, "tone": null },

@@ -126,6 +126,9 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 		client.Pool.AccountID = req.Job.AccountID
 	}
 	client.Pool.SessionID = req.Job.SessionID
+	if req.Job.UploadOnly {
+		return uploadRenewedAuth(ctx, client)
+	}
 	out := communicator.SyncResult{Resources: map[string]communicator.ResourceResult{}}
 	// A marker naming a generation the server already had records no upload
 	// whose outcome matters: no credential the server never saw can be lost

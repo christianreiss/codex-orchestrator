@@ -33,6 +33,11 @@ type syncJob struct {
 	AccountID int64             `json:"account_id,omitempty"`
 	SessionID string            `json:"session_id,omitempty"`
 	Broker    string            `json:"broker,omitempty"`
+	// UploadOnly watches a shared native login for a session whose starting
+	// wrapper may be gone (WatchUpload): its passes offer a login the native
+	// client renewed and never write one. An Auth job of the same home does
+	// both, so the plan drops the UploadOnly one beside it.
+	UploadOnly bool `json:"upload_only,omitempty"`
 }
 
 type AuthStatus struct {
@@ -201,6 +206,9 @@ func validateJob(job syncJob) error {
 	if job.Auth && job.Engine != "grok" && job.Engine != "kimi" && job.AuthPath == "" {
 		return errors.New("auth scope missing native source")
 	}
+	if job.UploadOnly && (job.Auth || job.AuthPath == "" || (job.Engine != "claude" && job.Engine != "codex")) {
+		return errors.New("invalid upload scope")
+	}
 	if job.Broker != "" && (job.Engine != "grok" && job.Engine != "kimi" || !filepath.IsAbs(job.Broker)) {
 		return errors.New("invalid runtime broker")
 	}
@@ -244,6 +252,9 @@ func (s *server) registerJobs(r *http.Request) (ids []string, fresh bool, err er
 		}
 		s.jobs[id] = job
 		s.jobRefs[id]++
+		if job.UploadOnly {
+			fresh = true
+		}
 		if s.scopes == nil || s.scopes[stateID(job)] == nil {
 			fresh = true
 		}
@@ -745,7 +756,7 @@ func (s *server) syncLoop(ctx context.Context) {
 				}
 			}
 			digest := ""
-			if job.Auth {
+			if job.Auth || job.UploadOnly {
 				digest = fileGeneration(job.AuthPath)
 			}
 			s.mu.Lock()
@@ -759,7 +770,7 @@ func (s *server) syncLoop(ctx context.Context) {
 				state.nextAuth = time.Time{}
 				state.nextContent = time.Time{}
 			}
-			authDue := job.Auth && (time.Now().After(state.nextAuth) || digest != state.lastFile)
+			authDue := (job.Auth || job.UploadOnly) && (time.Now().After(state.nextAuth) || digest != state.lastFile)
 			contentDue := time.Now().After(state.nextContent) && plan.contentOwner[scopeID(job)] == id
 			if contentDue && !force && state.nextContent.IsZero() && state.contentFresh.IsZero() && time.Since(state.born) < initialContentGrace {
 				contentDue = false
@@ -870,6 +881,9 @@ func stateID(job syncJob) string {
 		sum := sha256.Sum256([]byte(job.Broker))
 		id += "/" + hex.EncodeToString(sum[:8])
 	}
+	if job.UploadOnly {
+		id += "/upload"
+	}
 	return id
 }
 
@@ -966,9 +980,21 @@ func (s *server) syncPlanLocked() syncPlan {
 	sort.Strings(keys)
 	// Choose a stable live session for a shared native source. Each private Grok
 	// broker remains a separate readiness consumer, never a canonical uploader.
+	watched := map[string]bool{}
+	for _, job := range s.jobs {
+		if job.Auth {
+			watched[scopeID(job)] = true
+		}
+	}
 	for _, key := range keys {
 		job := s.jobs[key]
 		id := scopeID(job)
+		if job.UploadOnly {
+			if watched[id] {
+				continue
+			}
+			id = stateID(job)
+		}
 		if (job.Engine == "grok" || job.Engine == "kimi") && job.Auth {
 			id += "/" + job.Broker
 		}
@@ -983,6 +1009,9 @@ func (s *server) syncPlanLocked() syncPlan {
 	sort.Strings(plan.order)
 	// Content is per engine and native home, not per private auth broker.
 	for _, id := range plan.order {
+		if plan.jobs[id].UploadOnly {
+			continue
+		}
 		if home := scopeID(plan.jobs[id]); plan.contentOwner[home] == "" {
 			plan.contentOwner[home] = id
 		}
@@ -1026,7 +1055,7 @@ func (s *server) nextSyncWake(watching bool) (time.Duration, bool) {
 		if state.running || state.suspended {
 			continue
 		}
-		if job.Auth {
+		if job.Auth || job.UploadOnly {
 			consider(state.nextAuth)
 		}
 		if plan.contentOwner[scopeID(job)] == id {

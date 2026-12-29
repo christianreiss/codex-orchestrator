@@ -90,16 +90,16 @@ test("a draining account reads as draining, not near quota, and another can be d
   await expect(page.getByText("Drain saved; the drain of Claude Alpha ended")).toBeVisible();
 });
 
-// A drain stored before 2026-11-30 may still say `pull: false`; every stop hands the sessions back.
+// A drain stored before 2026-11-30 may still say `pull: false`; a stop asks the same question for it.
 for (const pull of [true, false]) {
-  test(`stopping a drain (stored pull ${pull}) says its running sessions go back`, async ({ page }) => {
+  test(`stopping a drain (stored pull ${pull}) says that the normal order decides again`, async ({ page }) => {
     const writes = await fixtures(page, "claude", null, 95, 95, { ...activeDrain, pull, pull_room: true });
     await page.goto("/admin/accounts?open=claude");
     await rowOf(page, /^Claude Alpha/).getByRole("button", { name: "Actions for Claude Alpha" }).click();
     await page.getByRole("menuitem", { name: "Stop drain", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Stop the drain of Claude Alpha?" })).toBeVisible();
-    await expect(dialog).toContainText("go back to the other accounts as soon as they can switch, and none move here again for at least 15 minutes");
+    await expect(dialog).toContainText("From now on the normal order decides");
     await dialog.getByRole("button", { name: "Stop drain" }).click();
     await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/1/drain")?.method).toBe("DELETE");
   });

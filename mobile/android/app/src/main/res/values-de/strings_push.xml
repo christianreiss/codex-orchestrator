@@ -87,6 +87,9 @@
     <string name="push_banked_expires">läuft ab %1$s</string>
     <string name="push_quota_reset_title">Kontingent früher zurück</string>
     <string name="push_quota_reset_public">Ein Account hat sein Kontingent vor dem Reset zurück</string>
+    <string name="push_account_login_title">Anmeldung nötig</string>
+    <string name="push_account_login_text">%1$s: Die Anmeldung funktioniert nicht mehr und ließ sich nicht automatisch reparieren. Melde dich neu an.</string>
+    <string name="push_account_login_public">Ein Account braucht eine neue Anmeldung</string>
 
     <string name="push_not_sent_title">Nicht gesendet</string>
     <string name="push_not_sent_reply">Deine Antwort an %1$s wurde nicht gesendet: %2$s.</string>

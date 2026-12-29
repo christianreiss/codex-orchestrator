@@ -16,6 +16,13 @@
  *   the owner queue), a durable intent row fences the base head before the send,
  *   and the refreshed login lands as a pending candidate whose promotion is a
  *   CAS on the base head — a host upload that lands meanwhile wins.
+ * - hosts first: before a send, the online hosts that last held a login of this
+ *   account are asked for theirs (`askHostsForLogin`); a newer one replaces the
+ *   head and nothing is sent.
+ * - a refused token (`invalid_grant`) does not fail the login yet. The intent
+ *   goes `recovering` for LOGIN_RECOVERY_MS: the token is never sent again,
+ *   hosts are asked once more, and any newer login they bring heals the
+ *   account. Only when none came does the head become `failed`.
  * - an intent left `refreshing` (owner lost mid-spend) becomes `uncertain` and
  *   its token is never sent again; only a new head (host upload, new login)
  *   lifts the fence.
@@ -44,6 +51,7 @@ import type { RunnerClient, RunnerRefreshResult } from './runner-client.js';
 import { createRunnerValidationService } from './runner-validation.js';
 import type { MessagingHost } from './agent-messaging/types.js';
 import {
+  LOGIN_RECOVERY_MS,
   NATIVE_REFRESH_WINDOW_MS,
   refreshSpendAttemptFrom,
   refreshSpendAttemptKey,
@@ -59,6 +67,7 @@ import {
 export { PROVIDER_LEASE_TTL_MS };
 // The pure records live in a leaf module (account-renewal.ts reads them without this file's imports).
 export {
+  LOGIN_RECOVERY_MS,
   NATIVE_REFRESH_WINDOW_MS,
   refreshSpendAttemptFrom,
   refreshSpendAttemptKey,
@@ -74,6 +83,8 @@ export const HOLDER_SEEN_WINDOW_MS = PROVIDER_LEASE_TTL_MS + DETACHED_LEASE_GRAC
  * the provider's 401 would judge the clock, not the login.
  */
 export const CANDIDATE_PROBE_MARGIN_MS = 2 * 60_000;
+/** How long asked hosts may upload a newer login before the server sends its own token. */
+export const HOST_ANSWER_WAIT_MS = 5_000;
 /** How long a second spender waits for the account lock before giving up. */
 const LOCK_WAIT_MS = 60_000;
 const SPEND_LOCK_PENDING = 'oauth_spend_refresh_pending';
@@ -91,6 +102,8 @@ export interface AccountRefreshSpendDeps {
   db: Database;
   keyring: Keyring;
   runner: RunnerClient;
+  /** Test seam: how long an asked host may answer before the token is sent (default HOST_ANSWER_WAIT_MS). */
+  hostAnswerWaitMs?: number;
 }
 
 export type RefreshSpendHolderKind = 'lease' | 'agent_session' | 'host_fetch' | 'access_recent';
@@ -165,7 +178,7 @@ export async function findRefreshSpendHolders(
 
 /** Record a spend's outcome for the head it was made on (`RefreshSpendAttempt`); written only when it changes. */
 export async function recordRefreshSpendAttempt(db: Database, accountId: number, payloadId: number | null, result: SpendRefreshResult, at = nowIso()): Promise<void> {
-  if (result.ok || payloadId === null || result.code === 'holder_present') return;
+  if (result.ok || payloadId === null || result.code === 'holder_present' || result.code === 'recovering') return;
   if (result.code === 'runner_unavailable' && result.reason === RUNNER_NOT_CONFIGURED) return;
   const owner = ownerRuntimeFor(db);
   const previous = refreshSpendAttemptFrom(owner.state.snapshot(), accountId);
@@ -187,6 +200,32 @@ export async function recordRefreshSpendAttempt(db: Database, accountId: number,
     },
   });
   wsPublisher.publish('accounts.updated', { account_id: accountId });
+}
+
+/**
+ * Asks the online hosts that last held a login of this account to upload theirs, over the
+ * communicator's control connection (`provider.login.wanted` → `auth_changed`, routes/communicator.ts).
+ * Returns how many were asked; with `waitMs` it waits that long for a new head. A host that has
+ * nothing newer sends nothing.
+ */
+export async function askHostsForLogin(db: Database, engine: Engine, accountId: number, waitMs = 0): Promise<number> {
+  const owner = ownerRuntimeFor(db);
+  const snapshot = owner.state.snapshot();
+  const base = snapshot.accounts.get(accountId)?.payloadId ?? null;
+  const ids = new Set(
+    snapshot.table('hostAuthStates').all()
+      .filter((row) => row.engine === engine && row.payloadId !== null && snapshot.table('authPayloads').get(row.payloadId)?.accountId === accountId)
+      .map((row) => row.hostId),
+  );
+  const rows = [...ids].map((id) => snapshot.table('hosts').get(id)).filter((row) => row !== undefined) as unknown as MessagingHost[];
+  const presence = await hostPresenceViews(db, rows);
+  const online = rows.map((row) => row.id).filter((id) => presence.get(id)?.presence === 'online');
+  if (!online.length) return 0;
+  wsPublisher.publish('provider.login.wanted', { engine, account_id: accountId, host_ids: online });
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline && (owner.state.snapshot().accounts.get(accountId)?.payloadId ?? null) === base)
+    await new Promise((resolve) => setTimeout(resolve, Math.min(200, Math.max(1, deadline - Date.now()))));
+  return online.length;
 }
 
 export async function readRefreshSpendIntent(db: Database, accountId: number): Promise<RefreshSpendIntent | null> {
@@ -365,6 +404,15 @@ async function spendLocked(
         return fail('unverifiable', FENCED);
       case 'captured':
         return intent.candidate_payload_id ? probeAndPromote(intent, intent.candidate_payload_id, true) : fail('unverifiable', FENCED);
+      case 'recovering': {
+        const reason = intent.reason ?? 'provider rejected the refresh token';
+        if (Date.parse(intent.recover_until ?? '') > Date.now()) return fail('recovering', `${reason}; waiting for a host that renewed this login`.slice(0, 500));
+        // No host brought a living login. The head fails first: a crash in between settles again.
+        await store.failRefreshSpendHead({ engine, accountId, digest: intent.base_digest, reason });
+        await write({ ...intent, state: 'rejected' });
+        await liveCheckFailed('login_rejected', reason, { attempt_id: intent.attempt_id, error_code: intent.error_code });
+        return fail('login_rejected', reason);
+      }
       case 'rejected':
         return fail('login_rejected', 'the provider rejected this login\'s refresh token');
       case 'rotated':
@@ -398,7 +446,13 @@ async function spendLocked(
   if (Number.isFinite(expires) && expires > Date.now())
     return fail('unverifiable', 'access token is still valid: a free probe proves it, no refresh is needed');
 
-  const holders = await findRefreshSpendHolders(db, engine, accountId, head.id, identity.accessExpiresAt);
+  let holders = await findRefreshSpendHolders(db, engine, accountId, head.id, identity.accessExpiresAt);
+  if (!holders.length && (await askHostsForLogin(db, engine, accountId, deps.hostAnswerWaitMs ?? HOST_ANSWER_WAIT_MS))) {
+    if ((await validation.resolveCanonicalPayload(engine, accountId))?.id !== head.id)
+      return fail('rotated_elsewhere', 'a host uploaded a newer login when asked; nothing was sent');
+    // Somebody may have started work on the account while the hosts were asked.
+    holders = await findRefreshSpendHolders(db, engine, accountId, head.id, identity.accessExpiresAt);
+  }
   if (holders.length) return fail('holder_present', holders.map((holder) => holder.detail).join('; ').slice(0, 500));
 
   const started = nowIso();
@@ -477,11 +531,13 @@ async function spendLocked(
       }
       case 'invalid_grant': {
         const reason = `provider rejected the refresh token: ${result.reason}`.slice(0, 500);
-        await write({ ...fence, state: 'rejected', error_code: result.error_code ?? 'invalid_grant' });
+        const until = new Date(Date.now() + LOGIN_RECOVERY_MS).toISOString();
+        await write({ ...fence, state: 'recovering', error_code: result.error_code ?? 'invalid_grant', reason, recover_until: until });
         if (kept !== null) await patchCanonicalPayload(db, kept, { verificationState: 'failed', verificationCheckedAt: nowIso(), verificationReason: reason });
-        await store.failRefreshSpendHead({ engine, accountId, digest: baseDigest, reason });
-        await liveCheckFailed('login_rejected', reason, { attempt_id: fence.attempt_id, error_code: result.error_code ?? null });
-        return fail('login_rejected', reason);
+        const asked = await askHostsForLogin(db, engine, accountId);
+        await audit('provider_account.refresh_spend', { phase: 'recovering', attempt_id: fence.attempt_id, base_payload_id: fence.base_payload_id, error_code: result.error_code ?? null, reason, until, hosts_asked: asked });
+        wsPublisher.publish('accounts.updated', { account_id: accountId });
+        return fail('recovering', `${reason}; waiting for a host that renewed this login`.slice(0, 500));
       }
       case 'rotated_elsewhere': {
         const reason = `refresh token was already used elsewhere: ${result.reason}`.slice(0, 500);

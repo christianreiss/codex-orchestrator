@@ -22,9 +22,10 @@ object ShownKind {
     const val QUOTA = "quota"
     const val BANKED = "banked"
     const val QUOTA_RESET = "quota_reset"
+    const val ACCOUNT_LOGIN = "account_login"
     const val GROUP = "group"
     const val NOT_SENT = "not_sent"
-    val OWNED = setOf(REPLY, UNREAD, ROOM, APPROVAL, QUESTION, ATTENTION, QUOTA, BANKED, QUOTA_RESET, GROUP, NOT_SENT)
+    val OWNED = setOf(REPLY, UNREAD, ROOM, APPROVAL, QUESTION, ATTENTION, QUOTA, BANKED, QUOTA_RESET, ACCOUNT_LOGIN, GROUP, NOT_SENT)
 }
 
 /** Stable tags. The pairing is fenced by the scope in the extras, not by the tag. */
@@ -40,6 +41,8 @@ object Tags {
     fun banked(account: String, occasion: String) = "banked:$account:$occasion"
     /** One off-schedule reset notification per account; a newer one replaces it. */
     fun quotaReset(account: String) = "quota_reset:$account"
+    /** One sign-in notification per account; a later one replaces it. */
+    fun accountLogin(account: String) = "account_login:$account"
     fun group(channel: String) = "group:$channel"
     fun notSent(entry: String) = "not_sent:$entry"
     const val UNREAD = "unread"
@@ -58,6 +61,7 @@ object NotificationIds {
     const val NOT_SENT = 9
     const val BANKED = 11
     const val QUOTA_RESET = 12
+    const val ACCOUNT_LOGIN = 13
     /** The foreground notification of an expedited outbox run on Android < 12. */
     const val OUTBOX_WORK = 10
 }

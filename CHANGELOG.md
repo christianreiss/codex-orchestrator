@@ -2,6 +2,10 @@
 
 - **Accounts: the one that expires first is used first, without exceptions.** An account with a 5-hour window no longer jumps ahead of accounts whose week ends earlier. The price: such an account comes late, and its 5-hour limit may leave some of its weekly quota unused at the reset.
 - **Stopping a drain only stops the forcing.** Sessions stay where they are, and the normal order decides from then on. Until now a stop pushed every session off the account and kept it closed for 15 minutes, even when it was next in line anyway.
+- **A sign-in is repaired before it is called broken.** When a provider refuses a Claude or Codex sign-in, Iris first asks the hosts that used it for a newer one and shows "Repairing sign-in" for up to 10 minutes. Only when none has it does the account say "Sign-in needed". Until now a session that had renewed the sign-in unseen was enough for a false alarm.
+- **An account that cannot be used no longer says OK.** When a session reports a sign-in error and the check gets no answer, the OK goes at once. A host still running on an older Claude sign-in can no longer push out a newer one that works.
+- **Your phone tells you when an account needs you (app 1.1.4).** One notification per broken sign-in that Iris could not repair; a tap opens the account. Install the new app version for it.
+- **Long-running sessions report a renewed sign-in themselves (cxx 1.1.23).** This also works when the `clx` or `cdx` that started them is long gone. Sessions already running learn it at their next start.
 
 # 2026-12-28
 

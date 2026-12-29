@@ -114,6 +114,15 @@ sealed interface PushEvent {
         val summary: String?,
     ) : PushEvent
 
+    /** An account's sign-in no longer works and the server could not repair it: only a new sign-in helps. */
+    data class AccountLogin(
+        override val notificationId: String,
+        val engine: String,
+        val accountId: String,
+        val accountLabel: String?,
+        val summary: String?,
+    ) : PushEvent
+
     /** An approval, prompt or notice left pending (S4): its notification goes on every device. */
     data class Resolved(
         override val notificationId: String,
@@ -152,6 +161,7 @@ sealed interface PushEvent {
                 "quota" -> quota(id, data)
                 "banked_reset" -> banked(id, data)
                 "quota_reset" -> quotaReset(id, data)
+                "account_login" -> accountLogin(id, data)
                 "resolved" -> resolved(id, data)
                 else -> null
             } ?: Unknown(kind)
@@ -200,6 +210,12 @@ sealed interface PushEvent {
             val account = data.field("account_id") ?: data.field("target_id") ?: return null
             val engine = data.field("engine", 20)?.takeIf { it in setOf("codex", "claude", "grok", "kimi") } ?: return null
             return QuotaReset(id, engine, account, data.field("account_label", 200), epochMillis(data.field("detected_at", 64)), compactSummary(data["summary"]))
+        }
+
+        private fun accountLogin(id: String, data: Map<String, String>): AccountLogin? {
+            val account = data.field("account_id") ?: data.field("target_id") ?: return null
+            val engine = data.field("engine", 20)?.takeIf { it in setOf("codex", "claude", "grok", "kimi") } ?: return null
+            return AccountLogin(id, engine, account, data.field("account_label", 200), compactSummary(data["summary"]))
         }
 
         private fun resolved(id: String, data: Map<String, String>): Resolved? {

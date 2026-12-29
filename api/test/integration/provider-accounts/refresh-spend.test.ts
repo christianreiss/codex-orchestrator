@@ -28,6 +28,7 @@ import {
   refreshSpendIntentKey,
   type RefreshSpendIntent,
 } from '../../../src/services/account-refresh-spend.js';
+import { wsPublisher } from '../../../src/ws/publisher.js';
 import type { RunnerClient, RunnerRefreshResult, RunnerVerifyInput, RunnerVerifyResult } from '../../../src/services/runner-client.js';
 
 const MINUTE = 60_000;
@@ -134,6 +135,21 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     });
     await owner!.sync();
   };
+
+  /** The wait for a host's login is over. */
+  const endRecovery = async (accountId: number) => {
+    const intent = (await readRefreshSpendIntent(owned, accountId))!;
+    await db.update(versions).set({ version: JSON.stringify({ ...intent, recover_until: new Date(Date.now() - 1000).toISOString() }) }).where(eq(versions.name, refreshSpendIntentKey(accountId)));
+    await owner!.sync();
+  };
+  const hostUpload = (accountId: number) => store.storeCandidate({
+    engine: 'claude',
+    accountId,
+    auth: { ...claude('host', Date.now() + 8 * 60 * MINUTE), last_refresh: new Date().toISOString() },
+    sourceHostId: null,
+    requireLastRefresh: false,
+    logAction: 'test.host_upload',
+  });
 
   const cleanup = async () => {
     await db.delete(versions).where(like(versions.name, 'account_refresh_spend:%'));
@@ -376,9 +392,12 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     it('fails the login only when the provider refuses that refresh token', async () => {
       const { accountId, base, kept } = await captureThenLapse();
       refreshImpl = async () => ({ outcome: 'invalid_grant', consumed: true, reason: 'invalid_grant', error_code: 'invalid_grant' });
+      expect(await spender()('claude', accountId)).toMatchObject({ code: 'recovering' });
+      expect((await payload(kept)).verificationState).toBe('failed');
+      expect((await payload(base.id)).verificationState).toBe('verified');
+      await endRecovery(accountId);
       expect(await spender()('claude', accountId)).toMatchObject({ code: 'login_rejected' });
       expect((await payload(base.id)).verificationState).toBe('failed');
-      expect((await payload(kept)).verificationState).toBe('failed');
     });
 
     it('a provably unsent request keeps the candidate captured for the next attempt', async () => {
@@ -412,19 +431,68 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     expect((await db.select().from(authPayloads).where(eq(authPayloads.verificationState, 'failed')))).toHaveLength(0);
   });
 
-  it('invalid_grant marks the head failed with the reason and audits live_check_failed', async () => {
-    const accountId = await enrollClaude();
-    const base = (await head('claude', accountId))!;
-    refreshImpl = async () => ({ outcome: 'invalid_grant', consumed: true, reason: 'provider rejected the refresh token (invalid_grant)', error_code: 'invalid_grant' });
-    expect(await spender()('claude', accountId, { actor: 'system:proof', trigger: 'drain' })).toMatchObject({ ok: false, code: 'login_rejected' });
-    const failed = await payload(base.id);
-    expect(failed.verificationState).toBe('failed');
-    expect(failed.verificationReason).toContain('invalid_grant');
-    expect(await audits('provider_account.live_check_failed')).toEqual([
-      expect.objectContaining({ engine: 'claude', account_id: accountId, code: 'login_rejected', actor: 'system:proof', trigger: 'drain', reason: expect.stringContaining('invalid_grant') }),
-    ]);
-    expect(await readRefreshSpendIntent(owned, accountId)).toMatchObject({ state: 'rejected' });
-    expect(sent).toHaveLength(1);
+  describe('a refused refresh token (operator rule 2026-12-29: repair before alarm)', () => {
+    const refuse = async () => ({ outcome: 'invalid_grant' as const, consumed: true, reason: 'provider rejected the refresh token (invalid_grant)', error_code: 'invalid_grant' });
+
+    it('waits for a host first, and marks the head failed only when none came', async () => {
+      const accountId = await enrollClaude();
+      const base = (await head('claude', accountId))!;
+      refreshImpl = refuse;
+      const context = { actor: 'system:proof', trigger: 'drain' };
+      expect(await spender()('claude', accountId, context)).toMatchObject({ ok: false, code: 'recovering' });
+      // A new spender is what a restarted server has: the wait survives it and nothing is sent again.
+      expect(await spender()('claude', accountId, context)).toMatchObject({ code: 'recovering' });
+      expect((await payload(base.id)).verificationState).toBe('verified');
+      expect(await audits('provider_account.live_check_failed')).toEqual([]);
+      expect((await audits('provider_account.refresh_spend')).map((entry) => entry.phase)).toEqual(['started', 'recovering']);
+
+      await endRecovery(accountId);
+      expect(await spender()('claude', accountId, context)).toMatchObject({ code: 'login_rejected' });
+      const failed = await payload(base.id);
+      expect(failed.verificationState).toBe('failed');
+      expect(failed.verificationReason).toContain('invalid_grant');
+      expect(await audits('provider_account.live_check_failed')).toEqual([
+        expect.objectContaining({ engine: 'claude', account_id: accountId, code: 'login_rejected', actor: 'system:proof', trigger: 'drain', reason: expect.stringContaining('invalid_grant') }),
+      ]);
+      expect(await readRefreshSpendIntent(owned, accountId)).toMatchObject({ state: 'rejected' });
+      expect(sent).toHaveLength(1);
+    });
+
+    it('a host that renewed the login unseen heals the account without an alarm', async () => {
+      const accountId = await enrollClaude();
+      refreshImpl = refuse;
+      expect(await spender()('claude', accountId)).toMatchObject({ code: 'recovering' });
+      await hostUpload(accountId);
+      await endRecovery(accountId);
+      expect(await spender()('claude', accountId)).toEqual({ ok: true });
+      expect((await head('claude', accountId))!.verificationState).toBe('verified');
+      expect(await audits('provider_account.live_check_failed')).toEqual([]);
+      expect(sent).toHaveLength(1);
+    });
+
+    it('asks the online hosts before it sends, and sends nothing when one brings a newer login', async () => {
+      const accountId = await enrollClaude();
+      const base = (await head('claude', accountId))!;
+      const h = await host();
+      await db.insert(hostAuthStates).values({ hostId: h.id, payloadId: base.id, seenDigest: base.sha256, seenAt: new Date(Date.now() - 60 * MINUTE).toISOString(), engine: 'claude' });
+      await owner!.sync();
+      const attached = owner!.presence.attach({ connectionId: randomUUID(), hostId: h.id, username: 'fixture', scope: { topic: 'host' } } as never);
+      const asked: unknown[] = [];
+      const stop = wsPublisher.subscribe((event) => {
+        if (event.type !== 'provider.login.wanted') return;
+        asked.push(event.payload);
+        void hostUpload(accountId);
+      });
+      try {
+        expect(await spender()('claude', accountId)).toMatchObject({ code: 'rotated_elsewhere', reason: expect.stringContaining('nothing was sent') });
+      } finally {
+        stop();
+        attached.detach();
+      }
+      expect(asked).toEqual([{ engine: 'claude', account_id: accountId, host_ids: [h.id] }]);
+      expect(sent).toHaveLength(0);
+      expect((await head('claude', accountId))!.verificationState).toBe('verified');
+    });
   });
 
   it('a reused refresh token is rotated_elsewhere: audited, never marked failed', async () => {

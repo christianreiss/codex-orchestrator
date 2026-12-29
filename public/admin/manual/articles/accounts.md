@@ -23,6 +23,7 @@ A row shows the name, what the account is doing, how much of its 5-hour and week
 | The row says | What it means, and what you do |
 |---|---|
 | **Sign-in needed**, **Sign-in failed** | The provider no longer accepts the sign-in. Press **Sign in…** in the row. |
+| **Repairing sign-in** | The provider refused the stored sign-in. The server asks your hosts for a newer one, for up to 10 minutes. You need not do anything; only if none has it, the account changes to **Sign-in needed** and the Android app (1.1.4) notifies you. |
 | **Sign-in ends in 2 days** | Claude, from three days before the end. **Sign in…** renews it now. |
 | **Sign-in not checked** | Nothing has proven the sign-in for 30 minutes, so no session moves to this account. The server checks again by itself. It needs you only when it is amber: press **Verify**. |
 | **Not verified yet** | A new account. The first check follows by itself. |

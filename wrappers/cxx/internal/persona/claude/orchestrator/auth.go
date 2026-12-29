@@ -257,9 +257,12 @@ func (c *Client) AuthStore(ctx context.Context, payload json.RawMessage) (*AuthR
 		if reason == "" {
 			reason = "server did not accept uploaded auth"
 		}
-		return out, fmt.Errorf("auth store not accepted: status=%s reason=%s", out.Status, reason)
+		return out, fmt.Errorf("%w: status=%s reason=%s", ErrAuthStoreNotAccepted, out.Status, reason)
 	}
 }
+
+// ErrAuthStoreNotAccepted marks a store the server answered without accepting the login.
+var ErrAuthStoreNotAccepted = errors.New("auth store not accepted")
 
 // IsDefinitiveAuthCandidateRejection recognizes only validation-shaped store
 // failures. Security policy, approval, installation, and rate-limit 4xx

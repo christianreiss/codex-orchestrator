@@ -39,6 +39,7 @@ import {
 } from './quota-push.js';
 import { BANKED_PUSH_KIND, bankedAlerts, bankedPushData, bankedSourceKey } from './banked-push.js';
 import { EARLY_RESET_PUSH_KIND, earlyResetAlerts, earlyResetPushData, earlyResetSourceKey } from './early-reset-push.js';
+import { LOGIN_PUSH_KIND, LOGIN_PUSH_PROTOCOL, LOGIN_PUSH_TTL_MS, brokenLogins, loginPushData, loginPushRevision, loginSourceKey } from './login-push.js';
 import { earlyResetKey } from '../quota-reset-early.js';
 import { sha256Hex } from '../../security/hash.js';
 
@@ -61,6 +62,9 @@ const TABLES = [
   'hosts',
   'versions',
   'providerAccounts',
+  'authPayloads',
+  'grokAuthRefreshState',
+  'kimiAuthRefreshState',
   'chatgptUsageSnapshots',
   'claudeUsageSnapshots',
   'grokUsageSnapshots',
@@ -173,7 +177,8 @@ export class OwnerCompanionPush {
     }
     if (job.kind === 'question' && pushProtocol(d) < 2) return;
     if ((job.kind === BANKED_PUSH_KIND || job.kind === EARLY_RESET_PUSH_KIND) && pushProtocol(d) < BANKED_PUSH_PROTOCOL) return;
-    if (job.kind === 'quota' || job.kind === BANKED_PUSH_KIND || job.kind === EARLY_RESET_PUSH_KIND) {
+    if (job.kind === LOGIN_PUSH_KIND && pushProtocol(d) < LOGIN_PUSH_PROTOCOL) return;
+    if (job.kind === 'quota' || job.kind === LOGIN_PUSH_KIND || job.kind === BANKED_PUSH_KIND || job.kind === EARLY_RESET_PUSH_KIND) {
       const account = snapshot.table('providerAccounts').get(Number(job.targetId));
       return quotaPushAllowed(user.accessLevel) && account && account.state !== 'removed' &&
         !isTruthyFlagValue(snapshot.setting(`${account.engine}_engine_disabled`))
@@ -244,6 +249,7 @@ export class OwnerCompanionPush {
     const head = Number(snapshot.setting('owner_portal_event_id') ?? 0);
     const roomHead = Number(snapshot.setting(ROOM_CHANGE_HEAD_SETTING) ?? 0);
     const hasAccounts = snapshot.table('providerAccounts').all().some((a) => a.state !== 'removed' && !a.mergedIntoAccountId);
+    let loginRevision: string | undefined;
     const jobsByDevice = new Map<string, Job[]>();
     for (const j of snapshot.table('companionNotifications').all())
       if (jobsByDevice.get(j.deviceId)?.push(j) === undefined) jobsByDevice.set(j.deviceId, [j]);
@@ -269,6 +275,8 @@ export class OwnerCompanionPush {
         if (quotaPushAllowed(user.accessLevel) && hasAccounts)
           // Hourly as well: a banked reset nears its end, or the pace advises it, without a table change.
           work.push({ key: `quota:${d.id}`, dueAt: 0, revision: `${dependencyRevision(snapshot, QUOTA_TABLES)}:${Math.floor(Date.now() / 3_600_000)}:${earlyRevision(snapshot)}` });
+        if (quotaPushAllowed(user.accessLevel) && hasAccounts && pushProtocol(d) >= LOGIN_PUSH_PROTOCOL)
+          work.push({ key: `login:${d.id}`, dueAt: 0, revision: (loginRevision ??= loginPushRevision(snapshot)) });
         if (roleHasCapability(user.accessLevel, 'hosts.activate_insecure'))
           for (const raw of snapshot.table('insecureAuthRequests').all()) {
             const r = pendingWithInterest(this.owner, raw);
@@ -432,6 +440,16 @@ export class OwnerCompanionPush {
           }
           return null;
         }
+        if (kind === 'login') {
+          const user = c.snapshot.table('adminUsers').get(d.userId)!;
+          if (!quotaPushAllowed(user.accessLevel) || pushProtocol(d) < LOGIN_PUSH_PROTOCOL) return null;
+          for (const row of await brokenLogins(this.ctx.db, this.ctx.keyring)) {
+            const account = c.snapshot.table('providerAccounts').get(row.id);
+            if (account && !account.mergedIntoAccountId)
+              this.enqueue(c, d, loginSourceKey(account), LOGIN_PUSH_KIND, String(account.id), new Date(Date.now() + LOGIN_PUSH_TTL_MS).toISOString());
+          }
+          return null;
+        }
         if (kind === 'rooms') {
           const cursor = Number(d.roomChangeCursor ?? 0);
           const changes = await this.ctx.db
@@ -515,10 +533,10 @@ export class OwnerCompanionPush {
         return null;
       },
     });
-    // A quota obligation is keyed by the quota-table revision, which running it never changes (a
+    // A quota or login obligation is keyed by the revision of its tables, which running it never changes (a
     // new alert only enqueues a notification), so it can only be observed. Returning void made the
     // worker throw "completed without retiring" and retry every 30 s for every device, forever.
-    if (work.key.startsWith('quota:')) return { observed: true };
+    if (work.key.startsWith('quota:') || work.key.startsWith('login:')) return { observed: true };
   }
   effect: EffectHandler = async ({ target }) => {
     let snapshot = this.owner.state.snapshot();
@@ -595,6 +613,13 @@ export class OwnerCompanionPush {
         return { status: 'delivered' };
       }
       Object.assign(data, early);
+    } else if (job.kind === LOGIN_PUSH_KIND) {
+      const login = await loginPushData(this.ctx.db, this.ctx.keyring, job, snapshot.table('providerAccounts').get(Number(job.targetId)));
+      if (!login) {
+        await finish('canceled');
+        return { status: 'delivered' };
+      }
+      Object.assign(data, login);
     } else if (job.kind === 'room') {
       const room = await roomJobData(this.ctx.db, this.ctx.keyring, this.rooms, job);
       if (!room) {

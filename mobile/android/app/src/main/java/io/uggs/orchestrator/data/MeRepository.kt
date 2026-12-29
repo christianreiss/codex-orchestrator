@@ -102,9 +102,10 @@ class MeRepository(
     suspend fun patchDevice(patch: DevicePatch): ApiResult<JsonObject> = api.patch<DevicePatch, JsonObject>(Endpoints.DEVICE, patch)
 
     /**
-     * Registers [fcmToken] and, once per device and protocol, `push_protocol: 3`: protocol 2 gets `resolved`
-     * pushes (S3), protocol 3 also `banked_reset` ones. A server without 3 answers 400 `invalid_push_protocol`;
-     * the app then asks for 2, and without that for nothing. The flag is set only once 3 is accepted.
+     * Registers [fcmToken] and, once per device and protocol, `push_protocol: 4`: protocol 2 gets `resolved`
+     * pushes (S3), protocol 3 also `banked_reset` ones, protocol 4 also `account_login` ones. An older server
+     * answers 400 `invalid_push_protocol`; the app then asks for 3, for 2, and without that for nothing. The
+     * flag is set only once 4 is accepted.
      */
     suspend fun registerPush(deviceId: String, fcmToken: String?): ApiResult<JsonObject> {
         val key = PUSH_PROTOCOL_FLAG + PUSH_PROTOCOL + ":" + deviceId
@@ -113,8 +114,11 @@ class MeRepository(
         val result = patchDevice(DevicePatch(fcmToken = fcmToken, pushProtocol = PUSH_PROTOCOL))
         if (result is ApiResult.Ok) flags.edit { putBoolean(key, true) }
         if (!refused(result)) return result
-        val older = patchDevice(DevicePatch(fcmToken = fcmToken, pushProtocol = 2))
-        return if (refused(older)) patchDevice(DevicePatch(fcmToken = fcmToken)) else older
+        for (protocol in PUSH_PROTOCOL - 1 downTo 2) {
+            val older = patchDevice(DevicePatch(fcmToken = fcmToken, pushProtocol = protocol))
+            if (!refused(older)) return older
+        }
+        return patchDevice(DevicePatch(fcmToken = fcmToken))
     }
 
     /** The conversation on screen (its pushes are skipped); null clears it. Sent with an explicit JSON null. */
@@ -126,7 +130,7 @@ class MeRepository(
     fun reset() { resource.reset(); healthState.value = SessionHealth.Unknown; firebaseSeen = false; lastFirebase = null }
 
     companion object {
-        const val PUSH_PROTOCOL = 3
+        const val PUSH_PROTOCOL = 4
         const val PUSH_PROTOCOL_FLAG = "push_protocol_sent:"
     }
 }

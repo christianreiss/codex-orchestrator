@@ -265,6 +265,33 @@ describe('CanonicalAuthStoreService', () => {
     expect(live.calls()).toBe(beforeOlder);
   });
 
+  it('keeps a working newer Claude sign-in against a host still renewing an older one, but lets it repair a lapsed head', async () => {
+    const run = async (currentExpiresAt: number) => {
+      const db = createDbFake(new Map([[hosts, [hostRow(42)]]]));
+      db.tables.set(authPayloads, []);
+      db.tables.set(authEntries, []);
+      const keyring = makeKeyring();
+      const live = countingRunner({ ok: true, status: 'ok', reachable: true });
+      const svc = createCanonicalAuthStoreService({
+        db: db as never, keyring, runner: live.client,
+        runnerValidation: createRunnerValidationService({ db: db as never, keyring }),
+      });
+      const signIn = (name: string, expiresAt: number, refreshTokenExpiresAt: number) => ({
+        ...CLAUDE_AUTH,
+        claudeAiOauth: { accessToken: `sk-ant-oat01-${name}-sign-in`, refreshToken: `${name}-refresh-token`, expiresAt, refreshTokenExpiresAt },
+      });
+      await svc.storeCandidate({ auth: signIn('newer', currentExpiresAt, Date.UTC(2031, 0, 10)), engine: 'claude', sourceHostId: null, requireLastRefresh: true, logAction: 'test', sourceKind: 'admin', runnerVerified: true });
+      // Renewed a moment ago, so its access token lives longer; its sign-in is days older.
+      const older = await svc.storeCandidate({
+        auth: { ...signIn('older', Date.UTC(2030, 0, 2), Date.UTC(2031, 0, 1)), last_refresh: '2026-05-20T11:00:00Z' },
+        engine: 'claude', sourceHostId: 42, requireLastRefresh: true, logAction: 'test', sourceKind: 'host',
+      });
+      return older;
+    };
+    expect(await run(Date.UTC(2030, 0, 1))).toMatchObject({ status: 'outdated', candidate_result: 'older_internal', candidate_rejected_definitive: true });
+    expect((await run(Date.now() - 3_600_000)).status).toBe('updated');
+  });
+
   it('keeps one host auth state when first-seen touches race, holding the last one', async () => {
     const db = createDbFake(new Map([[hosts, [hostRow(1)]]]));
     await Promise.all([

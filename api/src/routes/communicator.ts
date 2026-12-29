@@ -367,6 +367,13 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
           if (event.type === 'provider.scope.switch' && payload?.host_id === hostId && greeted) {
             send({ type: 'account_switch', engine: payload.engine, scope_id: payload.scope_id });
           }
+          // The server wants the login this host may have renewed by itself: an engine-only
+          // `auth_changed` runs the host's auth pass, which uploads a newer login (account-refresh-spend.ts).
+          if (event.type === 'provider.login.wanted') {
+            if (Array.isArray(payload?.host_ids) && payload.host_ids.includes(hostId) && typeof payload.engine === 'string' && isEngine(payload.engine))
+              authDirtyEngines.add(payload.engine);
+            return;
+          }
           if (event.type === 'auth.canonical') {
             const engine = payload?.engine;
             const account = payload?.account_id;

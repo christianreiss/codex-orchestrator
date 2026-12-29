@@ -103,6 +103,14 @@ class PushEventTest {
         assertTrue(PushEvent.parse(data("quota_reset", "account_id" to "2", "engine" to "other"), device) is PushEvent.Unknown)
     }
 
+    @Test fun anAccountLoginPushNamesTheAccountToSignInTo() {
+        val event = PushEvent.parse(data("account_login", "target_id" to "10", "account_id" to "10", "engine" to "claude", "account_label" to "Bay",
+            "summary" to "Bay (Claude): the sign-in no longer works."), device) as PushEvent.AccountLogin
+        assertEquals(listOf("claude", "10", "Bay"), listOf(event.engine, event.accountId, event.accountLabel))
+        assertTrue(PushEvent.parse(data("account_login", "target_id" to "", "engine" to "claude"), device) is PushEvent.Unknown)
+        assertTrue(PushEvent.parse(data("account_login", "account_id" to "10", "engine" to "other"), device) is PushEvent.Unknown)
+    }
+
     @Test fun bankedResetCarriesTheOccasionAndItsEnd() {
         val event = PushEvent.parse(data("banked_reset", "target_id" to "4", "account_id" to "4", "account_label" to "Bay", "occasion" to "expiry48",
             "ends_at" to "2026-12-10T08:00:00.000Z", "summary" to "Bay: a weekly reset expires in 40 h."), device) as PushEvent.BankedReset

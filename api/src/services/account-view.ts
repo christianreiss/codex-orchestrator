@@ -27,7 +27,7 @@ export type AccountTone = 'success' | 'warning' | 'danger' | 'neutral';
  * `failure` says why a `failed` one failed; null otherwise.
  */
 export interface RenewalRow {
-  state: 'scheduled' | 'overdue' | 'failed';
+  state: 'scheduled' | 'overdue' | 'recovering' | 'failed';
   due_at: string;
   failure: { code: string; at: string | null; reason: string | null; attempts: number } | null;
 }
@@ -250,15 +250,15 @@ export const loginOkUnproven = (account: AccountRow, now: number): boolean =>
 export function renewalState(account: Pick<AccountRow, 'renewal'>, now: number): RenewalRow['state'] | null {
   const renewal = account.renewal;
   if (!renewal) return null;
-  if (renewal.state === 'failed') return 'failed';
+  if (renewal.state === 'failed' || renewal.state === 'recovering') return renewal.state;
   const due = Date.parse(renewal.due_at);
   return renewal.state === 'overdue' || (Number.isFinite(due) && now > due + RENEWAL_OVERDUE_GRACE_MS) ? 'overdue' : 'scheduled';
 }
 
-/** The server renews the login by itself (scheduled, or pending past its time): neutral words, no count. */
+/** The server renews or repairs the login by itself (scheduled, pending past its time, recovering): neutral words, no count. */
 export const renewalPlanned = (account: Pick<AccountRow, 'renewal'>, now: number): boolean => {
   const state = renewalState(account, now);
-  return state === 'scheduled' || state === 'overdue';
+  return state === 'scheduled' || state === 'overdue' || state === 'recovering';
 };
 
 /**
@@ -300,6 +300,8 @@ const timeOf = (iso: string | null | undefined): number => (iso ? Date.parse(iso
  */
 export function loginInUse(account: AccountRow, now: number): boolean {
   if (account.state !== 'enabled' || loginHealthOf(account, now) !== 'unchecked') return false;
+  // The provider just refused its refresh token: being repaired, not in use.
+  if (renewalState(account, now) === 'recovering') return false;
   const refreshEnds = timeOf(account.refresh_expires_at);
   if (account.verification_state !== 'verified' || account.refresh_state === 'login_required' || (Number.isFinite(refreshEnds) && refreshEnds <= now)) return false;
   if (!sessionHosts(account).length) return false;

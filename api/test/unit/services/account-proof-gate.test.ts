@@ -11,7 +11,7 @@ import { readStoredDrain } from '../../../src/services/account-drain/store.js';
 import { poolContinuePossible, poolMoveTargets, poolQuotaState, quotaRecoveryGate } from '../../../src/services/quota-pool.js';
 import { proveAccountLive, type AccountLiveProofDeps, type LiveProofResult } from '../../../src/services/account-live-proof.js';
 import { accountUsable, proofInput, accountProof } from '../../../src/services/account-proof.js';
-import { accountPolicyObligations, preverifyAccounts, PREVERIFY_GAP_MS } from '../../../src/ops/account-policy-worker.js';
+import { accountPolicyObligations, preverifyAccounts, PREVERIFY_GAP_MS, settleLoginRecoveries } from '../../../src/ops/account-policy-worker.js';
 import { NATIVE_REFRESH_WINDOW_MS } from '../../../src/services/account-refresh-spend.js';
 import { ApiError } from '../../../src/http/errors.js';
 import type { RunnerClient } from '../../../src/services/runner-client.js';
@@ -50,7 +50,7 @@ interface ScopeSeed {
   boundAgo?: number;
 }
 
-function gate(options: { engine?: Engine; accounts: AccountSeed[]; scopes?: ScopeSeed[]; policy?: Record<string, unknown>; liveSwitch?: boolean }) {
+function gate(options: { engine?: Engine; accounts: AccountSeed[]; scopes?: ScopeSeed[]; policy?: Record<string, unknown>; liveSwitch?: boolean; versions?: Record<string, unknown> }) {
   const engine = options.engine ?? 'claude';
   const now = new Date().toISOString();
   const defaultReset = at(72 * HOUR);
@@ -58,6 +58,7 @@ function gate(options: { engine?: Engine; accounts: AccountSeed[]; scopes?: Scop
     { name: 'agent_messaging_enabled', version: '1', updatedAt: now },
     ...(options.policy ? [{ name: `account_policy_${engine}`, version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, ...options.policy }), updatedAt: now }] : []),
     { name: `account_live_switch_${engine}`, version: options.liveSwitch ? '1' : '0', updatedAt: now },
+    ...Object.entries(options.versions ?? {}).map(([name, value]) => ({ name, version: JSON.stringify(value), updatedAt: now })),
   ];
   const f = supervisorFixture(engine, {
     versions,
@@ -510,6 +511,30 @@ describe('policy worker', () => {
     expect(accountPolicyObligations(idle.state.snapshot(), Date.now())).toHaveLength(1);
     const single = gate({ accounts: [{ id: 1 }] });
     expect(accountPolicyObligations(single.state.snapshot(), Date.now())).toHaveLength(0);
+  });
+
+  it('leaves a login under repair to its hosts and settles it once the wait is over (2026-12-29)', async () => {
+    const recovering = (id: number, until: number) => ({ engine: 'claude', state: 'recovering', attempt_id: `a${id}`, base_payload_id: 10 + id, base_digest: 'd', base_generation: 1, candidate_payload_id: null, error_code: 'invalid_grant', recover_until: at(until), reason: 'invalid_grant', started_at: at(-MIN), updated_at: at(-MIN) });
+    const f = gate({
+      accounts: [{ id: 1, accessExpiresIn: -20 * MIN, checkedAgo: HOUR }, { id: 2, accessExpiresIn: -20 * MIN, checkedAgo: HOUR }, { id: 3 }],
+      versions: { 'account_refresh_spend:1': recovering(1, 5 * MIN), 'account_refresh_spend:2': recovering(2, -1000) },
+    });
+    const prover = okProver();
+    expect(await preverifyAccounts(f.state.snapshot(), prover, new Map())).toEqual([]);
+    expect(await settleLoginRecoveries(f.state.snapshot(), prover)).toEqual([2]);
+    expect(prover).toHaveBeenCalledTimes(1);
+    expect(prover).toHaveBeenCalledWith('claude', 2, expect.objectContaining({ reason: 'login_recovery', allowSpend: true }));
+  });
+
+  it('drops the proof when a session reports a sign-in error and the check gets no answer (2026-12-29)', async () => {
+    const f = gate({ accounts: [{ id: 1 }, { id: 2 }] });
+    const head = () => f.state.snapshot().table('authPayloads').get(11 as never)!;
+    const answering = (result: LiveProofResult) => new AccountSwitchService(f.db, f.keyring, { prover: async () => result });
+    await answering({ ok: true, code: 'proven' }).authFailure({ hostId: HOST, engine: 'claude', leaseId: null, accountId: 1 });
+    expect(head().verificationCheckedAt).not.toBeNull();
+    const answer = await answering({ ok: false, code: 'unavailable', reason: 'timeout' }).authFailure({ hostId: HOST, engine: 'claude', leaseId: null, accountId: 1 });
+    expect(answer).toEqual({ account_rejected: false, rolled_back_to: null });
+    expect(head()).toMatchObject({ verificationState: 'verified', verificationCheckedAt: null });
   });
 
   it('pre-verifies pool accounts before their proof lapses, oldest first, rate-limited per account', async () => {

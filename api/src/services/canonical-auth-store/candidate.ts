@@ -191,6 +191,15 @@ export async function readHistory(
   return { currentRow, current, currentDistributable, candidateIdentity, currentIdentity, currentIdentityMatches, historicalIdentityMatch, quarantinedIdentityMatch };
 }
 
+/** One sign-in's refresh expiry varies by milliseconds between renewals; another sign-in is further apart. */
+const SIGN_IN_GAP_MS = 60 * 60_000;
+
+/** Whether the candidate comes from an earlier Claude sign-in than the head. */
+function olderSignIn(candidate: CredentialIdentity, current: CredentialIdentity): boolean {
+  if (candidate.kind !== 'claude_oauth' || current.kind !== 'claude_oauth') return false;
+  return Date.parse(candidate.refreshExpiresAt ?? '') < Date.parse(current.refreshExpiresAt ?? '') - SIGN_IN_GAP_MS;
+}
+
 /** Go on to the live gate; the flags say how the stored generation must be stamped. */
 export interface VerifyDecision {
   kind: 'verify';
@@ -274,6 +283,16 @@ export function arbitrate(
         generation: currentRow.generation ?? undefined,
         candidateResult: 'older_internal',
         definitive: currentRow.verificationState === 'verified',
+      } };
+    }
+    // Claude keeps the refresh expiry of the sign-in through every renewal, so an earlier one means an
+    // older sign-in. A host still running on it must not push out the newer sign-in while that works;
+    // once its access token has lapsed, the older login may repair the account.
+    if (olderSignIn(candidateIdentity, currentIdentity) && !unverifiableWithoutRefreshSpend(currentIdentity)) {
+      return { kind: 'existing', row: currentRow, canonical: current, status: 'outdated', options: {
+        generation: currentRow.generation ?? undefined,
+        candidateResult: 'older_internal',
+        definitive: true,
       } };
     }
   }

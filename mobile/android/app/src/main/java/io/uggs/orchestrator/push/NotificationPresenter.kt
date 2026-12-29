@@ -108,6 +108,7 @@ object NotificationPresenter {
             is PushEvent.Quota -> quota(env, journal, scope, event)
             is PushEvent.BankedReset -> banked(env, journal, scope, event)
             is PushEvent.QuotaReset -> quotaReset(env, journal, scope, event)
+            is PushEvent.AccountLogin -> accountLogin(env, journal, scope, event)
             is PushEvent.Resolved -> {
                 journal.resolve(scope, ItemKeys.of(event.ref, event.itemId))
                 reconcile(env)
@@ -191,6 +192,14 @@ object NotificationPresenter {
         if (event.detectedAt != null && event.detectedAt + QUOTA_RESET_SHOW_MS <= System.currentTimeMillis()) return
         if (!canPost(env, NotificationChannels.QUOTA)) return
         postQuotaReset(env, scope, event)
+        reconcile(env)
+    }
+
+    private fun accountLogin(env: Env, journal: PushJournal, scope: String, event: PushEvent.AccountLogin) {
+        if (journal.seen(scope, event.notificationId)) return
+        journal.remember(scope, event.notificationId)
+        if (!canPost(env, NotificationChannels.NEEDS_YOU)) return
+        postAccountLogin(env, scope, event)
         reconcile(env)
     }
 
@@ -490,6 +499,25 @@ object NotificationPresenter {
         builder.setTimeoutAfter((until - System.currentTimeMillis()).coerceAtLeast(1))
         post(env, tag, NotificationIds.QUOTA_RESET, builder.build(),
             Shown(tag, NotificationIds.QUOTA_RESET, ShownKind.QUOTA_RESET, scope, event.accountId, event.notificationId))
+    }
+
+    /** A sign-in only the operator can repair; a tap opens the account. */
+    private fun postAccountLogin(env: Env, scope: String, event: PushEvent.AccountLogin) {
+        val c = env.context
+        val tag = Tags.accountLogin(event.accountId)
+        val title = c.getString(R.string.push_account_login_title)
+        val text = event.accountLabel?.let { c.getString(R.string.push_account_login_text, it) } ?: event.summary ?: c.getString(R.string.push_account_login_public)
+        val public = NotificationChannels.builder(c, NotificationChannels.NEEDS_YOU)
+            .setContentTitle(title).setContentText(c.getString(R.string.push_account_login_public)).build()
+        val builder = NotificationChannels.builder(c, NotificationChannels.NEEDS_YOU)
+            .setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openIntent(c, DeepLinks.quotas(event.engine, event.accountId)))
+            .setCategory(NEEDS_YOU_CATEGORY).setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
+            .addExtras(meta(ShownKind.ACCOUNT_LOGIN, scope, event.accountId, event.notificationId))
+        post(env, tag, NotificationIds.ACCOUNT_LOGIN, builder.build(),
+            Shown(tag, NotificationIds.ACCOUNT_LOGIN, ShownKind.ACCOUNT_LOGIN, scope, event.accountId, event.notificationId))
     }
 
     private fun postQuota(env: Env, scope: String, event: PushEvent.Quota) {

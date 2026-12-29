@@ -16,9 +16,16 @@ import { ENGINE_CLAUDE, type Engine } from '../util/engine.js';
  * one lease TTL more lets that host's upload of the rotated login land.
  */
 export const NATIVE_REFRESH_WINDOW_MS = 5 * 60_000 + PROVIDER_LEASE_TTL_MS;
-export type SpendRefreshCode = 'holder_present' | 'login_rejected' | 'rotated_elsewhere' | 'runner_unavailable' | 'unverifiable';
+export type SpendRefreshCode = 'holder_present' | 'recovering' | 'login_rejected' | 'rotated_elsewhere' | 'runner_unavailable' | 'unverifiable';
 
-export type RefreshSpendState = 'idle' | 'refreshing' | 'captured' | 'done' | 'uncertain' | 'rejected' | 'rotated' | 'superseded';
+/**
+ * How long a login whose refresh token was refused may be repaired by a host before it counts as
+ * broken (operator rule 2026-12-29). A refusal alone proves nothing: a host that renewed the login
+ * without telling the server holds the living token (incident 2026-12-28/29, account Buffies).
+ */
+export const LOGIN_RECOVERY_MS = 10 * 60_000;
+
+export type RefreshSpendState = 'idle' | 'refreshing' | 'captured' | 'done' | 'uncertain' | 'recovering' | 'rejected' | 'rotated' | 'superseded';
 /** Durable fence, one `versions` row per account. Holds no credential material. */
 export interface RefreshSpendIntent {
   engine: Engine;
@@ -29,6 +36,9 @@ export interface RefreshSpendIntent {
   base_generation: number;
   candidate_payload_id: number | null;
   error_code: string | null;
+  /** `recovering`: until when hosts may still bring the living login, and the provider's refusal. */
+  recover_until?: string | null;
+  reason?: string | null;
   started_at: string;
   updated_at: string;
 }
@@ -49,6 +59,17 @@ export function refreshSpendIntentFrom(snapshot: OwnerStateSnapshot, accountId: 
 }
 
 /**
+ * Until when (epoch ms) the server waits for a host to repair this head after its refresh token was
+ * refused, or null when it does not. An unreadable deadline is one that has passed.
+ */
+export function loginRecoveryUntil(snapshot: OwnerStateSnapshot, account: { id: number; payloadId?: number | null }): number | null {
+  const intent = refreshSpendIntentFrom(snapshot, account.id);
+  if (intent?.state !== 'recovering' || intent.base_payload_id !== account.payloadId) return null;
+  const until = Date.parse(intent.recover_until ?? '');
+  return Number.isFinite(until) ? until : 0;
+}
+
+/**
  * The last refresh-spend attempt of an account that did not renew its login,
  * one `versions` row per account (`account_refresh_attempt:<id>`), so the
  * console can tell a planned renewal from one that failed
@@ -58,8 +79,8 @@ export function refreshSpendIntentFrom(snapshot: OwnerStateSnapshot, accountId: 
  *
  * Recorded: `runner_unavailable` (counted, consecutive), `unverifiable`,
  * `rotated_elsewhere` and `login_rejected`. Never recorded: a success (the
- * head changes), `holder_present` (a host may still be renewing it: no
- * failure), and a runner that is not configured (how the installation is set
+ * head changes), `holder_present` and `recovering` (a host may still renew
+ * or repair it: no failure), and a runner that is not configured (how the installation is set
  * up, decision D-9).
  */
 export interface RefreshSpendAttempt {

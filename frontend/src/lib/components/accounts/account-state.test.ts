@@ -875,6 +875,17 @@ describe("planned renewal (operator report 2026-12-15, account Buffies)", () => 
     assert.equal(accountStatus(serverOverdue, true, false, now).label, "Renewal pending");
   });
 
+  it("recovering: neutral, says Repairing sign-in, never OK and in no count", () => {
+    const row = buffies({ state: "recovering", due_at: at(9), failure: null });
+    const status = accountStatus(row, true, false, now);
+    assert.deepEqual([status.label, status.tone, status.signIn], [contract.groups.sign_in.repairing!.en, "neutral", false]);
+    assert.match(status.detail, /asked for a newer one until .* a new sign-in is needed/);
+    assert.deepEqual([needsAttention(row, now), loginUnchecked(row, now), renewalPlanned(row, now)], [false, false, true]);
+    // Sessions on a host do not turn it into "Sign-in in use".
+    const used = { ...row, sessions: [{ id: "s", host_id: 3, expires_at: at(5) }], login_checked_at: at(-5) } as typeof row;
+    assert.equal(accountStatus(used, true, false, now).label, "Repairing sign-in");
+  });
+
   it("failed: today's warning with its action (Verify only where a retry can help)", () => {
     const status = accountStatus(failed, true, false, now);
     assert.deepEqual([status.label, status.tone], ["Sign-in not checked", "warning"]);

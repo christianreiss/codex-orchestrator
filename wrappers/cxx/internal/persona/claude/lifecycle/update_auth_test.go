@@ -81,3 +81,45 @@ func TestUpdateGuardAcknowledgesAcceptedCandidateWithoutRepeatingUpload(t *testi
 		t.Fatalf("accepted candidate reuploaded %d times", calls.Load())
 	}
 }
+
+// The pass of a session whose starting wrapper is gone: it offers a renewed
+// login once and never writes one, even when the server prefers another.
+func TestUploadRenewedAuthNeverMaterializesAndSettlesARefusal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer  func(http.ResponseWriter, json.RawMessage)
+		settled bool
+	}{
+		"accepted": {func(w http.ResponseWriter, _ json.RawMessage) {
+			_, _ = fmt.Fprintf(w, `{"status":"updated","verification_state":"verified","canonical_digest":%q}`, strings.Repeat("c", 64))
+		}, true},
+		"another login wins": {func(w http.ResponseWriter, remote json.RawMessage) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "outdated", "verification_state": "verified", "candidate_rejected_definitive": true, "auth": remote, "canonical_digest": strings.Repeat("b", 64), "canonical_last_refresh": time.Now().UTC().Format(time.RFC3339Nano)})
+		}, true},
+		"not verified": {func(w http.ResponseWriter, _ json.RawMessage) {
+			_, _ = fmt.Fprint(w, `{"status":"outdated","verification_state":"failed"}`)
+		}, true},
+		"refused":     {func(w http.ResponseWriter, _ json.RawMessage) { w.WriteHeader(http.StatusUnprocessableEntity) }, true},
+		"unavailable": {func(w http.ResponseWriter, _ json.RawMessage) { w.WriteHeader(http.StatusServiceUnavailable) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path, remote := sessionFixture(t)
+			native := sessionPayload("renewed", time.Now())
+			_ = os.WriteFile(path, native, 0o600)
+			client := sessionClient(t, func(w http.ResponseWriter, req *http.Request) {
+				var body map[string]any
+				_ = json.NewDecoder(req.Body).Decode(&body)
+				if body["command"] != "store" {
+					t.Errorf("command=%v", body["command"])
+				}
+				tc.answer(w, json.RawMessage(remote))
+			})
+			out := uploadRenewedAuth(context.Background(), client)
+			if (out.Error == nil) != tc.settled || out.PendingResolved != tc.settled || out.Adopted {
+				t.Fatalf("result=%+v", out)
+			}
+			if raw, _ := os.ReadFile(path); string(raw) != string(native) {
+				t.Fatal("upload pass overwrote the native login")
+			}
+		})
+	}
+}

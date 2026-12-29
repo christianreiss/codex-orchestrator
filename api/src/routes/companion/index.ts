@@ -229,6 +229,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         resolved_push_protocol: 1,
         // `kind:"banked_reset"` pushes go to push protocol 3 devices only.
         banked_push_protocol: 1,
+        // `kind:"account_login"` pushes go to push protocol 4 devices only.
+        login_push_protocol: 1,
         accounts_protocol: 1,
         // Account controls: PATCH/drain/verify/quota-policy under /companion/v1/accounts/:id (auth.manage).
         account_actions_protocol: 1,
@@ -258,8 +260,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     app.patch('/companion/v1/device', async (req) => {
       const { device } = await auth(req);
       const raw = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-      if ('push_protocol' in raw && raw.push_protocol !== 1 && raw.push_protocol !== 2 && raw.push_protocol !== 3)
-        throw new ApiError('push_protocol must be 1, 2 or 3', {
+      if ('push_protocol' in raw && raw.push_protocol !== 1 && raw.push_protocol !== 2 && raw.push_protocol !== 3 && raw.push_protocol !== 4)
+        throw new ApiError('push_protocol must be 1, 2, 3 or 4', {
           status: 400,
           code: 'invalid_push_protocol',
           type: 'invalid_request_error',
@@ -268,7 +270,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       const body = z
         .object({
           read_sync_protocol: z.literal(1).optional(),
-          push_protocol: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+          push_protocol: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
           fcm_token: z.string().min(1).max(4096).nullable().optional(),
           notifications: z.boolean().optional(),
           visible_session_id: z.guid().nullable().optional(),

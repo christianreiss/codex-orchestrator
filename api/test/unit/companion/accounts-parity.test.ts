@@ -65,6 +65,7 @@ const ROW_LOGIN_LABEL: Record<LoginCode, string> = { ...LOGIN_LABEL, ok: 'OK' };
 const clock = (iso: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(Date.parse(iso));
 const loginLabel = (table: Record<LoginCode, string>, code: LoginCode, account: Row): string => {
   if (code !== 'unchecked' || !view.renewalPlanned(account, NOW)) return table[code];
+  if (view.renewalState(account, NOW) === 'recovering') return 'Repairing sign-in';
   return view.renewalState(account, NOW) === 'scheduled' ? `Renews at ${clock(account.renewal!.due_at)}` : 'Renewal pending';
 };
 const renewalFailed = (minutes: number): view.RenewalRow => ({ state: 'failed', due_at: at(minutes), failure: { code: 'unverifiable', at: at(minutes + 1), reason: null, attempts: 1 } });
@@ -174,6 +175,9 @@ const fixtures: Row[] = [
   // A planned renewal (2026-12-15): scheduled, and pending past its time; both neutral.
   row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-5), renewal: { state: 'scheduled', due_at: at(5), failure: null } }),
   row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-40), renewal: { state: 'scheduled', due_at: at(-30), failure: null } }),
+  // A refused login a host may still repair (2026-12-29): neutral, never OK, also with sessions on it.
+  row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-40), renewal: { state: 'recovering', due_at: at(6), failure: null } }),
+  row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-15), login_checked_at: at(-16), verification_checked_at: at(-16), sessions: [session(3)], renewal: { state: 'recovering', due_at: at(6), failure: null } }),
   row({ login_health: 'ok', proven: false, proof_gap: 'check_stale' }),
   row({ login_health: undefined, proven: undefined, access_expires_at: at(-60) }),
   // Sign-in in use (2026-11-30): unchecked, but sessions on a host and a recent check

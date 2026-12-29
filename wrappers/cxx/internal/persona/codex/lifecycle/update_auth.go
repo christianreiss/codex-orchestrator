@@ -10,8 +10,20 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 )
+
+// errCandidateRefused marks an answer of the server that did not accept the offered login.
+var errCandidateRefused = errors.New("candidate arbitration")
+
+// uploadRenewedAuth is the auth pass of a session watched without a wrapper
+// (communicator.WatchUpload): one offer of a login the server does not know yet,
+// never a download, whatever the server answers.
+func uploadRenewedAuth(ctx context.Context, client *orchestrator.Client) communicator.SyncResult {
+	err := uploadPendingAuthBeforeUpdateAttempt(ctx, client)
+	return communicator.UploadResult(syncError(err), errors.Is(err, errCandidateRefused))
+}
 
 // UploadPendingAuthBeforeUpdate saves existing native credentials before
 // maintenance. It never retrieves or materializes auth, and never creates a
@@ -67,14 +79,14 @@ func uploadPendingAuthBeforeUpdateAttempt(ctx context.Context, client *orchestra
 	}
 	if resp == nil || !strings.EqualFold(strings.TrimSpace(resp.VerificationState), "verified") ||
 		(resp.Engine != "" && !strings.EqualFold(strings.TrimSpace(resp.Engine), "codex")) {
-		return errors.Join(storeErr, errors.New("candidate arbitration is not verified for Codex"))
+		return errors.Join(storeErr, fmt.Errorf("%w is not verified for Codex", errCandidateRefused))
 	}
 	if !resp.AuthCandidateAccepted() {
 		stamp, stampErr := codex.LastRefreshFromRaw(resp.Auth)
 		if !shouldWriteServerAuth(resp.Status, resp.Auth) || !codex.IsValidAuthPayload(resp.Auth) || stampErr != nil ||
 			stamp.Before(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) || stamp.After(time.Now().Add(5*time.Minute)) ||
 			(localAuthFresherThan(path, resp.Auth) && !resp.CandidateRejectedDefinitive) {
-			return errors.Join(storeErr, errors.New("candidate arbitration did not converge"))
+			return errors.Join(storeErr, fmt.Errorf("%w did not converge", errCandidateRefused))
 		}
 	}
 	current, err := codex.CurrentAuthGeneration()

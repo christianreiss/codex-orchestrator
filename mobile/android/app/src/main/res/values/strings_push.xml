@@ -87,6 +87,9 @@
     <string name="push_banked_expires">expires %1$s</string>
     <string name="push_quota_reset_title">Quota back early</string>
     <string name="push_quota_reset_public">An account got its quota back before its reset</string>
+    <string name="push_account_login_title">Sign-in needed</string>
+    <string name="push_account_login_text">%1$s: the sign-in no longer works and could not be repaired automatically. Sign in again.</string>
+    <string name="push_account_login_public">An account needs a new sign-in</string>
 
     <string name="push_not_sent_title">Not sent</string>
     <string name="push_not_sent_reply">Your reply to %1$s was not sent: %2$s.</string>

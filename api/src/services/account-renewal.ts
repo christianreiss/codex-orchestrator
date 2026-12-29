@@ -19,6 +19,10 @@
  *   `rotated_elsewhere` or `login_rejected` attempt at or after `due_at`, or
  *   `RENEWAL_UNAVAILABLE_FAILURES` consecutive `runner_unavailable` attempts.
  *
+ * - `recovering` while the provider refused the refresh token and a host may still
+ *   bring the login it renewed itself (`LOGIN_RECOVERY_MS`): neutral, never OK; its
+ *   `due_at` is the end of the wait. Shown for every engine the spend serves.
+ *
  * Only engines the worker pre-verifies (`serverRenewalEngines`: switched on,
  * two or more usable accounts) get one; elsewhere nothing renews a resting
  * login until a host uses it, and `renewal` is null. Grok and Kimi are renewed
@@ -82,7 +86,10 @@ export const renewalDueAt = (accessExpiresAt: number): number => accessExpiresAt
 /** Pure: the planned renewal of one account, or null when the server does not renew it. */
 export function accountRenewal(input: RenewalInput, now = Date.now()): RenewalRow | null {
   if (input.engine !== 'claude' && input.engine !== 'codex') return null;
-  if (!input.serverRenews || !input.usable || input.state !== 'enabled' || input.headPayloadId === null) return null;
+  if (!input.usable || input.state !== 'enabled' || input.headPayloadId === null) return null;
+  if (input.intent?.state === 'recovering' && input.intent.base_payload_id === input.headPayloadId)
+    return { state: 'recovering', due_at: input.intent.recover_until ?? new Date(now).toISOString(), failure: null };
+  if (!input.serverRenews) return null;
   if (!input.credentialKind || !RENEWED_KINDS.has(input.credentialKind)) return null;
   if (input.proofGap !== 'access_expired') return null;
   const expires = input.accessExpiresAt ? Date.parse(input.accessExpiresAt) : NaN;

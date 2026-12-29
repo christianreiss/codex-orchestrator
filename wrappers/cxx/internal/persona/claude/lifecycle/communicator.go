@@ -110,6 +110,11 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 		client.Pool.AccountID = req.Job.AccountID
 	}
 	client.Pool.SessionID = req.Job.SessionID
+	if req.Job.UploadOnly {
+		out := uploadRenewedAuth(ctx, client)
+		out.AccountID = req.Job.AccountID
+		return out
+	}
 	out := communicator.SyncResult{Resources: map[string]communicator.ResourceResult{}, AccountID: req.Job.AccountID}
 	// Claude Code's dead-token clear is never offered as a candidate, so the
 	// worker's marker for it records no upload. A marker left by an earlier

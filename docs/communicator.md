@@ -1333,6 +1333,13 @@ it actually synchronized
 (`account_id` in the sync result, resolved from the current binding) and the scope
 shows that account.
 
+**Sessions without their wrapper** (cxx 1.1.23). `cxx communicator mcp claude|codex` lives as long as the native
+session, also when the wrapper that started it is gone. It holds an upload-only lease (`upload_only` in the scope,
+state id `…/upload`): a login the native client renewed is offered to the server on a file change and on every
+`auth_changed`. It never downloads or writes a login and never runs content work, and it stands aside while a wrapper
+of the same home holds an auth lease. A refusal is final until the file changes or the server asks again; only a
+missing or temporary answer is retried.
+
 An engine-only `auth_changed` frame (`{"type":"auth_changed","engine":"claude"}`)
 resynchronizes every auth scope of that engine. The server sends it when only an
 engine's quota pace changed (`quota.pace.updated`), because the pace rides only that

@@ -86,29 +86,29 @@ class MeRepositoryTest {
         assertEquals(listOf("""{"project_id":"b"}"""), firebase)
     }
 
-    @Test fun pushProtocolThreeIsSentOncePerDevice() = runBlocking {
+    @Test fun pushProtocolFourIsSentOncePerDevice() = runBlocking {
         api.on("PATCH /device", ok("{}"))
         assertTrue(repo.registerPush("d1", "fcm") is ApiResult.Ok)
         repo.registerPush("d1", "fcm2")
         val bodies = api.calls("PATCH /device").map { it.body.readUtf8() }
-        assertTrue(bodies[0].contains("\"push_protocol\":3"))
+        assertTrue(bodies[0].contains("\"push_protocol\":4"))
         assertTrue(!bodies[1].contains("push_protocol"))
         assertTrue(bodies[1].contains("\"fcm_token\":\"fcm2\""))
     }
 
-    @Test fun aServerWithoutProtocolThreeGetsTwo() = runBlocking {
+    @Test fun anOlderServerGetsTheHighestProtocolItKnows() = runBlocking {
         api.on("PATCH /device", error(400, "invalid_push_protocol"), ok("{}"))
         assertTrue(repo.registerPush("d1", "fcm") is ApiResult.Ok)
-        assertTrue(api.calls("PATCH /device")[1].body.readUtf8().contains("\"push_protocol\":2"))
-        // Not marked as sent: the next registration asks for 3 again (the server may have been updated).
+        assertTrue(api.calls("PATCH /device")[1].body.readUtf8().contains("\"push_protocol\":3"))
+        // Not marked as sent: the next registration asks for 4 again (the server may have been updated).
         repo.registerPush("d1", "fcm")
-        assertTrue(api.calls("PATCH /device")[2].body.readUtf8().contains("\"push_protocol\":3"))
+        assertTrue(api.calls("PATCH /device")[2].body.readUtf8().contains("\"push_protocol\":4"))
     }
 
     @Test fun anInvalidPushProtocolRetriesWithoutIt() = runBlocking {
-        api.on("PATCH /device", error(400, "invalid_push_protocol"), error(400, "invalid_push_protocol"), ok("{}"))
+        api.on("PATCH /device", error(400, "invalid_push_protocol"), error(400, "invalid_push_protocol"), error(400, "invalid_push_protocol"), ok("{}"))
         assertTrue(repo.registerPush("d1", "fcm") is ApiResult.Ok)
-        assertTrue(!api.calls("PATCH /device")[2].body.readUtf8().contains("push_protocol"))
+        assertTrue(!api.calls("PATCH /device")[3].body.readUtf8().contains("push_protocol"))
     }
 
     @Test fun clearingTheVisibleConversationSendsAnExplicitNull() = runBlocking {

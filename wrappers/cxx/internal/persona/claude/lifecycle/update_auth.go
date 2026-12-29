@@ -10,8 +10,20 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 )
+
+// errCandidateRefused marks an answer of the server that did not accept the offered login.
+var errCandidateRefused = errors.New("candidate arbitration")
+
+// uploadRenewedAuth is the auth pass of a session watched without a wrapper
+// (communicator.WatchUpload): one offer of a login the server does not know yet,
+// never a download, whatever the server answers.
+func uploadRenewedAuth(ctx context.Context, client *orchestrator.Client) communicator.SyncResult {
+	err := uploadPendingAuthBeforeUpdateAttempt(ctx, client)
+	return communicator.UploadResult(syncError(err), errors.Is(err, errCandidateRefused) || errors.Is(err, orchestrator.ErrAuthStoreNotAccepted))
+}
 
 // UploadPendingAuthBeforeUpdate protects an existing native login/rotation
 // before maintenance can replace the wrapper or finalize its auth lease. It
@@ -62,10 +74,10 @@ func uploadPendingAuthBeforeUpdateAttempt(ctx context.Context, client *orchestra
 	}
 	if resp == nil || !strings.EqualFold(strings.TrimSpace(resp.VerificationState), "verified") ||
 		(resp.Engine != "" && !strings.EqualFold(strings.TrimSpace(resp.Engine), "claude")) {
-		return errors.New("candidate arbitration is not verified for Claude")
+		return fmt.Errorf("%w is not verified for Claude", errCandidateRefused)
 	}
 	if !resp.AuthCandidateAccepted() && (len(resp.Auth) == 0 || !claude.ServerAuthMayReplace(snap, resp.Auth, resp.CanonicalLastRefresh, resp.VerificationState, resp.CandidateRejectedDefinitive)) {
-		return errors.New("candidate arbitration did not converge")
+		return fmt.Errorf("%w did not converge", errCandidateRefused)
 	}
 	latest, err := claude.ReadAuthSnapshotContext(ctx, false)
 	if err != nil {

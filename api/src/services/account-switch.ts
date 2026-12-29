@@ -10,6 +10,7 @@ import type { Engine } from '../util/engine.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { isLiveLease, ownedAccount, ownedAccountUsable } from '../control-plane/streams/provider-leases.js';
+import { patchCanonicalPayload } from '../control-plane/streams/canonical-state.js';
 import { pickLaunchAccount, projectPool } from '../control-plane/streams/provider-pool.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { appendAuditLog, persistAuditLog } from './audit-log.js';
@@ -785,18 +786,31 @@ export class AccountSwitchService {
    * policy pass that follows moves the scope off it — back to the account it
    * ran on before when the move was less than ROLLBACK_WINDOW_MS ago
    * (`rebalance`). A login the check proves is no account failure (the
-   * session's own credentials are stale: adoption, not the account).
+   * session's own credentials are stale: adoption, not the account). A check
+   * without an answer leaves a contradiction: the stored proof is dropped, so
+   * the account stops reading OK until the policy worker's next check.
    */
   async authFailure(input: { hostId: number; engine: Engine; leaseId: string | null; accountId: number; actor?: string | null }): Promise<{ account_rejected: boolean; rolled_back_to: number | null }> {
     const { engine, accountId } = input;
     const live = await this.proveTarget(engine, accountId, 'auth_failure', input.actor ?? null, 'auth_failure');
     const rejected = live.code === 'rejected' || live.code === 'login_required';
+    if (live.code === 'unavailable') await this.dropProof(engine, accountId).catch(() => undefined);
     if (!rejected) return { account_rejected: false, rolled_back_to: null };
     await this.evaluate(engine).catch(() => 0);
     if (!input.leaseId) return { account_rejected: true, rolled_back_to: null };
     const row = (await this.leases({ hostId: input.hostId, engine })).find((r) => r.id === input.leaseId);
     const back = row?.desiredAccountId && row.desiredReason === 'unusable' && row.desiredAccountId === row.previousAccountId ? row.desiredAccountId : null;
     return { account_rejected: true, rolled_back_to: back };
+  }
+
+  /** Forgets when the account's head was last proven: `never_checked` until a check answers. */
+  private async dropProof(engine: Engine, accountId: number): Promise<void> {
+    const snapshot = ownerRuntimeFor(this.db).state.snapshot();
+    const account = snapshot.accounts.get(accountId);
+    const head = account?.payloadId ? snapshot.table('authPayloads').get(account.payloadId) : undefined;
+    if (!account || account.engine !== engine || head?.verificationState !== 'verified' || !head.verificationCheckedAt) return;
+    await patchCanonicalPayload(this.db, head.id, { verificationCheckedAt: null });
+    wsPublisher.publish('accounts.updated', { engine, account_id: accountId });
   }
 
   /** The scope of a live lease of this host (null: unknown session). */

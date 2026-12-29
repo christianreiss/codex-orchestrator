@@ -44,6 +44,7 @@ export const WS_EVENT_TYPES = [
   // Console sign-in progress: attempt id, account id and state only.
   'accounts.login.updated',
   'provider.scope.switch',
+  'provider.login.wanted',
   'auth.canonical',
   'auth.invalidated',
   'companion.devices.changed',

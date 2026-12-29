@@ -5251,7 +5251,8 @@ answers `{ok: true}` or `{ok: false, code, reason}`:
 | `code` | Meaning |
 | --- | --- |
 | `holder_present` | Something may be refreshing the same token; nothing was sent. |
-| `login_rejected` | The provider rejected the refresh token (`invalid_grant`), or rejected the freshly refreshed access token. The head is marked `failed`. |
+| `recovering` | The provider refused the refresh token and a host may still bring a renewed login (*Repair before alarm*). Not marked failed; nothing is sent again. |
+| `login_rejected` | The provider rejected the refresh token (`invalid_grant`) and no host brought a renewed login within 10 min, or it rejected the freshly refreshed access token. The head is marked `failed`. |
 | `rotated_elsewhere` | The token was already used (`refresh_token_reused` or reuse wording), or a host upload became the head during the spend and won. Not marked failed. |
 | `runner_unavailable` | Runner or provider unreachable, or the refreshed login's probe was inconclusive (the refreshed login is kept and the next call only re-probes it). |
 | `unverifiable` | Not spendable: Grok/Kimi (central owner), engine switched off, account not `enabled`, head not `verified`, no refresh token, refresh token expired, access token still valid (a free probe proves it), or the token is fenced (below). |
@@ -5267,12 +5268,25 @@ answers `{ok: true}` or `{ok: false, code, reason}`:
 - the access token expired more than 10 min ago (the native refresh window) (Codex refreshes within 5 min
   of expiry, Claude Code at expiry; plus one lease TTL for that host's upload to land).
 
+**Repair before alarm** (operator rule 2026-12-29). A refused token proves only that the server's copy is dead: a
+native session may have renewed the login without the server seeing it (incident 2026-12-28/29). So:
+
+- Before a send, the online hosts that ever fetched a login of this account (`host_auth_states`) are asked for
+  theirs: the internal event `provider.login.wanted` `{engine, account_id, host_ids}` becomes an engine-only
+  `auth_changed` frame on their control connections. The spend waits up to 5 s; if a new head arrives it answers
+  `rotated_elsewhere` and sends nothing. No such host online: no wait.
+- On `invalid_grant` the intent becomes `recovering` with `recover_until` = now + 10 min and
+  `reason`; the hosts are asked again. The head stays `verified` but unproven, so it is never OK and never a switch
+  target. A new head ends the wait. At the deadline the policy worker settles it: head `failed`, intent `rejected`,
+  `live_check_failed`, and the phone push `account_login`. The intent is durable, so a restart changes nothing.
+- A later host upload still heals a failed head.
+
 **One spender.** The spend runs under a per-account lock (`makeAccountLock`, the owner's per-account
 queue; a waiter gives up after 60 s with `runner_unavailable`).
 Concurrent calls on one spender instance share one attempt. Before sending, a durable intent is written
 to `versions` row `account_refresh_spend:<account_id>` (JSON: `engine`, `state`, `attempt_id`,
 `base_payload_id`, `base_digest`, `base_generation`, `candidate_payload_id`, `error_code`, `started_at`,
-`updated_at`; no credential material). The fence applies only while the account head is still
+`updated_at`, for `recovering` also `recover_until` and `reason`; no credential material). The fence applies only while the account head is still
 `base_payload_id`; a new head (host upload, new login) lifts it.
 
 | `state` | Next call on the same head |
@@ -5280,6 +5294,7 @@ to `versions` row `account_refresh_spend:<account_id>` (JSON: `engine`, `state`,
 | `refreshing` | The previous owner was lost after sending: becomes `uncertain`, answers `unverifiable`, never re-sends. |
 | `uncertain` | Outcome unknown (runner timeout or reset, refreshed without bytes, candidate store failed): `unverifiable`. |
 | `captured` | The refreshed login is stored as a pending candidate: re-probe and promote it, never re-send the base token. If the candidate's own access token lapses within 2 min, it is not probed (the provider's "access token has expired" says nothing about the login): the candidate's refresh token, which never left the server, is spent once under the same fence (`refreshing` → new candidate, the old one gets `superseded_at`). `invalid_grant` then fails base and candidate; a provably unsent request stays `captured`. |
+| `recovering` | Before `recover_until`: `recovering`. After it: the head fails and the answer is `login_rejected`. |
 | `rejected` / `rotated` / `done` / `superseded` | Terminal for this head: `login_rejected` / `rotated_elsewhere` / `unverifiable`. |
 | `idle` | The runner proved nothing was consumed (connection never opened, runner 4xx, HTTP 429, a provider 4xx `invalid_scope` / `invalid_client` / `unauthorized_client` / `invalid_request`): a later call may send. A provider 5xx (`server_error`, `temporarily_unavailable`) is outcome-unknown and fences. |
 
@@ -5290,9 +5305,9 @@ with CAS on the base digest; if a host upload became the head meanwhile the stor
 `rotated_elsewhere` → intent `captured` → free probe of the new access token (`/verify` or `/verify-claude`,
 refresh-stripped) → promotion with CAS on the base head (`promoteRefreshSpendCandidate`). The promoted head
 carries a fresh `verification_checked_at` and the new `access_expires_at`, so `accountProof` holds.
-`invalid_grant` fails the head only while it is still the verified base digest (`failRefreshSpendHead`).
+`invalid_grant` fails the head only after the repair wait above and while it is still the verified base digest (`failRefreshSpendHead`).
 
-Audits: `provider_account.refresh_spend` `{engine, account_id, actor, trigger, phase: started|promoted|uncertain|not_sent, attempt_id, …}`;
+Audits: `provider_account.refresh_spend` `{engine, account_id, actor, trigger, phase: started|promoted|uncertain|not_sent|recovering, attempt_id, …}`;
 `provider_account.live_check_failed` `{engine, account_id, code, reason, actor, trigger, …}` for
 `login_rejected` and `rotated_elsewhere`. Both publish `accounts.updated`; a failed head also publishes
 `auth.invalidated`.
@@ -5302,6 +5317,13 @@ lineage) and means a head lost its verdict. Launch verification (`ensureServedVe
 verification worker and the runner buttons) publishes it only when it fails the head; failing or
 retiring a quarantined candidate it was retrying publishes nothing, because no host was served that
 candidate.
+
+A session that reports an authentication error while the live check gets no answer (`unavailable`) clears the head's
+`verification_checked_at`: the account stops reading OK at once and the policy worker checks it again.
+
+A Claude host upload from an older sign-in (`refreshTokenExpiresAt` more than 1 h earlier than the head's; a renewal
+keeps it) never replaces a verified head whose access token is still valid: `outdated` / `older_internal`. It may
+repair a failed or lapsed head.
 
 Residual risk, by design of the checks: a host that fetched the head long ago and whose wrapper later
 falls back to its local copy during an API outage would replay the spent token.
@@ -5327,14 +5349,15 @@ C1, 2026-12-15: a sign-in becomes a warning only after a check or renewal failed
   turns overdue on time); `failed` when an attempt ran and the server cannot renew this head: the fence on
   the current head is `uncertain` or `rotated` (`failure.code` `unverifiable` / `rotated_elsewhere`), an
   attempt at or after `due_at` answered `unverifiable`, `rotated_elsewhere` or `login_rejected`, or 3
-  consecutive attempts answered `runner_unavailable`.
+  consecutive attempts answered `runner_unavailable`; `recovering` while the refused login may still be repaired
+  by a host (`due_at` is then the end of that wait; present on every engine a spend ran for).
 - `failure {code, at, reason, attempts}` comes from the attempt record, `versions` row
   `account_refresh_attempt:<account_id>` (JSON `{payload_id, code, reason, at, attempts}`, no credential
   material), which the spender writes after a failed attempt for the head it was made on, when it changes
-  or once the same answer's record is 10 min old (so an answer first given before `due_at` is refreshed after it). It is a record, never a fence. Not recorded: a success, `holder_present`, and `runner_unavailable`
+  or once the same answer's record is 10 min old (so an answer first given before `due_at` is refreshed after it). It is a record, never a fence. Not recorded: a success, `holder_present`, `recovering`, and `runner_unavailable`
   because no runner is configured (the installation's setup, D-9). A new head makes it moot.
 
-`scheduled` and `overdue` are neutral words ("Renews at 08:10", "Renewal pending") and count nowhere:
+`scheduled`, `overdue` and `recovering` are neutral words ("Renews at 08:10", "Renewal pending", "Repairing sign-in") and count nowhere:
 not in `pool.unchecked`/`logins_unchecked`, the Overview, `rank` or Needs you. `failed` is the one
 not-checked login that warns (`loginUnchecked`), with Verify as its action. The other is a *stranded*
 account (`pool.stranded`, counted in `pool.unchecked`): a pooled engine whose only accounts with room have an unproven
@@ -5944,16 +5967,17 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
   | Field | Value | Advertises |
   |---|---|---|
   | `companion_api` | `2` | this contract (Companion API 2) |
-  | `push_protocol` | `1`, `2` or `3` | the device's stored push protocol (`PATCH /companion/v1/device`) |
+  | `push_protocol` | `1` to `4` | the device's stored push protocol (`PATCH /companion/v1/device`) |
   | `resolved_push_protocol` | `1` | `kind:"resolved"` pushes to protocol 2 devices ("Pushes") |
   | `banked_push_protocol` | `1` | `kind:"banked_reset"` and `kind:"quota_reset"` pushes to protocol 3 devices only ("Pushes") |
+  | `login_push_protocol` | `1` | `kind:"account_login"` pushes to protocol 4 devices only ("Pushes") |
   | `accounts_protocol` | `1` | `GET /companion/v1/accounts` ("Accounts") |
   | `account_actions_protocol` | `1` | `PATCH|POST|DELETE|GET|PUT /companion/v1/accounts/{id}...` ("Account actions") |
   | `delivery_protocol` | `1` | the S5 snapshot fields, per-message `delivery`, `deliveries` and 409 `agent_offline` ("Agent snapshot and delivery") |
   | `rooms_live_protocol` | `1` | `GET /companion/v1/rooms?view=live`, the per-room fields and room delivery fields ("Rooms live view") |
   | `hosts_fleet_protocol` | `1` | `GET /companion/v1/hosts?view=fleet`, start replay, approval fields and daemon `liveness` ("Hosts fleet view, approvals, starts") |
   | `room_send_timing_protocol` | `1` | `delivery_timing` on `POST /companion/v1/rooms/send` (see the shared room `Send` body). Without it the app never sends the field, because the strict body would refuse it |
-- `PATCH /companion/v1/device` accepts `push_protocol` (integer `1`, `2` or `3`; 3 means the app also renders `banked_reset` and `quota_reset` pushes); any other value is 400 `invalid_push_protocol`. An app that gets 400 for 3 retries with 2, then without the field. Migration 0165 adds `companion_devices.push_protocol TINYINT NOT NULL DEFAULT 1`; 0.10.x never sends the field and stays at 1.
+- `PATCH /companion/v1/device` accepts `push_protocol` (integer `1` to `4`; 3 means the app also renders `banked_reset` and `quota_reset` pushes, 4 also `account_login`); any other value is 400 `invalid_push_protocol`. An app that gets 400 retries with the next lower value, then without the field. Migration 0165 adds `companion_devices.push_protocol TINYINT NOT NULL DEFAULT 1`; 0.10.x never sends the field and stays at 1.
 
 #### Pushes
 
@@ -5962,6 +5986,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
 - Approval pushes (all devices) add `fqdn`, `request_ip` (may be empty), `engine`, `requested_at` and `expires_at`.
 - Pushes that carry a pending prompt add `prompt_version` and, for one to three choices, `choices` (a JSON array of labels). Protocol 2 devices get a waiting-input prompt with `answer_mode` as `kind:"question"` whether or not the conversation is followed; protocol 1 devices keep the earlier behaviour.
 - Quota pushes already carry `account_id` and `resets_at`; `pool_code` is not sent yet (open: the quota push path does not run the "Accounts" pool derivation).
+- `kind:"account_login"` (HIGH; only to devices with `push_protocol` 4, `api/src/services/companion/login-push.ts`): an account whose sign-in the server could not repair, by the console's own rule (`needsAttention` or `loginUnchecked`; never while `recovering`). `engine`, `account_id`, `account_label`, `summary`, `conversation_key:"account_login:<account>"`. Once per device and login (source key `login:<account>:<payload id>`), read fresh at send time: a login that works again cancels it. Still broken after 8 days, it is sent again.
 - `kind:"quota_reset"` (an off-schedule reset of any engine; only to devices with `push_protocol` 3): `engine`, `account_id`, `account_label`, `windows` (`short`, `long` or both, comma-separated), `detected_at`, `summary` (e.g. "Work (Codex): the weekly limit is back at 0 % (was 62 %), 3 d 8 h before its scheduled reset."), `conversation_key:"quota_reset:<engine>"`. Once per device and detection (source key `early:<account>:<detected_at ms>`, job for 24 h), read fresh at send time and canceled when a newer detection replaced it. Same capabilities as quota pushes. NORMAL priority.
 - `kind:"banked_reset"` (Claude banked usage-limit resets, only to devices with `push_protocol` 3, so an older app never spends an occasion it cannot show): `account_id`, `account_label`, `grant_label`, `reset_kind` (`session|weekly|full|fable`), `occasion` (`expiry48`: a reset with something left ends within 48 h; `use_now`: the pace advises spending it now), `resets_left`, `ends_at`, `summary`, `conversation_key:"banked:claude"`. Sent once per device and occasion (source key `banked:<account>:<grant_key>:<occasion>`, job until `ends_at`), read fresh at send time and canceled when the grant was spent, ended or the advice changed. Same capabilities as quota pushes. NORMAL priority.
 

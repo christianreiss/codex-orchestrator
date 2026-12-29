@@ -109,7 +109,8 @@ export interface ProviderAccount {
    * the refresh token at `due_at`, once no host can still be renewing it. Null when it does not renew it.
    */
   renewal?: {
-    state: "scheduled" | "overdue" | "failed";
+    /** `recovering`: the provider refused it and hosts may still bring a renewed one until `due_at`. */
+    state: "scheduled" | "overdue" | "recovering" | "failed";
     due_at: string;
     failure: { code: string; at: string | null; reason: string | null; attempts: number } | null;
   } | null;

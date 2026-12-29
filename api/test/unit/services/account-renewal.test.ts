@@ -61,6 +61,14 @@ describe('accountRenewal', () => {
     expect(accountRenewal(base, DUE + RENEWAL_OVERDUE_GRACE_MS + 1)?.state).toBe('overdue');
   });
 
+  it('reads recovering while hosts may still bring the refused login, never for another head', () => {
+    const intent = { ...fence('recovering'), recover_until: iso(DUE + 12 * MIN) };
+    expect(accountRenewal({ ...base, intent }, DUE + 3 * MIN)).toEqual({ state: 'recovering', due_at: iso(DUE + 12 * MIN), failure: null });
+    // Also for an engine whose resting logins the worker does not renew: the wait is shown wherever a spend ran.
+    expect(accountRenewal({ ...base, serverRenews: false, intent }, DUE + 3 * MIN)?.state).toBe('recovering');
+    expect(accountRenewal({ ...base, headPayloadId: 42, intent }, DUE + 3 * MIN)?.state).not.toBe('recovering');
+  });
+
   it('fails on a fence the spend never lifts, on the current head only', () => {
     expect(accountRenewal({ ...base, intent: fence('uncertain') }, DUE + 2 * MIN)).toMatchObject({ state: 'failed', failure: { code: 'unverifiable' } });
     expect(accountRenewal({ ...base, intent: fence('rotated') }, DUE + 2 * MIN)).toMatchObject({ state: 'failed', failure: { code: 'rotated_elsewhere' } });

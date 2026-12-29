@@ -442,7 +442,7 @@ export const needsAttention = (account: ProviderAccount, now = Date.now()): bool
 export const loginUnchecked = (account: ProviderAccount, now = Date.now()): boolean => rules.loginUnchecked(account, now);
 
 /** How the server's renewal of the sign-in stands now (`scheduled` turns `overdue` by the clock), or null. */
-export const renewalState = (account: ProviderAccount, now = Date.now()): "scheduled" | "overdue" | "failed" | null => rules.renewalState(account, now);
+export const renewalState = (account: ProviderAccount, now = Date.now()): "scheduled" | "overdue" | "recovering" | "failed" | null => rules.renewalState(account, now);
 /** The server renews the sign-in by itself (scheduled or pending): neutral words, no count. */
 export const renewalPlanned = (account: ProviderAccount, now = Date.now()): boolean => rules.renewalPlanned(account, now);
 
@@ -624,6 +624,8 @@ const clock = (iso: string): string => {
 /** The badge of a planned renewal (status-terms `sign_in.renews` / `sign_in.renewal_pending`). */
 export const renewsText = (dueAt: string): string => `Renews at ${clock(dueAt)}`;
 export const RENEWAL_PENDING = "Renewal pending";
+/** The provider refused the renewal and hosts may still bring a renewed sign-in (`sign_in.repairing`). */
+export const REPAIRING = "Repairing sign-in";
 
 /** Why the server could not renew a sign-in (`renewal.failure.code`), finishing "The server could not renew it: …". */
 function renewalFailureText(failure: NonNullable<NonNullable<ProviderAccount["renewal"]>["failure"]> | null): string {
@@ -648,11 +650,17 @@ function accessSentence(account: ProviderAccount, now: number): string {
   return expires > now ? `Its access token expires in ${untilShort(expires, now)}. ` : `Its access token expired ${readingAge(account.access_expires_at, now)}. `;
 }
 
-/** "Renews at 08:10" / "Renewal pending": the server renews this resting sign-in by itself (neutral, C1). */
+/** "Renews at 08:10" / "Renewal pending" / "Repairing sign-in": the server handles this sign-in by itself (neutral, C1). */
 function plannedRenewal(account: ProviderAccount, now: number): Pick<AccountStatus, "label" | "detail" | "times"> | null {
   const renewal = account.renewal;
   const state = renewalState(account, now);
-  if (!renewal || (state !== "scheduled" && state !== "overdue")) return null;
+  if (!renewal || !state || state === "failed") return null;
+  if (state === "recovering")
+    return {
+      label: REPAIRING,
+      detail: `The provider refused the server's renewal. The hosts that used this sign-in are asked for a newer one until ${clock(renewal.due_at)}; if none has it, a new sign-in is needed. Until then it is not used as a switch target.`,
+      times: [{ label: "Repair ends", at: renewal.due_at }, ...accessTime(account, now)],
+    };
   if (state === "scheduled")
     return {
       label: renewsText(renewal.due_at),

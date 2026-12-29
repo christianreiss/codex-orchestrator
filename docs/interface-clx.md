@@ -1487,6 +1487,9 @@ with another account…"). Pool account moves (lease rotation, live switch) are
 exactly that, so without a fleet answer every move prompts and every
 unattended resume stops.
 
+Since cxx 1.1.23 the session's MCP adapter keeps uploading a login Claude Code renewed after the starting `clx`
+is gone; it never downloads one (`docs/communicator.md`, *Sessions without their wrapper*).
+
 `engine_options.claude_skip_account_dialog` (`GET|POST
 /admin/claude-account-dialog`, **Engines → Claude → Switch Claude
 accounts without asking**) makes clx add
