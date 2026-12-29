@@ -1,10 +1,11 @@
 /** Durable presentation policy; it never merges work executions or changes authority. */
 
 import { z } from 'zod';
-import { type AgentBusMessage } from '../../db/schema.js';
+import { type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
 import type { Env } from '../../env.js';
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { ConflictError, ValidationError } from '../../http/errors.js';
-import { ENGINE_EXTERNAL } from '../../util/engine.js';
+import { ENGINE_EXTERNAL, isEngine } from '../../util/engine.js';
 import { receiverState } from '../agent-receiver-state.js';
 
 export const queuePolicySchema = z.object({
@@ -107,6 +108,24 @@ export function deliveryTimingReceipt(requested: string | undefined, capable: bo
   const timing = requested ?? 'after_turn';
   return { requested_delivery_timing: timing, effective_delivery_timing: timing === 'immediate' && !capable ? null : timing,
     timing_fallback_reason: timing === 'immediate' && !capable ? 'receiver_capability_missing' : null };
+}
+
+/**
+ * The timing receipt for a stored message's recipient. Without a session, or while only
+ * the relay's own headless run is bound, a relay brings the mail in a turn of its own:
+ * `immediate` then arrives as `after_turn` does, not never (feedback 8acc34eb).
+ */
+export function targetTimingReceipt(
+  snapshot: OwnerStateSnapshot,
+  target: Pick<AgentBusAddress, 'engine' | 'currentSessionId'> | undefined,
+  requested: string | undefined,
+) {
+  const session = target?.currentSessionId ? snapshot.sessions.get(target.currentSessionId) : undefined;
+  const capable = !!target?.currentSessionId && receivesImmediately(target.engine, session?.receiver);
+  if (requested === 'immediate' && !capable && isEngine(target?.engine) &&
+      (!target?.currentSessionId || session?.invocationKind === 'peer_delivery'))
+    return { requested_delivery_timing: requested, effective_delivery_timing: 'after_turn', timing_fallback_reason: 'relay_delivery' };
+  return deliveryTimingReceipt(requested, capable);
 }
 
 /** Freeze per-request policy values while preserving legacy default replay hashes. */

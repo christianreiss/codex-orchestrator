@@ -58,6 +58,13 @@ export interface OwnedClaimOptions {
 const isWork = isWorkMessage;
 const inFlight = isInFlightMessage;
 /**
+ * A relay has no running turn to insert into: each delivery starts a headless turn
+ * of its own. `immediate` mail is an ordinary FIFO delivery there and needs no
+ * receiver capability; without this it expired unread (feedback 8acc34eb).
+ */
+const takesImmediate = (options: OwnedClaimOptions) =>
+  options.deliveryTimingEnabled === true || options.relayGeneration !== null;
+/**
  * Compared as times: a stored second (`…41Z`) sorts after the same second with
  * milliseconds (`…41.300Z`), so as text a message just sent was not due yet.
  * The relay claims once per work signal and then waits for the next one.
@@ -77,7 +84,7 @@ function gateRows(snapshot: OwnerStateSnapshot, options: OwnedClaimOptions, now:
   // failed (standing.ts). Rows in flight still occupy the address.
   const relevant = options.targetAddressIds.flatMap((id) => snapshot.messages.by('targetAddressId', id)).filter(row=>row.status!=='queued' || (connectorMessageAllowed(snapshot,row.id,row.connectorGrantId) &&
     (!options.skipReceiveCapable || ownedDaemonTakes(snapshot, row))));
-  const live = relevant.filter((row) => (row.status !== 'queued' || row.deliveryTiming !== 'immediate' || options.deliveryTimingEnabled === true) && (
+  const live = relevant.filter((row) => (row.status !== 'queued' || row.deliveryTiming !== 'immediate' || takesImmediate(options)) && (
     ['accepted', 'reboot_hold'].includes(row.status) ||
     (['queued', 'leased'].includes(row.status) && row.expiresAt > now && ownedConferenceAdmissionOpen(snapshot, row, now))));
   return { relevant, live };
@@ -105,7 +112,7 @@ export function ownedClaimCandidates(
         return false;
       if (options.explicitMessageId && (row.id !== options.explicitMessageId ||
           !['request', 'task'].includes(row.kind) || row.cancelRequestedAt)) return false;
-      if ((row.deliveryTiming === 'immediate' && options.deliveryTimingEnabled !== true) ||
+      if ((row.deliveryTiming === 'immediate' && !takesImmediate(options)) ||
           (options.immediateOnly && !immediate(row))) return false;
       if ((!options.smartQueue && row.kind === 'digest') || (options.informationalOnly && isWork(row)))
         return false;
@@ -386,8 +393,8 @@ export async function claimOwnedDelivery(
       if (selected) {
         if (!connectorMessageAllowed(snapshot,selected.id,selected.connectorGrantId)) throw new ConflictError('Connector authority changed before delivery', 'connector_authority_revoked');
         ownedAddress(snapshot, selected.targetAddressId);
-        if (selected.deliveryTiming === 'immediate' && options.pollReceiver !== true && (options.relayGeneration !== null ||
-            receiverState(snapshot.sessions.get(options.leaseOwner.slice(8))?.receiver)?.delivery_timing_v1 !== true))
+        if (selected.deliveryTiming === 'immediate' && options.pollReceiver !== true && options.relayGeneration === null &&
+            receiverState(snapshot.sessions.get(options.leaseOwner.slice(8))?.receiver)?.delivery_timing_v1 !== true)
           throw new ConflictError('Receiver does not support immediate delivery', 'delivery_timing_unsupported');
         if (selected.expiresAt <= new Date().toISOString())
           throw new ConflictError('Message expired before delivery', 'agent_messaging_message_expired');
@@ -608,7 +615,7 @@ export async function claimOwnedDelivery(
             {
               ...deliveryView(selected, decrypt(body.contentEnc, keyring), sender, target),
               ...forwardedView(body, keyring),
-              ...(options.pollReceiver !== true && isImmediateInformation(selected, true) ? { busy_turn_hint: BUSY_TURN_HINT } : {}),
+              ...(options.pollReceiver !== true && options.relayGeneration === null && isImmediateInformation(selected, true) ? { busy_turn_hint: BUSY_TURN_HINT } : {}),
             },
             selected,
           ),
