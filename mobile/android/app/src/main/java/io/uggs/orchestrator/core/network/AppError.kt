@@ -1,5 +1,7 @@
 package io.uggs.orchestrator.core.network
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * Every failure a repository can report. HTTP status and transport failures are mapped
  * before any body is parsed; [serverMessage] is the server's own text, best effort, for diagnostics
@@ -15,7 +17,8 @@ sealed class AppError(val serverMessage: String? = null) {
     /** [code] is the server code; for a capability refusal it often names the capability. */
     class Forbidden(val code: String?, message: String? = null) : AppError(message)
     class NotFound(val code: String?, message: String? = null) : AppError(message)
-    class Conflict(val code: String?, message: String? = null) : AppError(message)
+    /** [body] is the whole answer: some refusals name what stands in the way. */
+    class Conflict(val code: String?, message: String? = null, val body: JsonObject? = null) : AppError(message)
     class RateLimited(val retryAfterSeconds: Int?, val code: String? = null, message: String? = null) : AppError(message)
     /** Any other 4xx (400, 410, 413, 422, …): the request itself was refused. */
     class Rejected(val status: Int, val code: String?, message: String? = null) : AppError(message)

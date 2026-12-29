@@ -86,8 +86,8 @@ class ApiClient(
 ) {
     private val base = server.trimEnd('/') + Endpoints.PREFIX
 
-    suspend fun <T> get(path: String, response: DeserializationStrategy<T>): ApiResult<T> =
-        execute(request(path, "GET", null, null), response)
+    suspend fun <T> get(path: String, response: DeserializationStrategy<T>, readTimeoutSeconds: Int? = null): ApiResult<T> =
+        execute(request(path, "GET", null, null), response, readTimeoutSeconds)
 
     /** [readTimeoutSeconds] lifts the read timeout for this call only (a verification can take 25 s). */
     suspend fun <B, T> send(method: String, path: String, body: B, bodySerializer: SerializationStrategy<B>, response: DeserializationStrategy<T>, idempotencyKey: String? = null, readTimeoutSeconds: Int? = null): ApiResult<T> =
@@ -106,11 +106,12 @@ class ApiClient(
     suspend inline fun <reified B, reified T> put(path: String, body: B, idempotencyKey: String? = null): ApiResult<T> = send("PUT", path, body, serializer<B>(), serializer<T>(), idempotencyKey)
     suspend inline fun <reified B, reified T> patch(path: String, body: B, idempotencyKey: String? = null): ApiResult<T> = send("PATCH", path, body, serializer<B>(), serializer<T>(), idempotencyKey)
 
-    /** Downloads into [output] through a `.part` file; at most [maxBytes]. */
-    suspend fun download(path: String, output: File, maxBytes: Long): ApiResult<File> = withContext(Dispatchers.IO) {
+    /** Downloads into [output] through a `.part` file; at most [maxBytes]. [onName] gets the name the server gives the file, if it does. */
+    suspend fun download(path: String, output: File, maxBytes: Long, readTimeoutSeconds: Int? = null, onName: (String) -> Unit = {}): ApiResult<File> = withContext(Dispatchers.IO) {
         try {
-            http.newCall(request(path, "GET", null, null)).await().use { response ->
-                if (!response.isSuccessful) return@withContext ApiResult.Err(httpError(response.code, null, response.header("Retry-After")))
+            client(readTimeoutSeconds).newCall(request(path, "GET", null, null)).await().use { response ->
+                if (!response.isSuccessful) return@withContext ApiResult.Err(httpError(response.code, response.body?.string(), response.header("Retry-After")))
+                servedName(response.header("Content-Disposition"))?.let(onName)
                 val temp = File(output.parentFile, output.name + ".part")
                 try {
                     response.body!!.byteStream().use { input -> temp.outputStream().use { out ->
@@ -187,9 +188,10 @@ class ApiClient(
         }.build()
     }
 
+    private fun client(readTimeoutSeconds: Int?) = if (readTimeoutSeconds == null) http else http.newBuilder().readTimeout(readTimeoutSeconds.toLong(), TimeUnit.SECONDS).build()
+
     private suspend fun <T> execute(request: Request, response: DeserializationStrategy<T>, readTimeoutSeconds: Int? = null): ApiResult<T> = try {
-        val client = if (readTimeoutSeconds == null) http else http.newBuilder().readTimeout(readTimeoutSeconds.toLong(), TimeUnit.SECONDS).build()
-        client.newCall(request).await().use { answer ->
+        client(readTimeoutSeconds).newCall(request).await().use { answer ->
             val text = withContext(Dispatchers.IO) { answer.body?.string().orEmpty() }
             if (!answer.isSuccessful) return ApiResult.Err(httpError(answer.code, text, answer.header("Retry-After")))
             decode(text, response)
@@ -213,7 +215,7 @@ class ApiClient(
             401 -> AppError.Unauthorized(code, message)
             403 -> AppError.Forbidden(code, message)
             404 -> AppError.NotFound(code, message)
-            409 -> AppError.Conflict(code, message)
+            409 -> AppError.Conflict(code, message, root)
             429 -> AppError.RateLimited(
                 retryAfterHeader?.trim()?.toIntOrNull()?.takeIf { it > 0 }
                     ?: (root?.get("retry_after_seconds") as? JsonPrimitive)?.content?.toIntOrNull()?.takeIf { it > 0 },

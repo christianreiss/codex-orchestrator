@@ -1,10 +1,20 @@
 package io.uggs.orchestrator.core.network
 
+import java.net.URLDecoder
+
 /** One server-sent event. */
 data class ServerEvent(val id: Long?, val event: String, val data: String)
 
 /** The bytes of a page and the policy they were served with. */
 class ServedPage(val bytes: ByteArray, val policy: String)
+
+/** The file name of a `Content-Disposition`, without any directory; null when there is none. */
+fun servedName(disposition: String?): String? {
+    val header = disposition ?: return null
+    val name = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE).find(header)?.groupValues?.get(1)?.let { runCatching { URLDecoder.decode(it.trim(), "UTF-8") }.getOrNull() }
+        ?: Regex("filename=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(header)?.groupValues?.get(1)
+    return name?.substringAfterLast('/')?.substringAfterLast('\\')?.filterNot { it.isISOControl() }?.trim()?.takeIf { it.isNotEmpty() }
+}
 
 /** Puts the lines of a `text/event-stream` together; comments and the retry hint are not events. */
 class ServerEventReader {
