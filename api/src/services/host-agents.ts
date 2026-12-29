@@ -8,7 +8,7 @@ import { renderChildGuidance } from './guidance/child.js';
 /**
  * Host-facing agents + client config retrieval.
  */
-import { advisorConfigured, advisorCxxSupport } from './advisor.js';
+import { advisorConfigured, advisorCxxSupport, reportedDaemonVersion } from './advisor.js';
 import type { Database } from '../db/client.js';
 import { agentsDocuments } from '../db/schema.js';
 import type { Host } from '../db/schema.js';
@@ -808,7 +808,7 @@ export class HostAgentsService {
     owner.assertOwner();
     const daemon = owner.state.snapshot().table('hostDaemons').get(host.id);
     const daemonVersion =
-      daemon && daemonExecutionEnabled(daemon.settings) ? (daemon.runtime?.version ?? null) : null;
+      daemon && daemonExecutionEnabled(daemon.settings) ? reportedDaemonVersion(daemon.runtime) : null;
     const support = advisorCxxSupport(hostRunningWrapperVersion(host), daemonVersion);
     return support.enabled ? advisorConfigured(this.db) : support;
   }

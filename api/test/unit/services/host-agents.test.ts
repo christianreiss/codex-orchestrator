@@ -27,6 +27,7 @@ import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import { addRow, changeRow, removeRow, storedRow } from '../../helpers/owner-rows.js';
 import { SecretsService } from '../../../src/services/secrets.js';
 import { SettingsService } from '../../../src/services/settings.js';
+import { HostDaemonService } from '../../../src/services/host-daemon/service.js';
 
 // Trailing slash on purpose: the constructor strips it, so every managed MCP
 // url below must come out as `<base>/mcp` with a single slash.
@@ -676,18 +677,28 @@ describe('HostAgentsService Fleet Advisor cxx gate', () => {
     updatedAt: '2026-10-19T00:00:00Z',
   });
   const advisorHostRow = { id: 99, fqdn: 'advisor.internal', internalRole: 'advisor', status: 'active', engines: 'claude' };
-  const serve = async (hostOverrides: Record<string, unknown>, daemons: Record<string, unknown>[]) => {
+  // `stored` is what the API finds in MySQL at boot. `hello` connects the daemon to this process.
+  const fixture = (hostOverrides: Record<string, unknown>, stored: Record<string, unknown>[]) => {
+    const host = makeHost({ status: 'active', engines: 'claude', ...hostOverrides });
     const db = makeDb([
       [agentsDocuments, [agentsRow(4, 'Canonical CLAUDE body\n', ENGINE_CLAUDE)]],
       [versions, [messagingOn]],
-      [hosts, [advisorHostRow]],
-      [hostDaemons, [daemonRow(99, '1.1.10'), ...daemons]],
+      [hosts, [advisorHostRow, host as unknown as Record<string, unknown>]],
+      [hostDaemons, [daemonRow(99, '1.1.10'), ...stored]],
     ]);
-    return makeService(db).retrieve(null, makeHost({ status: 'active', engines: 'claude', ...hostOverrides }), ENGINE_CLAUDE);
+    const daemon = new HostDaemonService({ db } as never);
+    return {
+      retrieve: () => makeService(db).retrieve(null, host, ENGINE_CLAUDE),
+      hello: (version: string) => daemon.connect(7, { instance_id: 'i', username: 'root', version, engines: ['claude'], error: null }),
+      disconnect: (generation: string) => daemon.disconnect(7, generation),
+    };
   };
+  const serve = (hostOverrides: Record<string, unknown>, stored: Record<string, unknown>[]) => fixture(hostOverrides, stored).retrieve();
 
   it('serves the block when the installed cxx and the executing daemon both carry the tools', async () => {
-    const out = await serve({ claudeWrapperVersion: '1.1.10' }, [daemonRow(7, '1.1.9')]);
+    const f = fixture({ claudeWrapperVersion: '1.1.10' }, [daemonRow(7, null)]);
+    await f.hello('1.1.9');
+    const out = await f.retrieve();
     expect(out['content']).toContain('## Fleet Advisor');
     expect(out['sections']).toMatchObject({ advisor: { present: true, reason: 'ok' } });
   });
@@ -696,9 +707,26 @@ describe('HostAgentsService Fleet Advisor cxx gate', () => {
     const out = await serve({ claudeWrapperVersion: '1.1.8' }, [daemonRow(7, '0.9.83')]);
     expect(out['content']).not.toContain('advisor_ask');
     expect(out['sections']).toMatchObject({ advisor: { present: false, reason: 'advisor_wrapper_outdated' } });
-    const lagging = await serve({ claudeWrapperVersion: '1.1.10' }, [daemonRow(7, '1.1.8')]);
+    const f = fixture({ claudeWrapperVersion: '1.1.10' }, [daemonRow(7, null)]);
+    const { generation } = await f.hello('1.1.8');
+    const lagging = await f.retrieve();
     expect(lagging['content']).not.toContain('advisor_ask');
     expect(lagging['sections']).toMatchObject({ advisor: { present: false, reason: 'advisor_daemon_outdated' } });
+    // A dropped connection does not make the private copy any newer.
+    await f.disconnect(generation);
+    expect((await f.retrieve())['sha256']).toBe(lagging['sha256']);
+  });
+
+  it('serves the same document before and after the daemon reconnects to a restarted API', async () => {
+    // Feedback 50cceee9: connects are memory-only, so MySQL keeps a runtime from long ago.
+    // Every deploy judged the host by that version until its daemon was back.
+    const f = fixture({ claudeWrapperVersion: '1.1.25' }, [daemonRow(7, '0.9.83')]);
+    const booted = await f.retrieve();
+    expect(booted['sections']).toMatchObject({ advisor: { present: true, reason: 'ok' } });
+    const { generation } = await f.hello('1.1.25');
+    expect((await f.retrieve())['sha256']).toBe(booted['sha256']);
+    await f.disconnect(generation);
+    expect((await f.retrieve())['sha256']).toBe(booted['sha256']);
   });
 
   it('ignores a daemon that is switched off and reads the version any engine reported', async () => {
