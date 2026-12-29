@@ -8917,9 +8917,9 @@ The wrapper reloads the selected engine's signed config and uses its verified en
 
 `POST /rescue/v1/session` accepts a media bearer derived as
 `rescue1.<host-id>.<hex HMAC-SHA256(host API key, "rescue1.<host-id>")>`.
-Provision, once, the two non-VIP insecure hosts whose FQDNs are the rescue host names fixed in `api/src/services/rescue-identity.ts`; no other host gets a media identity.
+Provision, once, each non-VIP insecure host whose FQDN is one of the rescue host names fixed in `api/src/services/rescue-identity.ts` (`rescue-owl` and `rescue-dalason` for RescueBake, `rescue-glacier` for the glacier rescue stick); no other host gets a media identity.
 Keep their normal API keys outside the media. Rotating a parent key revokes
-all copies of its media identity. These two reservations survive inactivity
+all copies of its media identity. These reservations survive inactivity
 pruning. Explicit expiry and administrative removal still apply. The body carries `engine` (`codex|claude`) and `action` (`start|heartbeat|release|version`); the media bearer is recognized only on this route.
 
 Send `engine` (codex or claude) and `action`. The version action returns

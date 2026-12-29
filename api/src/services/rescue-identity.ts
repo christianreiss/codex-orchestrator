@@ -3,7 +3,7 @@ import type { Host } from '../db/schema.js';
 import { UnauthorizedError, ServiceUnavailableError } from '../http/errors.js';
 
 export function isRescueMediaHost(host: Pick<Host, 'fqdn' | 'secure' | 'vip'>): boolean {
-  return host.secure === 0 && !host.vip && ['rescue-owl', 'rescue-dalason'].includes(host.fqdn);
+  return host.secure === 0 && !host.vip && ['rescue-owl', 'rescue-dalason', 'rescue-glacier'].includes(host.fqdn);
 }
 
 export function verifyRescueToken(id: number, hostKey: string, presented: string): boolean {
