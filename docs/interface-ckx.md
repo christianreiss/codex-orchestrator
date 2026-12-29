@@ -559,7 +559,8 @@ example "now runs on account …" after an account switch) when the mailbox is
 empty.
 
 The same ring includes operator portal deliveries via mailbox entries with
-`source: "portal"`, independently of peer messages. `agent_listen` reads the
+`source: "portal"`, independently of peer messages. `agent_message_get` shows a
+listed one without acknowledging it. `agent_listen` reads the
 original through `agent_receiver_*` and acknowledges presentation; a ring is
 not an acceptance or completion receipt. Poll hooks fail open on errors, and
 an already announced portal delivery does not repeatedly block Stop.

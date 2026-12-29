@@ -2358,7 +2358,8 @@ get the same release from their receiver, which watches the native thread go bus
 and settle idle after a submission (see `interface-cdx.md`).
 
 The ringer includes each pending `message_id` for read-only inspection with
-`agent_message_get`. If the owner holds an earlier delivery that the transcript
+`agent_message_get`, which reads a listed operator Portal message as well
+(`source: "portal"`) and leaves it queued. If the owner holds an earlier delivery that the transcript
 does not confirm as consumed, the prompt hint names that outstanding ID and
 reports the uncertainty instead of promising delivery after this turn. Stop
 still yields so a native queued message can drain; the hint never acknowledges

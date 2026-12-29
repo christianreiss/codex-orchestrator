@@ -13,6 +13,7 @@ import type { Engine } from '../../../src/util/engine.js';
 import { maintainOwnedMessaging } from '../../../src/services/agent-messaging/owned-maintenance.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
 import { messagingOwner, type MessagingOwner } from '../../helpers/messaging-owner.js';
+import { encrypt } from '../../../src/security/secret-box.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const PREFIX = 'ztest-agent-mailbox';
@@ -124,6 +125,7 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
 
   it.each(['codex', 'claude', 'grok', 'kimi'] as const)('rings queued portal commands for %s without bodies or queue mutations', async engine => {
     const target = await register(engine, 'portal-target');
+    const stranger = await register(engine, 'portal-stranger');
     const now = new Date().toISOString();
     const [inserted] = await db.insert(adminUsers).values({ name: 'Operator', username: randomUUID(), email: `${randomUUID()}@fixture.test`, passwordHash: 'fixture', accessLevel: 'owner', active: 1, createdAt: now, updatedAt: now });
     const adminId = Number(inserted.insertId);
@@ -132,7 +134,7 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
     const messageId = randomUUID();
     try {
       await db.insert(agentMessages).values({ sessionId: target.sessionId, messageId, adminUserId: adminId,
-        clientMessageId: randomUUID(), contentEnc: 'PRIVATE PORTAL BODY', status: 'queued', nextAttemptAt: now, createdAt: now, updatedAt: now });
+        clientMessageId: randomUUID(), contentEnc: encrypt('PRIVATE PORTAL BODY', testKeyring()), status: 'queued', nextAttemptAt: now, createdAt: now, updatedAt: now });
       await owner.sync();
       const before = await db.select().from(agentMessages).where(eq(agentMessages.messageId, messageId));
       for (let n = 0; n < 2; n++) {
@@ -141,6 +143,13 @@ describe.skipIf(!handle)('mailbox peek against a real database', { timeout: 120_
           from: { address: `admin:${adminId}`, alias: 'Operator', engine: 'operator', fqdn: null }, expires_at: null }]);
         expect(JSON.stringify(box)).not.toContain('PRIVATE PORTAL BODY');
       }
+      // The read the ring names (feedback 84dcf794): the addressee only, and still no claim or receipt.
+      expect(await service.getMessage(target.sessionId, target.bridgeToken, messageId)).toMatchObject({
+        message: { id: messageId, source: 'portal', status: 'queued', content: 'PRIVATE PORTAL BODY' },
+      });
+      await expect(service.getMessage(stranger.sessionId, stranger.bridgeToken, messageId)).rejects.toMatchObject({
+        code: 'agent_messaging_message_not_found',
+      });
       expect(await db.select().from(agentMessages).where(eq(agentMessages.messageId, messageId))).toEqual(before);
       await owner.patch('adminUsers', adminId, { active: 0 });
       expect((await service.peekMailbox(target.sessionId, target.bridgeToken)).pending).toEqual([]);
