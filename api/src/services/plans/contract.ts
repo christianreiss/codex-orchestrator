@@ -116,10 +116,10 @@ export const planErrors = {
     new PlanError(403, 'plan_token_required', `This operation needs ${which}.`, {
       next_step: 'Coordinator token lost (for example after compaction)? Call plan_coordinate with the same agent identity.',
     }),
-  tokenInvalid: (message = 'The token is missing its authority: wrong, rotated, revoked or reported.') =>
-    new PlanError(403, 'plan_token_invalid', message, {
-      next_step: 'A subagent stops and reports through its parent. A coordinator calls plan_coordinate.',
-    }),
+  tokenInvalid: (message = 'The token is missing its authority: wrong, rotated, revoked or reported.', next_step = 'A subagent stops and reports through its parent. A coordinator calls plan_coordinate.') =>
+    new PlanError(403, 'plan_token_invalid', message, { next_step }),
+  stepInReview: (current: { step_key: string; status: string; revision: number }, next_step: string) =>
+    new PlanError(409, 'plan_step_in_review', `Step ${current.step_key} is in review: its result is submitted, and the token that worked on it ended with that.`, { current, next_step }),
   transition: (from: string, to: string, allowed: readonly string[], next_step?: string) =>
     new PlanError(409, 'plan_transition_invalid', `Cannot move from ${from} to ${to}.`, { from, to, allowed: [...allowed], ...(next_step ? { next_step } : {}) }),
   notReady: (waiting_on: { steps: string[]; decisions: string[] }) =>

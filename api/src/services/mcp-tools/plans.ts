@@ -88,7 +88,7 @@ export function planTools(deps: Pick<ToolDeps, 'plans'>): RegistrationInput[] {
     tool({
       name: 'plan_step',
       description:
-        'Work on one step. A pending or reopened step starts only with claim or handoff. claim: an agent takes a ready step and gets a claim_token (force: true overrides readiness, journaled); with status review and result it also submits work already done, in the same call. handoff: the coordinator delegates to a subagent of the same session and gets a handoff_token plus a PLAN-HANDOFF/1 brief to paste into the subagent prompt (purpose work, or review for a step in review). update (expected_revision): status review with result {summary, shas}, blocked with blocked_reason and back, dropped (coordinator, drop_reason); branch, worktree, links. release returns the step.' + WRITE_NOTE,
+        'Work on one step. A pending or reopened step starts only with claim or handoff. claim: an agent takes a ready step and gets a claim_token (force: true overrides readiness, journaled); with status review and result it also submits work already done, in the same call. handoff: the coordinator delegates to a subagent of the same session and gets a handoff_token plus a PLAN-HANDOFF/1 brief to paste into the subagent prompt (purpose work, or review for a step in review). update (expected_revision): status review with result {summary, shas}, blocked with blocked_reason and back, dropped (coordinator, drop_reason); branch, worktree, links. A result in review is final: correct it with plan_review verdict reject, then claim with status review and the new result. release returns the step.' + WRITE_NOTE,
       schema: planStepInput,
       method: (service) => service.step,
     }),
