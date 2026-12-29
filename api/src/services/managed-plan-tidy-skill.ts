@@ -60,7 +60,7 @@ Finish one plan before you take the next: while you hold two, the server records
 
 1. \`plan_coordinate\` with the reason. It is refused while the old agent is connected or another one is assigned; leave the plan then.
 2. Each step that is not terminal:
-   - \`pending\` or \`reopened\`: \`plan_step\` \`claim\` with \`status: review\`, \`result\` (what was done, the commits) and \`force: true\` if it is not ready; then \`plan_review\` with the coordinator token.
+   - \`pending\` or \`reopened\`: \`plan_step\` \`claim\` with \`status: review\`, \`result\` (what was done, the commits) and \`force: true\` if it is not ready; then \`plan_review\` with the coordinator token. For several steps both take \`steps\` in one call, all or nothing, each entry with its own result or evidence.
    - \`in_progress\`: \`plan_step\` \`release\` first, then as above. \`blocked\`: \`plan_step\` \`update\` back to the status it had, then as above.
    - \`review\`: \`plan_review\`. If your token is refused as the one that submitted it, take \`plan_step\` \`handoff\` with \`purpose: review\` and review with that token.
    - Work that was dropped on purpose: \`dropped\` with the reason. Never accept it.

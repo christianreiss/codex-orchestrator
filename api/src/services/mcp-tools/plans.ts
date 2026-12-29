@@ -88,7 +88,7 @@ export function planTools(deps: Pick<ToolDeps, 'plans'>): RegistrationInput[] {
     tool({
       name: 'plan_step',
       description:
-        'Work on one step. A pending or reopened step starts only with claim or handoff. claim: an agent takes a ready step and gets a claim_token (force: true overrides readiness, journaled); with status review and result it also submits work already done, in the same call. handoff: the coordinator delegates to a subagent of the same session and gets a handoff_token plus a PLAN-HANDOFF/1 brief to paste into the subagent prompt (purpose work, or review for a step in review). update (expected_revision): status review with result {summary, shas}, blocked with blocked_reason and back, dropped (coordinator, drop_reason); branch, worktree, links. release returns the step.' + WRITE_NOTE,
+        'Work on a step. A pending or reopened step starts only with claim or handoff. claim: an agent takes a ready step and gets a claim_token (force: true overrides readiness, journaled); with status review and result it also submits work already done, in the same call; steps [{step, result, force?}] instead of step submits several that way, all or nothing. handoff: the coordinator delegates to a subagent of the same session and gets a handoff_token plus a PLAN-HANDOFF/1 brief to paste into the subagent prompt (purpose work, or review for a step in review). update (expected_revision): status review with result {summary, shas}, blocked with blocked_reason and back, dropped (coordinator, drop_reason); branch, worktree, links. release returns the step.' + WRITE_NOTE,
       schema: planStepInput,
       method: (service) => service.step,
     }),
@@ -102,7 +102,7 @@ export function planTools(deps: Pick<ToolDeps, 'plans'>): RegistrationInput[] {
     tool({
       name: 'plan_review',
       description:
-        'Accept or reject a step in review with evidence, as coordinator or with a review hand-off token. The token that submitted the result can never review it. A different address is a proven review, the same address a declared one; rules.require_proven_review demands proven for listed step kinds. reject reopens the step, optionally with complaints.' + WRITE_NOTE,
+        'Accept or reject a step in review with evidence, as coordinator or with a review hand-off token. The token that submitted the result can never review it. A different address is a proven review, the same address a declared one; rules.require_proven_review demands proven for listed step kinds. reject reopens the step, optionally with complaints. Give step, expected_revision, verdict and evidence, or steps with several such entries (coordinator only), all or nothing.' + WRITE_NOTE,
       schema: planReviewInput,
       method: (service) => service.review,
     }),

@@ -34,6 +34,8 @@ export const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const ORDER_MAX_BYTES = 64 * 1024;
 export const BRIEF_MAX_CHARS = 1200;
+/** Steps one `plan_step` submit or one `plan_review` takes in `steps`; one owner command holds them all. */
+export const PLAN_STEPS_PER_CALL = 25;
 /** A coordinator whose session ended, or that is detached this long, can be replaced by another address. */
 export const COORDINATOR_TAKEOVER_MS = 5 * 60_000;
 /** An open plan with no agent on it and no change for this long rests: listed apart, no longer a warning (operator decision 2026-12-29). */
@@ -137,6 +139,15 @@ export const planErrors = {
       question_ref,
       next_step: 'question_close {question_id, decision: {choice_id?, text, rationale}} settles the decision.',
     }),
+  /** The refusal of one entry of `steps`, unchanged but for the entry it names. */
+  inEntry: (error: PlanError, index: number, step: string) => {
+    const fields = error.extra?.field_errors as Array<{ field: string }> | undefined;
+    return new PlanError(error.status, error.code, `steps.${index} (${step}): ${error.message}`, {
+      ...error.extra,
+      ...(fields ? { field_errors: fields.map((entry) => ({ ...entry, field: `steps.${index}.${entry.field}` })) } : {}),
+      entry: { index, step_key: step },
+    });
+  },
   validation: (message: string, field?: string) =>
     new PlanError(422, 'validation_failed', message, field ? { field_errors: [{ field, reason: 'format', message }] } : undefined),
   state: (state: string, wanted: string) => new PlanError(409, 'plan_state_invalid', `The plan is ${state}; ${wanted}.`),
@@ -156,6 +167,24 @@ const tokens = {
 };
 const write = { request_id: requestId, dry_run: z.boolean().optional() };
 const revision = z.number().int().min(1);
+
+/**
+ * A call names one `step` with its fields, or `steps`: several, each entry with all the fields it needs
+ * (feedback f8a34d49). A per-step field beside `steps` is refused, never applied to all or ignored.
+ */
+const oneOrSeveral = (needs: readonly string[], shared: readonly string[]) => (value: Record<string, unknown>, ctx: z.RefinementCtx) => {
+  const refuse = (path: Array<string | number>, message: string) => ctx.addIssue({ code: 'custom', path, message });
+  const steps = value.steps as ReadonlyArray<{ step: string }> | undefined;
+  if (!steps) {
+    for (const name of needs) if (value[name] === undefined) refuse([name], 'required, unless steps names several steps');
+    return;
+  }
+  for (const name of Object.keys(value)) if (value[name] !== undefined && name !== 'steps' && !shared.includes(name)) refuse([name], 'not taken beside steps: each entry carries its own fields');
+  steps.forEach((entry, index) => {
+    if (steps.findIndex((other) => other.step === entry.step) < index) refuse(['steps', index, 'step'], `${entry.step} is listed twice`);
+  });
+};
+const SHARED_FIELDS = ['request_id', 'dry_run', 'coordinator_token', 'handoff_token', 'claim_token', 'plan'] as const;
 
 export const rulesInput = z.object({
   approvals: z.array(text(500)).max(50).optional(),
@@ -277,11 +306,17 @@ export const planUpdateInput = z.object({
 
 export const planCoordinateInput = z.object({ ...write, plan: planRef, reason: text(1000) }).strict();
 
+const resultInput = z.object({
+  summary: text(4000),
+  shas: z.array(z.string().regex(/^[0-9a-f]{7,64}$/i)).max(50),
+  merged_into: z.object({ branch: text(255), sha: z.string().regex(/^[0-9a-f]{7,64}$/i) }).strict().optional(),
+}).strict();
+
 export const planStepInput = z.object({
   ...write,
   ...tokens,
   plan: planRef,
-  step: key,
+  step: key.optional(),
   action: z.enum(['claim', 'handoff', 'update', 'release']),
   expected_revision: revision.optional(),
   force: z.boolean().optional(),
@@ -292,13 +327,10 @@ export const planStepInput = z.object({
   branch: z.string().trim().min(1).max(255).optional(),
   worktree: z.object({ host_id: z.number().int().min(1).optional(), path: text(1024) }).strict().optional(),
   links: z.object({ workflow_run_id: z.string().max(64).optional(), card_id: z.string().max(64).optional(), merge_request_id: z.string().max(64).optional() }).strict().optional(),
-  result: z.object({
-    summary: text(4000),
-    shas: z.array(z.string().regex(/^[0-9a-f]{7,64}$/i)).max(50),
-    merged_into: z.object({ branch: text(255), sha: z.string().regex(/^[0-9a-f]{7,64}$/i) }).strict().optional(),
-  }).strict().optional(),
+  result: resultInput.optional(),
   drop_reason: text(2000).optional(),
-}).strict();
+  steps: z.array(z.object({ step: key, result: resultInput, force: z.boolean().optional() }).strict()).min(1).max(PLAN_STEPS_PER_CALL).optional(),
+}).strict().superRefine(oneOrSeveral(['step'], [...SHARED_FIELDS, 'action', 'status']));
 
 export const planCheckInput = z.object({
   ...write,
@@ -327,16 +359,22 @@ export const planCheckInput = z.object({
 
 const complaintInput = z.object({ text: text(4000), complaint_key: key.optional() }).strict();
 
-export const planReviewInput = z.object({
-  ...write,
-  ...tokens,
-  plan: planRef,
+const reviewEntryInput = z.object({
   step: key,
   expected_revision: revision,
   verdict: z.enum(['accept', 'reject']),
   evidence: text(4000),
   complaints: z.array(complaintInput).max(20).optional(),
 }).strict();
+export type ReviewEntry = z.infer<typeof reviewEntryInput>;
+
+export const planReviewInput = z.object({
+  ...write,
+  ...tokens,
+  plan: planRef,
+  ...reviewEntryInput.partial().shape,
+  steps: z.array(reviewEntryInput).min(1).max(PLAN_STEPS_PER_CALL).optional(),
+}).strict().superRefine(oneOrSeveral(['step', 'expected_revision', 'verdict', 'evidence'], SHARED_FIELDS));
 
 export const planComplaintInput = z.object({
   ...write,

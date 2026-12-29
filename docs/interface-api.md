@@ -9067,6 +9067,13 @@ hash, and revision snapshots don't either.
 fails a precondition; it is not an authentication failure. This matches the
 board's `board_identity_required`.
 
+**Several steps in one tool call.** `plan_step` (`action: claim`, `status:
+review`) and `plan_review` take `steps`, 1 to 25 entries, instead of the per-step
+fields: one owner command, one `request_id`, all or nothing. A refusal keeps the
+code of the single call and adds `entry: {index, step_key}`; the answer lists
+`steps: [{object_key, object_revision, status, ...}]`. Rules and fields:
+[plans.md](plans.md#several-steps-in-one-call).
+
 **Auto-ledger (D16).**
 - Server-visible resources are recorded in the plan ledger inside the command
   that creates them: claims, Git Director worktrees and merge requests,
