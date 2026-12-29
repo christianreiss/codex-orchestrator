@@ -348,6 +348,39 @@ describe('POST /cron/check', () => {
     expect(probe.lastCronCheck).toBeNull();
   });
 
+  it('records a newer running cxx version, and never a lower one', async () => {
+    // A host whose engine install fails never reaches /cron/report. Its check
+    // already names the cxx it runs, so a finished cxx update must not look stuck.
+    const run = async (stored: string | null, wrapper_version: string, probe = false) => {
+      const db = createDbFake();
+      const apiKey = 'sk-codex-cron-test';
+      db.tables.set(hostsTable, [{ ...hostRow(apiKey), wrapperVersion: stored }]);
+      db.tables.set(versionsTable, [
+        { name: 'client_version_codex', version: '0.137.0' },
+        { name: 'wrapper_version_codex', version: '1.1.22' },
+        { name: 'auto_update_enabled', version: '1' },
+      ]);
+      const app = await buildHostApiTestApp({ db: asDatabase(db), env, keyring: makeKeyring() });
+      const r = await app.inject({
+        method: 'POST',
+        url: '/cron/check',
+        headers: { authorization: `Bearer ${apiKey}` },
+        payload: { engine: 'codex', client_version: '0.130.0', wrapper_version, ...(probe ? { probe: true } : {}) },
+      });
+      await app.close();
+      expect(r.statusCode).toBe(200);
+      return (db.tables.get(hostsTable) as Array<{ wrapperVersion: string | null; lastCronCheck: string | null }>)[0]!;
+    };
+
+    expect((await run('1.1.12', '1.1.22')).wrapperVersion).toBe('1.1.22');
+    expect((await run(null, '1.1.22')).wrapperVersion).toBe('1.1.22');
+    expect((await run('1.1.22', '1.1.12')).wrapperVersion).toBe('1.1.22');
+    expect((await run('1.1.12', '2025.11.30-1')).wrapperVersion).toBe('1.1.12');
+    const probe = await run('1.1.12', '1.1.22', true);
+    expect(probe.wrapperVersion).toBe('1.1.22');
+    expect(probe.lastCronCheck).toBeNull();
+  });
+
   it('serves a per-host client pin as an exact target', async () => {
     // hosts.client_version_override was write-only before: the admin UI accepted
     // a pin and echoed it back, but no wrapper ever saw it.

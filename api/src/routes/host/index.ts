@@ -163,16 +163,28 @@ export async function registerHostRoutes(app: FastifyInstance, ctx: RouteContext
     );
     const targetWrapper = summary.wrapper_version;
 
-    if (!probe && ownerRuntimeFor(ctx.db)) {
-      await mutateOwnerState(ownerRuntimeFor(ctx.db),{kind:'host.cron.checked',payload:{hostId:host.id,engine},prepare(command){
-        const at=nowIso();stageUpdate(command,'hosts',host.id,{lastCronCheck:at,updatedAt:at});return null;
+    // The caller runs the wrapper version it names. /cron/report only follows a
+    // complete maintenance run, so a host whose engine install fails would stay
+    // on its old cxx version here, and its finished cxx update would look stuck.
+    const wrapperField = ENGINE_HOST_FIELDS[engine].wrapperVersion;
+    const newerWrapper = isNewerWrapper(submittedWrapper, (host as unknown as Record<string, unknown>)[wrapperField]) ? submittedWrapper : null;
+    if ((!probe || newerWrapper) && ownerRuntimeFor(ctx.db)) {
+      await mutateOwnerState(ownerRuntimeFor(ctx.db),{kind:'host.cron.checked',payload:{hostId:host.id,engine,probe,wrapperVersion:newerWrapper},prepare(command){
+        const at=nowIso();
+        const current=command.snapshot.hosts.get(host.id) as unknown as Record<string, unknown>|undefined;
+        const raise=!!current&&isNewerWrapper(newerWrapper,current[wrapperField]);
+        if(probe&&!raise)return null;
+        stageUpdate(command,'hosts',host.id,{...(probe?{}:{lastCronCheck:at}),...(raise?{[wrapperField]:newerWrapper}:{}),updatedAt:at});
+        if(raise)command.write(tx=>persistAuditLog(tx, {hostId:host.id,action:'cron.update_reported',details:JSON.stringify({engine,client:{reported:null},wrapper:{reported:newerWrapper}}),createdAt:at}));
+        return null;
       }});
-    } else if (!probe) {
+    } else if (!probe || newerWrapper) {
       await ctx.db
         .update(hostsTable)
-        .set({ lastCronCheck: nowIso(), updatedAt: nowIso() })
+        .set({ ...(probe ? {} : { lastCronCheck: nowIso() }), ...(newerWrapper ? { [wrapperField]: newerWrapper } : {}), updatedAt: nowIso() })
         .where(eq(hostsTable.id, host.id));
     }
+    if (newerWrapper) wsPublisher.publish('host.updated', { id: host.id, fqdn: host.fqdn, source: 'cron_check' });
 
     if (!summary.auto_update_enabled) {
       return {
@@ -295,6 +307,16 @@ function assertCodexLaneRequest(req: FastifyRequest, host: Host, fleet: FleetEng
 function normalizeLane(value: unknown): 'normal' | null {
   if (typeof value !== 'string') return null;
   return value.toLowerCase().trim() === 'normal' ? 'normal' : null;
+}
+
+/**
+ * Only a release above the stored one counts: a communicator that still runs
+ * the previous binary also asks, and must not lower what the host reported.
+ * Retired shell wrappers carry a date (`2025.11.…`), which is no cxx release.
+ */
+function isNewerWrapper(submitted: string | null, stored: unknown): boolean {
+  if (!submitted || !/^\d{1,3}\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(submitted)) return false;
+  return typeof stored !== 'string' || !stored || compareSemver(submitted, normalizeVersionForCompare(stored)) > 0;
 }
 
 function normalizeVersionForCompare(value: string): string {

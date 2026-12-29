@@ -597,6 +597,9 @@ The shared background coordinator checks both enabled engines, honors the
 fleet/host auto-update policy, verifies wrapper SHA256, and stages Claude with
 `npm install --prefix <private-stage> --global=false <selected-platform-package>@<target>`
 on Linux (the main `@anthropic-ai/claude-code` package remains the macOS path).
+When the disk has too little free space for npm (3 GiB plus reserve, for the stage and
+npm's cache) but enough for the native package (1.5 GiB plus reserve), cxx 1.1.24 and
+later install the native package directly, as on hosts without npm.
 The native installer can resolve the Windows packages
 (`@anthropic-ai/claude-code-win32-<arch>`, member `package/claude.exe`); Windows
 is not a supported platform yet.

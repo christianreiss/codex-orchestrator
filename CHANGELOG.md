@@ -9,6 +9,8 @@
 - **A dead session no longer keeps an account from renewing its sign-in.** A session whose machine had restarted stayed on the books as running, so Iris waited for it and the account could not be used. Only a session that is really there counts now.
 - **"Last known" is gone (app 1.1.6 and console).** Accounts and Overview no longer say how old a reading is. Iris keeps the figures right itself; what you still see is what needs you.
 - **Android: every account shows when its limits come back (app 1.1.5).** Beside the 5-hour and the weekly percentage a small ring fills until the reset, with the time left next to it.
+- **A finished cxx update no longer looks stuck.** Hosts showed "no report for 30 minutes" although the new cxx was running, because a later step of the same night had failed. Iris now takes the version from the host's first contact after the update.
+- **Claude updates fit on small disks (cxx 1.1.24).** With too little space for npm, cxx installs the same Claude program directly, which needs about half the room. Until now such a host stayed on its old Claude version, night after night.
 - **Long-running sessions report a renewed sign-in themselves (cxx 1.1.23).** This also works when the `clx` or `cdx` that started them is long gone. Sessions already running learn it at their next start.
 
 # 2026-12-28
