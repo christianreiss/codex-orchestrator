@@ -1697,6 +1697,18 @@ export class AccountSwitchService {
     };
   }
 
+  /**
+   * `poolView` for a running session: what quota_get answers and the QUOTA/1
+   * notice says, with the facts `GET /auth/accounts` passes too. When its scope
+   * was bound (the advice announces no move the policy will not request yet),
+   * whether it can change accounts while it runs, and whether it runs Mythos.
+   */
+  async sessionPoolView(hostId: number, engine: Engine, leaseId: string | null, accountId: number, warnPercent?: number) {
+    const { boundAt, boundReason, requiresMythos } = leaseId ? await this.boundState(hostId, engine, leaseId) : { boundAt: null, boundReason: null, requiresMythos: false };
+    const live = engine === 'claude' || (!!leaseId && (await this.liveForSession(hostId, engine, leaseId)));
+    return this.poolView(engine, accountId, warnPercent, boundAt, live, boundReason, requiresMythos);
+  }
+
   /** The fleet quota limit (`/admin/quota-mode`), clamped like the auth routes. */
   private async limitPercent(): Promise<number> {
     return (await readQuotaLimits(this.db)).limitPercent;

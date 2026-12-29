@@ -4895,11 +4895,29 @@ account lease.
   gate.
 
 `recommendation` is `{action: continue|switch|pause, account_id, message}`: `pause` only when every
-usable account is at its limit, so one account near its quota does not tell agents to stop. QUOTA/1
-notices in a pool name the other accounts and carry the same recommendation. When an account with
+usable account is at its limit, so one account near its quota does not tell agents to stop. When an account with
 room is left out only because its sign-in is not proven (`proof_gap`), the `pause` message names it, says why and
 names the operator's fix ("ICS has room (49%) but its sign-in needs a check (its access token has expired): an
-operator runs Accounts → ICS → Verify") instead of calling it at its limit.
+operator runs Accounts → ICS → Verify") instead of calling it at its limit. Other accounts with room that cannot
+take the session (paused, sign-in broken, not CVP-verified for a scope that requires Mythos) are listed as "Not
+usable for this session"; "At their limit" names full accounts only.
+
+`quota_get` and the QUOTA/1 notice take it from one call (`AccountSwitchService.sessionPoolView`), with the
+session's own facts as `GET /auth/accounts` does: when its scope was bound (no move is announced that the policy
+will not request yet), whether it can change accounts while it runs, and whether it requires Mythos. The notice
+uses the account's warning threshold, `quota_get` the fleet limit, so between the two only the notice names the
+rest of the pool. In a pool a notice always carries `message`, then one sentence of advice:
+
+| Recommendation | Advice in the notice |
+| --- | --- |
+| `switch`, or `continue` without `account_id` | "Do not stop working because of this account's quota." |
+| `continue` with `account_id`: the session cannot change accounts while it runs | "This session keeps its account until then, so save a continuation checkpoint." (*then*: the next launch) |
+| `pause` | "Save a continuation checkpoint and assess remaining work before more delegation." |
+
+An emulated window that blocks new work (`hard_stop`) says so instead, and on `pause` an emulated window keeps its
+own advice (pause until the reset, ignore, or finish the turn). An account without a reading is shown as "no
+reading". A single account, or a pool that could not be read, gets the advice for this account alone; an unlimited
+account gets no notice.
 
 Admin: `GET /admin/accounts/policy/:engine` and `POST /admin/accounts/policy/:engine` read/patch the policy (POST
 re-evaluates immediately). Both carry `auto_drain` (boolean; *Auto-drain* under *Account drain*): stored as the
@@ -8318,7 +8336,7 @@ Warnings read the raw window figures; the reset-recovery gate adds the account's
 - Policy fields: `unlimited` boolean; `short_warn_percent` and `long_warn_percent` (integer 1–100 or null to disable warnings); `short_auto_resume` and `long_auto_resume` booleans. Defaults: false, 85, 85, true, false respectively. PayG is an explicit account setting, not provider detection. Unlimited bypasses warnings, quota startup blocks and quota-triggered resume; provider billing remains separately configured.
 - `POST /host/agent-sessions/:id/agent-messaging/quota/get` accepts `{}` and the session bridge token. The answer adds an advisory top-level `pace` when the engine's pace is cached ([Quota pace](#quota-pace)). The `cxx-agent` MCP tool `quota_get` uses this route without an account parameter. Account identity comes from `provider_session_id` supplied at lifecycle registration, validated against the authenticated host/engine's live provider lease. Unbound sessions report `account_binding_unknown`.
 - Readings include account, engine, policy, status, short/long windows with percentage, actual duration, source, observation timestamp and reset. Missing is not zero; readings older than ten minutes or past reset are stale. Codex/Grok refreshes retain existing throttles; Claude readings are native statusline reports, plus the server's read of an account whose window reset with nothing newer reported ([Claude usage read after a reset](#claude-usage-read-after-a-reset)). Grok can report weekly or monthly usage; short-window emulation is opt-in and requires weekly evidence.
-- Fresh threshold crossings notify active sessions of the same account once per session/window/reset/severity. QUOTA/1 notices are informational, bound to the current lifecycle, and never wake an offline session.
+- Fresh threshold crossings notify active sessions of the same account once per session/window/reset/severity. QUOTA/1 notices are informational, bound to the current lifecycle, and never wake an offline session. In a pool they carry the pool's recommendation with what happens next (*Claude multiple accounts and live switching*, `recommendation`).
 - A native capacity failure plus a fresh exhausted quota window arms reset recovery when enabled. Overload alone and usage without a failed turn cannot arm it. A known long blocker takes precedence. Unknown scope is left for the operator.
 - Claude with several accounts under the `auto` account policy: the failed turn continues on another account instead, and a recovery waits for the earliest reset in the pool rather than for the account it failed on. See *Provider usage-limit refusals and continuing on another account*. The rules in this section are the single-account case and apply unchanged to Codex, Grok and Kimi Code, to the `manual` policy and to a pool of one usable account.
 - Recovery reuses the Watchdog schedule and native-session executor. It waits at least 60 seconds beyond all known blocking resets, rechecks effective policy and attempts, and stops on task completion, cancel, manual stop, changed native binding or missing transcript. PayG or a disabled policy cancels queued quota recovery. Initial attempt plus at most three retries (5, 15, 30 minutes when no newer reset exists); only persistent hosts start automatically. Stale post-reset readings permit a bounded probe. No replacement session or independent replacement subagent is created.

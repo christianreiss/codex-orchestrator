@@ -21,22 +21,31 @@ export function quotaNoticeId(key: string) {
 export function quotaNoticeSkipped(level: 'warning' | 'limit', pool: PoolRecommendation | null | undefined): boolean {
   return level === 'warning' && pool?.drain_target_percent !== undefined;
 }
+/**
+ * The text of a QUOTA/1 notice. In a pool it carries the pool's recommendation
+ * (`AccountSwitchService.sessionPoolView`, the same as quota_get) whatever its
+ * action: also when pausing is right, the agent reads why no other account can
+ * take the session. Without one (a single account) it advises on this account alone.
+ */
 export function quotaNoticeContent(q: NonNullable<QuotaSnapshot>, w: QuotaWindow, pool?: PoolRecommendation | null) {
   const level = w.used_percent >= 100 ? 'limit' : 'warning';
-  // In a pool, the account's limit is not the agent's limit: name the other
-  // accounts and only advise pausing when the whole pool is exhausted.
+  const head = `QUOTA/1 ${level}: ${q.engine} account ${q.account_label}; ${w.source === 'emulated' ? 'emulated ' : ''}${w.kind} window ${Math.round(w.used_percent * 10) / 10}% used. Reset ${w.resets_at}; observed ${w.observed_at}.${pool ? ` ${pool.message}` : ''}`;
+  // In a pool, the account's limit is not the agent's limit, unless the session cannot leave the account:
+  // `continue` naming an account is a session without live switching (`poolRecommendation`).
   if (pool && pool.action !== 'pause') {
     const advice = w.source === 'emulated' && w.action === 'hard_stop'
       ? "This account's local budget blocks new managed work; switch accounts to continue."
-      : "Do not stop working because of this account's quota.";
-    return `QUOTA/1 ${level}: ${q.engine} account ${q.account_label}; ${w.source === 'emulated' ? 'emulated ' : ''}${w.kind} window ${Math.round(w.used_percent * 10) / 10}% used. Reset ${w.resets_at}; observed ${w.observed_at}. ${pool.message} ${advice} Use account_status for the pool and quota_get for current policy.`;
+      : pool.action === 'continue' && pool.account_id !== null
+        ? 'This session keeps its account until then, so save a continuation checkpoint.'
+        : "Do not stop working because of this account's quota.";
+    return `${head} ${advice} Use account_status for the pool and quota_get for current policy.`;
   }
   const recommendation = w.source === 'emulated'
     ? w.action === 'suggest_ignore' ? 'Continue working; ignore this local budget recommendation.'
       : w.action === 'hard_stop' ? 'Finish the current turn; new managed work is blocked until reset.'
       : 'Pause before more work until the reset.'
     : 'Save a continuation checkpoint and assess remaining work before more delegation.';
-  return `QUOTA/1 ${level}: ${q.engine} account ${q.account_label}; ${w.source === 'emulated' ? 'emulated ' : ''}${w.kind} window ${Math.round(w.used_percent * 10) / 10}% used. Reset ${w.resets_at}; observed ${w.observed_at}. ${recommendation} This notice does not pause work. Use quota_get for current policy.`;
+  return `${head} ${recommendation} This notice does not pause work. Use ${pool ? 'account_status for the pool and ' : ''}quota_get for current policy.`;
 }
 
 export function startQuotaWorker(app: FastifyInstance, db: Database, _env: Env, _keyring: Keyring) {
