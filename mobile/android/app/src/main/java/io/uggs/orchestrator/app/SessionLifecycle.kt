@@ -37,14 +37,14 @@ class SessionLifecycle(private val context: Context, private val graph: AppGraph
         scope.launch {
             combine(graph.session, started) { session, inFront -> session to inFront }.distinctUntilChanged().collect { (session, inFront) ->
                 if (session == null) return@collect
-                if (inFront) session.foreground() else session.background()
+                if (inFront) { session.foreground(); graph.calls.look() } else session.background()
             }
         }
         scope.launch {
             @OptIn(ExperimentalCoroutinesApi::class)
             graph.session.collectLatest { session ->
                 // Signed out or revoked: every notification of the pairing goes (AN5).
-                if (session == null) { NotificationPresenter.reconcile(context); return@collectLatest }
+                if (session == null) { graph.calls.hangUp(); NotificationPresenter.reconcile(context); return@collectLatest }
                 NotificationSync.start(context, graph, session)
                 launch {
                     // The pairing's Firebase project first; a changed configuration on `/me` re-registers.

@@ -1,6 +1,11 @@
 package io.uggs.orchestrator.app
 
 import android.content.Context
+import io.uggs.orchestrator.call.AndroidCallPlatform
+import io.uggs.orchestrator.call.CallController
+import io.uggs.orchestrator.call.CallPlatform
+import io.uggs.orchestrator.call.CallSound
+import io.uggs.orchestrator.call.DeviceCallSound
 import io.uggs.orchestrator.core.live.ConnectivityNetworkMonitor
 import io.uggs.orchestrator.core.live.NetworkMonitor
 import io.uggs.orchestrator.core.network.HttpClientFactory
@@ -99,6 +104,11 @@ class AppGraph(
     suspend fun inspectTrust(server: String): ServerTrust? = UserCaTrust.inspect(http, server)
     /** A new microphone recorder for one dictation clip. */
     fun recorder(): AudioRecorder = recorderFactory?.invoke(app) ?: MediaAudioRecorder(app)
+    private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** The call of an agent, if one rings or runs (docs/calls.md). One per device, whatever page is open. */
+    val calls: CallController by lazy {
+        CallController(main, clock, { session.value?.api }, { callSoundFactory?.invoke() ?: DeviceCallSound() }, callPlatformFactory?.invoke(app) ?: AndroidCallPlatform(app) { calls })
+    }
     /** The process-wide unread ledger (pushes and the agents read share it), in the 0.10.2 `unread-replies` file. */
     val unread by lazy { UnreadLedger(PrefsStore(app, UnreadLedger.PREFERENCES)) { sessionState.value?.connection?.unreadScope } }
 
@@ -211,6 +221,7 @@ class AppGraph(
     fun close() {
         synchronized(this) { sessionState.value.also { sessionState.value = null } }?.close()
         scope.cancel()
+        main.cancel()
         if (networkMonitor.isInitialized()) networkMonitor.value.close()
     }
 
@@ -232,6 +243,9 @@ class AppGraph(
         @Volatile var dictationFactory: ((Context) -> DictationRepository)? = null
         /** Swapped by instrumentation tests: record without a microphone. */
         @Volatile var recorderFactory: ((Context) -> AudioRecorder)? = null
+        /** Swapped by instrumentation tests: a call without a microphone, a loudspeaker or Telecom. */
+        @Volatile var callSoundFactory: (() -> CallSound)? = null
+        @Volatile var callPlatformFactory: ((Context) -> CallPlatform)? = null
         const val FLAGS = "app-flags"
         const val DOWNLOADS = "chat-downloads"
         const val REVOKE_TIMEOUT_MS = 10_000L

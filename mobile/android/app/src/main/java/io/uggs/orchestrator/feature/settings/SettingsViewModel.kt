@@ -68,6 +68,8 @@ data class SettingsUiState(
     val notificationsOn: Boolean = true,
     val notificationsAction: ActionState = ActionState.Idle,
     val push: PushState = PushState.NotConfigured,
+    /** The server lets agents call this device. */
+    val calls: Boolean = false,
     val appearance: Appearance = Appearance.System,
     val dictation: DictationAvailability = DictationAvailability.Unknown,
     val dictationTesting: Boolean = false,
@@ -108,6 +110,7 @@ class SettingsViewModel(private val app: AppGraph, private val session: SessionG
             notificationsOn = l.pending ?: data?.notifications ?: true,
             notificationsAction = l.action,
             push = push,
+            calls = (data?.callsProtocol ?: 0) >= 1 && data?.can(Capability.PORTAL_MANAGE) == true,
             appearance = appearance,
             dictation = dictation,
             dictationTesting = l.testing,

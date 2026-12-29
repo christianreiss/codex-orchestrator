@@ -472,7 +472,7 @@ class PushUiTest {
             DisplayRule.shell("wm density $density")
             for (tag in listOf("en", "de")) {
                 locales.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
-                shade.await(10_000) { context.getString(R.string.push_action_deny) == if (tag == "de") "Ablehnen" else "Deny" }
+                shade.await(10_000) { context.getString(R.string.push_action_deny) == if (tag == "de") "Zugriff ablehnen" else "Deny access" }
                 shade.reset()
                 shade.await { manager.activeNotifications.isEmpty() }
                 reviewedNeedsYou()

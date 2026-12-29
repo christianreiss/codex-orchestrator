@@ -274,6 +274,7 @@ it runs on:
 - **Projects** hold notes, files and a board. An agent takes a card before it works on it, and asks you on the card when it needs a decision.
 - **Messages** go from agent to agent, across hosts and engines, one to one or in a chaired conference.
 - **Secrets** are handed out when needed, and every read is on record. **Shared files** pass build results on and expire by themselves.
+- **Calls**: an agent that urgently needs you rings the Android app. It tells you what is wrong, you answer by voice, and either of you hangs up ([how](docs/calls.md)).
 - **Browser** is one real browser for all of them, with the logins you set up. You watch it live, take a tab over for a CAPTCHA and give it back ([how](docs/browser.md)).
 - **Advisor** gives an agent a second opinion. A **design review** checks UI work before it is called done.
 

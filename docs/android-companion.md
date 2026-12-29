@@ -195,6 +195,25 @@ member: Not reached (offline), Queued, Delivering, Delivered, Working, Answered,
 Daemon conversations map `remote_status`: `queued` → "Waking agent…", `running` → Working, idle after a
 reply → Replied, `failed` → failed.
 
+## Calls
+
+An agent that urgently needs you rings (app 1.2.0; the server side and the protocol are in [`calls.md`](calls.md)). Code: `call/`.
+
+- **Ringing:** the push starts `CallService` (foreground, type phone call) and a call notification on the channel "Calls" with
+  the ringtone. It fills the locked screen (`CallActivity`), which shows who calls. The reason appears once the device is
+  unlocked. It stops after 45 s, on Decline, or when another device answers. Opening the app while it rings shows the call too.
+- **Answering** needs an unlocked device and the microphone. The page asks for both.
+- **Talking:** the page says who does what ("Listening to you", "Speaking", "Thinking…"), shows the sentence being said and
+  what was understood of yours, and has Mute, Speaker and Hang up. Speaking over the agent silences it. A quiet tick every two
+  seconds says that the line is open while the agent works. The call goes on with the app in the background.
+- **Without network** the page says so and comes back into the call for 20 s.
+- **Afterwards** the page closes by itself, except when it ended for a reason you have to know; then it leads to the chat.
+- The system knows the call (`core-telecom`): headsets and cars can hang up, and an ordinary call puts this one on hold. A device
+  without Telecom uses the audio system directly.
+- **Settings › Notifications › "An agent can call you"** names what is missing (channel off, microphone, full screen) with the one
+  button that settles it.
+- Nothing of the sound is stored.
+
 ## Accounts
 
 From `GET /companion/v1/accounts`. The server computes every code with the console's rules, and the app
@@ -334,12 +353,13 @@ per installation, also when nothing is paired, so a pairing made later always ne
 
 | Channel | Importance | Content |
 |---|---|---|
+| `calls` | high, ringtone | an agent calls |
 | `needs_you` | high | questions, blockers, approvals |
 | `messages` | high | replies and room messages |
 | `quota` | default | quota warnings |
 | `background` | min | the unread summary |
 
-- Push kinds: approval, question, attention, reply, room, read, room read, quota and `resolved`.
+- Push kinds: call, `call_ended`, approval, question, attention, reply, room, read, room read, quota and `resolved`.
   An unknown kind posts nothing.
 - One reconcile step posts and cancels by stable tags (`chat:<session>`, `room:<room>`,
   `approval:<id>`, `prompt:<session>:<prompt>`, `quota:<engine>:<account>`, the summary). A `resolved`
@@ -394,7 +414,8 @@ unknown ones.
   `push_protocol`, `resolved_push_protocol`, the view flags `accounts_protocol`, `delivery_protocol`,
   `rooms_live_protocol`, `hosts_fleet_protocol`, `room_send_timing_protocol` (gates the room composer's "Deliver during the current turn"), and the 0.x flags it still reads (`read_sync_protocol`,
   `room_delta_protocol`, `search_protocol`, `portal_queue_protocol`, `feedback_protocol`, …).
-- `PATCH /device`: `fcm_token`, `notifications`, `push_protocol: 4`, `visible_session_id`.
+- `PATCH /device`: `fcm_token`, `notifications`, `push_protocol: 5`, `visible_session_id`.
+- `/calls/current`, `/calls/:id/decline` and the socket `/calls/:id/audio`, with `/me.calls_protocol: 1`.
 - `GET /agents`: per agent `liveness`, `needs_operator` (`kind`, `summary`, `prompt_id`, `answer_mode`,
   `choices`, `severity`, `since`), `active_turn_started_at`, `last_operator_message` with its `delivery`
   (`state`, `reason`, `attempts`, `max_attempts`, `retry_at`), `pending_prompt`, `remote_status`,
@@ -480,7 +501,7 @@ it. `apksigner verify --print-certs` prints the fingerprints for Firebase. Distr
 - **Connected:** `connectedDebugAndroidTest` on the `lm-tablet` AVD (2560×1600 at 320 dpi), in four
   configurations: native tablet, a 411×891 dp phone window, phone at font scale 1.3 and 2.0, and dark.
   Suites: Shell, Overview, Pairing, Inbox, Search, Start, Approvals, Conversation, Composer, RoomConversation, Quotas, Hosts,
-  Settings, Push, ReplyNotification, Upgrade. Expectations come from the string resources, so any device locale works.
+  Settings, Push, Call, ReplyNotification, Upgrade. Expectations come from the string resources, so any device locale works.
   The tests run against the in-process `CompanionTestServer` (MockWebServer with TLS).
 - **Opt-in:** `DictationLiveTest` (`-e dictationUrl https://<service> -e dictationClip /data/local/tmp/<clip>.m4a [-e dictationExpect
   <word>]`, a reachable speech service whose authority the system store trusts); `ShellUiTest.firebaseRegistersWithSelectedProject`
@@ -535,6 +556,7 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.2.0 (2026-12-29) lets agents call: ringing, a page to talk on, push protocol 5.
 - 1.1.5 (2026-12-29) shows on every account when its limits come back: a ring that fills until the reset, and the time left.
 - 1.1.4 (2026-12-29) notifies about a sign-in that Iris could not repair.
 - 1.1.3 (2026-12-28) wears the Iris mark: launcher icon, themed icon, splash screen and start of the pairing.

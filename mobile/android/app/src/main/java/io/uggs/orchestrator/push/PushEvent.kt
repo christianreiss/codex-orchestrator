@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.push
 
+import io.uggs.orchestrator.call.AgentCall
 import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.time.epochMillis
 import io.uggs.orchestrator.domain.ConversationPush
@@ -133,6 +134,12 @@ sealed interface PushEvent {
         val resolvedAt: String?,
     ) : PushEvent
 
+    /** An agent calls (protocol 5): the device rings until [AgentCall.expiresAt]. */
+    data class Call(override val notificationId: String, val call: AgentCall) : PushEvent
+
+    /** That call is over, or another device took it: stop ringing. */
+    data class CallEnded(override val notificationId: String, val callId: String, val reason: String?) : PushEvent
+
     /** Anything this app does not know or cannot read. Posts nothing. */
     data class Unknown(val kind: String?) : PushEvent {
         override val notificationId: String? get() = null
@@ -163,6 +170,8 @@ sealed interface PushEvent {
                 "quota_reset" -> quotaReset(id, data)
                 "account_login" -> accountLogin(id, data)
                 "resolved" -> resolved(id, data)
+                "call" -> call(id, data)
+                "call_ended" -> data.field("call_id", 64)?.let { CallEnded(id, it, data.field("reason", 40)) }
                 else -> null
             } ?: Unknown(kind)
         }
@@ -216,6 +225,13 @@ sealed interface PushEvent {
             val account = data.field("account_id") ?: data.field("target_id") ?: return null
             val engine = data.field("engine", 20)?.takeIf { it in setOf("codex", "claude", "grok", "kimi") } ?: return null
             return AccountLogin(id, engine, account, data.field("account_label", 200), compactSummary(data["summary"]))
+        }
+
+        private fun call(id: String, data: Map<String, String>): Call? {
+            val call = data.field("call_id", 64) ?: return null
+            val agent = data.field("agent_name", 200) ?: return null
+            val chat = data.field("target_id") ?: return null
+            return Call(id, AgentCall(call, agent, data.field("engine", 40)?.lowercase(), data.field("reason", 200).orEmpty(), chat, epochMillis(data.field("expires_at", 64))))
         }
 
         private fun resolved(id: String, data: Map<String, String>): Resolved? {

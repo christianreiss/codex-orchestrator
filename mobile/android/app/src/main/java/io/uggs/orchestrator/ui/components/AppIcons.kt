@@ -54,6 +54,10 @@ object AppIcons {
     val Mic: ImageVector = Lucide.Mic
     val MicOff: ImageVector = Lucide.MicOff
     val About: ImageVector = Lucide.Info
+    val Call: ImageVector = Lucide.Phone
+    val HangUp: ImageVector = Lucide.PhoneOff
+    val Loudspeaker: ImageVector = Lucide.Volume2
+    val Earpiece: ImageVector = Lucide.Ear
     val Scan: ImageVector = Lucide.ScanQrCode
     val Keyboard: ImageVector = Lucide.Keyboard
     val Terminal: ImageVector = Lucide.SquareTerminal

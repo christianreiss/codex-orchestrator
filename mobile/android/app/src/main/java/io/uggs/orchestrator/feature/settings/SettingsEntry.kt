@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionGraph
+import io.uggs.orchestrator.call.CallSettingsRow
 import io.uggs.orchestrator.data.dictation.DictationAvailability
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.push.PushState
@@ -293,6 +294,10 @@ private fun NotificationsSection(state: SettingsUiState, health: NotificationHea
                 StatusWord(word, tone, maxLines = Int.MAX_VALUE)
                 if (!health.allowed) PrimaryButton(onAllow, Modifier.testTag("settings-allow-notifications")) { Text(stringResource(R.string.settings_notifications_allow)) }
             }
+        }
+        if (state.calls) {
+            RowDivider()
+            CallSettingsRow(state.notificationsOn && health.allowed)
         }
         RowDivider()
         PanelRow(stringResource(R.string.settings_channels), Modifier.testTag("settings-channels"), supporting = stringResource(R.string.settings_channels_body), onClick = onChannels,

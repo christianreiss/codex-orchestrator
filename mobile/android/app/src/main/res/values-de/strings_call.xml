@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calls of agents (call/). -->
+<resources>
+    <string name="call_channel">Anrufe</string>
+    <string name="call_channel_desc">Ein Agent, der dich dringend braucht, klingelt</string>
+    <string name="call_title">%1$s ruft an</string>
+    <string name="call_rings">Ein Agent braucht dich dringend</string>
+    <string name="call_connecting">Verbinde…</string>
+    <string name="call_listening">Hört dir zu</string>
+    <string name="call_speaking">Spricht</string>
+    <string name="call_working">Denkt nach…</string>
+    <string name="call_reconnecting">Keine Verbindung, neuer Versuch…</string>
+    <string name="call_muted">Du bist stumm</string>
+    <string name="call_ended">Anruf beendet</string>
+    <string name="call_you">Du</string>
+
+    <string name="call_answer">Annehmen</string>
+    <string name="call_decline">Ablehnen</string>
+    <string name="call_hang_up">Auflegen</string>
+    <string name="call_mute">Stumm</string>
+    <string name="call_unmute">Stumm aus</string>
+    <string name="call_speaker_on">Lautsprecher</string>
+    <string name="call_speaker_off">Lautsprecher aus</string>
+    <string name="call_open_chat">Chat öffnen</string>
+    <string name="call_close">Schließen</string>
+
+    <string name="call_microphone_title">Das Mikrofon ist gesperrt</string>
+    <string name="call_microphone_body">Erlaube Iris das Mikrofon, um anzunehmen. Die Frage wartet auch im Chat auf dich.</string>
+    <string name="call_microphone_allow">Einstellungen öffnen</string>
+
+    <string name="call_end_missed">Verpasst. Die Frage wartet im Chat.</string>
+    <string name="call_end_declined">Abgelehnt. Die Frage wartet im Chat.</string>
+    <string name="call_end_elsewhere">Auf einem anderen Gerät angenommen</string>
+    <string name="call_end_agent">Der Agent hat aufgelegt</string>
+    <string name="call_end_silent">Der Agent hat sich nicht mehr gemeldet. Es geht im Chat weiter.</string>
+    <string name="call_end_lost">Die Verbindung ist abgerissen. Es geht im Chat weiter.</string>
+    <string name="call_end_long">Die längste Dauer für einen Anruf ist erreicht. Es geht im Chat weiter.</string>
+    <string name="call_end_voice">Sprechen geht auf dem Server gerade nicht. Es geht im Chat weiter.</string>
+    <string name="call_end_stopped">Der Server hat den Anruf beendet. Es geht im Chat weiter.</string>
+
+    <string name="call_settings_row">Ein Agent kann dich anrufen</string>
+    <string name="call_settings_ready">Bereit. „Nicht stören“ gilt.</string>
+    <string name="call_settings_no_notifications">Nicht, solange Benachrichtigungen gesperrt oder aus sind</string>
+    <string name="call_settings_channel">Die Benachrichtigungsart „Anrufe“ ist aus</string>
+    <string name="call_settings_microphone">Das Mikrofon ist noch nicht erlaubt</string>
+    <string name="call_settings_full_screen">Anrufe können den Sperrbildschirm nicht füllen</string>
+    <string name="call_settings_allow">Erlauben</string>
+</resources>

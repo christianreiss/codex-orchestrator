@@ -14,10 +14,10 @@ const target = join(root, "mobile/android/app/src/main/java/io/uggs/orchestrator
 
 const ICONS = [
   "arrow-up", "bell", "bell-off", "camera", "check", "check-check", "chevron-down", "chevron-left", "chevron-right", "chevron-up",
-  "circle-alert", "circle-arrow-up", "circle-check", "circle-stop", "circle-x", "clock", "cloud-off", "copy", "ellipsis", "external-link",
+  "circle-alert", "circle-arrow-up", "circle-check", "circle-stop", "circle-x", "clock", "cloud-off", "copy", "ear", "ellipsis", "external-link",
   "file-text", "hash", "house", "images", "info", "keyboard", "list-filter", "lock", "lock-open", "megaphone", "messages-square", "mic",
-  "mic-off", "moon", "plus", "radio-tower", "refresh-cw", "reply", "scan-qr-code", "search", "server", "settings", "square-terminal",
-  "undo-2", "user-round", "user-round-cog", "users", "x",
+  "mic-off", "moon", "phone", "phone-off", "plus", "radio-tower", "refresh-cw", "reply", "scan-qr-code", "search", "server", "settings", "square-terminal",
+  "undo-2", "user-round", "user-round-cog", "users", "volume-2", "x",
 ];
 /** Mirrored in right-to-left layouts: they point along the reading direction. */
 const MIRRORED = new Set(["chevron-left", "chevron-right", "external-link", "reply", "undo-2"]);

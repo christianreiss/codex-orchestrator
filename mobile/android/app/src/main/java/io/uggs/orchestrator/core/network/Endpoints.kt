@@ -19,6 +19,8 @@ object Endpoints {
     const val DEVICE = "/device"
     const val WS = "/ws"
     const val FEEDBACK = "/feedback"
+    /** Calls of agents: `/current`, `/{id}/decline` and the socket `/{id}/audio`. */
+    const val CALLS = "/calls"
 
     const val AGENTS = "/agents"
     fun events(session: String, after: Long? = null, tail: Boolean = false): String =

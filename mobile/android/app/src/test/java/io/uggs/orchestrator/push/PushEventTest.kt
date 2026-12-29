@@ -28,6 +28,20 @@ class PushEventTest {
         assertTrue(PushEvent.parse(data("approval", "target_id" to "x"), device) is PushEvent.Unknown)
     }
 
+    @Test fun aCallNamesWhoCallsAndWhy() {
+        val event = PushEvent.parse(data("call", "call_id" to "c1", "agent_name" to "Karlotta", "engine" to "Claude", "reason" to "Database is down",
+            "expires_at" to "2026-12-29T18:00:45Z"), device) as PushEvent.Call
+        assertEquals("c1", event.call.id)
+        assertEquals("Karlotta", event.call.agentName)
+        assertEquals("claude", event.call.engine)
+        assertEquals("Database is down", event.call.reason)
+        assertEquals(session, event.call.conversation)
+        assertEquals(java.time.Instant.parse("2026-12-29T18:00:45Z").toEpochMilli(), event.call.expiresAt)
+        assertTrue(PushEvent.parse(data("call", "agent_name" to "Karlotta"), device) is PushEvent.Unknown)
+        val over = PushEvent.parse(data("call_ended", "call_id" to "c1", "reason" to "answered_elsewhere"), device) as PushEvent.CallEnded
+        assertEquals("c1" to "answered_elsewhere", over.callId to over.reason)
+    }
+
     @Test fun questionChoicesUseTheOptionIdsAndNeverMoreThanThree() {
         val options = """[{"id":"yes-value","label":"Yes"},{"id":"no-value","label":"No"}]"""
         val event = PushEvent.parse(data("question", "conversation_key" to "agent:$session", "agent_name" to "Liliana", "prompt_id" to "p1",

@@ -4,6 +4,16 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <!-- Calls of agents (docs/calls.md): ring over the locked screen, talk with the app in the background. -->
+  <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
   <application android:name=".app.OrchestratorApp" android:allowBackup="false" android:fullBackupContent="false"
     android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:enableOnBackInvokedCallback="true" android:theme="@style/AppTheme">
@@ -31,6 +41,8 @@
     <activity-alias android:name=".MainActivity" android:targetActivity=".app.MainActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity-alias>
+    <activity android:name=".call.CallActivity" android:exported="false" android:launchMode="singleInstance" android:excludeFromRecents="true" android:taskAffinity="io.uggs.orchestrator.call" android:theme="@style/AppTheme" android:screenOrientation="unspecified" tools:ignore="DiscouragedApi" />
+    <service android:name=".call.CallService" android:exported="false" android:foregroundServiceType="phoneCall|microphone" />
     <!-- Push placeholders (AN5 owns push/** and these two entries). -->
     <receiver android:name=".push.NotificationActionReceiver" android:exported="false" />
     <service android:name=".push.FirebaseService" android:exported="false">

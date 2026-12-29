@@ -94,6 +94,9 @@ object NotificationPresenter {
         val journal = journal(context)
         when (val event = PushEvent.parse(data, connection.deviceId)) {
             is PushEvent.Unknown -> Unit
+            // The device's own channel settings and "do not disturb" decide what a call may do, not the reply switch.
+            is PushEvent.Call -> OrchestratorApp.from(context).graph.calls.ring(event.call)
+            is PushEvent.CallEnded -> OrchestratorApp.from(context).graph.calls.over(event.callId, event.reason)
             is PushEvent.Reply -> reply(env, journal, scope, event, data.containsKey("event_cursor"))
             is PushEvent.Read -> if (env.ledger.observeSharedRead(connection, event.sessionId, event.cursor)) reconcile(env)
             is PushEvent.Room -> room(env, journal, scope, event)

@@ -54,6 +54,17 @@ A message shows how far it got: queued, delivered, read. Until it is delivered y
 
 The page's address names the open conversation, so you can bookmark it or send it to a colleague.
 
+## When an agent calls
+
+An agent that urgently needs you can ring the Android app (1.2.0 or newer) and talk. It may do so only when waiting does damage: something is down, a maintenance window is running, or a step that cannot be undone has to happen now. One agent calls at most once in ten minutes.
+
+- **Answer** on the unlocked phone. The agent says what is wrong; you just speak. Speak over it and it falls silent.
+- It takes a few seconds to answer, like on a radio. **Thinking…** means that it works on it and the line stays open.
+- Either of you hangs up. What was said then stands in the agent's chat as text. The sound is not kept.
+- **Do not answer or decline**, and the question waits in the agent's chat. "Do not disturb" on the phone applies.
+
+Turn it off under **Settings → Agents → Calls from agents**. The app's Settings say what is missing if calls do not reach you.
+
 ## Start an agent
 
 **Start agent** needs a host, an engine and an instruction. The host must have [remote starts](hosts) switched on. *More options* has three rare ones:

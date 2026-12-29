@@ -122,8 +122,13 @@ class ApiClient(
     }
 
     /** The native live socket (`GET /companion/v1/ws`, Bearer). */
-    fun webSocket(listener: WebSocketListener): WebSocket =
-        http.newWebSocket(Request.Builder().url(base + Endpoints.WS).apply { token?.let { header("Authorization", "Bearer $it") } }.build(), listener)
+    fun webSocket(listener: WebSocketListener): WebSocket = socket(http, Endpoints.WS, listener)
+
+    /** The socket of a call. A network that is gone has to show within seconds, so it is asked all the time. */
+    fun callSocket(path: String, listener: WebSocketListener): WebSocket = socket(http.newBuilder().pingInterval(CALL_PING_SECONDS, TimeUnit.SECONDS).build(), path, listener)
+
+    private fun socket(client: OkHttpClient, path: String, listener: WebSocketListener): WebSocket =
+        client.newWebSocket(Request.Builder().url(base + path).apply { token?.let { header("Authorization", "Bearer $it") } }.build(), listener)
 
     private fun request(path: String, method: String, body: String?, idempotencyKey: String?): Request {
         require(path.startsWith("/")) { "relative companion path expected" }
@@ -172,6 +177,7 @@ class ApiClient(
     }
 
     companion object {
+        private const val CALL_PING_SECONDS = 4L
         private val JSON = "application/json".toMediaType()
 
         fun transportError(e: IOException): AppError = when (e) {

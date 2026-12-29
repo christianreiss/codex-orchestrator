@@ -40,6 +40,8 @@ data class Me(
     @SerialName("portal_queue_protocol") val portalQueueProtocol: Int = 0,
     /** 1: `/accounts` carries the drain and reserve fields and the account write routes exist. */
     @SerialName("account_actions_protocol") val accountActionsProtocol: Int = 0,
+    /** Agents can call this device (docs/calls.md). */
+    @SerialName("calls_protocol") val callsProtocol: Int = 0,
     /** The speech-to-text service this server offers (https); absent or blank: no dictation, the microphone is hidden. */
     @SerialName("dictation_url") val dictationUrl: String? = null,
 ) {

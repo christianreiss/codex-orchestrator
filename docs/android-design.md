@@ -49,6 +49,7 @@ One word per thing, in every user-visible string of both locales. German uses th
 | turn; Deliver during the current turn; · now | Turn; Noch im laufenden Turn zustellen; · sofort | one agent turn, and a room question shown to a busy agent at its next step instead of after that turn (`chat_deliver_now`, recipients menu, only with `room_send_timing_protocol`) |
 | All messages · When I'm asked or mentioned · Off | Alle Nachrichten · Wenn ich gefragt oder erwähnt werde · Aus | the three room notification modes (one string set, `inbox_mode_*`) |
 | sign-in; Sign in | Anmeldung; Melde dich … an | a provider account's credentials (Accounts) |
+| call; Answer · Decline · Hang up | Anruf; Annehmen · Ablehnen · Auflegen | an agent rings and talks ("phone" and "Telefon" stay banned: it is this device) |
 | console | Konsole | the web console |
 | pairing, pair | Kopplung, koppeln | linking this device to Iris |
 | device | Gerät | this phone or tablet |
@@ -237,6 +238,7 @@ The parts of each page, top to bottom, as on the console:
 | Agents | search and filter · Needs you · Working · Ready · Recent (folded) |
 | A chat | bar with face, name and what it does now, info button, menu · timeline · the open question above the field · the field |
 | Accounts | all engines in one list · per account its name, one large percentage (its fuller window), one 10 dp bar, what it does · an account's sheet with drain and pause as buttons |
+| A call | face, name, one line with what the agent does and the time · the reason · the sentence being said and one's own · Mute and Speaker, below them Hang up over the whole width, which never moves |
 | Hosts | one sentence · search and filter · the open window of all hosts · Offline and Online, a group with something to do first · a host's page: state, agents there, access, facts |
 | Settings | who is signed in · notifications · appearance · dictation · this device · help and about · sign out |
 | Start agent | host · engine · instruction · more options (folder, plan first) |

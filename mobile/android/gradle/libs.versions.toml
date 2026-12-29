@@ -10,6 +10,8 @@ activity = "1.13.0"
 lifecycle = "2.10.0"
 core = "1.18.0"
 core-splashscreen = "1.2.0"
+# 1.1.0 needs compileSdk 36.1.
+core-telecom = "1.0.1"
 navigation = "2.9.8"
 work = "2.11.2"
 okhttp = "5.3.2"
@@ -35,6 +37,7 @@ androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-
 androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "core-splashscreen" }
+androidx-core-telecom = { module = "androidx.core:core-telecom", version.ref = "core-telecom" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }

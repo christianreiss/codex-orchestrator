@@ -3,6 +3,8 @@ package io.uggs.orchestrator.push
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
+import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.core.app.NotificationCompat
 import io.uggs.orchestrator.R
@@ -10,17 +12,18 @@ import io.uggs.orchestrator.core.store.KeyValueStore
 import io.uggs.orchestrator.core.store.PrefsStore
 
 /**
- * The four channels of app 1.0: `needs_you` (questions, blockers, approvals; high),
+ * The channels: `calls` (an agent rings; high, with the ringtone), `needs_you` (questions, blockers, approvals; high),
  * `messages` (replies and rooms; high), `quota` (default) and `background` (the silent unread counter and
  * background sending; min). On the first 1.0 start the six 0.x channels are deleted once (Android also
  * removes their notifications), so their per-channel settings do not linger; a flag records it.
  */
 object NotificationChannels {
+    const val CALLS = "calls"
     const val NEEDS_YOU = "needs_you"
     const val MESSAGES = "messages"
     const val QUOTA = "quota"
     const val BACKGROUND = "background"
-    val ALL = listOf(NEEDS_YOU, MESSAGES, QUOTA, BACKGROUND)
+    val ALL = listOf(CALLS, NEEDS_YOU, MESSAGES, QUOTA, BACKGROUND)
 
     /** The 0.10.2 channel ids (`PushService.kt`), deleted once. */
     val LEGACY = listOf("approvals", "agents", "agent-replies", "unread-replies", "quota-warnings", "rooms")
@@ -31,8 +34,9 @@ object NotificationChannels {
 
     @Volatile private var ensured = false
 
-    /** The small icon of a channel's notifications (message, shield, gauge, app). */
+    /** The small icon of a channel's notifications (receiver, message, shield, gauge, app). */
     @DrawableRes fun icon(channel: String): Int = when (channel) {
+        CALLS -> R.drawable.ic_notification_call
         NEEDS_YOU -> R.drawable.ic_notification_shield
         MESSAGES -> R.drawable.ic_notification_message
         QUOTA -> R.drawable.ic_notification_gauge
@@ -52,6 +56,13 @@ object NotificationChannels {
             flags.edit { putBoolean(LEGACY_DELETED, true) }
         }
         if (ensured && manager.getNotificationChannel(BACKGROUND) != null) return
+        manager.createNotificationChannel(NotificationChannel(CALLS, context.getString(R.string.call_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = context.getString(R.string.call_channel_desc)
+            setSound(Settings.System.DEFAULT_RINGTONE_URI, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 900, 700)
+            setShowBadge(false)
+        })
         manager.createNotificationChannel(NotificationChannel(NEEDS_YOU, context.getString(R.string.push_channel_needs_you), NotificationManager.IMPORTANCE_HIGH).apply {
             description = context.getString(R.string.push_channel_needs_you_desc)
             // A pending approval, question or blocker alone also puts a dot on the launcher icon.
