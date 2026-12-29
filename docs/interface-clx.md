@@ -4414,7 +4414,9 @@ with `agent_task_result`. Lost responses never trigger work replay.
 Receiver health distinguishes transport `ready` from `immediate_admission`:
 `available` means budget remains (other native and receipt gates still apply),
 `budget_exhausted` means the conservative busy-spell slot is spent or awaits a
-proven idle boundary, `unsupported` means no negotiated native insertion, and
+proven idle boundary, `coordination_only` means the slot is spent and only
+[later coordination](agent-messaging-timing.md#later-coordination-of-a-busy-turn) can
+still be inserted, `unsupported` means no negotiated native insertion, and
 `after_turn_only` describes Kimi's hook lane. Check `immediate_next_action`.
 During active work, `agent_wait(conversation_id)` reads known-conversation
 coordination without finishing the accepted task. Otherwise yield at a natural

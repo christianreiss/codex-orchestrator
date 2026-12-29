@@ -58,6 +58,7 @@ export async function registerAgentReceiverRoutes(app: FastifyInstance, ctx: Rou
             native_session_id: z.string().min(1).max(255),
             capabilities: z.object({
               delivery_timing_v1: z.boolean().optional(), immediate_claim_notice_v1: z.boolean().optional(),
+              immediate_coordination_v1: z.boolean().optional(),
               queue_delivery_v1: z.boolean().optional(), peer_batch_v1: z.boolean().optional(), claim_gate_v1: z.boolean().optional(),
             }).strict().optional(),
           })
@@ -65,8 +66,8 @@ export async function registerAgentReceiverRoutes(app: FastifyInstance, ctx: Rou
           .parse(req.body),
       );
     if (op === 'claim') {
-      const body = z.object({ generation, source, claim_id: z.guid(), informational_only: z.boolean().optional(), immediate_only: z.boolean().optional() }).strict().parse(req.body);
-      const claim = () => service.claim(id, token, body.generation, body.source, body.claim_id, body.informational_only, body.immediate_only);
+      const body = z.object({ generation, source, claim_id: z.guid(), informational_only: z.boolean().optional(), immediate_only: z.boolean().optional(), coordination_only: z.boolean().optional() }).strict().parse(req.body);
+      const claim = () => service.claim(id, token, body.generation, body.source, body.claim_id, body.informational_only, body.immediate_only, body.coordination_only);
       const wake = armWake(wakesReceiver(id));
       let result: Awaited<ReturnType<typeof claim>>;
       try {

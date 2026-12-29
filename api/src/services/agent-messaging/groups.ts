@@ -388,9 +388,10 @@ export class AgentMessagingGroups {
   }
 
   private async timingReceipts(receipts: Receipts, timing: 'immediate' | 'after_turn') {
-    const snapshot = this.snapshot();
+    const snapshot = this.snapshot(), runtime = ownerRuntimeFor(this.core.db);
     const deliveries = receipts.deliveries.map(delivery => ({ ...delivery,
-      ...targetTimingReceipt(snapshot, snapshot.addresses.get(delivery.address_id), timing) }));
+      ...targetTimingReceipt(snapshot, snapshot.addresses.get(delivery.address_id), timing,
+        { runtime, message: snapshot.messages.get(delivery.message_id) }) }));
     return { ...receipts, deliveries };
   }
   private async publish(

@@ -898,7 +898,7 @@ export class OwnedRoomChat {
               : roomRequestNotice(room.id, event);
           messageId = this.core.bus.coordinationNoticeOwned(ctx, target, content, true, undefined, {
             ...(room.kind === 'conference' && room.deadline_at ? { expiresAt: room.deadline_at } : {}),
-            deliveryTiming: roomMemberTiming(body.delivery_timing, receiverState(target.receiver)),
+            deliveryTiming: roomMemberTiming(body.delivery_timing, receiverState(target.receiver), event.author_role),
           });
         }
         const delivery = {

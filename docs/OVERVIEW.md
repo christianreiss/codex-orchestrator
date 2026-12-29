@@ -2238,6 +2238,8 @@ local receipt state is absent, with server ownership and lease checks intact.
 Receiver `ready` describes transport. Its `immediate_admission` and
 `immediate_next_action` disclose the one-slot busy-spell limit and the
 `agent_wait(conversation_id)` catch-up path without completing accepted work.
+Coordination, and what the fleet owner writes in a room, still reaches a long turn
+whose slot is spent: at most once a minute, bundled (Kimi: after the turn).
 See [delivery timing](agent-messaging-timing.md) for engine limitations.
 
 RescueBake uses media-scoped identities and individual host approval windows for native disaster-recovery sessions. A medium that starts while its window is closed raises an access request, and allowing it opens the window for eight hours. See [Rescue media](interface-api.md#rescue-media).

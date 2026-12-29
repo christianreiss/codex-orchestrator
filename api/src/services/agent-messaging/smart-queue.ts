@@ -4,9 +4,11 @@ import { z } from 'zod';
 import { type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
 import type { Env } from '../../env.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import type { OwnerRuntime } from '../../control-plane/state/runtime.js';
+import { immediateSlotSpent } from '../../control-plane/state/immediate-slot.js';
 import { ConflictError, ValidationError } from '../../http/errors.js';
 import { ENGINE_EXTERNAL, isEngine } from '../../util/engine.js';
-import { receiverState } from '../agent-receiver-state.js';
+import { receiverClaimsBetweenTurns, receiverState } from '../agent-receiver-state.js';
 
 export const queuePolicySchema = z.object({
   delivery_timing: z.enum(['immediate', 'after_turn']).optional(),
@@ -77,14 +79,19 @@ export function coalescedEventStats(
   return { eventCount, eventFirstAt, eventLastAt: now };
 }
 
-/** Immediate delivery cannot admit work or presentation aggregates in parallel. */
+/**
+ * Immediate delivery cannot admit work in parallel, and of the presentation aggregates
+ * only a batch of waiting coordination, for a receiver with `immediate_coordination_v1`.
+ */
 export function isImmediateInformation(
   row: Pick<AgentBusMessage, 'kind' | 'workKind' | 'deliveryTiming' | 'deliveryClass'>,
   immediateClaimNotice = false,
+  coordinationBatch = false,
 ): boolean {
   return row.deliveryTiming === 'immediate' && !row.workKind &&
     (['message', 'reply', 'publication'].includes(row.kind) ||
-      (immediateClaimNotice && row.kind === 'presence_notice' && row.deliveryClass === 'coordination'));
+      (row.deliveryClass === 'coordination' &&
+        ((immediateClaimNotice && row.kind === 'presence_notice') || (coordinationBatch && row.kind === 'digest'))));
 }
 
 /**
@@ -93,6 +100,9 @@ export function isImmediateInformation(
  */
 export const BUSY_TURN_HINT =
   'Later immediate messages of this busy turn are not inserted; they stay queued. Read them with agent_wait (conversation_id, after = last sequence you saw).';
+/** The same for a receiver that takes later coordination of the turn (`immediate_coordination_v1`). */
+export const BUSY_TURN_COORDINATION_HINT =
+  'Later coordination of this busy turn is inserted at most once a minute; other immediate messages stay queued. Read them sooner with agent_wait (conversation_id, after = last sequence you saw).';
 
 /**
  * Whether the recipient takes `immediate` mail as such. An external REST client
@@ -113,18 +123,28 @@ export function deliveryTimingReceipt(requested: string | undefined, capable: bo
 /**
  * The timing receipt for a stored message's recipient. Without a session, or while only
  * the relay's own headless run is bound, a relay brings the mail in a turn of its own:
- * `immediate` then arrives as `after_turn` does, not never (feedback 8acc34eb).
+ * `immediate` then arrives as `after_turn` does, not never (feedback 8acc34eb). So it does
+ * for a receiver that claims only between turns (Kimi), and when the server knows that the
+ * recipient's running turn has no insertion left for `message`; coordination has one again
+ * within a minute if its receiver says so (feedback 0cf753ef).
  */
 export function targetTimingReceipt(
   snapshot: OwnerStateSnapshot,
   target: Pick<AgentBusAddress, 'engine' | 'currentSessionId'> | undefined,
   requested: string | undefined,
+  live?: { runtime: OwnerRuntime; message?: Pick<AgentBusMessage, 'id' | 'targetAddressId' | 'deliveryClass'> },
 ) {
   const session = target?.currentSessionId ? snapshot.sessions.get(target.currentSessionId) : undefined;
   const capable = !!target?.currentSessionId && receivesImmediately(target.engine, session?.receiver);
   if (requested === 'immediate' && !capable && isEngine(target?.engine) &&
       (!target?.currentSessionId || session?.invocationKind === 'peer_delivery'))
     return { requested_delivery_timing: requested, effective_delivery_timing: 'after_turn', timing_fallback_reason: 'relay_delivery' };
+  if (requested === 'immediate' && !capable && receiverClaimsBetweenTurns(receiverState(session?.receiver)))
+    return { requested_delivery_timing: requested, effective_delivery_timing: 'after_turn', timing_fallback_reason: 'after_turn_only' };
+  if (requested === 'immediate' && live?.message && session && capable && target?.engine !== ENGINE_EXTERNAL &&
+      !(live.message.deliveryClass === 'coordination' && receiverState(session.receiver)?.immediate_coordination_v1) &&
+      immediateSlotSpent(live.runtime, snapshot, session, live.message))
+    return { requested_delivery_timing: requested, effective_delivery_timing: 'after_turn', timing_fallback_reason: 'immediate_slot_used' };
   return deliveryTimingReceipt(requested, capable);
 }
 

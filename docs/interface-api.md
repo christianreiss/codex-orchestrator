@@ -39,6 +39,9 @@ supported policy, not reading or actual current-turn consumption.
 An agent without a session, or with only a relay's headless run (`peer_delivery`), is
 reported as `effective_delivery_timing: "after_turn"` with `timing_fallback_reason:
 "relay_delivery"`: the relay delivers immediate mail in FIFO order as a turn of its own.
+A recipient whose running turn is known to have no insertion left for the message is
+reported as `"after_turn"` with `"immediate_slot_used"`, and an attached Kimi session, which
+takes immediate mail at its next prompt or Stop, with `"after_turn_only"`.
 
 Receiver registration negotiates `delivery_timing_v1`; busy claims use optional
 `immediate_only` to select one eligible informational message without accepting
@@ -47,12 +50,19 @@ answer (`kind:"answer"`) to the session's own question, never an instruction, an
 nothing while another Portal message is on offer; the registration reports
 `portal_answer_immediate_v1` when that is available (it needs `delivery_timing_v1`,
 else the claim is refused with `delivery_timing_unsupported`). Exact native/receiver authorization is revalidated at commit.
+A receiver that registers `immediate_coordination_v1` may add `coordination_only` to an
+`immediate_only` claim after its turn has taken the ordinary insertion: only messages of
+class `coordination` are offered, two or more as one `digest` with
+`delivery_timing: "immediate"` (`peer_batch_v1`), and nothing while an earlier immediate
+delivery is unfinished. The registration answers the same field when the server takes such
+claims; the receiver spaces them ([rules](agent-messaging-timing.md#later-coordination-of-a-busy-turn)).
 Claude's separate ordered `turn_proof` activity evidence governs turn boundaries,
 without replacing existing activity-progress freshness or creating SQL probes.
 A claimed immediate delivery to a native receiver carries `busy_turn_hint`, a fixed
 sentence saying that later immediate messages of this busy turn stay queued and that
-`agent_wait` reads them. Receivers pass the delivery on whole, so it needs no wrapper
-update; other deliveries, digests, relay claims and external polls never have it.
+`agent_wait` reads them; for a receiver with `immediate_coordination_v1` it says that
+only coordination still comes. Receivers pass the delivery on whole, so it needs no wrapper
+update; other deliveries, ordinary digests, relay claims and external polls never have it.
 See [delivery timing](agent-messaging-timing.md) for ordering and native limits.
 
 ## Owner stream negotiation
@@ -2394,7 +2404,7 @@ Document revision rule: Skills, Claude documents and the agent rules guard one d
     receiver source. A busy native turn of a receiver with
     `portal_answer_immediate_v1` (cxx 1.0.1, Codex, Claude and Grok) claims it
     with `immediate_only` and gets it inside the turn, on the immediate path and
-    within that turn's one immediate slot, unless it still holds another Portal
+    as one of that turn's bounded insertions, unless it still holds another Portal
     delivery; otherwise, and on Kimi, it arrives when the turn ends.
   - `POST /admin/agent-sessions/{id}/prompts/{promptId}/answer` —
     `{client_message_id, answer, version?}`, `202`. Answering also clears the
@@ -7996,7 +8006,7 @@ Shared room APIs use existing agent-messaging read/manage/reveal-content capabil
 - `POST /host/agent-sessions/:id/agent-messaging/chats/:roomId/attachments/get`
 
 Create accepts client_request_id, kind (group/conference), title, description, members (address UUIDs) and duration_minutes (5–360; default 60). Read accepts room_id, optional opaque before cursor and limit (1–100). Send accepts room_id, client_request_id, content, attachments, optional reply_to event UUID, recipients (address UUIDs) or ask_all.
-Optional `delivery_timing` (`immediate` | `after_turn`; omitted means `after_turn`) sets when the asked members see the question: `immediate` is requested per recipient only from a receiver advertising `delivery_timing_v1` and otherwise staged as `after_turn`, so Kimi (`after_turn_only`) and receivers without it get it after their turn instead of never; it has the meaning and limits of [message delivery timing](agent-messaging-timing.md) (next native boundary, never a cancellation, one immediate slot per busy receiver).
+Optional `delivery_timing` (`immediate` | `after_turn`; omitted means `immediate` for a sender whose event carries `author_role: "owner"` and `after_turn` for everybody else) sets when the asked members see the question: `immediate` is requested per recipient only from a receiver advertising `delivery_timing_v1` and otherwise staged as `after_turn`, so Kimi (`after_turn_only`) and receivers without it get it after their turn instead of never; it has the meaning and limits of [message delivery timing](agent-messaging-timing.md) (next native boundary, never a cancellation, bounded insertions per busy receiver).
 It only matters with `ask_all` or `recipients`: a post without requested replies queues nothing. The retry digest treats an omitted timing and explicit `after_turn` alike; changing between `immediate` and not under the same `client_request_id` is `409` like any other changed retry. Room receipts do not report requested or effective timing. The web composer explicitly sends `ask_all: true` by default (Everyone), individual `recipients` when selected, or neither for a post without requested replies. API/MCP send no default. Agents may post contributions but cannot request a new answer round.
 Seen accepts room_id and through (timestamp). Manage accepts room_id, client_request_id, action (invite/remove/close) and address_id for membership changes. Retries retain the exact payload and UUID. Operator conference ownership is an admin identity, not a fabricated native session.
 
@@ -8168,7 +8178,8 @@ include untouched `immediate` information only after it has waited at least 60 s
 This closes the separate-turn backlog left behind a long native turn. The presentation
 itself remains `after_turn`; each original retains its actual `delivery_timing`, both
 in storage and in the inline entries. Fresh immediate information and the active
-`immediate_only` lane remain individual. Work-linked immediate progress, work requests,
+`immediate_only` lane remain individual; only a `coordination_only` claim bundles what waits
+for it, in a presentation that is itself `immediate`. Work-linked immediate progress, work requests,
 structured results, attempted deliveries and replies to work remain excluded. Clients
 without delivery-timing negotiation get no `immediate` information in a batch.
 

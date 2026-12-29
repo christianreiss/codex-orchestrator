@@ -37,4 +37,14 @@ describe('room send delivery timing', () => {
     expect(roomMemberTiming('after_turn', { delivery_timing_v1: true })).toBeUndefined();
     expect(roomMemberTiming(undefined, { delivery_timing_v1: true })).toBeUndefined();
   });
+
+  it("asks during the turn for the fleet owner's event, unless the owner says otherwise (feedback 0cf753ef)", () => {
+    const capable = { delivery_timing_v1: true };
+    expect(roomMemberTiming(undefined, capable, 'owner')).toBe('immediate');
+    expect(roomMemberTiming('immediate', capable, 'owner')).toBe('immediate');
+    expect(roomMemberTiming('after_turn', capable, 'owner')).toBeUndefined();
+    // Kimi and older wrappers get it after their turn, not never.
+    expect(roomMemberTiming(undefined, { delivery_timing_v1: false }, 'owner')).toBeUndefined();
+    expect(roomMemberTiming(undefined, null, 'owner')).toBeUndefined();
+  });
 });

@@ -18,8 +18,9 @@ export const roomSendSchema = z
     recipients: z.array(z.guid()).max(100).default([]),
     ask_all: z.boolean().default(false),
     /**
-     * When the asked members see the question. Omitted means `after_turn` (unchanged default);
-     * `immediate` is requested per recipient only from a receiver advertising `delivery_timing_v1`.
+     * When the asked members see the question. Omitted means `immediate` for the fleet owner and
+     * `after_turn` for everybody else; `immediate` is requested per recipient only from a receiver
+     * advertising `delivery_timing_v1`.
      */
     delivery_timing: z.enum(['immediate', 'after_turn']).optional(),
   })
@@ -36,9 +37,18 @@ export function roomSendDigestBody(body: RoomSendBody): Omit<RoomSendBody, 'deli
   const { delivery_timing, ...rest } = body;
   return delivery_timing === 'immediate' ? { ...rest, delivery_timing } : rest;
 }
-/** Timing for one asked member: `immediate` only when its receiver can take it, else the default. */
-export function roomMemberTiming(requested: RoomSendBody['delivery_timing'], receiver: { delivery_timing_v1?: boolean } | null): 'immediate' | undefined {
-  return requested === 'immediate' && receiver?.delivery_timing_v1 === true ? 'immediate' : undefined;
+/**
+ * Timing for one asked member: `immediate` only when its receiver can take it, else the default.
+ * The fleet owner's message is an instruction and does not wait for the end of a turn unless the
+ * owner says so: "stop your load" was read after the agents' processes had been killed (0cf753ef).
+ */
+export function roomMemberTiming(
+  requested: RoomSendBody['delivery_timing'],
+  receiver: { delivery_timing_v1?: boolean } | null,
+  author?: RoomEvent['author_role'],
+): 'immediate' | undefined {
+  const timing = requested ?? (author === 'owner' ? 'immediate' : 'after_turn');
+  return timing === 'immediate' && receiver?.delivery_timing_v1 === true ? 'immediate' : undefined;
 }
 export const roomCreateSchema = z
   .object({

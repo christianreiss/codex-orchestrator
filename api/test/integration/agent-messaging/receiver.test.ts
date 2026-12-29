@@ -174,6 +174,19 @@ describe.skipIf(!handle).each(engines)('$engine receiver connection health and f
       await owner.setting('agent_portal_enabled', '0');
     }
   });
+  it('negotiates coordination-only claims beside delivery timing (feedback 0cf753ef)', async () => {
+    const previous = receiverState(stored().receiver)!;
+    await receiver.update(id, token, previous.generation, 'stop', {});
+    const timed = randomUUID(), input = { generation: timed, protocol, native_session_id: previous.native_session_id };
+    const registered = await receiver.register(id, token, { ...input, capabilities: { delivery_timing_v1: true, immediate_coordination_v1: true } });
+    expect(registered.capabilities.immediate_coordination_v1).toBe(true);
+    expect(registered.receiver?.immediate_coordination_v1).toBe(true);
+    expect(await receiver.claim(id, token, timed, 'peer', randomUUID(), true, true, true)).toEqual({ delivery: null });
+    await receiver.update(id, token, timed, 'stop', {});
+    const legacy = randomUUID();
+    expect((await receiver.register(id, token, { ...input, generation: legacy })).capabilities.immediate_coordination_v1).toBe(false);
+    await expect(receiver.claim(id, token, legacy, 'peer', randomUUID(), true, true, true)).rejects.toMatchObject({ code: 'delivery_timing_unsupported' });
+  });
   it('accepts a matching legacy receipt without changing any health or probe state', async () => {
     const session = stored();
     const s = structuredClone(receiverState(session.receiver)!);

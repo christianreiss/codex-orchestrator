@@ -177,6 +177,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 			QueuePolicy          bool `json:"queue_policy_v1"`
 			DeliveryTiming       bool `json:"delivery_timing_v1"`
 			PortalAnswer         bool `json:"portal_answer_immediate_v1"`
+			Coordination         bool `json:"immediate_coordination_v1"`
 		} `json:"capabilities"`
 		BindingGeneration int `json:"binding_generation"`
 	}
@@ -185,6 +186,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 	if nativeTimingReady {
 		capabilities["delivery_timing_v1"] = true
 		capabilities["immediate_claim_notice_v1"] = true
+		capabilities["immediate_coordination_v1"] = true
 	}
 	if err := r.client.receiver(ctx, "register", map[string]any{"generation": generation, "protocol": protocol, "native_session_id": nativeID, "capabilities": capabilities}, &registered); err != nil {
 		return err
@@ -196,6 +198,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 	r.approvalAttentionV1 = registered.Capabilities.ApprovalAttention
 	r.deliveryTimingV1 = registered.Capabilities.DeliveryTiming && nativeTimingReady
 	r.portalAnswerImmediate = r.deliveryTimingV1 && registered.Capabilities.PortalAnswer
+	r.immediateCoordination = r.deliveryTimingV1 && registered.Capabilities.Coordination
 	r.immediateUnsupported = !nativeTimingReady
 	r.queuePolicyV1 = registered.Capabilities.QueuePolicy || registered.Capabilities.QueueDelivery
 	r.sources = slices.Clone(registered.Sources)
@@ -354,6 +357,13 @@ func (r *autoReceiver) connection(parent context.Context) error {
 		}
 		r.setGate(gate)
 		immediateOnly := r.immediateClaimAllowed(gate)
+		// The ordinary insertion of this busy spell is spent: only coordination may follow.
+		coordinationTurn := false
+		if !immediateOnly && r.coordinationDue(time.Now()) {
+			r.releaseConsumedImmediate(ctx, time.Now())
+			coordinationTurn = r.immediateLaneOpen(gate)
+			immediateOnly = coordinationTurn
+		}
 		busy := gate != "open" && gate != "work_active"
 		if revision != stateRevision || gate != lastGate {
 			stateClaims = len(registered.Sources)
@@ -396,6 +406,9 @@ func (r *autoReceiver) connection(parent context.Context) error {
 				claimBody["immediate_only"] = true
 				claimBody["informational_only"] = true
 			}
+			if coordinationTurn && source == "peer" {
+				claimBody["coordination_only"] = true
+			}
 			if r.coordinationEnabled() {
 				claimBody["informational_only"] = coordinationOnly || immediateOnly
 			}
@@ -410,6 +423,9 @@ func (r *autoReceiver) connection(parent context.Context) error {
 				d := claimed.Delivery
 				if immediateOnly && !immediateInformation(d) {
 					return errors.New("busy receiver refused non-immediate or work delivery")
+				}
+				if coordinationTurn && stringArg(d, "delivery_class") != "coordination" {
+					return errors.New("busy receiver refused ordinary information in a coordination claim")
 				}
 				id := stringArg(d, "message_id")
 				// Anything arriving on a conversation is the peer being alive there.

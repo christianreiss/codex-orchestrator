@@ -19,6 +19,17 @@ export function peerBatchTimingEligible(
       Date.parse(row.createdAt) <= now - PEER_BATCH_STALE_MS);
 }
 
+/**
+ * Coordination that waited for the next insertion into one busy turn and may share it.
+ * Session-bound server notices and work-linked messages keep their own delivery.
+ */
+export function immediateBatchEligible(
+  row: Pick<AgentBusMessage, 'kind' | 'deliveryTiming' | 'deliveryClass' | 'relatedWorkId'>,
+): boolean {
+  return row.deliveryTiming === 'immediate' && row.deliveryClass === 'coordination' &&
+    ['message', 'reply'].includes(row.kind) && !row.relatedWorkId;
+}
+
 export type NewerQueued = { count: number; highest_sequence: number } | null;
 
 /** Advisory snapshot for one presentation entry: queued, unexpired messages to

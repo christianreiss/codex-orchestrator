@@ -193,7 +193,24 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
       expect((await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, held.message_id)))[0]?.status).toBe('accepted');
       expect((await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, deferred.message.id)))[0]?.status).toBe('queued');
     });
-    it(`${engine}: unnegotiated immediate remains durable without blocking after-turn work`, async () => {
+    if (engine === 'kimi') it('kimi: brings immediate mail at the next prompt or Stop, not never (feedback 0cf753ef)', async () => {
+      const source = await peer(), target = await peer(engine);
+      const ordinary = await send(source, target, 'ordinary update');
+      const receipt = await service.sendMessage(source.id, source.token, { to: target.address, content: 'stop all load',
+        clientMessageId: randomUUID(), queue: { delivery_timing: 'immediate', delivery_class: 'coordination' } });
+      expect(receipt).toMatchObject({ requested_delivery_timing: 'immediate', effective_delivery_timing: 'after_turn',
+        timing_fallback_reason: 'after_turn_only' });
+      const stop = (await claim(target))!;
+      expect(stop).toMatchObject({ message_id: (receipt.message as { id: string }).id, content: 'stop all load' });
+      expect(stop).not.toHaveProperty('busy_turn_hint');
+      expect(await claim(target)).toBeNull();
+      await ack(target, stop, 'completed');
+      expect((await claim(target))?.message_id).toBe(ordinary.message.id);
+      // Still nothing for a turn: the receiver has no insertion to ask for.
+      await expect(service.claimForSession(target.id, target.token, randomUUID(), target.generation, true, true))
+        .rejects.toMatchObject({ code: 'delivery_timing_unsupported' });
+    });
+    else it(`${engine}: unnegotiated immediate remains durable without blocking after-turn work`, async () => {
       const source = await peer(), target = await peer(engine, false);
       const receipt = await service.sendMessage(source.id, source.token, { to: target.address, content: 'wait for capability',
         clientMessageId: randomUUID(), queue: { delivery_timing: 'immediate' } });
