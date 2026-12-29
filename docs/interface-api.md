@@ -8946,15 +8946,22 @@ Android app and the companion push, and allowing it opens this host's window for
 minutes by default. Nothing is allowed automatically, and the answer stays 403 until
 somebody allows the request or opens the window. Its message says whether a request is
 waiting (`Access requested; allow it in the fleet portal`) or not (`Open the rescue host
-window in the fleet portal`). An open fleet window lets the start in without a request, as
-for every untrusted host. Differences to a host that runs cxx:
+window in the fleet portal`). Differences to a host that runs cxx:
 
+- A medium can be lost, so only the host's own window admits it. While that window is closed,
+  a start asks even if the fleet window is open or a domain rule would match. Opening the
+  fleet window (`POST /admin/hosts/insecure/window`) still sets the own window of every
+  untrusted host registered at that moment, rescue media hosts included.
 - The request is `live` from the first `start` and waits the whole five minutes without
   another one, because some launchers ask once and exit. Further starts, also of other
   copies of the medium, join it.
-- After a denial or an unanswered request the next one is raised 30 minutes later at the
-  earliest (other hosts: 60 seconds), because the console of a medium asks every ten seconds
-  for as long as it runs. The host's page opens the window at any time.
+- One request per series of starts. The console of a medium asks every ten seconds for as
+  long as it runs, also with nobody in front of it, so a request that was denied or ran out
+  is not followed by another one while the starts go on. The next one is raised when the
+  medium starts again after at least two minutes of silence and the ordinary 60 seconds
+  after a denial are over. The server keeps the series in memory. After a restart, a first
+  start less than 30 minutes after the end of the host's latest denied or unanswered request
+  counts as part of the old series. The host's page opens the window at any time.
 - A heartbeat, a start for an engine the host may not use now, an unknown or revoked media
   token and an inactive host raise nothing.
 - The media launchers end the running session at the first heartbeat after the window

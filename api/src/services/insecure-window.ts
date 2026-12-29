@@ -1,4 +1,4 @@
-import { observeAdmissionInterest, pendingWithInterest } from '../control-plane/state/admission-interest.js';
+import { observeAdmissionInterest, observeRescueStart, pendingWithInterest } from '../control-plane/state/admission-interest.js';
 import { bindOwnerHostPrincipal, requestHost } from '../control-plane/state/admission.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { eq } from 'drizzle-orm';
@@ -34,7 +34,8 @@ import { ENGINE_CODEX, type Engine } from '../util/engine.js';
  *   - a matching `insecure_domain_allows` row opens the window automatically.
  *   - an open fleet window (`insecure-fleet-window.ts`) admits every insecure
  *     host and is checked before all of the above, so nothing below can shorten
- *     the fleet deadline or turn it into an approval prompt.
+ *     the fleet deadline or turn it into an approval prompt. The start of a
+ *     rescue medium is the exception (`InsecureEnforceOptions.rescueEngine`).
  */
 
 export const MIN_INSECURE_WINDOW_MINUTES = 0;
@@ -43,8 +44,8 @@ export const DEFAULT_INSECURE_WINDOW_MINUTES = 10;
 /** Window a freshly registered insecure host gets to install and sync. */
 export const PROVISIONING_WINDOW_MINUTES = 30;
 const APPROVAL_DENY_COOLDOWN_SECONDS = 60;
-/** The same pause for a rescue medium, whose console asks every ten seconds for as long as it runs. */
-const RESCUE_DENY_COOLDOWN_SECONDS = 30 * 60;
+/** After a restart, a rescue request that ended this recently is taken for one of the medium asking now. */
+const RESCUE_RUN_MEMORY_MS = 30 * 60_000;
 
 /** A pending approval auto-denies once it has been waiting this long. */
 export const PENDING_APPROVAL_TTL_MS = 5 * 60_000;
@@ -127,9 +128,14 @@ export interface InsecureEnforceOptions {
   unattended?: boolean;
   /**
    * A rescue medium's `start` for this engine (`POST /rescue/v1/session`).
-   * Somebody stands at the medium, but some launchers ask once and exit. So the
-   * request counts as waited for from its first hit until it times out, and a
-   * denied or unanswered one is followed by a longer pause.
+   * One launcher asks once and exits, so the request counts as waited for from
+   * its first hit until it times out. Another asks every ten seconds for as long
+   * as the medium runs, also with nobody in front of it, so a denied or
+   * unanswered request is the only one of that run: the next one needs a medium
+   * that was silent for two minutes (`observeRescueStart`).
+   *
+   * A medium can be lost, so only the host's own window admits it: a stored
+   * fleet window or domain rule, opened for other hosts, does not.
    */
   rescueEngine?: Engine;
 }
@@ -145,7 +151,7 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
   const { db, env } = deps;
   /** When the caller of this request counts as last seen. */
   const seenAt = (request: { requestedAt: string }, options: InsecureEnforceOptions, now: number) =>
-    options.rescueEngine ? Date.parse(request.requestedAt) + PENDING_APPROVAL_TTL_MS : now;
+    options.rescueEngine ? timeoutOf(request) : now;
 
   return {
     async enforce(host, command, requestIp = null, options = {}) {
@@ -155,8 +161,14 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
       if (!admitted || admitted.credentialLookupHash !== sha256Hex(host.apiKey)) throw new ForbiddenError('Host credentials changed', 'invalid_api_key');
       if (admitted.secure === 1 || command === 'store') return requestHost(admitted, host.apiKey);
       const waiting = owner.state.snapshot().table('insecureAuthRequests').by('hostId', host.id).find(row => row.status === 'pending');
-      const activeDomain = owner.state.snapshot().table('insecureDomainAllows').all().some(row => !row.revokedAt && (!row.enabledUntil || (parseDate(row.enabledUntil)?.getTime() ?? 0) > Date.now()) && (admitted.fqdn.toLowerCase() === row.domain.toLowerCase() || admitted.fqdn.toLowerCase().endsWith('.' + row.domain.toLowerCase())));
-      const fleetActive = (parseDate(owner.state.snapshot().setting('insecure_fleet_window_until'))?.getTime() ?? 0) > Date.now();
+      const ownWindowOnly = options.rescueEngine !== undefined;
+      const activeDomain = !ownWindowOnly && owner.state.snapshot().table('insecureDomainAllows').all().some(row => !row.revokedAt && (!row.enabledUntil || (parseDate(row.enabledUntil)?.getTime() ?? 0) > Date.now()) && (admitted.fqdn.toLowerCase() === row.domain.toLowerCase() || admitted.fqdn.toLowerCase().endsWith('.' + row.domain.toLowerCase())));
+      const fleetActive = !ownWindowOnly && (parseDate(owner.state.snapshot().setting('insecure_fleet_window_until'))?.getTime() ?? 0) > Date.now();
+      // What a rescue medium asked before this run of starts does not answer for it.
+      const rescueSince = !ownWindowOnly ? 0 : observeRescueStart(owner, host.id, Date.now(), () => {
+        const last = latestRequest(owner.state.snapshot().table('insecureAuthRequests').by('hostId', host.id));
+        return last && ['pending', 'denied'].includes(last.status) && Date.now() - endOf(last) < RESCUE_RUN_MEMORY_MS ? 0 : Date.now();
+      });
       if (options.unattended && !insecureWindowActive(admitted) && !activeDomain && !fleetActive) throw unattendedRefusal();
       if (waiting && !insecureWindowActive(admitted) && !activeDomain && !fleetActive && !stalePendingReason(pendingWithInterest(owner, waiting))) {
         if (observeAdmissionInterest(owner, waiting.id, seenAt(waiting, options, Date.now()))) wsPublisher.publish('insecure.requested', { host_id: host.id, fqdn: admitted.fqdn, request_id: waiting.id, live: true });
@@ -173,7 +185,7 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
           ctx.draft.upsert('hosts', { ...current, ...patch });
           ctx.write(async tx => tx.update(hostsTable).set(patch).where(eq(hostsTable.id, current.id)));
         };
-        const fleetUntil = parseDate(ctx.snapshot.setting('insecure_fleet_window_until'));
+        const fleetUntil = ownWindowOnly ? null : parseDate(ctx.snapshot.setting('insecure_fleet_window_until'));
         const enabled = parseDate(current.insecureEnabledUntil);
         if (fleetUntil && fleetUntil > now) {
           if (!enabled || enabled < fleetUntil) updateHost(fleetUntil, null);
@@ -187,7 +199,7 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
           return null;
         }
         const fqdn = current.fqdn.toLowerCase();
-        const domain = ctx.draft.table('insecureDomainAllows').all().find(row => {
+        const domain = ownWindowOnly ? undefined : ctx.draft.table('insecureDomainAllows').all().find(row => {
           const deadline = parseDate(row.enabledUntil); const suffix = row.domain.toLowerCase();
           return !row.revokedAt && (!row.enabledUntil || deadline && deadline > now) && Boolean(suffix) && (fqdn === suffix || fqdn.endsWith('.' + suffix));
         });
@@ -211,17 +223,19 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
             ctx.draft.upsert('insecureAuthRequests', { ...pending, ...patch });
             ctx.write(async tx => tx.update(insecureAuthRequests).set(patch).where(eq(insecureAuthRequests.id, pending.id)));
             notifications.push(() => wsPublisher.publish('insecure.denied', { host_id: current.id, fqdn: current.fqdn, request_id: pending.id, reason: stale }));
-            if (stale === 'timeout') { denied = true; return null; }
+            if (stale === 'timeout' && !options.rescueEngine) { denied = true; return null; }
           } else {
             const first = observeAdmissionInterest(owner, pending.id, seenAt(pending, options, now.getTime()));
             if (first) notifications.push(() => wsPublisher.publish('insecure.requested', { host_id: current.id, fqdn: current.fqdn, request_id: pending.id, live: true }));
             return 'pending';
           }
         }
-        const latest = [...ctx.draft.table('insecureAuthRequests').by('hostId', current.id)].sort((a,b) => Date.parse(b.requestedAt)-Date.parse(a.requestedAt))[0];
-        const resolved = latest && parseDate(latest.resolvedAt);
-        if (latest?.status === 'denied' && resolved && now.getTime()-resolved.getTime() < (options.rescueEngine ? RESCUE_DENY_COOLDOWN_SECONDS : APPROVAL_DENY_COOLDOWN_SECONDS)*1000) { denied = true; return null; }
-        const values = { hostId: current.id, status: 'pending', requestIp: requestIp ? requestIp.slice(0,64) : null, requestedAt: at, updatedAt: at, resolvedAt: null, engine: options.rescueEngine ?? ENGINE_CODEX };
+        const latest = latestRequest(ctx.draft.table('insecureAuthRequests').by('hostId', current.id));
+        const resolved = latest && (options.rescueEngine ? endOf(latest) : parseDate(latest.resolvedAt)?.getTime());
+        if (latest?.status === 'denied' && resolved && (now.getTime()-resolved < APPROVAL_DENY_COOLDOWN_SECONDS*1000 || options.rescueEngine && resolved >= rescueSince)) { denied = true; return null; }
+        // Stored as seen until it times out, a rescue request also outlives a restart of this server.
+        const updatedAt = options.rescueEngine ? new Date(timeoutOf({ requestedAt: at })).toISOString() : at;
+        const values = { hostId: current.id, status: 'pending', requestIp: requestIp ? requestIp.slice(0,64) : null, requestedAt: at, updatedAt, resolvedAt: null, engine: options.rescueEngine ?? ENGINE_CODEX };
         let requestId = 0;
         ctx.write(async tx => {
           const [inserted] = await tx.insert(insecureAuthRequests).values(values);
@@ -270,6 +284,15 @@ export function computeGraceUntil(
   if (graceMinutes <= 0) return null;
   return new Date(enabledUntil.getTime() + graceMinutes * 60_000);
 }
+
+const timeoutOf = (request: { requestedAt: string }) => Date.parse(request.requestedAt) + PENDING_APPROVAL_TTL_MS;
+
+/** When a request stopped waiting: answered, or timed out, however late that was noticed. */
+const endOf = (request: { requestedAt: string; resolvedAt: string | null }) =>
+  Math.min(parseDate(request.resolvedAt)?.getTime() ?? Infinity, timeoutOf(request));
+
+const latestRequest = <T extends { requestedAt: string }>(requests: readonly T[]): T | undefined =>
+  [...requests].sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt))[0];
 
 const clampWindow = (v: number | null | undefined) => clampInsecureMinutes(v, DEFAULT_INSECURE_WINDOW_MINUTES);
 

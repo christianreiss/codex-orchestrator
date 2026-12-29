@@ -30,6 +30,7 @@ interface Opts {
   prompt?: Record<string, unknown>;
   notice?: Record<string, unknown>;
   follows?: boolean;
+  settings?: Record<string, string>;
 }
 function job(over: Record<string, unknown>) {
   return { id: JOB, deviceId: 'device', state: 'sent', attempts: 1, createdAt: ago(120), nextAttemptAt: ago(120), expiresAt: '2026-11-29T11:00:00.000Z', targetId: SESSION, ...over };
@@ -48,6 +49,7 @@ function seed(o: Opts = {}): StateSeed {
     versions: [
       { name: 'agent_portal_enabled', version: '1', updatedAt: NOW },
       { name: 'owner_portal_event_id', version: '0', updatedAt: NOW },
+      ...Object.entries(o.settings ?? {}).map(([name, version]) => ({ name, version, updatedAt: NOW })),
     ],
   } as unknown as StateSeed;
 }
@@ -145,6 +147,13 @@ describe('resolved pushes (S4.1)', () => {
     vi.setSystemTime(Date.parse(NOW) + 31_000);
     expect(resolved()).toHaveLength(1);
     await h.f.close();
+  });
+  it('pushes a waiting request whether or not the fleet window is open (a rescue medium asks all the same)', async () => {
+    for (const settings of [undefined, { insecure_fleet_window_until: '2026-11-29T12:00:00.000Z' }]) {
+      const h = await harness({ settings });
+      expect(h.push.obligations(h.snapshot()).map((w) => w.key)).toContain('approval:device:7');
+      await h.f.close();
+    }
   });
   it('covers answered or removed prompts and resolved notices', async () => {
     const promptJob = job({ kind: 'reply', sourceKey: 'event:42' });
