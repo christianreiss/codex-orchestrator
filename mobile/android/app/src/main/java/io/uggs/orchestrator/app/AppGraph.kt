@@ -6,6 +6,11 @@ import io.uggs.orchestrator.call.CallController
 import io.uggs.orchestrator.call.CallPlatform
 import io.uggs.orchestrator.call.CallSound
 import io.uggs.orchestrator.call.DeviceCallSound
+import io.uggs.orchestrator.call.SoundUse
+import io.uggs.orchestrator.chat.voice.AndroidVoicePlatform
+import io.uggs.orchestrator.chat.voice.SessionVoice
+import io.uggs.orchestrator.chat.voice.VoiceController
+import io.uggs.orchestrator.chat.voice.VoiceMode
 import io.uggs.orchestrator.core.live.ConnectivityNetworkMonitor
 import io.uggs.orchestrator.core.live.NetworkMonitor
 import io.uggs.orchestrator.core.network.HttpClientFactory
@@ -109,6 +114,12 @@ class AppGraph(
     val calls: CallController by lazy {
         CallController(main, clock, { session.value?.api }, { callSoundFactory?.invoke() ?: DeviceCallSound() }, callPlatformFactory?.invoke(app) ?: AndroidCallPlatform(app) { calls })
     }
+    /** The one microphone and loudspeaker of Iris Chat (`chat/voice/`): a talk outlives the page it was started on. An agent's call ends it, and so does the end of the pairing. */
+    val voice: VoiceController by lazy {
+        VoiceController(main, { session.value?.let(::SessionVoice) }, { mode -> callSoundFactory?.invoke() ?: DeviceCallSound(soundUse(mode)) }, AndroidVoicePlatform(app) { voice }, calls.state)
+            .also { voice -> main.launch { session.drop(1).collect { voice.stop() } } }
+    }
+    private fun soundUse(mode: VoiceMode) = when (mode) { VoiceMode.Talk -> SoundUse.Talk; VoiceMode.Dictate -> SoundUse.Dictation; VoiceMode.Read -> SoundUse.Reading }
     /** The process-wide unread ledger (pushes and the agents read share it), in the 0.10.2 `unread-replies` file. */
     val unread by lazy { UnreadLedger(PrefsStore(app, UnreadLedger.PREFERENCES)) { sessionState.value?.connection?.unreadScope } }
 
@@ -243,7 +254,7 @@ class AppGraph(
         @Volatile var dictationFactory: ((Context) -> DictationRepository)? = null
         /** Swapped by instrumentation tests: record without a microphone. */
         @Volatile var recorderFactory: ((Context) -> AudioRecorder)? = null
-        /** Swapped by instrumentation tests: a call without a microphone, a loudspeaker or Telecom. */
+        /** Swapped by instrumentation tests: a call without a microphone, a loudspeaker or Telecom. Iris Chat speaks through the same sound. */
         @Volatile var callSoundFactory: (() -> CallSound)? = null
         @Volatile var callPlatformFactory: ((Context) -> CallPlatform)? = null
         const val FLAGS = "app-flags"

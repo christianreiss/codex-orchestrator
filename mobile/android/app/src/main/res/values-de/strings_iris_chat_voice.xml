@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Speaking in Iris Chat (chat/voice/): talk, dictation, reading out. What it shares with calls is in strings_call.xml. -->
+<resources>
+    <string name="ichat_v_title">Sprachchat mit Iris</string>
+    <string name="ichat_v_iris">Iris</string>
+    <string name="ichat_v_interrupt">Unterbrechen</string>
+    <string name="ichat_v_end">Beenden</string>
+    <string name="ichat_v_continue">Weitersprechen</string>
+    <string name="ichat_v_over">Sprachchat beendet</string>
+
+    <string name="ichat_v_end_lost">Die Verbindung ist abgerissen.</string>
+    <string name="ichat_v_end_signed_out">Dieses Gerät ist nicht mehr angemeldet.</string>
+    <string name="ichat_v_end_not_set_up">Sprechen ist auf dem Server noch nicht eingerichtet.</string>
+    <string name="ichat_v_end_unreachable">Sprechen geht auf dem Server gerade nicht.</string>
+    <string name="ichat_v_end_off">Sprechen wurde in der Konsole ausgeschaltet.</string>
+    <string name="ichat_v_end_busy">Du sprichst schon auf zu vielen Geräten.</string>
+    <string name="ichat_v_end_refused">Der Server hat abgelehnt.</string>
+    <string name="ichat_v_end_call">Der Anruf eines Agenten geht vor.</string>
+    <string name="ichat_v_end_away">Iris war nicht mehr im Vordergrund, darum ging das Mikrofon aus.</string>
+    <string name="ichat_v_end_not_made">Der Chat ließ sich nicht anlegen: %1$s</string>
+
+    <string name="ichat_v_dictate_stop">Diktat beenden</string>
+    <string name="ichat_v_dictate_starting">Mikrofon startet…</string>
+    <string name="ichat_v_dictate_listening">Sprich jetzt…</string>
+    <string name="ichat_v_dictate_finishing">Die letzten Worte kommen noch…</string>
+
+    <string name="ichat_v_microphone_refused">Ohne das Mikrofon kann Iris dich nicht hören.</string>
+    <string name="ichat_v_microphone_blocked">Erlaube Iris das Mikrofon in den Einstellungen von Android.</string>
+
+    <string name="ichat_v_setup_title">Sprechen einrichten</string>
+    <string name="ichat_v_setup_body">Iris hört und spricht auf deinem eigenen Server. Dafür lädt er einmal seine Sprachmodelle herunter. Das startest du in den Chat-Einstellungen.</string>
+    <string name="ichat_v_setup_loading">Der Server lädt gerade seine Sprachmodelle: %1$d %%. Danach kannst du sprechen.</string>
+    <string name="ichat_v_setup_open">Chat-Einstellungen</string>
+
+    <string name="ichat_v_notification">Sprachchat mit Iris</string>
+    <string name="ichat_v_notification_on">Das Mikrofon ist an</string>
+</resources>

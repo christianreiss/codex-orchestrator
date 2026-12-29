@@ -38,8 +38,11 @@ interface CallSound {
 const val HEAR_RATE = 16_000
 const val FRAME_BYTES = 512 * 2
 
+/** What the sound is for. A talk needs both ends; dictation is only listened to, and reading out must neither open the microphone nor sound like a call. */
+enum class SoundUse { Talk, Dictation, Reading }
+
 /** [CallSound] on the device's voice path, whose echo canceller keeps the agent from hearing itself. */
-class DeviceCallSound : CallSound {
+class DeviceCallSound(private val use: SoundUse = SoundUse.Talk) : CallSound {
     private class Piece(val id: Int, val rate: Int, val samples: ByteArray)
 
     private val lock = Object()
@@ -55,14 +58,14 @@ class DeviceCallSound : CallSound {
 
     override fun open(listener: CallSound.Listener) {
         open = true
-        threads = listOf(
-            thread(name = "call-microphone") {
+        threads = listOfNotNull(
+            if (use == SoundUse.Reading) null else thread(name = "call-microphone") {
                 microphone()?.let { hear(it, listener) }
                 // There is none, or it was taken away. The server takes a device that sends nothing for gone.
                 val silence = ByteArray(FRAME_BYTES)
                 while (open) { listener.microphone(silence); Thread.sleep(FRAME_BYTES / 2 * 1000L / HEAR_RATE) }
             },
-            thread(name = "call-loudspeaker") { speak(listener) },
+            if (use == SoundUse.Dictation) null else thread(name = "call-loudspeaker") { speak(listener) },
         )
     }
 
@@ -70,11 +73,13 @@ class DeviceCallSound : CallSound {
     @SuppressLint("MissingPermission")
     private fun microphone(): AudioRecord? = runCatching {
         val least = AudioRecord.getMinBufferSize(HEAR_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, HEAR_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, FRAME_BYTES * 8))
+        val source = if (use == SoundUse.Dictation) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        AudioRecord(source, HEAR_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, FRAME_BYTES * 8))
     }.getOrNull()?.let { if (it.state == AudioRecord.STATE_INITIALIZED) it else { it.release(); null } }
 
     private fun hear(record: AudioRecord, listener: CallSound.Listener) {
-        val effects = listOfNotNull(
+        // Nothing sounds while somebody dictates, and the recogniser hears best what nobody has cleaned.
+        val effects = if (use == SoundUse.Dictation) emptyList() else listOfNotNull(
             runCatching { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(record.audioSessionId) else null }.getOrNull(),
             runCatching { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(record.audioSessionId) else null }.getOrNull(),
         ).onEach { effect -> runCatching { effect.enabled = true } }
@@ -175,7 +180,7 @@ class DeviceCallSound : CallSound {
     private fun track(rate: Int): AudioTrack {
         val least = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         return AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(if (use == SoundUse.Reading) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setBufferSizeInBytes(maxOf(least, rate / 10 * 2)).setTransferMode(AudioTrack.MODE_STREAM).build()
     }

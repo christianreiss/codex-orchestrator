@@ -110,8 +110,11 @@ class TelecomRoute(private val context: Context, private val scope: CoroutineSco
     private companion object { const val REGISTER_MS = 6_000L }
 }
 
-/** The same without Telecom: the voice mode of the audio system, its focus, and the loudspeaker switch. */
-class PlainRoute(context: Context, private val events: RouteEvents) : CallRoute {
+/**
+ * The same without Telecom: the voice mode of the audio system, its focus, and the loudspeaker switch. With [talks] false
+ * only the focus is taken, for sound that is no talk (dictation, reading out): it stays where music would sound.
+ */
+class PlainRoute(context: Context, private val events: RouteEvents, private val talks: Boolean = true) : CallRoute {
     private val audio = context.getSystemService(AudioManager::class.java)
     private var focus: AudioFocusRequest? = null
 
@@ -123,7 +126,7 @@ class PlainRoute(context: Context, private val events: RouteEvents) : CallRoute 
 
     override fun talk() {
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(if (talks) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setOnAudioFocusChangeListener { change ->
                 when (change) {
                     AudioManager.AUDIOFOCUS_GAIN -> events.hold(false)
@@ -132,6 +135,7 @@ class PlainRoute(context: Context, private val events: RouteEvents) : CallRoute 
             }.build()
         focus = request
         audio.requestAudioFocus(request)
+        if (!talks) return
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         // A tablet has no earpiece: its loudspeaker is all there is.
         events.routed(!hasEarpiece())
@@ -150,8 +154,10 @@ class PlainRoute(context: Context, private val events: RouteEvents) : CallRoute 
     override fun end(cause: CallEnd?) {
         val request = focus ?: return
         focus = null
-        if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice() else @Suppress("DEPRECATION") { audio.isSpeakerphoneOn = false }
-        audio.mode = AudioManager.MODE_NORMAL
+        if (talks) {
+            if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice() else @Suppress("DEPRECATION") { audio.isSpeakerphoneOn = false }
+            audio.mode = AudioManager.MODE_NORMAL
+        }
         audio.abandonAudioFocusRequest(request)
     }
 }

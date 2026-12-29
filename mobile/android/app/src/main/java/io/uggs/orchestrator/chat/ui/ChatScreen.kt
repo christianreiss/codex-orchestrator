@@ -157,12 +157,12 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
                         if (vm.id == null) Greeting(ui, session.me.me.collectAsState().value.data?.name, projectName, Modifier.weight(1f))
                         else Conversation(ui, rows, vm, RowContext(server?.engines.orEmpty(), locked = ui.running || ui.sending || !ui.canWrite, ui.deciding, ui.undecided, server?.voice?.offered == true, voice.reading, marked), actions, { marked = null }, Modifier.weight(1f))
                         Status(ui)
-                        ChatComposer(ui, vm, ComposerActions({ over = Over.Add }, { over = Over.Model }, voice.dictate, voice.talk), focus, Modifier.padding(padding))
+                        ChatComposer(ui, vm, ComposerActions({ over = Over.Add }, { over = Over.Model }, voice.dictate, voice.talk, voice.dictation), focus, Modifier.padding(padding))
                     }
                 }
             }
         }
-        voice.Overlay()
+        voice.Overlay(actions)
         when (val open = over) {
             Over.Add -> AddSheet(ui, vm, media) { over = null }
             Over.Model -> ModelSheet(ui.server?.engines.orEmpty(), ui.selection, vm::select, { over = null })

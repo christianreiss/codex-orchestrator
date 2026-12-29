@@ -63,14 +63,10 @@ class CallController(
     private var retry: Job? = null
     private var attempts = 0
     private var agentListens = false
-    private var header: Header? = null
-    /** What lies on the loudspeaker and was not played to its end. */
-    private val pieces = linkedMapOf<Int, String>()
+    private val pieces = VoicePieces({ sound }) { socket?.send(it) }
 
     /** Calls that are over: a push that rings for one comes too late. */
     private val gone = ArrayDeque<String>()
-
-    private class Header(val id: Int, val rate: Int, val text: String)
 
     // ---- before it is answered -------------------------------------------------------------------------
 
@@ -156,7 +152,7 @@ class CallController(
     private inner class Line(private val id: String) : WebSocketListener() {
         private fun mine(webSocket: WebSocket, block: suspend () -> Unit) = onMain { if (socket === webSocket && current.value?.call?.id == id) block() }
         override fun onMessage(webSocket: WebSocket, text: String) = mine(webSocket) { (runCatching { AppJson.parseToJsonElement(text) }.getOrNull() as? JsonObject)?.let(::message) }
-        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = mine(webSocket) { heardSound(bytes.toByteArray()) }
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = mine(webSocket) { pieces.arrived(bytes.toByteArray()) }
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
             mine(webSocket) { if (code == 1000 || code == 4003 || code == 4001) finish(CallEnd.of(reason)) else lost() }
@@ -170,7 +166,7 @@ class CallController(
     private fun lost() {
         val now = current.value?.takeIf { it.ongoing } ?: return
         socket = null
-        silence()
+        pieces.drop()
         if (attempts >= RETRY_MS.size) return finish(CallEnd.ConnectionLost)
         set(now.copy(phase = CallPhase.Reconnecting))
         retry = scope.launch { delay(RETRY_MS[attempts++]); connect(now.call.id) }
@@ -180,37 +176,29 @@ class CallController(
         when (event.str("type")) {
             "call" -> {
                 attempts = 0
-                silence()
+                pieces.drop()
                 agentListens = event.flag("agent_listens")
                 if (sound == null) sound = sounds().also { it.open(ears); it.hold(current.value?.held == true) }
                 val seconds = event.number("seconds") ?: 0
                 change { it.copy(phase = rest(), answeredAt = it.answeredAt ?: (clock.elapsed() - seconds * 1000L)) }
             }
             "speech" -> { sound?.pause(); change { it.copy(phase = CallPhase.Listening) } }
-            "resume" -> { sound?.resume(); change { it.copy(phase = if (pieces.isEmpty()) rest() else CallPhase.Speaking) } }
+            "resume" -> { sound?.resume(); change { it.copy(phase = if (pieces.empty) rest() else CallPhase.Speaking) } }
             "heard" -> {
                 // Whatever was still to be said gives way to these words, also when nothing sounded.
-                if (event.flag("final")) silence()
+                if (event.flag("final")) pieces.drop()
                 change { it.copy(heard = event.str("text").orEmpty(), phase = if (event.flag("final")) rest() else it.phase) }
             }
-            "hush" -> { silence(); change { it.copy(phase = rest()) } }
-            "audio" -> header = Header(event.number("id") ?: return, event.number("rate") ?: return, event.str("text").orEmpty())
-            "agent" -> { agentListens = event.flag("listens"); if (pieces.isEmpty()) change { it.copy(phase = rest()) } }
+            "hush" -> { pieces.drop(); change { it.copy(phase = rest()) } }
+            "audio" -> pieces.announced(event)
+            "agent" -> { agentListens = event.flag("listens"); if (pieces.empty) change { it.copy(phase = rest()) } }
             "ended" -> finish(CallEnd.of(event.str("reason")))
         }
         sound?.waiting(current.value?.phase == CallPhase.Working)
     }
 
-    private fun heardSound(samples: ByteArray) {
-        val next = header ?: return
-        header = null
-        pieces[next.id] = next.text
-        sound?.play(next.id, next.rate, samples)
-    }
-
     /** What stands while nobody speaks. */
     private fun rest() = if (agentListens) CallPhase.Listening else CallPhase.Working
-    private fun silence() { header = null; pieces.clear(); sound?.drop() }
 
     private val ears = object : CallSound.Listener {
         /** Muted it is silent, not away: a sentence that was just said still ends. */
@@ -218,11 +206,10 @@ class CallController(
             val now = current.value ?: return
             if (now.ongoing) socket?.send((if (now.muted || now.held) ByteArray(samples.size) else samples).toByteString())
         }
-        override fun started(piece: Int) = onMain { pieces[piece]?.let { text -> change { it.copy(phase = CallPhase.Speaking, saying = text) } } }
+        override fun started(piece: Int) = onMain { pieces.text(piece)?.let { text -> change { it.copy(phase = CallPhase.Speaking, saying = text) } } }
         override fun ended(piece: Int) = onMain {
-            if (pieces.remove(piece) == null) return@onMain
-            socket?.send("""{"type":"played","id":$piece}""")
-            if (pieces.isEmpty()) change { it.copy(phase = if (it.phase == CallPhase.Speaking) rest() else it.phase) }
+            if (!pieces.played(piece)) return@onMain
+            if (pieces.empty) change { it.copy(phase = if (it.phase == CallPhase.Speaking) rest() else it.phase) }
             sound?.waiting(current.value?.phase == CallPhase.Working)
         }
     }
@@ -236,7 +223,7 @@ class CallController(
         val line = socket
         socket = null
         line?.close(1000, null)
-        header = null; pieces.clear()
+        pieces.forget()
         val device = sound
         sound = null
         // Closing waits for the threads of the sound; the page must not.

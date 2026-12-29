@@ -44,6 +44,8 @@
     </activity-alias>
     <activity android:name=".call.CallActivity" android:exported="false" android:launchMode="singleInstance" android:excludeFromRecents="true" android:taskAffinity="io.uggs.orchestrator.call" android:theme="@style/AppTheme" android:screenOrientation="unspecified" tools:ignore="DiscouragedApi" />
     <service android:name=".call.CallService" android:exported="false" android:foregroundServiceType="phoneCall|microphone" />
+    <!-- Talking with Iris Chat goes on with the screen off (docs/chat.md, "Speaking"). -->
+    <service android:name=".chat.voice.TalkService" android:exported="false" android:foregroundServiceType="microphone" />
     <!-- Push placeholders (AN5 owns push/** and these two entries). -->
     <receiver android:name=".push.NotificationActionReceiver" android:exported="false" />
     <service android:name=".push.FirebaseService" android:exported="false">
