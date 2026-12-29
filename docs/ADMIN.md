@@ -127,7 +127,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 | Capability | `owner` | `admin` | `fleet_operator` | `trusted_user` | `viewer` | `user` |
 | --- | --- | --- | --- | --- | --- | --- |
 | `admin.read` | yes | yes | yes | yes | yes | yes |
-| `chatty.use` (also the switch Fleet admin in Iris Chat) | yes | yes | — | — | — | — |
+| `chatty.use` | yes | yes | — | — | — | — |
 | `chatty.manage` | yes | yes | — | — | — | — |
 | `chat.use` | yes | yes | — | — | — | — |
 | `account.self_manage` | yes | yes | yes | yes | yes | yes |
@@ -180,6 +180,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 
 <!-- END GENERATED: capability-matrix -->
 
+- `chatty.use` also gives the switch Fleet admin in Iris Chat ([chat.md](chat.md)).
 - `owner` and `admin` hold every capability. They differ in user management,
   enforced in `api/src/services/admin-users.ts` because each rule depends on the
   *target* row or on both rows and so cannot be expressed as a capability of the
