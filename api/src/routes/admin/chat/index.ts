@@ -1,4 +1,4 @@
-/** Iris Chat, docs/chat.md "Console API". Everything is scoped to the caller. */
+/** Iris Chat, docs/chat.md "Console API", for the console and, as listed in routes/companion/chat.ts, for the app. Everything is scoped to the caller. */
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
@@ -44,8 +44,9 @@ import { zip } from '../../../services/chat/zip.js';
 import { upcoming } from '../../../services/chat/tasks.js';
 import { PRODUCT_NAME } from '../../../util/product.js';
 import { SettingsService } from '../../../services/settings.js';
-import { sameOrigin, whileSignedIn } from '../../../ws/guard.js';
+import { sameOrigin, whileSignedIn, whileValid } from '../../../ws/guard.js';
 import { registerWebsocketTransport } from '../../../ws/transport.js';
+import { appCaller, appDoor, mirrorChatForApp } from '../../companion/chat.js';
 
 function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(value);
@@ -53,7 +54,7 @@ function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
   const issue = result.error.issues[0];
   throw new ValidationError(issue?.message ?? 'Invalid input', { param: issue?.path.join('.') });
 }
-const user = (req: FastifyRequest) => req.admin!.user.id;
+const user = (req: FastifyRequest) => appCaller(req)?.userId ?? req.admin!.user.id;
 const id = (req: FastifyRequest) => parse(idSchema, req.params).id;
 /** One part of an import. */
 const IMPORT_BYTES = 40 * 1024 * 1024;
@@ -75,6 +76,8 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   const enabled = async () => {
     if (!store.enabled()) throw new ServiceUnavailableError('The chat is switched off', 'chat_disabled');
   };
+  const door = appDoor(ctx);
+  mirrorChatForApp(app, door, enabled);
 
   const saveTask = async (req: FastifyRequest, taskId: string, existing: boolean) => {
     const input = parse(taskSchema, req.body);
@@ -253,7 +256,9 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   });
   const perUser = new Map<number, number>();
   app.get('/admin/chat/runs/:id/events', { preHandler: [app.requireAdmin, enabled] }, async (req, reply) => {
-    const userId = user(req), runId = id(req), sessionId = req.admin!.session.id;
+    const userId = user(req), runId = id(req), sessionId = req.admin?.session.id;
+    /** Until when the login that asks holds: the app's pairing or the console's session. */
+    const until = appCaller(req)?.until ?? (() => Date.parse(store.owner.state.snapshot().table('adminSessions').get(sessionId!)?.expiresAt ?? ''));
     const open = perUser.get(userId) ?? 0;
     if (open >= MAX_STREAMS) throw new ApiError('Too many open chat tabs', { status: 429 });
     const run = store.ownRun(userId, runId);
@@ -279,8 +284,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     const write = (text: string) => {
       if (closed) return;
       // The answer outlives the login that asked for it; reading it does not.
-      const session = store.owner.state.snapshot().table('adminSessions').get(sessionId);
-      if (!session || Date.parse(session.expiresAt) <= Date.now() || !store.allowed(userId)) return close();
+      if (!(until() > Date.now()) || !store.allowed(userId)) return close();
       // A reader that cannot keep up reconnects and continues after its last event.
       if (!reply.raw.write(text) && reply.raw.writableLength > 4 * 1024 * 1024) close();
     };
@@ -301,12 +305,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   app.post('/admin/chat/voice/prepare', { preHandler: [app.requireAdmin, enabled] }, async () => ok(await chat.voice.prepare()));
   await registerWebsocketTransport(app);
   const talks = new Map<number, number>();
-  app.get('/admin/chat/voice/session', {
-    websocket: true,
-    preHandler: [app.requireAdmin, enabled, async (req: FastifyRequest) => {
-      if (!sameOrigin(req.headers.origin, req.headers.host, ctx.env.PUBLIC_BASE_URL)) throw new ForbiddenError('Origin not allowed', 'origin_not_allowed');
-    }],
-  }, (socket: WebSocket, req: FastifyRequest) => {
+  const voiceSession = (socket: WebSocket, req: FastifyRequest) => {
     const userId = user(req);
     let talk: Talk | undefined, unwatch: (() => void) | null = null, closed = false;
     const end = (code = 1000, reason = '') => {
@@ -326,7 +325,10 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     streams.add(end);
     socket.on('close', () => end());
     socket.on('error', () => end());
-    unwatch = whileSignedIn(ctx, req, 'chat.use', () => (store.voiceEnabled() ? end(4001, 'signed out') : end(4003, 'voice_off')), () => store.voiceEnabled());
+    const over = () => (store.voiceEnabled() ? end(4001, 'signed out') : end(4003, 'voice_off')), device = appCaller(req);
+    unwatch = device
+      ? whileValid(ctx, () => (store.allowed(userId) && store.voiceEnabled() ? device.until() : NaN), over)
+      : whileSignedIn(ctx, req, 'chat.use', over, () => store.voiceEnabled());
     if (!unwatch) return;
     if (talks.get(userId)! > MAX_TALKS) return end(4003, 'voice_busy');
     socket.on('message', (data: Buffer, binary: boolean) => {
@@ -344,7 +346,14 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
         failed(error instanceof SyntaxError ? new ValidationError('Not JSON') : error);
       }
     });
-  });
+  };
+  app.get('/admin/chat/voice/session', {
+    websocket: true,
+    preHandler: [app.requireAdmin, enabled, async (req: FastifyRequest) => {
+      if (!sameOrigin(req.headers.origin, req.headers.host, ctx.env.PUBLIC_BASE_URL)) throw new ForbiddenError('Origin not allowed', 'origin_not_allowed');
+    }],
+  }, voiceSession);
+  app.get('/companion/v1/chat/voice/session', { websocket: true, preHandler: [door, enabled] }, voiceSession);
 
   // The file is the body itself, whatever its type; `sniff` decides what it is.
   await app.register(async (app) => {

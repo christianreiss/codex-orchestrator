@@ -77,6 +77,17 @@ describe('companion live invalidations', () => {
     expect(JSON.stringify(first.frames)).not.toMatch(/private-session|secret/);
     expect(first.frames).toEqual(second.frames);
   });
+  it('tells only its own user which conversation of Iris Chat changed', async () => {
+    const conversation = randomUUID(), users: Record<string, number> = { mine: 1, theirs: 2, viewer: 1 };
+    sources.authorize = vi.fn().mockImplementation(async (who: string) => ({ userId: users[who], expiresAt: '2099-01-01T00:00:00Z', capabilities: who === 'viewer' ? ['admin.read'] : ['chat.use'] }));
+    const [mine, theirs, viewer] = [await connect('mine'), await connect('theirs'), await connect('viewer')];
+    const before = [mine, theirs, viewer].map((socket) => socket.frames.length);
+    wsPublisher.publish('chat.changed', { conversation_id: conversation, user_id: 1 });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(mine.frames.slice(before[0])).toMatchObject([{ type: 'changed', scopes: ['chat'], chats: [conversation] }]);
+    expect(theirs.frames).toHaveLength(before[1]!);
+    expect(viewer.frames).toHaveLength(before[2]!);
+  });
   it('reconciles owner source changes without client polling', async () => {
     const socket = await connect();
     vi.mocked(sources.revisions).mockResolvedValue({ agents: 'offline', approvals: 'expired' });

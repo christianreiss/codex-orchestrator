@@ -1,23 +1,15 @@
-/**
- * Makes phones ring. The pushes go straight to Firebase and not through
- * `companion_notifications`: those are kept, retried after half a minute and
- * sent one after the other, and a call that rings late is worse than none.
- */
-import { eq } from 'drizzle-orm';
+/** Makes phones ring: which ones, and the pushes that do it (companion/direct-push.ts). */
 import type { RouteContext } from '../../routes/index.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
-import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
-import { companionDevices } from '../../db/schema.js';
 import { roleHasCapability } from '../../security/capabilities.js';
-import { decrypt } from '../../security/secret-box.js';
-import { FcmSendError, FcmTransport } from '../companion/fcm.js';
+import { DirectPush } from '../companion/direct-push.js';
+import type { FcmTransport } from '../companion/fcm.js';
 import { VOICE_ENABLED_FLAG } from '../chat/contracts.js';
 import { isTruthyFlagValue } from '../settings.js';
 import { conversationTarget, conversationVisible, pushDevice } from '../companion/push-owner.js';
 
 /** Apps that can be called announce push protocol 5; an older one never receives a call. */
 export const CALL_PUSH_PROTOCOL = 5;
-const RETRY_MS = 1500;
 
 /** Fleet switch, default on: without a phone that can be called nothing shows anyway. */
 export const CALLS_ENABLED_FLAG = 'agent_calls_enabled';
@@ -57,37 +49,24 @@ export function stillAllowed(snapshot: OwnerStateSnapshot, deviceId: string, ses
 }
 
 export class Ring {
-  constructor(private readonly ctx: Pick<RouteContext, 'db' | 'env' | 'keyring'>, private readonly transport = new FcmTransport(ctx.env)) {}
+  private readonly push: DirectPush;
+  constructor(ctx: Pick<RouteContext, 'db' | 'env' | 'keyring'>, transport?: FcmTransport) {
+    this.push = new DirectPush(ctx, transport);
+  }
 
   /** The phones that ring for this agent. */
   phones(snapshot: OwnerStateSnapshot, sessionId: string): Phone[] {
-    if (!this.transport.configured) return [];
+    if (!this.push.configured) return [];
     return callable(snapshot).filter(({ userId }) => mayTalk(snapshot, userId, sessionId))
       .map(({ id, userId }) => ({ id, userId, target: conversationTarget(snapshot, sessionId, userId) }));
   }
   /** How many phones could be called at all. */
   count(snapshot: OwnerStateSnapshot): number {
-    return this.transport.configured ? callable(snapshot).length : 0;
+    return this.push.configured ? callable(snapshot).length : 0;
   }
 
   /** Sends to all of them at once and says how many Google took. */
-  async send(phones: readonly Phone[], data: (phone: Phone) => Record<string, string>, seconds: number): Promise<number> {
-    const sent = await Promise.all(phones.map((phone) => this.one(phone, data(phone), seconds)));
-    return sent.filter(Boolean).length;
-  }
-  private async one(phone: Phone, data: Record<string, string>, seconds: number, again = true): Promise<boolean> {
-    const owner = ownerRuntimeFor(this.ctx.db);
-    const [row] = await this.ctx.db.select({ token: companionDevices.fcmTokenEnc }).from(companionDevices).where(eq(companionDevices.id, phone.id));
-    if (!row?.token) return false;
-    try {
-      const result = await this.transport.send(decrypt(row.token, this.ctx.keyring), { ...data, device_id: phone.id }, seconds, () => owner.assertOwner());
-      return result === 'sent';
-    } catch (error) {
-      // Not known whether it arrived, for example after a timeout: the phone may be ringing.
-      if (!(error instanceof FcmSendError && error.definitelyNotSent)) return true;
-      if (!again) return false;
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-      return this.one(phone, data, seconds, false);
-    }
+  send(phones: readonly Phone[], data: (phone: Phone) => Record<string, string>, seconds: number): Promise<number> {
+    return this.push.send(phones, data, seconds);
   }
 }

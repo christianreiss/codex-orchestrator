@@ -106,7 +106,7 @@ export class CompanionDevices {
     owner.assertOwner(); return owner.state.snapshot().table('companionDevices').by('userId', userId).map(row => ({ id: row.id, name: row.name, created_at: row.createdAt, last_seen_at: companionLastSeen(owner, row.id, row.lastSeenAt), expires_at: row.expiresAt, revoked_at: row.revokedAt }));
   }
 
-  async patch(id: string, input: { read_sync_protocol?: 1; push_protocol?: 1 | 2 | 3 | 4 | 5; fcm_token?: string | null; notifications?: boolean; visible_session_id?: string | null }) {
+  async patch(id: string, input: { read_sync_protocol?: 1; push_protocol?: 1 | 2 | 3 | 4 | 5 | 6; fcm_token?: string | null; notifications?: boolean; visible_session_id?: string | null }) {
     const owner = ownerRuntimeFor(this.ctx.db);
     observeCompanion(owner, id, input.visible_session_id);
     const current = owner.state.snapshot().table('companionDevices').get(id);

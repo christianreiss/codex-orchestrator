@@ -21,13 +21,22 @@ export function sameOrigin(origin: string | undefined, host: string | undefined,
   }
 }
 
-/**
- * Checks the session and the capability now, on every change of the owner state
- * and when the session runs out. `end` is called once they are gone; null means
- * they already were. The returned function stops the watch.
- */
+/** `whileValid` for a browser: its session and the capability. */
 export function whileSignedIn(ctx: RouteContext, req: FastifyRequest, capability: Capability, end: () => void, also: () => boolean = () => true): (() => void) | null {
-  const runtime = ownerRuntimeFor(ctx.db), raw = req.cookies?.[ctx.env.ADMIN_SESSION_COOKIE], tokenHash = raw ? sha256Hex(raw) : null;
+  const raw = req.cookies?.[ctx.env.ADMIN_SESSION_COOKIE], tokenHash = raw ? sha256Hex(raw) : null;
+  return whileValid(ctx, () => {
+    const admin = tokenHash ? resolveOwnerAdmin(ctx.db, tokenHash) : null;
+    return admin && roleHasCapability(admin.user.accessLevel, capability) && also() ? Date.parse(admin.session.expiresAt) : NaN;
+  }, end);
+}
+
+/**
+ * Asks `until` now, on every change of the owner state and when that time has
+ * come. `end` is called once it lies in the past or is NaN; null means it
+ * already did. The returned function stops the watch.
+ */
+export function whileValid(ctx: Pick<RouteContext, 'db'>, until: () => number, end: () => void): (() => void) | null {
+  const runtime = ownerRuntimeFor(ctx.db);
   let timer: ReturnType<typeof setTimeout> | undefined, unsubscribe = () => {}, over = false;
   const stop = () => {
     over = true;
@@ -36,19 +45,18 @@ export function whileSignedIn(ctx: RouteContext, req: FastifyRequest, capability
   };
   const check = (): boolean => {
     if (over) return false;
-    let until = NaN;
+    let last = NaN;
     try {
       runtime.assertOwner();
-      const admin = tokenHash ? resolveOwnerAdmin(ctx.db, tokenHash) : null;
-      if (admin && roleHasCapability(admin.user.accessLevel, capability) && also()) until = Date.parse(admin.session.expiresAt);
+      last = until();
     } catch { /* no longer the owner: over */ }
-    if (!(until > Date.now())) {
+    if (!(last > Date.now())) {
       stop();
       end();
       return false;
     }
     clearTimeout(timer);
-    timer = setTimeout(check, Math.min(2_147_483_647, Math.max(1, until - Date.now())));
+    timer = setTimeout(check, Math.min(2_147_483_647, Math.max(1, last - Date.now())));
     timer.unref?.();
     return true;
   };

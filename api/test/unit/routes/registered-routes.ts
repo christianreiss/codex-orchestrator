@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
  * Index of the Fastify routes `api/src/routes` registers, read out of the
  * source text: every route is an `app.get('/literal', …)`-style call or an
  * `app.route({ method: 'GET', url: '/literal', … })` object. Most paths are literal. The Grok plugin mounts the shared OpenAI handlers
- * under a literal prefix; that mount is expanded below from its source.
+ * under a literal prefix; that mount is expanded below from its source, and so
+ * is the list of chat routes the Android app shares with the console.
  *
  * Shared by the checks that hold a second source of truth against the app:
  * the admin UI call sites (`frontend-path-coverage.test.ts`), the route
@@ -178,6 +179,9 @@ export function collectRegisteredRoutes(): RegisteredRoute[] {
       if (url && method) routes.push({ method: method[2]!.toUpperCase(), path: url[2]! });
     }
   }
+  // Iris Chat: the console's routes that the app gets under its own address, listed one by one.
+  const mirrored = stripComments(readFileSync(join(API_ROUTES, 'companion/chat.ts'), 'utf8'));
+  for (const [, method, path] of mirrored.matchAll(/'(GET|POST|PUT|PATCH|DELETE) (\/[^']*)'/g)) routes.push({ method: method!, path: `/companion/v1/chat${path}` });
   for (const mount of ['grok-v1', 'kimi-v1']) {
     const source = stripComments(readFileSync(join(API_ROUTES, mount, 'index.ts'), 'utf8'));
     const prefix = /app\.register\([\s\S]*?registerOpenAiCompatRoutes\([\s\S]*?prefix:\s*(['"])([^'"]+)\1/.exec(source)?.[2];

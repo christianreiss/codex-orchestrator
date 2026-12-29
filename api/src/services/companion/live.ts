@@ -5,7 +5,7 @@ import { semanticTableToken, type OwnerStateChanges, type OwnerStateSnapshot } f
 import type { ConnectionPresence, PresenceChange } from '../../control-plane/presence.js';
 import { OBSERVATION_FIELDS } from '../../control-plane/state/observation-fields.js';
 
-export type CompanionScope = 'me' | 'agents' | 'approvals' | 'hosts' | 'rooms' | 'quotas';
+export type CompanionScope = 'me' | 'agents' | 'approvals' | 'hosts' | 'rooms' | 'quotas' | 'chat';
 /** What a source change without a scope list wakes (the pre-API-2 behaviour). */
 const LEGACY_SCOPES: readonly CompanionScope[] = ['me', 'agents', 'approvals', 'hosts', 'rooms'];
 const ALL_SCOPES: readonly CompanionScope[] = [...LEGACY_SCOPES, 'quotas'];
@@ -27,7 +27,7 @@ export interface CompanionRevisions {
   quotas?: string;
 }
 export interface CompanionLiveSources {
-  authorize(token: string | undefined): Promise<readonly string[] | { capabilities: readonly string[]; expiresAt: string }>;
+  authorize(token: string | undefined): Promise<readonly string[] | { userId?: number; capabilities: readonly string[]; expiresAt: string }>;
   /**
    * `listener()` without scopes wakes every pre-API-2 scope. `unknownSessions`
    * describes transcript changes: `true` when they cannot be attributed (no session
@@ -49,6 +49,7 @@ export const SCOPE_CAPABILITIES: Readonly<Record<CompanionScope, readonly string
   hosts: ['admin.read'],
   approvals: ['hosts.activate_insecure'],
   quotas: ['admin.read', 'auth.read_metadata'],
+  chat: ['chat.use'],
 });
 export function scopeAllowed(scope: string, capabilities: readonly string[]): boolean {
   const required = Object.hasOwn(SCOPE_CAPABILITIES, scope) ? SCOPE_CAPABILITIES[scope as CompanionScope] : undefined;
@@ -69,6 +70,7 @@ const QUOTA_EVENTS = new Set([
 /** The scopes one admin event type invalidates. Payloads never reach a frame (except UUID hints). */
 export function publisherScopes(type: string): CompanionScope[] {
   if (type === 'companion.devices.changed') return ['me'];
+  if (type === 'chat.changed') return ['chat'];
   if (QUOTA_EVENTS.has(type)) return ['quotas'];
   if (type === 'engine.state.changed') return ['agents', 'hosts', 'approvals', 'quotas'];
   if (/^(host\.|engine\.)/.test(type)) return ['agents', 'hosts', 'approvals'];
@@ -297,8 +299,10 @@ interface Hints {
   /** A change of that scope with no id was seen: the frame carries no hint. */
   sessionsUnknown: boolean;
   roomsUnknown: boolean;
+  /** Changed conversations of Iris Chat by their user: nobody else hears that something changed at all. */
+  chats: Map<number, Set<string>>;
 }
-const emptyHints = (): Hints => ({ sessions: new Set(), rooms: new Set(), sessionsUnknown: false, roomsUnknown: false });
+const emptyHints = (): Hints => ({ sessions: new Set(), rooms: new Set(), sessionsUnknown: false, roomsUnknown: false, chats: new Map() });
 function hintId(payload: unknown, key: string): string | undefined {
   const value = payload && typeof payload === 'object' ? (payload as Record<string, unknown>)[key] : undefined;
   return typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : undefined;
@@ -312,6 +316,7 @@ interface Client {
   socket: CompanionSocket;
   token: string | undefined;
   capabilities: readonly string[];
+  userId?: number;
   lastPing: number;
   expiry?: ReturnType<typeof setTimeout>;
 }
@@ -386,6 +391,10 @@ export class CompanionLive {
         const id = type.startsWith('agent_room_chat.') ? hintId(payload, 'room_id') : undefined;
         if (id) this.hints.rooms.add(id);
         else this.hints.roomsUnknown = true;
+      }
+      if (type === 'chat.changed') {
+        const id = hintId(payload, 'conversation_id'), user = (payload as { user_id?: unknown }).user_id;
+        if (id && typeof user === 'number') this.hints.chats.set(user, (this.hints.chats.get(user) ?? new Set()).add(id));
       }
     });
   }
@@ -490,15 +499,18 @@ export class CompanionLive {
         try {
           const current = await bounded(this.sources.authorize(client.token));
           client.capabilities = 'capabilities' in current ? current.capabilities : current;
+          client.userId = 'capabilities' in current ? current.userId : undefined;
           if ('expiresAt' in current && Date.parse(current.expiresAt) <= Date.now()) { this.close(client, 4001); continue; }
         } catch (error) { this.close(client, (error as { status?: number }).status === 401 ? 4001 : 1013); continue; }
-        const allowed = [...scopes].filter((scope) => scopeAllowed(scope, client.capabilities));
+        const chats = client.userId === undefined ? undefined : hints.chats.get(client.userId);
+        const allowed = [...scopes].filter((scope) => scopeAllowed(scope, client.capabilities) && (scope !== 'chat' || chats));
         if (allowed.length)
           this.send(client, {
             type: 'changed',
             scopes: allowed,
             ...(sessions && allowed.includes('agents') ? { sessions } : {}),
             ...(rooms && allowed.includes('rooms') ? { rooms } : {}),
+            ...(chats && allowed.includes('chat') && chats.size <= MAX_FRAME_HINTS ? { chats: [...chats].sort() } : {}),
             ...wsPublisher.cursor(),
           });
 

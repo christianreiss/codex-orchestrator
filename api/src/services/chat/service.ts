@@ -42,6 +42,7 @@ import { cleanTitle, HISTORY_CHARS, historyText, newText, SPOKEN, SUMMARY_SYSTEM
 import { ChatResearch, RESEARCH_SECONDS, ResearchFailed, type ResearchState } from './research.js';
 import { ChatRunner, type TurnRequest } from './runner.js';
 import { ChatSandbox } from './sandbox.js';
+import { ChatPhones } from './phones.js';
 import { ChatPush } from './push.js';
 import { SideTurnError, SideTurns } from './side.js';
 import { ChatStore, type ChatRun, type StoredMessage } from './store.js';
@@ -85,6 +86,7 @@ export class ChatService {
   readonly connection: ProjectConnection;
   readonly tasks: ChatTasks;
   readonly push: ChatPush;
+  private readonly phones: ChatPhones;
   readonly voice: ChatVoice;
   readonly tools: ChatTools;
   readonly admin: ChatFleetAdmin;
@@ -124,6 +126,7 @@ export class ChatService {
       return this.engines.resolve(selection);
     });
     this.push = new ChatPush(ctx.db, ctx.keyring, this.store.owner, log, request);
+    this.phones = new ChatPhones(ctx, log);
     this.admin = new ChatFleetAdmin(ctx, this.store);
     this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents, this.tasks, this.projects, this.admin);
     this.side = new SideTurns(ctx.env, this.engines, this.runner, this.tools);
@@ -455,11 +458,12 @@ export class ChatService {
     this.live.retire(run.id);
     this.changed(run);
   }
-  /** To the user's own browsers, when nobody was looking. Only the title: it shows on a locked screen. */
+  /** To the user's own browsers and phones, when nobody was looking. Only the title: it shows on a locked screen. */
   private async tell(userId: number, conversationId: string, body: string): Promise<void> {
     try {
       if (this.store.isTemporary(conversationId)) return;
-      await this.push.notify(userId, { title: (await this.store.head(userId, conversationId)).title, body, conversation_id: conversationId });
+      const notice = { title: (await this.store.head(userId, conversationId)).title, body, conversation_id: conversationId };
+      await Promise.all([this.push.notify(userId, notice), this.phones.notify(userId, notice)]);
     } catch (error) {
       this.log.warn({ err: error }, 'chat notification failed'); // The conversation is gone.
     }

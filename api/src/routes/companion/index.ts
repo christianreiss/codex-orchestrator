@@ -8,6 +8,7 @@ import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { attachCompanion } from '../../services/companion/presence.js';
 import { chatMetadataSchema } from '../../services/agent-chat/contracts.js';
+import { CHAT_ENABLED_FLAG } from '../../services/chat/contracts.js';
 import { registerCompanionCalls } from './calls.js';
 import { callService } from '../../services/calls/service.js';
 import { registerCompanionRooms } from './rooms.js';
@@ -104,7 +105,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     authorize: async (token) => {
       await checkEnabled();
       const { user, device } = await devices.authenticate(token);
-      return { capabilities: capabilitiesForRole(user.accessLevel), expiresAt: device.expiresAt };
+      return { userId: user.id, capabilities: capabilitiesForRole(user.accessLevel), expiresAt: device.expiresAt };
     },
     subscribe: listener => {
       const owner = ownerRuntimeFor(ctx.db);
@@ -240,6 +241,10 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         login_push_protocol: 1,
         // Agents can call: `kind:"call"` pushes go to push protocol 5 devices only, the call is `/calls/:id/audio`.
         calls_protocol: 1,
+        // Iris Chat under `/companion/v1/chat`, live scope `chat`, and `kind:"chat"` pushes for push protocol 6 devices.
+        // `chat` is the switch of the module; the capability is `chat.use`.
+        chat_protocol: 1,
+        chat: await settings.getFlag(CHAT_ENABLED_FLAG, true),
         accounts_protocol: 1,
         // Account controls: PATCH/drain/verify/quota-policy under /companion/v1/accounts/:id (auth.manage).
         account_actions_protocol: 1,
@@ -269,8 +274,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     app.patch('/companion/v1/device', async (req) => {
       const { device } = await auth(req);
       const raw = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-      if ('push_protocol' in raw && raw.push_protocol !== 1 && raw.push_protocol !== 2 && raw.push_protocol !== 3 && raw.push_protocol !== 4 && raw.push_protocol !== 5)
-        throw new ApiError('push_protocol must be 1, 2, 3, 4 or 5', {
+      if ('push_protocol' in raw && raw.push_protocol !== 1 && raw.push_protocol !== 2 && raw.push_protocol !== 3 && raw.push_protocol !== 4 && raw.push_protocol !== 5 && raw.push_protocol !== 6)
+        throw new ApiError('push_protocol must be 1, 2, 3, 4, 5 or 6', {
           status: 400,
           code: 'invalid_push_protocol',
           type: 'invalid_request_error',
@@ -279,7 +284,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       const body = z
         .object({
           read_sync_protocol: z.literal(1).optional(),
-          push_protocol: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional(),
+          push_protocol: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]).optional(),
           fcm_token: z.string().min(1).max(4096).nullable().optional(),
           notifications: z.boolean().optional(),
           visible_session_id: z.guid().nullable().optional(),
