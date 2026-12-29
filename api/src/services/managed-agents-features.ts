@@ -537,7 +537,7 @@ function agentMessagingSection(context: ManagedAgentFeatureContext): RenderedSec
 Before heavy work or large delegation call \`quota_get\`. Unknown is not zero.
 Unlimited bypasses quotas. Emulated advice recommends pause or continue; hard stop
 blocks new work after the current turn. Resume needs its switch and held work.
-Recover unfinished work in its original session; finish its watchdog. Keep subagents there. If absent, report unavailable and continue authorized work; refresh next launch.
+Recover unfinished work in its original session; finish its watchdog. Keep subagents there.
 
 ## Agent Messaging
 
@@ -575,7 +575,7 @@ and do not open or join a conference until the receiver is back.
 ${SERVER_MESSAGE_GUIDANCE}
 Name the sender when you act on a peer's request.
 
-Report task/wait changes with \`agent_work_state\` when available.
+Report task/wait changes with \`agent_work_state\`.
 
 **Work outcomes.** Finish via \`agent_task_result\` or \`agent_reply\` with \`task_result\` (succeeded, failed,
 blocked or unknown). Exit 0 alone is unknown. Use \`delivery_class: progress\` for updates. Ask via
