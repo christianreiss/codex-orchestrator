@@ -239,7 +239,8 @@ nor the answer's.
   first a few words, then longer and longer pieces, so that the next is ready in time.
   Speaking over it stops the answer; a "mhm" or a cough does not. What an agent's reply
   starts meanwhile is spoken too.
-- **Dictation** (`dictate`): only the words, for the input field.
+- **Dictation** (`dictate`): only the words, for the input field. A sentence ends there after
+  0.9 s of silence, in a conversation after 0.45 s; after an "and" both wait 1.4 s.
 - **Reading out** (`read`): one answer, without code, formulas and addresses.
 - **A recording** sent as a file (OGG, MP3, M4A, WAV, FLAC, WebM, up to 15 minutes) becomes
   its text. `chat-sandbox` opens the file, `chat-voice` gets the raw sound; the recording

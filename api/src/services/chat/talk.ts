@@ -20,6 +20,9 @@ export const startSchema = z.discriminatedUnion('mode', [
 ]);
 type Start = z.output<typeof startSchema>;
 
+/** Who dictates thinks between the words, and no answer waits for the end of the sentence. */
+const DICTATION = { voice: 'F2', speed: 1.05, patience: 0.9 };
+
 export class Talk extends VoiceLine {
   private readonly followed = new Set<string>();
   private writing = false;
@@ -37,7 +40,7 @@ export class Talk extends VoiceLine {
     browser: Browser,
     private readonly fail: (error: unknown) => void,
   ) {
-    super(browser, start.mode === 'dictate' ? { voice: 'F2', speed: 1.05, patience: 0 } : { voice: start.voice, speed: start.speed, patience: 0 });
+    super(browser, start.mode === 'dictate' ? DICTATION : { voice: start.voice, speed: start.speed, patience: 0 });
   }
 
   async open(): Promise<void> {
@@ -73,7 +76,8 @@ export class Talk extends VoiceLine {
     super.end(code, reason);
   }
   protected override opened(): void {
-    if (this.start.mode === 'dictate') this.send({ type: 'listen', playing: false, patience: 0.9 });
+    // Before the sound that waited for the models; the line tells its patience only after that.
+    if (this.start.mode === 'dictate') this.send({ type: 'listen', playing: false, patience: DICTATION.patience });
   }
 
   protected override words(text: string): void {
