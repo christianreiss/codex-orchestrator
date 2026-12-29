@@ -150,7 +150,7 @@ def test_prompt_of_any_size_and_shape_stays_off_the_command_line(tmp_path):
         assert prompt not in cmd and all(len(arg) < 1000 for arg in cmd)
 
 
-@pytest.mark.parametrize("control", [{"temperature": 0}, {"max_tokens": 1}, {"top_p": .5},
+@pytest.mark.parametrize("control", [{"effort": "high"}, {"temperature": 0}, {"max_tokens": 1}, {"top_p": .5},
     {"top_k": 1}, {"stop_sequences": []}, {"images": [{"url": "https://example.com/x.png"}]}])
 def test_unsupported_controls_rejected_before_launch(control):
     with patch("app.run_prompt_process") as run, pytest.raises(HTTPException) as exc:

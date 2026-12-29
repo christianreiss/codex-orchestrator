@@ -16,8 +16,17 @@ import type { ChatCompletionResult } from '../adapters/runner-openai.js';
 import type { ClaudeMessageResponse } from '../adapters/runner-claude.js';
 import { capabilitiesFor } from '../transport-capabilities.js';
 
-/** Controls of a fallen-back request that had no effect; absent on every other response. */
+/** Controls that had no effect: of a fallen-back request, and an effort the model lacks (`effort.ts`). */
 export const GATEWAY_IGNORED_HEADER = 'x-gateway-ignored';
+
+/** Add names to the header; before the answer begins. */
+export function nameIgnored(reply: FastifyReply, names: readonly string[]): void {
+  if (names.length === 0) return;
+  const value = [reply.getHeader(GATEWAY_IGNORED_HEADER), ...names].filter(Boolean).join(', ');
+  // On the raw response too: the SSE writers stream on `reply.raw`.
+  reply.header(GATEWAY_IGNORED_HEADER, value);
+  reply.raw.setHeader(GATEWAY_IGNORED_HEADER, value);
+}
 
 const DROPPABLE = ['max_tokens', 'temperature', 'top_p', 'top_k'] as const;
 
@@ -47,11 +56,7 @@ export function fallbackControls<P extends Controls>(
   const stops = [next.stop, next.stop_sequences].flat().filter((stop): stop is string => typeof stop === 'string' && stop !== '');
   delete next.stop;
   delete next.stop_sequences;
-  if (ignored.length > 0) {
-    // On the raw response too: the SSE writers stream on `reply.raw`.
-    reply.header(GATEWAY_IGNORED_HEADER, ignored.join(', '));
-    reply.raw.setHeader(GATEWAY_IGNORED_HEADER, ignored.join(', '));
-  }
+  nameIgnored(reply, ignored);
   return { params: next, stops };
 }
 

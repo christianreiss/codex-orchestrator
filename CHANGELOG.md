@@ -24,6 +24,8 @@
 - **Android: every account shows when its limits come back (app 1.1.5).** Beside the 5-hour and the weekly percentage a small ring fills until the reset, with the time left next to it.
 - **A finished cxx update no longer looks stuck.** Hosts showed "no report for 30 minutes" although the new cxx was running, because a later step of the same night had failed. Iris now takes the version from the host's first contact after the update.
 - **Claude updates fit on small disks (cxx 1.1.24).** With too little space for npm, cxx installs the same Claude program directly, which needs about half the room. Until now such a host stayed on its old Claude version, night after night.
+- **The effort an app asks for now counts.** `output_config.effort`, `reasoning_effort` and `reasoning.effort` were dropped without a word when a subscription answered, so `max` thought no longer than `medium`. They now reach Claude, Codex and Grok; a level the model does not have, and any level on Kimi Code, is named in the header `x-gateway-ignored`. Apps that already sent an effort now get it: answers can take longer or come faster than before.
+- **Long answers no longer break off after five minutes.** An answer of a subscription may now really take the ten minutes it was meant to have.
 - **Long-running sessions report a renewed sign-in themselves (cxx 1.1.23).** This also works when the `clx` or `cdx` that started them is long gone. Sessions already running learn it at their next start.
 
 # 2026-12-28

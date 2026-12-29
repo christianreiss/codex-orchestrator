@@ -2697,6 +2697,23 @@ attempts. Checked are types, `enum`, `const`, `properties`, `required`,
 calls, or one the provider cut short, is handed on unchecked. Code:
 `api/src/services/gateway-emulated/structured-output.ts`.
 
+### Reasoning effort on the emulated source
+
+`reasoning_effort` (Chat Completions), `reasoning.effort` (Responses) and
+`output_config.effort` (Messages) set the effort of the CLI turn: `claude --effort`,
+Codex `model_reasoning_effort`, `grok --reasoning-effort`. Accepted are the levels the
+model that runs has in the model registry, for Claude also the launch-only `max`.
+Without the field (or with `null`) the CLI uses the model's default. A level the model
+lacks (`minimal`, or any on Haiku 4.5) and every level on a Kimi backend, whose CLI
+has no such flag, is left out and named in `x-gateway-ignored`, on every emulated
+request and not only after a fallback; the request itself is answered. Code:
+`api/src/services/gateway-emulated/effort.ts`.
+
+A high effort can take minutes. The API waits up to `AUTH_RUNNER_EXEC_TIMEOUT` (at most
+600 seconds) per CLI turn, then answers `504`. Without streaming no byte is sent until
+the answer is there, so the client's own timeout has to be as long; with `stream: true`
+keepalives go out meanwhile.
+
 ### Client tools on the emulated source (gateway tool protocol)
 
 Any wire on any backend: a client's own tools

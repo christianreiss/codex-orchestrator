@@ -84,6 +84,7 @@ import {
 } from '../../services/gateway-backends.js';
 import type { Engine } from '../../util/engine.js';
 import { assertImagesSupported, assertNoProviderState, cutMessage, cutText, fallbackControls } from '../../services/gateway-emulated/controls.js';
+import { turnEffort } from '../../services/gateway-emulated/effort.js';
 import { messagesFormat, responsesFormat, runStructured } from '../../services/gateway-emulated/structured-output.js';
 import { responsesStreamEvents, streamOpenAiWithKeepalive } from '../../services/stream/openai-sse.js';
 import { emulatedTools, rewriteToolHistory, sumUsage } from '../../services/gateway-tools/anthropic.js';
@@ -320,6 +321,7 @@ async function mountAnthropicCompatRoutes(
       const model = await models.resolveRequestedModel(payload.model, lenient(req));
       const format = messagesFormat(payload);
       const { params, stops } = fallbackControls(req, reply, backend.engine, extractParams(payload, { requireMaxTokens: true }), ignored);
+      Object.assign(params, turnEffort(reply, backend.engine, model, payload, 'messages'));
 
       // Prefer top-level `system` over inline system messages. `extractParams`
       // already normalized the string-or-block-array form onto params.system.
@@ -541,6 +543,7 @@ async function mountAnthropicCompatRoutes(
       }
       const model = await models.resolveRequestedModel(payload.model, lenient(req));
       const { params, stops } = fallbackControls(req, reply, backend.engine, extractParams(payload));
+      Object.assign(params, turnEffort(reply, backend.engine, model, payload, 'responses'));
       ensureAdapter(adapter);
       const turn = async () => {
         const result = await runStructured<ClaudeMessageResponse>(format, async (rules) => cutMessage(await adapter.messages(

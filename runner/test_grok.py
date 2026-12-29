@@ -134,6 +134,12 @@ def test_slash_command_prompt_reaches_the_model_as_written(prompt, tmp_path):
     assert open(path).read() == f"<user_query>\n{prompt}\n</user_query>"
 
 
+def test_effort_is_grok_reasoning_effort(tmp_path):
+    cmd = grok.build_command("hi", str(tmp_path), "grok-4.7", None, "xhigh")
+    assert cmd[cmd.index("--reasoning-effort") + 1] == "xhigh"
+    assert "--reasoning-effort" not in grok.build_command("hi", str(tmp_path))
+
+
 def test_plain_prompt_keeps_grok_wrapping_it(tmp_path):
     cmd = grok.build_command("user: /context", str(tmp_path))
     assert "--verbatim" not in cmd

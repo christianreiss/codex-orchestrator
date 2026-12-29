@@ -114,6 +114,7 @@ def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_m
     fields = {
         "engine": engine,
         "model": payload.model or "-",
+        "effort": payload.effort or "-",
         "tool_turn": payload.builtin_tools is False,
         "images": len(payload.images or []),
         "outcome": "stopped" if getattr(proc, "stopped_early", False) else outcome,
@@ -279,6 +280,10 @@ class ExecRequest(BaseModel):
     system: Optional[str] = Field(
         None, description="System prompt", max_length=MAX_SYSTEM_PROMPT_CHARS
     )
+    effort: Optional[str] = Field(
+        None, pattern=r"^[a-z]{1,16}$",
+        description="Reasoning effort, a level the model has; absent: the model's default (not Kimi)",
+    )
     timeout_seconds: Optional[float] = Field(
         None,
         description="Timeout for the exec call (seconds)",
@@ -379,6 +384,8 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         backend = grok if engine == "grok" else kimi
         supplied = [name for name in ("max_tokens", "temperature", "top_p", "top_k", "stop_sequences")
                     if getattr(payload, name) is not None]
+        if engine == "kimi" and payload.effort is not None:
+            supplied.append("effort")
         if supplied:
             raise HTTPException(400, f"{engine} CLI cannot enforce: {', '.join(supplied)}")
         if payload.images:
@@ -419,16 +426,19 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 prompt_via_stdin=stdin_path is not None,
                 stream_input=composed,
                 debug_file=debug_file,
+                effort=payload.effort,
             )
-        elif engine in ("grok", "kimi"):
-            cmd = (grok if engine == "grok" else kimi).build_command(prompt, home_dir, payload.model, payload.system)
+        elif engine == "grok":
+            cmd = grok.build_command(prompt, home_dir, payload.model, payload.system, payload.effort)
+        elif engine == "kimi":
+            cmd = kimi.build_command(prompt, home_dir, payload.model, payload.system)
         elif engine == "codex":
             search = websearch.codex_settings(web_search_policy) if web_search_policy is not None else None
             if len(prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
                 # `codex exec -` reads the prompt from stdin.
                 stdin_path = write_exec_file(home_dir, "prompt.txt", prompt)
             cmd = codex.build_command("-" if stdin_path else prompt, payload.model, image_paths,
-                                      json_output=True, catalog=True, search=search)
+                                      json_output=True, catalog=True, search=search, effort=payload.effort)
         start = time.perf_counter()
         proc = None
         outcome = "error"

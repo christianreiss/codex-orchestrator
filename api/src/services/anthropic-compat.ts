@@ -375,6 +375,7 @@ export function extractParams(
   top_k?: number;
   stop_sequences?: string[];
   system?: string;
+  effort?: string;
 } {
   const out: Record<string, unknown> = {};
   for (const k of ['max_tokens', 'temperature', 'top_p', 'top_k', 'stop_sequences'] as const) {

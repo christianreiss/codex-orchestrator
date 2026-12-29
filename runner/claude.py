@@ -365,6 +365,7 @@ def build_command(
     prompt_via_stdin: bool = False,
     stream_input: bool = False,
     debug_file: Optional[str] = None,
+    effort: Optional[str] = None,
 ) -> list[str]:
     """The `claude --print` command line, without any built-in tool.
 
@@ -378,6 +379,8 @@ def build_command(
     cmd = [CLI_PATH, "--print"]
     if isinstance(model, str) and model.strip():
         cmd.extend(["--model", model.strip()])
+    if effort:
+        cmd.extend(["--effort", effort])
     # Claude Code CLI has no --max-tokens flag (confirmed live: the process
     # exits non-zero with "error: unknown option '--max-tokens'"). There is
     # currently no CLI-level way to cap output length on this path, so
@@ -586,7 +589,7 @@ def exec_web_search(
     cmd = websearch.build_command(
         CLI_PATH, home_dir=home_dir, policy=policy, model=payload.model,
         system_file=write_exec_file(home_dir, "system-prompt.txt", system) if system else None,
-        stream_input=composed, partial=watch is not None,
+        stream_input=composed, partial=watch is not None, effort=payload.effort,
     )
     stdin_path = (write_exec_file(home_dir, "input.jsonl", stream_input(prompt, image_paths or [])) if composed
                   else write_exec_file(home_dir, "prompt.txt", prompt))

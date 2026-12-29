@@ -1,5 +1,5 @@
 import { assertRunnerPrompt } from './runner-prompt.js';
-import { runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
+import { RUNNER_FETCH, runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
 /**
  * Runner-backed Anthropic adapter.
  *
@@ -14,7 +14,7 @@ import { runnerFetchFailure, withRunnerCancellation } from './runner-cancellatio
  *     model: <claude-…>,
  *     engine: 'claude',
  *     timeout_seconds: <seconds>,
- *     max_tokens?, temperature?, top_p?, top_k?, stop_sequences?, system?
+ *     max_tokens?, temperature?, top_p?, top_k?, stop_sequences?, system?, effort?
  *   }
  *
  * The runner returns either `{status:'ok', output:'…', input_tokens, …}` or
@@ -65,6 +65,8 @@ export interface ClaudeRequestParams {
   top_k?: number;
   stop_sequences?: string[];
   system?: string;
+  /** A level the model has (`gateway-emulated/effort.ts`); absent: the model's default. */
+  effort?: string;
 }
 
 export interface ClaudeUsage {
@@ -243,6 +245,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         };
         if (maxTokens !== undefined && maxTokens !== null) payload.max_tokens = maxTokens;
         if (system !== undefined && system !== null) payload.system = system;
+        if (params.effort !== undefined) payload.effort = params.effort;
         if (webSearch) payload.web_search = webSearch;
         if (options?.toolTurn) payload.builtin_tools = false;
         if (options?.stopTexts?.length) payload.stop_texts = options.stopTexts;
@@ -262,6 +265,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
               headers,
               body: JSON.stringify(payload),
               signal: activeSignal,
+              ...RUNNER_FETCH,
             });
           } catch (err) {
             activeSignal.throwIfAborted();
