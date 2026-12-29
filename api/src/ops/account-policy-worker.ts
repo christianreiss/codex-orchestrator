@@ -194,7 +194,8 @@ export async function preverifyAccounts(
  * An account drain (any engine) keeps it running too: its end is latched from
  * the readings even when no session runs. A credential verdict that changes
  * (a head failed, a Grok/Kimi `login_required`, a proof that appears or
- * lapses) runs a pass at once; after it the worker pre-verifies pool accounts.
+ * lapses) runs a pass at once; after it the worker reads the quota of the
+ * account new launches turn to and pre-verifies pool accounts.
  */
 export function startAccountPolicyWorker(app: FastifyInstance, env: Env, db: Database, keyring: Keyring): void {
   const prover = accountProverFor({ db, keyring, env });
@@ -223,6 +224,11 @@ export function startAccountPolicyWorker(app: FastifyInstance, env: Env, db: Dat
       }
       // Engines without live switching return after latching their drains.
       for (const engine of ENGINES) await switches.evaluate(engine);
+      try {
+        await switches.refreshReadings('claude');
+      } catch (err) {
+        app.log.warn({ err }, 'account quota check failed');
+      }
       // Evaluate first, then prove: a probe's own write wakes the next pass.
       try {
         const proved = await preverifyAccounts(owner.state.snapshot(), prover, attempts);

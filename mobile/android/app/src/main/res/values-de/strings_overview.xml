@@ -41,7 +41,6 @@
     <string name="overview_none_unsupported">Kontingent nicht gemeldet</string>
     <string name="overview_none_since_reset">Seit dem Reset nicht gelesen</string>
     <string name="overview_none_yet">Noch kein Wert</string>
-    <string name="overview_stale">Zuletzt bekannt, vor %1$s gelesen</string>
     <string name="overview_legend">Vergangene Zeit im Zeitraum</string>
     <string name="overview_usage_failed">Verbrauch konnte nicht geladen werden</string>
 

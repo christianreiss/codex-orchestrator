@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
-import { windowNow } from './account-view.js';
+import { silentUsageHosts, windowNow, type AccountRow } from './account-view.js';
 import type { Database } from '../db/client.js';
 import { providerAccounts, providerAccountSessions } from '../db/schema.js';
 import { ApiError, ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
@@ -20,6 +20,7 @@ import { emulationBlocks } from './quota-emulation.js';
 import { grokPoolWindow, type GrokUsageWindow } from './grok-usage.js';
 import { ProviderAccountsService } from './provider-accounts.js';
 import { readQuotaLimits } from './quota-limits.js';
+import { checkTargetReading } from './account-switch/target-reading.js';
 import { AccountPauseRounds, type PauseReportState, type PauseScopeView } from './account-switch/pause.js';
 import {
   SWITCH_TARGET_RULES,
@@ -494,9 +495,11 @@ export class AccountSwitchService {
   /** Pause rounds: the quiet moment a switch needs, made on request. */
   private readonly pauses: AccountPauseRounds;
   private readonly prover: AccountProver | undefined;
+  /** Per engine the account new launches go to, as `checkNextLaunch` last saw it. */
+  private readonly nextLaunch = new Map<Engine, number>();
   constructor(
     private readonly db: Database,
-    keyring: Keyring,
+    private readonly keyring: Keyring,
     options: AccountSwitchOptions = {},
   ) {
     this.accounts = new ProviderAccountsService(db, keyring);
@@ -1762,7 +1765,18 @@ export class AccountSwitchService {
     if (expired || leasesBefore !== owner.state.snapshot().table('providerAccountSessions')) {
       scopes = await this.policyScopes(engine);
     }
-    const requested = await this.rebalance(engine, policy, pool, scopes);
+    // A target with an old reading is read before anything moves onto it, and
+    // the pass decides again on the fresh figure; each account once per pass.
+    const checked = new Set<number>();
+    let requested = 0;
+    for (;;) {
+      const pass = await this.rebalance(engine, policy, pool, scopes, checked);
+      requested += pass.requested;
+      if (!pass.again) break;
+      pool = await this.pool(engine, false);
+      scopes = await this.policyScopes(engine);
+    }
+    const current = pool;
     // After the requests are settled: a scope whose switch has waited long
     // enough, or cannot wait, is paused for it. Operator and agent requests
     // count as well, so this runs under the manual policy too.
@@ -1770,18 +1784,49 @@ export class AccountSwitchService {
     const now = Date.now();
     await this.pauses.tick(engine, {
       policy,
-      usable: (id) => this.usable(pool, id),
-      score: (id) => pool.find((a) => a.id === id)?.score ?? null,
+      usable: (id) => this.usable(current, id),
+      score: (id) => current.find((a) => a.id === id)?.score ?? null,
       ceiling: policyCeiling(policy, limitPercent),
       // A drain past the ceiling raises its account's own (`accountCeiling`).
       ceilingOf: (id) => accountCeiling(policy, id, policyCeiling(policy, limitPercent)),
       // A drain that is done hands its scopes back at once, like a full account.
       urgent: (id) => {
-        const account = pool.find((a) => a.id === id);
+        const account = current.find((a) => a.id === id);
         return !!account && drainReached(drainOf(policy, id), { id, score: account.score, weekly: weeklyScore(account, now) });
       },
     });
     return requested;
+  }
+
+  /**
+   * Reads the quota of `target` when its reading is old. True: something the
+   * decision rests on changed (a new reading, or a refused login), so decide again.
+   */
+  private async refreshTarget(engine: Engine, target: { id: number; fetched_at: string | null }): Promise<boolean> {
+    const reading = await checkTargetReading({ db: this.db, keyring: this.keyring }, engine, target);
+    // The worker proves or repairs the login; until then it is no target.
+    if (reading === 'rejected') await this.dropProof(engine, target.id).catch(() => undefined);
+    return reading === 'read' || reading === 'rejected';
+  }
+
+  /**
+   * The policy worker's own readings of push-first accounts (Claude):
+   * - when new launches start going to another account, that one is read once;
+   *   a pick that stays the same asks nothing, however long the fleet rests;
+   * - an account whose sessions run on a host that reports no usage
+   *   (`silentUsageHosts`) is read instead, at most every USAGE_SILENCE_MS.
+   */
+  async refreshReadings(engine: Engine): Promise<void> {
+    if (engine !== 'claude' || !(await isFleetEngineEnabled(this.db, engine))) return;
+    const now = Date.now();
+    for (const row of (await this.accounts.list(engine)) as unknown as AccountRow[])
+      if (row.state === 'enabled' && silentUsageHosts(row, now).length) await this.refreshTarget(engine, { id: row.id, fetched_at: row.usage.fetched_at ?? null });
+    const snapshot = ownerRuntimeFor(this.db).state.snapshot();
+    const next = pickLaunchAccount(snapshot, projectPool(snapshot, engine, Date.now()), { threshold: await this.limitPercent() }).account;
+    if (!next || this.nextLaunch.get(engine) === next.id) return;
+    this.nextLaunch.set(engine, next.id);
+    const target = (await this.pool(engine, false)).find((a) => a.id === next.id);
+    if (target) await this.refreshTarget(engine, target);
   }
 
   /** Changes the reason of a pending derived request to the same target, keeping its request time. */
@@ -1807,7 +1852,7 @@ export class AccountSwitchService {
    * moves off it under ANY mode, at once (no dwell), onto a proven account
    * only; with none, it stays and the operator gets one attention event.
    */
-  private async rebalance(engine: Engine, policy: AccountPolicy, pool: PoolAccount[], scopes: PolicyScope[]): Promise<number> {
+  private async rebalance(engine: Engine, policy: AccountPolicy, pool: PoolAccount[], scopes: PolicyScope[], checked: Set<number>): Promise<{ requested: number; again: boolean }> {
     const limitPercent = await this.limitPercent();
     // Under the manual policy only drains and dead bound
     // accounts move scopes: starting a drain is the operator's explicit
@@ -1895,6 +1940,11 @@ export class AccountSwitchService {
         }
         continue;
       }
+      const account = pool.find((a) => a.id === target.id);
+      if (account && !checked.has(account.id)) {
+        checked.add(account.id);
+        if (await this.refreshTarget(engine, account)) return { requested, again: true };
+      }
       try {
         await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: target.id, reason: move!.reason, basis: scope.basis });
         requested += 1;
@@ -1902,7 +1952,7 @@ export class AccountSwitchService {
         // A scope that changed meanwhile is re-evaluated on the next pass.
       }
     }
-    return requested;
+    return { requested, again: false };
   }
 
   /**

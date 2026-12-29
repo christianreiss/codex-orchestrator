@@ -4,7 +4,6 @@
     <string name="quotas_refresh_a11y">Updated %1$s. Refresh</string>
     <string name="quotas_refresh">Refresh</string>
     <string name="quotas_account_unnamed">Unnamed account</string>
-    <string name="quotas_last_known_plain">last known</string>
     <string name="quotas_refresh_failed">Couldn\'t refresh quotas</string>
     <string name="quotas_as_of">Showing data from %1$s</string>
     <string name="quotas_load_failed">Couldn\'t load quotas</string>
@@ -84,9 +83,6 @@
     <string name="quotas_no_reading">—</string>
     <string name="quotas_no_reading_a11y">no reading</string>
     <string name="quotas_reset_in">in %1$s</string>
-    <string name="quotas_reset_passed">reset passed</string>
-    <string name="quotas_reset_passed_caption">Reset passed · no new reading yet</string>
-    <string name="quotas_last_known">last known · %1$s ago</string>
     <string name="quotas_unlimited">Unlimited</string>
     <string name="quotas_note_unsupported">Quota not reported by this provider</string>
     <string name="quotas_note_no_reading">Usage unavailable</string>
@@ -98,12 +94,6 @@
     <string name="quotas_duration_h">%1$d\u00A0h</string>
     <string name="quotas_duration_m">%1$d\u00A0min</string>
     <string name="quotas_duration_less_than_minute">under 1\u00A0min</string>
-    <string name="quotas_age_minutes">%1$d\u00A0min</string>
-    <string name="quotas_age_hours">%1$d\u00A0h</string>
-    <plurals name="quotas_age_days">
-        <item quantity="one">%d day</item>
-        <item quantity="other">%d days</item>
-    </plurals>
 
     <!-- Detail sheet. -->
     <string name="quotas_sheet_login">Sign-in</string>
@@ -166,8 +156,6 @@
     <string name="quotas_account_other">another account</string>
 
     <string name="quotas_window_resets_at">Resets %1$s · %2$s</string>
-    <string name="quotas_window_read_ago">As of %1$s ago</string>
-    <string name="quotas_window_last_reading">Last reading %1$s, before the reset</string>
 
     <!-- Account actions (operator decision 2026-12-11: drain, pause, verify and limits from the sheet). -->
     <string name="quotas_sheet_read_only_permission">Draining, pausing, checking and limits need the “Manage accounts” permission for this device. Sign-in, rename and remove happen in the console.</string>

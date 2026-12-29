@@ -63,7 +63,7 @@
     return null;
   });
   const notes = $derived([
-    facts.stale ? "The last known reading; it may be out of date." : "", facts.nearQuotaNote, facts.emulatedNote ?? "", facts.readNote ?? "",
+    facts.nearQuotaNote, facts.emulatedNote ?? "",
   ].filter(Boolean));
   const manageable = $derived(canManage && account.state !== "removing");
   const past = (iso: string) => Date.parse(iso) <= Date.now();
@@ -100,7 +100,7 @@
       {:else}
         <p class="text-body-sm text-muted-foreground">{facts.cells.note ?? "No reading"}</p>
       {/each}
-      {#if notes.length}<div class="space-y-1 text-body-sm text-muted-foreground">{#each notes as note (note)}<p data-testid={note === facts.readNote ? "server-read" : undefined}>{note}</p>{/each}</div>{/if}
+      {#if notes.length}<div class="space-y-1 text-body-sm text-muted-foreground">{#each notes as note (note)}<p>{note}</p>{/each}</div>{/if}
     </section>
 
     <Facts label={`Facts about ${name}`} class="border-y">
@@ -115,8 +115,8 @@
         {:else if usage}<span class="flex flex-wrap gap-x-4 text-body-sm">{#each usage.times as time (time.label)}{@render part({ key: time.label, label: time.label, at: time.at })}{/each}</span>{/if}
         {#if usageNote}<p class="text-body-sm text-muted-foreground">{usageNote}</p>{/if}
       </Fact>
-      {#if mark || (facts.stale && account.usage.fetched_at)}
-        <Fact label={mark ? "Pace" : "Reading"} testId="pace-mark">{#if mark}{mark}{:else}<Timestamp value={account.usage.fetched_at} compact />{/if}</Fact>
+      {#if mark}
+        <Fact label="Pace" testId="pace-mark">{mark}</Fact>
       {/if}
       {#if monthly.length}<Fact label="Monthly">{#each monthly as window, i (window.kind)}{i ? " · " : ""}{window.kind === "month_total" ? "Total" : "Code"} <span class="tabular-nums">{window.used_percent}%</span>{/each}</Fact>{/if}
       {#if early}

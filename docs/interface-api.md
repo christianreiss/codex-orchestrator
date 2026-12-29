@@ -5116,6 +5116,14 @@ Claude readings are otherwise pushed by the statusline of a running session
   retried on the same `payload_id` (a new login lifts them); `unavailable` backs off 5 min doubling
   to 6 h (at least a 429's `Retry-After`); `no_window` waits at least 30 min. At most one read per
   account per reading, then the backoff.
+- **Before the fleet moves (2026-12-29).** `services/account-switch/target-reading.ts`: when the policy picks a
+  Claude account whose newest reading is older than 30 min, the server reads it first and decides again on
+  the fresh figure; each account once per pass. The policy worker does the same once when new launches start
+  going to another account. A refused token drops the account's login proof (`never_checked`), so the pass
+  takes the next account and the worker checks the login. No answer within 5 s, or a read less than 30 min
+  ago, leaves the known reading in force: the login is proven either way (`accountProof`). An account whose
+  sessions run for 2 h on a host that reports no usage (`silentUsageHosts`) is read too, at most every 2 h.
+  An account that stays at rest is not read. An operator's or agent's explicit switch does not wait for a reading.
 - **On demand.** Two triggers read one account at once, past the reset rule: the console
   Verify of an enabled account (`POST /admin/accounts/:id/verify` → `usage`) and the creation of a new
   account (`readNewAccountUsage` in `services/account-usage-refresh.ts`, fire and forget after the
@@ -5128,11 +5136,12 @@ Claude readings are otherwise pushed by the statusline of a running session
 - **Until a reading exists.** The switch policy scores a window past its reset as no reading
   (`quotaWindowScore`), never as its old figure and never as 0 %; an unmeasured idle account gets the
   existing bounded trial launch (`selectAccount`), nothing more. The pace forecast assumes the window
-  reset ([Quota pace](#quota-pace), `assumed_reset`). The console names the account as "not read since
-  its reset" and never as the least used.
+  reset ([Quota pace](#quota-pace), `assumed_reset`). Its row shows "—"
+  (console and app), the Overview "Not read since its reset", and it is never named as the least used.
+  How old a reading is, is not shown (operator decision 2026-12-29): people see only what they have to act on.
 - **Policy note.** The documented exception for server-side Anthropic calls with a subscription OAuth
   token covers the identity lookup (`claude-identity.ts`), this read-only usage GET, and the same GET on
-  an operator's Verify and once for a new account, plus the model-list read below; there is no periodic poll. Anthropic's Consumer Terms restrict third-party use of such tokens.
+  an operator's Verify, once for a new account and before the fleet moves onto an account with an old reading, plus the model-list read below; an account at rest is never polled. Anthropic's Consumer Terms restrict third-party use of such tokens.
 
 #### Claude model list: automatic CVP detection
 
@@ -5261,7 +5270,9 @@ answers `{ok: true}` or `{ok: false, code, reason}`:
 
 - no live lease on the account on any host (`provider_account_sessions`: `ownership_mode = connection`, or
   `expires_at` in the future);
-- no non-ended `agent_sessions` row with `provider_account_id` = the account on an online host
+- no agent session bound to the account that is there on an online host: an un-ended `agent_sessions` row with
+  `provider_account_id` = the account that is connected, or was heard from (`heartbeat_at`) within one lease TTL +
+  detach grace. A row left open by a host that restarted holds nothing (2026-12-29)
   (`hostPresenceViews`);
 - no `host_auth_states` row on the current head seen within the holder window: lease TTL (300 s) plus the
   detached-lease grace (300 s);

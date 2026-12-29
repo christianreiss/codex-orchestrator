@@ -148,15 +148,14 @@ class QuotasUiTest {
         compose.screenshot("quotas-sheet-drain")
     }
 
-    @Test fun staleReadingSaysLastKnown() {
+    @Test fun anOldOrMissingReadingExplainsNothing() {
         openAccounts("quotas/accounts-signin.json")
         scrollTo("account:21")
-        compose.onNodeWithTag("account:21").assert(hasDescription(context.getString(R.string.quotas_last_known, context.getString(R.string.quotas_age_hours, 43))))
         // No reading is "—", never 0 %.
         compose.onNodeWithTag("account:21").assert(hasDescription(str(R.string.quotas_duration_h, 5) + " " + str(R.string.quotas_no_reading)))
-        // A window past its reset drops its old figure, and the row says why.
+        // A window past its reset drops its old figure; the server reads it again.
         scrollTo("account:24")
-        compose.onNodeWithTag("account:24").assert(hasDescription(str(R.string.quotas_reset_passed)))
+        compose.onNodeWithTag("account:24").assert(hasDescription(str(R.string.quotas_no_reading)))
         compose.screenshot("quotas-stale")
     }
 

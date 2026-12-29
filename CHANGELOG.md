@@ -5,6 +5,9 @@
 - **A sign-in is repaired before it is called broken.** When a provider refuses a Claude or Codex sign-in, Iris first asks the hosts that used it for a newer one and shows "Repairing sign-in" for up to 10 minutes. Only when none has it does the account say "Sign-in needed". Until now a session that had renewed the sign-in unseen was enough for a false alarm.
 - **An account that cannot be used no longer says OK.** When a session reports a sign-in error and the check gets no answer, the OK goes at once. A host still running on an older Claude sign-in can no longer push out a newer one that works.
 - **Your phone tells you when an account needs you (app 1.1.4).** One notification per broken sign-in that Iris could not repair; a tap opens the account. Install the new app version for it.
+- **An account is checked before the fleet moves onto it.** When Iris is about to use a Claude account that has rested, it first reads how much of its quota is used and decides on the fresh figure. If the account is used up or its sign-in is refused, the next one takes over. Resting accounts are still not polled.
+- **A dead session no longer keeps an account from renewing its sign-in.** A session whose machine had restarted stayed on the books as running, so Iris waited for it and the account could not be used. Only a session that is really there counts now.
+- **"Last known" is gone (app 1.1.6 and console).** Accounts and Overview no longer say how old a reading is. Iris keeps the figures right itself; what you still see is what needs you.
 - **Android: every account shows when its limits come back (app 1.1.5).** Beside the 5-hour and the weekly percentage a small ring fills until the reset, with the time left next to it.
 - **Long-running sessions report a renewed sign-in themselves (cxx 1.1.23).** This also works when the `clx` or `cdx` that started them is long gone. Sessions already running learn it at their next start.
 

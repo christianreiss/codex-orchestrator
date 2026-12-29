@@ -6,12 +6,10 @@ import io.uggs.orchestrator.core.model.EngineAccounts
 import io.uggs.orchestrator.core.model.PaceVerdict
 import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.core.time.epochMillis
-import io.uggs.orchestrator.domain.ReadingAgeValue
 import io.uggs.orchestrator.domain.WindowLabel
 import io.uggs.orchestrator.domain.WindowReading
 import io.uggs.orchestrator.domain.accountName
 import io.uggs.orchestrator.domain.elapsedFraction
-import io.uggs.orchestrator.domain.readingAge
 import io.uggs.orchestrator.domain.windowLabel
 import io.uggs.orchestrator.domain.windowReading
 import kotlin.math.roundToInt
@@ -97,7 +95,6 @@ data class EngineUsage(
     val noUsage: NoUsage?,
     val word: QuotaWord?,
     /** The age of the oldest reading, only when one of them is the last known one. */
-    val stale: ReadingAgeValue?,
     val reset: NextReset?,
     val pace: PaceLine?,
 )
@@ -109,7 +106,6 @@ private fun poolWindows(usable: List<Account>, now: Long): Map<String, PoolWindo
     for (account in usable) for (window in account.windows) {
         val percent = when (val reading = windowReading(window, now)) {
             is WindowReading.Current -> reading.percent
-            is WindowReading.Stale -> reading.percent
             else -> continue
         }
         val key = window.slot?.takeIf { it == SHORT || it == LONG } ?: window.kind ?: continue
@@ -155,7 +151,6 @@ fun engineUsage(engine: EngineAccounts, now: Long): EngineUsage {
         noRoom -> QuotaWord.Near
         else -> null
     }
-    val stale = usable.flatMap { it.windows }.filter { it.usedPercent != null && it.stale }.minByOrNull { epochMillis(it.observedAt) ?: Long.MAX_VALUE }
     return EngineUsage(
         engine = engine.engine,
         accounts = engine.accounts.size,
@@ -176,7 +171,6 @@ fun engineUsage(engine: EngineAccounts, now: Long): EngineUsage {
             else -> NoUsage.NoReading
         },
         word = word.takeIf { short != null || long != null },
-        stale = stale?.let { readingAge(it, now) },
         reset = nextReset(engine.accounts, now),
         pace = pace?.takeIf { engine.accounts.isNotEmpty() }?.let { p ->
             val several = (p.pacedAccounts ?: usable.size) > 1

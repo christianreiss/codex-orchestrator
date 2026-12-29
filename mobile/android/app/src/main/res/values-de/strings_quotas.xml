@@ -3,7 +3,6 @@
     <string name="quotas_refresh_a11y">Stand %1$s. Aktualisieren</string>
     <string name="quotas_refresh">Aktualisieren</string>
     <string name="quotas_account_unnamed">Konto ohne Namen</string>
-    <string name="quotas_last_known_plain">zuletzt bekannt</string>
     <string name="quotas_refresh_failed">Kontingente konnten nicht aktualisiert werden</string>
     <string name="quotas_as_of">Daten von %1$s</string>
     <string name="quotas_load_failed">Kontingente konnten nicht geladen werden</string>
@@ -77,9 +76,6 @@
     <string name="quotas_no_reading">—</string>
     <string name="quotas_no_reading_a11y">kein Wert</string>
     <string name="quotas_reset_in">in %1$s</string>
-    <string name="quotas_reset_passed">Reset vorbei</string>
-    <string name="quotas_reset_passed_caption">Reset vorbei · noch kein neuer Wert</string>
-    <string name="quotas_last_known">zuletzt bekannt · vor %1$s</string>
     <string name="quotas_unlimited">Unbegrenzt</string>
     <string name="quotas_note_unsupported">Dieser Anbieter meldet kein Kontingent</string>
     <string name="quotas_note_no_reading">Nutzung nicht verfügbar</string>
@@ -90,12 +86,6 @@
     <string name="quotas_duration_h">%1$d\u00A0Std.</string>
     <string name="quotas_duration_m">%1$d\u00A0Min.</string>
     <string name="quotas_duration_less_than_minute">unter 1\u00A0Min.</string>
-    <string name="quotas_age_minutes">%1$d\u00A0Min.</string>
-    <string name="quotas_age_hours">%1$d\u00A0Std.</string>
-    <plurals name="quotas_age_days">
-        <item quantity="one">%d Tag</item>
-        <item quantity="other">%d Tagen</item>
-    </plurals>
 
     <string name="quotas_sheet_login">Anmeldung</string>
 
@@ -157,8 +147,6 @@
     <string name="quotas_account_other">ein anderes Konto</string>
 
     <string name="quotas_window_resets_at">Reset %1$s · %2$s</string>
-    <string name="quotas_window_read_ago">Stand vor %1$s</string>
-    <string name="quotas_window_last_reading">Letzter Wert %1$s, vor dem Reset</string>
 
     <!-- Kontoaktionen (Entscheidung 2026-12-11: Aufbrauchen, Pausieren, Prüfen und Limits im Detailblatt). -->
     <string name="quotas_sheet_read_only_permission">Aufbrauchen, Pausieren, Prüfen und Limits brauchen die Berechtigung „Konten verwalten“ für dieses Gerät. Anmelden, Umbenennen und Entfernen erledigst du in der Konsole.</string>

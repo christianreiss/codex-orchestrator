@@ -2305,7 +2305,7 @@ test("Grok account usage shows real periods and follows live updates without inv
   await expect(row.getByRole("meter", { name: "Grok Monthly" })).toBeVisible();
   stale = true;
   update();
-  await expect(row.getByTestId("engine-stale")).toContainText("Last known, read");
+  await expect(row).not.toContainText("Last known");
   available = false;
   update();
   await expect(row.getByTestId("engine-short").getByTestId("figure-value")).toHaveText("No quota windows reported");

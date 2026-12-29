@@ -62,7 +62,6 @@ class UsageBarMathTest {
 
     @Test fun noTickWhereTheTimePassedIsNotKnown() {
         assertNull("no reading", elapsedFraction(Account(paceMark = 1.0), UsageWindow(slot = "long", kind = "weekly"), now))
-        assertNull("an old reading", elapsedFraction(Account(paceMark = 1.0), weekly(20.0).copy(stale = true), now))
         assertNull("the reset has passed", elapsedFraction(Account(paceMark = 1.0), weekly(20.0, "2026-12-27T11:00:00Z"), now))
         assertNull("an emulated window has no server period", elapsedFraction(Account(paceMark = 1.0), weekly(20.0).copy(emulated = true), now))
         assertNull("a calendar month has no fixed length", elapsedFraction(Account(), UsageWindow(slot = "long", kind = "monthly", usedPercent = 20.0, resetsAt = "2027-01-01T00:00:00Z"), now))

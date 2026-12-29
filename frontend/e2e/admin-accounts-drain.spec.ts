@@ -334,9 +334,8 @@ test("an account at its weekly limit reads At limit and 100 %, and Drain says wh
   const weekly = row.getByTestId("usage-cell").nth(1);
   await expect(weekly.getByTestId("usage-limit")).toHaveText(/^back in /);
   await expect(weekly.getByTestId("usage-figure")).toHaveText("100%");
-  await expect(weekly.getByTestId("usage-stale")).toHaveCount(0);
-  // The other window keeps its reading and its age.
-  await expect(row.getByTestId("usage-cell").nth(0).getByTestId("usage-stale")).toHaveText("read 47 h ago");
+  // The other window keeps its reading; its age is not said.
+  await expect(row.getByTestId("usage-cell").nth(0)).not.toContainText("ago");
   await row.getByRole("button", { name: "Actions for Buffies" }).click();
   const blocked = page.getByRole("menuitem", { name: "Drain…" });
   await expect(blocked).toBeDisabled();

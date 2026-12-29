@@ -30,7 +30,7 @@
   import { VERDICTS, inPercent, paceEngines, verdictAnnouncement } from "#lib/components/accounts/pace.ts";
   import UsageMeter from "./UsageMeter.svelte";
   import {
-    coverage, engineLogins, engineNextReset, engineReading, engineSessions, engineWindows, extraWindowsText, noUsageText, onOneAxis, paceDetail,
+    coverage, engineLogins, engineNextReset, engineSessions, engineWindows, extraWindowsText, noUsageText, onOneAxis, paceDetail,
     type EngineWindow,
   } from "./overview";
 
@@ -234,7 +234,6 @@
 
     {#if pool}
       {@const windows = engineWindows(pool, periodElapsedPercent)}
-      {@const reading = engineReading(pool)}
       <!-- Colour by consequence (quotaWarns): only an engine that runs out before the reset, or has no room at all, warns. -->
       {@const quota = quotaWords({ verdict: p?.verdict ?? null, noRoom: pool.nearQuota, atLimit: poolAtLimit(pool), pooled: pool.pooled })}
       {@const calm = !quota?.warns}
@@ -244,9 +243,6 @@
       {#snippet longMore()}
         {#if quota && (windows.long || windows.short)}
           <dd class={cn("col-span-2 pt-1 text-caption", quota.warns ? "font-medium text-warning" : "text-muted-foreground")} data-testid="engine-quota-words" data-warns={quota.warns}>{quota.text}</dd>
-        {/if}
-        {#if reading.stale && reading.oldest}
-          <dd class="col-span-2 pt-1 text-caption text-muted-foreground" data-testid="engine-stale">Last known, read <Timestamp value={reading.oldest} compact /></dd>
         {/if}
       {/snippet}
       {#snippet resetValue()}

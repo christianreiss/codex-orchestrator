@@ -84,9 +84,8 @@ test("four engines share one quota list in light/dark desktop, tablet and mobile
     await expect(engineRow(page, "codex").getByRole("meter")).toHaveCount(1);
     await expect(engineRow(page, "codex")).not.toContainText("Short window");
     await expect(engineRow(page, "claude").getByRole("meter", { name: "Claude 5-hour" })).toHaveAttribute("aria-valuenow", "0");
-    // Claude's reading is the last known one: the row says how old it is; Codex's fresh one says nothing.
-    await expect(engineRow(page, "claude").getByTestId("engine-stale")).toContainText("Last known, read");
-    await expect(engineRow(page, "codex").getByTestId("engine-stale")).toHaveCount(0);
+    // Claude's reading is an old one: its age is not said.
+    await expect(engineRow(page, "claude")).not.toContainText("Last known");
     await expect(engineRow(page, "grok").getByRole("meter", { name: "Grok Weekly" })).toHaveAttribute("aria-valuenow", "87");
     // One Grok account at 87 %: no account of the engine has room, so the row says so in words.
     await expect(engineRow(page, "grok")).toContainText("Near quota");

@@ -208,11 +208,12 @@ translates them (EN and DE).
   only when it does not work, and both windows in small print, each with
   a ring that fills until its next reset and the time left ("5 h 36% ◔ 3 h 10 m", "Week 45% ◕ 11 h"; a calendar month has
   no ring and says "Resets in 12 d 4 h"). Bars are coloured by consequence, like the
-  console: amber at 80 % and red at 95 % (or the server's level) only while no account of the engine has room. A stale reading is
-  faded and says "last known · 43 h ago". No reading shows "—", never 0 %.
+  console: amber at 80 % and red at 95 % (or the server's level) only while no account of the engine has room. How old a reading
+  is, is not shown (operator decision 2026-12-29: the server keeps it right; people see only what they have to act on). No
+  reading, or one from before a reset, shows "—", never 0 %.
 - **Beside the engine's name** stands only what no row can say: no usable account, no room left, or a limit before the reset.
 - **An account's sheet** (tap a row): a sign-in that needs a repair with the way to repair it, both windows with absolute and
-  relative reset and the age of the reading, the buttons **Drain…** and **Pause…**, what it is doing on which hosts, the sign-in.
+  relative reset, the buttons **Drain…** and **Pause…**, what it is doing on which hosts, the sign-in.
   Its menu holds Quota limits, Verify and "Open in console".
 - **Only on the console:** pace, averages, the reserve in force, where sessions run, and banked resets. Overview keeps one line of pace.
 - "Updated 14:02" at the page's head reads everything again, as does pulling down.

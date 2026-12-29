@@ -5,7 +5,7 @@
 import type { ProviderAccount } from "../../api/accounts";
 import type { SignInExpiry } from "./credential-check";
 import {
-  atLimitWarns, bankedCell, displayName, earlyResetWindows, isNearQuota, isStranded, quotaExhausted, renewalState, rowStatus, serverReadNote,
+  atLimitWarns, bankedCell, displayName, earlyResetWindows, isNearQuota, isStranded, quotaExhausted, renewalState, rowStatus,
   sessionsText, usageCells, usageSilenceText, usageSilenceWarns, type AccountStatus, type RowStatus,
 } from "./account-state";
 
@@ -39,14 +39,12 @@ export interface AccountFacts {
   refused: ReturnType<typeof quotaExhausted>;
   /** No other account of the engine has room while this one is at its limit. */
   limitWarns: boolean;
-  stale: boolean;
   /** A host whose sessions report no usage, so the readings lag behind. */
   silence: { text: string; warns: boolean } | null;
   banked: ReturnType<typeof bankedCell>;
   /** The windows that were reset off schedule in the last day. */
   early: Set<"short" | "long">;
   where: string;
-  readNote: string | null;
   emulatedNote: string | null;
   nearQuotaNote: string;
 }
@@ -122,12 +120,10 @@ export function accountFacts(account: ProviderAccount, context: FactsContext, no
     cells: usageCells(account, now),
     refused: quotaExhausted(account, now),
     limitWarns,
-    stale: account.usage.stale && account.engine !== "grok",
     silence: silence ? { text: silence, warns: usageSilenceWarns(account, peers, now) } : null,
     banked,
     early: earlyResetWindows(account, now),
     where: sessionsText(account, hostNames),
-    readNote: serverReadNote(account),
     emulatedNote: emulationNote(account),
     nearQuotaNote: isNearQuota(account) ? (poolCovered ? "Near quota; other accounts of this engine have headroom." : "Near quota.") : "",
   };

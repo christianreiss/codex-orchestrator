@@ -217,8 +217,8 @@ case, never all-caps (`SectionHeader`, `Typography.sectionHeader`). No word take
 - `UsageMeter` / `UsageBar`: name and percentage in front, "resets in …" at the other end, a 6 dp bar under them (10 dp in a row of Accounts, which has one bar and no tick). The fill is
   pine; it turns amber or red only where the server says that a limit has a consequence, and an account says why in words
   ("At limit · back 16:40"). A small tick marks the time passed in the period: used less than that, and it lasts; the line
-  "Time passed in the period" explains it once per page. "No reading" is a dashed empty track, never 0 %; a stale reading is a
-  faded fill with its "last known" caption; a non-zero reading keeps a 1.5 % sliver. The bar is decorative, the words beside
+  "Time passed in the period" explains it once per page. "No reading" is a dashed empty track, never 0 %; a non-zero
+  reading keeps a 1.5 % sliver. The bar is decorative, the words beside
   it are the semantic node with `progressBarRangeInfo`.
 - `Skeleton` rows, the empty and error states in `States.kt`.
 - Status lines read "Word · fact", e.g. "Online · last contact 2 minutes ago".

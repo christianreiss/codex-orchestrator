@@ -97,11 +97,8 @@ class EngineUsageTest {
         assertEquals("14% will go unused.", inPercent("14 points expire at reset."))
     }
 
-    @Test fun aStaleReadingKeepsItsBarAndItsAge() {
+    @Test fun aStaleReadingKeepsItsBar() {
         val stale = usage(engine(account(1, "Build", 40, window = ""","stale":true,"reading_age":{"value":43,"unit":"h"}""")))
-        assertNotNull(stale.stale)
         assertEquals(40.0, stale.long!!.percent, 0.0)
-        // The last known figure has no place on the way through the period.
-        assertNull(stale.long!!.elapsed)
     }
 }

@@ -41,7 +41,6 @@ import io.uggs.orchestrator.domain.engineHasRoom
 import io.uggs.orchestrator.domain.extraWindows
 import io.uggs.orchestrator.domain.loginNeedsYou
 import io.uggs.orchestrator.domain.loginTone
-import io.uggs.orchestrator.domain.readingAge
 import io.uggs.orchestrator.domain.rowWindows
 import io.uggs.orchestrator.domain.windowReading
 import io.uggs.orchestrator.ui.components.AppIcons
@@ -154,39 +153,28 @@ private fun loginDetailText(account: Account): String? {
     return if (code == LoginCode.Rejected && host != null) stringResource(R.string.quotas_login_detail_rejected_on, host) else loginDetail(code)?.let { stringResource(it) }
 }
 
-/** Every window with its reset, how old the reading is, and a word about a full account that others cover for. */
+/** Every window with its reset, and a word about a full account that others cover for. */
 @Composable
 private fun Limits(account: Account, now: Long, calm: Boolean) {
     if (account.unlimited) { FactValue(stringResource(R.string.quotas_unlimited)); return }
     val (short, long) = rowWindows(account)
     val windows = listOfNotNull(short, long) + extraWindows(account)
     if (windows.isEmpty()) { FactNote(stringResource(noteText(account.note) ?: R.string.quotas_note_no_reading)); return }
-    // Read together, said once: the age of the reading stands under the last bar unless the bars differ in it.
-    val ages = windows.map { window -> readingAge(window, now)?.takeIf { windowReading(window, now) is WindowReading.Current }?.let { ageText(it) } }
-    val age = ages.distinct().singleOrNull()
     Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        windows.forEachIndexed { index, window -> SheetWindow(account, window, now, calm, age = ages[index].takeIf { age == null }) }
+        windows.forEach { SheetWindow(account, it, now, calm) }
         val covered = account.nearQuota && account.poolCovered
-        if (covered || age != null) Column(verticalArrangement = Arrangement.spacedBy(Space.half)) {
-            if (covered) FactNote(stringResource(R.string.quotas_near_covered))
-            if (age != null) FactNote(stringResource(R.string.quotas_window_read_ago, age))
-        }
+        if (covered) FactNote(stringResource(R.string.quotas_near_covered))
     }
 }
 
 /** One window with its reset both ways: "Resets in 2 h · 30 Nov 2026, 12:00". */
 @Composable
-private fun SheetWindow(account: Account, window: UsageWindow, now: Long, calm: Boolean, age: String?) {
-    val reading = windowReading(window, now)
+private fun SheetWindow(account: Account, window: UsageWindow, now: Long, calm: Boolean) {
     val reset = epochMillis(window.resetsAt)?.let { at ->
         val relative = RelativeTime.between(now, at)
         if (relative.past) null else stringResource(R.string.quotas_window_resets_at, stringResource(R.string.quotas_reset_in, durationText(relative)), fullTimeText(at))
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Space.half)) {
-        WindowMeter(window, now, reset = reset, calm = calm, elapsed = elapsedFraction(account, window, now))
-        if (reading is WindowReading.ResetPassed) FactNote(stringResource(R.string.quotas_window_last_reading, percentText(reading.lastPercent)))
-        if (age != null) FactNote(stringResource(R.string.quotas_window_read_ago, age))
-    }
+    WindowMeter(window, now, reset = reset, calm = calm, elapsed = elapsedFraction(account, window, now))
 }
 
 /** What it is doing, on which hosts, and for a limit or a drain what that means and until when. */

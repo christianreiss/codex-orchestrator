@@ -10,7 +10,7 @@ const {
   runningDrainElsewhere, isStranded, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse, renewalState, renewalPlanned, renewsText,
   poolResets, untilPrecise, drainFacts, windowFull, poolAtLimit, notSwitchTargetsText,
-  atLimitWarns, atLimitText, backTime, inUseText, staleReadingText, drainRefusedMessage, silentUsageHosts, usageSilenceText, usageSilenceWarns,
+  atLimitWarns, atLimitText, backTime, inUseText, drainRefusedMessage, silentUsageHosts, usageSilenceText, usageSilenceWarns,
 } = (await import(mod)) as typeof import("./account-state");
 
 /** A local clock time as the console words it ("21:00"). */
@@ -931,10 +931,8 @@ describe("an account the provider refused at its weekly limit (2026-12-15)", () 
     assert.deepEqual([row.usage?.kind, row.usage?.label, row.usage?.times], ["at_limit", `At limit · back ${hhmm(until)}`, [{ label: "Back", at: until }]]);
     assert.equal(row.usage?.label, contract.groups.account_now.at_limit!.en.replace("{time}", backTime(until, now)));
     assert.match(row.usage!.detail, /refused a turn at its weekly limit/);
-    // The lagging reading says how old it is.
-    assert.match(row.usage!.detail, /Its newest reading, 95% weekly, read 46 h ago, is older than the refusal\./);
-    assert.equal(staleReadingText(buffies, "long", now), "95% weekly, read 46 h ago");
-    assert.equal(staleReadingText({ ...buffies, usage: { ...buffies.usage, stale: false } }, "long", now), "");
+    // How old the reading behind it is concerns nobody.
+    assert.doesNotMatch(row.usage!.detail, /reading/);
     // A day or more out the time carries the day, so it never reads like today.
     const far = iso(30);
     assert.match(atLimitText(far, now), new RegExp(`^At limit · back \\S+ ${hhmm(far)}$`));

@@ -10,7 +10,7 @@
   import { periodElapsedPercent } from "#lib/utils/format.ts";
   import { cn } from "#lib/utils/cn.ts";
   import type { AccountFacts } from "./account-facts";
-  import { readingAge, usageLevel, windowFull } from "./account-state";
+  import { usageLevel, windowFull } from "./account-state";
 
   type Props = {
     account: ProviderAccount;
@@ -27,22 +27,21 @@
   const cell = $derived(facts.cells[window]);
   /** The window's own name where it is not the column's: "Monthly", "Period", "Emulated 8h". */
   const own = $derived(cell?.label ?? null);
-  const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
+  const resetAt = $derived(cell?.reset ? Date.parse(cell.reset) : NaN);
+  const passed = $derived(Number.isFinite(resetAt) && resetAt <= Date.now());
+  /** A figure from before the reset says nothing about now: no reading, until the server has read it again. */
+  const used = $derived(cell && !passed && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
   const fill = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
   const quiet = $derived(calm && !facts.limitWarns);
   const level = $derived(quiet ? "ok" : usageLevel(used));
 
-  const resetAt = $derived(cell?.reset ? Date.parse(cell.reset) : NaN);
-  const passed = $derived(Number.isFinite(resetAt) && resetAt <= Date.now());
   const refused = $derived(facts.refused?.window === window ? facts.refused.until : null);
   // An emulated window that is stale blocks nothing: work continues past 100%.
   const allowed = $derived(window === "short" && account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale");
-  const atLimit = $derived(!!refused || (windowFull(used) && !facts.stale && !allowed));
-  // The provider's refusal is newer than the reading it replaces, so that one's age is not said.
-  const aged = $derived(facts.stale && !refused && used !== null);
+  const atLimit = $derived(!!refused || (windowFull(used) && !allowed));
   const backAt = $derived(refused ?? (Number.isFinite(resetAt) && !passed ? cell!.reset : null));
 
-  const tail = $derived(atLimit || !!backAt || passed || used !== null);
+  const tail = $derived(atLimit || !!backAt || used !== null);
 
   const reserve = $derived(cell?.reserve && cell.reserve > 0 ? Math.min(100, cell.reserve) : 0);
   const elapsed = $derived(
@@ -54,12 +53,10 @@
   const words = $derived([
     ...(own && labelled === "phone" ? [{ text: own, desk: true }] : []),
     ...(early ? [{ text: "reset early" }] : []),
-    ...(aged ? [{ text: `read ${readingAge(account.usage.fetched_at) || "earlier"}`, testId: "usage-stale" }] : []),
-  ] as Array<{ text: string; desk?: boolean; testId?: string }>);
+  ] as Array<{ text: string; desk?: boolean }>);
   const spoken = $derived([
     used === null ? "" : `${Math.round(used)}% used`,
     refused ? "at limit: the provider refused a turn" : "",
-    aged ? "last known reading" : "",
     elapsed === null ? "" : `${Math.round(elapsed)}% of the period elapsed`,
     reserve ? `${reserve}% reserved for your own use from ${100 - reserve}%` : "",
   ].filter(Boolean).join(", "));
@@ -76,10 +73,9 @@
     {:else}<span class="text-body font-semibold tabular-nums" data-testid="usage-figure">{Math.round(used)}%</span>{/if}
   </span>
   <span class="ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-1.5 text-right text-caption text-muted-foreground">
-    {#each words as word, i (word.text)}<span class={cn(word.desk && "max-sm:hidden")} data-testid={word.testId}>{word.text}</span>{#if i < words.length - 1 || tail}<span class={cn(word.desk && "max-sm:hidden")}>{" · "}</span>{/if}{/each}
+    {#each words as word, i (word.text)}<span class={cn(word.desk && "max-sm:hidden")}>{word.text}</span>{#if i < words.length - 1 || tail}<span class={cn(word.desk && "max-sm:hidden")}>{" · "}</span>{/if}{/each}
     {#if atLimit}<span class={cn("whitespace-nowrap", !quiet && "font-medium text-destructive")} data-testid="usage-limit">{#if backAt}back{" "}<Timestamp value={backAt} compact />{:else}At limit{/if}</span>{@render exact()}
     {:else if backAt}<span class="whitespace-nowrap"><span class={cn(labelled === "phone" && "sm:sr-only")}>resets{" "}</span><Timestamp value={backAt} compact /></span>{@render exact()}
-    {:else if passed}<span>reset passed</span>
     {:else if used !== null}<span>no reset time</span>{/if}
   </span>
   {#if used !== null}

@@ -61,15 +61,15 @@ fun barFill(fraction: Float?): Float {
 /**
  * How full a limit is: a thin bar in the action colour, amber or red only when the level has a consequence. [fraction] null =
  * no reading: a dashed, empty track, so it never reads as 0 %. [elapsed] draws the tick of the time passed in the period: used
- * less than that, and it lasts. [muted] draws an old reading faded. The picture is decorative: [UsageMeter] speaks for it.
+ * less than that, and it lasts. The picture is decorative: [UsageMeter] speaks for it.
  */
 @Composable
-fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, muted: Boolean = false, elapsed: Float? = null, thickness: Dp = Size.UsageBar) {
+fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, elapsed: Float? = null, thickness: Dp = Size.UsageBar) {
     val fill by animateFloatAsState(barFill(fraction), tween(Motion.BAR_MS, easing = Motion.EmphasizedDecelerate), label = "usage")
     val colors = MaterialTheme.colorScheme
     val track = colors.onSurfaceVariant.copy(alpha = 0.16f)
     val dash = colors.outline
-    val color = level.fill().let { if (muted) it.copy(alpha = 0.45f) else it }
+    val color = level.fill()
     val tick = colors.onSurface
     val ground = AppTheme.status.card
     Canvas(modifier.fillMaxWidth().height(thickness + TICK_REACH * 2)) {
@@ -129,7 +129,6 @@ fun UsageMeter(
     modifier: Modifier = Modifier,
     reset: String? = null,
     description: String = listOfNotNull(label, percent, reset).joinToString(", "),
-    muted: Boolean = false,
     elapsed: Float? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -146,11 +145,11 @@ fun UsageMeter(
                 Text(label, Modifier.alignByBaseline(), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     percent, Modifier.alignByBaseline(), style = MaterialTheme.typography.titleSmall.tabular, maxLines = 1,
-                    color = when { muted -> colors.onSurfaceVariant; level == UsageLevel.Danger -> AppTheme.status.error; else -> colors.onSurface },
+                    color = if (level == UsageLevel.Danger) AppTheme.status.error else colors.onSurface,
                 )
             }
             if (reset != null) Text(reset, Modifier.alignByBaseline(), style = MaterialTheme.typography.labelMedium.tabular, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        UsageBar(fraction, level, muted = muted, elapsed = elapsed)
+        UsageBar(fraction, level, elapsed = elapsed)
     }
 }

@@ -110,13 +110,6 @@ export function engineNextReset(pool: Pick<EnginePool, "accounts">, windows: Eng
   return null;
 }
 
-/** Readings behind the engine's means: the oldest one, and whether any is the last known (stale) one. */
-export function engineReading(pool: Pick<EnginePool, "usable">): { oldest: string | null; stale: boolean } {
-  const read = pool.usable.filter((account) => account.usage.fetched_at);
-  const oldest = read.map((account) => account.usage.fetched_at!).sort()[0] ?? null;
-  return { oldest, stale: read.some((account) => account.usage.stale) };
-}
-
 /**
  * The sign-ins of one engine in a phrase. `problem` marks the only case the row shows as a badge;
  * `href` (relative to the console base) is where its action is.

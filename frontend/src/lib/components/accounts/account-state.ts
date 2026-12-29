@@ -166,18 +166,6 @@ export const atLimitText = (until: string, now = Date.now()): string => `At limi
 /** "In use · 1 session", "In use · 6 sessions" (status-terms `account_now.in_use`): several accounts can carry sessions at once. */
 export const inUseText = (count: number): string => `In use · ${count} ${count === 1 ? "session" : "sessions"}`;
 
-/**
- * The newest reading's age when it is old (`usage.stale`): "95% weekly, read 2 days ago", for the
- * window the refusal names (the weekly one when unknown); "" when the reading is current or absent.
- */
-export function staleReadingText(account: ProviderAccount, window: "short" | "long" | null, now = Date.now()): string {
-  if (!account.usage.stale || account.engine === "grok") return "";
-  const value = window === "short" ? account.usage.short_used_percent : account.usage.weekly_used_percent;
-  const age = readingAge(account.usage.fetched_at, now);
-  if (typeof value !== "number" || !age) return "";
-  return `${Math.round(value)}% ${window === "short" ? "in the 5-hour window" : "weekly"}, read ${age}`;
-}
-
 /** Real hosts whose sessions use the account without usage reports (shared `silentUsageHosts`, Claude only). */
 export const silentUsageHosts = (account: ProviderAccount, now = Date.now()): number[] => rules.silentUsageHosts(account, now);
 /** The silence warns only when a running drain or the pool's only candidate leans on the reading (shared `usageSilenceWarns`). */
@@ -864,10 +852,9 @@ export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<numb
       // The refusal is the one authority (C1, 2026-12-15): it heads the row, not the lagging reading.
       const refused = quotaExhausted(account, now);
       const limit = refused?.window === "long" ? "weekly limit" : refused?.window === "short" ? "5-hour limit" : "usage limit";
-      const reading = staleReadingText(account, refused?.window ?? null, now);
       return {
         kind: "at_limit", label: atLimitText(state.until!, now),
-        detail: `The provider refused a turn at its ${limit}; new sessions use other accounts until it is back, by itself at the reset.${reading ? ` Its newest reading, ${reading}, is older than the refusal.` : ""}${tail}`,
+        detail: `The provider refused a turn at its ${limit}; new sessions use other accounts until it is back, by itself at the reset.${tail}`,
         times: [{ label: "Back", at: state.until! }],
       };
     }

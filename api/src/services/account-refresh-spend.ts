@@ -8,8 +8,9 @@
  * every host's native CLI holds the same grant. So a spend happens only when
  * nobody could be refreshing the same token, and at most once per token:
  *
- * - spend safety: no live lease on the account (any host), no non-ended agent
- *   session bound to it on an online host, no host that fetched the current head
+ * - spend safety: no live lease on the account (any host), no agent session
+ *   bound to it that is there (connected, or heard from within the same window)
+ *   on an online host, no host that fetched the current head
  *   within one lease TTL + detach grace, and the access token expired longer
  *   than the CLIs' native refresh window. Otherwise `holder_present`.
  * - one spender: the per-account lock serializes spenders (MySQL GET_LOCK, or
@@ -34,6 +35,7 @@ import { authPayloads, versions } from '../db/schema.js';
 import type { Keyring } from '../security/keyring.js';
 import { ServiceUnavailableError } from '../http/errors.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
+import { ownerPresence } from '../control-plane/presence.js';
 import { patchCanonicalPayload } from '../control-plane/streams/canonical-state.js';
 import { DETACHED_LEASE_GRACE_MS, isLiveLease, PROVIDER_LEASE_TTL_MS } from '../control-plane/streams/provider-leases.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -154,7 +156,15 @@ export async function findRefreshSpendHolders(
       holders.push({ kind: 'lease', detail: `live ${lease.engine} lease on host ${lease.hostId}` });
   }
 
-  const sessions = snapshot.table('agentSessions').all().filter((row) => row.providerAccountId === accountId && !row.endedAt);
+  // A session whose process died with its host (a restarted container) never says so and stays
+  // un-ended: without a connection and long unheard it holds nothing, or the login would never renew.
+  const connected = new Set(ownerPresence(owner).all().map((attachment) => attachment.scope.session_id));
+  const sessions = snapshot.table('agentSessions').all().filter((row) => {
+    if (row.providerAccountId !== accountId || row.endedAt) return false;
+    if (connected.has(row.id)) return true;
+    const heard = Date.parse(row.heartbeatAt ?? row.createdAt);
+    return !Number.isFinite(heard) || heard > seenSince;
+  });
   const hostIds = [...new Set(sessions.map((row) => row.hostId))];
   if (hostIds.length) {
     const hostRows = (

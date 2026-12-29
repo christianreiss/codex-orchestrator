@@ -278,8 +278,8 @@ or Usage unavailable, with the band of rates that neither wastes nor runs dry an
 agents figure. See `docs/interface-api.md` → *Quota pace*.
 
 The Overview shows one row per engine with the usage of its pool. Accounts has one tab per
-engine and lists every account with its own quota windows; an old reading is marked as the
-last known one. ChatGPT windows are labelled from their reported duration, including a
+engine and lists every account with its own quota windows (how old a reading is, is
+not shown: the server keeps it right). ChatGPT windows are labelled from their reported duration, including a
 5-hour window when supplied; missing windows never become zero-percent meters. The details
 of an account name its subscription plan (including Claude Max 5×/20× when present). It
 comes from the usage snapshot for ChatGPT, from the verified native login for Claude, where

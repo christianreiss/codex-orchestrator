@@ -37,6 +37,11 @@ import { versionCompare } from './wrapper-bin-registry.js';
  * Claude Code's `/usage` makes. Operator request 2026-11-29; it widens the one
  * documented exception (`claude-identity.ts`) to this read.
  *
+ * The same read also runs once before the fleet turns to an account whose
+ * reading is old, and for an account whose sessions report nothing
+ * (`account-switch/target-reading.ts`, operator decision 2026-12-29). An
+ * account at rest is never polled.
+ *
  * It never refreshes: an expired access token is not spent for a usage read
  * (the refresh spend is licensed only to prove an account before work moves
  * onto it, docs/interface-api.md → Refresh spend). It never runs inference and

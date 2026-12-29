@@ -13,9 +13,7 @@ import io.uggs.orchestrator.core.model.LoginCode
 import io.uggs.orchestrator.core.model.PaceVerdict
 import io.uggs.orchestrator.core.model.UsageCode
 import io.uggs.orchestrator.core.time.RelativeTime
-import io.uggs.orchestrator.domain.AgeUnit
 import io.uggs.orchestrator.domain.QuotaTone
-import io.uggs.orchestrator.domain.ReadingAgeValue
 import io.uggs.orchestrator.domain.WindowLabel
 import io.uggs.orchestrator.domain.accountName
 import io.uggs.orchestrator.ui.components.Engine
@@ -176,14 +174,6 @@ fun durationText(time: RelativeTime): String = when {
     time.hours > 0 -> stringResource(R.string.quotas_duration_h, time.hours.toInt())
     time.minutes > 0 -> stringResource(R.string.quotas_duration_m, time.minutes.toInt())
     else -> stringResource(R.string.quotas_duration_less_than_minute)
-}
-
-/** "43 h", "12 min", "4 days" (used inside "last known · … ago"). */
-@Composable @ReadOnlyComposable
-fun ageText(age: ReadingAgeValue): String = when (age.unit) {
-    AgeUnit.Minutes -> stringResource(R.string.quotas_age_minutes, age.value.toInt())
-    AgeUnit.Hours -> stringResource(R.string.quotas_age_hours, age.value.toInt())
-    AgeUnit.Days -> pluralStringResource(R.plurals.quotas_age_days, age.value.toInt(), age.value.toInt())
 }
 
 @Composable @ReadOnlyComposable

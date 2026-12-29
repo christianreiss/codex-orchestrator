@@ -66,42 +66,20 @@ fun windowLabel(window: UsageWindow): WindowLabel {
     }
 }
 
-/** A reading's age as the console words it ("12 min ago", "43 h ago", "4 days ago"). */
-data class ReadingAgeValue(val value: Long, val unit: AgeUnit)
-enum class AgeUnit { Minutes, Hours, Days }
-
-/** The server's `reading_age` 1:1 (server time); [observedAt] against the device clock only when the server sent none. */
-fun readingAge(window: UsageWindow, now: Long): ReadingAgeValue? {
-    window.readingAge?.let { age ->
-        val unit = when (age.unit) { "min" -> AgeUnit.Minutes; "days" -> AgeUnit.Days; else -> AgeUnit.Hours }
-        return ReadingAgeValue(kotlin.math.round(age.value).toLong(), unit)
-    }
-    val at = epochMillis(window.observedAt) ?: return null
-    val minutes = ((now - at) / 60_000).coerceAtLeast(0)
-    return when {
-        minutes < 60 -> ReadingAgeValue(minutes.coerceAtLeast(1), AgeUnit.Minutes)
-        minutes / 60 < 72 -> ReadingAgeValue(minutes / 60, AgeUnit.Hours)
-        else -> ReadingAgeValue(minutes / 60 / 24, AgeUnit.Days)
-    }
-}
-
 /** What a window's number means. "No reading" shows "—", never 0 %. */
 sealed interface WindowReading {
     data object NoReading : WindowReading
     data class Current(val percent: Double) : WindowReading
-    /** "last known · 43 h ago": the server marked the reading stale; the bar keeps it. */
-    data class Stale(val percent: Double, val age: ReadingAgeValue?) : WindowReading
     /**
      * The window reset after the last reading: the old figure no longer applies (the console scores it as no
-     * reading, never as its old figure or 0 %). Shown as "—" with "reset passed"; [lastPercent] is for the sheet.
+     * reading, never as its old figure or 0 %). Shown as "—"; the server reads it again by itself.
      */
-    data class ResetPassed(val lastPercent: Double) : WindowReading
+    data object ResetPassed : WindowReading
 }
 
 fun windowReading(window: UsageWindow, now: Long): WindowReading {
     val percent = window.usedPercent ?: return WindowReading.NoReading
-    if (resetPassed(window, now)) return WindowReading.ResetPassed(percent)
-    if (window.stale) return WindowReading.Stale(percent, readingAge(window, now))
+    if (resetPassed(window, now)) return WindowReading.ResetPassed
     return WindowReading.Current(percent)
 }
 
@@ -121,7 +99,7 @@ fun resetDisplay(window: UsageWindow, now: Long): ResetDisplay? {
 
 /** The bar's level: the server's `level` (80/95), none when the reading does not apply now. */
 fun barLevel(window: UsageWindow, now: Long): UsageLevel = when (windowReading(window, now)) {
-    is WindowReading.Current, is WindowReading.Stale -> window.level
+    is WindowReading.Current -> window.level
     else -> UsageLevel.None
 }
 
@@ -189,13 +167,12 @@ fun quotaAlert(snapshot: AccountsSnapshot?): QuotaAlert {
 }
 
 /** How full an account is: its fuller window with a reading, because that one stops it first. */
-data class Occupancy(val window: UsageWindow, val percent: Double, val stale: Boolean)
+data class Occupancy(val window: UsageWindow, val percent: Double)
 
 /** Null without a reading that still applies ("—", never 0 %). The month totals of Kimi do not count; the sheet shows them. */
 fun occupancy(account: Account, now: Long): Occupancy? = rowWindows(account).toList().filterNotNull().mapNotNull { window ->
     when (val reading = windowReading(window, now)) {
-        is WindowReading.Current -> Occupancy(window, reading.percent, stale = false)
-        is WindowReading.Stale -> Occupancy(window, reading.percent, stale = true)
+        is WindowReading.Current -> Occupancy(window, reading.percent)
         else -> null
     }
 }.maxByOrNull { it.percent }

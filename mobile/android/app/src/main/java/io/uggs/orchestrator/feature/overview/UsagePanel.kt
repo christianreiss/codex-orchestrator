@@ -37,7 +37,6 @@ import io.uggs.orchestrator.feature.quotas.SignInState
 import io.uggs.orchestrator.feature.quotas.coverage
 import io.uggs.orchestrator.feature.quotas.paceDetailText
 import io.uggs.orchestrator.feature.quotas.quotaWordText
-import io.uggs.orchestrator.feature.quotas.ageText
 import io.uggs.orchestrator.feature.quotas.engineName
 import io.uggs.orchestrator.feature.quotas.paceLabel
 import io.uggs.orchestrator.feature.quotas.percentText
@@ -171,7 +170,7 @@ private fun WindowCell(window: PoolWindow, usage: EngineUsage, last: Boolean) {
             Caption(windowLabelText(if (estimated != null) WindowLabel.Hours(estimated) else window.label), Modifier.weight(1f).alignByBaseline())
             Text(percentText(window.percent), Modifier.alignByBaseline(), style = MaterialTheme.typography.titleSmall.tabular)
         }
-        UsageBar((window.percent / 100).toFloat(), if (usage.word?.warns == true) UsageLevel.Warning else UsageLevel.Ok, Modifier.padding(bottom = Space.half), elapsed = window.elapsed, muted = usage.stale != null)
+        UsageBar((window.percent / 100).toFloat(), if (usage.word?.warns == true) UsageLevel.Warning else UsageLevel.Ok, Modifier.padding(bottom = Space.half), elapsed = window.elapsed)
         if ((window.label as? WindowLabel.Emulated)?.hours != null) Caption(stringResource(R.string.overview_estimated))
         when (val read = coverage(window)) {
             is Coverage.Average -> {
@@ -187,7 +186,6 @@ private fun WindowCell(window: PoolWindow, usage: EngineUsage, last: Boolean) {
                 val text = quotaWordText(word)
                 if (word.warns) Mark(text, StatusTone.Attention) else Caption(text)
             }
-            usage.stale?.let { Caption(stringResource(R.string.overview_stale, ageText(it))) }
         }
     }
 }

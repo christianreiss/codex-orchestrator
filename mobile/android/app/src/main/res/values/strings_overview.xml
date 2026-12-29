@@ -44,7 +44,6 @@
     <string name="overview_none_unsupported">Quota not reported</string>
     <string name="overview_none_since_reset">Not read since its reset</string>
     <string name="overview_none_yet">No reading yet</string>
-    <string name="overview_stale">Last known, read %1$s ago</string>
     <string name="overview_legend">Time passed in the period</string>
     <string name="overview_usage_failed">Couldn\'t load usage</string>
 

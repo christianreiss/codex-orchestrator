@@ -15,7 +15,7 @@
   import { MoreOptions, Timestamp } from "#lib/components/page/index.ts";
   import { accountsApi, accountsKeys, type ProviderAccount } from "#lib/api/accounts.ts";
   import { ENGINE_META } from "#lib/constants/engines.ts";
-  import { backTime, displayName, drainMovesRunning, isDraining, quotaExhausted, readingAge, runningDrainElsewhere, usedNow } from "./account-state";
+  import { backTime, displayName, drainMovesRunning, isDraining, quotaExhausted, runningDrainElsewhere, usedNow } from "./account-state";
 
   type Props = {
     account: ProviderAccount;
@@ -58,9 +58,7 @@
     const percent = (value: number | null | undefined) => (typeof value === "number" ? `${Math.round(value)}%` : "no reading");
     const weekly = percent(usedNow(account, "long", account.pool?.weekly ?? account.usage.weekly_used_percent ?? account.usage.current_window?.used_percent));
     if (account.engine === "grok") return `Now ${weekly} weekly`;
-    // An old reading says its age: nobody takes a two-day-old figure for the present one.
-    const age = account.usage.stale && account.usage.fetched_at ? `, read ${readingAge(account.usage.fetched_at)}` : "";
-    return `Now ${weekly} weekly, ${percent(usedNow(account, "short", account.pool?.short ?? account.usage.short_used_percent))} in the 5-hour window${age}`;
+    return `Now ${weekly} weekly, ${percent(usedNow(account, "short", account.pool?.short ?? account.usage.short_used_percent))} in the 5-hour window`;
   });
 </script>
 

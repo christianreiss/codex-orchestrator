@@ -39,7 +39,7 @@ describe('refresh spend under the owner runtime', () => {
         lease('timed', 2, { expiresAt: iso(60_000) }),
         lease('connection', 3, { ownershipMode: 'connection' }),
       ],
-      agentSessions: [{ id: 's1', hostId: 7, providerAccountId: 1, engine: 'claude', status: 'running', endedAt: null, createdAt: at, updatedAt: at }],
+      agentSessions: [{ id: 's1', hostId: 7, providerAccountId: 1, engine: 'claude', status: 'running', bindingGeneration: 1, endedAt: null, createdAt: at, updatedAt: at }],
       hostAuthStates: [
         { hostId: 7, payloadId: 40, engine: 'claude', seenDigest: 'x', seenAt: iso(-120_000) },
         { hostId: 8, payloadId: 41, engine: 'claude', seenDigest: 'x', seenAt: iso(-3_600_000) },
@@ -54,6 +54,15 @@ describe('refresh spend under the owner runtime', () => {
     expect((await findRefreshSpendHolders(ctx.db, 'claude', 3, 41, expiredLongAgo, NOW)).map((h) => h.kind)).toEqual(['lease']);
     expect((await findRefreshSpendHolders(ctx.db, 'claude', 1, 40, expiredLongAgo, NOW)).map((h) => h.kind)).toEqual(['host_fetch']);
     expect((await findRefreshSpendHolders(ctx.db, 'claude', 1, 41, iso(-60_000), NOW)).map((h) => h.kind)).toEqual(['access_recent']);
+  });
+
+  it('a session that died with its host does not hold the login for ever, a quiet one still does', async () => {
+    const session = (id: string, accountId: number, heartbeatAt: string) => ({ id, hostId: 7, providerAccountId: accountId, engine: 'claude', status: 'active', bindingGeneration: 1, endedAt: null, heartbeatAt, createdAt: at, updatedAt: at });
+    ctx = memoryOwner({ hosts: [host], agentSessions: [session('dead', 1, iso(-20 * 3_600_000)), session('quiet', 2, iso(-60_000))] });
+    // The host itself is back online (2026-12-28: a restarted container kept its old session un-ended).
+    ctx.presence.attach({ connectionId: randomUUID(), hostId: 7, username: 'root', scope: { topic: 'daemon', native_instance_id: 'd1' } as never });
+    expect(await findRefreshSpendHolders(ctx.db, 'claude', 1, 41, expiredLongAgo, NOW)).toEqual([]);
+    expect((await findRefreshSpendHolders(ctx.db, 'claude', 2, 41, expiredLongAgo, NOW)).map((h) => h.kind)).toEqual(['agent_session']);
   });
 
   it('writes the fence through an owner mutation that persists, and reads it back from owner state', async () => {

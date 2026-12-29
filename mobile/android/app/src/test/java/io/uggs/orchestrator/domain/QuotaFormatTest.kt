@@ -15,19 +15,14 @@ class QuotaFormatTest {
     private val now = Instant.parse("2026-10-26T08:00:00Z").toEpochMilli()
     private fun window(json: String) = AppJson.decodeFromString(UsageWindow.serializer(), json)
 
-    @Test fun distinguishesZeroUsageFromNoReadingAndStaleReadings() {
+    @Test fun distinguishesZeroUsageFromNoReading() {
         assertEquals(WindowReading.Current(0.0), windowReading(window("""{"used_percent":0,"resets_at":"2026-11-01T08:00:00Z"}"""), now))
         assertEquals(WindowReading.NoReading, windowReading(window("""{"used_percent":null}"""), now))
-        assertTrue(windowReading(window("""{"used_percent":40,"stale":true,"observed_at":"2026-10-24T13:00:00Z"}"""), now) is WindowReading.Stale)
-        // A window past its reset no longer carries its old figure (shown as "—", "reset passed").
-        assertEquals(WindowReading.ResetPassed(40.0), windowReading(window("""{"used_percent":40,"resets_at":"2026-10-26T07:00:00Z"}"""), now))
-        assertEquals(WindowReading.ResetPassed(5.0), windowReading(window("""{"used_percent":5,"reset_passed":true,"stale":true}"""), now))
-        // Without the server's reading_age the device clock ages the reading (43 h).
-        val stale = windowReading(window("""{"used_percent":40,"stale":true,"observed_at":"2026-10-24T13:00:00Z"}"""), now) as WindowReading.Stale
-        assertEquals(ReadingAgeValue(43, AgeUnit.Hours), stale.age)
-        // The server's reading_age wins 1:1 (server time, not the phone's clock).
-        val server = windowReading(window("""{"used_percent":40,"stale":true,"observed_at":"2026-10-24T13:00:00Z","reading_age":{"value":4,"unit":"days"}}"""), now) as WindowReading.Stale
-        assertEquals(ReadingAgeValue(4, AgeUnit.Days), server.age)
+        // An older reading is the reading: its age is the server's business.
+        assertEquals(WindowReading.Current(40.0), windowReading(window("""{"used_percent":40,"stale":true,"observed_at":"2026-10-24T13:00:00Z"}"""), now))
+        // A window past its reset no longer carries its old figure (shown as "—").
+        assertEquals(WindowReading.ResetPassed, windowReading(window("""{"used_percent":40,"resets_at":"2026-10-26T07:00:00Z"}"""), now))
+        assertEquals(WindowReading.ResetPassed, windowReading(window("""{"used_percent":5,"reset_passed":true,"stale":true}"""), now))
     }
 
     @Test fun preservesProviderWindowMeaning() {
@@ -85,9 +80,9 @@ class QuotaFormatTest {
         // Nothing read is not 0 %, and a reading from before the reset does not count.
         assertNull(occupancy(account(window("short", "null")), now))
         assertEquals(20.0, occupancy(account(window("short", "95", ""","reset_passed":true""") + "," + window("long", "20")), now)!!.percent, 0.0)
-        // Month totals stay in the sheet; an old reading says so.
+        // Month totals stay in the sheet; an old reading counts like any other.
         assertNull(occupancy(account(window("extra", "80")), now))
-        assertEquals(true, occupancy(account(window("long", "80", ""","stale":true""")), now)!!.stale)
+        assertEquals(80.0, occupancy(account(window("long", "80", ""","stale":true""")), now)!!.percent, 0.0)
     }
 
     @Test fun resetsReadRelativeAndPassedAfter() {

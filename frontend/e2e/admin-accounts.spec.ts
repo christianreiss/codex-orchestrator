@@ -2,7 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installOwnerUpdates } from "./owner-stream";
 import { installFixtures, paceExample } from "./admin-fixtures";
 
-const reset = "2026-10-01T12:00:00Z";
+// Ahead of now: a window past its reset shows no figure.
+const reset = new Date(Date.now() + 2 * 86_400_000).toISOString();
 function account(id: number, engine: "claude" | "codex" | "grok" | "kimi", label: string, percent: number | null) {
   return { id, engine, label, state: "enabled", verification_state: "verified", verification_reason: null, verification_checked_at: reset, generation: 1, refresh_state: "idle",
     usage: { supported: true, fetched_at: engine === "grok" ? null : reset, checked_at: reset, stale: engine === "grok", current_window: null, short_used_percent: percent, short_resets_at: engine === "grok" ? null : reset, weekly_used_percent: percent, weekly_resets_at: engine === "grok" ? null : reset }, sessions: [] };
@@ -162,7 +163,7 @@ test("an account in use says In use with its count; its sessions and hosts are i
   await expect(sheet.getByTestId("account-sessions")).toHaveText("Runner task");
 });
 
-test("a stale reading says how old it is; a full account is red only when no other account has room", async ({ page }) => {
+test("an old reading is a reading like any other; a full account is red only when no other account has room", async ({ page }) => {
   const old = new Date(Date.now() - 43 * 3_600_000).toISOString();
   const idle = account(4, "claude", "Claude Delta", 96);
   const stale = { ...idle, usage: { ...idle.usage, stale: true, fetched_at: old } } as unknown as ReturnType<typeof account>;
@@ -170,7 +171,7 @@ test("a stale reading says how old it is; a full account is red only when no oth
   await fixtures(page, true, [stale, lone]);
   await page.goto("/admin/accounts?engine=claude");
   const row = rowOf(page, /^Claude Delta/);
-  await expect(row.getByTestId("usage-stale").first()).toHaveText("read 43 h ago");
+  await expect(row.getByText(/read .* ago/)).toHaveCount(0);
   // Alpha and Gamma have room: Delta being full is the pool working, not a warning.
   await expect(row.locator(".bg-primary").first()).toBeVisible();
   await expect(row.locator(".bg-destructive")).toHaveCount(0);

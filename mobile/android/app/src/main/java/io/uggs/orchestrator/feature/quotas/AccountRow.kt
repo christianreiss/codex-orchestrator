@@ -78,11 +78,10 @@ internal fun AccountRow(account: Account, state: QuotasUiState, actions: Account
             else Text(
                 percent ?: stringResource(R.string.quotas_no_reading), Modifier.alignByBaseline().testTag("full:${account.id}").semantics { contentDescription = spoken },
                 style = MaterialTheme.typography.titleLarge.tabular, maxLines = 1,
-                color = when { full == null || full.stale -> muted; level == UsageLevel.Danger -> AppTheme.status.error; else -> MaterialTheme.colorScheme.onSurface },
+                color = when { full == null -> muted; level == UsageLevel.Danger -> AppTheme.status.error; else -> MaterialTheme.colorScheme.onSurface },
             )
         }
-        // An old reading is drawn faded; the line below says how old it is.
-        if (!account.unlimited) UsageBar(full?.let { (it.percent / 100).toFloat() }, level, muted = full?.stale == true, thickness = Size.UsageBarLarge)
+        if (!account.unlimited) UsageBar(full?.let { (it.percent / 100).toFloat() }, level, thickness = Size.UsageBarLarge)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             AccountStateLine(account, now, state.verifying(account.id), Modifier.padding(end = Space.s3))
             if (!account.unlimited) Windows(account, now, Modifier.testTag("windows:${account.id}"))
@@ -91,22 +90,14 @@ internal fun AccountRow(account: Account, state: QuotasUiState, actions: Account
     }
 }
 
-/** "5 h 36% ◔ 3 h 10 m   Week 45% ◕ 11 h": each window with the time to its next reset, and what is wrong with the reading when something is. */
+/** "5 h 36% ◔ 3 h 10 m   Week 45% ◕ 11 h": each window with the time to its next reset. How old a reading is stays unsaid: the server keeps it right. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Windows(account: Account, now: Long, modifier: Modifier = Modifier) {
     val windows = rowWindows(account).toList().filterNotNull()
     if (windows.isEmpty()) { StateText(noteText(account.note)?.let { stringResource(it) }.orEmpty(), modifier); return }
-    val readings = windows.map { it to windowReading(it, now) }
-    val stale = readings.firstNotNullOfOrNull { it.second as? WindowReading.Stale }
-    val caption = when {
-        stale != null -> stale.age?.let { stringResource(R.string.quotas_last_known, ageText(it)) } ?: stringResource(R.string.quotas_last_known_plain)
-        readings.any { it.second is WindowReading.ResetPassed } -> stringResource(R.string.quotas_reset_passed)
-        else -> null
-    }
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s3), itemVerticalAlignment = Alignment.CenterVertically) {
-        readings.forEach { (window, reading) -> WindowFact(window, reading, now) }
-        if (caption != null) StateText(caption)
+        windows.forEach { WindowFact(it, windowReading(it, now), now) }
     }
 }
 
@@ -116,7 +107,6 @@ private fun WindowFact(window: UsageWindow, reading: WindowReading, now: Long) {
     val label = shortWindowText(windowLabel(window))
     val percent = when (reading) {
         is WindowReading.Current -> percentText(reading.percent)
-        is WindowReading.Stale -> percentText(reading.percent)
         else -> stringResource(R.string.quotas_no_reading)
     }
     val left = (resetDisplay(window, now) as? ResetDisplay.In)?.let { durationText(it.time) }
@@ -200,7 +190,6 @@ private fun serverMeterLevel(window: UsageWindow, now: Long): UsageLevel = when 
     ServerLevel.None -> UsageLevel.Unknown
     ServerLevel.Unknown -> when (val reading = windowReading(window, now)) {
         is WindowReading.Current -> fallbackLevel(reading.percent)
-        is WindowReading.Stale -> fallbackLevel(reading.percent)
         else -> UsageLevel.Unknown
     }
 }
@@ -214,7 +203,7 @@ private fun fallbackLevel(percent: Double) = when {
 /** The words of one window. */
 private class WindowParts(
     val label: String, val percent: String, val fraction: Float?, val reset: String?,
-    val caption: String?, val stale: Boolean, val description: String,
+    val description: String,
 )
 
 @Composable
@@ -223,42 +212,27 @@ private fun windowParts(window: UsageWindow, now: Long, given: String?): WindowP
     val reading = windowReading(window, now)
     val percent = when (reading) {
         is WindowReading.Current -> percentText(reading.percent)
-        is WindowReading.Stale -> percentText(reading.percent)
         else -> stringResource(R.string.quotas_no_reading)
     }
-    val spokenPercent = if (reading is WindowReading.Current || reading is WindowReading.Stale) percent else stringResource(R.string.quotas_no_reading_a11y)
-    val fraction = when (reading) {
-        is WindowReading.Current -> (reading.percent / 100).toFloat()
-        is WindowReading.Stale -> (reading.percent / 100).toFloat()
-        else -> null
-    }
+    val spokenPercent = if (reading is WindowReading.Current) percent else stringResource(R.string.quotas_no_reading_a11y)
+    val fraction = (reading as? WindowReading.Current)?.let { (it.percent / 100).toFloat() }
     // Relative, as on the console: "in 1 h 20 m", "in 6 d 6 h". The sheet adds the date.
     val time = when (val display = resetDisplay(window, now)) {
         is ResetDisplay.In -> stringResource(R.string.quotas_time_resets, stringResource(R.string.quotas_reset_in, durationText(display.time)))
-        ResetDisplay.Passed -> if (reading is WindowReading.ResetPassed) null else stringResource(R.string.quotas_reset_passed)
-        null -> null
-    }
-    val caption = when (reading) {
-        is WindowReading.Stale -> reading.age?.let { stringResource(R.string.quotas_last_known, ageText(it)) } ?: stringResource(R.string.quotas_last_known_plain)
-        is WindowReading.ResetPassed -> stringResource(R.string.quotas_reset_passed_caption)
         else -> null
     }
     val reset = given ?: time
-    return WindowParts(label, percent, fraction, reset, caption, reading is WindowReading.Stale, listOfNotNull(label, spokenPercent, reset).joinToString(", "))
+    return WindowParts(label, percent, fraction, reset, listOfNotNull(label, spokenPercent, reset).joinToString(", "))
 }
 
-/** One window: its name and percentage, when it comes back ([reset] in the sheet's own words), the bar, and "last known · 43 h ago" or "reset passed" under it. */
+/** One window: its name and percentage, when it comes back ([reset] in the sheet's own words), and the bar. */
 @Composable
 fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, reset: String? = null, calm: Boolean = false, elapsed: Float? = null) {
     val parts = windowParts(window, now, reset)
     Column(modifier.testTag("window:${window.slot}"), verticalArrangement = Arrangement.spacedBy(Space.half)) {
         UsageMeter(
             parts.label, parts.percent, parts.fraction, meterLevel(window, now, calm), reset = parts.reset, description = parts.description,
-            // An old reading is drawn faded next to its "last known" caption.
-            muted = parts.stale, elapsed = elapsed,
+            elapsed = elapsed,
         )
-        parts.caption?.let {
-            Text(it, Modifier.testTag("caption:${window.slot}"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
