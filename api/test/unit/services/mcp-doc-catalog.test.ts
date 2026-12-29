@@ -41,6 +41,7 @@ const GROUPS = [
   'File transfer',
   'Slop jobs',
   'Built-in browser',
+  'Calls',
   'Operator work grants',
   'Wake / Cron',
   'Plans',

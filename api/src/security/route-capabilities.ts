@@ -726,6 +726,9 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/browser/takeovers': cap('browser.control'),
   'POST /admin/browser/takeovers/:id/release': cap('browser.control'),
   'GET /admin/browser/display': cap('browser.control'),
+  // Calls of agents to the app (docs/calls.md): the switch.
+  'GET /admin/calls': cap('settings.read'),
+  'PUT /admin/calls': cap('settings.manage'),
 
   // Plans (card #2): new surfaces, enforced by capability in both modes (S-02).
   'GET /admin/plans/state': cap('plans.read'),

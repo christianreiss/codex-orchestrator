@@ -8,6 +8,8 @@ import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { attachCompanion } from '../../services/companion/presence.js';
 import { chatMetadataSchema } from '../../services/agent-chat/contracts.js';
+import { registerCompanionCalls } from './calls.js';
+import { callService } from '../../services/calls/service.js';
 import { registerCompanionRooms } from './rooms.js';
 import { registerCompanionTools } from './tools.js';
 import { registerCompanionSearch } from './search.js';
@@ -139,6 +141,10 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     },
   });
   app.addHook('preClose', () => live.stop());
+  const calls = callService(ctx);
+  calls.log = app.log;
+  // While the owner can still write: what was said in an open call goes to the agent's chat.
+  app.addHook('preClose', () => calls.close());
 
   app.get('/admin/companion/devices', { preHandler: app.requireAdmin }, async (req) => ({
     devices: await devices.list(req.admin!.user.id),
@@ -171,6 +177,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     // Account controls (state, reserve, drain, verify, quota policy): auth.manage, audited per device.
     registerCompanionAccountActions(app, ctx, { auth });
     registerCompanionRooms(app, ctx);
+    registerCompanionCalls(app, calls, auth);
     registerCompanionSearch(app, ctx, {
       auth,
       rooms,
@@ -231,6 +238,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         banked_push_protocol: 1,
         // `kind:"account_login"` pushes go to push protocol 4 devices only.
         login_push_protocol: 1,
+        // Agents can call: `kind:"call"` pushes go to push protocol 5 devices only, the call is `/calls/:id/audio`.
+        calls_protocol: 1,
         accounts_protocol: 1,
         // Account controls: PATCH/drain/verify/quota-policy under /companion/v1/accounts/:id (auth.manage).
         account_actions_protocol: 1,
@@ -260,8 +269,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     app.patch('/companion/v1/device', async (req) => {
       const { device } = await auth(req);
       const raw = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-      if ('push_protocol' in raw && raw.push_protocol !== 1 && raw.push_protocol !== 2 && raw.push_protocol !== 3 && raw.push_protocol !== 4)
-        throw new ApiError('push_protocol must be 1, 2, 3 or 4', {
+      if ('push_protocol' in raw && raw.push_protocol !== 1 && raw.push_protocol !== 2 && raw.push_protocol !== 3 && raw.push_protocol !== 4 && raw.push_protocol !== 5)
+        throw new ApiError('push_protocol must be 1, 2, 3, 4 or 5', {
           status: 400,
           code: 'invalid_push_protocol',
           type: 'invalid_request_error',
@@ -270,7 +279,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       const body = z
         .object({
           read_sync_protocol: z.literal(1).optional(),
-          push_protocol: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+          push_protocol: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional(),
           fcm_token: z.string().min(1).max(4096).nullable().optional(),
           notifications: z.boolean().optional(),
           visible_session_id: z.guid().nullable().optional(),

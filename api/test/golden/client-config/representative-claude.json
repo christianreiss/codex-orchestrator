@@ -39,6 +39,8 @@
             "mcp__clx__slop_job_run",
             "mcp__clx__slop_job_close",
             "mcp__clx__api_key_request",
+            "mcp__clx__call_start",
+            "mcp__clx__call_say",
             "mcp__clx__plan_create",
             "mcp__clx__plan_update",
             "mcp__clx__plan_coordinate",
@@ -73,6 +75,8 @@
             "mcp__srv__slop_job_run",
             "mcp__srv__slop_job_close",
             "mcp__srv__api_key_request",
+            "mcp__srv__call_start",
+            "mcp__srv__call_say",
             "mcp__srv__plan_create",
             "mcp__srv__plan_update",
             "mcp__srv__plan_coordinate",
@@ -107,6 +111,8 @@
             "mcp__stdio__slop_job_run",
             "mcp__stdio__slop_job_close",
             "mcp__stdio__api_key_request",
+            "mcp__stdio__call_start",
+            "mcp__stdio__call_say",
             "mcp__stdio__plan_create",
             "mcp__stdio__plan_update",
             "mcp__stdio__plan_coordinate",
@@ -265,7 +271,7 @@
         "permissions.deny",
         "advisorModel"
       ],
-      "sha256": "0c9d650759b8d60f14e504c5e4d19c013f53816257cd95a571f970f00567612e",
+      "sha256": "b14beed85f1b460fff3ce54b8f7abf8b362e27fda7fa5558e587bc8bad887796",
       "clamped": null
     }
   },

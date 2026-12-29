@@ -52,6 +52,8 @@ export interface GuidanceSwitches {
   vip: boolean;
   /** The built-in browser: fleet switch and host switch both on. */
   browser: boolean;
+  /** Calls to the operator's phone: the switches are on and a phone can be called. */
+  calls: boolean;
   tiers: boolean;
   subagent: boolean;
   apiKeys: boolean;
@@ -71,7 +73,7 @@ export interface GuidanceProfile {
 
 const PRODUCTION: GuidanceSwitches = {
   mcp: true, skills: true, messaging: true, projects: true, workflows: true, plans: false, board: false,
-  director: true, transfers: true, secrets: true, feedback: true, advisor: true, vip: false, browser: false,
+  director: true, transfers: true, secrets: true, feedback: true, advisor: true, vip: false, browser: false, calls: true,
   tiers: true, subagent: true, apiKeys: true,
 };
 const off = (o: Partial<GuidanceSwitches>): GuidanceSwitches => ({ ...PRODUCTION, ...o });
@@ -126,6 +128,7 @@ export function profileContext(engine: Engine, s: GuidanceSwitches, table: Model
     projectChangelog: on(),
     projectBoard: s.board ? on() : no('project_board_disabled'),
     browser: mcp && s.browser ? on() : no('browser_disabled'),
+    calls: mcp && s.calls ? on() : no('no_phone'),
     secrets: mcp && s.secrets ? on(177) : no('secrets_disabled'),
     apiKeysInChat: s.apiKeys ? on() : no('disabled'),
     agentMessaging: s.messaging ? on() : no('master_disabled'),

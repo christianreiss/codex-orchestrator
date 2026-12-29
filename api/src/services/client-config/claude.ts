@@ -146,6 +146,9 @@ export const CURATION_TOOLS = [
   'slop_job_close',
   // Asking the operator for an app key: the operator's answer is the prompt.
   'api_key_request',
+  // Calling the operator: whoever has to be asked at the terminal cannot be reached there.
+  'call_start',
+  'call_say',
   // Plans (card #2): a long task writes its plan at every step (claim,
   // check, journal, ledger, review), often from a subagent with nobody at the
   // terminal. A prompt on each write is what turns the plan back into the

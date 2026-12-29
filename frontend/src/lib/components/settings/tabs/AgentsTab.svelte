@@ -8,6 +8,7 @@
   import AuthorizationPolicy from "#lib/components/policies/AuthorizationPolicy.svelte";
   import AgentCoordinationSettings from "../AgentCoordinationSettings.svelte";
   import AgentSupervisorSettings from "../AgentSupervisorSettings.svelte";
+  import CallSettings from "../CallSettings.svelte";
   import ChattySettings from "#lib/components/chatty/ChattySettings.svelte";
   import ModelTierBoard from "../ModelTierBoard.svelte";
   import { apiKeysInChatQuery, modelTierCheckQuery } from "#lib/api/settings.ts";
@@ -26,6 +27,7 @@
   <SettingsGroup id="agents" title="Sessions and teamwork">
     {#if $authStore.can("agent_portal.manage")}<SessionControls />
     {:else}{@render noAccess("agent-sessions", "Agent sessions", "Records sessions, so you can follow and answer agents from here and from Android.", "agent_portal.manage")}{/if}
+    <CallSettings />
     <AgentCoordinationSettings />
     <AgentSupervisorSettings />
   </SettingsGroup>

@@ -41,6 +41,7 @@ const ALL_DEPS = {
   changelog: on,
   plans: { toolsVisible: async () => true },
   browser: { toolsVisible: async () => true },
+  calls: { available: () => true },
 } as unknown as ToolDeps;
 
 /** Only the services `ToolDeps` requires: what a narrow registry lists. */

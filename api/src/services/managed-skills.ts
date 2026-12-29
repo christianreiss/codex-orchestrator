@@ -25,6 +25,9 @@ import { buildManagedAccountSwitchSkill, isManagedAccountSwitchSlug } from './ma
 import { buildManagedMessagingSkill, isManagedMessagingSlug } from './managed-messaging-skill.js';
 import { buildManagedClaimsSkill, isManagedClaimsSlug } from './managed-claims-skill.js';
 import { buildManagedBrowserSkill, isManagedBrowserSlug } from './managed-browser-skill.js';
+import { buildManagedCallSkill, isManagedCallSlug } from './managed-call-skill.js';
+import { callsAvailable } from './calls/ring.js';
+import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { buildManagedPlanTidySkill, isManagedPlanTidySlug } from './managed-plan-tidy-skill.js';
 import { BROWSER_ENABLED_FLAG } from './browser/config.js';
 import { PLANS_ENABLED_FLAG } from './plans/contract.js';
@@ -63,12 +66,13 @@ export function isManagedSkillSlug(slug: string): boolean {
     || isManagedMessagingSlug(slug)
     || isManagedClaimsSlug(slug)
     || isManagedBrowserSlug(slug)
+    || isManagedCallSlug(slug)
     || isManagedPlanTidySlug(slug)
   );
 }
 
 /**
- * Every managed skill currently served. `coco` is gated on the Projects module, `fleet-browser` on the browser, `plan-tidy` on Plans.
+ * Every managed skill currently served. `coco` is gated on the Projects module, `fleet-browser` on the browser, `fleet-call` on a phone that agents can call, `plan-tidy` on Plans.
  */
 export async function listManagedSkills(db: Database): Promise<ManagedSkillManifest[]> {
   const out: ManagedSkillManifest[] = [buildManagedWakeCronSkill(MANAGED_UPDATED_AT),buildManagedWatchdogSkill(MANAGED_UPDATED_AT)];
@@ -83,6 +87,7 @@ export async function listManagedSkills(db: Database): Promise<ManagedSkillManif
   out.push(buildManagedClaimsSkill(MANAGED_UPDATED_AT));
   const settings = new SettingsService(db);
   if (await settings.getFlag(BROWSER_ENABLED_FLAG, false)) out.push(buildManagedBrowserSkill(MANAGED_UPDATED_AT));
+  if (callsAvailable(ownerRuntimeFor(db).state.snapshot())) out.push(buildManagedCallSkill(MANAGED_UPDATED_AT));
   if (await settings.getFlag(PLANS_ENABLED_FLAG, false)) out.push(buildManagedPlanTidySkill(MANAGED_UPDATED_AT));
   out.push(...await managedWorkflowSkills(db, MANAGED_UPDATED_AT));
   out.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));

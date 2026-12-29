@@ -29,6 +29,9 @@ export const WS_EVENT_TYPES = [
   'chat.action',
   // Built-in browser: state, tasks and takeovers; carries no content.
   'browser.changed',
+  // Agents' phone calls: the switch, and that a call is over. Never what was said.
+  'calls.module',
+  'calls.ended',
   'host.daemon.changed',
   'host.daemon.operation.queued',
   'host.daemon.configured',

@@ -1708,6 +1708,12 @@ export class OwnedPortal {
       .map(s => this.connection(snapshot, s));
   }
 
+  /** What one session is doing, as people see it; `unknown` without a trustworthy report. */
+  activityOf(id: string): string {
+    const session = this.snapshot().sessions.get(id);
+    return session ? displayActivityView(session, Date.now(), false, this.activityConnected(session)).state : 'unknown';
+  }
+
   workingSessions(at = Date.now()): Set<string> {
     const snapshot = this.snapshot();
     const ids = new Set<string>();

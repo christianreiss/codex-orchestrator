@@ -61,6 +61,7 @@ import { registerAdminFeedbackRoutes } from './admin/feedback/index.js';
 import { registerAdminWorkflowRoutes } from './admin/workflows.js';
 import { registerAdminPlanRoutes } from './admin/plans.js';
 import { registerAdminBrowserRoutes } from './admin/browser/index.js';
+import { registerAdminCallRoutes } from './admin/calls/index.js';
 import { registerAdminAgentSessionsRoutes } from './admin/agent-sessions/index.js';
 import { registerAdminTopologyRoutes } from './admin/topology/index.js';
 import { registerAdminTrafficRoutes } from './admin/traffic.js';
@@ -147,6 +148,7 @@ export async function registerAllRoutes(app: FastifyInstance, ctx: RouteContext)
   await registerAdminWorkflowRoutes(app, ctx);
   await registerAdminPlanRoutes(app, ctx);
   await registerAdminBrowserRoutes(app, ctx);
+  await registerAdminCallRoutes(app, ctx);
   await registerAdminAgentSessionsRoutes(app, ctx);
   await registerAdminTopologyRoutes(app, ctx);
   await registerAdminTrafficRoutes(app, ctx);

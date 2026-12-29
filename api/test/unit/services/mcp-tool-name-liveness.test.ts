@@ -51,6 +51,7 @@ const ALL_DEPS = {
   plans: {},
   apiKeyRequests: {},
   browser: {},
+  calls: {},
 } as unknown as ToolDeps;
 
 // 'operator' sees the host tools too, so this is the whole registry.

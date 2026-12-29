@@ -8,7 +8,7 @@ it("maps every row to the group that now holds it", () => {
   const cases: Record<string, string> = {
     "#hosts": "hosts", "#reverse-dns": "hosts", "#host-spawn": "hosts",
     "#host-lifecycle": "hosts", "#prune-policy": "hosts",
-    "#agents": "agents", "#agent-sessions": "agents", "#api-keys-in-chat": "agents", "#model-tier-check": "agents",
+    "#agents": "agents", "#agent-sessions": "agents", "#calls": "agents", "#api-keys-in-chat": "agents", "#model-tier-check": "agents",
     "#subagent-model-selection": "agents", "#model-tiers": "agents", "#authorization": "agents", "#agent-coordination": "agents", "#agent-supervisor": "agents", "#chatty": "agents",
     "#launch-picker": "terminal", "#rtk": "terminal", "#speech-input": "terminal",
     "#auto-update": "rollout", "#cxx-rollout": "rollout", "#host-agent-levels": "rollout",

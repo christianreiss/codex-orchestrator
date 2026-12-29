@@ -123,6 +123,43 @@ export function questionChoices(payload: Record<string, unknown>): string | null
   return clean.length >= 1 && clean.length <= 3 && clean.length === labels.length ? JSON.stringify(clean) : null;
 }
 
+/** A paired phone that takes pushes now; null for a revoked, expired or silenced one. */
+export function pushDevice(snapshot: OwnerStateSnapshot, id: string): Device | undefined {
+  const d = snapshot.table('companionDevices').get(id);
+  const u = d && snapshot.table('adminUsers').get(d.userId);
+  return d &&
+    u?.active &&
+    !d.revokedAt &&
+    Date.parse(d.expiresAt) > Date.now() &&
+    d.notifications &&
+    d.pushTokenDigest
+    ? d
+    : undefined;
+}
+/** Whether this user may see the conversation: a session, or a daemon session of their own. */
+export function conversationVisible(snapshot: OwnerStateSnapshot, target: string, userId: number, allBindings = false): boolean {
+  if (!isTruthyFlagValue(snapshot.setting('agent_portal_enabled'))) return false;
+  const bindings = snapshot.table('hostDaemonPortalBindings').by('daemonSessionId', target);
+  if (bindings.length && snapshot.table('hostDaemonSessions').get(target)?.owner !== `admin:${userId}`)
+    return false;
+  // Shared reads belong to the logical conversation across native resumptions.
+  const physical = bindings.length ? (allBindings ? bindings : bindings.slice(0, 1)).map(b => b.portalSessionId) : [target];
+  return physical.some(id => {
+    const session = snapshot.table('agentSessions').get(id);
+    const host = session && snapshot.table('hosts').get(session.hostId);
+    return !!session && !!host && !host.internalRole &&
+      !isTruthyFlagValue(snapshot.setting(`${session.engine}_engine_disabled`)) &&
+      (!session.endedAt || Date.parse(session.expiresAt ?? '') > Date.now() ||
+        snapshot.table('agentChatNotices').all().some(n => n.sessionId === session.id && !n.resolvedAt));
+  });
+}
+/** What this user's app calls the conversation of a session: their daemon session, or the session itself. */
+export function conversationTarget(snapshot: OwnerStateSnapshot, sessionId: string, userId: number): string {
+  const binding = snapshot.table('hostDaemonPortalBindings').get(sessionId);
+  const remote = binding && snapshot.table('hostDaemonSessions').get(binding.daemonSessionId);
+  return remote?.owner === `admin:${userId}` ? remote.id : sessionId;
+}
+
 /** Only actual source advancement and persisted business deadlines produce work. */
 export class OwnerCompanionPush {
   readonly owner;
@@ -137,32 +174,10 @@ export class OwnerCompanionPush {
     this.rooms = new AgentRoomChat(ctx.db, ctx.env, ctx.keyring, createAgentMessagingService(ctx.db, ctx.env, ctx.keyring));
   }
   private device(snapshot: OwnerStateSnapshot, id: string): Device | undefined {
-    const d = snapshot.table('companionDevices').get(id);
-    const u = d && snapshot.table('adminUsers').get(d.userId);
-    return d &&
-      u?.active &&
-      !d.revokedAt &&
-      Date.parse(d.expiresAt) > Date.now() &&
-      d.notifications &&
-      d.pushTokenDigest
-      ? d
-      : undefined;
+    return pushDevice(snapshot, id);
   }
   private visible(snapshot: OwnerStateSnapshot, target: string, userId: number, allBindings = false): boolean {
-    if (!isTruthyFlagValue(snapshot.setting('agent_portal_enabled'))) return false;
-    const bindings = snapshot.table('hostDaemonPortalBindings').by('daemonSessionId', target);
-    if (bindings.length && snapshot.table('hostDaemonSessions').get(target)?.owner !== `admin:${userId}`)
-      return false;
-    // Shared reads belong to the logical conversation across native resumptions.
-    const physical = bindings.length ? (allBindings ? bindings : bindings.slice(0, 1)).map(b => b.portalSessionId) : [target];
-    return physical.some(id => {
-      const session = snapshot.table('agentSessions').get(id);
-      const host = session && snapshot.table('hosts').get(session.hostId);
-      return !!session && !!host && !host.internalRole &&
-        !isTruthyFlagValue(snapshot.setting(`${session.engine}_engine_disabled`)) &&
-        (!session.endedAt || Date.parse(session.expiresAt ?? '') > Date.now() ||
-          snapshot.table('agentChatNotices').all().some(n => n.sessionId === session.id && !n.resolvedAt));
-    });
+    return conversationVisible(snapshot, target, userId, allBindings);
   }
   private eligible(snapshot: OwnerStateSnapshot, job: Job): Device | undefined {
     const d = this.device(snapshot, job.deviceId);
@@ -497,12 +512,7 @@ export class OwnerCompanionPush {
             !this.visible(c.snapshot, event.sessionId, user.id)
           )
             continue;
-          const binding = c.snapshot
-            .table('hostDaemonPortalBindings')
-            .all()
-            .find((b) => b.portalSessionId === event.sessionId);
-          const remote = binding && c.snapshot.table('hostDaemonSessions').get(binding.daemonSessionId);
-          const target = remote?.owner === `admin:${user.id}` ? remote.id : event.sessionId;
+          const target = conversationTarget(c.snapshot, event.sessionId, user.id);
           const follows =
             c.snapshot
               .table('companionFollows')

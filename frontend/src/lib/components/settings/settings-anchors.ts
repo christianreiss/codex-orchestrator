@@ -28,6 +28,7 @@ const GROUP_OF_ID: Record<string, SettingsGroup> = {
   "prune-policy": "hosts",
   agents: "agents",
   "agent-sessions": "agents",
+  calls: "agents",
   "api-keys-in-chat": "agents",
   "model-tier-check": "agents",
   "subagent-model-selection": "agents",

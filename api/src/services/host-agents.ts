@@ -74,6 +74,7 @@ import {
 import { ADDRESS_FORM_SETTINGS_KEY, DEFAULT_ADDRESS_FORM, normalizeAddressForm, type AddressForm } from './agent-address-form.js';
 import { SLOP_JOBS_ENABLED_FLAG } from './slop-jobs-tool-names.js';
 import { BROWSER_ENABLED_FLAG } from './browser/config.js';
+import { callsAvailable } from './calls/ring.js';
 import { PROJECT_CHANGELOG_ENABLED_FLAG } from './project-changelog-flags.js';
 import { PROJECT_BOARD_ENABLED_FLAG } from './board/module.js';
 import { sha256Hex } from '../security/hash.js';
@@ -599,6 +600,10 @@ export class HostAgentsService {
             ? state(false, 'host_disabled')
             : state(true, 'ok');
 
+    const calls = !callsAvailable(owner.state.snapshot())
+      ? state(false, 'no_phone')
+      : mcp.enabled ? state(true, 'ok') : state(false, mcp.reason);
+
     // An empty enabled store still needs guidance: `secret_store` is how an
     // agent creates its first credential. Count is diagnostic metadata, not an
     // activation gate.
@@ -731,6 +736,7 @@ export class HostAgentsService {
         projectChangelogEnabled === false ? state(false, 'project_changelog_disabled') : state(true, 'ok'),
       projectBoard: projectBoardEnabled === true ? state(true, 'ok') : state(false, 'project_board_disabled'),
       browser,
+      calls,
       secrets,
       apiKeysInChat,
       agentMessaging,

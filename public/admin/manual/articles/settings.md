@@ -42,7 +42,7 @@ While **Role checks** stands on *Compatible*, the older and wider role rules app
 | Page | Address | What you set there |
 |---|---|---|
 | **Hosts** | `/settings?group=hosts` | The DNS check, new hosts, removal of inactive hosts |
-| **Agents** | `/settings?group=agents` | Sessions, coordination, supervisor, what agents are told, model tiers, Chatty, role checks |
+| **Agents** | `/settings?group=agents` | Sessions, calls from agents, coordination, supervisor, what agents are told, model tiers, Chatty, role checks |
 | **Engines** | `/engines` | One tab per engine: on or off, accounts, what new sessions start with, CLI version, options |
 | **Usage limits** | `/limits` | How full a quota window may get, and what happens then |
 | **Terminal** | `/settings?group=terminal` | The model question at start, command output filtering, speech input |
@@ -189,6 +189,7 @@ Enter 0 to 60 days; 0 keeps every host. A removed host must be registered again 
 | Row | What it does | At first | API |
 |---|---|---|---|
 | **Agent sessions** | Records sessions, so you can follow and answer agents from here and from Android; see [Agents](/admin/manual/agent-portal). | off | `GET/POST /admin/agent-portal/state` |
+| **Calls from agents** | An agent that urgently needs you rings the Android app and talks: you hear it, answer by voice, and both can hang up. Agents may call only when waiting does damage, at most once in ten minutes each. Not answered, the question waits in the agent's chat. Needs app 1.2.0 and the voice of Iris Chat. | on | `GET/PUT /admin/calls` |
 | **Agent coordination** | Agents in one project or on one host share a room and claim files before changing them. Claims are an agreement between agents, not a lock. | off | `GET/POST /admin/agent-messaging/scopes/state` |
 | **Agent supervisor** | Reminds an agent that has stalled for ten minutes, then restarts its session, up to five times within two hours. | off | `GET /admin/agent-supervisor`, `POST /admin/agent-supervisor/state` |
 | **Agent rules** | Opens **Library → Agent rules**, the document every agent starts from. | | |

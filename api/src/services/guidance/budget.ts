@@ -80,12 +80,15 @@
  * `api_key_request` (rule SEC-KEYREQUEST, operator request). Core because an agent that does not know of the tool
  * asks in chat or takes another app's key, and neither passes a tool response that could tell it. Served only
  * while the secrets module is on.
+ * 2026-12-29: +100 B, on Claude 200 B in `all-on` and on Kimi 200 B in `fleet`, for the two sentences that `call_start`
+ * rings the operator's phone when something burns (rule AM-CALL, operator decision). Core because the moment it is meant
+ * for passes no tool that could tell the agent of it. Served only while calls are on and a phone can be called.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 31_300, claude: 31_200, grok: 30_800, kimi: 30_700 },
-  'fleet-vip': { codex: 32_100, claude: 32_000, grok: 31_600, kimi: 31_500 },
-  'all-on': { codex: 33_800, claude: 33_600, grok: 33_300, kimi: 33_200 },
-  'all-on-standard': { codex: 34_600, claude: 34_500, grok: 34_100, kimi: 34_100 },
+  fleet: { codex: 31_400, claude: 31_300, grok: 30_900, kimi: 30_900 },
+  'fleet-vip': { codex: 32_200, claude: 32_100, grok: 31_700, kimi: 31_600 },
+  'all-on': { codex: 33_900, claude: 33_800, grok: 33_400, kimi: 33_300 },
+  'all-on-standard': { codex: 34_700, claude: 34_600, grok: 34_200, kimi: 34_200 },
 };

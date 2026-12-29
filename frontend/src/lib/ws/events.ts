@@ -506,6 +506,8 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "plan.changed": [["plans"], ["plan"]],
   "plans.changed": [["plans"]],
   "browser.changed": [["browser"]],
+  "calls.module": [["calls"]],
+  "calls.ended": [["calls"]],
 };
 
 /**

@@ -177,6 +177,7 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('AM-FRESH', 'only an operator approves a replacement', '`agent_fresh_start_approve`', '2026-11-21'),
   c('AM-PORTAL', 'answer a Portal instruction once', 'that first reply finishes it, so interim updates go to `agent_portal_say`', 'feedback b655f5d1'),
   c('AM-IMPORTANT', 'important flag', '`#messaging` |', 'proposal §9 M3 (card #6, 2026-12-16): rare family, moved to its managed Skill behind a pointer row', { place: 'skill:messaging', skillText: '`important: true`', released: 'Both accept `important: true` to highlight the message red in chronological order.' }),
+  c('AM-CALL', 'ring the phone only when waiting does damage, its Skill first', "Something burns and waiting does damage: `call_start` rings the operator's phone. Read `skill://fleet-call` first.", 'operator decision 2026-12-29: agents call on their own only when something burns'),
   c('AM-PORTAL-PREFS', 'follow preferences and unread counts', 'Follow preferences, unread counts and delivery behave like any other reply.'),
   c('AM-PORTAL-ASK', 'operator questions with stable choices', '`#messaging` |', 'proposal §9 M3 (card #6, 2026-12-16): rare family, moved to its managed Skill behind a pointer row', { place: 'skill:messaging', skillText: 'Use `agent_portal_ask` with `answer_mode` and stable choices.', released: 'Use `agent_portal_ask` with `answer_mode` and stable choices.' }),
   c('AM-PORTAL-RESOLVE', 'legacy notice resolution', '`#messaging` |', 'proposal §9 M3 (card #6, 2026-12-16): rare family, moved to its managed Skill behind a pointer row', { place: 'skill:messaging', skillText: 'Legacy `agent_portal_resolve` accepts a `notice_id`.', released: 'Legacy `agent_portal_resolve` accepts a `notice_id`.' }),
@@ -384,4 +385,5 @@ export const GUIDANCE_SCENARIOS: ReadonlyArray<{ n: number; task: string; rules:
   { n: 44, task: 'Long task under a plan, resumed after compaction', rules: ['PL-RECORD', 'PL-RESUME', 'PL-DATA', 'PL-WRITES', 'PL-COORDINATE', 'PL-HANDOFF', 'PL-LEDGER', 'PL-REVIEW', 'PL-CLOSE'] },
   { n: 45, task: 'Fill a form on a website that needs a login', rules: ['BR-SKILL', 'BR-LOGINS', 'SEC-LOOKUP', 'M-TRUST'] },
   { n: 46, task: 'Build a tool that calls an AI API', rules: ['SEC-LOOKUP', 'SEC-KEYREQUEST'] },
+  { n: 47, task: 'Production is down and only the operator may decide', rules: ['AM-CALL', 'AM-PORTAL-ASK'] },
 ];

@@ -104,6 +104,8 @@ Every `tools/call` is checked against the tool's advertised `inputSchema` before
   - Godot Control UIs: upload GDScript, scenes and a native input trace as `source`. Use `full` to review focused-control key routing against the recorded actions, expected and observed results. See [Godot Control UI review](interface-api.md#slop-jobs).
 - Built-in browser: `browser_run`, `browser_result`, `browser_fill`, `browser_download`, `browser_close`.
   - One shared browser with its logins ([browser.md](browser.md)). Listed only while `browser_enabled` is on and the calling host may use it; every call checks both again. A script belongs to the server, so a call returns `running` after at most 25 seconds and `browser_result` fetches the rest. `browser_fill` types secrets from the fleet store without showing them to the caller. Pictures come back as MCP images, other files through the transfer pool.
+- Calls: `call_start`, `call_say`.
+  - Ring the operator's phone and talk ([calls.md](calls.md)). Listed only while calls are on and a phone can be called; every call checks both again. The caller must be a registered agent session. A tool call waits at most 25 seconds and returns what the operator said; nobody answers, and the server puts the question in the portal.
 - Operator work grants: `agent_fresh_start_approve`.
   - The operator bearer plus an authenticated host may call `agent_fresh_start_approve` for one explicitly approved replacement. Host and native bridge credentials cannot list or call this operator tool. The signed-in admin action is also available.
   - Explicit operator authorization for one ordinary replacement session; never for wakes.

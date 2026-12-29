@@ -276,6 +276,11 @@ export class AgentPortalService {
     return owned.workingSessions();
   }
 
+  /** What one session is doing (`working`, `idle`, …); `unknown` without a trustworthy report. */
+  activityOf(sessionId: string): string {
+    return this.owned().activityOf(sessionId);
+  }
+
   async listAgentsSnapshot(at?: number, transcript = true): Promise<{ generated_at: string; sessions: Array<Record<string, unknown>> }> {
     const owner = this.owned(); return await owner.list(at, transcript);
   }

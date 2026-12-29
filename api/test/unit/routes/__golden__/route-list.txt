@@ -105,6 +105,7 @@ GET /admin/board/exports/:id/download
 GET /admin/browser/display
 GET /admin/browser/state
 GET /admin/browser/tasks
+GET /admin/calls
 GET /admin/cdx-silent
 GET /admin/chat/agents
 GET /admin/chat/conversations
@@ -288,6 +289,8 @@ GET /companion/v1/agents/:id/attachments/:attachmentId
 GET /companion/v1/agents/:id/attachments/:attachmentId/content
 GET /companion/v1/agents/:id/events
 GET /companion/v1/approvals
+GET /companion/v1/calls/:id/audio
+GET /companion/v1/calls/current
 GET /companion/v1/events
 GET /companion/v1/git-director/merges
 GET /companion/v1/hosts
@@ -402,6 +405,7 @@ HEAD /admin/board/exports/:id/download
 HEAD /admin/browser/display
 HEAD /admin/browser/state
 HEAD /admin/browser/tasks
+HEAD /admin/calls
 HEAD /admin/cdx-silent
 HEAD /admin/chat/agents
 HEAD /admin/chat/conversations
@@ -585,6 +589,8 @@ HEAD /companion/v1/agents/:id/attachments/:attachmentId
 HEAD /companion/v1/agents/:id/attachments/:attachmentId/content
 HEAD /companion/v1/agents/:id/events
 HEAD /companion/v1/approvals
+HEAD /companion/v1/calls/:id/audio
+HEAD /companion/v1/calls/current
 HEAD /companion/v1/events
 HEAD /companion/v1/git-director/merges
 HEAD /companion/v1/hosts
@@ -999,6 +1005,7 @@ POST /companion/v1/agents/:id/notices/resolve
 POST /companion/v1/agents/:id/prompts/:promptId/answer
 POST /companion/v1/approvals/:requestId/approve
 POST /companion/v1/approvals/:requestId/deny
+POST /companion/v1/calls/:id/decline
 POST /companion/v1/daemon-sessions
 POST /companion/v1/daemon-sessions/:id/permission-mode
 POST /companion/v1/daemon-sessions/:id/stop
@@ -1189,6 +1196,7 @@ POST /v1/embeddings
 POST /v1/responses
 PUT /admin/accounts/:id/quota-policy
 PUT /admin/browser/state
+PUT /admin/calls
 PUT /admin/chat/documents/:id
 PUT /admin/chat/module
 PUT /admin/chat/settings
