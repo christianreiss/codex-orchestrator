@@ -29,6 +29,7 @@ import {
 } from './contracts.js';
 import { ChatAgents, RENEW_MS, type FoundAgent, type StartHost } from './agents.js';
 import type { StoredAction } from './actions.js';
+import { ChatFleetAdmin, INTERRUPTED } from './fleet-admin.js';
 import { ChatDocuments } from './documents.js';
 import { ChatEngines } from './engines.js';
 import { ChatFileBytes, turnBudget } from './files.js';
@@ -86,6 +87,7 @@ export class ChatService {
   readonly push: ChatPush;
   readonly voice: ChatVoice;
   readonly tools: ChatTools;
+  readonly admin: ChatFleetAdmin;
   private readonly side: SideTurns;
   private readonly researcher: ChatResearch;
   readonly live = new LiveRuns();
@@ -122,7 +124,8 @@ export class ChatService {
       return this.engines.resolve(selection);
     });
     this.push = new ChatPush(ctx.db, ctx.keyring, this.store.owner, log, request);
-    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents, this.tasks, this.projects);
+    this.admin = new ChatFleetAdmin(ctx, this.store);
+    this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents, this.tasks, this.projects, this.admin);
     this.side = new SideTurns(ctx.env, this.engines, this.runner, this.tools);
     this.researcher = new ChatResearch(this.side);
   }
@@ -287,9 +290,10 @@ export class ChatService {
   }
 
   /** The user's click. Only the first decision counts, and an approval runs once. */
-  async decide(userId: number, id: string, approve: boolean): Promise<Action> {
-    const { actions } = this.store, { kind } = (await actions.get(userId, id)).action;
+  async decide(userId: number, id: string, approve: boolean, confirmText?: string): Promise<Action> {
+    const { actions } = this.store, asked = await actions.get(userId, id), { kind } = asked.action;
     if (approve && !this.tools.permitted(userId, kind)) throw new ForbiddenError('You may not do this');
+    if (approve && kind === 'admin_change') this.admin.assertDecidable(asked, confirmText);
     // A second click waits for the first and sees what became of it.
     let deciding = this.performing.get(id);
     if (!deciding) {
@@ -303,7 +307,7 @@ export class ChatService {
     const { actions } = this.store, { mine, decided, ...card } = await actions.decide(userId, id, approve);
     if (!decided) return;
     this.showCard(card);
-    await new AdminEventsService(this.ctx.db).record({ type: 'chat.action', payload: { user_id: userId, action_id: id, kind: card.action.kind, approved: mine } });
+    await new AdminEventsService(this.ctx.db).record({ type: 'chat.action', payload: { user_id: userId, action_id: id, kind: card.action.kind, approved: mine, ...(card.action.kind === 'admin_change' ? { tool: card.args.tool } : {}) } });
     if (mine) {
       await this.perform(card);
       this.showCard(await actions.get(userId, id));
@@ -349,6 +353,10 @@ export class ChatService {
         case 'save_to_project':
           await this.projects.store(userId, args.project).save(args.name, Buffer.from(text), args.replaces);
           result = `Saved in "${(await this.projects.get(userId, args.project)).name}".`;
+          break;
+        case 'admin_change':
+          if (again) throw new ConflictError(INTERRUPTED);
+          result = await this.admin.perform(card);
       }
     } catch (error) {
       state = 'failed';
@@ -501,7 +509,7 @@ export class ChatService {
     const system = systemPrompt({
       day: new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(new Date()), timeZone: zone, userName: user?.name || user?.username || 'the user', instructions: settings.instructions,
       memories: session.memory ? await this.store.memories(run.userId) : null,
-      project: project && { ...project, ...(await this.workspace.projectText(run.userId, project.id)), memories: session.memory ? await this.store.memories(run.userId, project.id) : [] }, webSearch: run.webSearch === 1, tools,
+      project: project && { ...project, ...(await this.workspace.projectText(run.userId, project.id)), memories: session.memory ? await this.store.memories(run.userId, project.id) : [] }, webSearch: run.webSearch === 1, tools, fleetAdminOffered: this.admin.offered(run.userId),
     });
     const own = await this.bytes.forTurn(fresh.flatMap((message) => message.body.files), turnBudget());
     const decided = previous ? [...cards.values()].filter((card) => card.decidedAt && card.decidedAt > previous.createdAt && before.some((message) => message.id === card.messageId)) : [];

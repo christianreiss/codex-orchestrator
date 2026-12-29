@@ -127,7 +127,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 | Capability | `owner` | `admin` | `fleet_operator` | `trusted_user` | `viewer` | `user` |
 | --- | --- | --- | --- | --- | --- | --- |
 | `admin.read` | yes | yes | yes | yes | yes | yes |
-| `chatty.use` | yes | yes | — | — | — | — |
+| `chatty.use` (also the switch Fleet admin in Iris Chat) | yes | yes | — | — | — | — |
 | `chatty.manage` | yes | yes | — | — | — | — |
 | `chat.use` | yes | yes | — | — | — | — |
 | `account.self_manage` | yes | yes | yes | yes | yes | yes |

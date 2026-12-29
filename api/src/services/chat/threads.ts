@@ -133,7 +133,7 @@ export class ChatThreads {
           const row: typeof chatConversations.$inferSelect = {
             id: arrival.conversationId, userId: arrival.userId, titleEnc: seal(firstTitle(`${arrival.from.name}: ${arrival.text}`, []), this.keyring), titleSource: 'auto',
             selection: null, pinned: 0, archivedAt: null, headMessageId: null, lastAccountId: null, createdAt: now, updatedAt: now, webSearch: 1, unread: 1, autoTurns: 0,
-            projectId: null, temporaryUntil: null, summaryEnc: null, summaryUntil: null, importKey: null,
+            projectId: null, temporaryUntil: null, summaryEnc: null, summaryUntil: null, importKey: null, fleetAdmin: 0,
           };
           c.draft.upsert('chatConversations', row);
           c.write((tx) => tx.insert(chatConversations).values(row));

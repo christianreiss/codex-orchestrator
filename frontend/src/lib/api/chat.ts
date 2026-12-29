@@ -1,6 +1,7 @@
 /** Iris Chat over `/admin/chat` (docs/chat.md, "Console API"). Everything is scoped to the signed-in user by the server. */
 import { api, ApiError } from "./client.ts";
 import type { Engine } from "../constants/engines.ts";
+import type { ChattyPreview } from "./chatty.ts";
 
 export type { Engine };
 export interface Selection { engine: Engine; model: string; effort: string | null }
@@ -13,6 +14,8 @@ export interface ChatLimits { text_chars: number; files: number; file_bytes: num
 export interface ChatStatus {
   enabled: boolean; available: boolean; reason: string | null;
   engines: ChatEngine[]; default: Selection | null; limits: ChatLimits; voice: Voice;
+  /** This user has the switch "Fleet admin". */
+  fleet_admin: boolean;
 }
 export interface Voice { state: "off" | "unreachable" | "missing" | "downloading" | "ready"; bytes: number; done: number; error: string | null; voices: string[] }
 export interface Conversation {
@@ -25,6 +28,8 @@ export interface Conversation {
   project_id: string | null;
   /** A temporary chat is deleted then. */
   temporary_until: string | null;
+  /** The chat has the tools of Chatty here. */
+  fleet_admin: boolean;
 }
 export interface SearchResult { url: string; title: string }
 export interface AgentRef {
@@ -33,8 +38,10 @@ export interface AgentRef {
   status: "succeeded" | "failed" | "blocked" | "unknown" | null;
 }
 export interface Action {
-  id: string; kind: "request_work" | "start_agent" | "save_knowledge" | "remember" | "schedule_task" | "save_to_project";
+  id: string; kind: "request_work" | "start_agent" | "save_knowledge" | "remember" | "schedule_task" | "save_to_project" | "admin_change";
   title: string; detail: Array<{ label: string; value: string }>; text: string; confirm: string;
+  /** Only `admin_change`: before and after, and the name to type for a dangerous one. */
+  change?: ChattyPreview;
   state: "pending" | "running" | "done" | "failed" | "declined" | "expired";
   result: string | null;
 }
@@ -162,10 +169,10 @@ export const chatApi = {
     if (cursor != null) params.set("cursor", String(cursor));
     return api.get<ConversationPage>(`/admin/chat/conversations?${params}`);
   },
-  create: (id: string, selection?: Selection | null, options: { project_id?: string | null; temporary?: boolean } = {}) =>
-    api.post<unknown>("/admin/chat/conversations", { id, ...(selection ? { selection } : {}), ...(options.project_id ? { project_id: options.project_id } : {}), ...(options.temporary ? { temporary: true } : {}) }),
+  create: (id: string, selection?: Selection | null, options: { project_id?: string | null; temporary?: boolean; fleet_admin?: boolean } = {}) =>
+    api.post<unknown>("/admin/chat/conversations", { id, ...(selection ? { selection } : {}), ...(options.project_id ? { project_id: options.project_id } : {}), ...(options.temporary ? { temporary: true } : {}), ...(options.fleet_admin ? { fleet_admin: true } : {}) }),
   get: (id: string) => api.get<ConversationDetail>(`/admin/chat/conversations/${encodeURIComponent(id)}`),
-  update: (id: string, patch: Partial<Pick<Conversation, "title" | "pinned" | "archived" | "selection" | "project_id">> & { temporary?: false }) => api.patch<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`, patch),
+  update: (id: string, patch: Partial<Pick<Conversation, "title" | "pinned" | "archived" | "selection" | "project_id" | "fleet_admin">> & { temporary?: false }) => api.patch<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`, patch),
   remove: (id: string) => api.delete<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`),
   send: (id: string, body: { client_message_id: string; parent_id: string | null; text: string; files: string[]; selection: Selection; web_search: boolean; mode?: Mode }) =>
     api.post<{ message: Message; answer: Message; run: Run }>(`/admin/chat/conversations/${encodeURIComponent(id)}/messages`, body),
@@ -178,7 +185,7 @@ export const chatApi = {
   discardFile: (id: string) => api.delete<unknown>(`/admin/chat/files/${encodeURIComponent(id)}`),
   takers: () => api.get<{ agents: Taker[]; hosts: TakerHost[] }>(`/admin/chat/agents`),
   handOver: (documentId: string, body: Handover) => api.post<Action>(`/admin/chat/documents/${encodeURIComponent(documentId)}/handover`, body),
-  decide: (actionId: string, approve: boolean) => api.post<Action>(`/admin/chat/actions/${encodeURIComponent(actionId)}/decision`, { approve }),
+  decide: (actionId: string, approve: boolean, confirm_text?: string) => api.post<Action>(`/admin/chat/actions/${encodeURIComponent(actionId)}/decision`, { approve, ...(confirm_text ? { confirm_text } : {}) }),
   seen: (id: string) => api.post<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}/seen`),
   preview: (id: string) => api.get<Preview>(`/admin/chat/files/${encodeURIComponent(id)}/preview`),
   document: (id: string, version: number | null) => {

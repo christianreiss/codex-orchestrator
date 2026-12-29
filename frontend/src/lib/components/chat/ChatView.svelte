@@ -20,6 +20,7 @@
   import { StateBlock } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ApiError } from "#lib/api/client.ts";
+  import { toast } from "svelte-sonner";
   import { chatApi, chatKeys, conversationQuery, eventsUrl, type ConversationDetail, type FileRef, type Message, type Mode, type Selection } from "#lib/api/chat.ts";
   import { emptyRun, followRun, reduceRun, type RunState, type StreamState } from "#lib/chat/stream.ts";
   import { resolveSelection } from "#lib/chat/selection.ts";
@@ -195,6 +196,20 @@
   }
   const searching = (engine: string) => webSearch && !!status.data?.engines.find((e) => e.engine === engine)?.web_search;
 
+  // --- fleet admin ----------------------------------------------------------
+  /** Belongs to one conversation and is off in every new one. */
+  let freshAdmin = $state(false);
+  let savingAdmin: Promise<void> | null = null;
+  const admin = $derived(!!status.data?.fleet_admin && (id ? !!conversation?.fleet_admin : freshAdmin));
+  function setAdmin(next: boolean) {
+    if (next) toast("CLAWD-M0DE on", { description: "This chat now reads and changes your fleet. Every change waits for your click." });
+    if (!id) { freshAdmin = next; return; }
+    const at = id, mark = (on: boolean) => qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => old && { ...old, conversation: { ...old.conversation, fleet_admin: on } });
+    failure = "";
+    mark(next);
+    savingAdmin = chatApi.update(at, { fleet_admin: next }).then(() => {}, (cause) => { mark(!next); failure = `Fleet admin not switched: ${words(cause)}`; }).finally(() => { savingAdmin = null; });
+  }
+
   // --- projects and temporary chats ---------------------------------------
   const wanted = $derived(id ? null : page.url.searchParams.get("project"));
   const projectId = $derived(id ? conversation?.project_id ?? null : wanted);
@@ -293,7 +308,8 @@
     busy = true;
     failure = "";
     try {
-      if (!id) await chatApi.create(at, chosen, { project_id: wanted, temporary });
+      await savingAdmin;
+      if (!id) await chatApi.create(at, chosen, { project_id: wanted, temporary, fleet_admin: freshAdmin });
       const sent = await chatApi.send(at, { client_message_id: clientId, parent_id: parent, text, files: files.map((f) => f.id), selection: chosen, web_search: mode === "research" || searching(chosen.engine), mode });
       pending = null;
       atEnd = true;
@@ -302,7 +318,7 @@
         const kept = old?.messages ?? [];
         const cut = kept.findIndex((m) => m.parent_id === parent);
         return {
-          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [], project_id: wanted, temporary_until: temporary ? new Date(Date.now() + 86_400_000).toISOString() : null },
+          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [], project_id: wanted, temporary_until: temporary ? new Date(Date.now() + 86_400_000).toISOString() : null, fleet_admin: admin },
           messages: [...(cut < 0 ? kept : kept.slice(0, cut)), sent.message, sent.answer],
           run: sent.run,
           documents: old?.documents ?? [],
@@ -381,7 +397,7 @@
     if (!selection) return;
     const chosen = selection;
     const web = searching(chosen.engine);
-    const options = { project_id: wanted, temporary };
+    const options = { project_id: wanted, temporary, fleet_admin: freshAdmin };
     let at = id;
     let made = !!id;
     failure = "";
@@ -518,7 +534,7 @@
         <Button variant="outline" size="icon" class="absolute -top-11 left-1/2 -translate-x-1/2 rounded-full shadow-pop pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Scroll to the latest message" onclick={() => { atEnd = true; toEnd(); }}><ArrowDown class="h-4 w-4" aria-hidden="true" /></Button>
       {/if}
       {#if ready}
-        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} onstop={run ? stop : undefined} {busy} {onsend} error={failure} ontalk={talk} project={fresh && project ? { name: project.name, onleave: () => void goto(resolve("chat"), { reset: false }) } : null} />
+        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} {admin} onAdmin={setAdmin} onstop={run ? stop : undefined} {busy} {onsend} error={failure} ontalk={talk} project={fresh && project ? { name: project.name, onleave: () => void goto(resolve("chat"), { reset: false }) } : null} />
       {:else}
         <div class="mb-4 flex flex-wrap items-center justify-center gap-3 rounded-lg bg-muted px-4 py-3 text-body" role="status">
           <span>{reasonText(status.data.reason)}</span>

@@ -3,7 +3,8 @@
 Iris Chat is a general assistant beside the console, in the manner of claude.ai or
 ChatGPT. It answers on the fleet's own provider accounts, keeps its history and
 memory in Iris, and changes engine or model in the middle of a conversation. It is
-separate from [Chatty](chatty.md), which helps with the console itself, and from
+separate from [Chatty](chatty.md), which helps with the console itself (its tools can be
+switched on here, "Fleet admin"), and from
 [agent chat](agent-chat.md), the conversation with managed agents.
 
 Fleet plan: `iris-chat`. This document describes the whole chat. The module switch
@@ -37,7 +38,7 @@ an owner; another user's id answers 404.
   conversation. Every saved memory is shown in the conversation.
 - `secret_*` and `memory_*` are never chat tools.
 - What acts outside the conversation waits for a click: giving an agent work,
-  starting one, changing fleet knowledge, and saving a memory once somebody else has a
+  starting one, changing fleet knowledge, every change of the installation ("Fleet admin"), and saving a memory once somebody else has a
   say in the conversation. The model only prepares a card; the server runs it after the
   user approved exactly what the card shows.
 - A question to an agent needs no click. It goes out as a peer's, with a server-written
@@ -346,6 +347,37 @@ Each tool also needs the user's own capability: `agent_messaging.read` to list a
 `agent_messaging.manage` to write to or start one, `memory.read`, `projects.read`,
 `content.read` and `memory.write` for the rest. A tool the user may not use is not offered.
 
+## Fleet admin
+
+The switch **Fleet admin** below the message field gives one conversation the tools of
+[Chatty](chatty.md). It is off in every new, imported or scheduled conversation, is stored
+with it (`chat_conversations.fleet_admin`) and needs `chatty.use` (owner and admin), the
+same right that opens Chatty (operator decision 2026-12-29: whoever may use one may use
+the other, so the chat gets a switch and no locks of its own). It does not depend on
+Chatty's own switch in Settings.
+
+| Tool | Does | Click |
+| --- | --- | --- |
+| `admin_find` | Finds tools by words, with their arguments | |
+| `admin_read` | Runs one reading tool; secrets are removed as in Chatty | |
+| `admin_docs` | Searches the product documentation | |
+| `admin_change` | Prepares one change | yes |
+
+- **One registry.** `chat/fleet-admin.ts` takes `administrationTools()` as it is, so a new
+  tool of Chatty is there too. Its links and buttons are not; what exists only as a button
+  is a tool here: `host_auto_update`, `host_insecure_close`, `account_verify`, `versions_check`.
+- **Every change is a card**, also the small ones that Chatty carries out at once: the chat
+  reads the web, Chatty does not. The card shows before and after, and a dangerous one wants
+  the name typed.
+- **What is checked at the click:** the switch, the user's right to this tool, the typed
+  name, and that the target is still what the card showed. If it changed, nothing happens.
+- **Off** takes the tools away at once and leaves open cards undecidable (409
+  `chat_fleet_admin_off`); declining still works.
+- An API restart in the middle never repeats a change. The card then says "Outcome unknown".
+- A Skill or a shared memory is replaced only after its whole text was read in the same
+  answer (`chatty/read-guard.ts`).
+- Research has none of these tools.
+
 ## Runner protocol (version 1)
 
 `chat-runner` is the `auth-runner` image started as `chat`. Every route except
@@ -442,9 +474,9 @@ the standard envelope. While the module is off, everything except `status` answe
 | --- | --- |
 | `GET /status` | Availability, engines, models, limits (below) |
 | `GET /conversations?archived=0&query=&cursor=&project=` | `{conversations, next_cursor}`, pinned first, then newest; 50 a page; `query` matches titles |
-| `POST /conversations` `{id, selection?, project_id?, temporary?}` | Creates one; `id` is a client UUID, a repeat returns the same |
+| `POST /conversations` `{id, selection?, project_id?, temporary?, fleet_admin?}` | Creates one; `id` is a client UUID, a repeat returns the same |
 | `GET /conversations/:id` | `{conversation, messages, run, documents}`: the active branch, oldest first; `documents: DocumentRef[]`, newest first |
-| `PATCH /conversations/:id` | `{title?, pinned?, archived?, selection?, project_id?, temporary?: false}` |
+| `PATCH /conversations/:id` | `{title?, pinned?, archived?, selection?, project_id?, temporary?: false, fleet_admin?}`; switching on without `chatty.use` is 403 |
 | `GET /conversations/:id/export?format=` | `md`, `docx` or `pdf` |
 | `GET /search?query=&project=` | `{results: SearchResult[], complete}`: at most 40, one per conversation |
 | `GET /projects`, `POST /projects` `{name, instructions?}` | `{projects: Project[], can_connect}`; a `ProjectView`. `can_connect`: this user may share a project with agents |
@@ -483,7 +515,7 @@ the standard envelope. While the module is off, everything except `status` answe
 | `DELETE /files/:id` | Discards an unsent file |
 | `GET /memories`, `POST /memories` `{text}`, `PATCH /memories/:id` `{text}`, `DELETE /memories/:id` | What the chat remembers about the user |
 | `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection, time_zone}`; the page stores the browser's IANA time zone |
-| `POST /actions/:id/decision` `{approve}` | Approves or declines a card → the `Action`. Only the first decision counts |
+| `POST /actions/:id/decision` `{approve, confirm_text?}` | Approves or declines a card → the `Action`. Only the first decision counts. `confirm_text`: the typed name of a dangerous change, otherwise 409 `chatty_confirm_text` |
 | `POST /conversations/:id/seen` | The user has seen it: clears `unread` |
 | `POST /voice/prepare` | Downloads the speech models → `Voice` (below) |
 | `GET /voice/session` | WebSocket ("Speaking") |
@@ -509,6 +541,7 @@ interface Status {
   default: Selection | null;
   limits: { text_chars: number; files: number; file_bytes: number; accept: string[] };
   voice: Voice;
+  fleet_admin: boolean;                        // this user has the switch
 }
 interface Voice {
   state: 'off' | 'unreachable' | 'missing' | 'downloading' | 'ready';  // missing: the models were never downloaded
@@ -520,7 +553,8 @@ interface Conversation { id: string; title: string; selection: Selection | null;
   unread: boolean;                             // something arrived by itself since the user last looked
   waiting_for: string[];                       // names of agents that still owe an answer
   project_id: string | null;
-  temporary_until: string | null }             // a temporary chat is deleted then
+  temporary_until: string | null;              // a temporary chat is deleted then
+  fleet_admin: boolean }                       // the chat has Chatty's tools here
 interface Project { id: string; name: string;
   conversations: number; files: number; created_at: string; updated_at: string;
   fleet: FleetLink | null;                     // null: private
@@ -556,11 +590,12 @@ interface AgentRef { address: string; name: string; engine: string;
   kind: 'reply' | 'result' | 'progress' | 'message';  // `result` ends a work request
   status: 'succeeded' | 'failed' | 'blocked' | 'unknown' | null }  // result only
 interface Action {
-  id: string; kind: 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task' | 'save_to_project';
+  id: string; kind: 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task' | 'save_to_project' | 'admin_change';
   title: string;                               // "Give Sabina a task"
   detail: Array<{ label: string; value: string }>;  // "Host" → "web01.example.org"
   text: string;                                // exactly what is sent or saved
   confirm: string;                             // the button: "Send task"
+  change?: ChattyPreview;                      // only admin_change: before and after, risk, the name to type
   state: 'pending' | 'running' | 'done' | 'failed' | 'declined' | 'expired';
   result: string | null }                      // one plain sentence once it ran or failed
 type Part =
@@ -626,7 +661,7 @@ the module switch is `chat.module`.
 A card is a part of the answer that prepared it and can be decided while and after the
 answer is written. It expires after 24 hours. Approving runs it at once and once; a
 repeated approval returns the same card. An API restart in between finishes it, except for
-`save_knowledge`, which fails instead, because a second run could add the text twice. A
+`save_knowledge` and `admin_change`, which fail instead, because a second run could do it twice. A
 decision is recorded as the admin event `chat.action`. The model learns the decision with the next
 message. Deleting the conversation declines what is still open.
 

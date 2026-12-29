@@ -5,7 +5,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { eq, inArray, like, or } from 'drizzle-orm';
+import { eq, inArray, like, or, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   adminSessions, adminUsers, agentBusAddresses, agentBusMessages, agentNamePool, agentNativeControls, chatConversations, chatDocumentVersions, chatMessages, chatPeers, chatRuns, externalClients, hosts, sharedMemories, versions,
@@ -1302,6 +1302,100 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       await vi.waitFor(async () => expect((await there()).map((row) => row.id)).not.toContain(peer.addressId));
       await call('PUT', '/module', { enabled: true });
       await vi.waitFor(async () => expect((await there()).map((row) => row.id)).toContain(peer.addressId));
+    });
+  });
+
+  describe('fleet admin', () => {
+    const uses = (name: string, args: object): Reply => async function* (turn) {
+      const result = await app.inject({ method: 'POST', url: '/internal/chat/mcp', headers: { authorization: `Bearer ${turn.mcp!.token}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } });
+      results.push(result.json().result.content[0].text);
+      yield { type: 'text', text: 'ok' };
+      yield { type: 'done', session: null, finish_reason: 'stop' };
+    };
+    const results: string[] = [];
+    let target: number, name: string;
+    const row = async () => (await db.select().from(hosts).where(eq(hosts.id, target)))[0]!;
+    const cardOf = (message: MessageView): Action => message.parts.flatMap((part) => (part.type === 'action' ? [part.action] : []))[0]!;
+    const begin = async () => {
+      const id = randomUUID();
+      expect((await call('POST', '/conversations', { id, fleet_admin: true })).data).toMatchObject({ fleet_admin: true });
+      return id;
+    };
+    const prepare = async (id: string, tool: string, args: object) => {
+      reply = uses('admin_change', { tool, arguments: { id: target, ...args } });
+      const card = cardOf(await ask(id, 'Mach das', (await call('GET', `/conversations/${id}`)).data.messages.at(-1)?.id ?? null));
+      expect(card, results.at(-1)).toBeDefined();
+      return card;
+    };
+    const decide = (card: Action, body: object) => call('POST', `/actions/${card.id}/decision`, body);
+    /** Changes a row the way another part of the server would, while the chat runs. */
+    const alter = (table: 'hosts' | 'adminUsers', id: number, patch: object) =>
+      mutateOwnerState(owner.runtime, { kind: 'fixture.alter', payload: { id }, prepare(c) { stageUpdate(c, table, id, patch); return null; } });
+    beforeAll(async () => {
+      name = `chat-admin-${randomUUID().slice(0, 8)}.test`;
+      const [host] = await db.insert(hosts).values({ fqdn: name, apiKey: randomUUID(), apiKeyHash: sha256Hex(randomUUID()), secure: 0, status: 'active', engines: 'codex,claude', createdAt: at(), updatedAt: at() }).$returningId();
+      target = host!.id;
+      await app.close();
+      await owner.sync();
+      await build();
+    });
+    afterAll(async () => void (await db.delete(hosts).where(eq(hosts.id, target))));
+
+    it('is off by default, belongs to one conversation and needs the right to use Chatty', async () => {
+      const id = await start();
+      await ask(id, 'Hallo');
+      expect(turns.at(-1)!.mcp!.tools.filter((tool) => tool.startsWith('admin_'))).toEqual([]);
+      expect(turns.at(-1)!.system).toContain('switch on "Fleet admin"');
+      expect((await call('PATCH', `/conversations/${id}`, { fleet_admin: true })).data).toMatchObject({ fleet_admin: true });
+      reply = uses('admin_read', { tool: 'host_read', arguments: { id: target } });
+      await ask(id, 'Lies', (await call('GET', `/conversations/${id}`)).data.messages.at(-1).id);
+      expect(turns.at(-1)!.system).toContain('Fleet admin is on');
+      expect(results.at(-1)).toContain(name);
+      expect(results.at(-1)).not.toMatch(/api_?key/i);
+      expect((await call('GET', '/status')).data.fleet_admin).toBe(true);
+      expect((await call('GET', `/conversations/${await start()}`)).data.conversation.fleet_admin).toBe(false);
+      await alter('adminUsers', other, { accessLevel: 'viewer' });
+      acting = other;
+      expect((await call('POST', '/conversations', { id: randomUUID(), fleet_admin: true })).status).toBe(403);
+      await alter('adminUsers', other, { accessLevel: 'admin' });
+    });
+    it('changes a host once, after the click and the typed name', async () => {
+      const id = await begin(), card = await prepare(id, 'host_engines', { engines: ['claude'] });
+      expect(card).toMatchObject({ kind: 'admin_change', state: 'pending', change: { risk: 'danger', confirm_text: name, target: { name } } });
+      expect((await row()).engines).toBe('codex,claude');
+      expect(await decide(card, { approve: true, confirm_text: 'web02' })).toMatchObject({ status: 409, code: 'chatty_confirm_text' });
+      expect((await row()).engines).toBe('codex,claude');
+      const both = await Promise.all([decide(card, { approve: true, confirm_text: name }), decide(card, { approve: true, confirm_text: name })]);
+      expect(both.map((entry) => [entry.status, entry.data.state])).toEqual([[200, 'done'], [200, 'done']]);
+      expect(both[0]!.data.result).toContain(`removed from ${name}`);
+      expect((await row()).engines).toBe('claude');
+    });
+    it('does nothing when the target changed, the switch went off or the user said no', async () => {
+      const id = await begin(), stale = await prepare(id, 'host_vip', { enabled: true });
+      await alter('hosts', target, { claudeModelOverride: 'x' });
+      expect((await decide(stale, { approve: true })).data).toMatchObject({ state: 'failed', result: expect.stringContaining('changed since') });
+      const off = await prepare(id, 'host_vip', { enabled: true });
+      await call('PATCH', `/conversations/${id}`, { fleet_admin: false });
+      expect(await decide(off, { approve: true })).toMatchObject({ status: 409, code: 'chat_fleet_admin_off' });
+      expect((await decide(off, { approve: false })).data).toMatchObject({ state: 'declined' });
+      expect((await row()).vip).toBe(0);
+    });
+    it('does what Chatty has only as a button', async () => {
+      const id = await begin();
+      expect((await decide(await prepare(id, 'host_auto_update', { auto_update_override: false }), { approve: true })).data).toMatchObject({ state: 'done' });
+      expect((await row()).autoUpdateOverride).toBe(0);
+      await alter('hosts', target, { insecureEnabledUntil: new Date(Date.now() + 3_600_000) });
+      expect((await decide(await prepare(id, 'host_insecure_close', {}), { approve: true })).data).toMatchObject({ state: 'done' });
+      expect((await row()).insecureEnabledUntil).toBeNull();
+    });
+    it('never repeats a change a restart cut off', async () => {
+      const id = await begin(), card = await prepare(id, 'host_vip', { enabled: true });
+      await app.close();
+      await db.execute(sql`UPDATE chat_actions SET state = 'running' WHERE id = ${card.id}`);
+      await owner.sync();
+      await build();
+      await vi.waitFor(async () => expect((await call('GET', `/conversations/${id}`)).data.messages.flatMap((message: MessageView) => message.parts).find((part: { type: string }) => part.type === 'action').action).toMatchObject({ state: 'failed', result: expect.stringMatching(/^Outcome unknown/) }), { timeout: 8000 });
+      expect((await row()).vip).toBe(0);
     });
   });
 

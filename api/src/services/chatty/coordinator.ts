@@ -18,6 +18,7 @@ import { ChattyInference } from './inference.js';
 import { administrationTools, requireTool, type ChattyTool, type ToolContext } from './tools.js';
 import { capabilityChecker, databaseLookups, resolveElements, type ElementLookups } from './elements.js';
 import { actionElementResolver, databaseActionLookups, type ActionLookups } from './actions.js';
+import { checkRead, trackRead } from './read-guard.js';
 import { loadKnowledge, searchKnowledge, sourceView, type KnowledgeBundle } from './knowledge.js';
 import {
   MAX_MENTIONS,
@@ -343,42 +344,6 @@ export class ChattyCoordinator {
       has_older: events.length === 100,
     };
   }
-  private trackRead(state: RunState, name: string, args: Record<string, unknown>, result: unknown) {
-    if (name === 'skills_search') state.searchedSkills = true;
-    if (!['skill_read', 'shared_memory_read'].includes(name) || !result || typeof result !== 'object') return;
-    const value = result as Record<string, unknown>;
-    const hash =
-      name === 'skill_read' ? value.sha256 : (value.memory as Record<string, unknown> | undefined)?.sha256;
-    if (typeof hash !== 'string' || typeof value.offset !== 'number') return;
-    const key = `${name}:${String(args.slug)}`;
-    const previous = state.reads?.[key];
-    const contiguous = value.offset === 0 || (previous?.sha256 === hash && previous.offset === value.offset);
-    state.reads ??= {};
-    state.reads[key] = {
-      sha256: hash,
-      offset: Number(value.next_offset ?? value.offset),
-      complete: contiguous && value.truncated === false,
-    };
-    // A noncontiguous read cannot later masquerade as a complete document.
-    if (!contiguous) delete state.reads[key];
-  }
-  private checkRead(state: RunState, name: string, args: Record<string, unknown>) {
-    if (
-      name === 'skill_store' &&
-      (!state.searchedSkills || !state.reads?.['skill_read:skill-manager']?.complete)
-    )
-      throw new ConflictError(
-        'Before authoring, search existing skills and read every window of skill-manager.',
-      );
-    if ((name === 'skill_store' || name === 'shared_memory_store') && args.expected_sha256) {
-      const key = `${name === 'skill_store' ? 'skill_read' : 'shared_memory_read'}:${String(args.slug)}`;
-      const read = state.reads?.[key];
-      if (!read?.complete || read.sha256 !== args.expected_sha256)
-        throw new ConflictError(
-          'Read the complete current document, starting at offset 0, before replacing it.',
-        );
-    }
-  }
   private async execute(run: Run, controller: AbortController) {
     const signal = controller.signal;
     const owner = ownerRuntimeFor(this.ctx.db);
@@ -522,7 +487,7 @@ export class ChattyCoordinator {
               setToolPhase(run.id, true);
               const raw = await tool.run(this.toolContext(run), args).finally(() => setToolPhase(run.id, false));
               const output = bounded(raw);
-              this.trackRead(state, tool.name, args, output);
+              trackRead(state, tool.name, args, output);
               state.messages.push({ role: 'tool', content: { name: tool.name, result: output } });
               const activity = readActivity(tool, args, raw);
               await this.store.update(run, state, 'running', Date.now() - start, {
@@ -530,7 +495,7 @@ export class ChattyCoordinator {
                 data: { text: activity.label, activity, ...model },
               });
             } else {
-              this.checkRead(state, tool.name, args);
+              checkRead(state, tool.name, args);
               if (await this.prepare(run, tool, args, state, Date.now() - start)) return;
             }
           }

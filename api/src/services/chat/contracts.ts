@@ -3,6 +3,7 @@ import { wireOffsetDateTime } from '../../util/wire-datetime.js';
 import { z } from 'zod';
 import type { Engine } from '../../util/engine.js';
 import type { ResearchState } from './research.js';
+import type { ChattyPreview } from '../chatty/presentation.js';
 
 export const CHAT_ENABLED_FLAG = 'chat_enabled';
 export const VOICE_ENABLED_FLAG = 'chat_voice_enabled';
@@ -94,7 +95,7 @@ export interface DocumentView extends DocumentRef {
   trusted: boolean;
   versions: Array<{ version: number; by: 'assistant' | 'user'; created_at: string }>;
 }
-export type ActionKind = 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task' | 'save_to_project';
+export type ActionKind = 'request_work' | 'start_agent' | 'save_knowledge' | 'remember' | 'schedule_task' | 'save_to_project' | 'admin_change';
 export type ActionState = 'pending' | 'running' | 'done' | 'failed' | 'declined' | 'expired';
 /** A card: what the user approves is exactly what it shows. */
 export interface Action {
@@ -104,6 +105,8 @@ export interface Action {
   detail: Array<{ label: string; value: string }>;
   text: string;
   confirm: string;
+  /** Only `admin_change`: before and after, what happens, and the name to type for a dangerous one. */
+  change?: ChattyPreview;
   state: ActionState;
   result: string | null;
 }
@@ -174,6 +177,8 @@ export interface ConversationView {
   project_id: string | null;
   /** When a temporary chat goes; null for an ordinary one. */
   temporary_until: string | null;
+  /** The chat may administer the fleet here (`fleet-admin.ts`). */
+  fleet_admin: boolean;
 }
 /** The fleet project that keeps a chat project's files and instructions. */
 export interface FleetLink {
@@ -227,7 +232,7 @@ export const selectionSchema = z
     effort: z.string().trim().min(1).max(16).nullable().default(null),
   })
   .strict();
-export const createSchema = z.object({ id, selection: selectionSchema.nullable().optional(), project_id: id.nullable().optional(), temporary: z.boolean().default(false) }).strict();
+export const createSchema = z.object({ id, selection: selectionSchema.nullable().optional(), project_id: id.nullable().optional(), temporary: z.boolean().default(false), fleet_admin: z.boolean().default(false) }).strict();
 export const patchSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
@@ -237,6 +242,7 @@ export const patchSchema = z
     project_id: id.nullable().optional(),
     /** Keeps a temporary chat. */
     temporary: z.literal(false).optional(),
+    fleet_admin: z.boolean().optional(),
   })
   .strict();
 export const sendSchema = z
@@ -332,7 +338,7 @@ export const handoverSchema = z
   .strict()
   .refine(({ to, start }) => !to !== !start, 'Either an agent or a host');
 export type HandoverInput = z.output<typeof handoverSchema>;
-export const decisionSchema = z.object({ approve: z.boolean() }).strict();
+export const decisionSchema = z.object({ approve: z.boolean(), confirm_text: z.string().max(500).optional() }).strict();
 export const moduleSchema = z.object({ enabled: z.boolean(), voice: z.boolean().optional() }).strict();
 export const listSchema = z
   .object({

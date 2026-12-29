@@ -3124,6 +3124,8 @@ export const chatConversations = mysqlTable('chat_conversations', {
   /** 0238: what was said up to and including `summaryUntil`, for a conversation too long to repeat. */
   summaryEnc: longtext('summary_enc'),
   summaryUntil: char('summary_until', { length: 36 }),
+  /** 0242: the switch "Fleet admin"; the chat then has the tools of Chatty. */
+  fleetAdmin: tinyint('fleet_admin').notNull().default(0),
   /** 0238: SHA-256 of source and original id of an imported conversation. */
   importKey: char('import_key', { length: 64 }),
 }, t => [index('idx_chat_conversations_user').on(t.userId, t.updatedAt)]);

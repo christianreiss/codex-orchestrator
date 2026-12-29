@@ -132,7 +132,12 @@ describe('tools of a turn', () => {
   const tasks = { list: vi.fn(async () => [{ id: 'ABCDEF99-0000'.toLowerCase(), name: 'Alt', prompt: 'x', timing: { kind: 'cron', at: null, cron: '0 6 * * *', interval_minutes: null, time_zone: 'Europe/Berlin' }, selection: null, web_search: false, mode: 'chat', project_id: null, same_chat: true, enabled: true, next_at: null, last_at: null, conversation_id: null, created_at: '' }]) };
   const kept = { writable: true, at: vi.fn(async (name: string) => (name === 'da.md' ? 'old' : '')), save: vi.fn(async () => null) };
   const projects = { store: () => kept, get: vi.fn(async () => ({ id: 'p', name: 'Haus', fleet: null as { slug: string; title: string | null } | null })) };
-  const tools = new ChatTools(store as never, runner as never, bus as never, knowledge as never, workspace as never, documents as never, tasks as never, projects as never);
+  let administers = false;
+  const admin = {
+    on: () => administers, title: () => 'Read host', docs: vi.fn(() => []), find: vi.fn(() => ({ tools: [], others: [] })), read: vi.fn(async () => ({ fqdn: 'web01' })),
+    prepare: vi.fn(async () => ({ kind: 'admin_change', title: 'Remove Grok', detail: [], text: '', confirm: 'Remove', change: { title: 'Remove Grok' }, args: { tool: 'host_engines' } })),
+  };
+  const tools = new ChatTools(store as never, runner as never, bus as never, knowledge as never, workspace as never, documents as never, tasks as never, projects as never, admin as never);
   const parts: Part[] = [], shown: Action[] = [];
   const session = (over: Partial<ToolSession> = {}): ToolSession => ({
     answer: { id: 'a', conversationId: 'c', userId: 1 }, memory: true, code: true, signal: new AbortController().signal, links: new Set(['a.example/x']),
@@ -191,6 +196,18 @@ describe('tools of a turn', () => {
     const stopped = new AbortController();
     stopped.abort();
     expect(await tools.call(session({ signal: stopped.signal }), 'open_page', { url: page.url })).toMatchObject({ isError: true });
+  });
+  it('has the tools of Chatty only while the switch is on, and changes nothing without a card', async () => {
+    const admins = () => tools.names(session()).filter((name) => name.startsWith('admin_'));
+    expect(admins()).toEqual([]);
+    expect(await tools.call(session(), 'admin_read', { tool: 'host_read', arguments: { id: 1 } })).toMatchObject({ isError: true });
+    administers = true;
+    expect(admins()).toEqual(['admin_find', 'admin_read', 'admin_change', 'admin_docs']);
+    expect(tools.names(session({ only: ['open_page'] }))).toEqual(['open_page']);
+    expect(await tools.call(session(), 'admin_read', { tool: 'host_read', arguments: { id: 1 } })).toEqual({ text: '{"fqdn":"web01"}' });
+    expect((await tools.call(session(), 'admin_change', { tool: 'host_engines', arguments: { id: 1, engines: ['claude'] } })).text).toContain('Nothing has happened yet');
+    expect(shown.at(-1)).toMatchObject({ kind: 'admin_change', title: 'Remove Grok', state: 'pending' });
+    administers = false;
   });
   it('speaks MCP', async () => {
     const turn = session();

@@ -11,6 +11,8 @@ export const OTHER_ID = "22222222-2222-4222-8222-222222222222";
 
 export const STATUS: ChatStatus = {
   enabled: true, available: true, reason: null,
+  // Off here: admin-chat-fleet.spec.ts switches it on.
+  fleet_admin: false,
   engines: [
     {
       engine: "claude", available: true, reason: null, images: true, documents: true, web_search: true,
@@ -29,7 +31,7 @@ export const STATUS: ChatStatus = {
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 export const conversation = (id: string, title: string, extra: Partial<Conversation> = {}): Conversation => ({
-  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, unread: false, waiting_for: [], project_id: null, temporary_until: null, ...extra,
+  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, unread: false, waiting_for: [], project_id: null, temporary_until: null, fleet_admin: false, ...extra,
 });
 export const userMessage = (id: string, parent: string | null, text: string, extra: Partial<Message> = {}): Message => ({
   id, parent_id: parent, role: "user", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id], from: null, ...extra,
@@ -316,7 +318,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
       return ok({ conversations: known.filter((c) => c.archived === archived && !c.temporary_until && (!project || c.project_id === project) && c.title.toLowerCase().includes(query)), next_cursor: null });
     }
     if (path === "/conversations") {
-      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null, project_id: body.project_id ?? null, temporary_until: body.temporary ? "2027-01-02T12:00:00.000Z" : null }), messages: [], run: null, documents: [] };
+      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null, project_id: body.project_id ?? null, temporary_until: body.temporary ? "2027-01-02T12:00:00.000Z" : null, fleet_admin: body.fleet_admin ?? false }), messages: [], run: null, documents: [] };
       return ok(server.details[body.id].conversation);
     }
     if (path === "/agents") return ok(TAKERS);

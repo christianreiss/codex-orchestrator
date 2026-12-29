@@ -7,6 +7,7 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { tick } from "svelte";
+  import ChangeCard from "#lib/components/chatty/ChangeCard.svelte";
   import { StatusDot } from "#lib/components/page/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { chatApi, chatKeys, type Action } from "#lib/api/chat.ts";
@@ -25,14 +26,20 @@
   let problem = $state("");
   let section = $state<HTMLElement>();
 
-  async function decide(approve: boolean) {
+  /** A change of the fleet looks like Chatty's. */
+  const cardState = $derived(
+    shown.state === "pending" ? "pending" : shown.state === "running" ? "approved" : shown.state === "done" ? "applied" : shown.state === "declined" ? "rejected"
+    : shown.state === "expired" ? "closed" : shown.result?.startsWith("Outcome unknown") ? "unknown" : "refused",
+  );
+
+  async function decide(approve: boolean, confirmText?: string) {
     if (deciding !== null) return;
     deciding = approve;
     problem = "";
     // The buttons go once it is decided: whoever stood on one stays on the card.
     const inside = section?.contains(document.activeElement) ?? false;
     try {
-      decisions[action.id] = await chatApi.decide(action.id, approve);
+      decisions[action.id] = await chatApi.decide(action.id, approve, confirmText);
     } catch (cause) {
       problem = `Not decided: ${cause instanceof Error ? cause.message : "the server refused"}`;
     }
@@ -43,6 +50,12 @@
   }
 </script>
 
+{#if shown.change}
+<div data-action={action.id} tabindex="-1" class={["min-w-0 rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-ring", compact ? "w-full shrink-0 text-left" : "my-3"]}>
+  <ChangeCard domId={`change-${action.id}`} preview={shown.change} {cardState} heading={compact ? "h2" : "h3"} who="the chat" busy={deciding !== null} error={problem || null} withNote={false}
+    summary={shown.result ? [shown.result] : []} footnote={`Iris carries this out with your rights.`} onConfirm={(typed) => void decide(true, typed)} onReject={() => void decide(false)} />
+</div>
+{:else}
 <section bind:this={section} tabindex="-1" aria-label={shown.title} data-action={action.id} class={["min-w-0 rounded-xl border text-body outline-hidden focus-visible:ring-2 focus-visible:ring-ring", compact ? "w-full shrink-0 p-3 text-left" : "my-3 p-4"]}>
   {#if !line}<p class="mb-1 flex items-center gap-1.5 text-body-sm font-medium text-warning"><StatusDot state="attention" />Needs your OK</p>{/if}
   <!-- In the talk view no heading stands between the page's first and this one. -->
@@ -77,3 +90,4 @@
   {/if}
   {#if problem}<p class="mt-2 text-body-sm text-destructive" role="alert">{problem}</p>{/if}
 </section>
+{/if}

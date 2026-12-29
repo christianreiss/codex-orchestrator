@@ -16,7 +16,7 @@ import { ACTION_MS, type Action, type ActionKind, type ActionState } from './con
 import { seal, unseal } from './sealed.js';
 
 type Row = typeof chatActions.$inferSelect;
-export interface ActionDraft extends Pick<Action, 'kind' | 'title' | 'detail' | 'text' | 'confirm'> {
+export interface ActionDraft extends Pick<Action, 'kind' | 'title' | 'detail' | 'text' | 'confirm' | 'change'> {
   args: Record<string, unknown>;
 }
 /** A card with what its effect needs. */

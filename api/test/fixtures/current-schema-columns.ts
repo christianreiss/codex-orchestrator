@@ -423,5 +423,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!refusal.includes("'ALTER TABLE openai_api_keys ADD COLUMN last_refusal TEXT NULL'"))
     throw new Error('Migration 0241 must declare openai_api_keys.last_refusal; cannot project the bootstrap schema');
   tables.get('openai_api_keys')!.add('last_refusal');
+  // Migration 0242 adds the switch "Fleet admin" to a conversation of Iris Chat.
+  const fleetAdmin = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0242_chat_fleet_admin.sql'), 'utf8');
+  if (!fleetAdmin.includes("'ALTER TABLE chat_conversations ADD COLUMN fleet_admin TINYINT NOT NULL DEFAULT 0'"))
+    throw new Error('Migration 0242 must declare chat_conversations.fleet_admin; cannot project the bootstrap schema');
+  tables.get('chat_conversations')!.add('fleet_admin');
   return tables;
 }

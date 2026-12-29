@@ -4,7 +4,7 @@ Chatty is the personal product assistant in the authenticated admin console.
 The row **Ask Chatty** in the sidebar and in the phone menu, or the key `C`, opens
 a conversation beside the page. Owner and Admin may use it, including in compatible
 authorization mode. Other roles cannot call its endpoints. Login, setup and the
-Android app do not have it.
+Android app do not have it. Iris Chat can have the same tools: [chat.md](chat.md), "Fleet admin".
 
 ## Availability and controls
 

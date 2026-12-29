@@ -147,6 +147,7 @@ export class ChatStore {
       waiting_for: this.threads.waitingFor(row.id),
       project_id: row.projectId,
       temporary_until: row.temporaryUntil,
+      fleet_admin: row.fleetAdmin === 1,
     };
   }
   async list(userId: number, filter: { archived: boolean; query: string; cursor: number; project?: string }) {
@@ -169,6 +170,9 @@ export class ChatStore {
   isTemporary(conversationId: string): boolean {
     return !!this.snapshot.table('chatConversations').get(conversationId)?.temporaryUntil;
   }
+  fleetAdmin(conversationId: string, snapshot: Pick<OwnerStateSnapshot, 'table'> = this.snapshot): boolean {
+    return snapshot.table('chatConversations').get(conversationId)?.fleetAdmin === 1;
+  }
   headOf(conversationId: string): string | null {
     return this.snapshot.table('chatConversations').get(conversationId)?.headMessageId ?? null;
   }
@@ -179,13 +183,13 @@ export class ChatStore {
   private assertProject(userId: number, id: string | null | undefined, snapshot: Pick<OwnerStateSnapshot, 'table'> = this.snapshot): void {
     if (id && snapshot.table('chatProjects').get(id)?.userId !== userId) throw new NotFoundError('Project not found');
   }
-  async create(userId: number, id: string, selection: ChatSelection | null, options: { projectId?: string | null; temporary?: boolean } = {}): Promise<ConversationView> {
+  async create(userId: number, id: string, selection: ChatSelection | null, options: { projectId?: string | null; temporary?: boolean; fleetAdmin?: boolean } = {}): Promise<ConversationView> {
     if (!this.snapshot.table('chatConversations').get(id)) {
       const now = nowIso();
       const row: typeof chatConversations.$inferSelect = {
         id, userId, titleEnc: this.seal('New chat'), titleSource: 'auto', selection, pinned: 0, archivedAt: null,
         headMessageId: null, lastAccountId: null, createdAt: now, updatedAt: now, webSearch: 1, unread: 0, autoTurns: 0,
-        projectId: options.projectId ?? null, temporaryUntil: options.temporary ? new Date(Date.now() + TEMPORARY_MS).toISOString() : null, summaryEnc: null, summaryUntil: null, importKey: null,
+        projectId: options.projectId ?? null, temporaryUntil: options.temporary ? new Date(Date.now() + TEMPORARY_MS).toISOString() : null, summaryEnc: null, summaryUntil: null, importKey: null, fleetAdmin: options.fleetAdmin ? 1 : 0,
       };
       await mutateOwnerState(this.owner, {
         kind: 'chat.create',
@@ -206,7 +210,7 @@ export class ChatStore {
     const row = this.conversation(userId, id);
     return this.view(row, (await this.titles([id])).get(id) ?? '');
   }
-  async patch(userId: number, id: string, change: { title?: string; pinned?: boolean; archived?: boolean; selection?: ChatSelection; project_id?: string | null; temporary?: false }) {
+  async patch(userId: number, id: string, change: { title?: string; pinned?: boolean; archived?: boolean; selection?: ChatSelection; project_id?: string | null; temporary?: false; fleet_admin?: boolean }) {
     this.conversation(userId, id);
     await mutateOwnerState(this.owner, {
       kind: 'chat.patch',
@@ -221,6 +225,7 @@ export class ChatStore {
           ...(change.selection === undefined ? {} : { selection: change.selection }),
           ...(change.project_id === undefined ? {} : { projectId: change.project_id }),
           ...(change.temporary === undefined ? {} : { temporaryUntil: null }),
+          ...(change.fleet_admin === undefined ? {} : { fleetAdmin: change.fleet_admin ? 1 : 0 }),
         });
         return null;
       },
@@ -544,7 +549,7 @@ export class ChatStore {
           const row: typeof chatConversations.$inferSelect = {
             id, userId, titleEnc: this.seal(conversation.title.trim() || firstTitle(conversation.messages[0]!.text, [])), titleSource: 'user', selection: null, pinned: 0, archivedAt: conversation.archived ? conversation.updated_at : null,
             headMessageId: parentId, lastAccountId: null, createdAt: conversation.created_at, updatedAt: conversation.updated_at, webSearch: 1, unread: 0, autoTurns: 0,
-            projectId: conversation.project_id, temporaryUntil: null, summaryEnc: null, summaryUntil: null, importKey: conversation.importKey,
+            projectId: conversation.project_id, temporaryUntil: null, summaryEnc: null, summaryUntil: null, importKey: conversation.importKey, fleetAdmin: 0,
           };
           c.draft.upsert('chatConversations', row);
           c.write((tx) => tx.insert(chatConversations).values(row));

@@ -9,6 +9,7 @@
   import Globe from "@lucide/svelte/icons/globe";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Paperclip from "@lucide/svelte/icons/paperclip";
+  import ServerCog from "@lucide/svelte/icons/server-cog";
   import Telescope from "@lucide/svelte/icons/telescope";
   import X from "@lucide/svelte/icons/x";
   import AudioLines from "@lucide/svelte/icons/audio-lines";
@@ -34,6 +35,9 @@
     onSelect: (selection: Selection) => void;
     webSearch: boolean;
     onWebSearch: (on: boolean) => void;
+    /** Whether this chat may administer the fleet. */
+    admin: boolean;
+    onAdmin: (on: boolean) => void;
     /** An answer is running: Stop stands where Send was. */
     onstop?: () => void;
     busy: boolean;
@@ -46,7 +50,7 @@
     /** Starts a conversation by voice; called in the click. */
     ontalk?: () => void;
   };
-  let { conversation, status, selection, onSelect, webSearch, onWebSearch, onstop, busy, onsend, error = null, input = $bindable(null), project = null, ontalk }: Props = $props();
+  let { conversation, status, selection, onSelect, webSearch, onWebSearch, admin, onAdmin, onstop, busy, onsend, error = null, input = $bindable(null), project = null, ontalk }: Props = $props();
 
   const key = $derived(conversation ?? "new");
   const stored = $derived(draftKey($authStore.user?.id ?? "", conversation));
@@ -209,6 +213,12 @@
         <button type="button" aria-pressed={research} aria-label="Research" title="Research: several searches and a report" onclick={() => { research = !research; input?.focus(); }}
           class={cn("inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-full px-2.5 text-body-sm font-medium outline-hidden transition-colors duration-operator focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11", research ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}>
           <Telescope class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:hidden">Research</span>
+        </button>
+      {/if}
+      {#if status.fleet_admin}
+        <button type="button" aria-pressed={admin} aria-label="Fleet admin" title={admin ? "Fleet admin is on: this chat reads and changes the fleet. Every change waits for your click." : "Fleet admin is off"} onclick={() => { onAdmin(!admin); input?.focus(); }}
+          class={cn("inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-full px-2.5 text-body-sm font-medium outline-hidden transition-colors duration-operator focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11", admin ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}>
+          <ServerCog class="h-4 w-4 shrink-0" aria-hidden="true" /><span class="max-sm:hidden">Fleet admin</span>
         </button>
       {/if}
       <!-- Beside the microphone the model's name is cut short before anything goes to a second line. -->

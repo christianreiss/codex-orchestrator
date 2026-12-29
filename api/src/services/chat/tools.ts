@@ -13,6 +13,8 @@ import { sha256Hex } from '../../security/hash.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
 import type { ActionDraft } from './actions.js';
 import type { ChatAgents } from './agents.js';
+import type { ChatFleetAdmin } from './fleet-admin.js';
+import type { ReadState } from '../chatty/read-guard.js';
 import { directorySchema, DOCUMENT_CHARS, DOCUMENT_KINDS, INSTRUCTIONS_CHARS, MAX_ASKS, MAX_CARDS, MAX_FACTS, MAX_PROGRAMS, MEMORY_CHARS, MESSAGE_CHARS, taskSchema, textOf, type DocumentRef, type DocumentView, type Part } from './contracts.js';
 import { moment } from './prompt.js';
 import { applyEdits, type ChatDocuments } from './documents.js';
@@ -53,6 +55,8 @@ export interface ToolSession {
   /** Pages this turn opened with their text, by `linkKey`; kept for a research, which checks quotes against them. */
   opened?: Map<string, { url: string; title: string; text: string }>;
   onOpen?(): void;
+  /** What `admin_read` read in full, for changes that replace a whole text. */
+  reads?: ReadState;
   /** What each program printed, by its code; the live answer shows it. */
   outputs: Map<string, string>;
   show(part: Extract<Part, { type: 'action' | 'file' | 'document' }>): void;
@@ -100,7 +104,10 @@ export class ChatTools {
     private readonly documents: ChatDocuments,
     private readonly tasks: ChatTasks,
     private readonly projects: ChatProjects,
+    admin: ChatFleetAdmin,
   ) {
+    const administers = ({ answer }: ToolSession) => admin.on(answer.conversationId);
+    const args = z.record(z.string(), z.unknown()).default({}).describe('The arguments of that tool, as admin_find shows them');
     const memory = (session: ToolSession) => session.memory, bus = () => agents.enabled(), code = (session: ToolSession) => session.code, past = (session: ToolSession) => !session.temporary;
     this.tools = {
       open_page: tool({
@@ -349,6 +356,38 @@ export class ChatTools {
         needs: 'content.read',
         label: ({ slug }) => `Read the Skill ${short(slug)}`,
         run: async ({ slug }) => data(await knowledge.skill(slug)),
+      }),
+      admin_find: tool({
+        description: 'Find tools that read or change the installation: hosts, engines, accounts, quotas, agent sessions, schedules, workflows, projects, Skills, users, settings, logs. Search with a few English words. An empty query names all.',
+        input: z.object({ query: z.string().max(200).default('') }).strict(),
+        needs: 'chatty.use',
+        on: administers,
+        label: () => 'Looked for the right tool',
+        run: async ({ query }, { answer }) => data(admin.find(answer.userId, query)),
+      }),
+      admin_read: tool({
+        description: 'Run one reading tool from admin_find. The answer is the state right now.',
+        input: z.object({ tool: line(80), arguments: args }).strict(),
+        needs: 'chatty.use',
+        on: administers,
+        label: ({ tool }) => `Fleet admin: ${admin.title(tool)}`,
+        run: async ({ tool, arguments: input }, session) => data(await admin.read(session.answer.userId, (session.reads ??= {}), tool, input)),
+      }),
+      admin_change: tool({
+        description: 'Prepare one change with a changing tool from admin_find. The user sees a card with before and after and decides. Read the target first; its ids come from there.',
+        input: z.object({ tool: line(80), arguments: args }).strict(),
+        needs: 'chatty.use',
+        on: administers,
+        label: ({ tool }) => `Prepared a change: ${admin.title(tool)}`,
+        run: async ({ tool, arguments: input }, session) => this.card(session, await admin.prepare(session.answer.userId, (session.reads ??= {}), tool, input)),
+      }),
+      admin_docs: tool({
+        description: 'Search the product documentation of this installation: how something works and where it is set.',
+        input: z.object({ query: line(300) }).strict(),
+        needs: 'chatty.use',
+        on: administers,
+        label: ({ query }) => `Searched the documentation: ${short(query)}`,
+        run: async ({ query }) => data(admin.docs(query)),
       }),
     };
   }

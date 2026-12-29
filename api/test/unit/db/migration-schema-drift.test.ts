@@ -582,6 +582,7 @@ describe('migrations against the test baseline', () => {
       'chat_projects.fleet_project_id',
       // 0241: the last refusal of an app key.
       'openai_api_keys.last_refusal',
+      'chat_conversations.fleet_admin',
     ]);
   });
 

@@ -89,7 +89,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     const reason = !on ? 'disabled' : !engines.length ? 'no_engine' : chosen ? null : (engines[0]!.reason ?? 'no_engine');
     return ok({
       enabled: on, available: !reason, reason, engines, default: chosen,
-      voice: await chat.voice.state(),
+      voice: await chat.voice.state(), fleet_admin: chat.admin.offered(user(req)),
       limits: { text_chars: TEXT_CHARS, files: MAX_FILES, file_bytes: FILE_BYTES, accept: (await chat.workspace.sandbox.available()) ? ['*/*'] : [...IMAGE_TYPES, PDF_TYPE, TEXT_TYPE] },
     });
   });
@@ -112,12 +112,14 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   });
   app.post('/admin/chat/conversations', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const input = parse(createSchema, req.body);
-    return ok(await store.create(user(req), input.id, input.selection ? await chat.engines.resolve(input.selection) : null, { projectId: input.project_id, temporary: input.temporary }));
+    if (input.fleet_admin) chat.admin.assertOffered(user(req));
+    return ok(await store.create(user(req), input.id, input.selection ? await chat.engines.resolve(input.selection) : null, { projectId: input.project_id, temporary: input.temporary, fleetAdmin: input.fleet_admin }));
   });
   app.get('/admin/chat/conversations/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
     ok({ ...(await store.detail(user(req), id(req))), documents: await chat.documents.of({ userId: user(req), conversationId: id(req) }) }));
   app.patch('/admin/chat/conversations/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const change = parse(patchSchema, req.body);
+    if (change.fleet_admin) chat.admin.assertOffered(user(req));
     if (change.selection) change.selection = await chat.engines.resolve(change.selection);
     return ok(await store.patch(user(req), id(req), change));
   });
@@ -239,8 +241,10 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     await store.seen(user(req), id(req));
     return ok({ seen: true });
   });
-  app.post('/admin/chat/actions/:id/decision', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
-    ok(await chat.decide(user(req), id(req), parse(decisionSchema, req.body).approve)));
+  app.post('/admin/chat/actions/:id/decision', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    const { approve, confirm_text } = parse(decisionSchema, req.body);
+    return ok(await chat.decide(user(req), id(req), approve, confirm_text));
+  });
 
   app.post('/admin/chat/runs/:id/stop', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const run = store.ownRun(user(req), id(req));

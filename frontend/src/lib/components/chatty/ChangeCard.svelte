@@ -46,11 +46,14 @@
     /** The server check did not answer (`check_failed`): check again. */
     onRecheck?: () => void;
     /** What the operator typed (name, note), kept by the panel so that closing it does not lose it (INT-3). */
+    /** Who prepared it, where it is not Chatty. */
+    who?: string;
+    heading?: "h2" | "h3";
     draftInputs?: { typed: string; note: string; declining: boolean };
   };
   let {
     domId, preview, cardState, expiresAt = null, now = Date.now(), busy = false, error = null, summary = [], note = null, receiptAt = null,
-    footnote, withNote = true, technical = null, onConfirm, onReject, onNavigate, onRecheck, draftInputs = $bindable(),
+    footnote, withNote = true, technical = null, onConfirm, onReject, onNavigate, onRecheck, who = "Chatty", heading = "h3", draftInputs = $bindable(),
   }: Props = $props();
 
   const danger = $derived(preview.risk === "danger");
@@ -106,7 +109,7 @@
     : cardState === "refused" ? [outcomeText("Not carried out", "Nothing was changed; ask again to prepare a fresh change.")]
     : cardState === "unknown" ? [outcomeText("Outcome unknown", "Check the target before you try again.")]
     : cardState === "rejected" ? [note ? "You said not now:" : "You said not now, so nothing was changed."]
-    : cardState === "pending" ? ["This proposal expired. Ask Chatty again to have it prepared anew."]
+    : cardState === "pending" ? [`This proposal expired. Ask ${who} again to have it prepared anew.`]
     : ["The request ended or the proposal expired; nothing was changed by it."],
   );
 
@@ -123,7 +126,7 @@
   {#if settled}<Mark class={cn("mt-0.5 h-4 w-4 shrink-0", markTone)} aria-hidden="true" />{/if}
   <div class="min-w-0 flex-1">
     {#if settled}
-      <h3 class="break-words text-body font-medium">{(cardState === "applied" && summary[0]) || preview.title}</h3>
+      <svelte:element this={heading} class="break-words text-body font-medium">{(cardState === "applied" && summary[0]) || preview.title}</svelte:element>
       {#each receipt as line (line)}<p class="mt-0.5 break-words text-body-sm">{line}</p>{/each}
       {#if cardState === "rejected" && note}<p class="mt-0.5 break-words text-body-sm text-muted-foreground">“{note}”</p>{/if}
       <div class="mt-0.5 flex flex-wrap items-center gap-x-3 text-body-sm text-muted-foreground empty:hidden">
@@ -136,13 +139,13 @@
       <p class={cn("mb-1 flex items-center gap-1.5 text-body-sm font-medium", live && danger ? "text-destructive" : live ? "text-warning" : "text-muted-foreground")}>
         {#if live}<StatusDot state={danger ? "failed" : "attention"} />{/if}{caption}
       </p>
-      <h3 class="break-words text-body-lg font-semibold">{preview.title}</h3>
+      <svelte:element this={heading} class="break-words text-body-lg font-semibold">{preview.title}</svelte:element>
       {@render change()}
 
       {#if cardState === "checking"}
         <p class="mt-3 flex items-center gap-2 text-body-sm text-muted-foreground">{@render spinner()}Checking against the current state…</p>
       {:else if cardState === "approved"}
-        <p class="mt-3 flex items-center gap-2 text-body-sm text-muted-foreground">{@render spinner()}Approved. Chatty is applying it…</p>
+        <p class="mt-3 flex items-center gap-2 text-body-sm text-muted-foreground">{@render spinner()}Approved. {who === "Chatty" ? who : "Iris"} is applying it…</p>
       {:else if cardState === "check_failed"}
         <p class="mt-3 text-body-sm">Chatty couldn't check this one, so nothing changed. The server didn't answer.</p>
         <div class="mt-3 flex flex-wrap gap-2">

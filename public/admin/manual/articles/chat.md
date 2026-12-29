@@ -26,6 +26,7 @@ what was written.
   while the server can run code; otherwise images, PDF and text files. The page
   says when one is too large.
 - **Search:** lets the model search the web. The sources stand under the answer.
+- **Fleet admin:** lets this conversation read and change your installation (below).
 - **Model:** choose engine, model and effort next to the field. You can change
   them in the middle of a conversation.
 
@@ -87,6 +88,17 @@ Giving an agent a task, starting an agent and saving shared knowledge happen onl
 after you say so. The chat shows a card with the details and the exact text; the
 named button does it, **Decline** does not. A card can be decided for 24 hours.
 What became of it stands on the card.
+
+## Fleet admin
+
+Switch on **Fleet admin** below the field and the chat can do what Chatty can: "How
+full are the accounts?", "Which hosts are offline?", "Take Grok off web01". It
+reads the current state at once. Every change comes as a card with before and
+after; for a dangerous one you type the name. If the target changed in the
+meantime, nothing happens and the card says so.
+
+The switch belongs to this one conversation and is off in every new one. Owner
+and Admin have it. Passwords, keys and sign-ins stay in the console.
 
 ## Research
 
