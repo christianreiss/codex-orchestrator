@@ -181,7 +181,8 @@ func ensureClaudeBackground(ctx context.Context, target string, enforceExact boo
 		return err
 	}
 	// Cleanup runs before taking the engine installer lock.
-	needs := []installspace.Need{{Path: root, Bytes: installspace.Native + maxClaudeTarball, Inodes: 128}}
+	native := installspace.Need{Path: root, Bytes: installspace.Native + maxClaudeTarball, Inodes: 128}
+	needs := []installspace.Need{native}
 	npm, npmErr := exec.LookPath("npm")
 	if npmErr == nil {
 		cache, err := installspace.NpmCache(ctx, npm, root)
@@ -194,8 +195,15 @@ func ensureClaudeBackground(ctx context.Context, target string, enforceExact boo
 			{Path: os.TempDir(), Bytes: installspace.Wrapper, Inodes: 128},
 		}
 	}
+	why := "without npm"
 	if err := installspace.Ensure(ctx, "Claude", func() error { _, err := PruneEngineStoreForInstall(logger); return err }, needs...); err != nil {
-		return err
+		// npm needs room for its cache and a second copy. The native package is
+		// the same binary in about half the space, so a small disk still updates.
+		if npmErr != nil || !installspace.IsCapacity(err) || installspace.Check(ctx, "Claude", native) != nil {
+			return err
+		}
+		logger.Info("not enough space for npm; installing the native Claude package", "target", target, "err", err)
+		npmErr, why = err, "with little free space"
 	}
 	unlock, err := lockClaudeInstall(ctx, filepath.Join(root, "install.lock"))
 	if err != nil {
@@ -214,10 +222,10 @@ func ensureClaudeBackground(ctx context.Context, target string, enforceExact boo
 		}
 	}()
 	// Without npm (e.g. XCP-ng dom0, whose OS has no Node.js new enough for
-	// the package) install the platform's native binary straight from the
+	// the package) or without the space npm needs, install the platform's native binary straight from the
 	// registry; the npm package only wraps that same binary.
 	if npmErr != nil {
-		return publishNativeClaude(ctx, stage, target, "without npm", &published, logger)
+		return publishNativeClaude(ctx, stage, target, why, &published, logger)
 	}
 	if err := installStagedClaudeNpm(ctx, npm, stage, target, &published, logger); err != nil {
 		if published || ctx.Err() != nil || installspace.StopsFallback(err) || errors.Is(err, libcselect.ErrIntegrity) {

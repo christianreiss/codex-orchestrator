@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/installspace"
 )
 
 func nativeClaudeTarball(t *testing.T, version string) []byte {
@@ -124,6 +126,27 @@ func TestBackgroundClaudeFallsBackToNativeWhenNpmFails(t *testing.T) {
 	}
 	if got := Version(context.Background()); got != "2.1.2" {
 		t.Fatalf("published version = %q", got)
+	}
+}
+
+func TestBackgroundClaudeInstallsNativeWhenSpaceIsTooSmallForNpm(t *testing.T) {
+	home, bin := stagedInstallFixture(t)
+	t.Setenv("PATH", bin)
+	marker := filepath.Join(home, "npm-install-started")
+	writeScript(t, filepath.Join(bin, "npm"), "#!/bin/sh\nif [ \"$1 $2 $3\" = \"config get cache\" ]; then echo \"$HOME/.npm\"; exit 0; fi\n: > "+marker+"\nexit 1\n")
+	body := nativeClaudeTarball(t, "2.1.2")
+	nativeRegistry(t, "2.1.2", body, body)
+	ctx := installspace.WithProbe(context.Background(), func(string) (installspace.Capacity, error) {
+		return installspace.Capacity{Bytes: 1800 * installspace.MiB}, nil
+	})
+	if err := EnsureClaudeBackground(ctx, "2.1.2", true, nil); err != nil {
+		t.Fatalf("native install on a small disk: %v", err)
+	}
+	if got := Version(context.Background()); got != "2.1.2" {
+		t.Fatalf("published version = %q", got)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("npm install started without the space it needs")
 	}
 }
 
