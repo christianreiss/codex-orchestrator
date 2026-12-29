@@ -45,6 +45,13 @@ import { waitingCoordinationFields } from './waiting-coordination.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import { TERMINAL_MESSAGE_STATUSES } from './constants.js';
 import { stageConferenceInviteOutcome } from './conference-protocol.js';
+import {
+  conversationCancellation,
+  replyCanceledError,
+  stageCancelNoticeWithdrawal,
+  suppressedDelivery,
+  type Cancellation,
+} from './owned-cancel.js';
 import { taskNotAcceptedError, unknownTaskResult, type TaskResult } from './task-execution.js';
 
 export type ReplyActor =
@@ -80,10 +87,10 @@ export const TASK_RESULT_NOT_WORK =
 export function workReplyClaimMissing(
   parent: Pick<OwnedMessage, 'id' | 'status' | 'acceptedAt' | 'taskResultStatus' | 'cancelRequestedAt' | 'conversationId'>,
   hasResult: boolean,
-  cancelReason?: string | null,
+  cancellation?: Cancellation,
 ): ConflictError | ValidationError {
   if (parent.cancelRequestedAt || parent.status === 'ambiguous')
-    return taskNotAcceptedError(parent, 'Work replies require the accepted delivery claim', cancelReason);
+    return taskNotAcceptedError(parent, 'Work replies require the accepted delivery claim', cancellation);
   const followUp = `send any follow-up or correction to the requester with agent_send in the same conversation (conversation_id ${parent.conversationId}), naming message ${parent.id}`;
   if (parent.taskResultStatus)
     return new ConflictError(
@@ -221,7 +228,7 @@ export async function replyOwnedMessage(
         throw workReplyClaimMissing(
           parent,
           !!input.taskResult,
-          snapshot.table('agentBusConversations').get(parent.conversationId)?.cancelReason,
+          conversationCancellation(snapshot, parent.conversationId),
         );
       if (
         !parent.workKind &&
@@ -258,7 +265,7 @@ export async function replyOwnedMessage(
         throw taskNotAcceptedError(
           parent,
           'Progress replies require accepted, unfinished work',
-          snapshot.table('agentBusConversations').get(parent.conversationId)?.cancelReason,
+          conversationCancellation(snapshot, parent.conversationId),
         );
       const now = nowIso();
       // The work's recorded outcome. The reply row never carries one, so its
@@ -276,6 +283,7 @@ export async function replyOwnedMessage(
             leaseUntil: null,
             updatedAt: now,
           });
+        if (canceledAccepted) stageCancelNoticeWithdrawal(ctx, parent, now);
         // A canceled conversation grants no new delivery. Keep the exact late
         // result as durable bookkeeping without reopening or executing work.
         if (
@@ -287,7 +295,7 @@ export async function replyOwnedMessage(
               message: messageMetadata(ctx.draft.table('agentBusMessages').get(parent!.id)!, sender, target),
               result_recorded: true,
               task_result: recorded!,
-              delivery_suppressed: 'conversation_canceled',
+              ...suppressedDelivery(conversationCancellation(snapshot, parent!.conversationId), report.status, true),
             });
         }
       }
@@ -350,7 +358,7 @@ export async function replyOwnedMessage(
       )
         throw new NotFoundError('Conversation not found', 'agent_messaging_conversation_not_found');
       if (conversation.status !== 'open')
-        throw new ConflictError('Conversation is canceled', 'agent_messaging_conversation_canceled');
+        throw replyCanceledError(conversationCancellation(snapshot, conversation.id), !!parent.workKind && !parent.taskResultStatus);
       if (claimId && !parent.workKind) {
         if (!['leased', 'accepted'].includes(parent.status))
           throw new ConflictError('Delivery lease ended', 'agent_messaging_lease_lost');
@@ -462,8 +470,10 @@ export async function replyOwnedMessage(
           ...(recorded ? { task_result: recorded } : {}),
         });
     },
-  })) as { message: Record<string, unknown>; replaced?: true };
+  })) as { message: Record<string, unknown>; replaced?: true; delivery_suppressed?: string };
   if (result.replaced) throw replacedReceiptError();
+  // No reply exists: its message is the canceled request, and there is no delivery to describe.
+  if (result.delivery_suppressed) return { ...result, created, observed_at: nowIso() };
   const current = runtime.state.snapshot(),
     message = current.messages.get(String(result.message.id)),
     sender = message && current.addresses.get(message.senderAddressId),

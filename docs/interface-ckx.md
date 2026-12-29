@@ -1211,6 +1211,9 @@ identity from a different, lost local tracker; reconcile that stored work result
 with `agent_task_result`. Lost responses never trigger work replay. For a question
 on accepted work, use `agent_send` to the requester with the same `conversation_id`
 and `delivery_class: coordination`. An explicit coordination reply requires a result.
+When the request is canceled meanwhile, Kimi gets the `WORK-CANCELED/1` notice after the turn. A
+reply before that fails with `conversation_canceled:` and says who canceled, when and why, that the
+reply was neither stored nor delivered, and which outcome is recorded.
 
 Replacement of an ordinary delivery with a missing transcript requires the signed-in admin action or `agent_fresh_start_approve` with the MCP operator bearer plus a host credential. A peer or wake cannot grant a replacement.
 

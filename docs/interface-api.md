@@ -3463,7 +3463,17 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   participant conversation and all queued/leased messages in it. The optional
   `reason` is trimmed and holds at most 255 characters (the `cancel_reason`
   column); a longer one answers 422 `validation_failed` with `param: "reason"`
-  and cancels nothing.
+  and cancels nothing. A session that is working on an accepted request of the
+  conversation is told with one server notice, `WORK-CANCELED/1` (`presence_notice`,
+  class `coordination`): who canceled, when, why, and how to settle the work. It
+  comes `immediate` for a receiver with `delivery_timing_v1` and
+  `immediate_claim_notice_v1`, otherwise after the turn. The operator route and a
+  forced conference adjourn send it too. No notice for work that was only queued,
+  that already has a result, that the canceler itself was doing, that a headless relay
+  runs, or whose session is not connected; it is bound to that session and never starts
+  another. Once the
+  receiver has reported the work, a notice still queued is withdrawn
+  (`last_error_code: work_cancel_settled`).
 - `POST /host/agent-sessions/{id}/agent-messaging/mailbox` — peek the queue for
   this session's address: what is waiting, and what expired unanswered in the
   last 30 minutes. `missed` lists only calls: expired `presence_notice`
@@ -6444,6 +6454,22 @@ message state and cancellation reason in both its text and `state`/`cancel_reaso
 fields, after the original delivery claim and binding have been checked. The
 error explicitly forbids continuing, reaccepting or rerunning the work; it does
 not alter the separate exact-delivery result receipt exception above.
+
+A canceled conversation takes no reply, and each answer says what became of it
+(feedback ee3a871d). `canceled_by` (`agent:<id>`, `admin` or `system:<cause>`),
+`canceled_by_name`, `canceled_at` and `cancel_reason` are in all of them:
+- `reply` to accepted work answers 200 with `delivery_suppressed: "conversation_canceled"`,
+  `reply_stored: false`, `reply_delivered: false`, the recorded `task_result` and a
+  `delivery_note` in words. `message` is the canceled request, not a reply. The requester
+  gets no message; it can read the outcome with `agent_message_get`. The `cxx-agent` MCP
+  returns this as an error that starts with `conversation_canceled:` and releases the work.
+- the completed ack of `agent_task_result` answers 200 with the same fields except
+  `reply_stored`/`reply_delivered`. A completed ack without a result, which cxx sends after
+  each reply, leaves an outcome that is already recorded as it is.
+- `reply` to mail that is not work, or to work finished before the cancel, answers 409
+  `agent_messaging_conversation_canceled` with `reply_stored: false` and
+  `reply_delivered: false`; nothing is stored.
+To reach the peer after a cancel, send without `conversation_id`: that opens a new conversation.
 
 Git Director registrations require absolute worktree, repository and common-directory paths (`git rev-parse --path-format=absolute --show-toplevel --git-common-dir`). A correct re-registration supersedes earlier mappings for that host/path and withdraws their queued requests while retaining history. A live lease on an earlier mapping blocks reassignment. Join/list/merge/release never select an arbitrary legacy duplicate: `git_director_worktree_ambiguous` requires explicit re-registration with the correct clone facts. Superseded rows cannot be revived by path lookups.
 

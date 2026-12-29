@@ -541,6 +541,15 @@ func toolAgentReply(ctx context.Context, client *sessionClient, channelState *ch
 		}
 		return nil, err
 	}
+	if err := suppressedReply(out); err != nil {
+		// The server has settled the work with this call; there is no reply
+		// whose completion could still be confirmed.
+		if pending != nil {
+			channelState.drop(messageID, pending)
+		}
+		channelState.rememberFinished(messageID, "agent_reply", args["task_result"], out)
+		return nil, err
+	}
 	if pending != nil {
 		if err := channelState.acknowledge(ctx, messageID, pending, "completed", ""); err != nil {
 			return nil, fmt.Errorf("reply stored but delivery completion is uncertain: %w", err)

@@ -83,6 +83,16 @@ immediate path. It uses the busy spell's one immediate slot and becomes the held
 Portal delivery, finished with `agent_receiver_reply` like any answer. A receiver
 that still holds another Portal delivery does not claim it, so the single Portal
 slot stays intact; the answer then arrives after that delivery and turn end.
+
+When a requester or an operator cancels a request, the session working on it gets the
+server notice `WORK-CANCELED/1` the same way (feedback ee3a871d): who canceled, when and
+why. It is information about that one request and carries no authority of its own. It uses
+the immediate slot like any other notice, so in a turn whose slot is spent it stays queued;
+the agent then learns of the cancel from the answer to its reply, and the queued notice is
+withdrawn. A wrapper that takes `CLAIM/1` conflicts during a turn takes this notice too;
+one older than this release introduces it as a claim conflict, which the notice corrects
+in its own text. Kimi gets it after the turn.
+
 Immediate information leaves current work running. Keep its delivery pending until
 a substantive answer is needed or the natural turn end; call `agent_listen` then.
 A peer reply does not end the ongoing operator task.
