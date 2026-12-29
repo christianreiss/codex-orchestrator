@@ -1,8 +1,10 @@
 package io.uggs.orchestrator.chat.ui
 
+import android.content.res.Resources
 import android.text.format.Formatter
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.network.AppError
@@ -16,15 +18,17 @@ import java.util.Locale
 
 /** The words of Iris Chat for what went wrong, for kinds of files and for times. */
 @Composable
-internal fun errorText(error: AppError): String = when {
-    error.errorCode == "chat_run_active" -> stringResource(R.string.ichat_error_running)
-    error.errorCode == "chat_disabled" -> stringResource(R.string.ichat_reason_disabled)
-    error.errorCode == "chat_document_changed" -> stringResource(R.string.ichat_error_document_changed)
-    error is AppError.Offline -> stringResource(R.string.ichat_error_offline)
-    error is AppError.Timeout -> stringResource(R.string.ichat_error_timeout)
-    error is AppError.Tls -> stringResource(R.string.ichat_error_tls)
-    error is AppError.Local -> stringResource(R.string.ichat_error_unreadable)
-    else -> error.serverMessage?.takeIf { it.isNotBlank() } ?: stringResource(R.string.ichat_error_other)
+internal fun errorText(error: AppError): String = errorText(error, LocalResources.current)
+/** The same words where nothing is composed: a snackbar. */
+internal fun errorText(error: AppError, words: Resources): String = when {
+    error.errorCode == "chat_run_active" -> words.getString(R.string.ichat_error_running)
+    error.errorCode == "chat_disabled" -> words.getString(R.string.ichat_reason_disabled)
+    error.errorCode == "chat_document_changed" -> words.getString(R.string.ichat_error_document_changed)
+    error is AppError.Offline -> words.getString(R.string.ichat_error_offline)
+    error is AppError.Timeout -> words.getString(R.string.ichat_error_timeout)
+    error is AppError.Tls -> words.getString(R.string.ichat_error_tls)
+    error is AppError.Local -> words.getString(R.string.ichat_error_unreadable)
+    else -> error.serverMessage?.takeIf { it.isNotBlank() } ?: words.getString(R.string.ichat_error_other)
 }
 
 internal fun reasonText(reason: String?): Int = when (reason) {

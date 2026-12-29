@@ -20,7 +20,7 @@ import java.net.URLEncoder
 /** Every route of Iris Chat the app calls (`api/src/routes/companion/chat.ts`), one function each. Reads and writes only: state lives in [ChatRepository]. */
 class ChatApi(private val api: ApiClient) {
     private val root = Endpoints.CHAT
-    private fun seg(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    internal fun seg(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     private fun q(value: String) = URLEncoder.encode(value, "UTF-8")
     private val nothing = JsonObject(emptyMap())
 
