@@ -96,6 +96,7 @@ These are in the **More** menu at the top.
 
 - **Reinstall…** gives you a new install command. The host keeps its key and its settings. If the host has moved, the dialog offers to release its IP binding.
 - **Renew key…** is for a key that got into the wrong hands, or when the server says that it cannot read the stored key. You type the hostname. The old key stops working at once, queued agent work is cancelled and agent connections end until the new install command has run. All settings stay. An untrusted host gets 30 minutes of open access for it.
+- **Media identity…** is only there for a rescue host: an untrusted host without VIP named `rescue-owl`, `rescue-dalason` or `rescue-glacier`. It shows what you put on the rescue stick or disc: the host's name, the server's address and a token. With it the media can start sessions while the host's access is open, and nothing else. The host's own key is not shown and does not belong on the media. The identity stays the same until you use **Renew key…**, which ends every copy; then open it again and rewrite the media. You do not need the install command that follows a renewal, but close the 30 minutes of open access if no media should start.
 - **Delete host…** removes the host with its instructions and settings, ends its queued agent work and takes its access away. You type the hostname. Provider accounts stay. To bring the machine back, add it again.
 
 ## Access requests
@@ -145,7 +146,7 @@ The host's page says when it will be removed: always for a temporary or never in
 - **Everybody** sees hosts and requests (`hosts.read`).
 - **Trusted user**: also answers requests, opens and closes access (`hosts.activate_insecure`).
 - **Fleet operator**: also Quick VM, install commands and all other settings of a host (`hosts.manage`).
-- **Owner and admin**: also add and delete hosts, renew keys, switch engines and trust, and make a VIP host (`hosts.security_transition`).
+- **Owner and admin**: also add and delete hosts, renew keys, get a media identity, switch engines and trust, and make a VIP host (`hosts.security_transition`).
 
 Remote starts need `agent_messaging.manage`, the list of secrets `secrets.manage`, and the removal of inactive hosts `settings.manage`. What you may not change is disabled and names the missing capability.
 
@@ -155,7 +156,7 @@ For scripts; `docs/interface-api.md` has the fields.
 
 - Add: `POST /admin/hosts/register` (with `create_only` a known name is refused with `409 host_fqdn_conflict`; without it the existing host gets a new key), `POST /admin/hosts/quick-register`
 - Read: `GET /admin/hosts`, `GET /admin/hosts/{id}/detail`, `GET /admin/hosts/insecure`, `GET /admin/insecure-approvals/pending`
-- Install and key: `POST /admin/hosts/{id}/installer`, `POST /admin/hosts/{id}/rotate-key`, `DELETE /admin/hosts/{id}`, `POST /admin/hosts/{id}/temporary`
+- Install and key: `POST /admin/hosts/{id}/installer`, `POST /admin/hosts/{id}/rotate-key`, `POST /admin/hosts/{id}/rescue-identity`, `DELETE /admin/hosts/{id}`, `POST /admin/hosts/{id}/temporary`
 - Trust and engines: `POST /admin/hosts/{id}/secure`, `POST /admin/hosts/{id}/engines` (`409 engine_disabled` for an engine that is off fleet-wide)
 - Version and model: `POST /admin/hosts/{id}/codex-version`, `POST /admin/hosts/{id}/claude-version`, `POST /admin/hosts/{id}/grok-version`, `POST /admin/hosts/{id}/kimi-version`, `POST /admin/hosts/{id}/model`
 - Settings: `POST /admin/hosts/{id}/vip`, `POST /admin/hosts/{id}/roaming`, `POST /admin/hosts/{id}/release-ip-binding`, `POST /admin/hosts/{id}/reverse-dns`, `POST /admin/hosts/{id}/curl-insecure`, `POST /admin/hosts/{id}/auto-update`, `POST /admin/hosts/{id}/browser`, `PUT /admin/hosts/{id}/agents-extra`

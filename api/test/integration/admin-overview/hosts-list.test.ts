@@ -227,6 +227,21 @@ describe('GET /admin/hosts', () => {
     } finally { await local.close(); }
   });
 
+  it('marks a rescue media host, the only kind with a media identity', async () => {
+    const db = createDbFake();
+    seedHost(db, { id: 14, fqdn: 'rescue-owl', engines: 'codex', secure: 0 });
+    seedHost(db, { id: 15, fqdn: 'rescue-glacier', engines: 'codex', secure: 1 });
+    const local = Fastify({ logger: false });
+    await local.register(cookie); await local.register(requestIdPlugin); await local.register(envelopePlugin);
+    local.decorate('requireAdmin', async () => undefined); local.decorate('resolveAdmin', async () => null);
+    await registerAdminOverviewRoutes(local, { db: db as never, env: { ...loadTestEnv(), ADMIN_WS_ENABLED: false }, keyring: testKeyring() });
+    try {
+      const marked = async (id: number) => (await local.inject({ method: 'GET', url: `/admin/hosts/${id}/detail` })).json().data.host.rescue_media;
+      expect(await marked(14)).toBe(true);
+      expect(await marked(15)).toBe(false);
+    } finally { await local.close(); }
+  });
+
   it('calls a host installed when it ran once, even without a contact time left', async () => {
     const db = createDbFake();
     // Older than the contact column: its logs were pruned before 0082 could backfill it.

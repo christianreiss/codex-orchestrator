@@ -173,6 +173,8 @@ export interface HostDetailRow<Time = string> extends HostRowCommon<Time> {
    * readings may be behind. Empty when none; absent on older servers.
    */
   claude_usage_silence?: Array<{ account_id: number; account_label: string; since: string; last_reading_at: string | null }>;
+  /** A rescue media host (`services/rescue-identity.ts`): `POST /admin/hosts/:id/rescue-identity` answers. Absent on older servers. */
+  rescue_media?: boolean;
 }
 
 /** `overview` of `GET /admin/hosts/:id/detail`: the fleet's targets and settings. */
