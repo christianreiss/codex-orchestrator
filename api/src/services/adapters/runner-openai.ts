@@ -1,4 +1,4 @@
-import { assertRunnerPrompt } from './runner-prompt.js';
+import { assertRunnerPrompt, promptParts } from './runner-prompt.js';
 import { RUNNER_FETCH, runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
 import { randomBytes } from 'node:crypto';
 import { ApiError } from '../../http/errors.js';
@@ -249,10 +249,10 @@ export class RunnerOpenAiAdapter {
     const systemMessages = hoist ? messages.filter(message => ['system', 'developer'].includes(message.role)) : [];
     const systemImages: OpenAiMessageImage[] = [];
     const system = systemMessages.map(message => renderMessageContent(message.content, systemImages, () => systemImages.length + 1)).filter(Boolean).join('\n');
-    const { prompt, images } = buildPromptPayload(hoist ? messages.filter(message => !systemMessages.includes(message)) : messages);
+    const { prompt, images, lines } = buildPromptPayload(hoist ? messages.filter(message => !systemMessages.includes(message)) : messages);
     images.push(...systemImages);
     if (system) params = { ...params, system: [params.system, system].filter(Boolean).join('\n') };
-    const result = await this.runPrompt(prompt, model, images, params, signal, options);
+    const result = await this.runPrompt(prompt, model, images, params, signal, options, lines);
     const usage = runnerOpenAiUsage(result, this.config.engine ?? ENGINE_CODEX);
     return { result, completion: {
       id: `chatcmpl-${randomBytes(12).toString('hex')}`,
@@ -312,6 +312,7 @@ export class RunnerOpenAiAdapter {
     params: OpenAiGenerationParams,
     signal?: AbortSignal,
     options: RunnerTurnOptions & { webSearch?: WebSearchPolicy } = {},
+    lines: readonly string[] = [],
   ): Promise<RunnerResponse> {
     signal?.throwIfAborted();
     assertRunnerPrompt(this.config.engine ?? ENGINE_CODEX, prompt, params.system);
@@ -353,6 +354,7 @@ export class RunnerOpenAiAdapter {
       const body: Record<string, unknown> = {
         auth_json: authPayload,
         prompt,
+        ...promptParts(this.config.engine ?? ENGINE_CODEX, lines),
         images,
         model,
         engine: this.config.engine ?? ENGINE_CODEX,
@@ -503,6 +505,8 @@ function stringOrEmpty(v: unknown): string {
 export function buildPromptPayload(messages: OpenAiMessage[]): {
   prompt: string;
   images: OpenAiMessageImage[];
+  /** The transcript turn by turn; `prompt` is these lines joined. */
+  lines: string[];
 } {
   const lines: string[] = [];
   const images: OpenAiMessageImage[] = [];
@@ -515,7 +519,7 @@ export function buildPromptPayload(messages: OpenAiMessage[]): {
     if (content === '') continue;
     lines.push(`${role}: ${content}`);
   }
-  return { prompt: lines.join('\n'), images };
+  return { prompt: lines.join('\n'), images, lines };
 }
 
 function renderMessageContent(

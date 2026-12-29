@@ -1,5 +1,6 @@
 import { anthropicWireUsage, responseFromMessage } from "../../../src/services/anthropic-compat.js";
 import { describe, it, expect } from 'vitest';
+import { promptParts } from '../../../src/services/adapters/runner-prompt.js';
 import {
   buildPromptPayload,
   createRunnerClaudeAdapter,
@@ -56,6 +57,44 @@ describe('buildPromptPayload', () => {
       { role: 'user', content: 'real' },
     ]);
     expect(out.prompt).toBe('user: real');
+  });
+});
+
+describe('promptParts', () => {
+  const turns = [
+    { role: 'user' as const, content: 'one' },
+    { role: 'assistant' as const, content: 'two\n\nlines' },
+    { role: 'user' as const, content: '   ' },
+    { role: 'user' as const, content: 'three' },
+  ];
+
+  it('cuts the transcript at its turns, and a turn renders the same whatever follows it', () => {
+    const { prompt, lines } = buildPromptPayload(turns);
+    const parts = promptParts('claude', lines).prompt_parts!;
+    expect(parts.join('')).toBe(prompt);
+    expect(parts).toEqual(['user: one', '\nassistant: two\n\nlines', '\nuser: three']);
+    const longer = promptParts('claude', buildPromptPayload([...turns, { role: 'assistant', content: 'four' }]).lines);
+    expect(longer.prompt_parts!.slice(0, 3)).toEqual(parts);
+  });
+
+  it('leaves single turns, endless conversations and the other engines alone', () => {
+    expect(promptParts('claude', ['user: one'])).toEqual({});
+    expect(promptParts('claude', Array.from({ length: 2_001 }, () => 'user: x'))).toEqual({});
+    for (const engine of ['codex', 'grok', 'kimi'] as const) expect(promptParts(engine, ['user: one', 'user: two'])).toEqual({});
+  });
+
+  it.each([['claude', true], ['codex', false]] as const)('reaches the runner on a %s backend: %s', async (engine, sent) => {
+    let body: Record<string, unknown> = {};
+    const adapter = createRunnerClaudeAdapter({
+      env: { ...baseEnv, AUTH_RUNNER_URL: 'https://runner.example' }, engine, getAuthSnapshot: async () => ({}),
+      fetcher: (async (_url: string, init: RequestInit) => {
+        body = JSON.parse(String(init.body));
+        return new Response(JSON.stringify({ status: 'ok', output: 'ok' }));
+      }) as unknown as typeof fetch,
+    })!;
+    await adapter.messages(turns, 'model', {});
+    expect('prompt_parts' in body).toBe(sent);
+    if (sent) expect((body.prompt_parts as string[]).join('')).toBe(body.prompt);
   });
 });
 

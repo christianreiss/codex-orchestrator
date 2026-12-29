@@ -364,6 +364,7 @@ def build_command(
     system_file: Optional[str] = None,
     prompt_via_stdin: bool = False,
     stream_input: bool = False,
+    partial: bool = True,
     debug_file: Optional[str] = None,
     effort: Optional[str] = None,
 ) -> list[str]:
@@ -373,8 +374,10 @@ def build_command(
     `prompt_via_stdin` leaves the prompt off the command line (the caller feeds
     it as stdin): both for payloads too large for one argv entry.
     `stream_input` reads stdin as the stream-json message of
-    `stream_input`, the only way to hand the CLI an image or a prompt that
-    starts with a command name.
+    `stream_input`, the only way to hand the CLI an image, a prompt that
+    starts with a command name or a conversation in blocks. `partial=False`
+    leaves the text deltas out of stream-json output: nobody reads them, and
+    they count against the output budget.
     """
     cmd = [CLI_PATH, "--print"]
     if isinstance(model, str) and model.strip():
@@ -401,8 +404,10 @@ def build_command(
             # the last content block (see answer_text).
             cmd.append("--verbose")
         elif output_format.strip() == "stream-json":
-            # Text as it is written, for the stop texts (claude_stream.StopWatch).
-            cmd.extend(["--verbose", "--include-partial-messages"])
+            cmd.append("--verbose")
+            if partial:
+                # Text as it is written, for the stop texts (claude_stream.StopWatch).
+                cmd.append("--include-partial-messages")
     if debug_file:
         # The CLI's own trace of its API calls (first byte, stream stalls,
         # retries), read by _log_exec when a run is slow or does not finish.
@@ -427,8 +432,21 @@ def starts_with_command(prompt: str) -> bool:
     return prompt.lstrip().startswith("/")
 
 
-def stream_input(prompt: str, image_paths: list[str]) -> str:
-    """The turn as one stream-json user message: the images, then the prompt.
+def prompt_blocks(payload, prompt: str) -> list[str]:
+    """The conversation as one text block per turn, or the whole prompt as one.
+
+    The provider caches a message block by block, so a follow-up request finds
+    the turns it repeats; one growing text is a new block every time and is
+    written to the cache anew (2.1.358, Opus 5.6 and Haiku 5.5: 0 against
+    20,542 of 20,930 tokens read on the second turn). It needs no cache marker
+    of ours: the CLI already sends three of the four a request may carry.
+    """
+    parts = payload.prompt_parts or []
+    return parts if "".join(parts) == payload.prompt else [prompt]
+
+
+def stream_input(blocks: list[str], image_paths: list[str]) -> str:
+    """The turn as one stream-json user message: the images, then the text blocks.
 
     `client_composed` tells the CLI that no person typed the text, so it sends
     it as written: no command dispatch, no `@path` expansion.
@@ -440,7 +458,7 @@ def stream_input(prompt: str, image_paths: list[str]) -> str:
         content.append({"type": "image", "source": {
             "type": "base64", "media_type": sniff_image_type(raw), "data": base64.b64encode(raw).decode("ascii"),
         }})
-    content.append({"type": "text", "text": prompt})
+    content.extend({"type": "text", "text": block} for block in blocks)
     return json.dumps({"type": "user", "message": {"role": "user", "content": content},
                        "client_composed": True}) + "\n"
 
@@ -584,14 +602,15 @@ def exec_web_search(
     gateway tool turn stops at its markers here too, with the searches so far.
     """
     system = (payload.system or "").strip()
-    composed = bool(image_paths) or starts_with_command(prompt)
+    blocks = prompt_blocks(payload, prompt)
+    composed = bool(image_paths) or len(blocks) > 1 or starts_with_command(prompt)
     watch = stop_watch(payload)
     cmd = websearch.build_command(
         CLI_PATH, home_dir=home_dir, policy=policy, model=payload.model,
         system_file=write_exec_file(home_dir, "system-prompt.txt", system) if system else None,
         stream_input=composed, partial=watch is not None, effort=payload.effort,
     )
-    stdin_path = (write_exec_file(home_dir, "input.jsonl", stream_input(prompt, image_paths or [])) if composed
+    stdin_path = (write_exec_file(home_dir, "input.jsonl", stream_input(blocks, image_paths or [])) if composed
                   else write_exec_file(home_dir, "prompt.txt", prompt))
     start = time.perf_counter()
     # The private HOME is the working directory: the CLI has no file tools,

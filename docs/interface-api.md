@@ -2524,7 +2524,7 @@ Anthropic-compatible Messages API.
 |---|---|---|---|
 | `messages` | array | yes | Array of `{role, content}` objects (`content` is a string or a content-block array). `role` is `user`, `assistant` or `system` (a mid-conversation system message, Anthropic SDK `SystemMessageParam` — see below). Consecutive same-role turns are combined into one turn, as upstream does. A conversation without any `user`/`assistant` turn returns 400 `empty_messages`; any other role returns 400 `invalid_message_role`. |
 | `model` | string | no | Model id; must be one of the supported models returned by `GET /anthropic/v1/models`. Defaults to the proxy's `default_model` (`/admin/claude/settings`, `claude-sonnet-5` out of the box). An unknown model returns 404 `not_found_error`; an admin-disabled one returns 403 `permission_error`. |
-| `system` | string \| array | no | System prompt. Accepts a plain string or an Anthropic block array (`[{type:"text", text:"..."}]`); block arrays are flattened by joining with a blank line. Per-block `cache_control` is accepted and ignored — this gateway has no prompt cache. |
+| `system` | string \| array | no | System prompt. Accepts a plain string or an Anthropic block array (`[{type:"text", text:"..."}]`); block arrays are flattened by joining with a blank line. Per-block `cache_control` is accepted and ignored: on a Claude backend the CLI marks the prompt for the provider's cache itself, and `usage` reports what it read. |
 | `max_tokens` | integer | **yes** | Maximum tokens to generate, matching upstream. Missing → 400 `missing_max_tokens`; present but not an integer ≥ 1 → 400 `invalid_max_tokens`. Validated but **not enforced**: the Claude Code CLI this backend shells out to has no output-length flag, so an accepted value is not forwarded or bounded. |
 | `temperature` | float | no | Sampling temperature (0-1). `anthropic-version` `2023-06-01`/`2023-01-01` only; removed in `2026-10-21` (400 `unsupported_in_api_version`). |
 | `top_p` | float | no | Nucleus sampling (0-1). Same version rule as `temperature`. |
@@ -2594,7 +2594,7 @@ A Messages request may carry the [web search server tool](https://platform.claud
 | `user_location` | Provider-enforced | 400 `unsupported_tool_option` (the CLI search has no location input) |
 | `allowed_callers` (dynamic filtering) | Provider default `["code_execution_20260120"]` on `_20260209`+ | Always a direct call: omitted or a list containing `"direct"` is accepted, a list without it → 400 `unsupported_tool_option`. No code-execution blocks, no `caller` field |
 | `response_inclusion` (`_20260318`) | Provider-enforced | `full` or `excluded` accepted; equivalent, because no nested pairs exist |
-| `cache_control` on the tool | Provider prompt caching | Accepted and ignored (no prompt cache) |
+| `cache_control` on the tool | Provider prompt caching | Accepted and ignored (the CLI marks the prompt itself) |
 | `tool_choice` | Provider rules | `auto` or omitted searches as the model decides; `none` runs a turn without search; `any`/`tool` and `disable_parallel_tool_use: true` → 400 `unsupported_tool_option`. Next to custom tools, `tool` naming a custom one runs that tool without a search, and `disable_parallel_tool_use` applies to the custom tools |
 | Response blocks | Provider blocks unchanged (`server_tool_use`, `web_search_tool_result` with `encrypted_content`/`page_age`, `text` with `web_search_result_location` citations) | `text`, `server_tool_use` (`id` `srvtoolu_…`, `name: "web_search"`, `input: {query}`), `web_search_tool_result` (`tool_use_id`, `content` a list of `{type: "web_search_result", url, title, encrypted_content: "", page_age: null}` or `{type: "web_search_tool_result_error", error_code}`), in transcript order |
 | Citations | `citations` on the cited `text` blocks | Not synthesized: sources stay markdown links in the text (the CLI's search tool instructs the model to link them) |
@@ -2735,8 +2735,10 @@ carries the rolling breakpoint and as a string after that). The client cannot pr
 conversation or a tool result can never be mistaken for a call (only the
 model's answer is parsed, and only for that tag); and it stays the same from
 turn to turn, so the system prompt with the tool catalog is byte-identical and
-the backend's prompt cache can serve it. The transcript after it is one
-rendered message and is written to the cache anew on each turn.
+the backend's prompt cache can serve it. The transcript after it goes
+to Claude as one content block per turn, so a follow-up request reads the turns
+it repeats from the cache as well; a changed earlier turn, tool list or
+`tool_choice`, a new image and a corrected retry start it anew.
 Earlier calls and results of the conversation are rendered into the transcript
 in the same format (`<tool_result_NONCE id="…" name="…">…</tool_result_NONCE>`).
 

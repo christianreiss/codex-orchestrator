@@ -1,4 +1,4 @@
-import { assertRunnerPrompt } from './runner-prompt.js';
+import { assertRunnerPrompt, promptParts } from './runner-prompt.js';
 import { RUNNER_FETCH, runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
 /**
  * Runner-backed Anthropic adapter.
@@ -199,7 +199,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
           : messages;
       if (transcript !== messages) system = undefined;
       const maxTokens = capabilities.controls.max_tokens === 'unsupported' ? undefined : params.max_tokens;
-      const { prompt, images } = buildPromptPayload(transcript);
+      const { prompt, images, lines } = buildPromptPayload(transcript);
 
       assertRunnerPrompt(engine, prompt, system);
       if ((engine === ENGINE_GROK || engine === ENGINE_KIMI) && images.length > 0) {
@@ -238,6 +238,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         const payload: Record<string, unknown> = {
           auth_json: auth,
           prompt,
+          ...promptParts(engine, lines),
           images,
           model,
           engine,
@@ -391,6 +392,8 @@ function randomHex16(): string {
 export function buildPromptPayload(messages: ClaudeMessage[]): {
   prompt: string;
   images: Array<{ url: string; detail?: string }>;
+  /** The transcript turn by turn; `prompt` is these lines joined. */
+  lines: string[];
 } {
   const lines: string[] = [];
   const images: Array<{ url: string; detail?: string }> = [];
@@ -404,7 +407,7 @@ export function buildPromptPayload(messages: ClaudeMessage[]): {
     lines.push(`${role}: ${content}`);
   }
 
-  return { prompt: lines.join('\n'), images };
+  return { prompt: lines.join('\n'), images, lines };
 }
 
 function renderContent(

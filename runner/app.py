@@ -116,6 +116,7 @@ def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_m
         "model": payload.model or "-",
         "effort": payload.effort or "-",
         "tool_turn": payload.builtin_tools is False,
+        "parts": len(payload.prompt_parts or []),
         "images": len(payload.images or []),
         "outcome": "stopped" if getattr(proc, "stopped_early", False) else outcome,
         "elapsed_ms": elapsed_ms,
@@ -134,9 +135,15 @@ def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_m
             except (json.JSONDecodeError, ValueError):
                 result = None
             if isinstance(result, dict):
-                for key in ("duration_ms", "duration_api_ms", "num_turns", "stop_reason", "is_error"):
+                for key in ("duration_ms", "duration_api_ms", "ttft_ms", "num_turns", "stop_reason", "is_error"):
                     if key in result:
                         fields[key] = result[key]
+                # What the prompt cache served, the only trace of a conversation it no longer finds.
+                usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+                for key, name in (("input_tokens", "input"), ("cache_read_input_tokens", "cache_read"),
+                                  ("cache_creation_input_tokens", "cache_write"), ("output_tokens", "output")):
+                    if type(usage.get(key)) is int:
+                        fields[name] = usage[key]
                 failed = failed or bool(result.get("is_error"))
     EXEC_LOG.info("exec %s", " ".join(f"{key}={value}" for key, value in fields.items()))
     if failed or elapsed_ms >= SLOW_EXEC_MS:
@@ -267,6 +274,14 @@ MAX_MODEL_CHARS = 200
 class ExecRequest(BaseModel):
     auth_json: dict = Field(..., description="auth.json payload used for Codex auth")
     prompt: str = Field(..., description="Prompt to execute", max_length=MAX_PROMPT_CHARS)
+    prompt_parts: Optional[list[str]] = Field(
+        None,
+        max_length=2_000,
+        description=(
+            "Claude: the prompt cut at its turns, sent as one content block each so the provider's "
+            "prompt cache serves the earlier turns. Ignored unless it joins to exactly `prompt`"
+        ),
+    )
     images: list[ExecImageInput] = Field(default_factory=list, description="Optional images to attach")
     model: Optional[str] = Field(None, description="Model to execute", max_length=MAX_MODEL_CHARS)
     engine: Literal["codex", "claude", "grok", "kimi"] = Field("codex", description="AI engine to use")
@@ -409,9 +424,10 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             system_file = None
             if payload.system and len(payload.system.strip().encode("utf-8")) > ARGV_SAFE_BYTES:
                 system_file = write_exec_file(home_dir, "system-prompt.txt", payload.system.strip())
-            composed = bool(image_paths) or claude.starts_with_command(prompt)
+            blocks = claude.prompt_blocks(payload, prompt)
+            composed = bool(image_paths) or len(blocks) > 1 or claude.starts_with_command(prompt)
             if composed:
-                stdin_path = write_exec_file(home_dir, "input.jsonl", claude.stream_input(prompt, image_paths))
+                stdin_path = write_exec_file(home_dir, "input.jsonl", claude.stream_input(blocks, image_paths))
                 if image_paths:
                     shutil.rmtree(os.path.dirname(image_paths[0]), ignore_errors=True)
             elif len(prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
@@ -425,6 +441,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
                 stream_input=composed,
+                partial=watch is not None,
                 debug_file=debug_file,
                 effort=payload.effort,
             )

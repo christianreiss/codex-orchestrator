@@ -275,6 +275,55 @@ class RunnerAppTest(unittest.TestCase):
         self.assertNotIn("--input-format", cmd)
         self.assertEqual("user: hi", stdin)
 
+    def test_a_conversation_reaches_claude_as_one_block_per_turn(self):
+        parts = ["user: one", "\nassistant: /two @three", "\nuser: four"]
+        auth = {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
+        seen = []
+
+        def run(cmd, **kwargs):
+            stdin = None
+            if kwargs.get("stdin_path"):
+                with open(kwargs["stdin_path"], encoding="utf-8") as handle:
+                    stdin = handle.read()
+            seen.append((cmd, stdin))
+            lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "five"}]}},
+                     {"type": "result", "subtype": "success", "result": "five", "usage": {
+                         "input_tokens": 2, "output_tokens": 3, "cache_read_input_tokens": 50,
+                         "cache_creation_input_tokens": 4}, "stop_reason": "end_turn", "ttft_ms": 900}]
+            return subprocess.CompletedProcess(cmd, 0, stdout="\n".join(map(json.dumps, lines)), stderr="")
+
+        def ask(**extra):
+            with patch_launch(side_effect=run), self.assertLogs("uvicorn.error", level="INFO") as logs:
+                result = runner_app._exec_prompt(runner_app.ExecRequest(**{
+                    "auth_json": auth, "engine": "claude", "prompt": "".join(parts), "prompt_parts": parts,
+                    "timeout_seconds": 2, **extra}))
+            self.assertEqual(("ok", "five"), (result["status"], result["output"]))
+            return logs.output
+
+        logged = ask()[0]
+        for field in ("parts=3", "input=2", "cache_read=50", "cache_write=4", "output=3", "ttft_ms=900"):
+            self.assertIn(f" {field}", logged)
+        self.assertNotIn("four", logged)
+        ask(stop_texts=["<stop"])
+        with patch_launch(side_effect=run):
+            runner_app._exec_prompt(runner_app.ExecRequest(
+                auth_json=auth, engine="claude", prompt="".join(parts), prompt_parts=parts, web_search={}))
+        for cmd, stdin in seen:
+            message = json.loads(stdin)
+            self.assertIs(True, message["client_composed"])
+            self.assertEqual([{"type": "text", "text": part} for part in parts], message["message"]["content"])
+            self.assertEqual("stream-json", cmd[cmd.index("--input-format") + 1])
+        # Text deltas only where somebody reads them.
+        self.assertEqual([False, True, False], ["--include-partial-messages" in cmd for cmd, _ in seen])
+
+        # Parts that are not the prompt are never trusted, and one turn needs no split.
+        seen.clear()
+        ask(prompt_parts=["user: something else"])
+        ask(prompt="user: one", prompt_parts=None)
+        for cmd, stdin in seen:
+            self.assertIsNone(stdin)
+            self.assertNotIn("--input-format", cmd)
+
     def test_claude_exec_logs_each_run_and_the_cli_trace_of_a_cancelled_one(self):
         payload = runner_app.ExecRequest(
             auth_json={"claudeAiOauth": {"accessToken": "test-token"}}, prompt="user: secret words",
