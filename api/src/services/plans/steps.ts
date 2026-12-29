@@ -51,6 +51,14 @@ export function updateMoves(step: Pick<StepRow, 'status' | 'blockedReason'>): St
 export const START_STEP_HINT =
   'A pending or reopened step starts with plan_step action=claim (returns a claim_token; force: true when it is not ready) or action=handoff (coordinator, for a subagent). claim with status review and result submits the result in the same call; then plan_review with the coordinator token.';
 
+/** A submitted result is what the reviewer judges: it is corrected by a rejection and a new submission, never edited. */
+export const IN_REVIEW_HINT =
+  'A result in review is final. To correct it, the coordinator calls plan_review verdict=reject with evidence, then plan_step action=claim with status review and the corrected result (or hands the step off again). Without the coordinator token, ask the coordinator; a subagent reports to its parent. Checks, journal lines and ledger entries take the coordinator token meanwhile.';
+
+/** Who may review instead of the token that worked on the step; rotating the coordinator token does not help. */
+export const OTHER_REVIEWER_HINT =
+  'Another token reviews: the coordinator token, or for a result submitted with the coordinator token a review hand-off (plan_step action=handoff purpose=review).';
+
 /** assertMove for `plan_step update`: the refusal lists only what update can do and how to start the step. */
 export function assertUpdateMove(step: Pick<StepRow, 'status' | 'blockedReason'>, to: StepStatus): void {
   const allowed = updateMoves(step);

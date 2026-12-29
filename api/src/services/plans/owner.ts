@@ -22,6 +22,7 @@ import type { Json, Revision } from '../../control-plane/commands.js';
 import { sha256Hex } from '../../security/hash.js';
 import { ownerDryRun } from '../../control-plane/state/dry-run.js';
 import { nowIso } from '../../util/timestamp.js';
+import { IN_REVIEW_HINT, OTHER_REVIEWER_HINT } from './steps.js';
 import { planErrors, type HandoffRow, type PlanActor, type PlanHead, type StepRow, type TokenRef } from './contract.js';
 
 /** The calling agent, resolved from the transport's native principal; never from tool arguments. */
@@ -206,6 +207,13 @@ export type TokenRole =
   | { kind: 'handoff'; ref: TokenRef; handoff: HandoffRow; step: StepRow }
   | { kind: 'claim'; ref: TokenRef; step: StepRow };
 
+/** The refusal for a claim or work token whose step went to review: the token ended there, nothing was lost or rotated. */
+function endedInReview(step: StepRow, review: boolean | undefined): Error {
+  return review
+    ? planErrors.tokenInvalid('A token that worked on the step cannot review it.', OTHER_REVIEWER_HINT)
+    : planErrors.stepInReview({ step_key: step.stepKey, status: step.status, revision: step.revision }, IN_REVIEW_HINT);
+}
+
 /**
  * Resolve whichever single token the caller presented against the plan's
  * current state. A review hand-off token may only review its step (D5), so
@@ -223,6 +231,8 @@ export function resolveToken(work: PlanWork, plan: PlanHead, caller: PlanCaller,
   if (input.handoff_token) {
     const hash = sha256Hex(input.handoff_token);
     const handoff = work.byPlan('planHandoffs', plan.id).find((row) => row.tokenHash === hash);
+    const worked = handoff?.purpose === 'work' && handoff.state !== 'active' ? work.get('planSteps', handoff.stepId) : undefined;
+    if (worked?.status === 'review') throw endedInReview(worked, options.review);
     if (!handoff || handoff.state !== 'active')
       throw planErrors.tokenInvalid(handoff ? `The hand-off token is ${handoff.state}.` : 'The hand-off token is not valid for this plan.');
     if (handoff.purpose === 'review' && !options.review) throw planErrors.tokenInvalid('A review hand-off token may only call plan_review for its step.');
@@ -231,6 +241,7 @@ export function resolveToken(work: PlanWork, plan: PlanHead, caller: PlanCaller,
   }
   const hash = sha256Hex(input.claim_token!);
   const step = work.byPlan('planSteps', plan.id).find((row) => row.claimTokenHash === hash);
+  if (step?.status === 'review' && step.assigneeAddressId === caller.addressId) throw endedInReview(step, options.review);
   if (!step || step.assigneeAddressId !== caller.addressId || !['in_progress', 'blocked'].includes(step.status))
     throw planErrors.tokenInvalid('The claim token is not valid for an active claim of this address.');
   return { kind: 'claim', step, ref: { kind: 'claim', step_id: step.id, generation: step.claimGeneration } };

@@ -129,6 +129,14 @@ SHA-256 only.
   coordinator token then accepts it with `plan_review` (independence
   `declared`). Self-review stays impossible: the result belongs to the claim
   token, and `require_proven_review` still demands a different address.
+- **Correcting a result in review.** A submitted result is what the reviewer
+  judges, so no token can change it, and the work or claim token of the step
+  ended with the submission. The coordinator calls `plan_review` with
+  `verdict: reject`, then `claim` with `status: review` and the corrected
+  `result` (or a new `handoff`). A write with the ended token answers
+  `plan_step_in_review` with this way in `next_step` and the step's revision in
+  `current`; `plan_review` with it stays `plan_token_invalid`. A result the
+  coordinator token itself submitted needs a review hand-off for the rejection.
 - **Rotation.** `plan_coordinate` by the same address (the compaction case)
   rotates only the coordinator token; running hand-offs keep writing. Another
   address takes over only from a coordinator whose session ended or that has
@@ -172,7 +180,8 @@ SHA-256 only.
 
 Other codes: `plans_disabled` (503, creating while the module is off),
 `plan_not_found`, `plan_token_required` and `plan_token_invalid` (403),
-`plan_transition_invalid`, `plan_step_not_ready`, `plan_review_independence`,
+`plan_transition_invalid`, `plan_step_not_ready`, `plan_step_in_review`,
+`plan_review_independence`,
 `plan_ledger_no_delete` (400), `plan_incomplete` (with blockers),
 `plan_project_required`, `plan_question_unavailable`, `plan_decision_asked`,
 `plan_coordinator_active`, `plan_coordinator_assigned`, `plan_slug_taken`,

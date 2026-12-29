@@ -380,6 +380,74 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     expect(snapshot().table('planSteps').by('planId', ack.plan_id).find((step) => step.stepKey === 'P1')).toMatchObject({ assigneeAddressId: null, claimTokenHash: null, status: 'in_progress' });
   });
 
+  // Feedback 8fb41403: the submitting token ends with the submission, so a refused
+  // correction names reject and claim, never plan_coordinate.
+  it('says how to correct a result in review instead of sending the coordinator to plan_coordinate', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `correct-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const base = () => ({ request_id: rid(), plan: ack.slug, step: 'P1' });
+    const result = (summary: string) => ({ summary, shas: ['abcdef1'] });
+    const current = () => snapshot().table('planSteps').by('planId', ack.plan_id).find((step) => step.stepKey === 'P1')!;
+    const submitted = (await plans.step({ ...base(), action: 'claim', status: 'review', result: result('wrong') }, as(coordinator))) as Result;
+    const { claim_token } = submitted;
+    const correction = { action: 'update', expected_revision: submitted.object_revision, status: 'review', result: result('right') };
+
+    // Every write that takes the ended token gets the same answer, dry or real.
+    for (const refused of [
+      () => plans.step({ ...base(), ...correction, claim_token }, as(coordinator)),
+      () => plans.step({ ...base(), ...correction, claim_token, dry_run: true }, as(coordinator)),
+      () => plans.step({ ...base(), action: 'release', expected_revision: submitted.object_revision, claim_token }, as(coordinator)),
+      () => plans.check({ ...base(), name: 'unit', outcome: 'pass', ran_at: 'now', claim_token }, as(coordinator)),
+      () => plans.journal({ request_id: rid(), plan: ack.slug, text: 'x', claim_token }, as(coordinator)),
+      () => plans.ledger({ request_id: rid(), plan: ack.slug, action: 'add', kind: 'dir', locator: '/x', purpose: 'p', claim_token }, as(coordinator)),
+    ]) {
+      const error = await rejects(refused(), 'plan_step_in_review');
+      expect(error.extra).toMatchObject({ current: { step_key: 'P1', status: 'review', revision: submitted.object_revision }, next_step: expect.stringMatching(/verdict=reject.*action=claim/) });
+      expect(error.extra!.next_step).not.toContain('plan_coordinate');
+    }
+    // Another address learns nothing from a claim token that is not its own.
+    await rejects(plans.step({ ...base(), ...correction, claim_token }, as(agent())), 'plan_token_invalid');
+    // The coordinator token holds, but it cannot replace the result under the reviewer either.
+    for (const refused of [
+      () => plans.step({ ...base(), ...correction, coordinator_token: token }, as(coordinator)),
+      () => plans.step({ ...base(), action: 'claim', status: 'review', result: result('right') }, as(coordinator)),
+      () => plans.step({ ...base(), action: 'handoff', label: 'redo', coordinator_token: token }, as(coordinator)),
+    ])
+      expect((await rejects(refused(), 'plan_transition_invalid')).extra).toMatchObject({ from: 'review', next_step: expect.stringContaining('verdict=reject') });
+    expect(current()).toMatchObject({ status: 'review', revision: submitted.object_revision, result: { summary: 'wrong' } });
+
+    // The way it names works, and the submitting token never becomes a reviewer.
+    const self = await rejects(plans.review({ ...base(), expected_revision: submitted.object_revision, verdict: 'reject', evidence: 'x', claim_token }, as(coordinator)), 'plan_token_invalid');
+    expect(self.extra!.next_step).toContain('purpose=review');
+    await plans.review({ ...base(), expected_revision: submitted.object_revision, verdict: 'reject', evidence: 'a false statement', coordinator_token: token }, as(coordinator));
+    expect(await plans.step({ ...base(), action: 'claim', status: 'review', result: result('right') }, as(coordinator))).toMatchObject({ status: 'review' });
+    expect(current()).toMatchObject({ result: { summary: 'right' } });
+  });
+
+  it('names the same way to a reported hand-off, and a review hand-off for a result of the coordinator token', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `correct-sub-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const base = () => ({ request_id: rid(), plan: ack.slug, step: 'P1' });
+    const handoff = async (extra: Result) => (await plans.step({ ...base(), action: 'handoff', coordinator_token: token, ...extra }, as(coordinator))) as Result;
+    const submit = async (revision: number, credential: Result) => (await plans.step({ ...base(), action: 'update', expected_revision: revision, status: 'review', result: { summary: 'r', shas: ['abcdef1'] }, ...credential }, as(coordinator))) as Result;
+    const work = await handoff({ label: 'one' });
+    const first = await submit(work.object_revision, { handoff_token: work.handoff_token });
+    await rejects(submit(first.object_revision, { handoff_token: work.handoff_token }), 'plan_step_in_review');
+    const rejected = (await plans.review({ ...base(), expected_revision: first.object_revision, verdict: 'reject', evidence: 'wrong', coordinator_token: token }, as(coordinator))) as Result;
+    // Out of review the ended token is just an ended token again.
+    await rejects(submit(rejected.object_revision, { handoff_token: work.handoff_token }), 'plan_token_invalid');
+
+    const again = await handoff({ label: 'two' });
+    const second = await submit(again.object_revision, { coordinator_token: token });
+    const reject = { ...base(), expected_revision: second.object_revision, verdict: 'reject', evidence: 'wrong' };
+    const own = await rejects(plans.review({ ...reject, coordinator_token: token }, as(coordinator)), 'plan_token_invalid');
+    expect(own.extra!.next_step).toContain('purpose=review');
+    const reviewer = await handoff({ label: 'reviewer', purpose: 'review' });
+    expect(await plans.review({ ...reject, request_id: rid(), handoff_token: reviewer.handoff_token }, as(coordinator))).toMatchObject({ status: 'reopened' });
+  });
+
   it('shows the verbatim order only to participants (D18)', async () => {
     const coordinator = agent();
     const requester = agent();
