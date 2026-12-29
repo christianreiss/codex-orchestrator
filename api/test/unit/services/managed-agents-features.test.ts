@@ -75,6 +75,18 @@ describe('fleet-managed session scope', () => {
     expect(renderManagedAgentFeatures(out.body, context(engine)).body).toContain(scope!);
   });
 
+  // Feedback 7fd83c9a: the guidance reaches a running session, a tool it names does not.
+  // One general rule instead of a fallback per tool, so it stands wherever a tool is named.
+  it.each(ENGINES)('%s says once what a session does without a tool newer than itself', (engine) => {
+    for (const features of [{ secrets: enabled() }, { agentMessaging: enabled() }, { skills: enabled(), secrets: enabled(), agentMessaging: enabled(), gitDirector: enabled() }]) {
+      const { body } = renderManagedAgentFeatures('# Rules\n', context(engine, features));
+      const scope = body.split('\n').find(line => line.startsWith('> **Scope:**'));
+      expect(scope).toContain('If only some are missing, the session predates them: do what works without them, or ask the operator.');
+      expect(body.match(/session predates/g)).toHaveLength(1);
+      expect(body).not.toContain('refresh next launch');
+    }
+  });
+
   it('keeps session, Wake, work-result and claim duties identical across all four engines', () => {
     const bodies = ENGINES.map(engine => renderManagedAgentFeatures('# Rules\n', context(engine, {
       agentMessaging: enabled(),
@@ -338,7 +350,6 @@ describe('served document size budget', () => {
     for (const preset of ['standard', 'unrestricted']) {
       const out = { body: renderGuidanceProfile(engine, guidanceProfile('all-on'), { preset }) };
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
-      expect(out.body).toContain('report unavailable and continue authorized work');
       // Guidance M3 (2026-12-16): the gate sentences became rows of the pointer table.
       expect(out.body).toContain('| `agent_reboot`, `agent_reboot_status` | `#reboot-safe` |');
       const section = (heading: string): string => {
@@ -426,7 +437,8 @@ describe('served document byte invariance', () => {
     // 2026-12-15: the Safety Floor reads a Standing Authorization as advance consent (owner decision
     // D1) and the Work lanes close the policy block (proposal §6.2, M2).
     // 2026-12-28: the product is called Iris (rule P-IDENTITY, owner decision).
-    expect(out.policy_sha256).toBe('e99bbf09d71163760b876ccd439ce93fe5fc818d37a54026f3ef6d48e45aa9ca');
+    // 2026-12-29: the scope clause says what a session does without a tool newer than itself (feedback 7fd83c9a).
+    expect(out.policy_sha256).toBe('b3f86b1fcb4dced9b62ed82bfb04ff571f6869c148bcb761f4a452262842094f');
     // 2026-10-11: compact project discovery consistently starts with project_summary.
     // 2026-10-14: offline resume, persistent Wake/Cron and watchdog recovery only on persistent hosts (docs/host-runtime-policy.md).
     // 2026-10-15: negotiated coordination and digests preserve held work (smart-queue v1).
@@ -494,11 +506,12 @@ describe('served document byte invariance', () => {
     // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
     // 2026-12-28: the Browser section replaces the Codex-only BrowserOS sentence (operator decision).
     // 2026-12-29: the Secrets section names api_key_request (rule SEC-KEYREQUEST, operator request).
-    expect(out.features_sha256).toBe('662cb13cfc52476515de99ff8c2de09694ffe33ea206e6c2556249259f47a5ec');
-    expect(out.managed_sha256).toBe('3613268fc7cb611d3ae8b5b36914121c2eba2fc958425fb85ab5622f798dbb32');
+    // 2026-12-29: the fallbacks of quota_get and agent_work_state gave way to the one in the scope clause (rule P-OLDSESSION).
+    expect(out.features_sha256).toBe('a99c31a6972f27b7370071c27c7a46023f305779aa147558627f1eca7aca9a6f');
+    expect(out.managed_sha256).toBe('43d63d86b1ca08258d333bcca91c2eec0871cf967f27b5043842b1ac82cf08d5');
     // 2026-12-18/20: the whole body follows the base digest above (time-estimate and shell-command paragraphs, M-ESTIMATE, M-SHELL);
     // the policy, feature and managed blocks are unchanged.
-    expect(sha256(out.body)).toBe('65972abcf8a5bd4307ca122e2ba125b30b956da86c2952917d6c500fcbbe60c1');
+    expect(sha256(out.body)).toBe('2f468b112eb51f62a9ba485db56c3c38e93c223dc58aa06ad79f5283ce0607a2');
   });
 });
 

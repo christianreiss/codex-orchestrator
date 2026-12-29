@@ -701,11 +701,16 @@ export function normalizeSecurityLevels(input: unknown): SecurityLevels {
 /**
  * Desktop apps read the same instruction files but have no cxx/MCP. The policy
  * therefore declares itself inapplicable unless the session is fleet-managed.
+ *
+ * The last sentence is the one fallback for every tool the document names (feedback 7fd83c9a):
+ * a deploy can update the served text of a running session, but its MCP tool list stays as it was
+ * at session start (docs/MCP.md, `initialize`).
  */
 const POLICY_SCOPE_CLAUSE =
   '> **Scope:** This policy applies only when this session is fleet-managed, i.e. the fleet MCP tools ' +
   '(`agent_self`, `skill_list`) are available. If they are missing (for example a desktop app without ' +
-  '`cxx`), none of this policy applies: work normally, without claims, registration or fleet tools.';
+  '`cxx`), none of this policy applies: work normally, without claims, registration or fleet tools. ' +
+  'If only some are missing, the session predates them: do what works without them, or ask the operator.';
 
 const IDENTITY_SECTION = `## Fleet Management
 
