@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { allowedMoves, assertDependencies, assertMove, assertUpdateMove, updateMoves, findCycle, isReady, waitingOn, addCheckToSummary, emptyChecksSummary } from '../../../../src/services/plans/steps.js';
-import { assertKeep, assertVerifyEvidence, ledgerTarget, openLedger } from '../../../../src/services/plans/ledger.js';
+import { assertKeep, assertVerifyEvidence, ledgerInState, ledgerTarget, openLedger } from '../../../../src/services/plans/ledger.js';
 import { clearBlockersHint, hasBlockers, planBlockers } from '../../../../src/services/plans/completion.js';
-import type { ComplaintRow, DecisionRow, LedgerRow, StepRow } from '../../../../src/services/plans/contract.js';
+import { LEDGER_STATES, parseInput, PLAN_STEPS_PER_CALL, planReviewInput, planStepInput, type ComplaintRow, type DecisionRow, type LedgerRow, type StepRow } from '../../../../src/services/plans/contract.js';
 
 const step = (stepKey: string, status: string, dependsOn: string[] = [], extra: Partial<StepRow> = {}) =>
   ({ id: `id-${stepKey}`, stepKey, status, dependsOn, blockedReason: null, position: 0, ...extra }) as StepRow;
@@ -110,6 +110,13 @@ describe('plan ledger', () => {
   it('counts active and removed entries as open', () => {
     expect(openLedger([entry('active'), entry('removed', 'file'), entry('verified', 'db'), entry('kept', 'image')]).map((row) => row.state)).toEqual(['active', 'removed']);
   });
+
+  it('filters by one state or by what still blocks completion', () => {
+    const all = [entry('active'), entry('verified', 'merge_request'), entry('removed', 'file'), entry('kept', 'image')];
+    expect(ledgerInState(all)).toEqual(all);
+    expect(ledgerInState(all, 'open')).toEqual(openLedger(all));
+    for (const state of LEDGER_STATES) expect(ledgerInState(all, state).map((row) => row.state)).toEqual([state]);
+  });
 });
 
 describe('plan completion blockers', () => {
@@ -144,5 +151,47 @@ describe('plan completion blockers', () => {
     expect(hint).toContain('expected_revision');
     expect(hint).toMatch(/^criteria: .* ledger: /);
     expect(hint).not.toContain('complaints:');
+  });
+});
+
+describe('one step or several in one call (feedback f8a34d49)', () => {
+  const call = { request_id: 'req-12345', plan: 'p' };
+  const result = { summary: 'done', shas: ['abcdef1'] };
+  const submit = (key: string) => ({ step: key, result });
+  const review = (key: string) => ({ step: key, expected_revision: 2, verdict: 'accept', evidence: 'read' });
+  const fields = (run: () => unknown): string[] => {
+    try {
+      run();
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'validation_failed', status: 422 });
+      return (error as { extra: { field_errors: Array<{ field: string }> } }).extra.field_errors.map((entry) => entry.field);
+    }
+    return [];
+  };
+  const step = (input: object) => fields(() => parseInput(planStepInput, { ...call, action: 'claim', ...input }));
+  const reviewed = (input: object) => fields(() => parseInput(planReviewInput, { ...call, ...input }));
+
+  it('takes a single call as before, and names what it lacks', () => {
+    expect(step({ step: 'P1' })).toEqual([]);
+    expect(step({})).toEqual(['step']);
+    expect(reviewed(review('P1'))).toEqual([]);
+    expect(reviewed({ step: 'P1' })).toEqual(['expected_revision', 'verdict', 'evidence']);
+  });
+
+  it('takes several entries, each complete in itself, and no per-step field beside them', () => {
+    expect(step({ status: 'review', steps: [submit('P1'), { ...submit('P2'), force: true }] })).toEqual([]);
+    expect(step({ status: 'review', steps: [submit('P1'), { step: 'P2' }] })).toEqual(['steps.1.result']);
+    expect(step({ status: 'review', step: 'P1', force: true, steps: [submit('P2')] })).toEqual(['step', 'force']);
+    expect(reviewed({ steps: [review('P1'), review('P2')] })).toEqual([]);
+    expect(reviewed({ steps: [review('P1'), { ...review('P2'), evidence: ' ' }] })).toEqual(['steps.1.evidence']);
+    expect(reviewed({ evidence: 'all of them', steps: [review('P1')] })).toEqual(['evidence']);
+  });
+
+  it('takes each step once and a bounded number of them', () => {
+    expect(reviewed({ steps: [review('P1'), review('P1')] })).toEqual(['steps.1.step']);
+    const many = (count: number) => Array.from({ length: count }, (_, index) => submit(`P${index}`));
+    expect(step({ status: 'review', steps: many(PLAN_STEPS_PER_CALL) })).toEqual([]);
+    expect(step({ status: 'review', steps: many(PLAN_STEPS_PER_CALL + 1) })).toEqual(['steps']);
+    expect(step({ status: 'review', steps: [] })).toEqual(['steps']);
   });
 });

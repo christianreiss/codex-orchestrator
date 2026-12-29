@@ -344,11 +344,11 @@ export class AgentMessagingService {
     const addressId = authenticated.session.agentBusAddressId;
     if (!addressId) throw new ConflictError('Agent session has no messaging address', 'agent_messaging_address_missing');
     const id = normalizeUuid(conversationId, 'conversation_id');
-    const owner=ownerRuntimeFor(this.db); return await cancelOwnedConversation(owner,id,`agent:${addressId}`,reason??'Canceled by participant',{sessionId,token:bridgeToken}) as Record<string,unknown>;
+    const owner=ownerRuntimeFor(this.db); return await cancelOwnedConversation(owner,this.keyring,id,`agent:${addressId}`,reason??'Canceled by participant',{sessionId,token:bridgeToken}) as Record<string,unknown>;
   }
 
   /** `onBlocked` receives why an explicit (`message_id`) claim found nothing, when that can be named. */
-  async claimForSession(sessionId: string, bridgeToken: string, claimId: string, receiverGeneration?: string, informationalOnly = false, immediateOnly = false, explicitMessageId?: string, onBlocked?: (blocked: ExplicitClaimBlocker) => void): Promise<MessageDelivery | null> {
+  async claimForSession(sessionId: string, bridgeToken: string, claimId: string, receiverGeneration?: string, informationalOnly = false, immediateOnly = false, explicitMessageId?: string, onBlocked?: (blocked: ExplicitClaimBlocker) => void, coordinationOnly = false): Promise<MessageDelivery | null> {
     const authenticated = await this.authenticateBridge(sessionId, bridgeToken);
     const addressId = authenticated.session.agentBusAddressId;
     if (!addressId) throw new ConflictError('Agent session has no messaging address', 'agent_messaging_address_missing');
@@ -360,7 +360,7 @@ export class AgentMessagingService {
       if (blocked) onBlocked!(blocked);
       return delivery;
     }
-    return this.claimDelivery([addressId], `session:${sessionId}`, claimId, null, false, receiverGeneration, informationalOnly, smartQueueAllowed(this.env, authenticated.host.id, authenticated.session.receiver), peerBatchAllowed(this.env, authenticated.session.receiver), immediateOnly, receiverState(authenticated.session.receiver)?.delivery_timing_v1 === true);
+    return this.claimDelivery([addressId], `session:${sessionId}`, claimId, null, false, receiverGeneration, informationalOnly, smartQueueAllowed(this.env, authenticated.host.id, authenticated.session.receiver), peerBatchAllowed(this.env, authenticated.session.receiver), immediateOnly, receiverState(authenticated.session.receiver)?.delivery_timing_v1 === true, coordinationOnly);
   }
 
   /**
@@ -603,11 +603,12 @@ export class AgentMessagingService {
     peerBatch = false,
     immediateOnly = false,
     deliveryTimingEnabled = false,
+    coordinationOnly = false,
   ): Promise<MessageDelivery | null> {
     informationalOnly ||= immediateOnly;
     if (immediateOnly && !deliveryTimingEnabled) throw new ConflictError('Receiver does not support immediate delivery', 'delivery_timing_unsupported');
     const owner = ownerRuntimeFor(this.db);
-    return claimOwnedDelivery(this.db, owner, this.keyring, { targetAddressIds, leaseOwner, claimId: rawClaimId, relayGeneration, skipReceiveCapable, receiverGeneration, informationalOnly: informationalOnly || immediateOnly, immediateOnly, deliveryTimingEnabled, smartQueue, peerBatch });
+    return claimOwnedDelivery(this.db, owner, this.keyring, { targetAddressIds, leaseOwner, claimId: rawClaimId, relayGeneration, skipReceiveCapable, receiverGeneration, informationalOnly: informationalOnly || immediateOnly, immediateOnly, coordinationOnly, deliveryTimingEnabled, smartQueue, peerBatch });
   }
 
   private async renewDelivery(
@@ -642,7 +643,7 @@ export class AgentMessagingService {
     return await mutateOwnerState(owner,{kind:'messaging.conversation.cancel',payload:{conversationId,canceledBy,reason},authorize(snapshot){
       requireOwnedMessaging(snapshot);
       if(participantAddressId&&participantSessionId){const address=ownedAddress(snapshot,participantAddressId),session=snapshot.sessions.get(participantSessionId),conversation=snapshot.table('agentBusConversations').get(conversationId);if(!session||session.endedAt||address.currentSessionId!==session.id||address.bindingGeneration!==session.bindingGeneration||!conversation||!conversationIncludes(conversation,address.id))throw new NotFoundError('Conversation not found','agent_messaging_conversation_not_found');}
-    },prepare:ctx=>JSON.parse(JSON.stringify(stageCancelOwnedConversation(ctx,conversationId,canceledBy,reason,nowIso())))}) as Record<string,unknown>;
+    },prepare:ctx=>JSON.parse(JSON.stringify(stageCancelOwnedConversation(ctx,{runtime:owner,keyring:this.keyring},conversationId,canceledBy,reason,nowIso())))}) as Record<string,unknown>;
   }
 
   async authenticateBridge(sessionId: string, rawToken: string, allowEnded = false): Promise<{ session: AgentSession; host: MessagingHost }> {

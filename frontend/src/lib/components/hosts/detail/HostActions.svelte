@@ -7,6 +7,7 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Play from "@lucide/svelte/icons/play";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import Usb from "@lucide/svelte/icons/usb";
   import { toast } from "svelte-sonner";
   import { hostDaemonQuery } from "#lib/api/hostDaemons.ts";
   import { hostInstalled } from "#lib/api/hosts.ts";
@@ -17,8 +18,8 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { copyTextToClipboard } from "#lib/utils/clipboard.ts";
 
-  type Props = { host: HostDetail; id: string; onInstall: () => void; onRenew: () => void; onDelete: () => void };
-  let { host, id, onInstall, onRenew, onDelete }: Props = $props();
+  type Props = { host: HostDetail; id: string; onInstall: () => void; onRescueIdentity: () => void; onRenew: () => void; onDelete: () => void };
+  let { host, id, onInstall, onRescueIdentity, onRenew, onDelete }: Props = $props();
 
   // The host page keys this component by host id, so one instance belongs to one host.
   // svelte-ignore state_referenced_locally
@@ -40,6 +41,7 @@
     <DropdownMenu.Item onSelect={() => void copyName()}><Copy /> Copy name</DropdownMenu.Item>
     <!-- Not installed yet: the notice on the page holds the one install action. -->
     {#if hostInstalled(host)}<DropdownMenu.Item disabled={!canManage} title={canManage ? undefined : readOnlyReason("hosts.manage")} onSelect={onInstall}><Download /> Reinstall…</DropdownMenu.Item>{/if}
+    {#if host.rescue_media}<DropdownMenu.Item disabled={!canTransition} title={canTransition ? undefined : readOnlyReason("hosts.security_transition")} onSelect={onRescueIdentity}><Usb /> Media identity…</DropdownMenu.Item>{/if}
     <DropdownMenu.Item disabled={!canTransition} title={canTransition ? undefined : readOnlyReason("hosts.security_transition")} onSelect={onRenew}><KeyRound /> Renew key…</DropdownMenu.Item>
     <DropdownMenu.Separator />
     <DropdownMenu.Item disabled={!canTransition} title={canTransition ? undefined : readOnlyReason("hosts.security_transition")} class="text-destructive [&>svg:first-child]:text-destructive" onSelect={onDelete}><Trash2 /> Delete host…</DropdownMenu.Item>

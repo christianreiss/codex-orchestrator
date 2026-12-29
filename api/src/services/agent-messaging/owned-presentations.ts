@@ -17,7 +17,7 @@ import { newQueuedMessage } from './views.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import { routineNoticeKind } from './routine-notices.js';
 import { DIGEST_MAX_BYTES, DIGEST_MAX_ENTRIES } from './smart-queue.js';
-import { PEER_BATCH_MAX_BYTES, PEER_BATCH_MAX_ENTRIES, newerQueued, peerBatchTimingEligible } from './peer-batch.js';
+import { PEER_BATCH_MAX_BYTES, PEER_BATCH_MAX_ENTRIES, immediateBatchEligible, newerQueued, peerBatchTimingEligible } from './peer-batch.js';
 import type { OwnedMessage } from './owned-delivery.js';
 
 function unpresented(row: OwnedMessage): boolean {
@@ -104,6 +104,18 @@ function cancel(ctx: OwnerMutationContext, row: OwnedMessage, now: string, reaso
   });
 }
 
+interface PresentationOptions {
+  smart: boolean;
+  peer: boolean;
+  relay: boolean;
+  includeStaleImmediate?: boolean;
+  /** For a claim inside a busy turn: bundle only the coordination that waits for that insertion. */
+  immediateCoordination?: boolean;
+}
+/** Whether a peer batch of this preparation may carry the row, by its timing and class. */
+const peerBatchRow = (row: OwnedMessage, options: PresentationOptions, now: number): boolean =>
+  options.immediateCoordination ? immediateBatchEligible(row) : peerBatchTimingEligible(row, options.includeStaleImmediate, now);
+
 const NOTICE_PAGE = 64;
 /** Presentation is a durable transform of queued information, never acceptance. */
 export async function prepareOwnedPresentations(
@@ -111,7 +123,7 @@ export async function prepareOwnedPresentations(
   runtime: OwnerRuntime,
   keyring: Keyring,
   targetIds: readonly string[],
-  options: { smart: boolean; peer: boolean; relay: boolean; includeStaleImmediate?: boolean },
+  options: PresentationOptions,
 ): Promise<void> {
   runtime.assertOwner();
   const initial = runtime.state.snapshot(),
@@ -135,7 +147,7 @@ export async function prepareOwnedPresentations(
   const information = possible.filter(
     (row) =>
       row.status === 'queued' &&
-      (options.peer ? peerBatchTimingEligible(row, options.includeStaleImmediate, Date.parse(now)) :
+      (options.peer ? peerBatchRow(row, options, Date.parse(now)) :
         (row.deliveryTiming ?? 'after_turn') === 'after_turn') &&
       !row.workKind &&
       row.expiresAt > now &&
@@ -145,10 +157,11 @@ export async function prepareOwnedPresentations(
     !options.relay &&
     options.smart &&
     (options.peer
-      ? information.length >= 2 && information.some((row) => Date.parse(row.createdAt) <= Date.now() - 60_000)
+      ? information.length >= 2 &&
+        (options.immediateCoordination || information.some((row) => Date.parse(row.createdAt) <= Date.now() - 60_000))
       : information.length > 1 ||
         information.some((row) => row.eventCount > 1 || Date.parse(row.createdAt) <= Date.now() - 60_000));
-  if (!routine && !roots && !batching) return;
+  if (!batching && (options.immediateCoordination || (!routine && !roots))) return;
   // One command looks at one page of notices per address. While a page only made
   // room for more, look again: what is left over would be delivered as it is.
   while (await preparePresentationPage(db, runtime, keyring, targetIds, options));
@@ -158,7 +171,7 @@ async function preparePresentationPage(
   runtime: OwnerRuntime,
   keyring: Keyring,
   targetIds: readonly string[],
-  options: { smart: boolean; peer: boolean; relay: boolean; includeStaleImmediate?: boolean },
+  options: PresentationOptions,
 ): Promise<boolean> {
   return (await mutateOwnerState(runtime, {
     kind: 'messaging.prepare_presentations',
@@ -282,7 +295,9 @@ async function preparePresentationPage(
           ctx.draft
             .table('agentBusMessages')
             .by('targetAddressId', targetId)
-            .some((row) => row.kind === 'digest' && ['queued', 'leased', 'accepted'].includes(row.status))
+            .some((row) => row.kind === 'digest' && ['queued', 'leased', 'accepted'].includes(row.status) &&
+              // The backlog that started the running turn does not keep its coordination waiting.
+              (!options.immediateCoordination || row.deliveryTiming === 'immediate'))
         )
           continue;
         let pending = ctx.draft
@@ -291,7 +306,7 @@ async function preparePresentationPage(
           .filter(
             (row) =>
               row.status === 'queued' &&
-              (options.peer ? peerBatchTimingEligible(row, options.includeStaleImmediate, Date.parse(now)) :
+              (options.peer ? peerBatchRow(row, options, Date.parse(now)) :
                 (row.deliveryTiming ?? 'after_turn') === 'after_turn') &&
               !row.workKind &&
               row.expiresAt > now &&
@@ -372,7 +387,8 @@ async function preparePresentationPage(
         }
         if (
           options.peer
-            ? pending.length < 2 || Date.parse(pending[0]!.createdAt) > Date.now() - 60_000
+            ? pending.length < 2 ||
+              (!options.immediateCoordination && Date.parse(pending[0]!.createdAt) > Date.now() - 60_000)
             : !pending.length ||
               (pending.length === 1 &&
                 pending[0]!.eventCount === 1 &&
@@ -489,6 +505,7 @@ async function preparePresentationPage(
               options.peer && pending.some((row) => row.deliveryClass === 'coordination')
                 ? 'coordination'
                 : 'information',
+            deliveryTiming: options.immediateCoordination ? 'immediate' : 'after_turn',
             content: body,
             contentEnc: encrypt(body, keyring),
             clientMessageId: id,

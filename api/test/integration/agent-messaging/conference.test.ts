@@ -669,6 +669,19 @@ describe.skipIf(!handle)('conferences against a real database', { timeout: 120_0
     expect((await conferenceRow(conferenceId))?.pin).toBeNull();
   });
 
+  it('tells the member working on a task that a forced adjourn canceled it (feedback ee3a871d)', async () => {
+    const { chair, one, conferenceId } = await room();
+    const task = await service.conferenceDispatch(chair.sessionId, chair.bridgeToken, { conferenceId, to: one.address, task: 'long job' });
+    const claimId = randomUUID();
+    expect((await claim(one, claimId))?.message_id).toBe(task.message_id);
+    await service.acknowledgeSessionDelivery(one.sessionId, one.bridgeToken, String(task.message_id), { claimId, outcome: 'accepted' });
+    await service.adjournConference(chair.sessionId, chair.bridgeToken, { conferenceId, reason: 'abandoned', force: true });
+    const notice = await claim(one, randomUUID());
+    expect(notice?.content).toMatch(/^WORK-CANCELED\/1\n/);
+    expect(notice?.content).toContain('Do not continue it');
+    expect(notice?.content).toContain('"cancel_reason":"abandoned"');
+  });
+
   it('closes a draining room once its last task reports', async () => {
     const { chair, one, conferenceId } = await room();
     const dispatched = await service.conferenceDispatch(chair.sessionId, chair.bridgeToken, {

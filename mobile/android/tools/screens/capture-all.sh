@@ -18,6 +18,7 @@
 #   a  Overview, Shell, Pairing, Inbox, Search, Settings, Upgrade, RemoteLive, DictationLive, Components
 #   b  Conversation, Room conversation, Composer, Quotas, Push, Reply notification
 #   c  Hosts, Approvals, Start
+#   d  Iris Chat: conversations, voice, files, projects and tasks
 # --classes runs only the named test classes (short names, e.g. InboxUiTest or InboxUiTest#emptyInbox) as
 # group "x", to re-capture the screens a fix touched.
 #
@@ -34,13 +35,13 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-install=no; groups=a,b,c; classes=
+install=no; groups=a,b,c,d; classes=
 while [ $# -gt 0 ]; do
   case "$1" in
     --install) install=yes; shift ;;
     --groups) groups=${2:?groups}; shift 2 ;;
     --classes) classes=${2:?classes}; groups=x; shift 2 ;;
-    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     --*) echo "unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac
@@ -58,6 +59,7 @@ group_classes() {
     a) list=OverviewUiTest,ShellUiTest,PairingUiTest,InboxUiTest,SearchUiTest,SettingsUiTest,UpgradeUiTest,RemoteLiveTest,DictationLiveTest,ComponentsUiTest ;;
     b) list=ConversationUiTest,RoomConversationUiTest,ComposerUiTest,QuotasUiTest,PushUiTest,ReplyNotificationTest ;;
     c) list=HostsUiTest,ApprovalsUiTest,StartUiTest ;;
+    d) list=ChatUiTest,ChatVoiceUiTest,ChatFilesUiTest,ChatPlacesUiTest ;;
     x) list=$classes ;;
     *) echo "unknown group $1" >&2; return 1 ;;
   esac

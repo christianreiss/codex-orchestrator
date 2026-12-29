@@ -156,6 +156,19 @@ class RoomOutboxTest {
         assertEquals(sends[0], sends[1])
     }
 
+    @Test fun onlyTheOwnerSaysThatAMessageShallWait() = runBlocking {
+        val operator = h.repository(me(sendTiming = true))
+        openRoom(operator)
+        operator.send(roomId, "Later is fine", recipients = RoomRecipients.AskAll, immediate = false)
+        assertNull("after the turn is the server's own rule", sent(0)["delivery_timing"])
+        val owner = h.repository(me(sendTiming = true, owner = true))
+        openRoom(owner)
+        owner.send(roomId, "Later is fine", recipients = RoomRecipients.AskAll, immediate = false)
+        assertEquals("without it the server would interrupt", "after_turn", sent(1).str("delivery_timing"))
+        owner.send(roomId, "Just so you know", recipients = RoomRecipients.Share, immediate = false)
+        assertNull(sent(2)["delivery_timing"])
+    }
+
     @Test fun deliverNowIsDroppedOnAServerWithoutTheProtocol() = runBlocking {
         val rooms = h.repository(me())
         openRoom(rooms)

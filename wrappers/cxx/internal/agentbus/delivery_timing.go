@@ -55,7 +55,7 @@ func immediateInformation(d map[string]any) bool {
 	switch stringArg(d, "kind") {
 	case "message", "reply", "publication":
 		return true
-	case "presence_notice":
+	case "presence_notice", "digest":
 		return stringArg(d, "delivery_class") == "coordination"
 	}
 	return false
@@ -69,11 +69,20 @@ type nativeImmediateDelivery interface {
 
 func (r *autoReceiver) immediateClaimAllowed(gate string) bool {
 	r.mu.Lock()
+	used := r.immediateUsed
+	r.mu.Unlock()
+	return !used && r.immediateLaneOpen(gate)
+}
+
+// immediateLaneOpen reports that a running turn can take an insertion now:
+// the adapter supports it and no earlier insertion is still held.
+func (r *autoReceiver) immediateLaneOpen(gate string) bool {
+	r.mu.Lock()
 	enabled, queue := r.deliveryTimingV1, r.queue
 	activity := claudeTurnState(r.claudeActivity)
-	used, unsupported := r.immediateUsed, r.immediateUnsupported
+	unsupported := r.immediateUnsupported
 	r.mu.Unlock()
-	if !enabled || used || unsupported || (gate == "open" || gate == "work_active") {
+	if !enabled || unsupported || (gate == "open" || gate == "work_active") {
 		return false
 	}
 	if queue != nil {
@@ -326,7 +335,7 @@ func (r *autoReceiver) initializeImmediateBudget() {
 	defer r.mu.Unlock()
 	if !r.immediateBudgetInitialized {
 		r.immediateBudgetInitialized = true
-		r.immediateUsed = true
+		r.immediateUsed, r.immediateAt = true, time.Now()
 	}
 }
 func (r *autoReceiver) observeClaudeTurn(a activityObservation) {

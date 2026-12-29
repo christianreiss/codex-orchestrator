@@ -1,4 +1,5 @@
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import { noteImmediateInsertion } from '../control-plane/state/immediate-slot.js';
 import { registerOwnedReceiver, updateOwnedReceiver, statusOwnedReceiver, assertOwnedReceiverClaim, retryOwnedReceiver } from '../control-plane/streams/receiver.js';
 import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
@@ -48,10 +49,12 @@ export class AgentReceiverService {
     const owner=ownerRuntimeFor(this.db);return statusOwnedReceiver(owner,id,token);
   }
 
-  async claim(id: string, token: string, generation: string, source: ReceiverSource, claimId: string, informationalOnly = false, immediateOnly = false) {
-    const owner=ownerRuntimeFor(this.db);assertOwnedReceiverClaim(owner,id,token,generation,source);if(source==='peer'){await this.messaging.notifyPresenceReturn(id);return{delivery:await this.messaging.claimForSession(id,token,claimId,generation,informationalOnly || immediateOnly,immediateOnly)};}
+  async claim(id: string, token: string, generation: string, source: ReceiverSource, claimId: string, informationalOnly = false, immediateOnly = false, coordinationOnly = false) {
+    const owner=ownerRuntimeFor(this.db);assertOwnedReceiverClaim(owner,id,token,generation,source);if(source==='peer'){await this.messaging.notifyPresenceReturn(id);return{delivery:await this.messaging.claimForSession(id,token,claimId,generation,informationalOnly || immediateOnly,immediateOnly,undefined,undefined,immediateOnly && coordinationOnly)};}
     // A busy receiver takes from the Portal only the answer to its own question.
-    return{message:await this.portal.claimMessage(id,token,claimId,undefined,generation,immediateOnly)};
+    const message=await this.portal.claimMessage(id,token,claimId,undefined,generation,immediateOnly);
+    if(message&&immediateOnly)noteImmediateInsertion(owner,owner.state.snapshot().sessions.get(id));
+    return{message};
   }
 
   async retry(id: string) {

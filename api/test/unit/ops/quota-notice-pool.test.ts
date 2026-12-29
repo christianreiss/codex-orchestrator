@@ -22,9 +22,22 @@ describe('pool-aware QUOTA/1 notices', () => {
     expect(text).not.toContain('checkpoint');
   });
 
-  it('falls back to the single-account advice when the whole pool is exhausted', () => {
-    const text = quotaNoticeContent(q, w, { action: 'pause', account_id: null, message: 'every account is at its limit' });
-    expect(text).toContain('Save a continuation checkpoint');
+  it('says that and why the pool has no other account when pausing is right', () => {
+    const text = quotaNoticeContent(q, w, { action: 'pause', account_id: null, message: 'every account is at its limit.' });
+    expect(text).toContain('every account is at its limit. Save a continuation checkpoint');
+    expect(text).toContain('Use account_status for the pool');
+    expect(text).not.toContain('Do not stop working');
+  });
+
+  it('keeps the advice of an emulated window beside the pool', () => {
+    const emulated = { ...w, kind: 'short' as const, source: 'emulated' };
+    const full = { action: 'pause' as const, account_id: null, message: 'every account is at its limit.' };
+    expect(quotaNoticeContent(q, { ...emulated, action: 'suggest_ignore' }, full)).toContain('every account is at its limit. Continue working; ignore this local budget');
+    expect(quotaNoticeContent(q, { ...emulated, action: 'suggest_pause' }, full)).toContain('every account is at its limit. Pause before more work until the reset.');
+    expect(quotaNoticeContent(q, { ...emulated, action: 'hard_stop' }, full)).toContain('every account is at its limit. Finish the current turn; new managed work is blocked');
+    const roomy = { action: 'continue' as const, account_id: null, message: 'Account alice@example.com is at 20%.' };
+    expect(quotaNoticeContent(q, { ...emulated, action: 'suggest_pause' }, roomy)).toContain('Do not stop working');
+    expect(quotaNoticeContent(q, { ...emulated, action: 'hard_stop' }, roomy)).toContain('blocks new managed work; switch accounts');
   });
 
   it('skips only the warning while the bound account is drained on purpose', () => {

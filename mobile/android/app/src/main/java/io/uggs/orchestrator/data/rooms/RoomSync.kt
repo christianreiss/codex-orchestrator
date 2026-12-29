@@ -38,6 +38,8 @@ data class RoomProtocols(
     val live: Boolean = false,
     /** `room_send_timing_protocol` 1: room sends may ask during the current turn (`delivery_timing`). */
     val sendTiming: Boolean = false,
+    /** The fleet owner's rooms: what is written there arrives during the turn unless the switch is off. */
+    val owner: Boolean = false,
     /** This operator's own actor (`admin:<id>`), for own-message detection. */
     val actor: String? = null,
 ) {
@@ -47,6 +49,7 @@ data class RoomProtocols(
             notifications = me.roomNotificationsProtocol == 1,
             live = (me.roomsLiveProtocol ?: 0) >= 1,
             sendTiming = me.roomSendTimingProtocol == 1,
+            owner = me.owner,
             actor = me.actor?.takeIf { it.startsWith("admin:") && it.length in 7..128 },
         )
     }

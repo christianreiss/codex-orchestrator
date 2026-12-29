@@ -310,15 +310,32 @@ describe('plan event notices (§4.4)', () => {
     const before = { id: step().id, status: step().status };
     // The assignee's own move: no notice.
     await mutateOwnerState(fx.f.owner, { kind: 'test.block', payload: {}, prepare: (ctx) => { stageUpdate(ctx, 'planSteps', before.id, { status: 'blocked' }); return null; } });
-    expect(await noticeStepMoved(notify, fx.f.state.snapshot(), before, fx.f.agents[1]!.addressId)).toBe(false);
+    expect(await noticeStepMoved(notify, fx.f.state.snapshot(), [before], fx.f.agents[1]!.addressId)).toBe(false);
     // The coordinator's move: the assignee hears of it.
-    expect(await noticeStepMoved(notify, fx.f.state.snapshot(), before, fx.f.agents[0]!.addressId)).toBe(true);
+    expect(await noticeStepMoved(notify, fx.f.state.snapshot(), [before], fx.f.agents[0]!.addressId)).toBe(true);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.ids).toEqual([fx.f.agents[1]!.addressId]);
     expect(sent[0]!.content).toMatch(/^PLAN\/1 notice: your step S1 was blocked\. Informational; no reply needed\.\nPLAN\/1 .* you: assignee/);
     expect(sent[0]!.content).toContain('Your steps: S1.');
     // Module off: nothing goes out.
     await fx.setPlans(false);
-    expect(await noticeStepMoved(notify, fx.f.state.snapshot(), before, fx.f.agents[0]!.addressId)).toBe(false);
+    expect(await noticeStepMoved(notify, fx.f.state.snapshot(), [before], fx.f.agents[0]!.addressId)).toBe(false);
+  });
+
+  // The notice id is per plan event and address: two notices of one commit would collapse into the first.
+  it('tells an assignee of several steps moved by one call in one notice', async () => {
+    const fx = fixture();
+    const sent: Array<{ ids: string[]; content: string; id: string }> = [];
+    const notify: PlanNotifier = async (ids, content, id) => void sent.push({ ids, content, id });
+    const created = await createPlan(fx);
+    const steps = () => fx.f.state.snapshot().table('planSteps').all().filter((row) => row.planId === created.plan_id).sort((a, b) => a.position - b.position);
+    const keys = steps().slice(0, 2).map((row) => row.stepKey);
+    expect(keys).toHaveLength(2);
+    await fx.as(1, (service, context) => service.step({ request_id: rid(), plan: created.slug, action: 'claim', status: 'review', steps: keys.map((step) => ({ step, result: { summary: 'done', shas: ['abcdef1'] }, force: true })) }, context));
+    const before = steps().map((row) => ({ id: row.id, status: row.status }));
+    await fx.as(0, (service, context) => service.review({ request_id: rid(), plan: created.slug, coordinator_token: created.coordinator_token, steps: keys.map((step) => ({ step, expected_revision: 2, verdict: 'reject', evidence: 'no test' })) }, context));
+    expect(await noticeStepMoved(notify, fx.f.state.snapshot(), before, fx.f.agents[0]!.addressId)).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.content).toContain(`PLAN/1 notice: your step ${keys[0]} was reopened. your step ${keys[1]} was reopened. Informational`);
   });
 });

@@ -15,6 +15,8 @@ data class Me(
     @SerialName("device_id") val deviceId: String? = null,
     val name: String? = null,
     val actor: String? = null,
+    /** The fleet owner: what they write in a room arrives during the turn unless they say otherwise. */
+    val owner: Boolean = false,
     val capabilities: List<String> = emptyList(),
     val firebase: JsonObject? = null,
     val notifications: Boolean = true,

@@ -243,6 +243,13 @@ func emitHook(stdout io.Writer, event string, box *mailbox, end *turnEnd) error 
 		// Recorded at every turn boundary; delivered once per plan change.
 		_ = plannotice.Observe(hookEngine(), os.Getenv(envSessionID), box.PlanDigest, box.PlanBrief)
 	}
+	if event == hookEventStop && os.Getenv(headlessTurnEnv) != "" {
+		// A headless turn's last message is the answer its caller stores. One
+		// more round about waiting mail would replace a finished result with a
+		// remark on that mail (feedback 5a1fdd5c). It stays queued and unrung:
+		// the relay delivers it in a turn of its own, or the next prompt rings.
+		return nil
+	}
 	if end.pushesPending(event) {
 		// A healthy receiver will push what is pending into the conversation,
 		// waking it if idle. Ringing it as well would send the model to

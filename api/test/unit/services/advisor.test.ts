@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { advisorSessions, agentBusAddresses, agentBusMessages, hostDaemons, hostDaemonSessions, hostDaemonOperations, hosts, versions } from '../../../src/db/schema.js';
 import { decrypt, encrypt } from '../../../src/security/secret-box.js';
-import { ADVISOR_GUIDANCE_OFFLINE_MS, AdvisorService, advisorDaemonOfflineMs, advisorEffort } from '../../../src/services/advisor.js';
+import { ADVISOR_GUIDANCE_OFFLINE_MS, AdvisorService, advisorDaemonOfflineMs, advisorEffort, reportedDaemonVersion } from '../../../src/services/advisor.js';
 import { registryEntry } from '../../../src/services/model-registry/index.js';
 import { AgentTransfersService } from '../../../src/services/agent-transfers.js';
 import { KIMI_PROMPT_MAX_BYTES } from '../../../src/services/headless-prompt.js';
@@ -223,6 +223,12 @@ describe('Advisor guidance gate', () => {
     // A disconnect this process recorded starts the clock there.
     const disconnected = new Date(started + 3_600_000).toISOString();
     expect(advisorDaemonOfflineMs({ updatedAt: disconnected }, false, started + 2 * 3_600_000, started)).toBe(3_600_000);
+  });
+  it('knows a daemon version only from a hello to this process', () => {
+    const hello = (offset: number) => ({ version: '1.1.25', heartbeat_at: new Date(started + offset).toISOString() });
+    expect(reportedDaemonVersion(hello(-1), started)).toBeNull();
+    expect(reportedDaemonVersion(hello(0), started)).toBe('1.1.25');
+    expect(reportedDaemonVersion(null, started)).toBeNull();
   });
 });
 

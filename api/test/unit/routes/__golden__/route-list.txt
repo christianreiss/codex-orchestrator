@@ -902,6 +902,7 @@ POST /admin/hosts/:id/kimi-version
 POST /admin/hosts/:id/launch-picker
 POST /admin/hosts/:id/model
 POST /admin/hosts/:id/release-ip-binding
+POST /admin/hosts/:id/rescue-identity
 POST /admin/hosts/:id/reverse-dns
 POST /admin/hosts/:id/roaming
 POST /admin/hosts/:id/rotate-key [ownerResponse=committed-action]

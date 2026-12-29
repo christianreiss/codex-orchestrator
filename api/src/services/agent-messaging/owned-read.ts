@@ -1,4 +1,4 @@
-import { portalMailboxEntry } from './portal-mailbox.js';
+import { portalMailboxEntry, readPortalMessage } from './portal-mailbox.js';
 import { isTruthyFlagValue } from '../settings.js';
 import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
@@ -133,6 +133,14 @@ export async function getOwnedMessage(
 ): Promise<Record<string, unknown>> {
   const id = normalizeUuid(messageId, 'message_id'),
     auth = reader(runtime, sessionId, token);
+  const portal = await readPortalMessage(
+    db,
+    keyring,
+    sessionId,
+    id,
+    () => reader(runtime, sessionId, token).snapshot,
+  );
+  if (portal) return portal;
   const [body] = await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, id)).limit(1);
   if (!body || ![body.senderAddressId, body.targetAddressId].includes(auth.address.id))
     throw new NotFoundError('Message not found', 'agent_messaging_message_not_found');

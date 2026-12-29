@@ -46,13 +46,13 @@ import {
 } from './plans/contract.js';
 import { commandPayload, executePlanCommand, runPlanCommand, type PlanCaller, type PlanWork } from './plans/owner.js';
 import { renderPlanBrief, currentStep, type BriefViewer, type PlanRole, type PlanView } from './plans/brief.js';
-import { complaintView, decisionView, findPlan, handoffView, ledgerView, liveView, planSummary, stepView, viewOf } from './plans/store.js';
+import { complaintView, decisionView, findPlan, handoffView, ledgerCompactView, ledgerView, liveView, planSummary, stepView, viewOf } from './plans/store.js';
 import { coordinatorConnected, hostHoldsPlanRole, planRolesFor, plansEnabled } from './plans/module.js';
 import { isReady, waitingOn } from './plans/steps.js';
 import { coordinatePlan, createPlan, updatePlan, type PlanDeps } from './plans/structure.js';
-import { checkCommand, complaintCommand, journalCommand, reviewStep, stepCommand } from './plans/step-commands.js';
+import { checkCommand, complaintCommand, journalCommand, reviewCommand, stepCommand } from './plans/step-commands.js';
 import { decisionCommand } from './plans/decisions.js';
-import { ledgerCommand } from './plans/ledger.js';
+import { ledgerCommand, ledgerInState } from './plans/ledger.js';
 import { completePlan } from './plans/completion.js';
 import { addressBrief, briefDigest, planApprovalNote, sessionBriefFields } from './plans/reinject.js';
 import { noticeStepMoved, type PlanNotifier } from './plans/notices.js';
@@ -157,7 +157,7 @@ export class PlansService {
     const args = parseInput(schema, input) as z.infer<S> & { request_id: string; dry_run?: boolean; plan?: string };
     const caller = context.caller;
     if (!caller) throw planErrors.identity();
-    const before = this.stepBefore(args as { plan?: string; step?: string });
+    const before = this.stepsBefore(args as { plan?: string; step?: string; steps?: Array<{ step: string }> });
     let boardEvents: StagedBoardEvent[] = [];
     const result = await runPlanCommand({
       runtime: ownerRuntimeFor(this.deps.db),
@@ -182,20 +182,20 @@ export class PlansService {
       }
     }
     // plan.changed and plans.changed are published by the owner's plan observer (plans/presence.ts) for every writer.
-    if (!result.dry_run && !result.replayed && before) await noticeStepMoved(this.deps.notify, this.snapshot(), before, caller.addressId);
+    if (!result.dry_run && !result.replayed && before.length) await noticeStepMoved(this.deps.notify, this.snapshot(), before, caller.addressId);
     return result;
   }
 
-  /** The step a write names, as it stood before the write: the notice compares against it. */
-  private stepBefore(args: { plan?: string; step?: string }): { id: string; status: string } | undefined {
-    if (!this.deps.notify || !args.plan || !args.step) return undefined;
+  /** The steps a write names, as they stood before the write: the notice compares against them. */
+  private stepsBefore(args: { plan?: string; step?: string; steps?: Array<{ step: string }> }): Array<{ id: string; status: string }> {
+    const keys = args.steps?.map((entry) => entry.step) ?? (args.step ? [args.step] : []);
+    if (!this.deps.notify || !args.plan || !keys.length) return [];
     try {
       const snapshot = this.snapshot();
       const plan = findPlan(snapshot, args.plan);
-      const step = plan && liveView(snapshot, plan).steps.find((row) => row.stepKey === args.step);
-      return step ? { id: step.id, status: step.status } : undefined;
+      return plan ? liveView(snapshot, plan).steps.filter((row) => keys.includes(row.stepKey)).map((step) => ({ id: step.id, status: step.status })) : [];
     } catch {
-      return undefined;
+      return [];
     }
   }
 
@@ -215,7 +215,7 @@ export class PlansService {
     return this.write('check', planCheckInput, input, context, checkCommand as Write);
   }
   review(input: unknown, context: PlanContext) {
-    return this.write('review', planReviewInput, input, context, reviewStep as Write);
+    return this.write('review', planReviewInput, input, context, reviewCommand as Write);
   }
   complaint(input: unknown, context: PlanContext) {
     return this.write('complaint', planComplaintInput, input, context, complaintCommand as Write);
@@ -337,6 +337,7 @@ export class PlansService {
 
   async get(input: unknown, context: PlanContext) {
     const args = parseInput(planGetInput, input);
+    if ((args.state || args.compact) && args.section !== 'ledger') throw planErrors.validation('state and compact need section ledger', 'section');
     const snapshot = this.snapshot();
     const plan = findPlan(snapshot, args.plan);
     if (!plan) throw planErrors.notFound();
@@ -370,7 +371,7 @@ export class PlansService {
     }
     if (want('decisions')) out.decisions = view.decisions.map(decisionView);
     if (want('complaints')) out.complaints = view.complaints.map((complaint) => complaintView(complaint, view.steps));
-    if (want('ledger')) out.ledger = view.ledger.map((entry) => ledgerView(entry, view.steps));
+    if (want('ledger')) out.ledger = ledgerInState(view.ledger, args.state).map((entry) => (args.compact ? ledgerCompactView : ledgerView)(entry, view.steps));
     if (want('handoffs')) out.handoffs = view.handoffs.map(handoffView);
     if (section === 'journal' || section === 'full') out.journal = await this.journalPage(plan.id, args.step, args.cursor, args.limit);
     if (section === 'checks' || section === 'full') out.checks = await this.checksPage(view, args.step, args.cursor, args.limit);

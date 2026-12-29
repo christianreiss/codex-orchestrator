@@ -234,6 +234,40 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     expect(await query('SELECT state FROM plan_ledger_entries WHERE plan_id = ?', [ack.plan_id])).toEqual([{ state: 'verified' }]);
   });
 
+  // Feedback 04227e77: closing a long plan cost every finished merge request in full.
+  it('reads the ledger filtered by state and compact, and unchanged without the options', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `ledger-read-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const write = async (args: Result) => (await plans.ledger({ request_id: rid(), plan: ack.slug, coordinator_token: token, ...args }, as(coordinator))) as Result;
+    const ids: Record<string, string> = {};
+    for (const name of ['active', 'removed', 'verified', 'kept'])
+      ids[name] = (await write({ action: 'add', kind: 'dir', locator: `/tmp/agents/x/${name}`, host_id: 3, purpose: 'scratch', ...(name === 'active' ? { step: 'P1' } : {}) })).entry_id;
+    for (const name of ['removed', 'verified']) await write({ action: 'mark_removed', entry: ids[name], expected_revision: 1 });
+    await write({ action: 'verify', entry: ids.verified, expected_revision: 2, evidence: 'ls → none' });
+    await write({ action: 'keep', entry: ids.kept, expected_revision: 1, reason_class: 'deliverable', text: 'the export' });
+
+    const read = async (args: Result) => ((await plans.get({ plan: ack.slug, section: 'ledger', ...args }, as(null))) as Result).ledger as Result[];
+    const states = (rows: Result[]) => rows.map((row) => row.state).sort();
+    const full = await read({});
+    expect(states(full)).toEqual(['active', 'kept', 'removed', 'verified']);
+    for (const row of full)
+      expect(Object.keys(row)).toEqual(['id', 'kind', 'locator', 'host_id', 'purpose', 'step_key', 'server_ref', 'origin', 'state', 'keep', 'verification', 'created_by', 'revision', 'created_at', 'updated_at']);
+    expect(await read({ compact: false })).toEqual(full);
+    expect(await read({ state: 'open' })).toEqual(full.filter((row) => row.state === 'active' || row.state === 'removed'));
+    expect(states(await read({ state: 'kept' }))).toEqual(['kept']);
+    expect(await read({ state: 'active', compact: true })).toEqual([
+      { id: ids.active, kind: 'dir', locator: '/tmp/agents/x/active', host_id: 3, step_key: 'P1', state: 'active', revision: 1 },
+    ]);
+    // The compact form is enough to clear an entry.
+    const [removed] = await read({ state: 'removed', compact: true });
+    await write({ action: 'verify', entry: removed!.id, expected_revision: removed!.revision, evidence: 'ls → none' });
+    expect(states(await read({ state: 'open', compact: true }))).toEqual(['active']);
+    // Never ignored silently: another section refuses the options, the default one included.
+    for (const args of [{ state: 'open' }, { section: 'full', compact: true }, { section: 'decisions', state: 'open' }])
+      await rejects(plans.get({ plan: ack.slug, ...args }, as(null)), 'validation_failed');
+  });
+
   it('gates completion on every blocker class, then archives into the final snapshot in one command', async () => {
     const coordinator = agent();
     const ack = await create(coordinator, {
@@ -281,6 +315,9 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     const [final] = await query<{ snapshot: string; kind: string }>("SELECT snapshot, kind FROM plan_revisions WHERE plan_id = ? AND kind = 'final'", [ack.plan_id]);
     const frozen = JSON.parse(final!.snapshot) as Result;
     expect(frozen.ledger.map((row: Result) => [row.id, row.state])).toEqual([[entry.entry_id, 'kept']]);
+    // The ledger options read the frozen view too.
+    expect(await plans.get({ plan: ack.slug, section: 'ledger', state: 'open' }, as(null))).toMatchObject({ ledger: [] });
+    expect(await plans.get({ plan: ack.slug, section: 'ledger', state: 'kept', compact: true }, as(null))).toMatchObject({ ledger: [{ id: entry.entry_id, state: 'kept', revision: 2 }] });
     expect(frozen.steps.map((row: Result) => [row.stepKey, row.status])).toEqual([['S1', 'accepted'], ['S2', 'dropped']]);
     expect(frozen.handoffs.every((row: Result) => row.tokenHash === '')).toBe(true);
     expect(JSON.stringify(frozen)).not.toContain('Verbatim');
@@ -328,6 +365,119 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     expect(accepted).toMatchObject({ status: 'accepted', independence: 'declared' });
   });
 
+  // Feedback f8a34d49: a plan whose steps were never maintained closes in two calls, not two per step.
+  it('submits and reviews several steps in one call each, replayed under one request_id', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `several-${randomUUID().slice(0, 8)}`, decisions: [] });
+    const token = ack.coordinator_token as string;
+    const step = (key: string) => snapshot().table('planSteps').by('planId', ack.plan_id).find((row) => row.stepKey === key)!;
+    const submit = {
+      request_id: rid(), plan: ack.slug, action: 'claim', status: 'review',
+      steps: [
+        { step: 'P1', result: { summary: 'tables are in', shas: ['1111111'] } },
+        { step: 'P2', result: { summary: 'tools are in', shas: ['2222222'] }, force: true },
+        { step: 'P3', result: { summary: 'delivery is in', shas: ['3333333'] } },
+      ],
+    };
+    const dry = (await plans.step({ ...submit, dry_run: true }, as(coordinator))) as Result;
+    expect(dry).toMatchObject({ dry_run: true, object: 'steps', steps: [{ object_key: 'P1', status: 'review' }, { object_key: 'P2' }, { object_key: 'P3' }] });
+    expect(step('P1').status).toBe('pending');
+    const submitted = (await plans.step(submit, as(coordinator))) as Result;
+    expect(submitted).toMatchObject({ plan_id: ack.plan_id, revision: 1, object: 'steps', status: 'active', replayed: false });
+    expect(submitted.steps).toEqual(['P1', 'P2', 'P3'].map((key) => ({ object_key: key, object_revision: 2, status: 'review' })));
+    expect(JSON.stringify(submitted)).not.toContain('claim_token');
+    // Each result is its own step's and belongs to that step's claim.
+    expect(['P1', 'P2', 'P3'].map((key) => step(key).result)).toMatchObject([
+      { summary: 'tables are in', by: { token: { kind: 'claim', step_id: step('P1').id } } },
+      { summary: 'tools are in', by: { token: { kind: 'claim', step_id: step('P2').id } } },
+      { summary: 'delivery is in', by: { token: { kind: 'claim', step_id: step('P3').id } } },
+    ]);
+    const lines = (await query<{ text: string }>('SELECT text FROM plan_journal WHERE plan_id = ? ORDER BY seq', [ack.plan_id])).map((row) => row.text);
+    expect(lines).toHaveLength(8); // created, two per step, and the forced start of P2
+    expect(lines).toContain('forced start of P2 while waiting on P1');
+    expect(await plans.step(submit, as(coordinator))).toEqual({ ...submitted, replayed: true });
+    await rejects(plans.step({ ...submit, steps: submit.steps.slice(0, 2) }, as(coordinator)), 'command_id_conflict');
+
+    const review = {
+      request_id: rid(), plan: ack.slug, coordinator_token: token,
+      steps: [
+        { step: 'P1', expected_revision: 2, verdict: 'accept', evidence: 'migration read' },
+        { step: 'P2', expected_revision: 2, verdict: 'accept', evidence: 'tools/list read' },
+        { step: 'P3', expected_revision: 2, verdict: 'reject', evidence: 'no test', complaints: [{ text: 'add a test' }] },
+      ],
+    };
+    const reviewed = (await plans.review(review, as(coordinator))) as Result;
+    expect(reviewed).toMatchObject({ object: 'steps', replayed: false, revision: 1 });
+    expect(reviewed.steps).toEqual([
+      { object_key: 'P1', object_revision: 3, status: 'accepted', independence: 'declared', complaints: [] },
+      { object_key: 'P2', object_revision: 3, status: 'accepted', independence: 'declared', complaints: [] },
+      { object_key: 'P3', object_revision: 3, status: 'reopened', independence: 'declared', complaints: ['C-1'] },
+    ]);
+    expect(await plans.review(review, as(coordinator))).toEqual({ ...reviewed, replayed: true });
+    expect(await query("SELECT step_key, status, JSON_UNQUOTE(JSON_EXTRACT(acceptance, '$.evidence')) AS evidence FROM plan_steps WHERE plan_id = ? ORDER BY position", [ack.plan_id])).toEqual([
+      { step_key: 'P1', status: 'accepted', evidence: 'migration read' },
+      { step_key: 'P2', status: 'accepted', evidence: 'tools/list read' },
+      { step_key: 'P3', status: 'reopened', evidence: 'no test' },
+    ]);
+  });
+
+  it('writes nothing when one entry is refused, names it, and keeps every review rule per step', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, {
+      slug: `several-refused-${randomUUID().slice(0, 8)}`, decisions: [],
+      steps: [
+        { key: 'P1', title: 'One', goal: 'One' }, { key: 'P2', title: 'Two', goal: 'Two', depends_on: ['P1'] },
+        { key: 'P3', title: 'Three', goal: 'Three' }, { key: 'P4', title: 'Four', goal: 'Four', kind: 'credentials' },
+      ],
+    });
+    const token = ack.coordinator_token as string;
+    // The plan as SQL and owner RAM hold it, without the detach stamp of the synthetic coordinator.
+    const state = async () => ({
+      steps: await query('SELECT step_key, status, revision, claim_token_hash, result, acceptance FROM plan_steps WHERE plan_id = ? ORDER BY position', [ack.plan_id]),
+      journal: await query('SELECT seq, text FROM plan_journal WHERE plan_id = ? ORDER BY seq', [ack.plan_id]),
+      handoffs: await query('SELECT id, state FROM plan_handoffs WHERE plan_id = ?', [ack.plan_id]),
+      complaints: await query('SELECT id FROM plan_complaints WHERE plan_id = ?', [ack.plan_id]),
+      ram: snapshot().table('planSteps').by('planId', ack.plan_id).map((row) => `${row.stepKey} ${row.status} ${row.revision}`).sort(),
+      seq: snapshot().table('plans').get(ack.plan_id)!.journalSeq,
+    });
+    const refused = async (promise: () => Promise<unknown>, code: string, entry: { index: number; step_key: string }) => {
+      const before = await state();
+      const error = await rejects(promise(), code);
+      expect(error.extra?.entry).toEqual(entry);
+      expect((error as unknown as Error).message).toMatch(new RegExp(`^steps\\.${entry.index} \\(${entry.step_key}\\): `));
+      expect(await state()).toEqual(before);
+      return error;
+    };
+    const result = (summary: string) => ({ summary, shas: ['abcdef1'] });
+    const submit = (steps: Result[], extra: Result = {}) => ({ request_id: rid(), plan: ack.slug, action: 'claim', status: 'review', steps, ...extra });
+    // P2 waits on P1, which this call only brings to review: no weaker than two calls.
+    const waiting = submit([{ step: 'P1', result: result('one') }, { step: 'P2', result: result('two') }]);
+    const notReady = await refused(() => plans.step(waiting, as(coordinator)), 'plan_step_not_ready', { index: 1, step_key: 'P2' });
+    expect(notReady.extra).toMatchObject({ waiting_on: { steps: ['P1'], decisions: [] } });
+    expect((await refused(() => plans.step({ ...waiting, dry_run: true }, as(coordinator)), 'plan_step_not_ready', { index: 1, step_key: 'P2' })).extra).toEqual(notReady.extra);
+    await refused(() => plans.step(submit([{ step: 'P1', result: result('one') }, { step: 'P9', result: result('?') }]), as(coordinator)), 'plan_step_not_found', { index: 1, step_key: 'P9' });
+    await rejects(plans.step({ ...waiting, action: 'update' }, as(coordinator)), 'validation_failed');
+    // The refused request_id was not consumed. P3 is then submitted with the coordinator token itself.
+    await plans.step({ ...waiting, steps: [{ step: 'P1', result: result('one') }, { step: 'P2', result: result('two'), force: true }, { step: 'P4', result: result('four') }] }, as(coordinator));
+    const claim = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P3', action: 'claim' }, as(coordinator))) as Result;
+    await plans.step({ request_id: rid(), plan: ack.slug, step: 'P3', action: 'update', expected_revision: claim.object_revision, status: 'review', result: result('three'), coordinator_token: token }, as(coordinator));
+
+    const entry = (step: string, expected_revision = 2) => ({ step, expected_revision, verdict: 'accept', evidence: `${step} read` });
+    const review = (steps: Result[], extra: Result = { coordinator_token: token }) => ({ request_id: rid(), plan: ack.slug, steps, ...extra });
+    // The token that submitted a result cannot review it, whichever entries stand around it.
+    await refused(() => plans.review(review([entry('P1'), entry('P3', 3), entry('P2')]), as(coordinator)), 'plan_token_invalid', { index: 1, step_key: 'P3' });
+    await refused(() => plans.review(review([entry('P1'), entry('P4')]), as(coordinator)), 'plan_review_independence', { index: 1, step_key: 'P4' });
+    const stale = await refused(() => plans.review(review([{ ...entry('P1'), verdict: 'reject', complaints: [{ text: 'x' }] }, entry('P2', 7)]), as(coordinator)), 'plan_revision_conflict', { index: 1, step_key: 'P2' });
+    expect(stale.extra?.current).toEqual({ step_key: 'P2', status: 'review', revision: 2 });
+    // A review hand-off covers one step; a claim token never reviews.
+    const reviewer = (await plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'handoff', purpose: 'review', label: 'p1-review', coordinator_token: token }, as(coordinator))) as Result;
+    const before = await state();
+    await rejects(plans.review(review([entry('P1'), entry('P2')], { handoff_token: reviewer.handoff_token }), as(coordinator)), 'plan_token_required');
+    await rejects(plans.review(review([entry('P1')], { claim_token: claim.claim_token }), as(coordinator)), 'plan_token_required');
+    expect(await state()).toEqual(before);
+    expect(await plans.review(review([entry('P1'), entry('P2')]), as(coordinator))).toMatchObject({ steps: [{ status: 'accepted' }, { status: 'accepted' }] });
+  });
+
   it('revokes an earlier claim when the coordinator hands the reopened step to a subagent', async () => {
     const coordinator = agent();
     const helper = agent();
@@ -341,6 +491,74 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     await rejects(plans.step({ request_id: rid(), plan: ack.slug, step: 'P1', action: 'update', expected_revision: handoff.object_revision, branch: 'stale', claim_token: claim.claim_token }, as(helper)), 'plan_token_invalid');
     await rejects(plans.journal({ request_id: rid(), plan: ack.slug, text: 'stale', claim_token: claim.claim_token }, as(helper)), 'plan_token_invalid');
     expect(snapshot().table('planSteps').by('planId', ack.plan_id).find((step) => step.stepKey === 'P1')).toMatchObject({ assigneeAddressId: null, claimTokenHash: null, status: 'in_progress' });
+  });
+
+  // Feedback 8fb41403: the submitting token ends with the submission, so a refused
+  // correction names reject and claim, never plan_coordinate.
+  it('says how to correct a result in review instead of sending the coordinator to plan_coordinate', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `correct-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const base = () => ({ request_id: rid(), plan: ack.slug, step: 'P1' });
+    const result = (summary: string) => ({ summary, shas: ['abcdef1'] });
+    const current = () => snapshot().table('planSteps').by('planId', ack.plan_id).find((step) => step.stepKey === 'P1')!;
+    const submitted = (await plans.step({ ...base(), action: 'claim', status: 'review', result: result('wrong') }, as(coordinator))) as Result;
+    const { claim_token } = submitted;
+    const correction = { action: 'update', expected_revision: submitted.object_revision, status: 'review', result: result('right') };
+
+    // Every write that takes the ended token gets the same answer, dry or real.
+    for (const refused of [
+      () => plans.step({ ...base(), ...correction, claim_token }, as(coordinator)),
+      () => plans.step({ ...base(), ...correction, claim_token, dry_run: true }, as(coordinator)),
+      () => plans.step({ ...base(), action: 'release', expected_revision: submitted.object_revision, claim_token }, as(coordinator)),
+      () => plans.check({ ...base(), name: 'unit', outcome: 'pass', ran_at: 'now', claim_token }, as(coordinator)),
+      () => plans.journal({ request_id: rid(), plan: ack.slug, text: 'x', claim_token }, as(coordinator)),
+      () => plans.ledger({ request_id: rid(), plan: ack.slug, action: 'add', kind: 'dir', locator: '/x', purpose: 'p', claim_token }, as(coordinator)),
+    ]) {
+      const error = await rejects(refused(), 'plan_step_in_review');
+      expect(error.extra).toMatchObject({ current: { step_key: 'P1', status: 'review', revision: submitted.object_revision }, next_step: expect.stringMatching(/verdict=reject.*action=claim/) });
+      expect(error.extra!.next_step).not.toContain('plan_coordinate');
+    }
+    // Another address learns nothing from a claim token that is not its own.
+    await rejects(plans.step({ ...base(), ...correction, claim_token }, as(agent())), 'plan_token_invalid');
+    // The coordinator token holds, but it cannot replace the result under the reviewer either.
+    for (const refused of [
+      () => plans.step({ ...base(), ...correction, coordinator_token: token }, as(coordinator)),
+      () => plans.step({ ...base(), action: 'claim', status: 'review', result: result('right') }, as(coordinator)),
+      () => plans.step({ ...base(), action: 'handoff', label: 'redo', coordinator_token: token }, as(coordinator)),
+    ])
+      expect((await rejects(refused(), 'plan_transition_invalid')).extra).toMatchObject({ from: 'review', next_step: expect.stringContaining('verdict=reject') });
+    expect(current()).toMatchObject({ status: 'review', revision: submitted.object_revision, result: { summary: 'wrong' } });
+
+    // The way it names works, and the submitting token never becomes a reviewer.
+    const self = await rejects(plans.review({ ...base(), expected_revision: submitted.object_revision, verdict: 'reject', evidence: 'x', claim_token }, as(coordinator)), 'plan_token_invalid');
+    expect(self.extra!.next_step).toContain('purpose=review');
+    await plans.review({ ...base(), expected_revision: submitted.object_revision, verdict: 'reject', evidence: 'a false statement', coordinator_token: token }, as(coordinator));
+    expect(await plans.step({ ...base(), action: 'claim', status: 'review', result: result('right') }, as(coordinator))).toMatchObject({ status: 'review' });
+    expect(current()).toMatchObject({ result: { summary: 'right' } });
+  });
+
+  it('names the same way to a reported hand-off, and a review hand-off for a result of the coordinator token', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `correct-sub-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const base = () => ({ request_id: rid(), plan: ack.slug, step: 'P1' });
+    const handoff = async (extra: Result) => (await plans.step({ ...base(), action: 'handoff', coordinator_token: token, ...extra }, as(coordinator))) as Result;
+    const submit = async (revision: number, credential: Result) => (await plans.step({ ...base(), action: 'update', expected_revision: revision, status: 'review', result: { summary: 'r', shas: ['abcdef1'] }, ...credential }, as(coordinator))) as Result;
+    const work = await handoff({ label: 'one' });
+    const first = await submit(work.object_revision, { handoff_token: work.handoff_token });
+    await rejects(submit(first.object_revision, { handoff_token: work.handoff_token }), 'plan_step_in_review');
+    const rejected = (await plans.review({ ...base(), expected_revision: first.object_revision, verdict: 'reject', evidence: 'wrong', coordinator_token: token }, as(coordinator))) as Result;
+    // Out of review the ended token is just an ended token again.
+    await rejects(submit(rejected.object_revision, { handoff_token: work.handoff_token }), 'plan_token_invalid');
+
+    const again = await handoff({ label: 'two' });
+    const second = await submit(again.object_revision, { coordinator_token: token });
+    const reject = { ...base(), expected_revision: second.object_revision, verdict: 'reject', evidence: 'wrong' };
+    const own = await rejects(plans.review({ ...reject, coordinator_token: token }, as(coordinator)), 'plan_token_invalid');
+    expect(own.extra!.next_step).toContain('purpose=review');
+    const reviewer = await handoff({ label: 'reviewer', purpose: 'review' });
+    expect(await plans.review({ ...reject, request_id: rid(), handoff_token: reviewer.handoff_token }, as(coordinator))).toMatchObject({ status: 'reopened' });
   });
 
   it('shows the verbatim order only to participants (D18)', async () => {

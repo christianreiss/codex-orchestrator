@@ -80,13 +80,13 @@ still holds a role in an open plan.
 | --- | --- |
 | `plan_list` | Plans with your role, `standing`, current step and decisions waiting on the operator; `mine`, `state`, `project_slug`. |
 | `plan_next` | Where am I: the `PLAN/1` brief, ready and blocked steps, whether the coordinator is connected. Read-only; after compaction, resume, switch or wake. With two or more roles it also lists server resources not recorded in a ledger. |
-| `plan_get` | Read a section: `brief`, `base`, `start`, `target`, `steps`, `step`, `decisions`, `complaints`, `ledger`, `handoffs`, `journal`, `checks`, `full`. `revision` reads a snapshot. The verbatim order only reaches participants (below). |
+| `plan_get` | Read a section: `brief`, `base`, `start`, `target`, `steps`, `step`, `decisions`, `complaints`, `ledger`, `handoffs`, `journal`, `checks`, `full`. `ledger` takes `state` and `compact` (below). `revision` reads a snapshot. The verbatim order only reaches participants (below). |
 | `plan_create` | Create a plan from an order; you become coordinator. |
 | `plan_update` | Coordinator: patch structure, add or patch steps, assess criteria, pause or activate. |
 | `plan_coordinate` | Take or renew coordination and get a new coordinator token. |
-| `plan_step` | `claim`, `handoff`, `update` (status, result, branch, worktree, links), `release`. |
+| `plan_step` | `claim`, `handoff`, `update` (status, result, branch, worktree, links), `release`. `steps` submits several at once (*Several steps in one call*). |
 | `plan_check` | Record one check run for a step. Append-only. |
-| `plan_review` | Accept or reject a step in review. |
+| `plan_review` | Accept or reject a step in review, or several with `steps`. |
 | `plan_complaint` | `open`, `resolve`, `reject`. |
 | `plan_decision` | `open`, `ask`, `decide`, `record_answer`, `withdraw`. |
 | `plan_ledger` | `add`, `mark_removed`, `verify`, `keep`. |
@@ -129,6 +129,14 @@ SHA-256 only.
   coordinator token then accepts it with `plan_review` (independence
   `declared`). Self-review stays impossible: the result belongs to the claim
   token, and `require_proven_review` still demands a different address.
+- **Correcting a result in review.** A submitted result is what the reviewer
+  judges, so no token can change it, and the work or claim token of the step
+  ended with the submission. The coordinator calls `plan_review` with
+  `verdict: reject`, then `claim` with `status: review` and the corrected
+  `result` (or a new `handoff`). A write with the ended token answers
+  `plan_step_in_review` with this way in `next_step` and the step's revision in
+  `current`; `plan_review` with it stays `plan_token_invalid`. A result the
+  coordinator token itself submitted needs a review hand-off for the rejection.
 - **Rotation.** `plan_coordinate` by the same address (the compaction case)
   rotates only the coordinator token; running hand-offs keep writing. Another
   address takes over only from a coordinator whose session ended or that has
@@ -139,6 +147,33 @@ SHA-256 only.
   `plan_coordinate` itself, becomes coordinator. The rotation is journaled and
   the old token stops at once. Fences prevent accidents, not a hostile process;
   the ledger cannot be deleted by anyone either way.
+
+### Several steps in one call
+
+The steps of a plan nobody maintained close in two calls instead of two per
+step. Both take `steps` (1 to 25 entries, each step once) in place of the
+per-step fields; a per-step field beside `steps` is `validation_failed`.
+
+- **Submit:** `plan_step {action: claim, status: review, steps: [{step, result,
+  force?}]}`. Every entry claims its step and submits its own result. An entry
+  that waits on another one of the same call still needs `force: true`, because
+  that step is in review and not accepted. The answer carries no claim tokens: a
+  step in review takes none. `handoff`, `update` and `release` stay one step per
+  call.
+- **Review:** `plan_review {coordinator_token, steps: [{step, expected_revision,
+  verdict, evidence, complaints?}]}`. Every entry has its own evidence. A review
+  hand-off covers one step, so only the coordinator token reviews several.
+
+Each entry runs the single-step command, in order, inside one owner command, so
+no rule is weaker: readiness, `require_proven_review`, and the token that
+submitted a result never reviews it. **All or nothing:** the first entry that is
+refused ends the call with its usual code, a message that starts with
+`steps.<index> (<step>):` and `entry: {index, step_key}`; nothing is written and
+the `request_id` stays free. The answer is one acknowledgement with `object:
+steps`, `status` of the plan and `steps: [{object_key, object_revision, status,
+independence?, complaints?}]`; the `object_revision` of a submit is the
+`expected_revision` of its review. A separate assignee with several steps
+reopened by one call gets one notice.
 
 ### Writes: `request_id`, `expected_revision`, `dry_run`
 
@@ -153,10 +188,19 @@ SHA-256 only.
   `steps_patch` each step's revision, and `plan_step update`, `plan_review`,
   `plan_decision`, `plan_complaint` and `plan_ledger` the object's own.
   Appends (journal, check, ledger `add`) take none, so parallel subagents on
-  different steps never conflict. Ledger `mark_removed`, `verify` and `keep`
+  different steps never conflict. A `plan_review` with `steps` has no revision of
+  its own: each entry carries its step's, and a review does not move the plan's.
+  Ledger `mark_removed`, `verify` and `keep`
   take the entry's revision (`plan_get` section `ledger`); a server entry that
   the auto-ledger verified has moved on, so a stale revision conflicts. A
   stale revision is `409 plan_revision_conflict` with `current`.
+- `plan_get` section `ledger` returns every entry in full, finished ones too.
+  `state` keeps one state (`active`, `removed`, `verified`, `kept`) or `open`:
+  `active` and `removed`, what still blocks `plan_complete`.
+  `compact: true` returns only `id`, `kind`, `locator`, `host_id`, `step_key`,
+  `state` and `revision` per entry, which is what `mark_removed`, `verify` and
+  `keep` need. Both work on completed plans and are refused with any other
+  section (`validation_failed`).
 - `dry_run: true` runs the same validation and authority checks without writing
   and without consuming the `request_id`.
 - Acknowledgements are compact: `plan_id`, `slug`, `revision`, `object`,
@@ -165,7 +209,8 @@ SHA-256 only.
 
 Other codes: `plans_disabled` (503, creating while the module is off),
 `plan_not_found`, `plan_token_required` and `plan_token_invalid` (403),
-`plan_transition_invalid`, `plan_step_not_ready`, `plan_review_independence`,
+`plan_transition_invalid`, `plan_step_not_ready`, `plan_step_in_review`,
+`plan_review_independence`,
 `plan_ledger_no_delete` (400), `plan_incomplete` (with blockers),
 `plan_project_required`, `plan_question_unavailable`, `plan_decision_asked`,
 `plan_coordinator_active`, `plan_coordinator_assigned`, `plan_slug_taken`,
@@ -380,7 +425,8 @@ into a plan it leaves open, because every write would restart the three days.
   8,000; changelog body: 16,000.
 - Counts per call: steps 200 at creation and 100 per update, decisions 200,
   options 26 per decision, criteria 50, rules lists 50, `ask` 25 decisions per
-  call, `plan_list` 50 per page, `plan_get` 100.
+  call, `steps` in `plan_step` and `plan_review` 25, `plan_list` 50 per page,
+  `plan_get` 100.
 - Owner state has the usual per-table row budget; only open plans count (above).
 - `request_id`: 8 to 64 characters. Receipts replay for 14 days.
 - **`plans_enabled`** (a fleet setting, default **off**) is read through the

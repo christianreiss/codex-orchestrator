@@ -1412,8 +1412,8 @@ account); an account whose login must be renewed is skipped (`docs/interface-api
 Supported endpoints are chat completions, responses, legacy completions, and
 model list/retrieve. Embeddings are unsupported. The CLI transport accepts text,
 model selection, and system instructions. Client tools run through the gateway tool
-protocol and streams are synthesized from the finished answer, as on every emulated
-backend. Server tools such as web search, sampling, stop sequences, output-token caps,
+protocol, as on every emulated backend, and streams are synthesized from the finished
+answer. Server tools such as web search, sampling, stop sequences, output-token caps,
 and image inputs are rejected with explicit 400 errors. Native `text`, `stopReason`, and optional `usage` are parsed; `end_turn`
 maps to `stop`, `max_tokens` to `length`, and `refusal` to `content_filter`.
 Responses cut short by the native token limit report `status:incomplete`; cache and reasoning details are returned only when native accounting supplies them. Missing or incomplete usage remains unknown; unavailable subscription quota
@@ -1451,6 +1451,9 @@ Both tools' receipts echo the recorded outcome as top-level `task_result` (`stat
 `stored_at`); a reply's `message.task_result_status` is the reply row's and stays null. A later
 `agent_task_result` for work this process already finished returns `already_recorded` for the same
 result and `agent_task_result_conflict` for a different one (see `interface-api.md`).
+Canceling a request tells the session working on it during its turn (`WORK-CANCELED/1`). A reply
+after that fails with `conversation_canceled:` and says who canceled, when and why, that the reply
+was neither stored nor delivered, and which outcome is recorded.
 Native background final output is one JSON object with `content` and `task_result`.
 Missing/invalid reports, listening and successful process exit never imply task success.
 These are agent-reported outcomes, not independent verification.
@@ -1575,6 +1578,8 @@ A dedicated `memory-v2/global/topics/cxx-memory-routing.md` keeps the reminder a
 source material for regenerated v2 indices. Existing runtime directory links expose
 both memory trees inside the access-only session home. No authentication material or
 memory facts are added to these files; neither native memory switch is enabled.
+Reminder and served Memory section say that the operator's rule wins over a runtime prompt to save
+facts there, and what existing notes are still for (*Which memory instruction wins* in the link below).
 
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
 documented in [interface-api.md](interface-api.md#native-memory-reminders).
@@ -2823,7 +2828,9 @@ with `agent_task_result`. Lost responses never trigger work replay.
 Receiver health distinguishes transport `ready` from `immediate_admission`:
 `available` means budget remains (other native and receipt gates still apply),
 `budget_exhausted` means the conservative busy-spell slot is spent or awaits a
-proven idle boundary, `unsupported` means no negotiated native insertion, and
+proven idle boundary, `coordination_only` means the slot is spent and only
+[later coordination](agent-messaging-timing.md#later-coordination-of-a-busy-turn) can
+still be inserted, `unsupported` means no negotiated native insertion, and
 `after_turn_only` describes Kimi's hook lane. Check `immediate_next_action`.
 During active work, `agent_wait(conversation_id)` reads known-conversation
 coordination without finishing the accepted task. Otherwise yield at a natural

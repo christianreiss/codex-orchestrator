@@ -113,9 +113,7 @@ export function createOwnerProviderMaintenance(
       if (!q || q.unlimited || !['enabled', 'paused'].includes(q.account_state)) return { observed: true };
       const poolFor = async (warnPercent: number) => {
         try {
-          // A session whose scope runs Claude Mythos is advised CVP-verified targets only.
-          const mythos = await switches.leaseRequiresMythos(session.hostId, session.engine as Engine, session.providerSessionId);
-          const view = await switches.poolView(session.engine as Engine, q.account_id, warnPercent, null, undefined, null, mythos);
+          const view = await switches.sessionPoolView(session.hostId, session.engine as Engine, session.providerSessionId, q.account_id, warnPercent);
           return view.accounts.length > 1 ? view.recommendation : null;
         } catch {
           return null;

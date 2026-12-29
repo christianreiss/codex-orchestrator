@@ -139,6 +139,12 @@ function record(raw: unknown): ActivityRecord | null {
   return typeof value.sequence === 'number' && typeof value.expires_at === 'string' ? value : null;
 }
 
+/** When the turn that the newest report shows running began; null without a running turn. */
+export function runningTurnSince(activity: unknown): string | null {
+  const value = record(activity);
+  return value && busyState(value.state, value.turn_proof) ? (value.turn_started_at ?? null) : null;
+}
+
 /** Pure reducer. The owner supplies exact connection authority; legacy callers
  * retain heartbeat freshness. Duplicate receipts never extend expiry. */
 export function acceptActivity(

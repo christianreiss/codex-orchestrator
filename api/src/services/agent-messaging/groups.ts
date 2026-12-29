@@ -42,7 +42,7 @@ import {
 } from './normalize.js';
 import type { AgentMessagingDb } from './types.js';
 import { ownedWorkflowRunGroup } from '../workflow-run-group.js';
-import { queuePolicy, deliveryTimingReceipt, receivesImmediately } from './smart-queue.js';
+import { queuePolicy, targetTimingReceipt } from './smart-queue.js';
 import { newQueuedMessage } from './views.js';
 import { sha256Hex } from '../../security/hash.js';
 import {
@@ -388,18 +388,10 @@ export class AgentMessagingGroups {
   }
 
   private async timingReceipts(receipts: Receipts, timing: 'immediate' | 'after_turn') {
-    const snapshot = this.snapshot();
-    const deliveries = await Promise.all(receipts.deliveries.map(async delivery => {
-      let capable = false;
-      if (timing === 'immediate') {
-        const address = snapshot.addresses.get(delivery.address_id);
-        if (address?.currentSessionId) {
-          const session = snapshot.sessions.get(address.currentSessionId);
-          capable = !!session && receivesImmediately(address.engine, session.receiver);
-        }
-      }
-      return { ...delivery, ...deliveryTimingReceipt(timing, capable) };
-    }));
+    const snapshot = this.snapshot(), runtime = ownerRuntimeFor(this.core.db);
+    const deliveries = receipts.deliveries.map(delivery => ({ ...delivery,
+      ...targetTimingReceipt(snapshot, snapshot.addresses.get(delivery.address_id), timing,
+        { runtime, message: snapshot.messages.get(delivery.message_id) }) }));
     return { ...receipts, deliveries };
   }
   private async publish(

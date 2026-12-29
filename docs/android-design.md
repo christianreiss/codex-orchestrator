@@ -240,7 +240,7 @@ The parts of each page, top to bottom, as on the console:
 | Agents | search and filter · Needs you · Working · Ready · Recent (folded) |
 | A chat | bar with face, name and what it does now, info button, menu · timeline · the open question above the field · the field |
 | A new chat | the button of the list · a greeting, one line for a project or a temporary chat · the field with plus, model, microphone and Talk |
-| A conversation of Iris Chat | the button of the list, title, New chat, menu · question at the right, answer over the whole width with what the model did as quiet lines · one status line only when something is not as usual · the field |
+| A conversation of Iris Chat | the button of the list, title, New chat, menu · question at the right, answer over the whole width with what the model did as quiet lines · one status line only when something is not as usual · the field · while older messages are read, a round button at the right leads back to the end |
 | Talking with Iris Chat | the model, small · one shape that listens, thinks or speaks, and the word for it · what was understood, what is being said · cards and documents of the talk · Mute and Interrupt, below them End over the whole width, which never moves |
 | The list of Iris Chat | search · New chat · projects · pinned, today, earlier · at its foot Scheduled, Archived, Chat settings |
 | A document, a file | title and kind, edit, menu · **Preview** and **Source**, the version · the document over the whole page, nothing around it |

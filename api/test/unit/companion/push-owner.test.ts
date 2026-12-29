@@ -5,6 +5,8 @@ import { fcmAndroidOptions } from '../../../src/services/companion/fcm.js';
 import { notificationKind } from '../../../src/services/companion/summary.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { agentEvents, companionDevices } from '../../../src/db/schema.js';
+import { observeAdmissionInterest } from '../../../src/control-plane/state/admission-interest.js';
+import { ownerRuntimeFor } from '../../../src/control-plane/state/runtime.js';
 import { ownerWorkerFixture } from '../../helpers/owner-worker.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
@@ -28,6 +30,7 @@ interface Opts {
   prompt?: Record<string, unknown>;
   notice?: Record<string, unknown>;
   follows?: boolean;
+  settings?: Record<string, string>;
 }
 function job(over: Record<string, unknown>) {
   return { id: JOB, deviceId: 'device', state: 'sent', attempts: 1, createdAt: ago(120), nextAttemptAt: ago(120), expiresAt: '2026-11-29T11:00:00.000Z', targetId: SESSION, ...over };
@@ -46,6 +49,7 @@ function seed(o: Opts = {}): StateSeed {
     versions: [
       { name: 'agent_portal_enabled', version: '1', updatedAt: NOW },
       { name: 'owner_portal_event_id', version: '0', updatedAt: NOW },
+      ...Object.entries(o.settings ?? {}).map(([name, version]) => ({ name, version, updatedAt: NOW })),
     ],
   } as unknown as StateSeed;
 }
@@ -134,6 +138,22 @@ describe('resolved pushes (S4.1)', () => {
     expect(await keys({ protocol: 2, jobs: [{ ...approvalJob, state: 'canceled' }], ...resolved })).toEqual([]);
     const done = job({ id: '55555555-5555-4555-8555-555555555555', kind: 'resolved', sourceKey: 'resolved:approval:7', targetId: '3' });
     expect(await keys({ protocol: 2, jobs: [approvalJob, done], ...resolved })).toEqual([]);
+  });
+  it('leaves the notification of a request alone while its host still waits, whatever the stored row says', async () => {
+    const h = await harness({ protocol: 2, jobs: [approvalJob], request: { requestedAt: ago(90), updatedAt: ago(90) } });
+    const resolved = () => h.push.obligations(h.snapshot()).filter((w) => w.key.startsWith('resolved:'));
+    observeAdmissionInterest(ownerRuntimeFor(h.f.db), 7);
+    expect(resolved()).toEqual([]);
+    vi.setSystemTime(Date.parse(NOW) + 31_000);
+    expect(resolved()).toHaveLength(1);
+    await h.f.close();
+  });
+  it('pushes a waiting request whether or not the fleet window is open (a rescue medium asks all the same)', async () => {
+    for (const settings of [undefined, { insecure_fleet_window_until: '2026-11-29T12:00:00.000Z' }]) {
+      const h = await harness({ settings });
+      expect(h.push.obligations(h.snapshot()).map((w) => w.key)).toContain('approval:device:7');
+      await h.f.close();
+    }
   });
   it('covers answered or removed prompts and resolved notices', async () => {
     const promptJob = job({ kind: 'reply', sourceKey: 'event:42' });

@@ -110,7 +110,7 @@ class RoomDeliveryTest {
         assertEquals(listOf("a", "z"), some.arr("recipients")!!.strings())
         assertNull("ask_all and recipients never appear together", some["ask_all"])
         assertEquals("e1", some.str("reply_to"))
-        assertNull("after the turn is the default and never written", all["delivery_timing"])
+        assertNull("left to the server", all["delivery_timing"])
     }
 
     @Test fun deliverNowIsWrittenOnlyWhenSomeoneIsAsked() {

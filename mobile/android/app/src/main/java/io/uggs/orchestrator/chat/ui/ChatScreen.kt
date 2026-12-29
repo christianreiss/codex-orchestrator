@@ -290,8 +290,9 @@ private fun Conversation(ui: ChatUi, rows: List<ChatRow>, vm: ChatViewModel, con
                 }
             }
         }
+        // At the right, because what a card asks is decided at the left.
         if (!atEnd && !follow) SmallFloatingActionButton(
-            { follow = true; onShown(); scope.launch { toEnd() } }, Modifier.align(Alignment.BottomCenter).padding(Space.s3).size(Size.TouchMin).testTag("chat-to-end"), shape = AppShape.Pill,
+            { follow = true; onShown(); scope.launch { toEnd() } }, Modifier.align(Alignment.BottomEnd).padding(horizontal = Layout.gutter, vertical = Space.s3).size(Size.TouchMin).testTag("chat-to-end"), shape = AppShape.Pill,
             containerColor = AppTheme.status.control, contentColor = MaterialTheme.colorScheme.onSurface,
         ) { Icon(AppIcons.ToEnd, stringResource(R.string.ichat_to_end), Modifier.size(Size.IconSmall)) }
     }

@@ -228,8 +228,9 @@ sessions switch accounts live, at once and also mid-turn (the wrapper rewrites t
 login and Claude Code re-reads it before every model request; a request in flight finishes on the old
 one); a wrapper without mid-turn switching waits for a turn boundary, which the server can make
 by pausing a scope's sessions at their hooks (policy `pause`, off by default); quota warnings and
-`quota_get` name the other accounts and only advise pausing when the whole pool is at
-its limit. See `docs/interface-api.md` → *Claude multiple accounts and live switching*.
+`quota_get` give the same pool advice: what moves the session, or why no other account can
+take it. They only advise pausing in that second case.
+See `docs/interface-api.md` → *Claude multiple accounts and live switching*.
 A new `clx run` can repair a stale local account ID while another session is open by
 confirming that Claude already holds the exact credentials for the assigned account.
 A host that loses a refresh race to another host of the same account (Claude Code blanks
@@ -644,6 +645,7 @@ notice and retry; unavailable data is never presented as zero usage or a healthy
 
 1) **Provision a host (admin)**
    - `POST /admin/hosts/register` creates or rotates a host, hashes + encrypts the API key, and mints a single-use installer token. With `create_only: true` (the console always sends it) a name already registered, compared without case or a trailing dot, is refused with 409 `host_fqdn_conflict` instead of rotated, and so is the name of a server-internal host (advisor, external clients) without it; replacing a key is `POST /admin/hosts/{id}/rotate-key` with the host's name typed back as confirmation. Optional `vip=true` marks the host as VIP immediately (quota hard-fail disabled). Insecure hosts get a provisioning window (default 30 minutes, or `duration_minutes` from register when provided); secure hosts expect long-lived local auth. The returned installer metadata includes `mode`/`label` so callers know which combination of Codex, Claude, Grok and Kimi the command will install. `POST /admin/hosts/quick-register` is the throwaway path: it auto-generates a short `tmp-*` host, marks it insecure + temporary, and returns the same installer metadata.
+   - `POST /admin/hosts/{id}/rescue-identity` gives a rescue media host what its medium carries, `{host, base_url, token}`, without exposing the host API key the token derives from; renewing that key revokes every copy ([Rescue media](interface-api.md#rescue-media)).
    - `GET /install/{token}` emits a credential-free launcher that preflights `python3`, `curl` and a writable bin root without consuming the token, then claims the installer with `POST /install/{token}`. The claim emits a POSIX shell script that fetches every enabled signed config first, refuses a multi-engine install unless wrapper version/SHA metadata is identical, downloads one `cxx`, atomically replaces legacy regular wrappers with relative enabled aliases, prepares Node.js/npm best-effort when Claude is requested (without them the Claude CLI installs from the registry's native platform package), and bootstraps each matching CLI. The compact setup view ends in `READY` only when all requested components verify (an engine suspended fleet-wide is reported as skipped, not failed); partial installs end in `INCOMPLETE` with a non-zero exit and direct retry commands. Tokens expire after a TTL fixed at 1800s in the API and are marked used by the claim, so a failed prerequisite check leaves them usable. Claiming never changes the host's IP binding; when the binding would refuse the claiming address, the installer names that address (never the bound ones) after its header and under its result, with both remedies (Release IP binding, roaming), and the host page's install dialog shows the binding with the same two controls.
 
 2) **Every `/auth` call**
@@ -1295,6 +1297,9 @@ Both tools' receipts echo the recorded outcome as top-level `task_result` (`stat
 `stored_at`); a reply's `message.task_result_status` is the reply row's and stays null. A later
 `agent_task_result` for work this process already finished returns `already_recorded` for the same
 result and `agent_task_result_conflict` for a different one (see `interface-api.md`).
+Canceling a request tells the session working on it during its turn (`WORK-CANCELED/1`). A reply
+after that fails with `conversation_canceled:` and says who canceled, when and why, that the reply
+was neither stored nor delivered, and which outcome is recorded.
 Native background final output is one JSON object with `content` and `task_result`.
 Missing/invalid reports, listening and successful process exit never imply task success.
 These are agent-reported outcomes, not independent verification.
@@ -1471,7 +1476,9 @@ Managed startup, sync and content cron prepend a short central-MCP reminder to
 native Codex, Claude and Grok memory entrypoints and Kimi's global `AGENTS.md`, preserving local notes and
 native memory switches. Claude reads central memory through MCP tools; its
 built-in auto-memory remains file-based, and the local block is a routing
-reminder rather than a central-memory mirror. Claude custom paths are tracked for later cleanup;
+reminder rather than a central-memory mirror. Where the runtime's own prompt says to save facts in
+local files, the served Memory section and the reminder say that the operator's rule wins: no new
+notes there, existing ones may be read, verified and corrected. Claude custom paths are tracked for later cleanup;
 Grok v2 also receives a durable topic exposed in its isolated runtime.
 The reminder follows effective MCP availability, survives outages, and is
 removed on explicit host trust loss. See [the bootstrap contract and ownership
@@ -2234,6 +2241,8 @@ local receipt state is absent, with server ownership and lease checks intact.
 Receiver `ready` describes transport. Its `immediate_admission` and
 `immediate_next_action` disclose the one-slot busy-spell limit and the
 `agent_wait(conversation_id)` catch-up path without completing accepted work.
+Coordination, and what the fleet owner writes in a room, still reaches a long turn
+whose slot is spent: at most once a minute, bundled (Kimi: after the turn).
 See [delivery timing](agent-messaging-timing.md) for engine limitations.
 
-RescueBake uses media-scoped identities and individual host approval windows for native disaster-recovery sessions. See [Rescue media](interface-api.md#rescue-media).
+RescueBake uses media-scoped identities and individual host approval windows for native disaster-recovery sessions. A medium that starts while its window is closed raises an access request, and allowing it opens the window for eight hours. See [Rescue media](interface-api.md#rescue-media).

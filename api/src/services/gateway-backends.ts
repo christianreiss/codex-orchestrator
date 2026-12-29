@@ -418,9 +418,10 @@ export function anthropicModelObject(info: GatewayModelInfo): { id: string } & R
 
 /**
  * Request-level controls, checked before any credential is touched. `stream`
- * only has to be a boolean: no CLI streams to the gateway, so it writes the
- * SSE itself from the finished answer on every backend. Grok and Kimi refuse
- * `tools` and `top_k` here; the other backends refuse theirs in the adapter.
+ * only has to be a boolean: every backend answers it, live where the runner
+ * hands text on (`canStreamLive`), otherwise with SSE written from the finished
+ * answer. Grok and Kimi refuse `tools` and `top_k` here; the other backends
+ * refuse theirs in the adapter.
  */
 export function assertBackendRequestControls(
   engine: Engine,

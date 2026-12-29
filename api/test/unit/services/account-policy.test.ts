@@ -136,6 +136,16 @@ describe('pool-aware quota recommendation', () => {
     expect(r.message).not.toMatch(/ICS 49%/);
   });
 
+  it('calls only full accounts full: one with room that cannot take the session is named as that', () => {
+    const paused = view(3, 10, false), blank = view(4, null, false);
+    const r = poolRecommendation(policy(), view(1, 99), [view(1, 99), view(2, 97), paused, blank], 85, 95, true, null);
+    expect(r).toMatchObject({ action: 'pause', account_id: null });
+    expect(r.message).toBe('Account acct1 is at 99%; no other account can take this session. At their limit: acct2 97%. Not usable for this session: acct3 10%, acct4 no reading.');
+    const held = { ...view(5, 49, false), unproven: true, proofGap: 'access_expired' };
+    const both = poolRecommendation(policy(), view(1, 99), [view(1, 99), view(2, 97), paused, held], 85, 95, true, null);
+    expect(both.message).toMatch(/acct5 has room \(49%\).* At their limit: acct2 97%\. Not usable for this session: acct3 10%\.$/);
+  });
+
   it('an unproven account that is itself full still reads as at its limit', () => {
     const full = { ...view(3, 99, false), unproven: true, proofGap: 'check_stale' };
     const r = poolRecommendation(policy(), view(1, 99), [view(1, 99), view(2, 97), full], 85, 95, true, null);

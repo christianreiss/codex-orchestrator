@@ -94,8 +94,8 @@ private data class LocalState(
     val text: String = "",
     val replyTo: MessageKey? = null,
     val recipients: RoomRecipients = RoomRecipients.Share,
-    /** Rooms: "Deliver during the current turn", kept for this room until changed. */
-    val immediate: Boolean = false,
+    /** Rooms: "Deliver during the current turn" as chosen here, kept for this room until changed; null: the fleet owner's is on, everybody else's off. */
+    val immediate: Boolean? = null,
     /** Prompts answered here; the bar hides them until the snapshot drops them. */
     val answered: Set<String> = emptySet(),
     val answerBusy: Boolean = false,
@@ -464,7 +464,7 @@ class ConversationViewModel(
             text = l.text, replyTo = l.replyTo, replyPreview = (l.replyTo as? MessageKey.RoomEvent)?.let { roomQuote(byId[it.id], it.id) },
             block = roomComposerBlock(room, caps), uploads = s.uploads,
             recipients = recipients, recipientsWarning = nobodyAddressedOnline(l.recipients, members),
-            immediate = l.immediate, timingAvailable = session.rooms.protocols.sendTiming,
+            immediate = now(l), timingAvailable = session.rooms.protocols.sendTiming,
             dictation = DictationUi(s.availability, l.dictation, l.recordingSince, l.clips),
         )
         val newestKey = withDivider.lastOrNull { it is ConversationRow.Bubble && !it.own }?.key
@@ -559,6 +559,7 @@ class ConversationViewModel(
     fun replyTo(key: MessageKey?) = local.update { it.copy(replyTo = key) }
     fun setRecipients(recipients: RoomRecipients) = local.update { it.copy(recipients = recipients) }
     fun setImmediate(on: Boolean) = local.update { it.copy(immediate = on) }
+    private fun now(state: LocalState): Boolean = state.immediate ?: session.rooms.protocols.owner
 
     /** Sends the composer; while a question takes typed answers, the text answers it. True when something went out. */
     fun send(): Boolean {
@@ -588,7 +589,7 @@ class ConversationViewModel(
                     } else session.transcripts.send(target.sessionId, text, ids, quoted)
                     session.outbox.setDraft(target.key, local.value.text, null)
                 }
-                is ConversationTarget.Room -> session.rooms.send(target.roomId, text, ids, local.value.recipients, (reply as? MessageKey.RoomEvent)?.id, local.value.immediate)
+                is ConversationTarget.Room -> session.rooms.send(target.roomId, text, ids, local.value.recipients, (reply as? MessageKey.RoomEvent)?.id, now(local.value))
             }
         }
         return true

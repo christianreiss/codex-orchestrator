@@ -397,8 +397,9 @@ Admin routes:
   behave as before under both modes.
 - `hosts.security_transition` joined that list on 2026-12-14 so that turning a
   host's VIP flag on (`POST /admin/hosts/{id}/vip`, a `hosts.manage` route)
-  can raise its floor to it from the handler. Its four own routes are all in
-  the legacy set, so they behave as before.
+  can raise its floor to it from the handler. The four routes it had before the
+  capability layer are in the legacy set, so they behave as before; key renewal
+  and the media identity of a rescue host came later.
 
 ## Git Director Operations
 
@@ -500,6 +501,7 @@ Admin routes:
     - Always creates an untrusted temporary `tmp-*` host that expires 2 hours after its last contact.
   - Host actions:
     - Mint existing-key installer: `POST /admin/hosts/{id}/installer` (replaces pending installer tokens for that host).
+    - Media identity of a rescue host: `POST /admin/hosts/{id}/rescue-identity` (`hosts.security_transition`; see `docs/interface-api.md` → Rescue media).
     - Delete host: `DELETE /admin/hosts/{id}`.
     - Toggle roaming: `POST /admin/hosts/{id}/roaming` (`allow` bool).
     - Toggle secure flag: `POST /admin/hosts/{id}/secure` (`secure` bool).
@@ -526,7 +528,7 @@ Admin routes:
     - Approve/deny: `POST /admin/insecure-approvals/{id}/approve|deny`. Approve grants **480 minutes** by default, not the host's 10-minute sliding window, and stores that length in `hosts.insecure_window_minutes` so later slides keep it; an explicit `duration_minutes` (0–480) wins.
     - Approve + allow parent domain: `POST /admin/insecure-approvals/{id}/allow-domain`. Also resolves every other pending request whose FQDN falls under the domain (same suffix rule as the gate; returned as `cleared_request_ids`, capped at 200). `permanent: true` writes an allow with no `enabled_until`, which survives a restart; **Close all access** and the end of the fleet window still pull it back to now, leaving the row un-revoked so it can be re-armed.
     - Revoke domain allow: `POST /admin/insecure-domain-allows/{id}/revoke`.
-    - A pending request that nobody answers is denied after five minutes. One whose host stopped asking lapses after 30 seconds.
+    - A pending request that nobody answers is denied after five minutes. One whose host stopped asking lapses after 30 seconds. The request of a rescue medium waits the whole five minutes, because its launcher may ask only once ([Rescue media](interface-api.md#rescue-media)).
   - In the console a request opens a box on every page except the Overview, which lists it under *Needs you*. It also beeps, once per two seconds at most, and shows a desktop notification for a tab in the background once you allowed that in the box. The sheet **Host access** (`?insecure=1`) lists requests, open access and allowed domains.
 - **People**:
   - List/create/update/delete: `/admin/users`, `/admin/users/{id}`.

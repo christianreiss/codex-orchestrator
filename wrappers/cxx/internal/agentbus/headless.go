@@ -18,6 +18,10 @@ import (
 // before the whole group is killed.
 var headlessGrace = 2 * nativeprocess.Grace
 
+// headlessTurnEnv tells the wrapper's own hooks inside the native process that
+// this turn is headless: its last message is the answer its caller stores.
+const headlessTurnEnv = "CXX_AGENT_HEADLESS_TURN"
+
 // headlessRun is one native turn without a terminal. The worker, the host
 // daemon and the planned reboot start every engine through it; what differs
 // between engines is in headlessEngines.
@@ -127,6 +131,7 @@ func (h headlessRun) run(ctx context.Context) headlessResult {
 		// parent's own service, whose reinstall restarts that service and kills
 		// this turn with it (feedback 4ecdca3a).
 		"CXX_BACKGROUND_MAINTENANCE=0",
+		headlessTurnEnv+"=1",
 	)
 	cmd.Env = append(cmd.Env, headlessEffortEnv(h.Engine, h.Effort)...)
 	cmd.Env = append(cmd.Env, h.Env...)

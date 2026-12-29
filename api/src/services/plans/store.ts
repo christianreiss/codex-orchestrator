@@ -160,6 +160,12 @@ export function ledgerView(entry: LedgerRow, steps: readonly StepRow[]) {
   };
 }
 
+/** What clearing an entry needs, without who recorded or verified it (`plan_get` section ledger, `compact`). */
+export function ledgerCompactView(entry: LedgerRow, steps: readonly StepRow[]) {
+  const { id, kind, locator, host_id, step_key, state, revision } = ledgerView(entry, steps);
+  return { id, kind, locator, host_id, step_key, state, revision };
+}
+
 /** The `final` snapshot body: everything but the encrypted order and every token hash. */
 export function frozenView(view: PlanView, report: Record<string, unknown>): Record<string, unknown> {
   return {

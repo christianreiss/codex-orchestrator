@@ -30,10 +30,11 @@ import { hosts } from '../../../db/schema.js';
 import { LAUNCH_PICKER_ENABLED_KEY, SettingsService } from '../../../services/settings.js';
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
 import { InsecureWindowAdminService } from '../../../services/insecure-window-admin.js';
-import { insecureWindowActiveAt } from '../../../services/insecure-window.js';
+import { insecureWindowActiveAt, offeredWindowMinutes } from '../../../services/insecure-window.js';
 import { createVersionSnapshotService } from '../../../services/version-snapshot.js';
 import { hostEngineReadiness } from '../../../services/host-engine-readiness.js';
 import { hostCxxUpdateView } from '../../../services/cxx-update.js';
+import { isRescueMediaHost } from '../../../services/rescue-identity.js';
 import { ClientVersionsService, isClientVersionStale } from '../../../services/client-versions.js';
 import { ChatGptUsageService, chatGptWindowSummary, normalizeChatGptUsageSnapshot } from '../../../services/chatgpt-usage.js';
 import { DashboardStatsService } from '../../../services/dashboard-stats.js';
@@ -621,7 +622,7 @@ kimi_recent_digests: [],
         engine_readiness: hostEngineReadiness(h, readinessTargets),
         cxx_update: hostCxxUpdateView((name) => ownedSnapshot().setting(name), h),
         auto_update_override: h.autoUpdateOverride === null ? null : h.autoUpdateOverride === 1,
-        insecure_window_minutes: h.insecureWindowMinutes,
+        insecure_window_minutes: offeredWindowMinutes(h),
         effective_auto_update_enabled:
           h.autoUpdateOverride === null ? autoUpdateEnabled : h.autoUpdateOverride === 1,
         auto_update_label: null,
@@ -635,6 +636,7 @@ kimi_recent_digests: [],
         removal_reason: removal ? HOST_REMOVAL_REASON[removal.rule] : null,
         // Claude accounts its sessions use without usage reports for 2 hours (the accounts row's rule, 2026-12-15).
         claude_usage_silence: await hostUsageSilence(ctx.db, h.id),
+        rescue_media: isRescueMediaHost(h),
       } satisfies HostDetailRow<Date>,
       overview: {
         versions: {

@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import { planErrors, SERVER_LEDGER_KINDS, type LedgerRow, type PlanActor, type TokenRef, type planLedgerInput } from './contract.js';
+import { planErrors, SERVER_LEDGER_KINDS, type LEDGER_FILTERS, type LedgerRow, type PlanActor, type TokenRef, type planLedgerInput } from './contract.js';
 import { actorFor, assertRevision, loadOpenPlan, loadStep, planAck, requireCoordinator, resolveToken, type PlanCaller, type PlanWork, type TokenRole } from './owner.js';
 import { stageJournal } from './journal.js';
 import { assertServerRef } from './auto-ledger.js';
@@ -55,6 +55,12 @@ export function assertKeep(reason: string, ref: string | undefined, text: string
 /** Ledger entries that still block completion. */
 export function openLedger(entries: readonly LedgerRow[]): LedgerRow[] {
   return entries.filter((entry) => entry.state === 'active' || entry.state === 'removed');
+}
+
+/** The `state` filter of `plan_get` section ledger; without one, every entry. */
+export function ledgerInState(entries: readonly LedgerRow[], state?: (typeof LEDGER_FILTERS)[number]): readonly LedgerRow[] {
+  if (!state) return entries;
+  return state === 'open' ? openLedger(entries) : entries.filter((entry) => entry.state === state);
 }
 
 const ledgerCurrent = (entry: LedgerRow) => ({ id: entry.id, kind: entry.kind, locator: entry.locator, state: entry.state, revision: entry.revision });

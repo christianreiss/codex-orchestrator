@@ -1635,7 +1635,7 @@ not make it functional in managed CLI sessions.
 Claude Code's SDK result carries a nullable `stop_reason` and
 per-bucket usage. The runner returns these on successful print calls. A failed
 process or an SDK `is_error` result remains a gateway error, including a native
-refusal flagged as a failure. Anthropic Messages and its buffered SSE preserve
+refusal flagged as a failure. Anthropic Messages and its SSE preserve
 native stop reasons. Required integer usage fields on this wire use zero for
 unavailable counters. OpenAI chat and completions map `end_turn` and
 `stop_sequence` to `stop`, length limits to `length` and a successful
@@ -2105,6 +2105,11 @@ cannot be reached. Each message rings at most once per event, and at most three
 the next `UserPromptSubmit` ring), so a conference of quick replies cannot cost one
 empty turn per peer. A `Stop` ring that cannot be recorded in the per-session
 ring ledger is dropped rather than emitted, so it can never block every turn end.
+In a headless turn (`CXX_AGENT_HEADLESS_TURN`, see
+[interface-cdx.md](interface-cdx.md)) `Stop` never blocks: the last message of that turn
+is the answer its caller stores, and an answer to the ring would replace a finished
+result. The mail stays queued for a turn of its own or for the next `UserPromptSubmit`
+ring.
 The command prints nothing
 when there is nothing to report or the
 orchestrator is unreachable, and `|| true` keeps a wrapper too old to know
@@ -2358,7 +2363,8 @@ get the same release from their receiver, which watches the native thread go bus
 and settle idle after a submission (see `interface-cdx.md`).
 
 The ringer includes each pending `message_id` for read-only inspection with
-`agent_message_get`. If the owner holds an earlier delivery that the transcript
+`agent_message_get`, which reads a listed operator Portal message as well
+(`source: "portal"`) and leaves it queued. If the owner holds an earlier delivery that the transcript
 does not confirm as consumed, the prompt hint names that outstanding ID and
 reports the uncertainty instead of promising delivery after this turn. Stop
 still yields so a native queued message can drain; the hint never acknowledges
@@ -3184,6 +3190,9 @@ Both tools' receipts echo the recorded outcome as top-level `task_result` (`stat
 `stored_at`); a reply's `message.task_result_status` is the reply row's and stays null. A later
 `agent_task_result` for work this process already finished returns `already_recorded` for the same
 result and `agent_task_result_conflict` for a different one (see `interface-api.md`).
+Canceling a request tells the session working on it during its turn (`WORK-CANCELED/1`). A reply
+after that fails with `conversation_canceled:` and says who canceled, when and why, that the reply
+was neither stored nor delivered, and which outcome is recorded.
 Native background final output is one JSON object with `content` and `task_result`.
 Missing/invalid reports, listening and successful process exit never imply task success.
 These are agent-reported outcomes, not independent verification.
@@ -3348,6 +3357,28 @@ are unchanged. Claude can search and read central memories using MCP, but its bu
 MCP storage backend is configured. The managed index block is only a routing
 reminder, not a local copy of central knowledge. See Anthropic's
 [auto-memory documentation](https://code.claude.com/docs/en/memory#auto-memory).
+
+While its auto memory is on, Claude Code's system prompt has a `# Memory` section that tells the
+model to write facts to the project's memory directory "directly with the Write tool", and the first
+message carries `MEMORY.md` as background context. The served Memory section and the reminder
+say that the operator's rule wins over that prompt; what stays allowed is in
+[interface-api.md](interface-api.md#native-memory-reminders) → *Which memory instruction wins*.
+
+### Switching Claude's own memory off
+
+`autoMemoryEnabled: false` in `settings.json` removes the prompt section and the loaded
+`MEMORY.md`, and with it the reminder. The files stay on disk. Measured on 2.1.358 (2026-12-29)
+against a local mock API, with `--print` and in a terminal session: without the key, or with
+`true`, both parts are sent; with `false` neither is. `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` has the
+same effect. A project's `.claude/settings.json` and `--settings` each beat the user's file in both
+directions, so a repository can switch the memory on again.
+
+The fleet sends no value, because `false` also stops loading the notes a user already has. An
+operator sets it for the whole fleet under **Engines → Claude → Native settings** as
+`{"autoMemoryEnabled": false}`. It is then an owned path like every other native setting: clx
+merges it into each user's `~/.claude/settings.json`, and removes it on the next sync after the
+operator removes it. The console has no such value for one host or one user. As long as the fleet does
+not set the key, a user's own `autoMemoryEnabled` is left alone.
 
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
 documented in [interface-api.md](interface-api.md#native-memory-reminders).
@@ -4405,7 +4436,9 @@ with `agent_task_result`. Lost responses never trigger work replay.
 Receiver health distinguishes transport `ready` from `immediate_admission`:
 `available` means budget remains (other native and receipt gates still apply),
 `budget_exhausted` means the conservative busy-spell slot is spent or awaits a
-proven idle boundary, `unsupported` means no negotiated native insertion, and
+proven idle boundary, `coordination_only` means the slot is spent and only
+[later coordination](agent-messaging-timing.md#later-coordination-of-a-busy-turn) can
+still be inserted, `unsupported` means no negotiated native insertion, and
 `after_turn_only` describes Kimi's hook lane. Check `immediate_next_action`.
 During active work, `agent_wait(conversation_id)` reads known-conversation
 coordination without finishing the accepted task. Otherwise yield at a natural

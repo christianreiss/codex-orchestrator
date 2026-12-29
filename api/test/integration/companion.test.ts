@@ -254,6 +254,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       rooms_live_protocol: 1,
       hosts_fleet_protocol: 1,
       room_send_timing_protocol: 1,
+      owner: true,
       device_expires_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
       read_sync_protocol: 1,
     });

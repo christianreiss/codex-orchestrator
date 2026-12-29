@@ -255,6 +255,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         hosts_fleet_protocol: 1,
         // Room sends accept `delivery_timing` (`immediate` asks during the current turn).
         room_send_timing_protocol: 1,
+        // What the fleet owner writes in a room is an order and interrupts a turn by default; the app presets its switch.
+        owner: user.accessLevel === 'owner',
         // The operator's room actor key: room events with this `actor` are the operator's own.
         actor: `admin:${user.id}`,
         name: user.name,

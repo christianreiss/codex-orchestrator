@@ -44,6 +44,7 @@ The four `group: methods` bullets below are the dispatch table: everything after
 
 - Core: `ping`, `initialize`, `notifications/initialized`.
   - `initialize` includes server-wide instructions telling clients to inspect deferred tool catalogs instead of inferring absence and to use read-only `secret_list` before answering secrets-store availability or write-capability questions.
+  - `initialize` answers `listChanged: false`, and `GET /mcp` offers no stream: the server never announces a changed tool list. A session keeps the tools it listed at its start, so a tool added by a deploy reaches sessions started afterwards, while the served guidance that names it can reach running ones too. The scope clause of the served document tells such a session what to do (rule `P-OLDSESSION`).
 - Tools: `tools/list`, `tools/call`.
 - Resources: `resources/templates/list`, `resources/list`, `resources/read`, `resources/create`, `resources/update`, `resources/delete`.
 - Prompts: `prompts/list`, `prompts/get`.

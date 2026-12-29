@@ -2,14 +2,20 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Host } from '../db/schema.js';
 import { UnauthorizedError, ServiceUnavailableError } from '../http/errors.js';
 
+export const RESCUE_MEDIA_NAMES: readonly string[] = ['rescue-owl', 'rescue-dalason', 'rescue-glacier'];
+
 export function isRescueMediaHost(host: Pick<Host, 'fqdn' | 'secure' | 'vip'>): boolean {
-  return host.secure === 0 && !host.vip && ['rescue-owl', 'rescue-dalason', 'rescue-glacier'].includes(host.fqdn);
+  return host.secure === 0 && !host.vip && RESCUE_MEDIA_NAMES.includes(host.fqdn);
+}
+
+/** The media bearer of a rescue host. Derived, never stored: a new host key is a new token. */
+export function rescueToken(id: number, hostKey: string): string {
+  const prefix = `rescue1.${id}`;
+  return `${prefix}.${createHmac('sha256', hostKey).update(prefix).digest('hex')}`;
 }
 
 export function verifyRescueToken(id: number, hostKey: string, presented: string): boolean {
-  const prefix = `rescue1.${id}`;
-  const digest = createHmac('sha256', hostKey).update(prefix).digest('hex');
-  const expected = Buffer.from(`${prefix}.${digest}`);
+  const expected = Buffer.from(rescueToken(id, hostKey));
   const received = Buffer.from(presented);
   return received.length === expected.length && timingSafeEqual(received, expected);
 }

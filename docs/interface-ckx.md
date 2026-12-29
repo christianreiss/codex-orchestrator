@@ -316,7 +316,10 @@ Server-side, per account: `GET {base_url}/usages` with
 `{usages:{limit_5h,limit_7d,limit_month_total,limit_month_code:{used_ratio,reset_time}}, …}`
 (`limit_7d` exists only on legacy plans). The 5 h window is the short quota
 window and the 7 d window the long one, so Kimi takes part in quota
-observation, `quota_get`, warnings and hard-fail like Codex and Claude.
+observation, `quota_get` and warnings like Codex and Claude. At the fleet limit
+`ckx`, like `clx` and `cgx`, only warns: `quota_hard_fail` refuses a start in
+`cdx` alone. Server-side runs (emulated gateways, runner work) honour it on Kimi
+accounts too: they skip one at its limit (`server-account-lease.ts`).
 
 ### Native argument boundaries
 
@@ -538,8 +541,11 @@ nothing, exits 0, reports idle and leaves pending mail unrung, so its
 once-per-message ring and Stop chain step stay available for the next prompt or
 `Stop`. The interactive TUI runs the continuation turn. In `-p` mode the process
 can exit before it (and may not call `Stop` or `SessionEnd` at all), so a headless
-run relies on neither hook for its idle report. A blocking `Stop` in a headless
-run spends that message's Stop ring without the model seeing it; the message
+run relies on neither hook for its idle report. The worker, the host daemon and a
+headless reboot mark their runs with `CXX_AGENT_HEADLESS_TURN`; there `Stop` never
+blocks, because the last message of the run is the answer its caller stores. In any
+other `-p` run a blocking `Stop` can spend that message's Stop ring without the model
+seeing it. Either way the message
 stays queued in the mailbox for a later prompt or `agent_listen`. A callback
 marker and process exit are no delivery acknowledgement: work still needs its
 ordinary durable claim and explicit result. The opt-in
@@ -556,7 +562,8 @@ example "now runs on account …" after an account switch) when the mailbox is
 empty.
 
 The same ring includes operator portal deliveries via mailbox entries with
-`source: "portal"`, independently of peer messages. `agent_listen` reads the
+`source: "portal"`, independently of peer messages. `agent_message_get` shows a
+listed one without acknowledging it. `agent_listen` reads the
 original through `agent_receiver_*` and acknowledges presentation; a ring is
 not an acceptance or completion receipt. Poll hooks fail open on errors, and
 an already announced portal delivery does not repeatedly block Stop.
@@ -1204,6 +1211,9 @@ identity from a different, lost local tracker; reconcile that stored work result
 with `agent_task_result`. Lost responses never trigger work replay. For a question
 on accepted work, use `agent_send` to the requester with the same `conversation_id`
 and `delivery_class: coordination`. An explicit coordination reply requires a result.
+When the request is canceled meanwhile, Kimi gets the `WORK-CANCELED/1` notice after the turn. A
+reply before that fails with `conversation_canceled:` and says who canceled, when and why, that the
+reply was neither stored nor delivered, and which outcome is recorded.
 
 Replacement of an ordinary delivery with a missing transcript requires the signed-in admin action or `agent_fresh_start_approve` with the MCP operator bearer plus a host credential. A peer or wake cannot grant a replacement.
 
@@ -1215,8 +1225,11 @@ proven idle boundary, `unsupported` means no negotiated native insertion, and
 During active work, `agent_wait(conversation_id)` reads known-conversation
 coordination without finishing the accepted task. Otherwise yield at a natural
 safe boundary, retaining the original work claim. An MCP tool boundary, listen,
-or reconnect does not reset the immediate-delivery budget. Kimi gets no insertion
-and so no `busy_turn_hint`; the receipt of `agent_send` and `agent_reply` counts
+or reconnect does not reset the immediate-delivery budget. Kimi gets no insertion,
+neither the first nor [later coordination](agent-messaging-timing.md#later-coordination-of-a-busy-turn)
+nor a room message of the fleet owner during the turn. Such mail is an ordinary delivery at
+the next prompt, Stop or `agent_listen`, also when its sender asked for `immediate`, and it
+carries no `busy_turn_hint`; the receipt of `agent_send` and `agent_reply` counts
 coordination still queued for the sender in that conversation
 (`waiting_coordination`) and names the `agent_wait` call that reads it.
 

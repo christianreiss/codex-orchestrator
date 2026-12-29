@@ -5,6 +5,9 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -48,6 +52,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Files and documents of Iris Chat: looking at them, changing a document, taking them along. */
 @RunWith(AndroidJUnit4::class)
@@ -76,6 +81,18 @@ class ChatFilesUiTest {
             """{"version":$it,"by":"${if (it % 2 == 0) "user" else "assistant"}","created_at":"2026-12-29T10:0$it:00Z"}""" }}]}"""
     private fun text(id: Int) = context.getString(id)
     private fun waitForText(text: String) = compose.waitUntil(15_000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    /** Where [element] of the page on show stands in the window. */
+    private fun topOfPage(element: String): Float {
+        fun find(view: View): WebView? = view as? WebView ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+        val answer = AtomicReference<String>()
+        var at = 0
+        compose.waitUntil(10_000) {
+            scenario.onActivity { activity -> find(activity.window.decorView)?.let { web -> at = IntArray(2).also(web::getLocationInWindow)[1]; web.evaluateJavascript("document.querySelector('$element')?.getBoundingClientRect().top") { answer.set(it) } } }
+            answer.get()?.toFloatOrNull() != null
+        }
+        println("page at $at, $element at ${answer.get()}")
+        return at + answer.get().toFloat() * context.resources.displayMetrics.density
+    }
     private fun back() = scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
     @Test fun aDocumentIsReadChangedAndSaved() {
@@ -154,6 +171,7 @@ class ChatFilesUiTest {
         compose.waitForTag("document-preview")
         assertEquals("version=1", server.requests("GET", "/chat/documents/d1/view").single().query)
         compose.screenshot("chat-preview")
+        assertEquals("the page begins where its place begins", 0f, topOfPage("h1") - compose.onNodeWithTag("document-preview").fetchSemanticsNode().boundsInWindow.top, 40 * context.resources.displayMetrics.density)
         compose.onNodeWithTag("document-source-tab").performClick()
         waitForText("<p>Hello</p>")
     }

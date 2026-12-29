@@ -1,7 +1,8 @@
 /**
  * "Renew key…" (D-3) breaks the installed host until its new install command
  * runs, like registering it again did. It needs exactly what registering a
- * host needs, `hosts.security_transition`, in both authorization modes.
+ * host needs, `hosts.security_transition`, in both authorization modes. So does
+ * the media identity of a rescue host, which derives from that key.
  */
 
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -38,6 +39,7 @@ async function build(role: string, mode: 'strict' | 'compatible') {
   const hostService = {
     rotateKey: async (id: number, fqdn: string) => { calls.push(`rotate:${id}:${fqdn}`); return result; },
     register: async () => { calls.push('register'); return result; },
+    issueRescueIdentity: async (id: number) => { calls.push(`identity:${id}`); return { host: 'rescue-owl', base_url: 'https://example.org', token: 't' }; },
   } as unknown as HostManagementService;
   const ctx = { db: createDbFake() as never, env: { DEFAULT_HOST_ENGINES: 'codex' } as never, keyring: {} as never } as RouteContext;
   await registerAdminHostsRoutes(app, ctx, { hostService, insecure: {} as InsecureWindowAdminService, daemonService: {} as HostDaemonService });
@@ -45,6 +47,7 @@ async function build(role: string, mode: 'strict' | 'compatible') {
   return {
     calls,
     rotate: () => app.inject({ method: 'POST', url: '/admin/hosts/42/rotate-key', payload: { fqdn: 'web01.example.org' } }),
+    identity: () => app.inject({ method: 'POST', url: '/admin/hosts/42/rescue-identity' }),
     register: () => app.inject({ method: 'POST', url: '/admin/hosts/register', payload: { fqdn: 'web02.example.org' } }),
   };
 }
@@ -63,6 +66,20 @@ describe('POST /admin/hosts/:id/rotate-key', () => {
           expect(rotated.statusCode, role).toBe(403);
           expect(calls.filter((call) => call.startsWith('rotate')), role).toEqual([]);
         }
+      }
+    });
+  }
+});
+
+describe('POST /admin/hosts/:id/rescue-identity', () => {
+  for (const mode of ['strict', 'compatible'] as const) {
+    it(`is allowed exactly where renewing the key is (${mode})`, async () => {
+      for (const role of ['owner', 'admin', 'fleet_operator', 'trusted_user', 'viewer', 'user']) {
+        const { identity, calls } = await build(role, mode);
+        const response = await identity();
+        const allowed = ['owner', 'admin'].includes(role);
+        expect(response.statusCode, role).toBe(allowed ? 200 : 403);
+        expect(calls, role).toEqual(allowed ? ['identity:42'] : []);
       }
     });
   }

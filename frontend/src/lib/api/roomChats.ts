@@ -62,8 +62,8 @@ export interface RoomSend {
   reply_to?: string;
   recipients: string[];
   ask_all: boolean;
-  /** Only ever `immediate`; omitted means after the current turn (the server default). */
-  delivery_timing?: "immediate";
+  /** Omitted means after the current turn, and during it for the fleet owner (the server default). */
+  delivery_timing?: "immediate" | "after_turn";
 }
 export const roomKeys = ["agent-messaging", "chats"] as const;
 export const roomRoot = "/admin/agent-messaging/chats";

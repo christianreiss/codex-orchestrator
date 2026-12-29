@@ -72,7 +72,14 @@ type autoReceiver struct {
 	// connection goroutine touches them.
 	turnBusyAt    time.Time
 	turnIdleSince time.Time
-	pace          receiverPace
+	// immediateCoordination: the server offers coordination-only claims, so a
+	// busy spell takes further coordination immediateCoordinationEvery apart.
+	// immediateAt is its last insertion; consumedCheckAt paces the proof that
+	// the model was given it (immediate_coordination.go; connection goroutine).
+	immediateCoordination bool
+	immediateAt           time.Time
+	consumedCheckAt       time.Time
+	pace                  receiverPace
 }
 
 // receiverPace holds the receiver's waits so tests can shorten them. A zero
@@ -82,6 +89,7 @@ type receiverPace struct {
 	poll      time.Duration // between claims without a state stream, 1 s
 	activity  time.Duration // between native activity readings, 2 s
 	reconnect time.Duration // first window before a lost connection is retried, 5 s
+	immediate time.Duration // between insertions into one busy spell, 1 min
 }
 
 func paceOr(d, fallback time.Duration) time.Duration {
@@ -257,11 +265,16 @@ func (r *autoReceiver) health() map[string]any {
 		admission = "after_turn_only"
 	case !r.deliveryTimingV1 || r.immediateUnsupported:
 		admission = "unsupported"
+	case r.immediateUsed && r.immediateCoordination:
+		admission = "coordination_only"
 	case r.immediateUsed:
 		admission = "budget_exhausted"
 	}
 	out["immediate_admission"] = admission
 	out["immediate_admission_note"] = "One outstanding immediate information slot and one insertion per busy spell; native admission is not a read receipt. Available means budget only, subject to receiver and native boundary checks."
+	if admission == "coordination_only" {
+		out["immediate_admission_note"] = "This busy spell has taken its insertion. Later coordination can still be inserted, at most once a minute and once the native transcript shows that you were given the previous one; other immediate messages stay queued until the turn ends. Native admission is not a read receipt."
+	}
 	if admission != "available" {
 		out["immediate_next_action"] = "For pending coordination in a known conversation, use agent_wait with its conversation_id to read it during current work. Otherwise yield at a natural safe turn boundary. Keep accepted work and its original claim; do not finish work merely to open reception. agent_listen and reconnects do not reset the busy-spell budget."
 	}

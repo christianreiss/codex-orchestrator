@@ -101,10 +101,8 @@ class ChatUiTest {
     private fun waitText(text: String) = compose.waitUntil(15_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun tap(tag: String) = compose.onNodeWithTag(tag).performClick()
     private fun show(tag: String) = compose.onNodeWithTag("chat-messages").performScrollToNode(hasTestTag(tag))
-    private fun until(what: String, check: () -> Boolean) {
-        val end = SystemClock.elapsedRealtime() + 10_000
-        while (!check()) { if (SystemClock.elapsedRealtime() > end) throw AssertionError("Not in time: $what"); SystemClock.sleep(50) }
-    }
+    /** Through the rule: what a tap starts goes on only while the test's clock runs. */
+    private fun until(what: String, check: () -> Boolean) = compose.waitUntil(what, 10_000, check)
 
     @Test fun aNewConversationIsWrittenAnsweredLiveAndStopsWithATap() {
         launch()

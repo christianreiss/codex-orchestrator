@@ -17,7 +17,8 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { mutateOwnerState, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { ownedAddress } from '../../control-plane/state/messaging.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
-import { receiverState } from '../agent-receiver-state.js';
+import { noteImmediateInsertion } from '../../control-plane/state/immediate-slot.js';
+import { receiverClaimsBetweenTurns, receiverState } from '../agent-receiver-state.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
 import { daemonExecutionEnabled } from '../host-daemon/policy.js';
 import { jsonRecord, normalizeUuid } from './normalize.js';
@@ -30,7 +31,7 @@ import {
   ownedFreshStartAllowed,
   type OwnedMessage,
 } from './owned-delivery.js';
-import { BUSY_TURN_HINT, isImmediateInformation } from './smart-queue.js';
+import { BUSY_TURN_COORDINATION_HINT, BUSY_TURN_HINT, isImmediateInformation } from './smart-queue.js';
 import { prepareOwnedPresentations } from './owned-presentations.js';
 import { ownedConferenceAdmissionOpen, stageConferenceInviteOutcome } from './conference-protocol.js';
 import { isInFlightMessage, isWorkMessage } from './held-work.js';
@@ -44,6 +45,11 @@ export interface OwnedClaimOptions {
   receiverGeneration?: string;
   informationalOnly: boolean;
   immediateOnly?: boolean;
+  /**
+   * With `immediateOnly`: the busy turn has spent its ordinary insertion, so only
+   * coordination may follow. The receiver spaces these claims (feedback 0cf753ef).
+   */
+  coordinationOnly?: boolean;
   deliveryTimingEnabled?: boolean;
   smartQueue: boolean;
   peerBatch: boolean;
@@ -57,6 +63,17 @@ export interface OwnedClaimOptions {
 }
 const isWork = isWorkMessage;
 const inFlight = isInFlightMessage;
+const claimingReceiver = (snapshot: OwnerStateSnapshot, options: OwnedClaimOptions) =>
+  options.relayGeneration === null ? receiverState(snapshot.sessions.get(options.leaseOwner.slice(8))?.receiver) : null;
+/**
+ * A relay has no running turn to insert into: each delivery starts a headless turn
+ * of its own. `immediate` mail is an ordinary FIFO delivery there and needs no
+ * receiver capability; without this it expired unread (feedback 8acc34eb). The same
+ * holds for Kimi, whose hooks rang for it while `agent_listen` found nothing.
+ */
+const takesImmediate = (snapshot: OwnerStateSnapshot, options: OwnedClaimOptions) =>
+  options.deliveryTimingEnabled === true || options.relayGeneration !== null ||
+  receiverClaimsBetweenTurns(claimingReceiver(snapshot, options));
 /**
  * Compared as times: a stored second (`…41Z`) sorts after the same second with
  * milliseconds (`…41.300Z`), so as text a message just sent was not due yet.
@@ -77,7 +94,8 @@ function gateRows(snapshot: OwnerStateSnapshot, options: OwnedClaimOptions, now:
   // failed (standing.ts). Rows in flight still occupy the address.
   const relevant = options.targetAddressIds.flatMap((id) => snapshot.messages.by('targetAddressId', id)).filter(row=>row.status!=='queued' || (connectorMessageAllowed(snapshot,row.id,row.connectorGrantId) &&
     (!options.skipReceiveCapable || ownedDaemonTakes(snapshot, row))));
-  const live = relevant.filter((row) => (row.status !== 'queued' || row.deliveryTiming !== 'immediate' || options.deliveryTimingEnabled === true) && (
+  const immediate = takesImmediate(snapshot, options);
+  const live = relevant.filter((row) => (row.status !== 'queued' || row.deliveryTiming !== 'immediate' || immediate) && (
     ['accepted', 'reboot_hold'].includes(row.status) ||
     (['queued', 'leased'].includes(row.status) && row.expiresAt > now && ownedConferenceAdmissionOpen(snapshot, row, now))));
   return { relevant, live };
@@ -89,10 +107,11 @@ export function ownedClaimCandidates(
   now = new Date().toISOString(),
 ): OwnedMessage[] {
   const sessionId = options.relayGeneration === null ? options.leaseOwner.slice(8) : null;
-  const claimNotice = sessionId !== null &&
-    receiverState(snapshot.sessions.get(sessionId)?.receiver)?.immediate_claim_notice_v1 === true;
+  const receiver = claimingReceiver(snapshot, options),
+    immediateTaken = takesImmediate(snapshot, options);
   const immediate = (row: OwnedMessage) =>
-    isImmediateInformation(row, claimNotice && row.targetSessionId === sessionId);
+    isImmediateInformation(row, receiver?.immediate_claim_notice_v1 === true && row.targetSessionId === sessionId,
+      receiver?.immediate_coordination_v1 === true);
   const { relevant, live } = gateRows(snapshot, options, now);
   return relevant
     .filter((row) => {
@@ -105,8 +124,9 @@ export function ownedClaimCandidates(
         return false;
       if (options.explicitMessageId && (row.id !== options.explicitMessageId ||
           !['request', 'task'].includes(row.kind) || row.cancelRequestedAt)) return false;
-      if ((row.deliveryTiming === 'immediate' && options.deliveryTimingEnabled !== true) ||
-          (options.immediateOnly && !immediate(row))) return false;
+      if ((row.deliveryTiming === 'immediate' && !immediateTaken) ||
+          (options.immediateOnly && !immediate(row)) ||
+          (options.coordinationOnly && row.deliveryClass !== 'coordination')) return false;
       if ((!options.smartQueue && row.kind === 'digest') || (options.informationalOnly && isWork(row)))
         return false;
       if (
@@ -124,10 +144,11 @@ export function ownedClaimCandidates(
       if (options.immediateOnly) return !peers.some(other => {
         if (!immediate(other)) return false;
         if (inFlight(other)) return true;
-        if (!options.smartQueue) return other.dispatchOrder < row.dispatchOrder;
+        const earlier = presentationOrder(snapshot, other) < presentationOrder(snapshot, row);
+        if (!options.smartQueue && !options.coordinationOnly) return earlier;
         return row.deliveryClass === 'coordination'
-          ? other.deliveryClass === 'coordination' && other.dispatchOrder < row.dispatchOrder
-          : other.deliveryClass === 'coordination' || other.dispatchOrder < row.dispatchOrder;
+          ? other.deliveryClass === 'coordination' && earlier
+          : other.deliveryClass === 'coordination' || earlier;
       });
       if (!options.smartQueue)
         return !peers.some((other) => inFlight(other) || other.dispatchOrder < row.dispatchOrder);
@@ -230,7 +251,7 @@ export function explicitClaimBlocker(
   if (quota && Date.parse(quota.reset_at) > Date.parse(now)) return { code: 'quota_wait', until: quota.reset_at };
   if (retryLater(row, now) && (!sessionId || row.deliverySessionId === sessionId))
     return { code: 'retry_backoff', until: row.nextAttemptAt };
-  if (row.deliveryTiming === 'immediate' && options.deliveryTimingEnabled !== true)
+  if (row.deliveryTiming === 'immediate' && !takesImmediate(snapshot, options))
     return { code: 'delivery_timing_unsupported' };
   if (snapshot.table('agentRebootHandoffs').by('addressId', row.targetAddressId).some((h) => h.status === 'armed'))
     return { code: 'reboot_handoff_armed' };
@@ -368,6 +389,10 @@ export async function claimOwnedDelivery(
     relay: options.skipReceiveCapable,
     includeStaleImmediate: options.peerBatch && options.deliveryTimingEnabled === true,
   });
+  else if (options.coordinationOnly && options.peerBatch && !replay &&
+      claimingReceiver(initial, options)?.immediate_coordination_v1)
+    await prepareOwnedPresentations(db, runtime, keyring, options.targetAddressIds, {
+      smart: true, peer: true, relay: false, immediateCoordination: true });
   if (!replay && !ownedClaimCandidates(runtime.state.snapshot(), options).length) return null;
   let selected: OwnedMessage | undefined;
   const { targetAddressIds: _targets, ...request } = options;
@@ -386,8 +411,9 @@ export async function claimOwnedDelivery(
       if (selected) {
         if (!connectorMessageAllowed(snapshot,selected.id,selected.connectorGrantId)) throw new ConflictError('Connector authority changed before delivery', 'connector_authority_revoked');
         ownedAddress(snapshot, selected.targetAddressId);
-        if (selected.deliveryTiming === 'immediate' && options.pollReceiver !== true && (options.relayGeneration !== null ||
-            receiverState(snapshot.sessions.get(options.leaseOwner.slice(8))?.receiver)?.delivery_timing_v1 !== true))
+        const receiver = claimingReceiver(snapshot, options);
+        if (selected.deliveryTiming === 'immediate' && options.pollReceiver !== true && options.relayGeneration === null &&
+            receiver?.delivery_timing_v1 !== true && !receiverClaimsBetweenTurns(receiver))
           throw new ConflictError('Receiver does not support immediate delivery', 'delivery_timing_unsupported');
         if (selected.expiresAt <= new Date().toISOString())
           throw new ConflictError('Message expired before delivery', 'agent_messaging_message_expired');
@@ -417,9 +443,10 @@ export async function claimOwnedDelivery(
         if (options.explicitMessageId && (existing.id !== options.explicitMessageId ||
             !['request', 'task'].includes(existing.kind) || existing.cancelRequestedAt))
           throw new ConflictError('Claim belongs to another message', 'agent_messaging_lease_lost');
+        const receiver = claimingReceiver(snapshot, options);
         if (options.immediateOnly && !isImmediateInformation(existing,
-          existing.targetSessionId === options.leaseOwner.slice(8) &&
-          receiverState(snapshot.sessions.get(existing.targetSessionId)?.receiver)?.immediate_claim_notice_v1 === true))
+          existing.targetSessionId === options.leaseOwner.slice(8) && receiver?.immediate_claim_notice_v1 === true,
+          receiver?.immediate_coordination_v1 === true))
           return null;
         if (options.informationalOnly && isWork(existing)) return null;
         assertOwnedDelivery(snapshot, existing, options.claimId, options.leaseOwner, options.relayGeneration);
@@ -601,6 +628,7 @@ export async function claimOwnedDelivery(
       const sender = snapshot.addresses.get(selected.senderAddressId),
         target = snapshot.addresses.get(selected.targetAddressId);
       if (!sender || !target) throw new Error('Claimed message participant missing');
+      const receiver = claimingReceiver(snapshot, options);
       return JSON.parse(
         JSON.stringify(
           decorate(
@@ -608,7 +636,9 @@ export async function claimOwnedDelivery(
             {
               ...deliveryView(selected, decrypt(body.contentEnc, keyring), sender, target),
               ...forwardedView(body, keyring),
-              ...(options.pollReceiver !== true && isImmediateInformation(selected, true) ? { busy_turn_hint: BUSY_TURN_HINT } : {}),
+              ...(options.pollReceiver !== true && options.relayGeneration === null && !receiverClaimsBetweenTurns(receiver) &&
+                isImmediateInformation(selected, true, true)
+                ? { busy_turn_hint: receiver?.immediate_coordination_v1 ? BUSY_TURN_COORDINATION_HINT : BUSY_TURN_HINT } : {}),
             },
             selected,
           ),
@@ -632,5 +662,7 @@ export async function claimOwnedDelivery(
   if (current.expiresAt <= new Date().toISOString())
     throw new ConflictError('Message expired before delivery', 'agent_messaging_message_expired');
   await assertOwnedScheduleAcceptance(db, runtime.state.snapshot(), current, null);
+  if (options.relayGeneration === null && options.pollReceiver !== true && isImmediateInformation(current, true, true))
+    noteImmediateInsertion(runtime, runtime.state.snapshot().sessions.get(options.leaseOwner.slice(8)));
   return delivery;
 }

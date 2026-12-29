@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 )
@@ -36,12 +37,12 @@ func (r *autoReceiver) deliver(id, content string) error {
 }
 
 // deliverPortalAnswer inserts the Portal answer to the agent's own question,
-// claimed during a busy turn, through the native immediate path. It takes the
-// busy spell's one immediate slot. A turn that ended before the write gets the
+// claimed during a busy turn, through the native immediate path. It counts as
+// an insertion into this busy spell. A turn that ended before the write gets the
 // answer the ordinary way, as it would have at the boundary.
 func (r *autoReceiver) deliverPortalAnswer(id, content string) error {
 	r.mu.Lock()
-	r.immediateUsed = true
+	r.immediateUsed, r.immediateAt = true, time.Now()
 	r.mu.Unlock()
 	if r.nativeIdle() {
 		return r.deliver(id, content)

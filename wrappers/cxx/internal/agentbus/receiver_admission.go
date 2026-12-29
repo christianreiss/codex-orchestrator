@@ -97,7 +97,7 @@ func (r *autoReceiver) reconcileAdmission(ctx context.Context, id string, pendin
 	pending.mu.Unlock()
 	r.mu.Lock()
 	if pending.immediate {
-		r.immediateUsed = true
+		r.immediateUsed, r.immediateAt = true, time.Now()
 	}
 	r.mu.Unlock()
 	var nativeTurn string

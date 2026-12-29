@@ -1146,12 +1146,17 @@ export function poolRecommendation(
     };
   const best = poolHeadroomTarget(policy, accounts, bound.id, limitPercent);
   if (!best) {
-    // An account with room that only lacks a proven sign-in is not at its limit: name it and the fix.
+    // An account with room is not at its limit. One that only lacks a proven sign-in is named with
+    // the fix; any other (paused, sign-in broken, may not serve Claude Mythos) as not usable here.
     const ceiling = policyCeiling(policy, limitPercent);
-    const held = accounts.filter((a) => a.unproven && a.id !== bound.id && preferredTarget(policy, [{ ...a, usable: true }], ceiling));
+    const rest = accounts.filter((a) => a.id !== bound.id);
+    const roomy = rest.filter((a) => !a.usable && preferredTarget(policy, [{ ...a, usable: true }], ceiling));
+    const held = roomy.filter((a) => a.unproven);
+    const named = (list: PoolAccountView[]) => list.map((a) => `${a.label} ${usage(a)}`).join(', ');
+    const full = rest.filter((a) => !roomy.includes(a));
+    const barred = roomy.filter((a) => !a.unproven);
+    const tail = `${full.length ? ` At their limit: ${named(full)}.` : ''}${barred.length ? ` Not usable for this session: ${named(barred)}.` : ''}`;
     if (held.length) {
-      const heldIds = new Set(held.map((a) => a.id));
-      const full = accounts.filter((a) => a.id !== bound.id && !heldIds.has(a.id)).map((a) => `${a.label} ${usage(a)}`);
       const lines = held.map((a) => {
         const why = a.proofGap ? (PROOF_GAP_WORDS[a.proofGap] ?? a.proofGap.replaceAll('_', ' ')) : 'it is not proven';
         return `${a.label} has room (${pct(a.used !== undefined ? a.used : a.score)}) but its sign-in needs a check (${why}): an operator runs Accounts \u2192 ${a.label} \u2192 Verify`;
@@ -1159,9 +1164,11 @@ export function poolRecommendation(
       return {
         action: 'pause',
         account_id: null,
-        message: `Account ${bound.label} is at ${usage(bound)}; no account with a proven sign-in has room. ${lines.join('; ')}.${full.length ? ` At their limit: ${full.join(', ')}.` : ''}`,
+        message: `Account ${bound.label} is at ${usage(bound)}; no account with a proven sign-in has room. ${lines.join('; ')}.${tail}`,
       };
     }
+    if (barred.length)
+      return { action: 'pause', account_id: null, message: `Account ${bound.label} is at ${usage(bound)}; no other account can take this session.${tail}` };
     return {
       action: 'pause',
       account_id: null,

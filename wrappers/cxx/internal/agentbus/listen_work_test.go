@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -356,5 +358,80 @@ func TestTaskResultForUnheldWorkExplainsTheWayForward(t *testing.T) {
 	}
 	if len(posted) != 0 {
 		t.Fatalf("nothing may be posted without a claim: %v", posted)
+	}
+}
+
+// Feedback ee3a871d (2026-12-29): the requester canceled while the receiver
+// worked. The server recorded the outcome and delivered nothing, but the adapter
+// confirmed a "stored reply", got a result conflict and said "reply stored".
+func TestReplyToCanceledWorkSaysItWasNotDelivered(t *testing.T) {
+	const note = "Reply not delivered: this conversation was canceled by Nora (agent:a) at 2026-12-29T16:54:00Z. Cancellation reason: settled."
+	for name, answer := range map[string]map[string]any{
+		"current server": {"delivery_suppressed": "conversation_canceled", "delivery_note": note, "task_result": map[string]any{"status": "succeeded"}},
+		"older server":   {"delivery_suppressed": "conversation_canceled", "task_result": map[string]any{"status": "succeeded"}},
+	} {
+		for _, retry := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, listen retry %v", name, retry), func(t *testing.T) {
+				var posted []string
+				fail := retry
+				c := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					posted = append(posted, strings.TrimPrefix(req.URL.Path, "/host/agent-sessions/session/agent-messaging/"))
+					if fail {
+						fail = false
+						return nil, errors.New("connection lost")
+					}
+					raw, _ := json.Marshal(answer)
+					return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+				})}}
+				tracker := newChannelTracker(c)
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				tracker.track(ctx, "work-1", "claim-work", map[string]any{"work_kind": "request"})
+				result := map[string]any{"status": "succeeded", "summary": "done"}
+				_, err := callMCPTool(ctx, c, tracker, "agent_reply", map[string]any{"message_id": "work-1", "content": "answer", "task_result": result})
+				if retry {
+					if err == nil || tracker.get("work-1") == nil {
+						t.Fatalf("a lost response must keep the reply for a retry: %v", err)
+					}
+					err = tracker.completeOutstanding(ctx)
+				}
+				if err == nil || !strings.HasPrefix(err.Error(), "conversation_canceled: ") {
+					t.Fatalf("an undelivered reply must be an error that names the cancel: %v", err)
+				}
+				if name == "current server" && !strings.Contains(err.Error(), note) || !strings.Contains(strings.ToLower(err.Error()), "not delivered") {
+					t.Fatalf("error does not say what became of the reply: %v", err)
+				}
+				if last := posted[len(posted)-1]; last != "reply" {
+					t.Fatalf("nothing is left to confirm, but %q was posted: %v", last, posted)
+				}
+				if tracker.get("work-1") != nil || len(tracker.heldWork()) != 0 {
+					t.Fatal("settled work still blocks reception")
+				}
+			})
+		}
+	}
+}
+
+func TestReplyToCanceledConversationIsNotRetried(t *testing.T) {
+	var posted []string
+	c := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		path := strings.TrimPrefix(req.URL.Path, "/host/agent-sessions/session/agent-messaging/")
+		posted = append(posted, path)
+		if path == "reply" {
+			return &http.Response{StatusCode: 409, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(
+				`{"code":"agent_messaging_conversation_canceled","message":"This conversation was canceled. Your reply was not stored and not delivered."}`))}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})}}
+	tracker := newChannelTracker(c)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tracker.track(ctx, "mail-1", "claim-mail", map[string]any{"kind": "message"})
+	_, err := callMCPTool(ctx, c, tracker, "agent_reply", map[string]any{"message_id": "mail-1", "content": "answer"})
+	if err == nil || !strings.Contains(err.Error(), "not stored and not delivered") {
+		t.Fatalf("expected the server's refusal: %v", err)
+	}
+	if err := tracker.completeOutstanding(ctx); err != nil || strings.Join(posted, ",") != "reply,deliveries/mail-1/ack" {
+		t.Fatalf("the refused reply must not be sent again: %v %v", err, posted)
 	}
 }

@@ -137,7 +137,7 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
     });
     // Stored due times carry no milliseconds, so a message is due from the next full second on.
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1000 });
-    return { sessionId: op.session_id, target };
+    return { sessionId: op.session_id, sender, target };
   };
 
   it('keeps an enabled daemon relay heartbeating and claiming', async () => {
@@ -146,6 +146,50 @@ describe.skipIf(!handle)('daemon relay acceptance gate with MySQL', () => {
     await expect(messaging.heartbeatRelay(relay.relayId, relay.token)).resolves.toMatchObject({ enabled: true });
     await expect(messaging.claimForRelay(relay.relayId, relay.token, randomUUID())).resolves.toMatchObject({
       message_id: expect.any(String),
+    });
+  });
+
+  // Feedback 8acc34eb: coordination defaults to `immediate`, which no relay took, so it expired unread.
+  it.each(['codex', 'claude', 'grok', 'kimi'] as const)('hands immediate mail for an idle %s helper to its daemon relay in FIFO order', async (engine) => {
+    const { sessionId, sender, target } = await idleRemoteSessionWithMail(engine);
+    const send = (content: string, queue?: { delivery_timing: 'immediate'; delivery_class: 'coordination' }) =>
+      messaging.sendMessage(sender.sessionId, sender.token, { to: target.address.address, content, clientMessageId: randomUUID(), queue });
+    await expect(send('Stop: the board is closed', { delivery_timing: 'immediate', delivery_class: 'coordination' })).resolves.toMatchObject({
+      requested_delivery_timing: 'immediate', effective_delivery_timing: 'after_turn', timing_fallback_reason: 'relay_delivery',
+    });
+    await send('Later information');
+    vi.setSystemTime(Date.now() + 1000);
+    const relay = await registerDaemonRelay();
+    const seen: string[] = [];
+    for (let turn = 0; turn < 3; turn++) {
+      const claimId = randomUUID();
+      const delivery = await messaging.claimForRelay(relay.relayId, relay.token, claimId);
+      if (!delivery) throw new Error(`Nothing leased for turn ${turn}`);
+      seen.push(delivery.content);
+      expect(delivery).not.toHaveProperty('busy_turn_hint');
+      // One turn at a time: the next message waits for this one.
+      await expect(messaging.claimForRelay(relay.relayId, relay.token, randomUUID())).resolves.toBeNull();
+      await messaging.acknowledgeRelayDelivery(relay.relayId, relay.token, delivery.message_id, { claimId, outcome: 'accepted' });
+      await messaging.acknowledgeRelayDelivery(relay.relayId, relay.token, delivery.message_id, { claimId, outcome: 'completed' });
+      await service.peerFinished(id, sessionId, delivery.message_id);
+    }
+    expect(seen).toEqual(['Resume fixture', 'Stop: the board is closed', 'Later information']);
+    await expect(messaging.claimForRelay(relay.relayId, relay.token, randomUUID())).resolves.toBeNull();
+  });
+
+  it.each(['codex', 'claude', 'grok', 'kimi'] as const)('hands immediate mail for an ended %s session to the ordinary relay of its user', async (engine) => {
+    const sender = await actor('fixture-sender'), target = await actor('root', engine);
+    target.native.detach();
+    await messaging.finishSession(target.sessionId, target.token, 'completed');
+    const sent = await messaging.sendMessage(sender.sessionId, sender.token, { to: target.address.address, content: 'Hold the release',
+      clientMessageId: randomUUID(), queue: { delivery_timing: 'immediate', delivery_class: 'coordination' } });
+    expect(sent).toMatchObject({ effective_delivery_timing: 'after_turn', timing_fallback_reason: 'relay_delivery' });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1000 });
+    const relay = await messaging.registerRelay(await host(), { username: 'root', instanceId: randomUUID(),
+      wrapperVersion: 'fixture', capabilities: { execution_contract_version: 2 } });
+    connectRelay(owner, String(relay.relay_id));
+    await expect(messaging.claimForRelay(String(relay.relay_id), String(relay.relay_token), randomUUID())).resolves.toMatchObject({
+      message_id: (sent.message as { id: string }).id, content: 'Hold the release', delivery_timing: 'immediate',
     });
   });
 

@@ -60,22 +60,30 @@ export async function noticePlanAddress(
 }
 
 /**
- * After a step command: tell the step's assignee when somebody else moved its
+ * After a step command: tell a step's assignee when somebody else moved its
  * step into `reopened` or `blocked`. The assignee's own moves need no notice.
+ * Steps of one commit with the same assignee share one notice: its id is per
+ * plan event and address, so a second one would collapse into the first.
  */
 export async function noticeStepMoved(
   notify: PlanNotifier | undefined,
   snapshot: OwnerStateSnapshot,
-  before: Pick<StepRow, 'id' | 'status'> | undefined,
+  before: readonly Pick<StepRow, 'id' | 'status'>[],
   callerAddressId: string,
 ): Promise<boolean> {
-  if (!before) return false;
-  const step = snapshot.table('planSteps').get(before.id) as StepRow | undefined;
-  if (!step || step.status === before.status || (step.status !== 'reopened' && step.status !== 'blocked')) return false;
-  const assignee = step.assigneeAddressId;
-  if (!assignee || assignee === callerAddressId) return false;
-  const plan = snapshot.table('plans').get(step.planId) as PlanHead | undefined;
-  if (!plan) return false;
-  const line = step.status === 'reopened' ? `your step ${step.stepKey} was reopened.` : `your step ${step.stepKey} was blocked.`;
-  return noticePlanAddress(notify, snapshot, plan, assignee, line);
+  const lines = new Map<string, { plan: PlanHead; lines: string[] }>();
+  for (const { id, status } of before) {
+    const step = snapshot.table('planSteps').get(id) as StepRow | undefined;
+    if (!step || step.status === status || (step.status !== 'reopened' && step.status !== 'blocked')) continue;
+    const assignee = step.assigneeAddressId;
+    if (!assignee || assignee === callerAddressId) continue;
+    const plan = snapshot.table('plans').get(step.planId) as PlanHead | undefined;
+    if (!plan) continue;
+    const entry = lines.get(assignee) ?? { plan, lines: [] };
+    entry.lines.push(`your step ${step.stepKey} was ${step.status}.`);
+    lines.set(assignee, entry);
+  }
+  let sent = false;
+  for (const [assignee, entry] of lines) sent = (await noticePlanAddress(notify, snapshot, entry.plan, assignee, entry.lines.join(' '))) || sent;
+  return sent;
 }

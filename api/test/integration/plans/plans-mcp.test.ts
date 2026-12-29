@@ -239,6 +239,23 @@ describe.skipIf(!config)('plan tools over /mcp with native principals (MySQL)', 
     expect(new Set(shapes).size).toBe(1);
   });
 
+  it('closes the steps of a plan with one submit and one review on every engine', async () => {
+    for (const client of clients.slice(0, 4)) {
+      const slug = `${prefix}-${client.engine}-several`;
+      const { coordinator_token } = await call(client, 'plan_create', createArgs(slug));
+      const submitted = await call(client, 'plan_step', { request_id: rid(), plan: slug, action: 'claim', status: 'review', steps: [
+        { step: 'P1', result: { summary: 'first done', shas: ['abc1234'] } },
+        { step: 'P2', result: { summary: 'second done', shas: ['abc1235'] }, force: true },
+      ] });
+      const entries = (submitted.steps as Result[]).map((step) => ({ step: step.object_key, expected_revision: step.object_revision, verdict: 'accept', evidence: `${step.object_key} read` }));
+      const refusal = await refused(client, 'plan_review', { request_id: rid(), plan: slug, coordinator_token, steps: [entries[0], { ...entries[1], expected_revision: 1 }] }, 'plan_revision_conflict');
+      expect(refusal).toMatchObject({ entry: { index: 1, step_key: 'P2' }, current: { step_key: 'P2', revision: 2 } });
+      const reviewed = await call(client, 'plan_review', { request_id: rid(), plan: slug, coordinator_token, steps: entries });
+      expect(reviewed.steps).toMatchObject([{ object_key: 'P1', status: 'accepted' }, { object_key: 'P2', status: 'accepted' }]);
+      await refused(client, 'plan_review', { request_id: rid(), plan: slug, coordinator_token }, 'validation_failed');
+    }
+  });
+
   it('fences hand-off tokens: work tokens cannot verify, keep, review or complete; reviewers never review their own submission', async () => {
     const codex = clients[0]!;
     const slug = `${prefix}-fence`;

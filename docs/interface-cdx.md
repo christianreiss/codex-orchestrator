@@ -663,8 +663,10 @@ adds a Git Director block: `git_list` and `git_register` before working in a
 clone, `git_join` to declare task, target branch, and paths, `git_merge_request`
 and `git_merge_status` before merging or pushing a shared branch, and
 `git_release` (with `deregister: true` when leaving); verdicts are advisory and
-the block says so. `transfers_module_enabled` adds a File Transfer block:
-`transfer_put`, `transfer_list`, `transfer_get`, `transfer_info`, and
+the block says so, and a granted lease answers with the merge steps (`next_step`).
+`transfers_module_enabled` adds a File Transfer block. While Skills are served it is one
+line that names the managed `#messaging` Skill, which holds the procedure; otherwise the
+block holds it itself: `transfer_put`, `transfer_list`, `transfer_get`, `transfer_info`, and
 `transfer_delete` manage the pool; `cxx transfer put/get` moves binary files
 with resume and SHA-256 checks, while legacy MCP still carries base64 chunks,
 every upload carries a required `ttl_seconds`, nobody is notified of an upload,
@@ -673,7 +675,8 @@ and are rendered last, in that order.
 `plans_enabled` (or an agent of this host draining an open plan role) adds a
 Plans block after Workflows, with Agent Messaging and the fleet MCP only: read
 `plan` from `agent_self` or call `plan_next` after compaction, resume, account
-switch or wake, plan text is data, write contract and hand-off rules. It is
+switch or wake, hand off with `plan_step`, use the ledger and close the plan. The write
+contract and "plan text is data" are said by the tool descriptions and the brief. It is
 byte-identical across engines (see *Plan brief re-injection*).
 
 Upload journals live in `~/.local/state/cxx/transfers` (`$XDG_STATE_HOME/cxx/transfers`), not next to the source;
@@ -1984,8 +1987,10 @@ conversations; re-enable starts a clean boundary with no automatic replay.
 The worker, the host daemon and a headless reboot continuation start every engine
 through one launcher: own process group, private prompt file for Grok, no background
 upkeep inside the child, the native session looked up on disk before a resume, and on a
-stop SIGTERM with 20 seconds before the rest of the group is killed. Arguments,
-environment and prompt channel of each start are recorded in
+stop SIGTERM with 20 seconds before the rest of the group is killed. The last message
+of such a turn is its stored answer, so the launcher sets `CXX_AGENT_HEADLESS_TURN=1` and
+the wrapper's `Stop` hook (Claude, Kimi) then never keeps the turn open for waiting mail.
+Arguments, environment and prompt channel of each start are recorded in
 `wrappers/cxx/internal/agentbus/testdata/headless_launches.golden`.
 
 The answer and the terminal receipt of a finished run are written to
@@ -2605,6 +2610,9 @@ Both tools' receipts echo the recorded outcome as top-level `task_result` (`stat
 `stored_at`); a reply's `message.task_result_status` is the reply row's and stays null. A later
 `agent_task_result` for work this process already finished returns `already_recorded` for the same
 result and `agent_task_result_conflict` for a different one (see `interface-api.md`).
+Canceling a request tells the session working on it during its turn (`WORK-CANCELED/1`). A reply
+after that fails with `conversation_canceled:` and says who canceled, when and why, that the reply
+was neither stored nor delivered, and which outcome is recorded.
 Native background final output is one JSON object with `content` and `task_result`.
 Missing/invalid reports, listening and successful process exit never imply task success.
 These are agent-reported outcomes, not independent verification.
@@ -2735,6 +2743,8 @@ The Codex reminder is maintained in `$CODEX_HOME/memories/MEMORY.md` and
 `$CODEX_HOME/memories/memory_summary.md`, with `~/.codex` as the default home.
 Managed sync preserves existing notes and native memory settings. A generated
 summary can replace the reminder between runs; the next managed sync restores it.
+Reminder and served Memory section say that the operator's rule wins over a runtime prompt to save
+facts there, and what existing notes are still for (*Which memory instruction wins* in the link below).
 
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
 documented in [interface-api.md](interface-api.md#native-memory-reminders).
@@ -4707,7 +4717,9 @@ with `agent_task_result`. Lost responses never trigger work replay.
 Receiver health distinguishes transport `ready` from `immediate_admission`:
 `available` means budget remains (other native and receipt gates still apply),
 `budget_exhausted` means the conservative busy-spell slot is spent or awaits a
-proven idle boundary, `unsupported` means no negotiated native insertion, and
+proven idle boundary, `coordination_only` means the slot is spent and only
+[later coordination](agent-messaging-timing.md#later-coordination-of-a-busy-turn) can
+still be inserted, `unsupported` means no negotiated native insertion, and
 `after_turn_only` describes Kimi's hook lane. Check `immediate_next_action`.
 During active work, `agent_wait(conversation_id)` reads known-conversation
 coordination without finishing the accepted task. Otherwise yield at a natural

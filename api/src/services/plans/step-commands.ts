@@ -8,11 +8,13 @@ import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { sha256Hex } from '../../security/hash.js';
 import {
+  PlanError,
   planErrors,
   type HandoffRow,
   type PlanActor,
   type PlanHead,
   type PlanRules,
+  type ReviewEntry,
   type StepRow,
   type StepInput,
   type StepStatus,
@@ -35,9 +37,10 @@ import {
   resolveToken,
   type PlanCaller,
   type PlanWork,
+  type TokenInput,
   type TokenRole,
 } from './owner.js';
-import { addCheckToSummary, assertDependencies, assertMove, assertUpdateMove, waitingOn } from './steps.js';
+import { addCheckToSummary, assertDependencies, assertMove, assertUpdateMove, IN_REVIEW_HINT, OTHER_REVIEWER_HINT, waitingOn } from './steps.js';
 import { stageJournal } from './journal.js';
 import { flat } from './brief.js';
 import { newStepRow, nextKey, type PlanDeps } from './structure.js';
@@ -92,9 +95,34 @@ function handoffBrief(plan: PlanHead, step: StepRow, handoff: Pick<HandoffRow, '
   return lines.join('\n');
 }
 
-export function stepCommand(work: PlanWork, caller: PlanCaller, args: z.infer<typeof planStepInput>, deps: PlanDeps) {
+/**
+ * Several steps in one command (feedback f8a34d49): the single-step command once per entry, in order, on the
+ * same draft, so every rule holds per step as in a call of its own. A refusal names its entry; thrown out of
+ * `prepare`, it discards the draft, so nothing of the call is written. The answer keeps what each entry's own
+ * acknowledgement says about its step.
+ */
+function everyStep<T extends { step: string }>(work: PlanWork, planRef: string, entries: readonly T[], deps: PlanDeps, run: (entry: T) => Record<string, unknown>) {
+  const steps = entries.map((entry, index) => {
+    try {
+      const { object_key, object_revision, status, independence, complaints } = run(entry);
+      return { object_key, object_revision, status, independence, complaints };
+    } catch (error) {
+      throw error instanceof PlanError ? planErrors.inEntry(error, index, entry.step) : error;
+    }
+  });
+  return planAck(work, loadOpenPlan(work, planRef).id, { kind: 'steps' }, deps.baseUrl, { steps });
+}
+
+export function stepCommand(work: PlanWork, caller: PlanCaller, args: z.infer<typeof planStepInput>, deps: PlanDeps): Record<string, unknown> {
+  if (args.steps) {
+    const { steps, ...shared } = args;
+    // Submitting work already done is the one step action that needs no token per step: each entry claims its
+    // step and leaves the result to that claim. The claim tokens are not answered, a step in review takes none.
+    if (args.action !== 'claim' || args.status !== 'review') throw planErrors.validation('steps submits results: action claim with status review', 'steps');
+    return everyStep(work, args.plan, steps, deps, (entry) => stepCommand(work, caller, { ...shared, ...entry }, deps));
+  }
   const plan = loadOpenPlan(work, args.plan);
-  const step = loadStep(work, plan, args.step);
+  const step = loadStep(work, plan, args.step!);
   switch (args.action) {
     case 'claim':
       return claimStep(work, caller, plan, step, args, deps);
@@ -109,7 +137,7 @@ export function stepCommand(work: PlanWork, caller: PlanCaller, args: z.infer<ty
 
 function claimStep(work: PlanWork, caller: PlanCaller, plan: PlanHead, step: StepRow, args: z.infer<typeof planStepInput>, deps: PlanDeps) {
   assertActive(plan, 'claim');
-  if (step.status !== 'pending' && step.status !== 'reopened') throw planErrors.transition(step.status, 'in_progress', []);
+  if (step.status !== 'pending' && step.status !== 'reopened') throw planErrors.transition(step.status, 'in_progress', [], step.status === 'review' ? IN_REVIEW_HINT : undefined);
   // claim with status review and result: work done already (by this agent or its native
   // subagents) is submitted in the same call. The result is still the claim token's, so
   // plan_review stays a separate call by another token (feedback 6d351fb3).
@@ -147,7 +175,7 @@ function handoffStep(work: PlanWork, caller: PlanCaller, plan: PlanHead, step: S
   let revision = step.revision;
   if (purpose === 'work') {
     assertActive(plan, 'a work hand-off');
-    if (step.status !== 'pending' && step.status !== 'reopened') throw planErrors.transition(step.status, 'in_progress', []);
+    if (step.status !== 'pending' && step.status !== 'reopened') throw planErrors.transition(step.status, 'in_progress', [], step.status === 'review' ? IN_REVIEW_HINT : undefined);
     assertReady(work, plan, step, args.force, actor);
     closeHandoffs(work, step, 'work');
     // A delegated step has no separate assignee: an earlier claim token must not come back to life.
@@ -228,7 +256,7 @@ function updateStep(work: PlanWork, caller: PlanCaller, plan: PlanHead, step: St
     }
     journal = `${step.stepKey} ${step.status} → ${patch.status}${patch.status === 'blocked' ? `: ${flat(args.blocked_reason?.text, 200)}` : patch.status === 'dropped' ? `: ${flat(args.drop_reason, 200)}` : ''}`;
   } else if (args.status === 'review' && step.status === 'review') {
-    throw planErrors.transition('review', 'review', []);
+    throw planErrors.transition('review', 'review', [], IN_REVIEW_HINT);
   }
   if (args.branch !== undefined) patch.branch = args.branch;
   if (args.worktree !== undefined) patch.worktree = args.worktree;
@@ -279,7 +307,17 @@ function openComplaint(work: PlanWork, plan: PlanHead, step: StepRow, actor: Pla
   return complaintKey;
 }
 
-export function reviewStep(work: PlanWork, caller: PlanCaller, args: z.infer<typeof planReviewInput>, deps: PlanDeps) {
+export function reviewCommand(work: PlanWork, caller: PlanCaller, args: z.infer<typeof planReviewInput>, deps: PlanDeps) {
+  const { steps, ...shared } = args;
+  if (!steps) return reviewStep(work, caller, shared as SingleReview, deps);
+  // A review hand-off covers one step, so only the coordinator can review several.
+  if (!args.coordinator_token) throw planErrors.tokenRequired('the coordinator token (a review hand-off covers one step)');
+  return everyStep(work, args.plan, steps, deps, (entry) => reviewStep(work, caller, { ...shared, ...entry }, deps));
+}
+
+type SingleReview = ReviewEntry & TokenInput & { plan: string };
+
+function reviewStep(work: PlanWork, caller: PlanCaller, args: SingleReview, deps: PlanDeps) {
   const plan = loadOpenPlan(work, args.plan);
   const step = loadStep(work, plan, args.step);
   const role = resolveToken(work, plan, caller, args, { review: true });
@@ -289,7 +327,7 @@ export function reviewStep(work: PlanWork, caller: PlanCaller, args: z.infer<typ
   const verdict = args.verdict === 'accept' ? 'accepted' : 'reopened';
   assertMove(step, verdict);
   const result = step.result as { by?: PlanActor } | null;
-  if (sameToken(result?.by?.token, role.ref)) throw planErrors.tokenInvalid('The token that submitted the result cannot review it.');
+  if (sameToken(result?.by?.token, role.ref)) throw planErrors.tokenInvalid('The token that submitted the result cannot review it.', OTHER_REVIEWER_HINT);
   const independence = result?.by?.id && result.by.id !== caller.addressId ? 'proven' : 'declared';
   const rules = plan.rules as unknown as PlanRules;
   if (independence === 'declared' && step.kind && rules.require_proven_review.includes(step.kind)) throw planErrors.independence(step.kind);

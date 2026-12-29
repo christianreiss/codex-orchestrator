@@ -65,11 +65,28 @@ func (p *channelPending) setReply(body map[string]any) error {
 // referenced object (404, such as a related_work_id that does not belong to
 // the recipient). The server checks a prior receipt for the same
 // client_message_id before it reports such an error, so a corrected payload
-// under the same id cannot conflict. Conflicts (409), 5xx and transport
-// failures stay ambiguous.
+// under the same id cannot conflict. A canceled conversation is as final: it
+// takes no reply any more. Other conflicts (409), 5xx and transport failures
+// stay ambiguous.
 func definiteRejection(err error) bool {
 	var apiErr *APIError
-	return errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 404 || apiErr.Status == 422)
+	return errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 404 || apiErr.Status == 422 ||
+		apiErr.Code == "agent_messaging_conversation_canceled")
+}
+
+// suppressedReply reports a reply the server accepted without delivering it:
+// the conversation was canceled while the work ran, so only the outcome was
+// recorded. A success here would read as "the peer has my answer".
+func suppressedReply(out map[string]any) error {
+	why := stringArg(out, "delivery_suppressed")
+	if why == "" {
+		return nil
+	}
+	note := stringArg(out, "delivery_note")
+	if note == "" { // a server that does not say who canceled and why
+		note = "The conversation was canceled while you worked. Your reply was not stored and not delivered; only the task outcome is recorded with the request. Do not send it again and do not continue this work. Read the reason with agent_wait (this conversation_id, seconds 0); to reach the peer, use agent_send without conversation_id."
+	}
+	return fmt.Errorf("%s: %s", why, note)
 }
 
 // A definite rejection lets the caller correct its payload. Ambiguous
@@ -443,13 +460,17 @@ func (t *channelTracker) completePendingHeld(ctx context.Context, messageID stri
 		return errors.New("delivery acceptance is still pending; no work has been exposed")
 	}
 	if pending.reply() != nil {
-		var ignored map[string]any
-		if err := t.client.post(ctx, "reply", pending.reply(), &ignored); err != nil {
+		var out map[string]any
+		if err := t.client.post(ctx, "reply", pending.reply(), &out); err != nil {
 			var apiErr *APIError
 			if errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 403 || apiErr.Status == 404 || apiErr.Status == 409 || apiErr.Status == 422) {
 				t.drop(messageID, pending)
 			}
 			return fmt.Errorf("reply storage pending; retry agent_listen: %w", err)
+		}
+		if err := suppressedReply(out); err != nil {
+			t.drop(messageID, pending)
+			return err
 		}
 	}
 	if err := t.acknowledge(ctx, messageID, pending, "completed", ""); err != nil {

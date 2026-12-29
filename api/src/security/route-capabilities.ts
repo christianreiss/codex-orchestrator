@@ -278,6 +278,8 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'DELETE /admin/hosts/:id': cap('hosts.security_transition'),
   'POST /admin/hosts/:id/engines': cap('hosts.security_transition'),
   'POST /admin/hosts/:id/secure': cap('hosts.security_transition'),
+  // Hands out a bearer that starts provider sessions, so it needs what renewing the key it derives from needs.
+  'POST /admin/hosts/:id/rescue-identity': cap('hosts.security_transition'),
 
   'POST /admin/hosts/:id/insecure/enable': cap('hosts.activate_insecure'),
   'POST /admin/hosts/:id/insecure/disable': cap('hosts.activate_insecure'),

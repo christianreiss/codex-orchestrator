@@ -216,7 +216,7 @@ describe('standing agent delivery (owner runtime)', () => {
     await queueFor(h, address);
     expect(ownedRelayTargets(h.runtime, relay.id, relay.token)).toBeNull();
   });
-  async function claimVia(h: ReturnType<typeof harness>, address: string, ageMs: number) {
+  async function claimVia(h: ReturnType<typeof harness>, address: string, ageMs: number, mail: Record<string, unknown> = {}) {
     const relay = await relayFor(h);
     const generation = h.state.snapshot().table('agentBusRelays').get(relay.id)!.generation;
     const sender = randomUUID(),
@@ -236,7 +236,7 @@ describe('standing agent delivery (owner runtime)', () => {
           contentEnc: encrypt('Auftrag #7 liegt bereit', h.ctx.keyring), contentBytes: 23,
           deliveryClass: 'information', deliveryTiming: 'after_turn',
           nextAttemptAt: created, expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-          createdAt: created, updatedAt: created,
+          createdAt: created, updatedAt: created, ...mail,
         };
         recordMessagingRowChange(c.draft, 'agentBusMessages', null, row as never);
         c.draft.upsert('agentBusMessages', row as never);
@@ -286,6 +286,17 @@ describe('standing agent delivery (owner runtime)', () => {
       activeMessageId: null,
       standingName: 'Daniele',
     });
+  });
+  it.each(['idle', 'closed', 'failed'])('wakes a standing agent resting %s for immediate mail too (feedback 8acc34eb)', async (status) => {
+    const { h, address, daemonSession } = standingFixture(status, 'Daniele');
+    // Queued before the fix was deployed: older than an ordinary helper's ten minutes, stored as immediate.
+    const { delivery, message } = await claimVia(h, address, 20 * 60_000, {
+      kind: 'message', deliveryClass: 'coordination', deliveryTiming: 'immediate',
+    });
+    expect(delivery).toMatchObject({ message_id: message.id, delivery_timing: 'immediate', target: { daemon_session_id: daemonSession } });
+    // The delivery is the turn, not an insertion into a busy one.
+    expect(delivery).not.toHaveProperty('busy_turn_hint');
+    expect(message).toMatchObject({ status: 'leased', attempts: 1 });
   });
   it('keeps mail that waited longer than ten minutes for a standing agent, and expires it for a helper', async () => {
     const standing = standingFixture('idle', 'Daniele');

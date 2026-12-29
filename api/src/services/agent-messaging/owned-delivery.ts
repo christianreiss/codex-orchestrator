@@ -33,6 +33,7 @@ import {
   normalizeUuid,
 } from './normalize.js';
 import { messageMetadata, newQueuedMessage } from './views.js';
+import { conversationCancellation, stageCancelNoticeWithdrawal, suppressedDelivery } from './owned-cancel.js';
 import type { AgentMessagingOutcome } from './types.js';
 import {
   AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP,
@@ -389,7 +390,7 @@ export function stageOwnedTaskResult(
   if (previous) {
     if (previous.bodySha256 !== bodySha256)
       throw new ConflictError(
-        'A different result already exists for this execution',
+        'A different result already exists for this execution. This call stored nothing and delivered nothing.',
         'agent_task_result_conflict',
       );
     return result;
@@ -631,7 +632,7 @@ export async function acknowledgeOwnedDelivery(
       if (input.taskResult && (!message.workKind || input.outcome !== 'completed'))
         throw new ValidationError('Only completed work deliveries accept a task result');
       if (TERMINAL_MESSAGE_STATUSES.includes(message.status as (typeof TERMINAL_MESSAGE_STATUSES)[number])) {
-        let recorded: Json | undefined;
+        let recorded: Json | undefined, suppressed: Record<string, unknown> | undefined;
         if (message.cancelRequestedAt && snapshot.messages.has(message.id)) {
           const now = nowIso();
           // Revocation cannot erase a late fact from the exact original offer.
@@ -639,7 +640,9 @@ export async function acknowledgeOwnedDelivery(
           if (input.outcome === 'accepted' && !message.acceptedAt)
             message = stageUpdate(ctx, 'agentBusMessages', message.id, { acceptedAt: now, updatedAt: now });
           if (input.outcome === 'completed' && message.acceptedAt) {
-            if (message.workKind) {
+            // cxx confirms a stored reply with a completion that names no result: it
+            // must not put `unknown` against the outcome that reply recorded.
+            if (message.workKind && (input.taskResult || !message.taskResultStatus)) {
               const report = stageOwnedTaskResult(
                 ctx,
                 message,
@@ -652,7 +655,15 @@ export async function acknowledgeOwnedDelivery(
                 completedAt: message.completedAt ?? now,
                 updatedAt: now,
               });
-              if (input.taskResult) recorded = ownedTaskResultReceipt(ctx, message, report, now);
+              stageCancelNoticeWithdrawal(ctx, message, now);
+              if (input.taskResult) {
+                recorded = ownedTaskResultReceipt(ctx, message, report, now);
+                suppressed = suppressedDelivery(
+                  conversationCancellation(snapshot, message.conversationId),
+                  report.status,
+                  false,
+                );
+              }
             } else
               message = stageUpdate(ctx, 'agentBusMessages', message.id, {
                 completedAt: message.completedAt ?? now,
@@ -668,7 +679,11 @@ export async function acknowledgeOwnedDelivery(
             now,
           );
         }
-        return json({ message: messageMetadata(message), ...(recorded ? { task_result: recorded } : {}) });
+        return json({
+          message: messageMetadata(message),
+          ...(recorded ? { task_result: recorded } : {}),
+          ...suppressed,
+        });
       }
       const now = nowIso(),
         target = snapshot.addresses.get(message.targetAddressId)!;

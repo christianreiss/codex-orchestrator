@@ -453,10 +453,11 @@ response = client.chat.completions.create(
 
 </details>
 
-A subscription answers a documented part of each protocol. Streaming works, but
-the answer is finished before its first word is sent. Embeddings are not offered,
-and Grok and Kimi take no images. `GET <base>/models` lists what a key can use;
-the [API contract](docs/interface-api.md) has the rest.
+A subscription answers a documented part of each protocol. Streaming works: Claude
+sends a plain answer while it writes, every other stream begins once the answer is
+finished. Embeddings are not offered, and Grok and Kimi take no images.
+`GET <base>/models` lists what a key can use; the [API contract](docs/interface-api.md)
+has the rest.
 
 ## How it is built
 

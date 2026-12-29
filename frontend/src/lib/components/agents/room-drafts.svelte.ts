@@ -20,19 +20,22 @@ export class RoomDraft {
   /** Who should answer; `recipients` counts only for "selected". */
   audience = $state<RoomAudience>("everyone");
   recipients = $state.raw<string[]>([]);
-  /** "Deliver during the current turn"; kept for the room across sends. */
-  immediate = $state(false);
+  /** "Deliver during the current turn" as chosen here; kept for the room across sends. */
+  immediate = $state<boolean | undefined>(undefined);
   replyTo = $state<string | undefined>(undefined);
   /** Where the reader left the room. */
   scrollTop: number | undefined;
   readonly post = new RoomRequest<RoomMessage>("send");
   readonly manage = new RoomRequest<RoomManage>("manage");
 
-  constructor(room: string) { this.room = room; }
+  readonly #owner: () => boolean;
+
+  /** The server delivers the fleet owner's message during the turn unless told otherwise, so that is the owner's default. */
+  constructor(room: string, owner: () => boolean = () => false) { this.room = room; this.#owner = owner; }
 
   get dirty() { return this.text.trim() !== "" || this.uploads.length > 0; }
   /** Somebody is asked during the current turn; a post without requested replies asks nobody. */
-  get duringTurn() { return this.immediate && this.audience !== "note"; }
+  get duringTurn() { return (this.immediate ?? this.#owner()) && this.audience !== "note"; }
   /** The message as it stands now. */
   get message(): RoomMessage {
     return {
@@ -42,7 +45,7 @@ export class RoomDraft {
       reply_to: this.replyTo,
       recipients: this.audience === "selected" ? this.recipients : [],
       ask_all: this.audience === "everyone",
-      delivery_timing: this.duringTurn ? "immediate" : undefined,
+      delivery_timing: this.duringTurn ? "immediate" : this.#owner() && this.audience !== "note" ? "after_turn" : undefined,
     };
   }
 
@@ -65,13 +68,17 @@ export class RoomDraft {
 
 export class RoomDrafts {
   readonly #byRoom = new SvelteMap<string, RoomDraft>();
+  readonly #owner?: () => boolean;
   /** To All goes a publication, never a room message (AGT-12). */
   readonly announcement = new Publication("group:all");
+
+  /** `owner`: whether the signed-in person is the fleet owner. */
+  constructor(owner?: () => boolean) { this.#owner = owner; }
 
   /** Call it while a component starts or from a handler, not while deriving. */
   open(room: string): RoomDraft {
     let draft = this.#byRoom.get(room);
-    if (!draft) this.#byRoom.set(room, (draft = new RoomDraft(room)));
+    if (!draft) this.#byRoom.set(room, (draft = new RoomDraft(room, this.#owner)));
     return draft;
   }
   /** Unsent text or files in any room. */
