@@ -158,6 +158,8 @@ class RunnerAppTest(unittest.TestCase):
             self.assertIn("--strict-mcp-config", cmd)
             self.assertEqual(["Read"], json.loads(cmd[cmd.index("--settings") + 1])["permissions"]["deny"])
             self.assertEqual("1", env["CLAUDE_CODE_DISABLE_ATTACHMENTS"])
+            # The CLI's exit waits for its telemetry, half a second after the answer.
+            self.assertEqual("1", env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
 
     def test_every_codex_turn_runs_without_tools_or_an_execution_environment(self):
         seen = []
@@ -179,7 +181,8 @@ class RunnerAppTest(unittest.TestCase):
         for cmd, env in seen:
             settings = cmd[:cmd.index("--")]
             for setting in ("features.shell_tool=false", "features.unified_exec=false", "features.view_image=false",
-                            "agents.enabled=false", "mcp_servers={}", 'web_search="disabled"'):
+                            "agents.enabled=false", "analytics.enabled=false", "mcp_servers={}",
+                            'web_search="disabled"'):
                 self.assertIn(setting, settings)
             self.assertEqual("none", env["CODEX_EXEC_SERVER_URL"])
         # The catalog without tools covers the models of the pinned CLI. The
@@ -2525,7 +2528,7 @@ class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
         "CODEX_EXEC_SERVER_URL",
     }
     CLAUDE_OWN_KEYS = {"HOME", "TMPDIR", "TMP", "TEMP", "ANTHROPIC_API_KEY", "ENABLE_CLAUDEAI_MCP_SERVERS",
-                       "CLAUDE_CODE_DISABLE_ATTACHMENTS"}
+                       "CLAUDE_CODE_DISABLE_ATTACHMENTS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}
 
     def setUp(self):
         self._home_parent = tempfile.mkdtemp(prefix="runner-env-isolation-")

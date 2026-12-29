@@ -212,4 +212,5 @@ print(json.dumps({{"is_error": False, "result": json.dumps({{"kind": "answer", "
                 child = json.load(handle)
         self.assertEqual("false", child.get("ENABLE_CLAUDEAI_MCP_SERVERS"))
         self.assertEqual("1", child.get("CLAUDE_CODE_DISABLE_ATTACHMENTS"))
+        self.assertEqual("1", child.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"))
         self.assertNotIn("RUNNER_SHARED_SECRET", child)

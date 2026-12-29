@@ -51,8 +51,7 @@ def version() -> str:
 def _command(turn: Turn) -> list[str]:
     switches = no_tools.codex_args(turn.model, ['web_search="live"'] if turn.web_search else None)
     at = switches.index("mcp_servers={}")  # no MCP at all: see the module text
-    settings = [*EXTRA_SETTINGS, "skills.include_instructions=false",
-                "analytics.enabled=false", "check_for_update_on_startup=false"]
+    settings = [*EXTRA_SETTINGS, "skills.include_instructions=false", "check_for_update_on_startup=false"]
     return [CLI_PATH, *switches[:at - 1], *switches[at + 1:],
             *(part for setting in settings for part in ("-c", setting)), "app-server"]
 
