@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -182,7 +183,8 @@ class ChatVoiceUiTest {
         compose.waitForTag("action-card")
         compose.waitForTag("talk-document")
         server.on("POST", "/chat/actions/a1/decision") { """{"id":"a1","kind":"schedule_task","title":"Jeden Morgen das Wetter","state":"declined"}""" }
-        compose.onNodeWithTag("card-decline").performScrollTo().performClick()
+        // The page behind the talk shows the same card.
+        compose.onNode(hasTestTag("card-decline") and hasAnyAncestor(hasTestTag("talk"))).performScrollTo().performClick()
         until("decided") { server.requests("POST", "/chat/actions/a1/decision").size == 1 }
 
         compose.onNodeWithTag("talk-interrupt").performClick()
@@ -237,7 +239,7 @@ class ChatVoiceUiTest {
         compose.onNodeWithTag("chat-dictate").performClick()
         until("the second line stands") { lines.size == 2 && voice.state.value?.phase == VoicePhase.Listening }
         compose.onNodeWithTag("chat-field").performTextReplacement("Anders")
-        until("it stopped") { voice.state.value == null }
+        compose.waitUntil(10_000) { voice.state.value == null }
         assertEquals("Anders", field())
     }
 

@@ -2,6 +2,7 @@ package io.uggs.orchestrator.chat.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.chat.data.Timing
@@ -114,7 +115,7 @@ internal fun dayName(day: DayOfWeek, locale: Locale = Locale.getDefault()): Stri
 @Composable
 internal fun timingText(timing: Timing): String {
     val resources = LocalResources.current
-    return timingWords(timing, ZoneId.systemDefault(), Locale.getDefault()) { id, args -> resources.getString(id, *args) }
+    return timingWords(timing, ZoneId.systemDefault(), LocalLocale.current.platformLocale) { id, args -> resources.getString(id, *args) }
 }
 
 /** The server also takes an offset without its colon, which [parseTime] does not read. */

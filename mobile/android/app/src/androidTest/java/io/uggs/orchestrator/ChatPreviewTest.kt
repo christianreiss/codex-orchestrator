@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.ProxyController
 import io.uggs.orchestrator.chat.ui.PREVIEW_ORIGIN
 import io.uggs.orchestrator.chat.ui.end
 import io.uggs.orchestrator.chat.ui.isolatedView
@@ -114,6 +115,10 @@ class ChatPreviewTest {
 
     /** The counter above means something only if it sees an ordinary browser. */
     @Test fun anOrdinaryBrowserIsSeen() {
+        // An earlier preview closed the way out for every WebView of the app.
+        val open = CountDownLatch(1)
+        instrumentation.runOnMainSync { ProxyController.getInstance().clearProxyOverride({ it.run() }) { open.countDown() } }
+        assertTrue(open.await(10, TimeUnit.SECONDS))
         scenario.onActivity { activity -> view.set(WebView(activity).apply { webViewClient = WebViewClient(); activity.setContentView(this); loadUrl("$away/") }) }
         until("a connection") { knocks.get() > 0 }
     }

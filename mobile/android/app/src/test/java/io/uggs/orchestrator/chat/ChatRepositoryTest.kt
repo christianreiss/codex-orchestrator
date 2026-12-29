@@ -7,12 +7,15 @@ import io.uggs.orchestrator.chat.data.ChatDrafts
 import io.uggs.orchestrator.chat.data.ChatLimits
 import io.uggs.orchestrator.chat.data.ChatRepository
 import io.uggs.orchestrator.chat.data.CreateRequest
+import io.uggs.orchestrator.chat.data.Message
 import io.uggs.orchestrator.chat.data.Outcome
 import io.uggs.orchestrator.chat.data.Part
 import io.uggs.orchestrator.chat.data.Selection
 import io.uggs.orchestrator.chat.data.SendRequest
 import io.uggs.orchestrator.chat.data.Thread
+import io.uggs.orchestrator.chat.data.files
 import io.uggs.orchestrator.core.model.parseObject
+import io.uggs.orchestrator.core.network.AppError
 import io.uggs.orchestrator.core.store.BlobWriter
 import io.uggs.orchestrator.core.store.EncryptedFileStore
 import io.uggs.orchestrator.support.MockApi
@@ -166,6 +169,72 @@ class ChatRepositoryTest {
         drafts.saveNow(); writer.flush()
         assertEquals("Halb fertig", drafts().second.apply { restore() }.current("c").text)
         assertEquals("", drafts(owner = "somebody else").second.apply { restore() }.current("c").text)
+    }
+
+    @Test fun aQuestionAskedAgainLetsTheDraftWait() = runBlocking {
+        val (writer, drafts) = drafts()
+        val question = Message("m", role = "user", parts = listOf(Part.Text("Wie lange kocht ein Ei?")))
+        drafts.typed("c", "Halb fertig")
+        drafts.edit("c", question)
+        drafts.edit("c", question.copy(id = "n"))
+        assertEquals("Wie lange kocht ein Ei?" to "n", drafts.current("c").let { it.text to it.editing?.id })
+        drafts.saveNow(); writer.flush()
+        assertEquals("the app was ended in the middle of it", "Halb fertig", drafts().second.apply { restore() }.current("c").text)
+        drafts.stopEditing("c")
+        assertEquals("Halb fertig" to null, drafts.current("c").let { it.text to it.editing })
+
+        drafts.edit("c", question)
+        val before = drafts.current("c")
+        drafts.sending("c")
+        drafts.sent("c", before)
+        assertEquals("Halb fertig", drafts.current("c").text)
+        assertNull(drafts.current("c").editing)
+        assertTrue(drafts.current("c").let { !it.sending && it.revision > before.revision })
+    }
+
+    @Test fun aSendWhoseAnswerWasLostGoesAgainUnderItsIds() {
+        val (_, drafts) = drafts()
+        val first = drafts.ticket("c", listOf("p", "Hallo"), "c")
+        assertEquals("c", first.conversation)
+        assertEquals(first, drafts.ticket("c", listOf("p", "Hallo"), "c"))
+        assertTrue("other words are another message", drafts.ticket("c", listOf("p", "Hallo?"), "c").message != first.message)
+        val new = drafts.ticket(ChatDrafts.NEW, listOf(null, "Hallo"), null)
+        assertEquals(new.conversation, drafts.ticket(ChatDrafts.NEW, listOf(null, "Hallo"), null).conversation)
+        drafts.typed(ChatDrafts.NEW, "Hallo")
+        drafts.notSent(ChatDrafts.NEW, AppError.NotFound(null))
+        assertTrue("the failure waits for whoever comes back", drafts.current(ChatDrafts.NEW).notSent != null)
+        drafts.sent(ChatDrafts.NEW, drafts.current(ChatDrafts.NEW))
+        assertTrue("the same words later are a new message", drafts.ticket(ChatDrafts.NEW, listOf(null, "Hallo"), null).message != new.message)
+    }
+
+    @Test fun longWordsAreKeptAndThoseOfATemporaryChatAreNot() = runBlocking {
+        val writer = writer("long")
+        val drafts = ChatDrafts(scope, ChatApi(api.client()), writer, "me") { it == "t" }
+        val long = "x".repeat(200_000)
+        drafts.typed("a", long); drafts.typed("b", long); drafts.typed("c", "kurz"); drafts.typed("t", "geheim")
+        drafts.saveNow(); writer.flush()
+        val later = ChatDrafts(scope, ChatApi(api.client()), writer("long"), "me").apply { restore() }
+        assertEquals("the newest first, as many as fit", listOf("", long, "kurz", ""), listOf("a", "b", "c", "t").map { later.current(it).text })
+    }
+
+    @Test fun aConversationIsFreshOnlyOnceTheServerWasAsked() = runBlocking {
+        val withFile = """{"id":"q1","role":"user","status":"complete","parts":[],"files":[{"id":"f1","name":"a.txt"}],"siblings":["q1"]}"""
+        suspend fun wait(test: () -> Boolean) = withTimeout(5_000) { while (!test()) kotlinx.coroutines.delay(10) }
+        api.on("GET /chat/conversations/c", error(500, "x"), detail("c", withFile))
+        val gone = mutableListOf<String>()
+        val repo = ChatRepository(scope, ChatApi(api.client()), cache, "me", { 0L }, lingerMs = 0, onGone = { gone += it.files() })
+        val watching = scope.launch { repo.watch("c").collect { } }
+        wait { repo.peek("c")?.error != null }
+        assertFalse(repo.peek("c")!!.fresh)
+        repo.load("c")
+        assertTrue(repo.peek("c")!!.fresh)
+        watching.cancel()
+        wait { !repo.watched("c") }
+        api.on("GET /chat/conversations/c", error(404, "not_found"))
+        val again = scope.launch { repo.watch("c").collect { } }
+        wait { repo.peek("c")?.error is AppError.NotFound }
+        assertEquals("what was kept of its files goes with it", listOf("f1"), gone)
+        again.cancel()
     }
 
     @Test fun filesAreSentAtOnceAndGoWithTheMessage() = runBlocking {

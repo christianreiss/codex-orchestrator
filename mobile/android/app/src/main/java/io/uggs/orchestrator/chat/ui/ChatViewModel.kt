@@ -19,10 +19,12 @@ import io.uggs.orchestrator.chat.data.SendRequest
 import io.uggs.orchestrator.chat.data.Thread
 import io.uggs.orchestrator.chat.data.resolveSelection
 import io.uggs.orchestrator.core.network.AppError
-import io.uggs.orchestrator.core.network.Idempotency
+import io.uggs.orchestrator.core.network.getOrNull
 import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.data.Resource
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +49,8 @@ internal sealed interface ChatProblem {
     data class NotSent(val error: AppError) : ChatProblem
     data class NotSaved(val error: AppError) : ChatProblem
     data class NotStopped(val error: AppError) : ChatProblem
-    data class File(val problem: AttachProblem) : ChatProblem
+    /** Files that were not taken, all of one pick. */
+    data class Files(val problems: List<AttachProblem>) : ChatProblem
 }
 
 internal sealed interface ChatEffect {
@@ -66,10 +69,8 @@ private data class Choices(
     val temporary: Boolean = false,
     /** Of a new conversation; an existing one has its own on the server. */
     val fleetAdmin: Boolean = false,
-    /** The question that is being asked again in other words, and the draft that waits meanwhile. */
-    val editing: Message? = null,
-    val aside: String = "",
-    val sending: Boolean = false,
+    /** An answer is being asked for again. */
+    val asking: Boolean = false,
     val problem: ChatProblem? = null,
     val deciding: Map<String, Boolean> = emptyMap(),
     val undecided: Map<String, AppError> = emptyMap(),
@@ -86,8 +87,7 @@ internal data class ChatUi(
     val research: Boolean = false,
     val fleetAdmin: Boolean = false,
     val temporary: Boolean = false,
-    val editing: Message? = null,
-    val sending: Boolean = false,
+    val asking: Boolean = false,
     val problem: ChatProblem? = null,
     /** Cards whose decision is on its way (true: approved), and those whose decision did not get through. */
     val deciding: Map<String, Boolean> = emptyMap(),
@@ -95,11 +95,15 @@ internal data class ChatUi(
 ) {
     val server: ChatStatus? get() = status.data
     val engine get() = server?.engine(selection?.engine)
+    val editing: Message? get() = draft.editing
+    val sending: Boolean get() = asking || draft.sending
     val running: Boolean get() = thread?.detail?.run != null
     val title: String get() = thread?.detail?.conversation?.title.orEmpty()
     val missing: Boolean get() = thread?.error is AppError.NotFound
     val canWrite: Boolean get() = server?.enabled == true && server?.available == true
-    val canSend: Boolean get() = canWrite && !running && !sending && selection != null && draft.ready && (draft.text.isNotBlank() || draft.files.isNotEmpty()) &&
+    /** What the next message goes behind is known: in a conversation that was not read yet it would begin a second branch and hide the rest. */
+    val current: Boolean get() = id == null || thread?.fresh == true
+    val canSend: Boolean get() = canWrite && current && !running && !sending && selection != null && draft.ready && (draft.text.isNotBlank() || draft.files.isNotEmpty()) &&
         draft.text.length <= (server?.limits?.textChars ?: 0)
 }
 
@@ -126,9 +130,9 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
         ChatUi(
             id, status, thread, draft, selection, webSearch, own.research && server?.engine(selection?.engine)?.webSearch == true,
             fleetAdmin = server?.fleetAdmin == true && (if (id == null) own.fleetAdmin else conversation?.fleetAdmin == true),
-            own.temporary, own.editing, own.sending, own.problem, own.deciding, own.undecided,
+            own.temporary, own.asking, own.problem ?: draft.notSent?.let(ChatProblem::NotSent), own.deciding, own.undecided,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUi(id, chat.status.value, id?.let(chat::peek)))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUi(id, chat.status.value, id?.let(chat::peek), drafts.current(draftKey)))
 
     /** The conversation as rows; at most one picture per frame, however fast the words arrive. */
     val rows: StateFlow<List<ChatRow>> = thread.map { it?.messages.orEmpty() }.distinctUntilChanged().conflate()
@@ -138,9 +142,11 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
     init {
         viewModelScope.launch {
             if (chat.status.value.data == null) chat.refreshStatus()
-            if (id == null) chat.api.settings().let { answer -> preferred.value = (answer as? io.uggs.orchestrator.core.network.ApiResult.Ok)?.value?.selection }
         }
     }
+
+    /** A new chat starts with the model from the chat's settings, also when that was changed a moment ago. */
+    suspend fun readPreferred() { if (id == null) chat.api.settings().getOrNull()?.let { preferred.value = it.selection } }
 
     fun refresh() { viewModelScope.launch { chat.refreshStatus(RefreshReason.Action); id?.let { chat.load(it) } } }
 
@@ -148,10 +154,12 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
     fun type(text: String) { drafts.typed(draftKey, text); if (choices.value.problem != null) choices.update { it.copy(problem = null) } }
     /** Words from elsewhere, for example dictation: the field takes them over. */
     fun setText(text: String) = drafts.setText(draftKey, text)
+    /** Files are about to come: what was said about earlier ones is over. */
+    fun picking() = choices.update { it.copy(problem = null) }
     fun attach(file: File, name: String, mediaType: String) {
         val limits = chat.status.value.data?.limits ?: return
-        val problem = drafts.add(draftKey, file, name, mediaType, limits)
-        choices.update { it.copy(problem = problem?.let(ChatProblem::File)) }
+        val problem = drafts.add(draftKey, file, name, mediaType, limits) ?: return
+        choices.update { it.copy(problem = ChatProblem.Files((it.problem as? ChatProblem.Files)?.problems.orEmpty().minus(problem) + problem)) }
     }
     fun retryUpload(key: String) = drafts.retry(draftKey, key)
     fun removeUpload(key: String) = drafts.remove(draftKey, key)
@@ -165,20 +173,20 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
     fun setTemporary(on: Boolean) = choices.update { it.copy(temporary = on) }
     fun setFleetAdmin(on: Boolean) {
         if (id == null) { choices.update { it.copy(fleetAdmin = on) }; return }
-        viewModelScope.launch { chat.fleetAdmin(id, on)?.let { error -> choices.update { it.copy(problem = ChatProblem.NotSaved(error)) } } }
+        switching = session.scope.async { chat.fleetAdmin(id, on)?.also { error -> choices.update { it.copy(problem = ChatProblem.NotSaved(error)) } } }
     }
+    /** What an answer may do has to be settled before it is asked for. */
+    private var switching: Deferred<AppError?>? = null
 
     // ---- Sending ----
-
-    /** The ids of a send that may or may not have arrived: the same words go again under the same ids. */
-    private data class Pending(val signature: List<Any?>, val conversation: String, val message: String)
-    private var pending: Pending? = null
 
     fun send() {
         val now = ui.value
         if (!now.canSend) return
-        val draft = now.draft
-        val editing = now.editing
+        // The field is a moment ahead of the page.
+        val draft = drafts.current(draftKey)
+        if (draft.sending || !draft.ready || (draft.text.isBlank() && draft.files.isEmpty())) return
+        val editing = draft.editing
         val messages = now.thread?.messages.orEmpty()
         val parent = if (editing != null) editing.parentId else messages.lastOrNull()?.id
         val files = draft.files.mapNotNull { it.file?.id } + editing?.files.orEmpty().map { it.id }
@@ -187,29 +195,21 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
             now.research -> Mode.RESEARCH
             else -> Mode.CHAT
         }
-        post(draft.text, files, parent, mode) {
-            drafts.sent(draftKey, draft)
-            if (editing != null) putBack()
-            choices.update { it.copy(editing = null, research = false) }
-        }
-    }
-
-    private fun post(text: String, files: List<String>, parent: String?, mode: String, done: () -> Unit) {
-        val now = ui.value
         val selection = now.selection ?: return
-        val signature = listOf(parent, text, files, mode)
-        val ids = pending?.takeIf { it.signature == signature } ?: Pending(signature, id ?: Idempotency.newKey(), Idempotency.newKey()).also { pending = it }
-        choices.update { it.copy(sending = true, problem = null) }
-        viewModelScope.launch {
-            val create = if (id != null) null else CreateRequest(ids.conversation, selection, project, now.temporary.takeIf { it }, now.fleetAdmin.takeIf { it })
-            val outcome = chat.send(ids.conversation, create, SendRequest(ids.message, parent, text, files, selection, mode == Mode.RESEARCH || searches(now, selection), mode))
-            when (outcome) {
-                is Outcome.Refused -> choices.update { it.copy(sending = false, problem = ChatProblem.NotSent(outcome.error)) }
+        val ids = drafts.ticket(draftKey, listOf(parent, draft.text, files, mode), id)
+        val create = if (id != null) null else CreateRequest(ids.conversation, selection, project, now.temporary.takeIf { it }, now.fleetAdmin.takeIf { it })
+        val request = SendRequest(ids.message, parent, draft.text, files, selection, mode == Mode.RESEARCH || searches(now, selection), mode)
+        val settled = switching?.takeIf { it.isActive }
+        drafts.sending(draftKey)
+        choices.update { it.copy(problem = null) }
+        // Not in the scope of the page: whoever sends and turns to something else has sent.
+        session.scope.launch {
+            settled?.await()?.let { error -> return@launch drafts.notSent(draftKey, error) }
+            when (val outcome = chat.send(ids.conversation, create, request)) {
+                is Outcome.Refused -> drafts.notSent(draftKey, outcome.error)
                 is Outcome.Done -> {
-                    pending = null
-                    done()
-                    choices.update { it.copy(sending = false) }
-                    if (id == null) { choices.value = Choices(); effects.send(ChatEffect.Opened(ids.conversation)) }
+                    drafts.sent(draftKey, draft)
+                    if (id != null) choices.update { it.copy(research = false) } else { choices.value = Choices(); effects.send(ChatEffect.Opened(ids.conversation)) }
                 }
             }
         }
@@ -218,23 +218,19 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
     /** Asking again for an answer that was a research is a research again. */
     private fun modeOf(answer: Message?): String = if (answer?.parts?.any { it is Part.Research } == true) Mode.RESEARCH else Mode.CHAT
 
-    fun edit(message: Message) {
-        choices.update { it.copy(editing = message, aside = if (it.editing == null) drafts.current(draftKey).text else it.aside, problem = null) }
-        drafts.setText(draftKey, message.text)
-    }
-    fun stopEditing() { drafts.setText(draftKey, ""); putBack(); choices.update { it.copy(editing = null) } }
-    /** The draft that made room for the edited question comes back. */
-    private fun putBack() { choices.value.aside.takeIf { it.isNotEmpty() && drafts.current(draftKey).text.isEmpty() }?.let { drafts.setText(draftKey, it) }; choices.update { it.copy(aside = "") } }
+    fun edit(message: Message) { drafts.edit(draftKey, message); choices.update { it.copy(problem = null) } }
+    fun stopEditing() = drafts.stopEditing(draftKey)
 
     fun retry(message: Message, other: Selection? = null) {
         val now = ui.value
         val selection = other ?: now.selection ?: return
         if (id == null || now.sending || now.running) return
-        choices.update { it.copy(sending = true, problem = null) }
-        viewModelScope.launch {
+        val settled = switching?.takeIf { it.isActive }
+        choices.update { it.copy(asking = true, problem = null) }
+        session.scope.launch {
             val mode = modeOf(message)
-            val outcome = chat.retry(id, message.id, selection, mode == Mode.RESEARCH || searches(now, selection), mode)
-            choices.update { it.copy(sending = false, problem = (outcome as? Outcome.Refused)?.let { refused -> ChatProblem.NotSent(refused.error) }) }
+            val outcome = settled?.await()?.let { Outcome.Refused(it) } ?: chat.retry(id, message.id, selection, mode == Mode.RESEARCH || searches(now, selection), mode)
+            choices.update { it.copy(asking = false, problem = (outcome as? Outcome.Refused)?.let { refused -> ChatProblem.NotSent(refused.error) }) }
         }
     }
     fun branch(message: String) = act { chat.branch(id!!, message).error() }
@@ -276,7 +272,7 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
     private fun Outcome<Unit>.error(): AppError? = (this as? Outcome.Refused)?.error
 
     /** The files of the message that is written again, which go with it. */
-    val editedFiles: List<FileRef> get() = choices.value.editing?.files.orEmpty()
+    val editedFiles: List<FileRef> get() = drafts.current(draftKey).editing?.files.orEmpty()
 
     private companion object { const val FRAME_MS = 32L }
 }

@@ -240,7 +240,7 @@ private fun SheetTable(sheet: SheetRows, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val widths = remember(sheet, cell, density) {
-        columnTexts(sheet.rows).map { text -> with(density) { measurer.measure(text, head, maxLines = 1).size.width.toDp() }.coerceIn(CELL_MIN, CELL_MAX) + Space.s3 * 2 }
+        columnTexts(sheet.rows).map { text -> with(density) { measurer.measure(text, head, maxLines = 1).size.width.toDp() }.coerceIn(CELL_MIN, CELL_MAX) + Space.s3 * 2 + ROUNDING }
     }
     @Composable fun Line(cells: List<String>, header: Boolean) = Column(if (header) Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow) else Modifier) {
         Row { widths.forEachIndexed { index, width -> Text(cells.getOrElse(index) { "" }, Modifier.width(width).padding(horizontal = Space.s3, vertical = Space.s2), style = if (header) head else cell, maxLines = CELL_LINES, overflow = TextOverflow.Ellipsis) } }
@@ -256,6 +256,8 @@ private fun SheetTable(sheet: SheetRows, modifier: Modifier) {
 }
 private val CELL_MIN = 40.dp
 private val CELL_MAX = 240.dp
+/** Width and padding are rounded to pixels one by one; a pixel too few would break a word. */
+private val ROUNDING = 1.dp
 private const val CELL_LINES = 4
 
 /** The longest text of every column, which says how wide it has to be. */

@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.FileProvider
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.chat.data.OutFile
@@ -67,6 +68,7 @@ private const val BYTES = "application/octet-stream"
 @Composable
 internal fun rememberFileOut(say: (String) -> Unit): FileOut {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val tell by rememberUpdatedState(say)
     // The file that waits for its place, also while the system's picker has pushed the app out of memory.
@@ -80,7 +82,7 @@ internal fun rememberFileOut(say: (String) -> Unit): FileOut {
                 runCatching { file!!.inputStream().use { input -> context.contentResolver.openOutputStream(target, "wt")!!.use { input.copyTo(it) } } }.isSuccess
                     .also { if (!it) runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) } }
             }
-            tell(context.getString(if (saved) R.string.ichat_f_saved else R.string.ichat_f_not_saved))
+            tell(resources.getString(if (saved) R.string.ichat_f_saved else R.string.ichat_f_not_saved))
         }
     }
     return remember(context, scope) { FileOut(scope, context, { tell(it) }) { out -> leaving = out.file.path; place.launch(out.name) } }

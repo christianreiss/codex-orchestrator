@@ -49,8 +49,10 @@ const val MIN_TOUCH_DP = 48f
  * interactive size relies on it), so the touch bounds alone always read 48 dp. What can still make a target small is
  * a neighbour: a control laid out under 48 dp gets its 48 dp target, centred on its bounds, only if that does not
  * reach into another control of the same window (WCAG 2.5.8 spacing). Not neighbours: its ancestors and
- * descendants, other windows (a dialog or sheet above the screen) and a layer that covers it whole (a sheet's scrim).
- * Only nodes with a click action wholly inside the window count (a row scrolled half off the edge is clipped, not
+ * descendants, other windows (a dialog or sheet above the screen), a layer that covers it whole (a sheet's scrim), and
+ * a button that floats above the list the control scrolls in: a swipe moves the one from under the other. A control
+ * under a layer of its own window that covers it whole (the page behind an open drawer) cannot be tapped and does not
+ * count, as for TalkBack. Only nodes with a click action wholly inside the window count (a row scrolled half off the edge is clipped, not
  * small); a disabled control has no click action.
  */
 fun ComposeTestRule.touchTargets(): Pair<Int, List<String>> {
@@ -82,13 +84,18 @@ fun ComposeTestRule.touchTargets(): Pair<Int, List<String>> {
         ?: node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
         ?: node.children.firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
         ?: "node ${node.id}"
-    return onScreen.size to onScreen.mapNotNull { node ->
+    // The tree lists what is drawn later behind what is drawn earlier.
+    val drawn = onScreen.withIndex().associate { (at, node) -> node.id to at }
+    fun above(a: SemanticsNode, b: SemanticsNode) = drawn.getValue(a.id) > drawn.getValue(b.id) && !related(a, b)
+    fun floats(a: SemanticsNode, b: SemanticsNode) = above(a, b) && b.ancestors().any { list -> SemanticsActions.ScrollBy in list.config && a.ancestors().none { it.id == list.id } }
+    val reachable = onScreen.filter { node -> onScreen.none { above(it, node) && it.boundsInRoot.covers(node.boundsInRoot) } }
+    return reachable.size to reachable.mapNotNull { node ->
         // A control laid out at 48 dp or more is its own target.
         if (node.size.width >= min - density / 2 && node.size.height >= min - density / 2) return@mapNotNull null
         val own = target(node.boundsInRoot)
         // A sliver of 0.5 dp is rounding, not crowding.
-        val crowd = onScreen.firstOrNull { other ->
-            other.id != node.id && !related(node, other) && !other.boundsInRoot.covers(node.boundsInRoot) && own.intersect(other.boundsInRoot).let { it.width > density / 2 && it.height > density / 2 }
+        val crowd = reachable.firstOrNull { other ->
+            other.id != node.id && !related(node, other) && !floats(other, node) && !other.boundsInRoot.covers(node.boundsInRoot) && own.intersect(other.boundsInRoot).let { it.width > density / 2 && it.height > density / 2 }
         } ?: return@mapNotNull null
         "%s %.1f x %.1f dp, crowded by %s".format(Locale.ROOT, label(node), node.size.width / density, node.size.height / density, label(crowd))
     }

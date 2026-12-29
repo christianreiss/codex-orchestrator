@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -107,7 +108,7 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
     var over by remember { mutableStateOf<Over?>(null) }
     var marked by remember { mutableStateOf<String?>(null) }
     fun say(text: Int) { scope.launch { snackbar.showSnackbar(resources.getString(text)) } }
-    val media = rememberChatMedia(vm::attach, ::say)
+    val media = rememberChatMedia(vm::picking, vm::attach, ::say)
     val voice = rememberChatVoice(session, ui, vm, navigator, project) { scope.launch { snackbar.showSnackbar(it) } }
     val downloads = rememberChatDownloads(session, files) { scope.launch { snackbar.showSnackbar(it) } }
 
@@ -127,6 +128,7 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
     val context = LocalContext.current
     LifecycleResumeEffect(vm) { resumed = true; vm.id?.let { ChatNotifications.opened(context, it) }; onPauseOrDispose { resumed = false } }
     val unread = ui.thread?.detail?.conversation?.unread == true
+    LaunchedEffect(resumed) { if (resumed) vm.readPreferred() }
     LaunchedEffect(resumed, unread) { if (resumed && unread) vm.seen() }
     // The same for an answer that ended on the screen: without that word the server tells the user's devices about it.
     var answered by remember(vm) { mutableStateOf(false) }
@@ -167,7 +169,7 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
                             // Above the field, never over it.
                             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                         }
-                        Status(ui)
+                        Status(ui, vm::refresh)
                         ChatComposer(ui, vm, ComposerActions({ over = Over.Add }, { over = Over.Model }, voice.dictate, voice.talk, voice.dictation), focus, Modifier.padding(padding))
                     }
                 }
@@ -227,15 +229,21 @@ private fun Greeting(ui: ChatUi, name: String?, project: String?, modifier: Modi
 
 /** One quiet line above the field, only when something is not as usual. */
 @Composable
-private fun Status(ui: ChatUi) {
+private fun Status(ui: ChatUi, onRetry: () -> Unit) {
+    // What is shown may be old, so nothing can be sent behind it.
+    val stale = !ui.current && ui.thread?.detail != null && ui.thread.error != null
     val waiting = ui.thread?.detail?.conversation?.waitingFor.orEmpty()
     val text = when {
         ui.server?.enabled == true && !ui.canWrite -> stringResource(reasonText(ui.server?.reason))
+        stale -> stringResource(R.string.ichat_conversation_old)
         ui.running && ui.thread?.connected == false -> stringResource(R.string.ichat_reconnecting)
         !ui.running && waiting.isNotEmpty() -> stringResource(R.string.ichat_waiting_for, waiting.joinToString(", "))
         else -> null
     } ?: return
-    Text(text, Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1).testTag("chat-status").semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Text(text, Modifier.weight(1f, fill = false).testTag("chat-status").semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (stale) QuietButton(onRetry, Modifier.testTag("chat-status-retry")) { Text(stringResource(R.string.action_retry)) }
+    }
 }
 
 /** The messages. The list follows an answer while the reader is at its end; whoever scrolled up is left where they are. */
@@ -257,10 +265,9 @@ private fun Conversation(ui: ChatUi, rows: List<ChatRow>, vm: ChatViewModel, con
     LaunchedEffect(rows, follow) { if (follow && rows.isNotEmpty() && !state.isScrollInProgress) toEnd() }
     // The keyboard makes the page smaller: its end stays in view.
     LaunchedEffect(Unit) { snapshotFlow { state.layoutInfo.viewportSize }.collect { if (follow && state.layoutInfo.totalItemsCount > 0) toEnd() } }
-    LaunchedEffect(context.marked, rows.isNotEmpty()) {
-        val at = rows.indexOfFirst { it.message.id == context.marked }
-        if (at >= 0) { follow = false; state.scrollToItem(at) }
-    }
+    // The message may stand on another branch, whose rows come a moment later.
+    val markedAt = if (context.marked == null) -1 else rows.indexOfFirst { it.message.id == context.marked }
+    LaunchedEffect(context.marked, markedAt >= 0) { if (markedAt >= 0) { follow = false; state.scrollToItem(markedAt) } }
     Box(modifier.fillMaxWidth()) {
         if (rows.isEmpty()) {
             if (thread?.error != null && thread.detail == null) ErrorState(stringResource(R.string.ichat_conversation_failed), body = errorText(thread.error), onRetry = vm::refresh)
@@ -284,7 +291,7 @@ private fun Conversation(ui: ChatUi, rows: List<ChatRow>, vm: ChatViewModel, con
             }
         }
         if (!atEnd && !follow) SmallFloatingActionButton(
-            { follow = true; onShown(); scope.launch { toEnd() } }, Modifier.align(Alignment.BottomCenter).padding(Space.s3).testTag("chat-to-end"), shape = AppShape.Pill,
+            { follow = true; onShown(); scope.launch { toEnd() } }, Modifier.align(Alignment.BottomCenter).padding(Space.s3).size(Size.TouchMin).testTag("chat-to-end"), shape = AppShape.Pill,
             containerColor = AppTheme.status.control, contentColor = MaterialTheme.colorScheme.onSurface,
         ) { Icon(AppIcons.ToEnd, stringResource(R.string.ichat_to_end), Modifier.size(Size.IconSmall)) }
     }

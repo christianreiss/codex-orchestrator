@@ -46,6 +46,8 @@ data class Thread(
     val connected: Boolean = true,
     val loading: Boolean = false,
     val error: AppError? = null,
+    /** Read from the server since it was opened, so its end is the end; what the device kept may be behind. */
+    val fresh: Boolean = false,
 ) {
     /** The branch on show, with the running answer as far as it got. */
     val messages: List<Message> get() {
@@ -55,6 +57,9 @@ data class Thread(
         return stored.map { if (it.id != run.messageId) it else it.copy(status = "running", parts = if (parts == null) it.parts else mergeActions(parts, it.parts)) }
     }
 }
+
+/** Every file that was sent or made in it. */
+fun ConversationDetail.files(): List<String> = messages.flatMap { message -> message.files.map { it.id } + message.parts.filterIsInstance<Part.File>().map { it.file.id } }
 
 /** What the device keeps of the chat for a start without network: the list and the conversations opened last. */
 @Serializable
@@ -79,6 +84,8 @@ class ChatRepository(
     private val owner: String,
     clock: () -> Long,
     private val lingerMs: Long = LINGER_MS,
+    /** The conversation is gone, here or elsewhere. */
+    private val onGone: (ConversationDetail) -> Unit = {},
 ) {
     private val statusState = RefreshingResource<ChatStatus>(clock) { result(api.status()) }
     val status: StateFlow<Resource<ChatStatus>> = statusState.flow
@@ -130,7 +137,9 @@ class ChatRepository(
     fun changedElsewhere(id: String) { scope.launch { refreshList(RefreshReason.Live); if (watched(id)) load(id) } }
 
     private fun enter(id: String) {
-        synchronized(watchers) { watchers[id] = (watchers[id] ?: 0) + 1; recent.remove(id); recent.addLast(id) }
+        val first = synchronized(watchers) { watchers[id] = (watchers[id] ?: 0) + 1; recent.remove(id); recent.addLast(id); watchers[id] == 1 }
+        // Nobody kept it up to date meanwhile.
+        if (first) edit(id) { it.copy(fresh = false) }
         scope.launch { load(id) }
         followIfNeeded(id)
     }
@@ -150,6 +159,7 @@ class ChatRepository(
         when (val answer = api.conversation(id)) {
             is ApiResult.Ok -> show(answer.value)
             is ApiResult.Err -> {
+                if (answer.error is AppError.NotFound) peek(id)?.detail?.let(onGone)
                 edit(id) { it.copy(loading = false, error = answer.error, detail = if (answer.error is AppError.NotFound) null else it.detail) }
                 if (answer.error is AppError.NotFound) listState.update { it.copy(rows = it.rows.filterNot { row -> row.id == id }) }
             }
@@ -159,7 +169,7 @@ class ChatRepository(
         val id = detail.conversation.id
         edit(id) { old ->
             val same = old.detail?.run != null && old.detail.run.id == detail.run?.id
-            old.copy(detail = detail, live = if (same) old.live else null, loading = false, error = null)
+            old.copy(detail = detail, live = if (same) old.live else null, loading = false, error = null, fresh = true)
         }
         followIfNeeded(id)
         persist()
@@ -224,7 +234,7 @@ class ChatRepository(
                     val head = thread.detail?.conversation ?: Conversation(id, selection = request.selection, projectId = create?.projectId, fleetAdmin = create?.fleetAdmin == true)
                     thread.copy(
                         detail = ConversationDetail(head.copy(running = true), (if (cut < 0) kept else kept.take(cut)) + sent.value.message + sent.value.answer, sent.value.run, thread.detail?.documents.orEmpty()),
-                        live = null, loading = false, error = null,
+                        live = null, loading = false, error = null, fresh = true,
                     )
                 }
                 followIfNeeded(id)
@@ -275,6 +285,7 @@ class ChatRepository(
     }
     suspend fun delete(id: String): AppError? {
         api.delete(id).errorOrNull()?.takeIf { it !is AppError.NotFound }?.let { return it }
+        peek(id)?.detail?.let(onGone)
         synchronized(watchers) { followers.remove(id)?.second?.cancel(); recent.remove(id) }
         threads.update { it - id }
         listState.update { all -> all.copy(rows = all.rows.filterNot { it.id == id }) }
@@ -312,6 +323,7 @@ class ChatRepository(
         threads.update { now -> saved.threads.associate { it.conversation.id to Thread(it.conversation.id, it) } + now }
         synchronized(watchers) { for (thread in saved.threads) if (thread.conversation.id !in recent) recent.addFirst(thread.conversation.id) }
     }
+    fun temporary(id: String): Boolean = (peek(id)?.detail?.conversation ?: list.value.data?.rows?.firstOrNull { it.id == id })?.temporaryUntil != null
     private var saving: Job? = null
     /** Soon, and once for many changes: the whole cache is written each time. */
     private fun persist() = synchronized(watchers) {
@@ -323,7 +335,7 @@ class ChatRepository(
         val order = synchronized(watchers) { recent.toList().asReversed() }
         val now = threads.value
         var room = CACHE_CHARS
-        // The newest first, as many as fit; a temporary chat leaves no trace on the device.
+        // The newest first, as many as fit, and never a temporary one.
         val kept = order.mapNotNull { now[it]?.detail }.filter { it.conversation.temporaryUntil == null }.takeWhile { detail ->
             room -= detail.messages.sumOf { message -> message.parts.sumOf(::weight) + 400 }
             room > 0

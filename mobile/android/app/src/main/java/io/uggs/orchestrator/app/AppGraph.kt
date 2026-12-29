@@ -9,6 +9,8 @@ import io.uggs.orchestrator.call.DeviceCallSound
 import io.uggs.orchestrator.call.SoundUse
 import io.uggs.orchestrator.chat.ChatNotifications
 import io.uggs.orchestrator.chat.SharedToChat
+import io.uggs.orchestrator.chat.data.ChatDrafts
+import io.uggs.orchestrator.chat.data.ChatRepository
 import io.uggs.orchestrator.chat.voice.AndroidVoicePlatform
 import io.uggs.orchestrator.chat.voice.SessionVoice
 import io.uggs.orchestrator.chat.voice.VoiceController
@@ -142,6 +144,8 @@ class AppGraph(
         // Before anything reads the pairing: one that the old configuration let trust installed authorities keeps that.
         runCatching { LegacyUserCaTrust.migrate(connectionStore, flags) }
         scope.launch { revokeNoting { revoker.revokePending() } }
+        // An app that was ended in the middle of an upload does not go on with it, and nobody else removes the copy.
+        scope.launch(Dispatchers.IO) { File(app.cacheDir, UPLOADS).listFiles().orEmpty().filter { it.lastModified() < System.currentTimeMillis() - UPLOAD_KEPT_MS }.forEach { it.delete() } }
         val stored = connectionStore.load()
         if (stored is StoredConnection.Quarantined) endState.value = SessionEnd.Unreadable
         if (stored is StoredConnection.Paired && sessionState.value?.connection != stored.connection) open(stored.connection)
@@ -270,16 +274,20 @@ class AppGraph(
         /** A recording in progress, in `cacheDir`, before it becomes a clip. */
         const val DICTATION_RECORDING_PREFIX = "dictation-recording-"
         /** The per-pairing caches besides the outbox (owned by the transcript and room repositories). */
-        val SESSION_FILES = listOf(SessionFiles.TRANSCRIPTS, SessionFiles.ROOMS, io.uggs.orchestrator.data.StartRepository.FILE)
+        val SESSION_FILES = listOf(SessionFiles.TRANSCRIPTS, SessionFiles.ROOMS, io.uggs.orchestrator.data.StartRepository.FILE, ChatRepository.FILE, ChatDrafts.FILE)
+        /** Copies of picked files on their way to the server, in `cacheDir`. */
+        const val UPLOADS = "chat-uploads"
+        private const val UPLOAD_KEPT_MS = 24 * 60 * 60 * 1000L
     }
 }
 
 /**
- * What a sign-out removes outside the session graph: chat downloads, dictation clips kept for Retry (Retry would
+ * What a sign-out removes outside the session graph: chat downloads, copies of files that were being sent, dictation clips kept for Retry (Retry would
  * upload them to the next paired server) and unfinished recordings in [cacheDir], and the push [journal].
  */
 internal fun wipeDeviceCaches(cacheDir: File, journal: PushJournal) {
     File(cacheDir, AppGraph.DOWNLOADS).deleteRecursively()
+    File(cacheDir, AppGraph.UPLOADS).deleteRecursively()
     File(cacheDir, AppGraph.DICTATION_CLIPS).deleteRecursively()
     cacheDir.listFiles { f -> f.isFile && f.name.startsWith(AppGraph.DICTATION_RECORDING_PREFIX) }.orEmpty().forEach { it.delete() }
     journal.clear()

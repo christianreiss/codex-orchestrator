@@ -25,7 +25,6 @@ import io.uggs.orchestrator.chat.ui.isCode
 import io.uggs.orchestrator.chat.ui.isolates
 import io.uggs.orchestrator.chat.ui.newestVersion
 import io.uggs.orchestrator.chat.ui.textBlocks
-import io.uggs.orchestrator.chat.ui.withoutPeers
 import io.uggs.orchestrator.core.network.getOrThrow
 import io.uggs.orchestrator.support.MockApi
 import io.uggs.orchestrator.support.MockApi.Companion.error
@@ -142,14 +141,5 @@ class ChatFileViewTest {
         assertFalse(isolates("default-src 'none'"))
         assertFalse(isolates("sandbox allow-scripts; default-src *"))
         assertFalse(isolates("sandboxed; default-src 'none'"))
-    }
-
-    @Test fun aPageLosesItsPeersBeforeItsFirstScript() {
-        fun of(html: String) = withoutPeers(html.encodeToByteArray()).decodeToString()
-        val page = "\n<!-- by a model --><!DOCTYPE html><html lang=\"de\"><script>go()</script></html>"
-        assertTrue(of(page).startsWith("<!doctype html><script>"))
-        assertTrue(of(page).endsWith(page))
-        assertTrue("a page without a doctype stays one", of("<p>ü</p>").startsWith("<script>"))
-        assertTrue(of("\uFEFF<p>ü</p>").endsWith("</script><p>ü</p>"))
     }
 }

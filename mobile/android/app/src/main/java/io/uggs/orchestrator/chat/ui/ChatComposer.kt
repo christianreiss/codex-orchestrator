@@ -93,17 +93,17 @@ import java.io.File
 internal class ChatMedia(val photos: () -> Unit, val camera: () -> Unit, val files: () -> Unit)
 
 @Composable
-internal fun rememberChatMedia(onFile: (File, String, String) -> Unit, onProblem: (Int) -> Unit): ChatMedia {
+internal fun rememberChatMedia(onPick: () -> Unit, onFile: (File, String, String) -> Unit, onProblem: (Int) -> Unit): ChatMedia {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
-    fun take(uris: List<Uri>) { scope.launch { uris.forEach { uri -> copyPicked(context, uri)?.let { onFile(it.file, it.name, it.mime) } ?: onProblem(R.string.ichat_attach_unreadable) } } }
+    fun take(uris: List<Uri>) { if (uris.isNotEmpty()) onPick(); scope.launch { uris.forEach { uri -> copyPicked(context, uri)?.let { onFile(it.file, it.name, it.mime) } ?: onProblem(R.string.ichat_attach_unreadable) } } }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { take(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val file = capturePath?.let(::File)
         capturePath = null
-        if (file != null && ok && file.length() > 0) onFile(file, "photo.jpg", "image/jpeg") else file?.delete()
+        if (file != null && ok && file.length() > 0) { onPick(); onFile(file, "photo.jpg", "image/jpeg") } else file?.delete()
     }
     fun capture() {
         val file = newCaptureFile(context)
@@ -268,11 +268,13 @@ private fun problemText(ui: ChatUi): String? = when (val problem = ui.problem) {
     is ChatProblem.NotSent -> stringResource(R.string.ichat_not_sent, errorText(problem.error))
     is ChatProblem.NotSaved -> stringResource(R.string.ichat_not_saved, errorText(problem.error))
     is ChatProblem.NotStopped -> stringResource(R.string.ichat_not_stopped, errorText(problem.error))
-    is ChatProblem.File -> when (val file = problem.problem) {
-        is AttachProblem.Empty -> stringResource(R.string.ichat_attach_empty, file.name)
-        is AttachProblem.TooLarge -> stringResource(R.string.ichat_attach_large, file.name, file.megabytes)
-        is AttachProblem.TooMany -> stringResource(R.string.ichat_attach_many, file.most)
-    }
+    is ChatProblem.Files -> problem.problems.map { file ->
+        when (file) {
+            is AttachProblem.Empty -> stringResource(R.string.ichat_attach_empty, file.name)
+            is AttachProblem.TooLarge -> stringResource(R.string.ichat_attach_large, file.name, file.megabytes)
+            is AttachProblem.TooMany -> stringResource(R.string.ichat_attach_many, file.most)
+        }
+    }.joinToString("\n")
     null -> if (ui.draft.text.length > (ui.server?.limits?.textChars ?: Int.MAX_VALUE)) stringResource(R.string.ichat_too_long) else null
 }
 

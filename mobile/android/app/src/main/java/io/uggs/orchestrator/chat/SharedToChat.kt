@@ -15,8 +15,10 @@ data class SharedToChat(val text: String, val files: List<Uri>) {
         val drafts = session.chatDrafts
         if (session.chat.status.value.data == null) session.chat.refreshStatus()
         val limits = session.chat.status.value.data?.limits
-        if (text.isNotBlank()) drafts.current(ChatDrafts.NEW).text.let { old -> drafts.setText(ChatDrafts.NEW, if (old.isBlank()) text else old.trimEnd() + "\n\n" + text) }
-        return files.map { uri -> limits != null && copyPicked(context, uri)?.let { drafts.add(ChatDrafts.NEW, it.file, it.name, it.mime, limits) == null } == true }.all { it }
+        val most = limits?.textChars ?: 0
+        val words = drafts.current(ChatDrafts.NEW).text.let { old -> if (old.isBlank()) text else old.trimEnd() + "\n\n" + text }
+        if (text.isNotBlank()) drafts.setText(ChatDrafts.NEW, if (most > 0) words.take(most) else words)
+        return (most == 0 || text.isBlank() || words.length <= most) and files.map { uri -> limits != null && copyPicked(context, uri)?.let { drafts.add(ChatDrafts.NEW, it.file, it.name, it.mime, limits) == null } == true }.all { it }
     }
 
     companion object {
@@ -30,9 +32,8 @@ data class SharedToChat(val text: String, val files: List<Uri>) {
             val words = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
             // A page shared from a browser is its title and its address.
             val text = if (subject.isNotEmpty() && !words.contains(subject)) listOf(subject, words).filter { it.isNotEmpty() }.joinToString("\n") else words
-            return SharedToChat(text.take(MAX_TEXT), files.filter { it.scheme == "content" }.take(MAX_FILES)).takeIf { it.text.isNotEmpty() || it.files.isNotEmpty() }
+            return SharedToChat(text, files.filter { it.scheme == "content" }.take(MAX_FILES)).takeIf { it.text.isNotEmpty() || it.files.isNotEmpty() }
         }
-        private const val MAX_TEXT = 100_000
         private const val MAX_FILES = 20
     }
 }

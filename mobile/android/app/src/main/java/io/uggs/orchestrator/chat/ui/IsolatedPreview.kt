@@ -32,7 +32,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.uggs.orchestrator.R
@@ -74,9 +77,20 @@ internal fun IsolatedPreview(page: ServedPage, modifier: Modifier = Modifier) {
     }
 }
 
-/** A browser that shows [page] and nothing else. [onGone]: its process ended, for example because the page took all memory. */
+/**
+ * A browser that shows [page] and nothing else. [onGone]: its process ended, for example because the page took all memory.
+ *
+ * What a policy forbids and [OnlyThisPage] answers are requests. Two ways out are none:
+ * - A hint to connect early (`preconnect`) opens a connection and looks up a name, and the name alone can carry data. So
+ *   every connection of the app's WebViews goes to a proxy that is not there; nothing is looked up on the way.
+ * - WebRTC sends UDP to any address and asks no proxy. So every frame loses it before its first script runs, also a frame
+ *   that the page makes inside itself.
+ *
+ * A WebView that cannot do both (before 2020) shows no preview: this fails.
+ */
 @SuppressLint("SetJavaScriptEnabled")
 internal fun isolatedView(context: Context, page: ServedPage, onGone: () -> Unit = {}): WebView = WebView(context).apply {
+    check(WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) { "this WebView cannot be isolated" }
     settings.apply {
         javaScriptEnabled = true
         javaScriptCanOpenWindowsAutomatically = false
@@ -100,9 +114,13 @@ internal fun isolatedView(context: Context, page: ServedPage, onGone: () -> Unit
     setBackgroundColor(Color.WHITE)
     webViewClient = OnlyThisPage(page, onGone)
     webChromeClient = NoRequests
-    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(this, NO_PEERS, setOf("*"))
-    loadUrl(PREVIEW_ORIGIN)
+    WebViewCompat.addDocumentStartJavaScript(this, NO_PEERS, setOf("*"))
+    // The page is loaded once the way out is closed. A view that was given up meanwhile ignores it.
+    ProxyController.getInstance().setProxyOverride(NOWHERE, ContextCompat.getMainExecutor(context)) { loadUrl(PREVIEW_ORIGIN) }
 }
+/** No app can listen there: ports below 1024 belong to the system. The rule for this device itself goes, or its own services could be reached. */
+private val NOWHERE by lazy { ProxyConfig.Builder().addProxyRule("127.0.0.1:9").removeImplicitRules().build() }
+private const val NO_PEERS = "for(const n of['RTCPeerConnection','webkitRTCPeerConnection'])Object.defineProperty(window,n,{value:undefined,configurable:false,writable:false})"
 
 internal fun WebView.end() {
     stopLoading()
@@ -112,7 +130,7 @@ internal fun WebView.end() {
 
 /** Answers the one address of the page; asks nobody for anything else and goes nowhere. */
 private class OnlyThisPage(page: ServedPage, private val onGone: () -> Unit) : WebViewClient() {
-    private val bytes = withoutPeers(page.bytes)
+    private val bytes = page.bytes
     private val headers = mapOf(
         "Content-Security-Policy" to page.policy, "X-Content-Type-Options" to "nosniff", "Referrer-Policy" to "no-referrer", "X-DNS-Prefetch-Control" to "off", "Cache-Control" to "no-store",
     )
@@ -141,19 +159,3 @@ private object NoRequests : WebChromeClient() {
     override fun onJsPrompt(view: WebView, url: String, message: String?, defaultValue: String?, result: JsPromptResult): Boolean { result.cancel(); return true }
     override fun onJsBeforeUnload(view: WebView, url: String, message: String?, result: JsResult): Boolean { result.confirm(); return true }
 }
-
-/**
- * A Content-Security-Policy does not cover WebRTC, and it is no request that could be answered here: a page could send UDP to
- * any address with it. So every frame loses it before its first script runs, also one that the page makes inside itself. A
- * WebView too old for that (before 2020) gets the script with the page, which covers the page alone.
- *
- * The script stands before everything else, so no page can get ahead of it. The doctype moves in front of it, because a page
- * whose doctype comes late is drawn by the rules of the nineties.
- */
-internal fun withoutPeers(page: ByteArray): ByteArray {
-    val html = page.decodeToString().removePrefix("\uFEFF")
-    val modern = DOCTYPE.containsMatchIn(html.take(2_000))
-    return ((if (modern) "<!doctype html>" else "") + "<script>$NO_PEERS</script>" + html).encodeToByteArray()
-}
-private val DOCTYPE = Regex("<!doctype\\s+html", RegexOption.IGNORE_CASE)
-private const val NO_PEERS = "for(const n of['RTCPeerConnection','webkitRTCPeerConnection'])Object.defineProperty(window,n,{value:undefined,configurable:false,writable:false})"

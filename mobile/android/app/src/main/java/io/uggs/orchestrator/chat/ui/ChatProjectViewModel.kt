@@ -134,9 +134,10 @@ internal class ProjectViewModel(private val session: SessionGraph, private val i
     fun removeFile(file: ProjectFile) = act("files", R.string.ichat_p_not_removed) { api.removeProjectFile(id, file.id) }
     fun forget(memory: ChatMemory) = act("memory", R.string.ichat_p_not_deleted) { api.deleteMemory(memory.id) }
 
+    /** Files are about to come: what was said about earlier ones is over. */
+    fun picking() = state.update { it.copy(becameInstructions = null, refused = emptyList(), tooLarge = emptyList()) }
     /** Takes [file] over and sends it. An upload goes on when the page is left. */
     fun add(file: File, name: String, mediaType: String) {
-        state.update { it.copy(becameInstructions = null, refused = emptyList(), tooLarge = emptyList()) }
         if (file.length() > fileBytes) { file.delete(); state.update { it.copy(tooLarge = it.tooLarge + name) } } else send(file, name, mediaType, null)
     }
     private fun send(file: File, name: String, mediaType: String, replaces: String?) {

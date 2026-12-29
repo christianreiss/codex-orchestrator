@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
+import io.uggs.orchestrator.app.AppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -15,7 +16,7 @@ import java.util.UUID
  */
 
 /** Folder for files on their way to an upload; shared with the FileProvider's `cache-path`. */
-fun chatUploadsDir(context: Context): File = File(context.cacheDir, "chat-uploads").apply { mkdirs() }
+fun chatUploadsDir(context: Context): File = File(context.cacheDir, AppGraph.UPLOADS).apply { mkdirs() }
 
 /** A new empty file for the camera to write into. */
 fun newCaptureFile(context: Context): File = File(chatUploadsDir(context), "photo-${UUID.randomUUID()}.jpg")

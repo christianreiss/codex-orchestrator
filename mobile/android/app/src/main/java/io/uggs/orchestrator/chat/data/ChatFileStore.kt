@@ -28,6 +28,8 @@ class ChatFileStore(private val api: ChatApi, val dir: File, private val maxByte
             }
         }
     }
+    /** Whatever was kept of these files: themselves and their pages. */
+    fun forget(ids: List<String>) { if (ids.isNotEmpty()) dir.listFiles().orEmpty().filter { file -> ids.any { file.name.startsWith(it) } }.forEach { it.delete() } }
     private fun trim(newest: File) {
         var room = maxBytes
         dir.listFiles().orEmpty().filter { it.isFile }.sortedByDescending { if (it == newest) Long.MAX_VALUE else it.lastModified() }.forEach { room -= it.length(); if (room < 0) it.delete() }

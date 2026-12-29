@@ -4,9 +4,10 @@ import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
@@ -158,16 +159,23 @@ class ApiClient(
     } catch (e: CancellationException) { throw e } catch (e: IOException) { ApiResult.Err(transportError(e)) }
 
     /** One `text/event-stream` until it ends; fails with an [AppException]. A silent one is given up: the server sends a sign of life every 15 s. */
-    fun events(path: String, lastEventId: Long?): Flow<ServerEvent> = flow {
+    fun events(path: String, lastEventId: Long?): Flow<ServerEvent> = callbackFlow {
         val request = request(path, "GET", null, null).newBuilder().header("Accept", "text/event-stream").apply { lastEventId?.let { header("Last-Event-ID", it.toString()) } }.build()
-        val answer = try { http.newBuilder().readTimeout(STREAM_SILENCE_SECONDS, TimeUnit.SECONDS).build().newCall(request).await() } catch (e: IOException) { throw AppException(transportError(e)) }
-        answer.use {
-            if (!answer.isSuccessful) throw AppException(httpError(answer.code, answer.body?.string(), answer.header("Retry-After")))
-            val source = answer.body!!.source()
-            val reader = ServerEventReader()
-            try { while (true) reader.line(source.readUtf8Line() ?: break)?.let { emit(it) } } catch (e: IOException) { throw AppException(transportError(e)) }
+        val call = http.newBuilder().readTimeout(STREAM_SILENCE_SECONDS, TimeUnit.SECONDS).build().newCall(request)
+        launch(Dispatchers.IO) {
+            try {
+                call.await().use { answer ->
+                    if (!answer.isSuccessful) throw AppException(httpError(answer.code, answer.body?.string(), answer.header("Retry-After")))
+                    val source = answer.body!!.source()
+                    val reader = ServerEventReader()
+                    while (true) reader.line(source.readUtf8Line() ?: break)?.let { send(it) }
+                }
+                close()
+            } catch (e: IOException) { close(AppException(transportError(e))) } catch (e: AppException) { close(e) }
         }
-    }.flowOn(Dispatchers.IO)
+        // Reading waits in a thread that a cancelled coroutine cannot wake; only the end of the call does.
+        awaitClose { call.cancel() }
+    }
 
     /** The native live socket (`GET /companion/v1/ws`, Bearer). */
     fun webSocket(listener: WebSocketListener): WebSocket = socket(http, Endpoints.WS, listener)

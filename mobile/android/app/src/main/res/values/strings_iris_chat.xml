@@ -180,6 +180,7 @@
     <string name="ichat_reconnecting">Picking up the answer again…</string>
     <string name="ichat_waiting_for">Waiting for %1$s. The answer appears here by itself.</string>
     <string name="ichat_status_failed">Couldn\'t reach the chat</string>
+    <string name="ichat_conversation_old">This chat may have moved on</string>
     <string name="ichat_conversation_failed">Couldn\'t load this chat</string>
     <string name="ichat_off_title">The chat is off</string>
     <string name="ichat_off_body">An owner or admin can turn it on in the console.</string>

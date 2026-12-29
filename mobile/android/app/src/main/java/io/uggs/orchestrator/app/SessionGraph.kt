@@ -5,6 +5,7 @@ import io.uggs.orchestrator.chat.data.ChatDrafts
 import io.uggs.orchestrator.chat.data.ChatFileStore
 import io.uggs.orchestrator.chat.data.ChatPrefs
 import io.uggs.orchestrator.chat.data.ChatRepository
+import io.uggs.orchestrator.chat.data.files
 import io.uggs.orchestrator.core.live.AuthVerdict
 import io.uggs.orchestrator.core.live.LinkState
 import io.uggs.orchestrator.core.live.LiveConnection
@@ -132,12 +133,12 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     private val chatWriter = BlobWriter(EncryptedFileStore(File(deps.dir, ChatRepository.FILE), deps.cipher, ChatRepository.MAX_BYTES))
     private val chatDraftsWriter = BlobWriter(EncryptedFileStore(File(deps.dir, ChatDrafts.FILE), deps.cipher, ChatDrafts.MAX_BYTES))
     /** Iris Chat (`chat/`): conversations with a model, as on the console's chat page. */
-    val chat = ChatRepository(scope, ChatApi(api), chatWriter, connection.owner, now)
-    val chatDrafts = ChatDrafts(scope, chat.api, chatDraftsWriter, connection.owner)
+    val chat: ChatRepository = ChatRepository(scope, ChatApi(api), chatWriter, connection.owner, now, onGone = { gone -> scope.launch(Dispatchers.IO) { chatFileStore.forget(gone.files()) } })
+    val chatDrafts = ChatDrafts(scope, chat.api, chatDraftsWriter, connection.owner, chat::temporary)
     /** Choices of this device in the chat: web search, the voice. */
     val chatPrefs = ChatPrefs(deps.flags)
     /** Files of the chat in the cache; deleted at sign-out. */
-    val chatFileStore = ChatFileStore(chat.api, File(deps.downloads.parentFile ?: deps.dir, deps.downloads.name + "-iris"))
+    val chatFileStore: ChatFileStore = ChatFileStore(chat.api, File(deps.downloads.parentFile ?: deps.dir, deps.downloads.name + "-iris"))
 
     /** The `/me` the content repositories were last told about; null until the first `/me` (their reads wait for it). */
     @Volatile private var appliedMe: Me? = null
@@ -303,7 +304,8 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
      * pending starts, room and transcript caches, uploads and downloads), and the writers reach the disk.
      */
     suspend fun wipe() {
-        background()
+        // Not background(): what it saves could reach the disk after it was cleared here.
+        live.stop()
         attachments.clear()
         rooms.clear()
         transcripts.clear()

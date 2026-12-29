@@ -79,6 +79,7 @@ internal fun ChatProjectScreen(vm: ProjectViewModel, navigator: AppNavigator, id
     var allFiles by rememberSaveable { mutableStateOf(false) }
     var allMemories by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.picking()
         scope.launch { uris.forEach { uri -> copyPicked(context, uri)?.let { vm.add(it.file, it.name, it.mime) } ?: snackbar.showSnackbar(resources.getString(R.string.ichat_attach_unreadable)) } }
     }
     val project = ui.project

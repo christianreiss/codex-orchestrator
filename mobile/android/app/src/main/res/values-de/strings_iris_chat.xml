@@ -108,7 +108,7 @@
     <string name="ichat_research_waiting">wartet</string>
     <string name="ichat_research_counts">Seiten: %1$d · Funde: %2$d</string>
     <string name="ichat_research_goes_on">Läuft weiter, wenn du die App verlässt.</string>
-    <string name="ichat_version">Fassung %1$d</string>
+    <string name="ichat_version">Version %1$d</string>
     <string name="ichat_card_waits">Wartet auf dein Okay</string>
     <string name="ichat_card_danger">Gefährliche Änderung, wartet auf dein Okay</string>
     <string name="ichat_card_change">%1$s → %2$s</string>
@@ -180,6 +180,7 @@
     <string name="ichat_reconnecting">Verbindet sich neu mit der Antwort …</string>
     <string name="ichat_waiting_for">Wartet auf %1$s. Die Antwort erscheint hier von selbst.</string>
     <string name="ichat_status_failed">Der Chat ist nicht erreichbar</string>
+    <string name="ichat_conversation_old">Dieser Chat ist vielleicht schon weiter</string>
     <string name="ichat_conversation_failed">Chat konnte nicht geladen werden</string>
     <string name="ichat_off_title">Der Chat ist aus</string>
     <string name="ichat_off_body">In der Konsole kann ihn ein Owner oder Admin einschalten.</string>

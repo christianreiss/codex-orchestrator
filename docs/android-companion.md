@@ -216,10 +216,14 @@ server. It is one and the same chat: a conversation begun on one side goes on at
   quiet lines that open, research with its questions, files and documents as cards. A card that wants something done waits
   for a tap; a dangerous change wants its name typed. The server decides, also when somebody was faster elsewhere.
 - **Pages a model wrote** are shown in a WebView without storage, network and access to the app (`IsolatedPreview`): under the
-  server's policy, with WebRTC removed in every frame before the page's first script, because no policy covers it.
+  server's policy, with WebRTC removed in every frame before the page's first script and every connection sent to a proxy that
+  is not there, because no policy covers WebRTC and `preconnect`. A WebView from before 2020 shows no preview.
 - **Edit** puts a question back into the field and asks it anew, which makes a second branch; the arrows under a message
   switch between them. **Ask again** answers anew, with the same model or another one.
-- **Sending is safe to repeat:** the ids of a message are made once, so a send whose answer was lost goes again under them.
+  What stood in the field waits meanwhile and comes back.
+- **Sending is safe to repeat:** the ids of a message are made once, so a send whose answer was lost goes again under them. It
+  goes on when the page is left, and a failure stands at the draft. In a conversation that could not be read yet nothing can be
+  sent: the message would begin a second branch and hide the rest.
 - **Talking** (`chat/voice/`, the socket of [`chat.md`](chat.md#speaking)) fills the page: what is happening, what was
   understood, the sentence being said, cards and documents of the talk, Mute, Interrupt and End. It goes on with the screen off
   or another app in front, held by `TalkService` (foreground, type microphone), whose notification ends it. It sounds from a
@@ -227,8 +231,9 @@ server. It is one and the same chat: a conversation begun on one side goes on at
   resumed: "Go on talking" begins again in the same conversation. Opening another conversation ends it.
 - **Dictating** writes at the end of the field while somebody speaks; typing or sending ends it. **Reading aloud** stops when
   the app leaves the screen or the headphones are pulled out.
-- **Without network** the list and the last conversations are readable (encrypted, up to 20; never a temporary one), and what
-  was typed survives a restart. Files that were not sent do not: the server drops them.
+- **When the network goes** the list and the last conversations stay readable (encrypted, up to 20; never a temporary one),
+  and what was typed survives a restart. Files that were not sent do not: the server drops them. A start without network waits
+  for the server, as in the whole app: without `/me` it does not know what this device may see.
 - **"Share" of other apps** offers Iris Chat: text, links and files become the draft of a new conversation. Nothing is sent by
   itself. Holding the launcher icon offers "New chat".
 - **Push** (`kind: "chat"`, protocol 6, channel "Iris Chat"): an answer or a research is ready, could not be finished, or an

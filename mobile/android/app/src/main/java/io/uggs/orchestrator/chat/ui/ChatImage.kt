@@ -2,6 +2,8 @@ package io.uggs.orchestrator.chat.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,8 +50,27 @@ internal suspend fun decodeSampled(file: File, longest: Int): Bitmap? = withCont
         BitmapFactory.decodeFile(file.path, bounds)
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longest) sample *= 2
-        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.upright(file)
     }.getOrNull()?.also { decoded.put(key, it) }
+}
+
+/** A camera writes the picture as its sensor lies and only notes how it was held. */
+private fun Bitmap.upright(file: File): Bitmap {
+    val held = runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val turn = turned(held) ?: return this
+    return Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { if (turn.mirrored) postScale(-1f, 1f); postRotate(turn.degrees) }, true)
+}
+internal data class Turn(val degrees: Float, val mirrored: Boolean)
+/** What brings a picture with this EXIF orientation upright: mirrored left to right first, then turned clockwise. */
+internal fun turned(orientation: Int): Turn? = when (orientation) {
+    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Turn(0f, true)
+    ExifInterface.ORIENTATION_ROTATE_180 -> Turn(180f, false)
+    ExifInterface.ORIENTATION_FLIP_VERTICAL -> Turn(180f, true)
+    ExifInterface.ORIENTATION_TRANSPOSE -> Turn(270f, true)
+    ExifInterface.ORIENTATION_ROTATE_90 -> Turn(90f, false)
+    ExifInterface.ORIENTATION_TRANSVERSE -> Turn(90f, true)
+    ExifInterface.ORIENTATION_ROTATE_270 -> Turn(270f, false)
+    else -> null
 }
 
 /** A picture of the conversation. It stands on white: a chart with a clear ground is unreadable on black. */

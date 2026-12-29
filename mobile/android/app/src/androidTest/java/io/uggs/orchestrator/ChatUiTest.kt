@@ -1,6 +1,7 @@
 package io.uggs.orchestrator
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
@@ -29,6 +30,8 @@ import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import io.uggs.orchestrator.app.MainActivity
 import io.uggs.orchestrator.harness.CompanionTestServer
 import io.uggs.orchestrator.harness.Fixtures
@@ -54,7 +57,6 @@ class ChatUiTest {
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
-    private var scenario: ActivityScenario<MainActivity>? = null
 
     private fun status(voice: String = "off", enabled: Boolean = true) = """{"enabled":$enabled,"available":$enabled,"reason":${if (enabled) "null" else "\"disabled\""},"default":{"engine":"claude","model":"opus","effort":"high"},"fleet_admin":true,
         "engines":[{"engine":"claude","available":true,"images":true,"documents":true,"web_search":true,"models":[{"id":"opus","label":"Claude Opus 5.6","efforts":["low","medium","high"],"default_effort":"high"},{"id":"haiku","label":"Claude Haiku 5.5","efforts":[],"default_effort":null}]},
@@ -77,11 +79,22 @@ class ChatUiTest {
         server.on("GET", "/chat/projects") { """{"projects":[{"id":"p1","name":"Garten","conversations":2,"files":1,"writable":true}],"can_connect":true}""" }
         list()
     }
-    @After fun close() { scenario?.close(); context.getSystemService(NotificationManager::class.java).cancelAll() }
+    @After fun close() {
+        // Not scenario.close(): it waits in vain once a notification was opened (see PushUiTest.finishAll).
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        fun open(): List<Activity> { var found = emptyList<Activity>(); instrumentation.runOnMainSync { found = (Stage.entries - Stage.DESTROYED).flatMap { monitor.getActivitiesInStage(it) } }; return found }
+        val left = open()
+        instrumentation.runOnMainSync { left.forEach { it.finish() } }
+        until("the app is closed") { open().isEmpty() }
+        context.getSystemService(NotificationManager::class.java).cancelAll()
+    }
 
     private fun launch(intent: Intent? = null) {
         server.seedPairing()
-        scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
+        // A choice of the device, which outlives the test that made it.
+        until("the session is there") { server.graph.session.value != null }
+        instrumentation.runOnMainSync { server.graph.session.value!!.chatPrefs.setWebSearch(true) }
+        if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch<MainActivity>(intent)
     }
     private fun link(uri: String) = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setClass(context, MainActivity::class.java)
     private fun waitFor(tag: String) = compose.waitForTag(tag)
