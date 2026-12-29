@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   acceptActivity,
   activityView,
+  displayActivityView,
+  QUIET_TURN_MS,
   attentionApplies,
   APPROVAL_ATTENTION_MAX_MS,
   approvalWaitEnded,
@@ -71,6 +73,42 @@ describe('native activity observation', () => {
     expect(view.expires_at).toBe(new Date(later - 1000 + 45_000).toISOString());
     // A silent receiver still ends it.
     expect(activityView({ ...session, activity }, later).state).toBe('unknown');
+  });
+  describe('a turn that went silent', () => {
+    const claude = { ...session, engine: 'claude' };
+    const report = (activity: unknown, patch: Partial<ActivityInput>, at: number) =>
+      acceptActivity({ ...claude, activity }, { ...input, source: 'claude-hooks', receiver_bound: true, ...patch }, at, true);
+    const quiet = { state: 'unknown', evidence_age_ms: 46_000, sequence: 2 } as const;
+    const at = now + 46_000;
+    const shown = (activity: unknown, when = at, question = false, connected = true) =>
+      displayActivityView({ ...claude, activity }, when, question, connected).state;
+    it('stays working for people and unknown for supervision, for a bounded time', () => {
+      const working = report(null, {}, now);
+      const activity = report(working, quiet, at);
+      expect(activity?.state).toBe('unknown');
+      expect(activityView({ ...claude, activity }, at, false, true).state).toBe('unknown');
+      expect(displayActivityView({ ...claude, activity }, at, false, true)).toMatchObject({
+        state: 'working', reason: null, changed_at: working!.changed_at, expires_at: new Date(now + QUIET_TURN_MS).toISOString(),
+      });
+      // Another report of the same silence neither ends nor extends it.
+      const again = report(activity, { ...quiet, sequence: 3, evidence_age_ms: 60_000 }, now + 60_000);
+      expect(shown(again, now + QUIET_TURN_MS - 1)).toBe('working');
+      expect(shown(again, now + QUIET_TURN_MS)).toBe('unknown');
+    });
+    it('ends with a later idle, a lost connection or an open question', () => {
+      const activity = report(report(null, {}, now), quiet, at);
+      expect(shown(report(activity, { state: 'idle', sequence: 3 }, at + 1), at + 1)).toBe('idle');
+      expect(shown(activity, at, false, false)).toBe('unknown');
+      expect(shown(activity, at, true)).toBe('waiting');
+    });
+    it('needs working evidence that merely grew old', () => {
+      const working = report(null, {}, now);
+      expect(shown(report(report(null, { state: 'idle' }, now), quiet, at))).toBe('unknown');
+      expect(shown(report(report(null, { state: 'waiting', wait_reason: 'input' }, now), quiet, at))).toBe('unknown');
+      expect(shown(report(working, { ...quiet, evidence_age_ms: 0 }, at))).toBe('unknown');
+      expect(shown(report(null, quiet, at))).toBe('unknown');
+      expect(shown(report({ ...working, generation: '22222222-2222-4222-8222-222222222222' }, quiet, at))).toBe('unknown');
+    });
   });
   it('uses explicit connection authority without renewing the legacy heartbeat', () => {
     const later = now + 600_000;

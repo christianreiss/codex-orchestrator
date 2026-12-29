@@ -4,6 +4,15 @@ import { ConflictError } from '../http/errors.js';
 import { receiverState, RECEIVER_FRESH_MS } from './agent-receiver-state.js';
 
 export const ACTIVITY_FRESH_MS = 45_000;
+/**
+ * How long a turn that went silent still reads as working to people. Hooks fire
+ * only between steps, so a long tool, long thinking or a foreground subagent
+ * says nothing for minutes. The wrapper then reports `unknown`, which is right
+ * for the supervisor (it must not time a process on old evidence) and wrong for
+ * a list, where the agent seemed to stop. Bounded, because a lost end of a turn
+ * must not read as working for good.
+ */
+export const QUIET_TURN_MS = 15 * 60_000;
 export const activityInputSchema = z
   .object({
     generation: z.guid(),
@@ -42,6 +51,8 @@ export type ActivityRecord = ActivityInput & {
    * a different turn, however quickly it finished.
    */
   turn_started_at?: string;
+  /** Set on an `unknown` that is only a working observation grown old (`quietTurn`). */
+  quiet_turn?: { until: string; changed_at: string };
   /** Watchdog failure observations already applied to the session (`appliedObservations`). */
   watchdog_observations?: AppliedObservation[];
 };
@@ -93,6 +104,25 @@ function turnStart(previous: ActivityRecord | null, input: ActivityInput, now: n
   if (before && after && before.epoch === after.epoch && before.state === 'idle' && after.state === 'idle' && after.sequence > before.sequence + 1)
     return evidence;
   return previous?.turn_started_at;
+}
+
+/**
+ * An `unknown` after `working` whose evidence is past its freshness means that no
+ * hook has fired since: the turn was running and nothing ended it. An event that
+ * itself leads to `unknown` (session end, reset) or a failed read has a young
+ * age, and a new receiver generation may have missed the end: neither counts.
+ */
+function quietTurn(previous: ActivityRecord | null, input: ActivityInput, now: number): ActivityRecord['quiet_turn'] {
+  if (
+    input.state !== 'unknown' ||
+    input.evidence_age_ms < ACTIVITY_FRESH_MS ||
+    previous?.generation !== input.generation ||
+    previous.binding_generation !== input.binding_generation ||
+    previous.native_session_id !== input.native_session_id
+  )
+    return undefined;
+  const changed = previous.state === 'working' ? previous.changed_at : previous.quiet_turn?.changed_at;
+  return changed ? { until: new Date(now - input.evidence_age_ms + QUIET_TURN_MS).toISOString(), changed_at: changed } : undefined;
 }
 type Session = {
   activity?: unknown;
@@ -148,6 +178,7 @@ export function acceptActivity(
     previous.approval_id === input.approval_id &&
     (previous.receiver_bound === true || Date.parse(previous.expires_at) > now);
   const started = turnStart(previous, input, now);
+  const quiet = quietTurn(previous, input, now);
   // Applied watchdog observations outlive the activity report they sat beside.
   const observations = appliedObservations(session.activity, now);
   return {
@@ -156,6 +187,7 @@ export function acceptActivity(
     expires_at: new Date(now + ACTIVITY_FRESH_MS - input.evidence_age_ms).toISOString(),
     changed_at: same ? previous.changed_at : received,
     ...(started ? { turn_started_at: started } : {}),
+    ...(quiet ? { quiet_turn: quiet } : {}),
     ...(observations.length ? { watchdog_observations: observations } : {}),
   };
 }
@@ -198,6 +230,27 @@ export function activityView(
     reason:
       portalWait || (valid && state !== 'unknown') ? null : value ? 'expired_or_unavailable' : 'unsupported',
   };
+}
+
+/**
+ * The activity people see (lists, apps, rooms): `activityView`, except that a
+ * running turn which went silent stays `working` (`QUIET_TURN_MS`). Supervision
+ * reads `activityView`, never this.
+ */
+export function displayActivityView(
+  session: Session,
+  now = Date.now(),
+  question = false,
+  receiverConnected?: boolean,
+): ReturnType<typeof activityView> {
+  const view = activityView(session, now, question, receiverConnected);
+  const value = record(session.activity);
+  const quiet = value?.quiet_turn;
+  if (!value || !quiet || view.state !== 'unknown' || Date.parse(quiet.until) <= now) return view;
+  // Same ownership checks as the observation itself: identity, receiver, connection.
+  const held = activityView({ ...session, activity: { ...value, state: 'working' } }, now, false, receiverConnected);
+  if (held.state !== 'working') return view;
+  return { ...held, changed_at: quiet.changed_at, expires_at: quiet.until };
 }
 
 type AttentionCursors = { portalAttentionCursor: number; portalAttentionClearedCursor: number; portalAttentionClosedCursor: number };

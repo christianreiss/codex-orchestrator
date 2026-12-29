@@ -133,6 +133,12 @@ func (b *Broker) activityHook(w http.ResponseWriter, raw []byte) {
 		}
 		b.hookActivityAt = time.Now()
 		b.hookActivityNativeID = h.NativeID
+		b.hookInterrupt.observe(h)
+	} else if b.session.Engine == "claude" && b.hookActivityNativeID == b.nativeID &&
+		b.hookActivity.State == "working" && b.hookInterrupt.written() {
+		// Only what is displayed: turn proof and account switch keep their own rules.
+		b.hookActivity = ActivityObservation{State: "idle", Source: b.hookActivity.Source}
+		b.hookActivityAt = time.Now()
 	}
 	instance, binding := b.nativeTurnIdentity()
 	// No turn has been observed in this epoch (or the idle boundary is already

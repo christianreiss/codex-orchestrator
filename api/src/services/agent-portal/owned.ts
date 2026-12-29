@@ -56,7 +56,7 @@ import {
 import { stageAttachmentLink } from '../../control-plane/streams/attachments.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { ownedCredentialDeadline } from '../../control-plane/credentials.js';
-import { acceptActivity, activityView, approvalWaitEnded, attentionApplies, attentionOpen, type ActivityInput } from '../agent-activity.js';
+import { acceptActivity, activityView, approvalWaitEnded, attentionApplies, attentionOpen, displayActivityView, type ActivityInput } from '../agent-activity.js';
 import { hostAuthFingerprint, safeHashEqual } from '../agent-messaging/internals.js';
 import { normalizeWorkspace } from '../agent-messaging/workspace.js';
 import { namedSessionTitle } from '../agent-messaging/names.js';
@@ -1714,7 +1714,7 @@ export class OwnedPortal {
       if (session.endedAt || !session.activity || !snapshot.hosts.has(session.hostId) ||
           snapshot.hosts.get(session.hostId)!.internalRole) continue;
       // An open question changes idle/unknown to waiting, never to or from working.
-      if (activityView(session, at, false, this.activityConnected(session)).state === 'working') ids.add(session.id);
+      if (displayActivityView(session, at, false, this.activityConnected(session)).state === 'working') ids.add(session.id);
     }
     return ids;
   }
@@ -1809,7 +1809,7 @@ export class OwnedPortal {
             created_at: prompt.createdAt,
           }
         : null;
-      const activity = activityView(session, at ?? Date.now(), !!prompt, this.activityConnected(session));
+      const activity = displayActivityView(session, at ?? Date.now(), !!prompt, this.activityConnected(session));
       const cursorAttention =
           !session.endedAt &&
           attention &&

@@ -7569,7 +7569,13 @@ current while the exact receiver generation is connected. Responses use `expires
 invalidation instead of a fabricated deadline. Admission and display retain engine,
 native-session, binding and receiver-generation checks. Receiver failure, changed native binding and expired evidence
 project Unknown. A still-open portal question supplies a `portal-question` input
-wait when native state is Idle/Unknown; fresh Working takes precedence. Activity
+wait when native state is Idle/Unknown; fresh Working takes precedence.
+An `unknown` report whose evidence is 45 seconds old or older and that follows `working`
+in the same receiver generation means only that no hook has fired since. The record keeps
+it as `quiet_turn`, and lists, apps and rooms (`displayActivityView`) go on showing
+`working` with `expires_at` 15 minutes after the last evidence, unless a portal question
+is open or the receiver is gone. The supervisor and watchdogs read the stored `unknown`,
+so a silent process is never timed on old evidence. Activity
 transitions publish `agent_portal.sessions.changed`, without transcript events or
 push notifications. Clients age evidence locally using the snapshot server clock.
 Companion reconciliation includes observation expiry so refreshed evidence reaches

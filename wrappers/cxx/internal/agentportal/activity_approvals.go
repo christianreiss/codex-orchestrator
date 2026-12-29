@@ -145,6 +145,48 @@ func (a *claudeApprovals) reconcile() {
 // records a result for tool, plus the offset to continue from. Only the tool
 // ID is matched; nothing of the transcript is kept.
 func toolResultWritten(path, tool string, offset int64) (bool, int64) {
+	return transcriptRecords(path, []byte(`"tool_use_id":"`+tool+`"`), offset)
+}
+
+// interruptMarker starts the text block Claude Code writes to the transcript
+// when the operator interrupts a turn (Esc), with or without a running tool.
+// Quotes inside prompts and tool output are escaped there, so text that merely
+// mentions the marker does not match.
+var interruptMarker = []byte(`"text":"[Request interrupted by user`)
+
+// turnInterrupt finds the end of a root turn that no hook reports: an
+// interrupt fires neither Stop nor StopFailure. The broker guards it with
+// nativeMu.
+type turnInterrupt struct {
+	transcript string
+	offset     int64
+}
+
+// observe starts over at every root hook: only what is written after the
+// newest one can end the turn it belongs to.
+func (i *turnInterrupt) observe(h ActivityHook) {
+	*i = turnInterrupt{}
+	path := approvalTranscript(h.Transcript, "")
+	if path == "" {
+		return
+	}
+	if info, err := os.Stat(path); err == nil {
+		*i = turnInterrupt{transcript: path, offset: info.Size()}
+	}
+}
+
+func (i *turnInterrupt) written() bool {
+	if i.transcript == "" {
+		return false
+	}
+	done, offset := transcriptRecords(i.transcript, interruptMarker, i.offset)
+	i.offset = offset
+	return done
+}
+
+// transcriptRecords reads the transcript from offset and reports whether it
+// contains needle, plus the offset to continue from.
+func transcriptRecords(path string, needle []byte, offset int64) (bool, int64) {
 	file, err := os.Open(path)
 	if err != nil {
 		return false, offset
@@ -154,7 +196,6 @@ func toolResultWritten(path, tool string, offset int64) (bool, int64) {
 	if err != nil || info.Size() <= offset {
 		return false, offset
 	}
-	needle := []byte(`"tool_use_id":"` + tool + `"`)
 	chunk := make([]byte, min(info.Size()-offset, approvalScanMax))
 	n, err := file.ReadAt(chunk, offset)
 	if err != nil && err != io.EOF {

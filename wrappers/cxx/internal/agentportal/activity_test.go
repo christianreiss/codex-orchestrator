@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -487,5 +488,61 @@ func TestChildApprovalsOutliveUnrelatedHooksAndDoNotChangeRootProof(t *testing.T
 	}
 	if a := hook("PostToolUse", "", "2"); a.State != "working" || a.ApprovalID != "" {
 		t.Fatal("root wait did not clear", a)
+	}
+}
+
+// Esc fires neither Stop nor StopFailure; only the transcript shows it.
+func TestClaudeInterruptEndsWorking(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "native.jsonl")
+	write := func(line string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(line + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := &Broker{session: &Session{Engine: "claude"}, nativeID: "native"}
+	send := func(event, agent string) ActivityObservation {
+		t.Helper()
+		body := map[string]string{"native_session_id": "native"}
+		if event != "" {
+			body["event"], body["agent_id"], body["transcript_path"] = event, agent, path
+		}
+		raw, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		b.activityHook(w, raw)
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		var a ActivityObservation
+		_ = json.Unmarshal(w.Body.Bytes(), &a)
+		return a
+	}
+	interrupt := `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}`
+	write(interrupt) // An earlier turn's interrupt says nothing about this one.
+	send("UserPromptSubmit", "")
+	quoted, _ := json.Marshal(interrupt)
+	write(`{"type":"user","message":{"content":[{"type":"tool_result","content":` + string(quoted) + `}]}}`)
+	if a := send("", ""); a.State != "working" {
+		t.Fatalf("quoted marker ended the turn: %+v", a)
+	}
+	for _, marker := range []string{"[Request interrupted by user]", "[Request interrupted by user for tool use]"} {
+		send("PreToolUse", "")
+		// A subagent's hook must not hide what the root wrote before it.
+		write(`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"` + marker + `"}]}}`)
+		send("PreToolUse", "child")
+		if a := send("", ""); a.State != "idle" {
+			t.Fatalf("%s: %+v", marker, a)
+		}
+		if a := send("UserPromptSubmit", ""); a.State != "working" {
+			t.Fatal(a)
+		}
+		if a := send("", ""); a.State != "working" {
+			t.Fatalf("old marker ended the next turn: %+v", a)
+		}
 	}
 }

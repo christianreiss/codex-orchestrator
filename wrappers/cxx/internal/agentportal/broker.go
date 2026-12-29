@@ -57,6 +57,7 @@ type Broker struct {
 	approvals            claudeApprovals
 	hookActivity         ActivityObservation
 	hookActivityAt       time.Time
+	hookInterrupt        turnInterrupt
 	hookActivityNativeID string
 	turnProof            ClaudeTurnProof
 	turnProofNativeID    string
