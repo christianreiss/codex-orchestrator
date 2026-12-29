@@ -29,7 +29,8 @@ hold any text, and a file the model writes can contain `</invoke>` or a
 """
 
 import json
-from typing import Optional
+import time
+from typing import Callable, Optional
 
 
 class StopWatch:
@@ -141,6 +142,105 @@ class StopWatch:
         if any(opening in tail for opening, _ in self.calls):
             return None
         return end
+
+
+class TextStream:
+    """Hands an answer on while the CLI writes it; `feed` turns True once it must not go on.
+
+    The text it emits is the text `claude.answer_text` reads from the finished
+    run: blocks joined by a blank line, blank ones left out, never thinking.
+    Two things only the CLI's stream shows (both seen with 2.1.358):
+
+    - When the provider's connection drops in the middle of an answer the CLI
+      silently asks again and writes a new one. Text that is already out cannot
+      be taken back, so the run ends as `broken`. Before any text a retry stays
+      invisible.
+    - At the output limit the CLI tells the model to go on (a `user` message)
+      and gets the rest. The stream then holds the whole answer, the finished
+      run only its last part (`resumed`).
+    """
+
+    def __init__(self, emit: Callable[[dict], None]):
+        self.emit = emit
+        self.text = ""
+        self.broken = False
+        self.resumed = False
+        self.first_text_at: Optional[float] = None
+        self._pending = b""
+        self._started = False
+        self._open = False  # a message whose end has not been seen
+        self._wrote = False  # that message has text in the stream
+        self._held = ""  # the blank beginning of a text block
+        self._in_block = False
+        self._joined = True  # the next block continues the text without a blank line
+
+    def feed(self, chunk: bytes) -> bool:
+        self._pending += chunk
+        *lines, self._pending = self._pending.split(b"\n")
+        for line in lines:
+            if self.broken:
+                break
+            self._line(line)
+        return self.broken
+
+    def settle(self, answer: str) -> Optional[str]:
+        """The answer of the finished run, with what the stream lacks emitted; None when they differ."""
+        if answer.startswith(self.text):
+            self._write(answer[len(self.text):])
+            return answer
+        return self.text if self.resumed else None
+
+    def _write(self, text: str) -> None:
+        if not text:
+            return
+        if self.first_text_at is None:
+            self.first_text_at = time.perf_counter()
+        self.text += text
+        self.emit({"type": "text", "text": text})
+
+    def _line(self, line: bytes) -> None:
+        try:
+            item = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            return
+        if not isinstance(item, dict) or item.get("parent_tool_use_id"):
+            return
+        if item.get("type") == "user":
+            self.resumed = self._joined = True
+            return
+        event = item.get("event") if item.get("type") == "stream_event" else None
+        if not isinstance(event, dict):
+            return
+        kind = event.get("type")
+        if kind == "message_start":
+            if self._open and self._wrote:
+                self.broken = True
+                return
+            self._open, self._wrote = True, False
+            if not self._started:
+                self._started = True
+                usage = (event.get("message") or {}).get("usage") or {}
+                self.emit({"type": "start", **{
+                    key: usage.get(key) if type(usage.get(key)) is int else None
+                    for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}})
+        elif kind == "message_delta":
+            self._open = False
+        elif kind == "content_block_start":
+            self._held, self._in_block = "", False
+        elif kind == "content_block_delta":
+            delta = event.get("delta")
+            if isinstance(delta, dict) and delta.get("type") == "text_delta" and isinstance(delta.get("text"), str):
+                self._delta(delta["text"])
+
+    def _delta(self, text: str) -> None:
+        if not self._in_block:
+            self._held += text
+            if not self._held.strip():
+                return
+            text = self._held if self._joined else "\n\n" + self._held
+            self._held, self._in_block, self._joined = "", True, False
+        self._wrote = True
+        self._write(text)
 
 
 def messages(stdout: str) -> Optional[list]:

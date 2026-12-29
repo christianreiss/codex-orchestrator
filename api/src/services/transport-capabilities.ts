@@ -68,6 +68,10 @@ export interface TransportCapabilities {
  * `system` is enforced only for Claude: the runner writes it into the Claude
  * invocation, and `codex exec` has nowhere to put it.
  *
+ * `stream` says whether the runner hands text on while the CLI writes it
+ * (`adapters/runner-stream.ts`). It refuses nothing: without it the gateway
+ * writes the stream from the finished answer.
+ *
  * `effort` never refuses a request (`gateway-emulated/effort.ts`). Kimi has no
  * flag for it.
  */
@@ -103,7 +107,7 @@ const RUNNER_CLI_CONTROLS: Record<Engine, Record<GenerationControl, ControlSuppo
     stop_sequences: 'unsupported',
     system: 'enforced',
     effort: 'enforced',
-    stream: 'unsupported',
+    stream: 'enforced',
     tools: 'unsupported',
   },
 };

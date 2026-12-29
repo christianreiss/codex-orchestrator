@@ -1,6 +1,8 @@
 import type { FastifyReply } from 'fastify';
 import { ownerReadResponseGuard, ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { SSE_EARLY_FAILURE_MS, settledWithin } from '../../http/stream/anthropic-sse.js';
+import type { LiveWriter } from '../../http/stream/live.js';
+import type { ChatCompletionResult } from '../adapters/runner-openai.js';
 
 /**
  * Server-Sent Events writer for OpenAI streaming endpoints. Each chunk is
@@ -57,6 +59,54 @@ export async function pipeOpenAiStream(
   }
 }
 
+/** An OpenAI-wire SSE response that is already committed: headers are out, frames follow. */
+interface OpenAiStream {
+  write(frame: string): void;
+  /** An SSE comment, ignored by every SSE parser. */
+  ping(): void;
+  /** The owner response check of `openSseStream`. */
+  recheck(): void;
+  fail(err: unknown): void;
+  end(): void;
+}
+
+function openOpenAiStream(reply: FastifyReply, wire: 'chat' | 'responses' = 'chat'): OpenAiStream {
+  const runtime = reply.server.db ? ownerRuntimeFor(reply.server.db) : undefined;
+  const guard = runtime ? ownerReadResponseGuard(runtime) : () => {};
+  guard();
+  setupSseHeaders(reply);
+  reply.hijack();
+  const res = reply.raw;
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+  });
+  const write = (frame: string) => {
+    if (!res.writableEnded && !res.destroyed) res.write(frame);
+  };
+  const end = () => {
+    if (!res.writableEnded) res.end();
+  };
+  return {
+    write,
+    ping: () => write(': keepalive\n\n'),
+    recheck: guard,
+    fail(err) {
+      reply.request.gatewayFailure = err;
+      const e = err && typeof err === 'object' ? (err as { message?: unknown; type?: unknown; code?: unknown }) : {};
+      const message = typeof e.message === 'string' && e.message ? e.message : 'Internal server error';
+      const code = typeof e.code === 'string' ? e.code : null;
+      write(formatSseFrame(wire === 'responses'
+        ? { event: 'error', data: { type: 'error', code, message, param: null, sequence_number: 0 } }
+        : { data: { error: { message, type: typeof e.type === 'string' ? e.type : 'api_error', code, param: null } } }));
+      end();
+    },
+    end,
+  };
+}
+
 /** Milliseconds between keepalive comments while a turn runs (clients drop a silent stream). */
 export const OPENAI_SSE_KEEPALIVE_MS = 15_000;
 
@@ -80,40 +130,57 @@ export async function streamOpenAiWithKeepalive(
   const pending = produce();
   const early = await settledWithin(pending, graceMs);
   if (early && !early.ok) throw early.error;
-  const runtime = reply.server.db ? ownerRuntimeFor(reply.server.db) : undefined;
-  const guard = runtime ? ownerReadResponseGuard(runtime) : () => {};
-  guard();
-  setupSseHeaders(reply);
-  reply.hijack();
-  const res = reply.raw;
-  res.writeHead(200, {
-    'content-type': 'text/event-stream',
-    'cache-control': 'no-cache',
-    connection: 'keep-alive',
-    'x-accel-buffering': 'no',
-  });
-  const write = (frame: string) => {
-    if (!res.writableEnded && !res.destroyed) res.write(frame);
-  };
-  if (!early) write(': keepalive\n\n');
-  const timer = early ? undefined : setInterval(() => write(': keepalive\n\n'), intervalMs);
+  const stream = openOpenAiStream(reply, wire);
+  if (!early) stream.ping();
+  const timer = early ? undefined : setInterval(stream.ping, intervalMs);
   try {
     const events = await pending;
-    if (!early) guard();
-    for (const ev of events) write(formatSseFrame(ev));
-    if (wire === 'chat') write(SSE_DONE);
+    if (!early) stream.recheck();
+    for (const ev of events) stream.write(formatSseFrame(ev));
+    if (wire === 'chat') stream.write(SSE_DONE);
+    stream.end();
   } catch (err) {
-    reply.request.gatewayFailure = err;
-    const e = err && typeof err === 'object' ? (err as { message?: unknown; type?: unknown; code?: unknown }) : {};
-    const message = typeof e.message === 'string' && e.message ? e.message : 'Internal server error';
-    const code = typeof e.code === 'string' ? e.code : null;
-    write(formatSseFrame(wire === 'responses'
-      ? { event: 'error', data: { type: 'error', code, message, param: null, sequence_number: 0 } }
-      : { data: { error: { message, type: typeof e.type === 'string' ? e.type : 'api_error', code, param: null } } }));
+    stream.fail(err);
   } finally {
     clearInterval(timer);
-    if (!res.writableEnded) res.end();
   }
+}
+
+/** A Chat Completions stream whose text arrives while the turn runs (`streamLive`). Commits the headers. */
+export function chatLiveWriter(reply: FastifyReply, model: string, opts: { includeUsage?: boolean } = {}): LiveWriter<ChatCompletionResult> {
+  const stream = openOpenAiStream(reply);
+  const id = `chatcmpl-${randomHex(12)}`;
+  const created = Math.floor(Date.now() / 1000);
+  let started = false;
+  let streamed = '';
+  /** The chunks of an answer with this text: the role, the text if any, then the end. */
+  const chunks = (content: string, completion?: ChatCompletionResult): SseEvent[] => chatCompletionStreamEvents({
+    ...completion, id, created, model,
+    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: completion?.choices[0]?.finish_reason ?? null }],
+  }, opts);
+  const send = (events: SseEvent[]) => events.forEach((event) => stream.write(formatSseFrame(event)));
+  const start = () => {
+    if (!started) send(chunks('').slice(0, 1));
+    started = true;
+  };
+  return {
+    ping: stream.ping,
+    recheck: stream.recheck,
+    start,
+    text(delta) {
+      start();
+      if (delta === '') return;
+      streamed += delta;
+      send(chunks(delta).slice(1, 2));
+    },
+    finish(completion) {
+      start();
+      send(chunks((completion.choices[0]?.message.content ?? '').slice(streamed.length), completion).slice(1));
+      stream.write(SSE_DONE);
+      stream.end();
+    },
+    fail: stream.fail,
+  };
 }
 
 /**

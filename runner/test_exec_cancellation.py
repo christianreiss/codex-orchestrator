@@ -254,6 +254,102 @@ def test_route_waits_for_cancelled_exec_and_home_cleanup(tmp_path, engine, cance
     with patch.object(app, "RUNNER_SHARED_SECRET", "runner-secret"), patch.object(app, "_exec_prompt", execute):
         asyncio.run(scenario())
 
+
+def claude_cli(tmp_path, body):
+    """A stand-in for the Claude CLI that runs `body`; `out` writes one stream-json line."""
+    script = tmp_path / "claude"
+    script.write_text(f"#!{sys.executable}\nimport json, os, sys, time\n"
+                      "def out(**item): print(json.dumps(item), flush=True)\n"
+                      "def event(kind, **more): out(type='stream_event', event={'type': kind, **more})\n"
+                      "def text(value):\n"
+                      "    event('content_block_delta', delta={'type': 'text_delta', 'text': value})\n"
+                      "out(type='system', subtype='init', cwd='CANARY', session_id='CANARY')\n"
+                      "event('message_start', message={'usage': {'input_tokens': 7}})\n"
+                      "event('content_block_start', content_block={'type': 'text'})\n" + body)
+    script.chmod(0o755)
+    return str(script)
+
+
+STREAMED = {"auth_json": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}, "engine": "claude",
+            "prompt": "user: hi", "stream": True, "timeout_seconds": 10}
+FINISH = ("event('message_delta', delta={'stop_reason': 'end_turn'})\n"
+          "out(type='assistant', message={'content': [{'type': 'text', 'text': ANSWER}]})\n"
+          "out(type='result', subtype='success', result=ANSWER, stop_reason='end_turn', usage={'input_tokens': 7,"
+          " 'output_tokens': 3, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0})\n")
+
+
+def streamed_exec(tmp_path, monkeypatch, body, **extra):
+    monkeypatch.setattr(app, "RUNNER_SHARED_SECRET", "runner-secret")
+    monkeypatch.setattr(engine_env, "RUNNER_HOME_PARENT", str(tmp_path))
+    monkeypatch.setattr(claude, "CLI_PATH", claude_cli(tmp_path, body))
+    response = TestClient(app.app).post("/exec", headers={"x-runner-auth": "runner-secret"}, json={**STREAMED, **extra})
+    assert response.status_code == 200 and response.headers["content-type"] == "application/x-ndjson"
+    assert "CANARY" not in response.text
+    assert not list(tmp_path.glob("claude-runner-*"))
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_a_streamed_exec_sends_text_while_the_cli_writes_and_then_the_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "STREAM_PING_SECONDS", 0.05)
+    lines = streamed_exec(tmp_path, monkeypatch,
+                          "ANSWER = 'one two'\ntext('one ')\ntime.sleep(0.4)\ntext('two')\n" + FINISH)
+    assert [line["type"] for line in lines if line["type"] != "ping"] == ["start", "text", "text", "result"]
+    kinds = [line["type"] for line in lines]
+    first = kinds.index("text")
+    assert "ping" in kinds[first:kinds.index("text", first + 1)], "the second text did not come later"
+    result = lines[-1]["result"]
+    assert (result["status"], result["output"], result["finish_reason"], result["output_tokens"]) == (
+        "ok", "one two", "stop", 3)
+
+
+@pytest.mark.parametrize("body, extra, last", [
+    # The CLI begins again after text is out: stopped, never a doubled answer.
+    ("ANSWER = 'whole'\ntext('par')\nevent('message_start', message={})\n"
+     "event('content_block_start', content_block={'type': 'text'})\ntext('whole')\n" + FINISH, {}, "broke while"),
+    ("ANSWER = 'another'\ntext('par')\n" + FINISH, {}, "differs"),
+    ("text('par')\ntime.sleep(60)\n", {"timeout_seconds": 1}, 504),
+])
+def test_a_streamed_exec_that_fails_after_its_first_text_says_so_in_its_last_line(tmp_path, monkeypatch, body, extra, last):
+    lines = streamed_exec(tmp_path, monkeypatch, body, **extra)
+    assert [line["text"] for line in lines if line["type"] == "text"] == ["par"]
+    if last == 504:
+        assert lines[-1] == {"type": "error", "status": 504, "detail": "exec timeout"}
+    else:
+        assert lines[-1]["result"]["status"] == "fail" and last in lines[-1]["result"]["error"]
+
+
+def test_a_turn_with_stop_markers_streams_only_its_result(tmp_path, monkeypatch):
+    lines = streamed_exec(tmp_path, monkeypatch, "ANSWER = 'call'\ntext('call')\n" + FINISH, stop_texts=["<never"])
+    assert [line["type"] for line in lines] == ["result"] and lines[0]["result"]["output"] == "call"
+
+
+def test_a_closed_connection_stops_a_streamed_exec(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine_env, "RUNNER_HOME_PARENT", str(tmp_path))
+    pid_file = tmp_path / "pid"
+    monkeypatch.setattr(claude, "CLI_PATH", claude_cli(
+        tmp_path, f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntext('one')\ntime.sleep(60)\n"))
+    sent = []
+
+    async def scenario():
+        closed = asyncio.Event()
+
+        async def receive():
+            await closed.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+            if b'"text"' in message.get("body", b""):
+                closed.set()
+
+        await asyncio.wait_for(app.ExecStream(app.ExecRequest(**STREAMED))({}, receive, send), 10)
+
+    asyncio.run(scenario())
+    assert not running(int(pid_file.read_text()))
+    assert not list(tmp_path.glob("claude-runner-*"))
+    assert not any(b'"result"' in message.get("body", b"") or b'"error"' in message.get("body", b"") for message in sent)
+
+
 @pytest.mark.parametrize("fd", [1, 2])
 def test_bounded_output_counts_both_pipes_and_reaps_descendants(tmp_path, monkeypatch, fd):
     monkeypatch.setattr(exec_process, "MAX_OUTPUT_BYTES", 32)

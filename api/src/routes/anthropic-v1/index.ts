@@ -26,8 +26,10 @@
  * answered by the emulated backend when the forward sent nothing to
  * Anthropic (see `fallbackDispatch` below).
  *
- * Streaming: synthesised SSE events from the completed runner response, the event
- * sequence documented in `http/stream/anthropic-sse.ts`.
+ * Streaming: a plain Messages turn on a Claude backend streams its text while
+ * the CLI writes it (`canStreamLive`); every other stream is synthesised from
+ * the completed runner response. The event sequence is documented in
+ * `http/stream/anthropic-sse.ts`.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomBytes } from 'node:crypto';
@@ -69,7 +71,9 @@ import {
   responseFromMessage,
   validateMessageSequence,
 } from '../../services/anthropic-compat.js';
-import { messageStreamEvents, streamWithKeepalive, writeSseResponse } from '../../http/stream/anthropic-sse.js';
+import { messageLiveWriter, messageStreamEvents, streamWithKeepalive, writeSseResponse } from '../../http/stream/anthropic-sse.js';
+import { streamLive } from '../../http/stream/live.js';
+import type { RunnerLive } from '../../services/adapters/runner-stream.js';
 import { API_SURFACES } from '../../services/api-surfaces.js';
 import { ANTHROPIC_DEFAULT_VERSION } from '../../services/gateway-upstream/providers.js';
 import {
@@ -84,6 +88,7 @@ import {
 } from '../../services/gateway-backends.js';
 import type { Engine } from '../../util/engine.js';
 import { assertImagesSupported, assertNoProviderState, cutMessage, cutText, fallbackControls } from '../../services/gateway-emulated/controls.js';
+import { canStreamLive } from '../../services/gateway-emulated/chat-turn.js';
 import { turnEffort } from '../../services/gateway-emulated/effort.js';
 import { messagesFormat, responsesFormat, runStructured } from '../../services/gateway-emulated/structured-output.js';
 import { responsesStreamEvents, streamOpenAiWithKeepalive } from '../../services/stream/openai-sse.js';
@@ -337,7 +342,7 @@ async function mountAnthropicCompatRoutes(
       messages = mergeConsecutiveSameRole(messages);
 
       ensureAdapter(adapter);
-      const attempt = async (rules: string | null): Promise<ClaudeMessageResponse> => {
+      const attempt = async (rules: string | null, live?: RunnerLive, stop?: AbortSignal): Promise<ClaudeMessageResponse> => {
         const system = [params.system, rules].filter(Boolean).join('\n\n') || undefined;
         if (protocol) {
           return runToolMessages({
@@ -349,8 +354,13 @@ async function mountAnthropicCompatRoutes(
             onRetry: (problem) => req.log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),
           });
         }
-        return adapter.messages(messages, model, { ...params, ...(system === undefined ? {} : { system }) }, signal, webSearch ? { webSearch } : undefined);
+        return adapter.messages(messages, model, { ...params, ...(system === undefined ? {} : { system }) },
+          stop ? AbortSignal.any([signal, stop]) : signal, webSearch ? { webSearch } : live ? { live } : undefined);
       };
+      if (payload.stream === true && canStreamLive(backend.engine, { tools: protocol, webSearch, format, stops })) {
+        await streamLive((live, stop) => attempt(null, live, stop), () => messageLiveWriter(reply, model));
+        return reply;
+      }
       const turn = (): Promise<ClaudeMessageResponse> => runStructured(format, async (rules) => cutMessage(await attempt(rules), stops), {
         textOf: (message) =>
           ['tool_use', 'max_tokens', 'refusal'].includes(message.stop_reason ?? '') ? null : messageText(answerBlocks(message.content)),

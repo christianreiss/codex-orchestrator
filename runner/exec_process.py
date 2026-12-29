@@ -9,6 +9,8 @@ import time
 
 
 MAX_OUTPUT_BYTES = 8 * 1024 * 1024
+#: A streamed answer: every few characters come in an envelope of some 260 bytes.
+MAX_STREAM_BYTES = 4 * MAX_OUTPUT_BYTES
 READ_BYTES = 64 * 1024
 POLL_SECONDS = 0.1
 TERMINATE_GRACE_SECONDS = 2.0
@@ -49,7 +51,8 @@ def _stop(proc, at_once=False):
         signal_group(proc, signal.SIGKILL)
 
 
-def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_path=None, stop_when=None):
+def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_path=None, stop_when=None,
+                       max_output_bytes=None):
     """Run a CLI turn. `stdin_path` feeds a file as stdin (a prompt too large for argv).
 
     `stop_when(chunk)` sees every stdout chunk; once it returns True the
@@ -57,6 +60,7 @@ def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_pat
     and `stopped_early` set.
     """
     cancelled = cancelled if cancelled is not None else threading.Event()
+    max_output_bytes = max_output_bytes or MAX_OUTPUT_BYTES
     if cancelled.is_set():
         raise ExecCancelled("exec cancelled")
     stdin = open(stdin_path, "rb") if stdin_path else subprocess.DEVNULL
@@ -92,12 +96,12 @@ def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_pat
                         continue
                     break
                 for key, _ in selector.select(interval):
-                    chunk = os.read(key.fd, min(READ_BYTES, MAX_OUTPUT_BYTES - size + 1))
+                    chunk = os.read(key.fd, min(READ_BYTES, max_output_bytes - size + 1))
                     if not chunk:
                         selector.unregister(key.fileobj)
                         continue
                     size += len(chunk)
-                    if size > MAX_OUTPUT_BYTES:
+                    if size > max_output_bytes:
                         raise NativeOutputError("native_output_limit_exceeded")
                     key.data.extend(chunk)
                     if stop_when is not None and key.fileobj is proc.stdout and stop_when(chunk):

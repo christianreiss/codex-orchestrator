@@ -1,5 +1,6 @@
 import { assertRunnerPrompt, promptParts } from './runner-prompt.js';
 import { RUNNER_FETCH, runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
+import { readRunnerAnswer, type RunnerLive } from './runner-stream.js';
 import { randomBytes } from 'node:crypto';
 import { ApiError } from '../../http/errors.js';
 import { requireWebSearch, type WebSearchPolicy } from '../anthropic-web-search.js';
@@ -153,6 +154,8 @@ export interface RunnerTurnOptions {
   endTexts?: string[];
   /** Quoted call tags of a tool turn (`toolQuotedTags`); see `RunnerClaudeAdapter`. */
   quotedTags?: [string, string][];
+  /** Gets the answer's text while the CLI writes it; see `RunnerClaudeAdapter`. */
+  live?: RunnerLive;
 }
 
 export interface RunnerOpenAiConfig {
@@ -368,6 +371,7 @@ export class RunnerOpenAiAdapter {
       if (params.effort !== undefined) body.effort = params.effort;
       // A gateway tool turn: the client's tools are in the instructions, the CLI's own stay off.
       if (options.webSearch) body.web_search = options.webSearch;
+      if (options.live && this.capabilities.controls.stream === 'enforced') body.stream = true;
       if (options.toolTurn) body.builtin_tools = false;
       if (options.stopTexts?.length) body.stop_texts = options.stopTexts;
       if (options.callTags?.length) body.call_tags = options.callTags;
@@ -398,7 +402,7 @@ export class RunnerOpenAiAdapter {
 
         let decoded: unknown;
         try {
-          decoded = await res.json();
+          decoded = await readRunnerAnswer(res, options.live);
         } catch {
           activeSignal.throwIfAborted();
           throw new ApiError('Invalid runner response', {

@@ -298,8 +298,18 @@ source/target pairs. Grok quota has no synthetic percentage or capacity claim.
 ## Exposed API routing (any-to-any)
 
 Generation requests accept an omitted, null or boolean `stream` flag. Other
-values return `400 invalid_stream` before execution. Every backend, Grok and Kimi
-included, answers `stream: true` with a stream synthesized from the finished answer.
+values return `400 invalid_stream` before execution. Every backend answers
+`stream: true`. On a Claude backend the text of a plain Messages or Chat
+Completions turn goes out while the CLI writes it (since 2026-12-29;
+`canStreamLive`, `api/src/http/stream/live.ts`). An error after the first event is
+then the stream's error event, behind the text already sent; before that it keeps
+its HTTP status. When the provider's connection breaks in the middle of an answer
+the CLI would silently begin a new one, so such a stream ends with that error
+instead of repeating itself. Thinking is never sent.
+Every other stream is synthesized from the finished answer: turns with client
+tools, web search, web fetch, a JSON format or stop sequences the gateway applies
+itself, because the gateway may still cut, correct or repeat those answers; the
+Responses and legacy completion routes; and Codex, Grok and Kimi backends.
 Synthesized streams preserve the backend's reported finish
 reason, including `null` when unknown, instead of inventing a clean stop.
 Client disconnect and API pre-close abort in-flight execution for every backend
@@ -2712,7 +2722,7 @@ request and not only after a fallback; the request itself is answered. Code:
 A high effort can take minutes. The API waits up to `AUTH_RUNNER_EXEC_TIMEOUT` (at most
 600 seconds) per CLI turn, then answers `504`. Without streaming no byte is sent until
 the answer is there, so the client's own timeout has to be as long; with `stream: true`
-keepalives go out meanwhile.
+keepalives go out until the text begins.
 
 ### Client tools on the emulated source (gateway tool protocol)
 

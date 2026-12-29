@@ -8,9 +8,9 @@ import shutil
 import subprocess
 import threading
 import time
-from typing import Literal, Optional
+from typing import Callable, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 import assist
@@ -38,7 +38,7 @@ from engine_env import (
     MIN_EXEC_TIMEOUT_SECONDS,
     write_exec_file,
 )
-from exec_process import ExecCancelled, NativeOutputError, run_prompt_process
+from exec_process import MAX_STREAM_BYTES, ExecCancelled, NativeOutputError, run_prompt_process
 from images import ImageLimits, ImagePolicyError, materialize_images
 
 app = FastAPI()
@@ -109,7 +109,8 @@ def _cli_trace(debug_file: Optional[str], limit: int = 40) -> list[str]:
 
 
 def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_ms: int,
-              debug_file: Optional[str], watch: Optional["claude_stream.StopWatch"] = None) -> None:
+              debug_file: Optional[str], watch: Optional["claude_stream.StopWatch"] = None,
+              first_text_ms: Optional[int] = None) -> None:
     """One line per exec, never content: how long, how it ended, what the CLI reported."""
     fields = {
         "engine": engine,
@@ -121,6 +122,8 @@ def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_m
         "outcome": "stopped" if getattr(proc, "stopped_early", False) else outcome,
         "elapsed_ms": elapsed_ms,
     }
+    if payload.stream:
+        fields["first_text_ms"] = "-" if first_text_ms is None else first_text_ms
     if watch is not None:
         # How much answer text the model had written: tells a long invented
         # answer from a stream that stalled.
@@ -313,6 +316,13 @@ class ExecRequest(BaseModel):
             "(see websearch.py)"
         ),
     )
+    stream: Optional[bool] = Field(
+        None,
+        description=(
+            "Answer as NDJSON: `ping` while nothing happens, `start` and `text` events while Claude writes a "
+            "turn without web search or stop markers, and one final `result` or `error`"
+        ),
+    )
     builtin_tools: Optional[bool] = Field(
         None,
         description=(
@@ -378,7 +388,9 @@ def _materialize_exec_images(images: list[ExecImageInput], home_dir: str) -> lis
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = None) -> dict:
+def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = None,
+                 emit: Optional[Callable[[dict], None]] = None) -> dict:
+    """One CLI turn. `emit` gets the `start` and `text` events of a Claude answer while it is written."""
     if cancelled is not None and cancelled.is_set():
         raise ExecCancelled("exec cancelled")
     prompt = payload.prompt.strip()
@@ -418,8 +430,11 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         stdin_path = None
         debug_file = None
         watch = None
+        live = None
         if engine == "claude":
             watch = claude.stop_watch(payload)
+            if emit is not None and watch is None:
+                live = claude_stream.TextStream(emit)
             debug_file = os.path.join(home_dir, "cli-debug.log")
             system_file = None
             if payload.system and len(payload.system.strip().encode("utf-8")) > ARGV_SAFE_BYTES:
@@ -437,11 +452,11 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 payload.model,
                 system=payload.system,
                 max_tokens=payload.max_tokens,
-                output_format="json" if watch is None else "stream-json",
+                output_format="json" if watch is None and live is None else "stream-json",
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
                 stream_input=composed,
-                partial=watch is not None,
+                partial=watch is not None or live is not None,
                 debug_file=debug_file,
                 effort=payload.effort,
             )
@@ -468,6 +483,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 # Only when used: callers and stubs without the keyword keep working.
                 **({"stdin_path": stdin_path} if stdin_path else {}),
                 **({"stop_when": watch.feed} if watch is not None else {}),
+                **({"stop_when": live.feed, "max_output_bytes": MAX_STREAM_BYTES} if live is not None else {}),
             )
             outcome = "exit"
         except ExecCancelled:
@@ -477,7 +493,8 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             outcome = "timeout"
             raise
         finally:
-            _log_exec(engine, payload, outcome, proc, int((time.perf_counter() - start) * 1000), debug_file, watch)
+            _log_exec(engine, payload, outcome, proc, int((time.perf_counter() - start) * 1000), debug_file, watch,
+                      int((live.first_text_at - start) * 1000) if live is not None and live.first_text_at else None)
         latency_ms = int((time.perf_counter() - start) * 1000)
         stdout = (proc.stdout or "").strip()
         stderr = (proc.stderr or "").strip()
@@ -493,6 +510,11 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
 
         if watch is not None and getattr(proc, "stopped_early", False):
             result.update(claude.stopped_result(watch))
+            return result
+        if live is not None and live.broken:
+            # The CLI began its answer anew, and the first one is already with the caller.
+            result.update(status="fail", output="",
+                          error="the connection to the provider broke while the answer was being written")
             return result
 
         parsed = (claude.parse_result(stdout) if engine == "claude" else
@@ -551,6 +573,11 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 result["output"] = ""
                 result["error"] = (parsed["output"] or "claude exec failed")[:500]
                 return result
+            if live is not None:
+                parsed["output"] = live.settle(parsed["output"])
+                if parsed["output"] is None:
+                    result.update(status="fail", output="", error="the finished answer differs from the streamed one")
+                    return result
             result.update(parsed, status="ok")
             return result
 
@@ -575,6 +602,8 @@ def exec_health():
 @app.post("/exec")
 async def exec_prompt(payload: ExecRequest, request: Request):
     _require_runner_auth(request)
+    if payload.stream:
+        return ExecStream(payload)
     cancelled = threading.Event()
     work = asyncio.create_task(asyncio.to_thread(_exec_prompt, payload, cancelled))
     try:
@@ -584,31 +613,108 @@ async def exec_prompt(payload: ExecRequest, request: Request):
                 raise HTTPException(status_code=499, detail="exec cancelled")
             if done:
                 return await work
-    except ExecCancelled:
-        raise HTTPException(status_code=499, detail="exec cancelled") from None
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="exec timeout")
-    except NativeOutputError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
-    except HTTPException:
-        raise
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise _exec_failure(exc) from None
     finally:
         cancelled.set()
-        # Cancelling an asyncio task does not stop its worker thread. Let that
-        # thread terminate/reap its process group before it removes the home.
-        while not work.done():
+        await _settled(work)
+
+
+def _exec_failure(exc: BaseException) -> HTTPException:
+    """The HTTP answer of a failed exec; a stream carries its status and detail in the `error` event."""
+    if isinstance(exc, HTTPException):
+        return exc
+    if isinstance(exc, ExecCancelled):
+        return HTTPException(status_code=499, detail="exec cancelled")
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return HTTPException(status_code=504, detail="exec timeout")
+    if isinstance(exc, NativeOutputError):
+        return HTTPException(status_code=502, detail=str(exc))
+    return HTTPException(status_code=500, detail=str(exc))
+
+
+async def _settled(work: asyncio.Task) -> None:
+    """Wait for the exec's worker thread, whatever happens to the caller.
+
+    Cancelling an asyncio task does not stop its thread. Let that thread
+    terminate and reap its process group before it removes the home.
+    """
+    while not work.done():
+        try:
+            await asyncio.shield(work)
+        except asyncio.CancelledError:
+            continue
+        except Exception:  # noqa: BLE001
+            break
+    # Retrieve an exception after disconnect/cancellation to avoid an
+    # unobserved-task warning; the original HTTP/cancellation result wins.
+    if work.done() and not work.cancelled():
+        work.exception()
+
+
+#: Silence before a streamed exec sends a `ping` line.
+STREAM_PING_SECONDS = 5.0
+
+
+class ExecStream(Response):
+    """`/exec` as NDJSON: events while the CLI runs, then one `result` or `error`.
+
+    `result` holds the object a plain exec answers with. Nothing but the events
+    of `claude_stream.TextStream` leaves the run before it, never a raw line of
+    the CLI. A closed connection stops the run like that of a plain exec.
+    """
+
+    media_type = "application/x-ndjson"
+
+    def __init__(self, payload: ExecRequest):
+        super().__init__()
+        self.payload = payload
+
+    async def __call__(self, scope, receive, send) -> None:
+        loop = asyncio.get_running_loop()
+        events: asyncio.Queue = asyncio.Queue()
+        cancelled = threading.Event()
+        work = asyncio.create_task(asyncio.to_thread(
+            _exec_prompt, self.payload, cancelled, lambda event: loop.call_soon_threadsafe(events.put_nowait, event)))
+        # After the thread's last event: both reach the loop in the order they were made.
+        work.add_done_callback(lambda _: events.put_nowait(None))
+
+        async def write(event: dict) -> None:
+            await send({"type": "http.response.body", "body": json.dumps(event).encode() + b"\n", "more_body": True})
+
+        async def stream() -> None:
+            await send({"type": "http.response.start", "status": 200, "headers": [
+                (b"content-type", b"application/x-ndjson"), (b"cache-control", b"no-store")]})
+            while True:
+                try:
+                    event = await asyncio.wait_for(events.get(), STREAM_PING_SECONDS)
+                except asyncio.TimeoutError:
+                    event = {"type": "ping"}
+                if event is None:
+                    break
+                await write(event)
             try:
-                await asyncio.shield(work)
-            except asyncio.CancelledError:
-                continue
-            except Exception:  # noqa: BLE001
-                break
-        # Retrieve an exception after disconnect/cancellation to avoid an
-        # unobserved-task warning; the original HTTP/cancellation result wins.
-        if work.done() and not work.cancelled():
-            work.exception()
+                final = {"type": "result", "result": work.result()}
+            except Exception as exc:  # noqa: BLE001
+                failure = _exec_failure(exc)
+                final = {"type": "error", "status": failure.status_code, "detail": failure.detail}
+            await write(final)
+            await send({"type": "http.response.body", "body": b""})
+
+        async def disconnected() -> None:
+            while (await receive())["type"] != "http.disconnect":
+                pass
+
+        streaming, watching = asyncio.ensure_future(stream()), asyncio.ensure_future(disconnected())
+        try:
+            await asyncio.wait({streaming, watching}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            cancelled.set()
+            watching.cancel()
+            if not streaming.done():
+                streaming.cancel()
+            await asyncio.gather(streaming, watching, return_exceptions=True)
+            await _settled(work)
 
 
 # Inference-only product assistant; tools remain in the API process.
