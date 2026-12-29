@@ -13,12 +13,15 @@ import io.uggs.orchestrator.push.NotificationChannels
 
 /** The notification of a call: it rings and fills the locked screen, and later holds the call in the shade. */
 object CallNotifications {
-    const val ID = 4_201
+    /** Two of them: the ringtone repeats until its notification goes, so the one that rang cannot become the one that holds the call. */
+    const val RINGING = 4_201
+    const val ONGOING = 4_202
+    val ALL = listOf(RINGING, ONGOING)
 
     /** [locked]: what the call is about is not for everybody who sees the device. */
     fun ringing(context: Context, call: AgentCall): Notification {
         val answer = page(context, call, CallActivity.ACTION_ANSWER)
-        val decline = PendingIntent.getService(context, 2, Intent(context, CallService::class.java).setAction(CallService.ACTION_DECLINE), FLAGS)
+        val decline = PendingIntent.getService(context, 2, Intent(context, CallService::class.java).setAction(CallService.ACTION_DECLINE).putExtra(CallService.EXTRA_CALL, call.id), FLAGS)
         val open = page(context, call, CallActivity.ACTION_SHOW)
         val public = base(context, call, NotificationChannels.CALLS).setContentText(context.getString(R.string.call_rings)).build()
         return base(context, call, NotificationChannels.CALLS)
@@ -26,18 +29,23 @@ object CallNotifications {
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(person(call), decline, answer))
             .setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setContentIntent(open).setFullScreenIntent(open, true)
+            // Should the app be killed, nothing else would end the ringtone.
+            .setTimeoutAfter(CallController.RING_MS)
             .build().apply { flags = flags or Notification.FLAG_INSISTENT }
     }
 
     fun ongoing(context: Context, state: CallState, startedAtWall: Long?): Notification {
         val hangUp = PendingIntent.getService(context, 3, Intent(context, CallService::class.java).setAction(CallService.ACTION_HANG_UP), FLAGS)
         return base(context, state.call, NotificationChannels.CALLS)
-            .setContentText(context.getString(if (state.muted) R.string.call_muted else phaseText(state.phase)))
+            .setContentText(context.getString(when { state.held -> R.string.call_held; state.muted -> R.string.call_muted; else -> phaseText(state.phase) }))
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(state.call), hangUp))
             .setContentIntent(page(context, state.call, CallActivity.ACTION_SHOW)).setSilent(true)
             .apply { if (startedAtWall != null) setWhen(startedAtWall).setShowWhen(true).setUsesChronometer(true) }
             .build()
     }
+
+    /** For a service that was started for a call that is already over: it has to show something once. */
+    fun over(context: Context): Notification = NotificationChannels.builder(context, NotificationChannels.BACKGROUND).setContentTitle(context.getString(R.string.call_ended)).build()
 
     private fun base(context: Context, call: AgentCall, channel: String) = NotificationChannels.builder(context, channel)
         .setContentTitle(context.getString(R.string.call_title, call.agentName)).setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setAutoCancel(false)

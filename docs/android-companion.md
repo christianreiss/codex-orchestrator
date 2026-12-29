@@ -201,15 +201,15 @@ An agent that urgently needs you rings (app 1.2.0; the server side and the proto
 
 - **Ringing:** the push starts `CallService` (foreground, type phone call) and a call notification on the channel "Calls" with
   the ringtone. It fills the locked screen (`CallActivity`), which shows who calls. The reason appears once the device is
-  unlocked. It stops after 45 s, on Decline, or when another device answers. Opening the app while it rings shows the call too.
+  unlocked, and disappears again when it is locked during the call. It stops after 45 s, on Decline, or when another device answers. Opening the app while it rings shows the call too.
 - **Answering** needs an unlocked device and the microphone. The page asks for both.
 - **Talking:** the page says who does what ("Listening to you", "Speaking", "Thinking…"), shows the sentence being said and
   what was understood of yours, and has Mute, Speaker and Hang up. Speaking over the agent silences it. A quiet tick every two
   seconds says that the line is open while the agent works. The call goes on with the app in the background.
 - **Without network** the page says so and comes back into the call for 20 s.
 - **Afterwards** the page closes by itself, except when it ended for a reason you have to know; then it leads to the chat.
-- The system knows the call (`core-telecom`): headsets and cars can hang up, and an ordinary call puts this one on hold. A device
-  without Telecom uses the audio system directly.
+- The system knows the call (`core-telecom`): headsets and cars can hang up, and answer while the page is in front and the device
+  unlocked. An ordinary call puts this one on hold until "Back to this call". A device without Telecom uses the audio system directly.
 - **Settings › Notifications › "An agent can call you"** names what is missing (channel off, microphone, full screen) with the one
   button that settles it.
 - Nothing of the sound is stored.

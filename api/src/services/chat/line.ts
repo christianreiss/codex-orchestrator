@@ -68,6 +68,8 @@ export abstract class VoiceLine {
   protected speech(_on: boolean): void {}
   /** Everything that was to be said was played. */
   protected quiet(): void {}
+  /** After `finish`: the last words were understood. */
+  protected finished(): void {}
 
   protected connect(service: WebSocket): void {
     this.service = service;
@@ -121,7 +123,8 @@ export abstract class VoiceLine {
         this.browser.json({ type: 'resume' });
         return this.speech(false);
       case 'finished':
-        return this.browser.json({ type: 'finished' });
+        this.browser.json({ type: 'finished' });
+        return this.finished();
       case 'audio':
         this.next = event;
         return;

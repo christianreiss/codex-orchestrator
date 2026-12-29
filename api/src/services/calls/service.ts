@@ -114,6 +114,8 @@ export class CallService {
   private readonly entries = new Map<string, Entry>();
   private current: Entry | null = null;
   private readonly rang = new Map<string, number>();
+  /** Calls by the request that started them, also while they are being started: a repeat gets the first answer. */
+  private readonly starts = new Map<string, { addressId: string; reply: Promise<CallReply> }>();
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly ctx: Pick<RouteContext, 'db' | 'env' | 'keyring'>, deps: CallDeps = {}) {
@@ -163,11 +165,18 @@ export class CallService {
 
   async start(args: unknown, host: Pick<Host, 'id'>): Promise<CallReply> {
     const input = parse(callStartInput, args), agent = this.agent(host);
-    const known = this.entries.get(input.request_id);
+    const known = this.starts.get(input.request_id);
     if (known) {
-      if (known.call.agent.addressId !== agent.addressId) throw new ConflictError('This request_id belongs to another call', 'call_request_conflict');
-      return this.reply(known, input.wait_seconds);
+      if (known.addressId !== agent.addressId) throw new ConflictError('This request_id belongs to another call', 'call_request_conflict');
+      return known.reply;
     }
+    const reply = this.begin(input, agent);
+    this.starts.set(input.request_id, { addressId: agent.addressId, reply });
+    // A call that never came about may be tried again under the same id.
+    reply.catch(() => this.starts.delete(input.request_id));
+    return reply;
+  }
+  private async begin(input: z.output<typeof callStartInput>, agent: CallAgent): Promise<CallReply> {
     const snapshot = this.snapshot();
     if (!callsEnabled(snapshot)) throw new ForbiddenError(`Calls are switched off. ${ASK_INSTEAD}`, 'calls_disabled');
     this.assertFree(agent);
@@ -195,7 +204,10 @@ export class CallService {
     const expires = new Date(call.startedAt + this.limits.ring).toISOString();
     const reached = await this.ring.send(phones, (phone) => ({
       kind: 'call', notification_id: call.id, call_id: call.id, target_id: phone.target, agent_name: agent.name, engine: agent.engine, reason: input.reason, expires_at: expires,
-    }), Math.ceil(this.limits.ring / 1000));
+    }), Math.ceil(this.limits.ring / 1000)).catch((error: unknown) => {
+      call.finish('stopped');
+      throw error;
+    });
     if (!reached) {
       call.finish('stopped');
       throw new ServiceUnavailableError(`The call could not be sent to the phone. ${ASK_INSTEAD}`, 'call_push_failed');
@@ -236,8 +248,9 @@ export class CallService {
 
   private async reply(entry: Entry, seconds: number): Promise<CallReply> {
     const { call } = entry;
-    if (seconds > 0) await call.wait(seconds * 1000);
-    const { heard, notHeard } = call.take();
+    // A wait whose turn was cut off must not swallow words that belong to the next one.
+    const mine = await call.wait(seconds * 1000);
+    const { heard, notHeard } = mine ? call.take() : { heard: null, notHeard: null };
     const asked = call.state === 'ended' ? await entry.settled : false;
     return {
       call_id: call.id,
@@ -269,9 +282,11 @@ export class CallService {
       expires_at: new Date(call.startedAt + this.limits.ring).toISOString(),
     };
   }
+  /** Declines while it rings. For the phone that has the call it hangs up, also without its socket. */
   decline(id: string, caller: Caller): void {
-    const { call } = this.entryFor(id, caller);
+    const { call, answeredBy } = this.entryFor(id, caller);
     if (call.state === 'ringing') call.finish('declined');
+    else if (answeredBy?.deviceId === caller.deviceId) call.finish('operator_hung_up');
   }
   /** Connecting is answering. The first phone gets the call, and gets it back after it lost its network. */
   answer(id: string, caller: Caller, phone: Browser): Call {
@@ -326,7 +341,10 @@ export class CallService {
     for (const [id, entry] of this.entries) {
       const over = entry.call.endedAt !== null && now - entry.call.endedAt > limits.keep;
       this.handOver(entry, over);
-      if (over) this.entries.delete(id);
+      if (over) {
+        this.entries.delete(id);
+        this.starts.delete(id);
+      }
     }
     for (const [id, at] of this.rang) if (now - at > limits.gap) this.rang.delete(id);
     if (!this.entries.size) {
@@ -340,12 +358,12 @@ export class CallService {
    */
   private handOver(entry: Entry, anyway: boolean): void {
     const { call, answeredBy } = entry;
-    if (!answeredBy || Date.now() < entry.handOverAt || !call.hasUnread || call.listening || call.talking) return;
-    if (!anyway && (Date.now() - call.agentAt < this.limits.handOver || !['idle', 'waiting'].includes(this.portal.activityOf(call.agent.sessionId)))) return;
+    if (!answeredBy || !call.hasUnread) return;
+    if (!anyway && (call.listening || call.talking || Date.now() < entry.handOverAt || Date.now() - call.agentAt < this.limits.handOver || !['idle', 'waiting'].includes(this.portal.activityOf(call.agent.sessionId)))) return;
     const { heard } = call.take();
     if (!heard) return;
     const actor: PortalActor = { kind: 'admin', user: { id: answeredBy.user.id, displayName: answeredBy.user.name } };
-    void this.portal.enqueueMessage(actor, { sessionId: call.agent.sessionId, clientMessageId: randomUUID(), content: spokenMessage(call, heard) })
+    void this.portal.enqueueMessage(actor, { sessionId: call.agent.sessionId, clientMessageId: randomUUID(), content: spokenMessage(call, heard), standalone: true })
       .catch((error: unknown) => {
         // An agent that is away right now may come back while the call is remembered.
         call.putBack(heard);
@@ -390,7 +408,7 @@ export class CallService {
     return true;
   }
   private write(agent: CallAgent, type: 'assistant_message' | 'waiting_input', payload: Record<string, unknown>): Promise<unknown> {
-    return this.portal.addAgentEvent(agent.sessionId, agent.bridgeToken, { clientEventId: randomUUID(), type, source: 'bridge', payload }, agent.hostId);
+    return this.portal.addAgentEvent(agent.sessionId, agent.bridgeToken, { clientEventId: randomUUID(), type, source: 'bridge', payload }, agent.hostId, type === 'assistant_message');
   }
 
   /** The server goes down: the call ends in order, and its words are kept. */

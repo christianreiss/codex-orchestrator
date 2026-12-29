@@ -43,6 +43,8 @@ export interface CallAgent {
 }
 
 const MANNER = { voice: 'F2', speed: 1.05, patience: 1 };
+/** How long the last sentence may take to be understood after somebody hung up. */
+const LAST_WORDS_MS = 4000;
 
 /** The phone on the other end. While there is none, what it has to hear is kept for it. */
 class Handset implements Browser {
@@ -109,6 +111,11 @@ export class Call extends VoiceLine {
   private unheard = '';
   private operatorSpeaking = false;
   private hangingUp = false;
+  /** It is over, and only the last sentence is still being understood. */
+  private leaving: CallOutcome | null = null;
+  private leavingTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Counts the waits of the agent: a new one takes the place of one whose turn was cut off. */
+  private listener = 0;
   private readonly waiting = new Set<() => void>();
 
   constructor(readonly id: string, public agent: CallAgent, readonly reason: string, readonly opening: string, private readonly onEnd: (call: Call) => void) {
@@ -151,6 +158,7 @@ export class Call extends VoiceLine {
     if (type === 'hangup') return this.finish('operator_hung_up');
     if (type === 'played' && typeof id === 'number') this.handset.played(id);
     super.order(value);
+    if (type === 'hush' && this.hangingUp) this.finish('agent_hung_up');
   }
 
   // --- the agent
@@ -165,18 +173,18 @@ export class Call extends VoiceLine {
     this.awaited = true;
     this.say(pieces);
   }
-  /** Hangs up once everything was heard. False: the operator said something the agent does not know yet. */
-  hangUp(): boolean {
-    if (this.unread.length || this.operatorSpeaking) return false;
-    if (this.speaking && this.state === 'open') this.hangingUp = true;
+  /** Hangs up once everything was heard. Words the agent does not know yet come first, also those being said now. */
+  hangUp(): void {
+    if (this.unread.length) return;
+    if (this.state === 'open' && (this.speaking || this.operatorSpeaking)) this.hangingUp = true;
     else this.finish('agent_hung_up');
-    return true;
   }
-  /** Until the operator has said something, the call is over, or the time is up. */
-  async wait(milliseconds: number): Promise<void> {
-    const until = Date.now() + milliseconds;
+  /** Until the operator has said something, the call is over, or the time is up. False: a later wait took over. */
+  async wait(milliseconds: number): Promise<boolean> {
+    const until = Date.now() + milliseconds, mine = ++this.listener;
     this.agentAt = Date.now();
-    while (this.state !== 'ended' && !(this.unread.length && !this.operatorSpeaking) && Date.now() < until) {
+    this.changed();
+    while (mine === this.listener && this.state !== 'ended' && !(this.unread.length && !this.operatorSpeaking) && Date.now() < until) {
       let wake = () => {};
       const news = new Promise<void>((resolve) => { wake = resolve; });
       const timer = setTimeout(wake, until - Date.now());
@@ -188,6 +196,7 @@ export class Call extends VoiceLine {
     }
     this.agentAt = Date.now();
     this.tellListening();
+    return mine === this.listener;
   }
   get listening(): boolean {
     return this.waiting.size > 0;
@@ -213,8 +222,23 @@ export class Call extends VoiceLine {
 
   // --- the end
 
+  /** Somebody who hangs up in the middle of a sentence has still said it: it is understood first. */
   finish(outcome: CallOutcome): void {
+    if (this.state === 'ended' || (this.leaving && outcome !== 'stopped' && outcome !== 'voice_failed')) return;
+    if (this.operatorSpeaking && !this.leaving && outcome !== 'stopped' && outcome !== 'voice_failed') {
+      this.leaving = outcome;
+      this.leavingTimer = setTimeout(() => this.over(outcome), LAST_WORDS_MS);
+      return this.send({ type: 'finish' });
+    }
+    this.over(this.leaving ?? outcome);
+  }
+  protected override finished(): void {
+    if (this.leaving) this.over(this.leaving);
+  }
+  private over(outcome: CallOutcome): void {
     if (this.state === 'ended') return;
+    clearTimeout(this.leavingTimer);
+    this.operatorSpeaking = false;
     this.state = 'ended';
     this.outcome = outcome;
     this.endedAt = Date.now();
@@ -233,10 +257,9 @@ export class Call extends VoiceLine {
 
   protected override words(text: string): void {
     this.operatorSpeaking = false;
-    if (this.speaking) {
-      this.unheard = [this.unheard, ...this.remaining].filter(Boolean).join(' ');
-      this.interrupt();
-    }
+    this.unheard = [this.unheard, ...this.remaining].filter(Boolean).join(' ');
+    // Also with nothing on the loudspeaker: the phone fell silent when the speech began, and waits for this.
+    this.interrupt();
     this.hangingUp = false;
     this.lines.push({ who: 'operator', text });
     this.unread.push(text);
@@ -245,9 +268,11 @@ export class Call extends VoiceLine {
   protected override speech(on: boolean): void {
     this.operatorSpeaking = on;
     this.changed();
+    // It was a cough: the goodbye still counts.
+    if (!on && this.hangingUp && !this.speaking) this.finish('agent_hung_up');
   }
   protected override quiet(): void {
-    if (this.hangingUp) this.finish('agent_hung_up');
+    if (this.hangingUp && !this.operatorSpeaking) this.finish('agent_hung_up');
   }
   /** During the last sentence a "yes" is an answer; before it, "mhm" means go on. */
   protected override get goesOn(): boolean {

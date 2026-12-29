@@ -36,7 +36,7 @@ describe.skipIf(!handle)('calls of agents', { timeout: 60_000 }, () => {
   let voice: Server, lines: WebSocketServer, app: FastifyInstance, page: string, calls: CallService;
   let userId: number, hostId: number, agent: Awaited<ReturnType<typeof connectNativeAgent>>, other: typeof agent;
   const warnings: unknown[] = [], phones: Array<{ id: string; token: string }> = [], orders: Order[] = [], open: WebSocket[] = [], pushes: Array<Record<string, string>> = [];
-  let push: () => 'sent' | FcmSendError, hear: (event: object) => void = () => {}, heardSound = 0, activity = 'working';
+  let lastWords: string | null = null, push: () => 'sent' | Error, hear: (event: object) => void = () => {}, heardSound = 0, activity = 'working';
 
   const words = (text: string) => hear({ type: 'heard', text, final: true });
   const start = (extra: object = {}, who = agent) => who.as(() => calls.start({ reason: 'Datenbank steht', text: 'Hier ist Karlotta. Die Datenbank steht. Soll ich sie neu starten?', request_id: randomUUID(), wait_seconds: 0, ...extra }, { id: hostId }));
@@ -117,6 +117,10 @@ describe.skipIf(!handle)('calls of agents', { timeout: 60_000 }, () => {
         if (binary) return void (heardSound += data.length);
         const order = JSON.parse(data.toString()) as Order;
         orders.push(order);
+        if (order.type === 'finish') {
+          if (lastWords) hear({ type: 'heard', text: lastWords, final: true });
+          hear({ type: 'finished' });
+        }
         if (order.type !== 'say') return;
         hear({ type: 'audio', id: order.id, rate: 22050 });
         socket.send(Buffer.from([1, 0, 2, 0]), { binary: true });
@@ -126,6 +130,7 @@ describe.skipIf(!handle)('calls of agents', { timeout: 60_000 }, () => {
   });
   beforeEach(async () => {
     push = () => 'sent';
+    lastWords = null;
     activity = 'working';
     heardSound = 0;
     pushes.length = orders.length = warnings.length = 0;
@@ -175,6 +180,8 @@ describe.skipIf(!handle)('calls of agents', { timeout: 60_000 }, () => {
     await pixel.has('agent');
     words('Ja, aber erst ein Dump.');
     expect(await listening).toMatchObject({ state: 'open', heard: 'Ja, aber erst ein Dump.' });
+    // The phone fell silent when the speech began; without this it would stay so.
+    await pixel.has('hush');
     await vi.waitFor(() => expect(pixel.seen.filter((event) => event.type === 'agent').at(-1)).toMatchObject({ listens: false }));
 
     const done = await say({ text: 'Der Dump läuft. Bis später!', hang_up: true, wait_seconds: 10 });
@@ -277,6 +284,68 @@ describe.skipIf(!handle)('calls of agents', { timeout: 60_000 }, () => {
     expect(await say()).toMatchObject({ state: 'open', heard: null });
   });
 
+  it('still understands a sentence somebody hangs up in', async () => {
+    const { call_id } = await start(), pixel = await phone(call_id);
+    await pixel.has('end');
+    hear({ type: 'speech' });
+    await pixel.has('speech');
+    lastWords = 'Ja, starte sie neu.';
+    pixel.send({ type: 'hangup' });
+    pixel.socket.close();
+    expect(await say({ wait_seconds: 5 })).toMatchObject({ state: 'ended', outcome: 'operator_hung_up', heard: 'Ja, starte sie neu.' });
+    expect((await events('assistant_message'))[0]!.text).toContain('**Chris:** Ja, starte sie neu.');
+  });
+
+  it('hangs up after a cough, and not over a sentence', async () => {
+    const { call_id } = await start(), pixel = await phone(call_id);
+    await pixel.has('end');
+    hear({ type: 'speech' });
+    await pixel.has('speech');
+    const goodbye = say({ text: 'Bis später.', hang_up: true, wait_seconds: 5 });
+    await vi.waitFor(() => expect(pixel.spoken()).toContain('Bis später.'));
+    expect((await say()).state).toBe('open');
+    hear({ type: 'nothing' });
+    expect(await pixel.closed).toEqual({ code: 1000, reason: 'agent_hung_up' });
+    // The later call took the place of the one that waited, which returns empty-handed.
+    expect(await goodbye).toMatchObject({ heard: null });
+  });
+
+  it('gives words to the wait that is still there, not to one whose turn was cut off', async () => {
+    const { call_id } = await start(), pixel = await phone(call_id);
+    await pixel.has('end');
+    const cutOff = say({ wait_seconds: 20 });
+    await pixel.has('agent');
+    const next = say({ wait_seconds: 20 });
+    expect(await cutOff).toMatchObject({ state: 'open', heard: null });
+    words('Hallo?');
+    expect(await next).toMatchObject({ heard: 'Hallo?' });
+  });
+
+  it('never answers an open question of the agent with words from the call', async () => {
+    const portal = createAgentPortalService(owner.db, env, keyring), prompt = randomUUID();
+    await portal.addAgentEvent(agent.sessionId, `bridge-${agent.sessionId}`, { clientEventId: randomUUID(), type: 'waiting_input', source: 'bridge', payload: { question: 'Plan A or B?', prompt_id: prompt, answer_mode: 'text' } }, hostId);
+    const { call_id } = await start(), pixel = await phone(call_id);
+    await pixel.has('end');
+    activity = 'idle';
+    words('Ja, mach das.');
+    await vi.waitFor(async () => expect(await db.select().from(agentMessages).where(eq(agentMessages.sessionId, agent.sessionId))).toMatchObject([{ kind: 'message', promptId: null }]));
+    expect(owner.runtime.state.snapshot().table('agentPrompts').get(prompt)?.status).toBe('open');
+  });
+
+  it('keeps the words of an agent that was ended during the call', async () => {
+    const { call_id } = await start(), pixel = await phone(call_id);
+    await pixel.has('end');
+    words('Und jetzt?');
+    await pixel.has('heard');
+    const { status } = owner.runtime.state.snapshot().sessions.get(agent.sessionId)!;
+    await db.update(agentSessions).set({ endedAt: nowIso(), status: 'completed', expiresAt: '2099-01-01T00:00:00Z' }).where(eq(agentSessions.id, agent.sessionId));
+    await owner.sync();
+    expect(await pixel.closed).toEqual({ code: 1000, reason: 'agent_silent' });
+    await vi.waitFor(async () => expect((await events('assistant_message'))[0]?.text).toContain('Und jetzt?'));
+    await db.update(agentSessions).set({ endedAt: null, status, expiresAt: null }).where(eq(agentSessions.id, agent.sessionId));
+    await owner.sync();
+  });
+
   it('cuts the line when the agent stays silent', async () => {
     await calls.close();
     await app.close();
@@ -290,6 +359,7 @@ describe.skipIf(!handle)('calls of agents', { timeout: 60_000 }, () => {
     expect(first.call_id).toBe(id);
     expect((await start({ request_id: id })).call_id).toBe(id);
     expect(pushes).toHaveLength(2);
+    await expect(start({ request_id: id }, other)).rejects.toMatchObject({ code: 'call_request_conflict' });
     await expect(start({}, other)).rejects.toMatchObject({ code: 'call_busy' });
     await expect(start()).rejects.toMatchObject({ code: 'call_busy' });
     await expect(say({}, other)).rejects.toMatchObject({ code: 'call_not_found' });
@@ -311,8 +381,8 @@ describe.skipIf(!handle)('calls of agents', { timeout: 60_000 }, () => {
   it('refuses at once when no phone can be reached', async () => {
     push = () => new FcmSendError('no', true);
     await expect(start()).rejects.toMatchObject({ code: 'call_push_failed' });
-    // Not known whether it arrived: it may be ringing.
-    push = () => new FcmSendError('timeout', false);
+    // Not known whether it arrived: it may be ringing. This is what `fetch` throws after its time.
+    push = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     expect((await start()).state).toBe('ringing');
     await say({ hang_up: true });
   });

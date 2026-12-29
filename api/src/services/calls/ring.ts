@@ -83,9 +83,8 @@ export class Ring {
       const result = await this.transport.send(decrypt(row.token, this.ctx.keyring), { ...data, device_id: phone.id }, seconds, () => owner.assertOwner());
       return result === 'sent';
     } catch (error) {
-      if (!(error instanceof FcmSendError)) throw error;
-      // Not known whether it arrived: the phone may be ringing.
-      if (!error.definitelyNotSent) return true;
+      // Not known whether it arrived, for example after a timeout: the phone may be ringing.
+      if (!(error instanceof FcmSendError && error.definitelyNotSent)) return true;
       if (!again) return false;
       await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
       return this.one(phone, data, seconds, false);

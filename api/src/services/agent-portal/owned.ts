@@ -901,6 +901,8 @@ export class OwnedPortal {
       promptId?: string;
       version?: number;
       metadata?: ChatMetadata;
+      /** Never the answer to an open question, whatever it says. */
+      standalone?: boolean;
     },
     kind: 'message' | 'answer' | 'close',
   ) {
@@ -973,7 +975,7 @@ export class OwnedPortal {
         if (kind === 'message') {
           // The message stays as written and is delivered as the question's answer. The draft
           // includes a question the expiry sweep above just reopened.
-          answerPrompt = freeTextPrompt(ctx.draft.view(), session.id, text, metadata, now);
+          answerPrompt = input.standalone ? undefined : freeTextPrompt(ctx.draft.view(), session.id, text, metadata, now);
           if (answerPrompt) {
             rowKind = 'answer';
             promptId = answerPrompt.id;

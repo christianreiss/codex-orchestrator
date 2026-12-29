@@ -22,11 +22,13 @@ interface CallSound {
         fun ended(piece: Int)
     }
 
-    /** Opens both. False when there is no microphone to be had. */
-    fun open(listener: Listener): Boolean
+    /** Opens both. Without a microphone the other side hears silence, and the call goes on. */
+    fun open(listener: Listener)
     fun play(piece: Int, rate: Int, samples: ByteArray)
     fun pause()
     fun resume()
+    /** Another call came in between: nothing sounds until it is over, whatever else is asked for meanwhile. */
+    fun hold(on: Boolean)
     fun drop()
     /** A quiet tick now and then: the line is open, the agent is busy. */
     fun waiting(on: Boolean)
@@ -43,20 +45,25 @@ class DeviceCallSound : CallSound {
     private val lock = Object()
     private val pieces = ArrayDeque<Piece>()
     private var paused = false
+    private var held = false
+    private val still get() = paused || held
     private var ticking = false
     /** Raised by [drop]: the piece that is playing is thrown away. */
     private var epoch = 0
     @Volatile private var open = false
     private var threads: List<Thread> = emptyList()
 
-    override fun open(listener: CallSound.Listener): Boolean {
-        val microphone = microphone() ?: return false
+    override fun open(listener: CallSound.Listener) {
         open = true
         threads = listOf(
-            thread(name = "call-microphone") { hear(microphone, listener) },
+            thread(name = "call-microphone") {
+                microphone()?.let { hear(it, listener) }
+                // There is none, or it was taken away. The server takes a device that sends nothing for gone.
+                val silence = ByteArray(FRAME_BYTES)
+                while (open) { listener.microphone(silence); Thread.sleep(FRAME_BYTES / 2 * 1000L / HEAR_RATE) }
+            },
             thread(name = "call-loudspeaker") { speak(listener) },
         )
-        return true
     }
 
     // The call page asks for the permission before it answers; without it the recorder does not initialise.
@@ -84,7 +91,7 @@ class DeviceCallSound : CallSound {
                 listener.microphone(frame.copyOf())
             }
         } catch (_: IllegalStateException) {
-            // The microphone was taken away: the server hears silence and the call goes on in text.
+            // Taken away.
         } finally {
             effects.forEach { runCatching { it.release() } }
             runCatching { record.stop() }
@@ -95,30 +102,40 @@ class DeviceCallSound : CallSound {
     private fun speak(listener: CallSound.Listener) {
         var track: AudioTrack? = null
         var rate = 0
-        fun trackFor(wanted: Int): AudioTrack {
+        /** Null when the device gives none: the words still stand on the page, for as long as they would sound. */
+        fun trackFor(wanted: Int): AudioTrack? {
             track?.takeIf { rate == wanted }?.let { return it }
             track?.release()
             rate = wanted
-            return track(wanted).also { it.play(); track = it }
+            track = runCatching { track(wanted).also { it.play() } }.getOrNull()
+            return track
         }
         try {
             while (open) {
                 val (piece, at) = synchronized(lock) {
-                    if (pieces.isEmpty() || paused) lock.wait(TICK_EVERY_MS)
-                    (if (paused) null else pieces.removeFirstOrNull()) to epoch
+                    if (pieces.isEmpty() || still) lock.wait(TICK_EVERY_MS)
+                    (if (still) null else pieces.removeFirstOrNull()) to epoch
                 }
                 if (piece == null) {
-                    if (synchronized(lock) { ticking && !paused && pieces.isEmpty() }) trackFor(TICK_RATE).write(TICK, 0, TICK.size)
+                    if (synchronized(lock) { ticking && !still && pieces.isEmpty() }) trackFor(TICK_RATE)?.write(TICK, 0, TICK.size)
                     continue
                 }
                 listener.started(piece.id)
-                if (write(trackFor(piece.rate), piece, at)) listener.ended(piece.id)
+                val out = trackFor(piece.rate)
+                if (if (out != null) write(out, piece, at) else pass(piece, at)) listener.ended(piece.id)
             }
         } catch (_: IllegalStateException) {
             // The loudspeaker went away (a device was unplugged); the words still stand on the page.
         } finally {
             track?.let { runCatching { it.pause(); it.flush() }; it.release() }
         }
+    }
+
+    /** The time a piece takes, without a loudspeaker. False when it was dropped. */
+    private fun pass(piece: Piece, at: Int): Boolean {
+        val until = System.nanoTime() + piece.samples.size / 2 * 1_000_000_000L / piece.rate
+        synchronized(lock) { while (open && epoch == at && System.nanoTime() < until) lock.wait(50) }
+        return open && synchronized(lock) { epoch == at }
     }
 
     /** Writes a piece in short steps, so that a pause or a drop is heard at once. False when it was dropped. */
@@ -147,9 +164,9 @@ class DeviceCallSound : CallSound {
     private enum class Hold { Go, Dropped }
 
     private fun held(track: AudioTrack, at: Int): Hold = synchronized(lock) {
-        if (epoch == at && paused) {
+        if (epoch == at && still) {
             track.pause()
-            while (open && paused && epoch == at) lock.wait(500)
+            while (open && still && epoch == at) lock.wait(500)
             if (epoch == at) track.play()
         }
         if (epoch != at) { track.pause(); track.flush(); track.play(); Hold.Dropped } else Hold.Go
@@ -166,6 +183,7 @@ class DeviceCallSound : CallSound {
     override fun play(piece: Int, rate: Int, samples: ByteArray) = signal { pieces.addLast(Piece(piece, rate, samples)) }
     override fun pause() = signal { paused = true }
     override fun resume() = signal { paused = false }
+    override fun hold(on: Boolean) = signal { held = on }
     override fun drop() = signal { pieces.clear(); epoch++; paused = false }
     override fun waiting(on: Boolean) = signal { ticking = on }
     private inline fun signal(change: () -> Unit) = synchronized(lock) { change(); lock.notifyAll() }

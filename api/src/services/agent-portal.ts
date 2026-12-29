@@ -244,10 +244,10 @@ export class AgentPortalService {
     const owner = this.owned(); return await owner.activity(sessionId,bridgeToken,input);
   }
 
-  async addAgentEvent(sessionId: string, bridgeToken: string, input: AgentEventInput, hostId?: number): Promise<Record<string, unknown>> {
-    const session = await this.authenticateBridge(sessionId, bridgeToken, hostId);
+  async addAgentEvent(sessionId: string, bridgeToken: string, input: AgentEventInput, hostId?: number, allowEnded = false): Promise<Record<string, unknown>> {
+    const session = await this.authenticateBridge(sessionId, bridgeToken, hostId, allowEnded);
     return await this.addEventInternal(sessionId, input, {
-      bridge: { token: bridgeToken, hostId: session.hostId },
+      bridge: { token: bridgeToken, hostId: session.hostId, ...(allowEnded ? { allowEnded } : {}) },
     });
   }
 
@@ -362,7 +362,8 @@ export class AgentPortalService {
     const owner=ownerRuntimeFor(this.db);owner.assertOwner();return Number(owner.state.snapshot().setting('owner_portal_event_id')??0);
   }
 
-  async enqueueMessage(actor: PortalActor, input: { sessionId: string; clientMessageId: string; content: string; metadata?: ChatMetadata }): Promise<Record<string, unknown>> {
+  /** `standalone`: words from elsewhere that must not become the answer to a question that happens to be open. */
+  async enqueueMessage(actor: PortalActor, input: { sessionId: string; clientMessageId: string; content: string; metadata?: ChatMetadata; standalone?: boolean }): Promise<Record<string, unknown>> {
     const owner = this.owned(); return await owner.enqueue(actor,input,'message') as Record<string,unknown>;
   }
 

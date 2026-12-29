@@ -43,9 +43,6 @@ enum class CallEnd(val wire: String) {
     AnsweredElsewhere("answered_elsewhere"),
     Over("call_over");
 
-    /** Nobody has to read why: the call page closes by itself. */
-    val quiet: Boolean get() = this in setOf(HungUp, Declined, Missed, AnsweredElsewhere, AgentHungUp)
-
     companion object {
         fun of(wire: String?): CallEnd = when (wire) { "call_taken" -> AnsweredElsewhere; else -> entries.firstOrNull { it.wire == wire } ?: Over }
     }
@@ -57,6 +54,8 @@ data class CallState(
     val phase: CallPhase = CallPhase.Ringing,
     val muted: Boolean = false,
     val speaker: Boolean = false,
+    /** An ordinary call came in between. */
+    val held: Boolean = false,
     /** What the agent is saying, or said last. */
     val saying: String = "",
     /** What was understood of one's own words; it may still change while speaking. */
@@ -66,4 +65,6 @@ data class CallState(
     val end: CallEnd? = null,
 ) {
     val ongoing: Boolean get() = phase != CallPhase.Ringing && phase != CallPhase.Ended
+    /** Over, and nobody has to read why: it was never answered, or somebody hung up. The page closes by itself. */
+    val endedQuietly: Boolean get() = phase == CallPhase.Ended && (answeredAt == null || end == CallEnd.HungUp || end == CallEnd.AgentHungUp)
 }

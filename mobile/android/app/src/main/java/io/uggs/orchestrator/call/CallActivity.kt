@@ -38,6 +38,8 @@ class CallActivity : ComponentActivity() {
     private var locked by mutableStateOf(true)
     /** The microphone was refused, and Android does not ask again. */
     private var microphoneRefused by mutableStateOf(false)
+    /** Asked to answer before the call was known here. */
+    private var answerSoon = false
     private var near: PowerManager.WakeLock? = null
 
     // The rule is about FragmentActivity, which this is not; the old Fragment comes with Firebase.
@@ -57,16 +59,25 @@ class CallActivity : ComponentActivity() {
         setContent {
             val state by calls.state.collectAsStateWithLifecycle()
             val appearance by graph.preferences.appearance.collectAsStateWithLifecycle()
-            // Nothing rings any more, or it ended in a way that needs no word.
             LaunchedEffect(state?.phase) {
                 val now = state
-                if (now == null) finish()
-                else if (now.phase == CallPhase.Ended && now.end?.quiet == true) { delay(QUIET_END_MS); leave() }
+                when {
+                    // The app was started by a notification that outlived it: the server may still know the call.
+                    now == null -> { calls.look(); delay(LOOK_MS); finish() }
+                    now.phase == CallPhase.Ringing && answerSoon -> { answerSoon = false; answer() }
+                    now.phase == CallPhase.Ended -> {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        if (now.endedQuietly) { delay(QUIET_END_MS); leave() }
+                    }
+                }
             }
+            // At the ear the screen goes dark, so that no cheek hangs up.
+            val atEar = state?.let { it.ongoing && !it.speaker } == true
+            LaunchedEffect(atEar) { ear(atEar) }
             OrchestratorTheme(appearance) {
                 state?.let {
                     CallScreen(it, locked, microphoneRefused, CallActions(
-                        answer = ::answer, decline = calls::decline, hangUp = calls::hangUp, mute = calls::mute, speaker = calls::speaker,
+                        answer = ::answer, decline = calls::decline, hangUp = calls::hangUp, mute = calls::mute, speaker = calls::speaker, takeBack = calls::takeBack,
                         openChat = { openChat(it.call) }, close = ::leave, allowMicrophone = ::openAppSettings,
                     ))
                 }
@@ -81,21 +92,30 @@ class CallActivity : ComponentActivity() {
         handle(intent)
     }
 
-    private fun handle(intent: Intent) { if (intent.action == ACTION_ANSWER) answer() }
+    private fun handle(intent: Intent) {
+        if (intent.action != ACTION_ANSWER) return
+        if (calls.state.value?.phase == CallPhase.Ringing) answer() else answerSoon = calls.state.value == null
+    }
 
     override fun onResume() {
         super.onResume()
         locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        val power = getSystemService(PowerManager::class.java)
-        // At the ear the screen goes dark, so that no cheek hangs up.
-        if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK))
-            near = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "iris:call").also { it.setReferenceCounted(false); it.acquire(MAX_CALL_MS) }
+        inFront = true
+        ear(calls.state.value?.let { it.ongoing && !it.speaker } == true)
     }
 
     override fun onPause() {
-        near?.let { if (it.isHeld) it.release() }
-        near = null
+        inFront = false
+        ear(false)
         super.onPause()
+    }
+
+    private fun ear(on: Boolean) {
+        if (!on || !inFront) { near?.let { if (it.isHeld) it.release() }; near = null; return }
+        if (near != null) return
+        val power = getSystemService(PowerManager::class.java)
+        if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK))
+            near = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "iris:call").also { it.setReferenceCounted(false); it.acquire(MAX_CALL_MS) }
     }
 
     private fun answer() {
@@ -126,7 +146,11 @@ class CallActivity : ComponentActivity() {
     companion object {
         const val ACTION_SHOW = "io.uggs.orchestrator.call.SHOW"
         const val ACTION_ANSWER = "io.uggs.orchestrator.call.ANSWER"
+        /** The page is on the screen, so an answer from a headset can go through. */
+        @Volatile var inFront = false
+            private set
         private const val QUIET_END_MS = 1_500L
+        private const val LOOK_MS = 4_000L
         private const val MAX_CALL_MS = 31 * 60_000L
 
         fun intent(context: Context, action: String): Intent = Intent(context, CallActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)

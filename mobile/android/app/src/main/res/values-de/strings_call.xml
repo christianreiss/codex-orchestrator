@@ -11,6 +11,7 @@
     <string name="call_working">Denkt nach…</string>
     <string name="call_reconnecting">Keine Verbindung, neuer Versuch…</string>
     <string name="call_muted">Du bist stumm</string>
+    <string name="call_held">Gehalten</string>
     <string name="call_ended">Anruf beendet</string>
     <string name="call_you">Du</string>
 
@@ -21,6 +22,7 @@
     <string name="call_unmute">Stumm aus</string>
     <string name="call_speaker_on">Lautsprecher</string>
     <string name="call_speaker_off">Lautsprecher aus</string>
+    <string name="call_take_back">Zurück zu diesem Anruf</string>
     <string name="call_open_chat">Chat öffnen</string>
     <string name="call_close">Schließen</string>
 

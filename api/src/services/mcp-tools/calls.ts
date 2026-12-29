@@ -14,7 +14,7 @@ export function callTools(deps: Pick<ToolDeps, 'calls'>): RegistrationInput[] {
       definition: {
         name: 'call_start',
         description:
-          'Ring the operator\'s phone and talk. Only when something burns and waiting does damage: an outage, a maintenance window that is running, a step that cannot be undone and must happen now. Everything else is agent_portal_ask. Read skill://fleet-call first. The phone rings for 45 seconds; `text` is read out when somebody answers, and what the operator says comes back as `heard`. Nobody answers: the server puts your question in the portal, so do not ask it again. At most one call in ten minutes. While `state` is `ringing` or `open`, go on with call_say.',
+          'Ring the operator\'s phone and talk. Only when something burns and waiting does damage: an outage, a maintenance window that is running, a step that cannot be undone and must happen now. Everything else is agent_portal_ask. Read skill://fleet-call first. The phone rings for 45 seconds; `text` is read out when somebody answers, and what the operator says comes back as `heard`. Nobody answers: the server puts your question in the portal, unless another one of yours is open there; `next` says which. At most one call in ten minutes. While `state` is `ringing` or `open`, go on with call_say.',
         inputSchema: described(callStartInput, {
           reason: 'What burns, in one short line. The phone shows it.',
           text: 'What you say first, for the ear: who you are, what happened, one question. Three short sentences at most, in the operator\'s language.',

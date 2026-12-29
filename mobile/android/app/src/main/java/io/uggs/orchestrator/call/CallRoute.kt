@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.telecom.DisconnectCause
 import androidx.core.telecom.CallAttributesCompat
+import androidx.core.telecom.CallControlResult
 import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallsManager
@@ -18,17 +19,26 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where the sound of a call goes, and what headsets, cars and ordinary calls have to say about it. */
 interface CallRoute {
     fun ring()
     fun talk()
     fun speaker(on: Boolean)
+    /** After an ordinary call: this one is the active one again. */
+    fun takeBack()
     fun end(cause: CallEnd?)
 }
 
 /** What a route reports back. */
-class RouteEvents(val answer: () -> Unit, val hangUp: () -> Unit, val hold: (Boolean) -> Unit, val routed: (speaker: Boolean) -> Unit)
+class RouteEvents(
+    /** A headset or a car wants to answer. False when that is not possible now, for example on a locked device. */
+    val answer: () -> Boolean,
+    val hangUp: () -> Unit,
+    val hold: (Boolean) -> Unit,
+    val routed: (speaker: Boolean) -> Unit,
+)
 
 /**
  * The call as the system knows it (Telecom): a headset or a car can answer and hang up, and an ordinary call
@@ -46,7 +56,8 @@ class TelecomRoute(private val context: Context, private val scope: CoroutineSco
                 calls.registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
                 calls.addCall(
                     CallAttributesCompat(name, Uri.fromParts("sip", "agent", null), CallAttributesCompat.DIRECTION_INCOMING, CallAttributesCompat.CALL_TYPE_AUDIO_CALL, CallAttributesCompat.SUPPORTS_SET_INACTIVE),
-                    onAnswer = { events.answer() },
+                    // Returning means answered. Refused, the system drops its side and the page rings on.
+                    onAnswer = { check(events.answer()) { "The page has to answer" } },
                     onDisconnect = { events.hangUp() },
                     onSetActive = { events.hold(false) },
                     onSetInactive = { events.hold(true) },
@@ -64,7 +75,11 @@ class TelecomRoute(private val context: Context, private val scope: CoroutineSco
     }
 
     override fun talk() {
-        scope.launch { control.await()?.answer(CallAttributesCompat.CALL_TYPE_AUDIO_CALL) ?: plain.talk() }
+        scope.launch { if (control.await()?.answer(CallAttributesCompat.CALL_TYPE_AUDIO_CALL) !is CallControlResult.Success) plain.talk() }
+    }
+
+    override fun takeBack() {
+        scope.launch { if (control.await()?.setActive() is CallControlResult.Success) events.hold(false) else plain.takeBack() }
     }
 
     override fun speaker(on: Boolean) {
@@ -86,10 +101,13 @@ class TelecomRoute(private val context: Context, private val scope: CoroutineSco
                 CallEnd.HungUp -> DisconnectCause.LOCAL
                 else -> DisconnectCause.REMOTE
             }
-            if (control.isCompleted) runCatching { control.await()?.disconnect(DisconnectCause(reason)) }
+            // Also a call the system has not registered yet: left alone it would ring there for ever.
+            runCatching { withTimeoutOrNull(REGISTER_MS) { control.await() }?.disconnect(DisconnectCause(reason)) }
             running.cancel()
         }
     }
+
+    private companion object { const val REGISTER_MS = 6_000L }
 }
 
 /** The same without Telecom: the voice mode of the audio system, its focus, and the loudspeaker switch. */
@@ -98,6 +116,10 @@ class PlainRoute(context: Context, private val events: RouteEvents) : CallRoute 
     private var focus: AudioFocusRequest? = null
 
     override fun ring() = Unit
+
+    override fun takeBack() {
+        focus?.let { if (audio.requestAudioFocus(it) != AudioManager.AUDIOFOCUS_REQUEST_FAILED) events.hold(false) }
+    }
 
     override fun talk() {
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)

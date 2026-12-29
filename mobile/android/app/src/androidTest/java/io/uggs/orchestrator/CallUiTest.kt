@@ -67,11 +67,12 @@ class CallUiTest {
 
     private class QuietSound : CallSound {
         @Volatile var listener: CallSound.Listener? = null
-        override fun open(listener: CallSound.Listener): Boolean { this.listener = listener; return true }
+        override fun open(listener: CallSound.Listener) { this.listener = listener }
         override fun play(piece: Int, rate: Int, samples: ByteArray) { listener?.started(piece) }
         override fun pause() = Unit
         override fun resume() = Unit
         override fun drop() = Unit
+        override fun hold(on: Boolean) = Unit
         override fun waiting(on: Boolean) = Unit
         override fun close() { listener = null }
     }
@@ -101,7 +102,7 @@ class CallUiTest {
         AppGraph.callSoundFactory = null
     }
 
-    private fun notification(): StatusBarNotification? = manager.activeNotifications.firstOrNull { it.id == CallNotifications.ID }
+    private fun notification(id: Int? = null): StatusBarNotification? = manager.activeNotifications.firstOrNull { if (id == null) it.id in CallNotifications.ALL else it.id == id }
     private fun until(what: String, timeout: Long = 10_000, check: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + timeout
         while (!check()) { if (SystemClock.elapsedRealtime() > end) throw AssertionError("Not in time: $what"); SystemClock.sleep(50) }
@@ -129,6 +130,9 @@ class CallUiTest {
         compose.onNodeWithTag("call-answer").performClick()
         compose.waitForTag("call-hang-up")
         until("answered") { line.get() != null && calls.state.value?.phase == CallPhase.Working }
+        // The ringtone repeats for as long as its notification stands.
+        until("it no longer rings") { notification(CallNotifications.RINGING) == null && notification(CallNotifications.ONGOING) != null }
+        assertEquals(0, notification(CallNotifications.ONGOING)!!.notification.flags and Notification.FLAG_INSISTENT)
         line.get().send("""{"type":"audio","id":1,"rate":22050,"text":"The database is down. Shall I restart it?"}""")
         line.get().send(ByteArray(4).toByteString())
         compose.waitForTag("call-saying")
@@ -160,16 +164,29 @@ class CallUiTest {
         assertEquals(CallEnd.AnsweredElsewhere, calls.state.value?.end)
     }
 
+    /** A device that was away gets both pushes at once. Android ends an app that stops its service before it showed itself. */
+    @Test fun aCallThatIsOverAsSoonAsItRingsLeavesNothingBehind() {
+        repeat(8) { n ->
+            val id = CALL.dropLast(1) + n
+            server.push(mapOf("kind" to "call", "notification_id" to id, "device_id" to server.deviceId, "call_id" to id, "target_id" to CHAT, "agent_name" to "Karlotta",
+                "engine" to "claude", "reason" to REASON, "expires_at" to Instant.now().plusSeconds(45).toString()))
+            server.push(mapOf("kind" to "call_ended", "notification_id" to "e$n", "device_id" to server.deviceId, "call_id" to id, "target_id" to CHAT, "reason" to "missed"))
+        }
+        until("nothing rings") { calls.state.value?.phase == CallPhase.Ended && notification() == null }
+        SystemClock.sleep(1_500)
+        assertEquals(null, notification())
+    }
+
     /** The real microphone and loudspeaker classes, whose errors no stand-in would show. */
     @Test fun theDevicesOwnSoundHearsAndPlaysToTheEnd() {
         val events = CopyOnWriteArrayList<String>()
         val frames = CopyOnWriteArrayList<Int>()
         val device = DeviceCallSound()
-        assertTrue("there is a microphone", device.open(object : CallSound.Listener {
+        device.open(object : CallSound.Listener {
             override fun microphone(samples: ByteArray) { frames += samples.size }
             override fun started(piece: Int) { events += "started $piece" }
             override fun ended(piece: Int) { events += "ended $piece" }
-        }))
+        })
         try {
             until("it hears") { frames.size > HEAR_RATE / 512 / 2 }
             assertTrue(frames.all { it == 1024 })
@@ -181,7 +198,12 @@ class CallUiTest {
             until("it plays") { "started 3" in events }
             device.pause()
             device.resume()
+            device.hold(true)
             device.drop()
+            device.play(5, 22_050, ByteArray(4_410))
+            SystemClock.sleep(400)
+            assertTrue("held, nothing sounds", "started 5" !in events)
+            device.hold(false)
             device.play(4, 22_050, ByteArray(4_410))
             until("what was dropped is not reported") { "ended 4" in events }
             assertTrue(events.toString(), "ended 3" !in events)
@@ -195,6 +217,7 @@ class CallUiTest {
             Triple("call-ringing", CallState(call), false), Triple("call-ringing-locked", CallState(call), true),
             Triple("call-speaking", talking, false), Triple("call-listening-muted", talking.copy(phase = CallPhase.Listening, muted = true, speaker = true), false),
             Triple("call-working", talking.copy(phase = CallPhase.Working), false), Triple("call-reconnecting", talking.copy(phase = CallPhase.Reconnecting), false),
+            Triple("call-held", talking.copy(held = true), false), Triple("call-speaking-locked", talking, true),
             Triple("call-lost", talking.copy(phase = CallPhase.Ended, end = CallEnd.ConnectionLost), false),
         )
         for ((name, state, locked) in states) page(name) { CallScreen(state, locked, microphoneRefused = false, CallActions()) }

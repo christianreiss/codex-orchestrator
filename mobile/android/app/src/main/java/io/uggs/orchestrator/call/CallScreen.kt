@@ -58,6 +58,7 @@ class CallActions(
     val hangUp: () -> Unit = {},
     val mute: (Boolean) -> Unit = {},
     val speaker: (Boolean) -> Unit = {},
+    val takeBack: () -> Unit = {},
     val openChat: () -> Unit = {},
     val close: () -> Unit = {},
     val allowMicrophone: () -> Unit = {},
@@ -68,7 +69,7 @@ private val FACE = 96.dp
 private val BUTTON = 56.dp
 private val CONTROLS = 420.dp
 
-/** Who calls, what it is about, what is being said, and the way out. [locked]: the reason waits until the device is unlocked. */
+/** Who calls, what it is about, what is being said, and the way out. [locked]: only who calls; the rest is not for everybody who sees the device. */
 @Composable
 fun CallScreen(state: CallState, locked: Boolean, microphoneRefused: Boolean, actions: CallActions, modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxSize().testTag("screen-call"), color = MaterialTheme.colorScheme.surface) {
@@ -78,9 +79,9 @@ fun CallScreen(state: CallState, locked: Boolean, microphoneRefused: Boolean, ac
                     PresenceAvatar(Engine.of(state.call.engine), if (state.phase == CallPhase.Working || state.phase == CallPhase.Speaking) Presence.Working else null, size = FACE)
                     Text(state.call.agentName, Modifier.padding(top = Space.s4).semantics { heading() }.testTag("call-agent"), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                     StatusLine(state)
-                    if (!(locked && state.phase == CallPhase.Ringing) && state.call.reason.isNotBlank())
+                    if (!locked && state.call.reason.isNotBlank())
                         Text(state.call.reason, Modifier.padding(top = Space.s4).testTag("call-reason"), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    Words(state)
+                    if (!locked) Words(state)
                     if (microphoneRefused && state.phase == CallPhase.Ringing)
                         Notice(stringResource(R.string.call_microphone_title), StatusTone.Attention, Modifier.padding(top = Space.s6).testTag("call-microphone"), text = stringResource(R.string.call_microphone_body)) {
                             SecondaryButton(actions.allowMicrophone) { Text(stringResource(R.string.call_microphone_allow)) }
@@ -94,7 +95,7 @@ fun CallScreen(state: CallState, locked: Boolean, microphoneRefused: Boolean, ac
 
 @Composable
 private fun StatusLine(state: CallState) {
-    val word = stringResource(if (state.phase == CallPhase.Ended) endText(state.end) else CallNotifications.phaseText(state.phase))
+    val word = stringResource(when { state.phase == CallPhase.Ended -> endText(state.end); state.held -> R.string.call_held; else -> CallNotifications.phaseText(state.phase) })
     Text(
         listOfNotNull(word, state.answeredAt?.takeIf { state.ongoing }?.let { runningTime(it) }).joinToString(" · "),
         Modifier.padding(top = Space.s1).semantics { liveRegion = LiveRegionMode.Polite; stateDescription = word }.testTag("call-status"),
@@ -142,7 +143,8 @@ private fun Controls(state: CallState, actions: CallActions) {
                 { PrimaryButton(actions.openChat, it.testTag("call-chat")) { Text(stringResource(R.string.call_open_chat)) } },
             )
             else -> {
-                Halves(
+                if (state.held) SecondaryButton(actions.takeBack, Modifier.fillMaxWidth().heightIn(min = BUTTON).testTag("call-take-back")) { Text(stringResource(R.string.call_take_back)) }
+                else Halves(
                     { SecondaryButton({ actions.mute(!state.muted) }, it.testTag("call-mute")) { Named(if (state.muted) AppIcons.MicOff else AppIcons.Mic, stringResource(if (state.muted) R.string.call_unmute else R.string.call_mute)) } },
                     { SecondaryButton({ actions.speaker(!state.speaker) }, it.testTag("call-speaker")) { Named(if (state.speaker) AppIcons.Earpiece else AppIcons.Loudspeaker, stringResource(if (state.speaker) R.string.call_speaker_off else R.string.call_speaker_on)) } },
                 )

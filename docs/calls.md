@@ -29,8 +29,9 @@ Without a phone that can be called, agents see neither the tools nor a word abou
 **Nobody answers, or somebody declines:** the server puts the agent's question in the portal, once. If
 the agent already has an open question there, that one stays.
 
-**Words are not lost.** `hang_up` does nothing while the agent has not read everything. Words of an agent
-that has ended its turn without hanging up go to it as an ordinary portal message.
+**Words are not lost.** `hang_up` does nothing while the agent has not read everything. Somebody who hangs up
+in the middle of a sentence has still said it: it is understood before the call ends. Words for an agent that
+has ended its turn go to it as a portal message of their own, never as the answer to a question that is open there.
 
 | Limit | |
 | --- | --- |
@@ -85,7 +86,7 @@ Under `/companion/v1`, with the device bearer:
 | Route | |
 | --- | --- |
 | `GET /calls/current` | `{call: null}` or the call that rings or that this phone is in: `{call_id, state, agent_name, engine, reason, target_id, expires_at}` |
-| `POST /calls/:id/decline` | Declines while it rings |
+| `POST /calls/:id/decline` | Declines while it rings; hangs up for the phone that has the call, when its socket is gone |
 | `GET /calls/:id/audio` | WebSocket. Opening it answers the call, or comes back into it |
 
 The socket speaks the language of chat.md, "The socket": binary messages up are the microphone (16-bit

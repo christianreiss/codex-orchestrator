@@ -62,8 +62,9 @@ What the operator says on the phone counts like their answer in the portal, no m
 
 ## When nobody answers
 
-\`missed\` or \`declined\`: the server has put your question in the portal as yours. Do not ask it again and
-do not call again. Work on what does not need the answer, or end your turn: the answer reaches you.
+\`missed\` or \`declined\`: the server puts your question in the portal as yours, and \`next\` says so. Do not ask
+it again then, and do not call again. Only when another question of yours was open there, \`next\` tells you to
+ask yourself, once that one is settled. Work on what does not need the answer, or end your turn: the answer reaches you.
 Refused with \`call_busy\`, \`call_too_soon\` or \`call_no_phone\`: use \`agent_portal_ask\`.
 
 What was said goes into your portal chat after the call. The sound is not kept.

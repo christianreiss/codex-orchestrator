@@ -3,8 +3,10 @@ package io.uggs.orchestrator.call
 import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.str
 import io.uggs.orchestrator.core.network.ApiClient
+import io.uggs.orchestrator.core.network.AppError
 import io.uggs.orchestrator.core.network.getOrNull
 import io.uggs.orchestrator.core.network.Endpoints
+import io.uggs.orchestrator.core.network.errorOrNull
 import io.uggs.orchestrator.core.time.Clock
 import io.uggs.orchestrator.core.time.epochMillis
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +34,8 @@ interface CallPlatform {
     /** [state] changed in a way the notification shows. */
     fun update(state: CallState)
     fun speaker(on: Boolean)
+    /** Takes the call back after an ordinary one. */
+    fun takeBack() {}
     fun end(state: CallState)
     /** The page of the call, for an answer that did not come from there. */
     fun open() {}
@@ -63,13 +67,18 @@ class CallController(
     /** What lies on the loudspeaker and was not played to its end. */
     private val pieces = linkedMapOf<Int, String>()
 
+    /** Calls that are over: a push that rings for one comes too late. */
+    private val gone = ArrayDeque<String>()
+
     private class Header(val id: Int, val rate: Int, val text: String)
 
     // ---- before it is answered -------------------------------------------------------------------------
 
     fun ring(call: AgentCall) = onMain {
         val now = current.value
-        if (now != null && (now.call.id == call.id || now.phase != CallPhase.Ended)) return@onMain
+        if (call.id in gone || now?.call?.id == call.id || now?.ongoing == true) return@onMain
+        // The server knows one call at a time: the one that still rings here is over, and its push got lost.
+        if (now?.phase == CallPhase.Ringing) finish(CallEnd.Missed)
         val left = call.expiresAt?.let { it - clock.now() } ?: RING_MS
         if (left <= 0) return@onMain
         set(CallState(call))
@@ -86,13 +95,27 @@ class CallController(
 
     /** The server says that a call is over, or that another device took it. */
     fun over(id: String, reason: String?) = onMain {
+        forget(id)
         if (current.value?.call?.id == id && current.value?.phase == CallPhase.Ringing) finish(CallEnd.of(reason))
     }
 
     fun decline() = onMain {
         val call = current.value?.takeIf { it.phase == CallPhase.Ringing }?.call ?: return@onMain
         finish(CallEnd.Declined)
-        api()?.post<JsonObject, JsonObject>("${Endpoints.CALLS}/${call.id}/decline", JsonObject(emptyMap()))
+        tell(call.id)
+    }
+
+    /** From a notification that outlived the app: nothing rings here any more, but the server still waits. */
+    fun decline(id: String) = onMain { if (current.value?.call?.id == id) decline() else { forget(id); tell(id) } }
+
+    /** Declines, or hangs up a call whose socket is gone; tried again while the server may still wait. */
+    private suspend fun tell(id: String) {
+        repeat(5) { attempt ->
+            val answer = api()?.post<JsonObject, JsonObject>("${Endpoints.CALLS}/$id/decline", JsonObject(emptyMap())) ?: return
+            val error = answer.errorOrNull() ?: return
+            if (error !is AppError.Offline && error !is AppError.Timeout && error !is AppError.Server) return
+            delay(1_000L * (attempt + 1))
+        }
     }
 
     // ---- the call --------------------------------------------------------------------------------------
@@ -111,16 +134,18 @@ class CallController(
         val now = current.value ?: return@onMain
         if (now.phase == CallPhase.Ringing) { decline(); return@onMain }
         if (!now.ongoing) return@onMain
-        socket?.send(HANG_UP)
+        val told = socket?.send(HANG_UP) == true
         finish(CallEnd.HungUp)
+        if (!told) tell(now.call.id)
     }
 
     fun mute(on: Boolean) = onMain { change { it.copy(muted = on) } }
     fun speaker(on: Boolean) = onMain { if (current.value?.ongoing == true) platform.speaker(on) }
     /** The sound goes somewhere else now, whoever moved it. */
     fun routed(speaker: Boolean) = onMain { change { it.copy(speaker = speaker) } }
-    /** A normal call came in between: neither side hears anything until it is over. */
-    fun hold(on: Boolean) = onMain { change { it.copy(muted = on) }; if (on) sound?.pause() else sound?.resume() }
+    /** An ordinary call came in between: neither side hears anything until it is over. */
+    fun hold(on: Boolean) = onMain { change { it.copy(held = on) }; sound?.hold(on) }
+    fun takeBack() = onMain { if (current.value?.held == true) platform.takeBack() }
     fun dismiss() = onMain { if (current.value?.phase == CallPhase.Ended) current.value = null }
 
     private fun connect(id: String) {
@@ -157,13 +182,17 @@ class CallController(
                 attempts = 0
                 silence()
                 agentListens = event.flag("agent_listens")
-                if (sound == null) sound = sounds().also { it.open(ears) }
+                if (sound == null) sound = sounds().also { it.open(ears); it.hold(current.value?.held == true) }
                 val seconds = event.number("seconds") ?: 0
                 change { it.copy(phase = rest(), answeredAt = it.answeredAt ?: (clock.elapsed() - seconds * 1000L)) }
             }
             "speech" -> { sound?.pause(); change { it.copy(phase = CallPhase.Listening) } }
             "resume" -> { sound?.resume(); change { it.copy(phase = if (pieces.isEmpty()) rest() else CallPhase.Speaking) } }
-            "heard" -> change { it.copy(heard = event.str("text").orEmpty()) }
+            "heard" -> {
+                // Whatever was still to be said gives way to these words, also when nothing sounded.
+                if (event.flag("final")) silence()
+                change { it.copy(heard = event.str("text").orEmpty(), phase = if (event.flag("final")) rest() else it.phase) }
+            }
             "hush" -> { silence(); change { it.copy(phase = rest()) } }
             "audio" -> header = Header(event.number("id") ?: return, event.number("rate") ?: return, event.str("text").orEmpty())
             "agent" -> { agentListens = event.flag("listens"); if (pieces.isEmpty()) change { it.copy(phase = rest()) } }
@@ -187,7 +216,7 @@ class CallController(
         /** Muted it is silent, not away: a sentence that was just said still ends. */
         override fun microphone(samples: ByteArray) {
             val now = current.value ?: return
-            if (now.ongoing) socket?.send((if (now.muted) ByteArray(samples.size) else samples).toByteString())
+            if (now.ongoing) socket?.send((if (now.muted || now.held) ByteArray(samples.size) else samples).toByteString())
         }
         override fun started(piece: Int) = onMain { pieces[piece]?.let { text -> change { it.copy(phase = CallPhase.Speaking, saying = text) } } }
         override fun ended(piece: Int) = onMain {
@@ -203,6 +232,7 @@ class CallController(
     private fun finish(end: CallEnd) {
         val now = current.value?.takeIf { it.phase != CallPhase.Ended } ?: return
         ringing?.cancel(); retry?.cancel()
+        forget(now.call.id)
         val line = socket
         socket = null
         line?.close(1000, null)
@@ -220,8 +250,9 @@ class CallController(
         val next = edit(now)
         if (next == now) return
         set(next)
-        if (next.phase != now.phase || next.muted != now.muted) platform.update(next)
+        if (next.phase != now.phase || next.muted != now.muted || next.held != now.held) platform.update(next)
     }
+    private fun forget(id: String) { if (id !in gone) { gone.addLast(id); if (gone.size > 20) gone.removeFirst() } }
     private fun set(state: CallState) { current.value = state }
     private fun onMain(block: suspend () -> Unit) { scope.launch { block() } }
 

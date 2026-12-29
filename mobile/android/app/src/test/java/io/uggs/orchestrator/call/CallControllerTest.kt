@@ -40,6 +40,7 @@ class CallControllerTest {
         override fun talk(state: CallState) { platform += "talk" }
         override fun update(state: CallState) = Unit
         override fun speaker(on: Boolean) { platform += "speaker $on" }
+        override fun takeBack() { platform += "take back" }
         override fun end(state: CallState) { platform += "end ${state.end}" }
     })
     private val call = AgentCall("c1", "Karlotta", "claude", "Database is down", "s1", null)
@@ -47,11 +48,12 @@ class CallControllerTest {
     private class FakeSound : CallSound {
         lateinit var listener: CallSound.Listener
         val log = CopyOnWriteArrayList<String>()
-        override fun open(listener: CallSound.Listener): Boolean { this.listener = listener; log += "open"; return true }
+        override fun open(listener: CallSound.Listener) { this.listener = listener; log += "open" }
         override fun play(piece: Int, rate: Int, samples: ByteArray) { log += "play $piece $rate ${samples.size}" }
         override fun pause() { log += "pause" }
         override fun resume() { log += "resume" }
         override fun drop() { log += "drop" }
+        override fun hold(on: Boolean) { log += "hold $on" }
         override fun waiting(on: Boolean) = Unit
         override fun close() { log += "close" }
     }
@@ -124,6 +126,62 @@ class CallControllerTest {
         assertTrue(told.none { "played" in it })
     }
 
+    /** The phone fell silent when the speech began. Whatever comes next has to be heard, with or without a `hush`. */
+    @Test fun afterAnAnswerTheNextSentenceSoundsAgain() = runBlocking {
+        val line = talk()
+        line.send("{\"type\":\"speech\"}")
+        until("silent") { sound.log.last() == "pause" }
+        line.send("{\"type\":\"heard\",\"text\":\"Yes.\",\"final\":true}")
+        until("no longer paused") { sound.log.last() == "drop" }
+    }
+
+    @Test fun anOrdinaryCallHoldsItWithoutTouchingTheMute() = runBlocking {
+        talk()
+        calls.mute(true)
+        state { it.muted }
+        calls.hold(true)
+        state { it.held }
+        until("held") { sound.log.last() == "hold true" }
+        calls.takeBack()
+        until("asked for") { "take back" in platform }
+        calls.hold(false)
+        assertTrue(state { !it.held }.muted)
+        until("sounds again") { sound.log.last() == "hold false" }
+    }
+
+    @Test fun hangingUpWithoutANetworkStillReachesTheServer() = runBlocking {
+        api.on("POST /calls/c1/decline", MockApi.ok("{\"declined\":true}"))
+        val line = talk()
+        api.on("GET /calls/c1/audio", MockApi.error(503, "unavailable"))
+        line.close(1001, "gone")
+        state { it.phase == CallPhase.Reconnecting }
+        calls.hangUp()
+        assertEquals(CallEnd.HungUp, state { it.phase == CallPhase.Ended }.end)
+        until("told") { api.calls("POST /calls/c1/decline").size == 1 }
+    }
+
+    @Test fun pushesInTheWrongOrderAndLostOnesDoNotRingForACallThatIsOver() = runBlocking {
+        calls.over("c1", "missed")
+        calls.ring(call)
+        kotlinx.coroutines.delay(50)
+        assertNull(calls.state.value)
+        // The end of the first was never delivered: the server has moved on, so the second rings.
+        calls.ring(call.copy(id = "c2"))
+        state { it.call.id == "c2" }
+        calls.ring(call.copy(id = "c3"))
+        assertEquals(CallPhase.Ringing, state { it.call.id == "c3" }.phase)
+        assertEquals(listOf("ring", "end Missed", "ring"), platform)
+    }
+
+    @Test fun onlyAnEndThatNeedsAWordKeepsThePageOpen() {
+        val answered = CallState(call, CallPhase.Ended, answeredAt = 1)
+        assertTrue(answered.copy(end = CallEnd.HungUp).endedQuietly)
+        assertTrue(answered.copy(end = CallEnd.AgentHungUp).endedQuietly)
+        assertTrue(!answered.copy(end = CallEnd.ConnectionLost).endedQuietly)
+        // Never answered: there is nothing to read, and on a locked device nothing to show.
+        assertTrue(CallState(call, CallPhase.Ended, end = CallEnd.VoiceFailed).endedQuietly)
+    }
+
     @Test fun mutedItSendsSilenceInsteadOfNothing() = runBlocking {
         talk()
         calls.mute(true)
@@ -142,7 +200,7 @@ class CallControllerTest {
         state { it.phase == CallPhase.Working }
         assertEquals(2, lines.size)
         // The server sends what was not played once more, so the rest of the old piece goes.
-        assertEquals("drop", sound.log.last { it != "open" })
+        assertEquals("drop", sound.log.last { it != "open" && !it.startsWith("hold") })
         assertEquals(1, sound.log.count { it == "open" })
         lines.last().send("""{"type":"ended","reason":"agent_hung_up"}""")
         assertEquals(CallEnd.AgentHungUp, state { it.phase == CallPhase.Ended }.end)
