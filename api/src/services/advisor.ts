@@ -122,9 +122,9 @@ export function advisorModelEfforts(engine: Engine, model: string): { efforts: s
 /** Guidance stops naming the advisor tools once its daemon has been offline this long. */
 export const ADVISOR_GUIDANCE_OFFLINE_MS = 6 * 3600_000;
 // Offline time counts only what this process saw. Daemon connect and disconnect
-// are memory-only, so a restarted API cannot know how long a daemon was gone.
-// The clock restarts at boot, and a daemon that reconnects after an API restart
-// never changes the served AGENTS.md.
+// are memory-only, so a restarted API cannot know how long a daemon was gone, nor
+// which cxx it runs by now (`reportedDaemonVersion`). The clock restarts at boot,
+// and a daemon that reconnects after an API restart never changes the served AGENTS.md.
 const PROCESS_STARTED_AT = Date.now();
 
 /** Milliseconds the advisor daemon has been offline as far as this process knows; 0 while it is live. */
@@ -137,6 +137,17 @@ export function advisorDaemonOfflineMs(
   if (live) return 0;
   const since = Math.max(Date.parse(daemon?.updatedAt ?? '') || 0, processStartedAt);
   return Math.max(0, now - since);
+}
+
+/**
+ * The cxx version a host's daemon named to this process, or null. A runtime read
+ * from MySQL at boot is whatever a durable write last stored, possibly months old.
+ */
+export function reportedDaemonVersion(
+  runtime: { version: string; heartbeat_at: string } | null | undefined,
+  processStartedAt = PROCESS_STARTED_AT,
+): string | null {
+  return runtime && Date.parse(runtime.heartbeat_at) >= processStartedAt ? runtime.version : null;
 }
 
 // Read owned policy from one immutable snapshot, then fence its relevant rows.
@@ -194,7 +205,8 @@ export const ADVISOR_MIN_CXX_VERSION = '1.1.9';
  * (reported through `/cron/report`) and, while a host daemon executes work, the daemon's
  * private copy (reported in its `hello` as `runtime.version`), which can lag. Either one
  * being older, or the installed one being unknown, withholds the section: describing tools
- * a session does not have costs more than omitting tools that describe themselves.
+ * a session does not have costs more than omitting tools that describe themselves. An
+ * unknown daemon version does not: until its daemon has said hello, a host spawns nothing.
  */
 export function advisorCxxSupport(
   wrapperVersion: string | null | undefined,
