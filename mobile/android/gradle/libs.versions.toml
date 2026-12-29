@@ -14,6 +14,7 @@ core-splashscreen = "1.2.0"
 core-telecom = "1.0.1"
 navigation = "2.9.8"
 work = "2.11.2"
+webkit = "1.18.0"
 okhttp = "5.3.2"
 firebase-messaging = "26.0.3"
 zxing = "4.3.0"
@@ -40,6 +41,7 @@ androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", versi
 androidx-core-telecom = { module = "androidx.core:core-telecom", version.ref = "core-telecom" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }

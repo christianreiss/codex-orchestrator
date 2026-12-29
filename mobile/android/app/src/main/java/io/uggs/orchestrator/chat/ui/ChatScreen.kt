@@ -128,6 +128,9 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
     LifecycleResumeEffect(vm) { resumed = true; vm.id?.let { ChatNotifications.opened(context, it) }; onPauseOrDispose { resumed = false } }
     val unread = ui.thread?.detail?.conversation?.unread == true
     LaunchedEffect(resumed, unread) { if (resumed && unread) vm.seen() }
+    // The same for an answer that ended on the screen: without that word the server tells the user's devices about it.
+    var answered by remember(vm) { mutableStateOf(false) }
+    LaunchedEffect(resumed, ui.running) { if (ui.running) answered = true else if (answered && resumed) { answered = false; vm.seen() } }
 
     val conversation = ui.thread?.detail?.conversation
     val projectName = (conversation?.projectId ?: project)?.let { id -> sidebar.projects.firstOrNull { it.id == id }?.name }

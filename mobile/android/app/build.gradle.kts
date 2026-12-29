@@ -56,6 +56,8 @@ dependencies {
     implementation(libs.androidx.core.telecom)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.work.runtime.ktx)
+    // Scripts that run in every frame of a preview before the page's own (chat/ui/IsolatedPreview.kt).
+    implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)

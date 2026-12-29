@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.network.ServedPage
 import io.uggs.orchestrator.ui.components.AppIcons
@@ -98,6 +100,7 @@ internal fun isolatedView(context: Context, page: ServedPage, onGone: () -> Unit
     setBackgroundColor(Color.WHITE)
     webViewClient = OnlyThisPage(page, onGone)
     webChromeClient = NoRequests
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(this, NO_PEERS, setOf("*"))
     loadUrl(PREVIEW_ORIGIN)
 }
 
@@ -141,7 +144,8 @@ private object NoRequests : WebChromeClient() {
 
 /**
  * A Content-Security-Policy does not cover WebRTC, and it is no request that could be answered here: a page could send UDP to
- * any address with it. So the page loses it before its first script runs. A frame that the page makes inside itself still has it.
+ * any address with it. So every frame loses it before its first script runs, also one that the page makes inside itself. A
+ * WebView too old for that (before 2020) gets the script with the page, which covers the page alone.
  *
  * The script stands before everything else, so no page can get ahead of it. The doctype moves in front of it, because a page
  * whose doctype comes late is drawn by the rules of the nineties.
@@ -149,7 +153,7 @@ private object NoRequests : WebChromeClient() {
 internal fun withoutPeers(page: ByteArray): ByteArray {
     val html = page.decodeToString().removePrefix("\uFEFF")
     val modern = DOCTYPE.containsMatchIn(html.take(2_000))
-    return ((if (modern) "<!doctype html>" else "") + NO_PEERS + html).encodeToByteArray()
+    return ((if (modern) "<!doctype html>" else "") + "<script>$NO_PEERS</script>" + html).encodeToByteArray()
 }
 private val DOCTYPE = Regex("<!doctype\\s+html", RegexOption.IGNORE_CASE)
-private const val NO_PEERS = "<script>for(const n of['RTCPeerConnection','webkitRTCPeerConnection'])Object.defineProperty(window,n,{value:undefined,configurable:false,writable:false})</script>"
+private const val NO_PEERS = "for(const n of['RTCPeerConnection','webkitRTCPeerConnection'])Object.defineProperty(window,n,{value:undefined,configurable:false,writable:false})"

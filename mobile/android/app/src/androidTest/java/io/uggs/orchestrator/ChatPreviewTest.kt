@@ -95,6 +95,23 @@ class ChatPreviewTest {
         assertEquals("connections that left the page", 0, knocks.get())
     }
 
+    /** A frame that the page makes inside itself is no way around it. */
+    @Test fun aFrameInsideThePageHasNoPeersEither() {
+        show("""<!doctype html><html><body><script>
+            window.log = {};
+            addEventListener('message', (event) => { log[event.data[0]] = event.data[1]; });
+            const tell = (name) => `<script>parent.postMessage(['${'$'}{name}', typeof RTCPeerConnection + typeof webkitRTCPeerConnection], '*')<\/script>`;
+            const early = document.createElement('iframe'); early.srcdoc = tell('early'); document.body.append(early);
+            document.body.insertAdjacentHTML('beforeend', '<iframe></iframe>');
+            document.body.lastElementChild.srcdoc = tell('late');
+            try { log.blank = typeof document.body.appendChild(document.createElement('iframe')).contentWindow.RTCPeerConnection; } catch (e) { log.blank = e.name; }
+        </script></body></html>""")
+        until("both frames ran") { log()?.let { it.says("early") != null && it.says("late") != null } == true }
+        val log = log()!!
+        assertEquals(listOf("undefinedundefined", "undefinedundefined"), listOf("early", "late").map { log.says(it) })
+        assertTrue("a frame without a page of its own: ${log.says("blank")}", log.says("blank") in setOf("undefined", "SecurityError"))
+    }
+
     /** The counter above means something only if it sees an ordinary browser. */
     @Test fun anOrdinaryBrowserIsSeen() {
         scenario.onActivity { activity -> view.set(WebView(activity).apply { webViewClient = WebViewClient(); activity.setContentView(this); loadUrl("$away/") }) }

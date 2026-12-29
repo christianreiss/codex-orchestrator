@@ -103,10 +103,12 @@ app, a drawing. The model writes it with `write_document` and changes it with
 | `react` | One component as default export, bundled by the sandbox with `react`, `recharts`, `d3`, `three`, `lucide-react`, `date-fns` and `papaparse`; isolated preview |
 | `mermaid` | Drawn in an isolated preview |
 
-**The preview cannot reach anything.** `GET /documents/:id/view` answers with
+**The preview is kept from the network.** `GET /documents/:id/view` answers with
 `Content-Security-Policy: sandbox allow-scripts; default-src 'none'` plus inline script,
 inline style and `data:` images: an opaque origin without cookies and network. The console
-sends `frame-src 'self'`, so the frame cannot carry data out by navigating either. When a
+sends `frame-src 'self'`, so the frame cannot carry data out by navigating either. One way stays
+open in a browser, because no policy covers it: WebRTC, over which a page could send what is
+written in it. The app takes WebRTC away from every frame of a preview. When a
 page, a search or an agent had a say in the conversation, `trusted` is false and the page
 starts the preview only after a click.
 
