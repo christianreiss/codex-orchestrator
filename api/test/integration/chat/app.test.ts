@@ -4,15 +4,18 @@ import { createServer, type Server } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { adminUsers, chatPeers, companionDevices, externalClients, versions } from '../../../src/db/schema.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../../../src/control-plane/state/rows.js';
+import { adminEvents, adminUsers, chatPeers, companionDevices, externalClients, versions } from '../../../src/db/schema.js';
 import { registerAdminChatRoutes } from '../../../src/routes/admin/chat/index.js';
 import { APP_CHAT_ROUTES } from '../../../src/routes/companion/chat.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { sha256Hex } from '../../../src/security/hash.js';
+import { ChatActions } from '../../../src/services/chat/actions.js';
 import { ChatEngines } from '../../../src/services/chat/engines.js';
 import { ChatSandbox } from '../../../src/services/chat/sandbox.js';
 import type { MessageView } from '../../../src/services/chat/contracts.js';
@@ -72,8 +75,8 @@ describe.skipIf(!handle)('Iris Chat in the app (isolated MySQL)', () => {
     return sent.data.run.id as string;
   };
   /** Follows an answer over the network, as the app does. */
-  const follow = async (run: string, device = phone) => {
-    const abort = new AbortController(), response = await realFetch(`http://${page}/companion/v1/chat/runs/${run}/events`, { headers: { authorization: `Bearer ${device.token}` }, signal: abort.signal });
+  const follow = async (run: string, device = phone, headers: Record<string, string> = {}) => {
+    const abort = new AbortController(), response = await realFetch(`http://${page}/companion/v1/chat/runs/${run}/events`, { headers: { authorization: `Bearer ${device.token}`, ...headers }, signal: abort.signal });
     let seen = '';
     const ended = (async () => { for await (const part of response.body!) seen += Buffer.from(part).toString(); })().catch(() => {});
     return { status: response.status, seen: () => seen, ended, stop: () => abort.abort() };
@@ -151,23 +154,91 @@ describe.skipIf(!handle)('Iris Chat in the app (isolated MySQL)', () => {
     expect((await call('GET', '/conversations', undefined, theirs)).data.conversations).toEqual([]);
   });
 
-  it('streams an answer, and tells only phones that know the chat when nobody looked', async () => {
-    const id = await start(), run = await send(id), seen = await follow(run);
-    await vi.waitFor(() => expect(seen.seen()).toContain('Hallo'));
+  /** Writes the rest of the answer that waits. */
+  const goOn = async () => {
+    await vi.waitFor(() => expect(held.length).toBeGreaterThan(0));
     held.shift()!();
+  };
+
+  it('streams an answer, also from where a lost connection stopped', async () => {
+    const id = await start(), run = await send(id), lost = await follow(run);
+    await vi.waitFor(() => expect(lost.seen()).toContain('Hallo'));
+    // The phone lost its network and comes back: its old stream ends, the new one goes on behind the last event.
+    const seen = await follow(run, phone, { 'last-event-id': '1' });
+    await lost.ended;
+    await goOn();
     await seen.ended;
+    expect(lost.seen()).toMatch(/^id: 1$/m);
+    expect(lost.seen()).not.toContain('event: done');
+    expect(seen.seen()).not.toMatch(/^id: 1$/m);
     expect(seen.seen()).toContain('event: done');
     const { messages } = (await call('GET', `/conversations/${id}`)).data as { messages: MessageView[] };
     expect(messages.at(-1)!.parts).toEqual([{ type: 'text', text: 'Hallo Chris' }]);
+    await call('POST', `/conversations/${id}/seen`);
+  });
+
+  it('tells the phones that know the chat, unless somebody says that they saw the end', async () => {
+    const seen = await start(), followed = await follow(await send(seen));
+    await goOn();
+    await followed.ended;
+    expect((await call('POST', `/conversations/${seen}/seen`)).status).toBe(200);
+
+    // An open stream alone proves nothing: the phone may have no network, the tab may be hidden.
+    const open = await start(), left = await follow(await send(open));
+    await goOn();
+    await left.ended;
     expect(pushes).toEqual([]);
 
     const alone = await start();
     await send(alone);
-    await vi.waitFor(() => expect(held).toHaveLength(1));
-    held.shift()!();
-    await vi.waitFor(() => expect(pushes).toHaveLength(1));
-    // No word of the answer goes through Google.
-    expect(pushes[0]).toEqual({ kind: 'chat', notification_id: expect.any(String), conversation_id: alone, title: expect.any(String), event: 'answer', device_id: phone.id });
+    await goOn();
+    await vi.waitFor(() => expect(pushes).toHaveLength(2), { timeout: 8000 });
+    // No word of the answer goes through Google, and nothing to the app that does not know the chat.
+    expect(pushes).toEqual([alone, open].map((conversation) => ({ kind: 'chat', notification_id: expect.any(String), conversation_id: conversation, title: expect.any(String), event: 'answer', device_id: phone.id })));
+    expect(JSON.stringify(pushes)).not.toContain('Hallo Chris');
+  }, 20_000);
+
+  it('repeats a push that ended unclearly under its number, and forgets an address Google does not know', async () => {
+    const tell = async () => { await send(await start()); await goOn(); };
+    vi.mocked(FcmTransport.prototype.send).mockImplementationOnce(async (_token, data) => { pushes.push(data); throw new Error('timeout'); });
+    await tell();
+    await vi.waitFor(() => expect(pushes).toHaveLength(2), { timeout: 5000 });
+    expect(pushes[1]).toEqual(pushes[0]);
+    const address = async () => (await db.select({ token: companionDevices.fcmTokenEnc }).from(companionDevices).where(eq(companionDevices.id, phone.id)))[0]!.token, before = await address();
+    expect(before).not.toBeNull();
+    vi.mocked(FcmTransport.prototype.send).mockImplementationOnce(async () => 'invalid');
+    await tell();
+    await vi.waitFor(async () => expect(await address()).toBeNull());
+    await mutateOwnerState(owner.runtime, { kind: 'fixture.address', payload: {}, prepare: (c) => { stageUpdate(c, 'companionDevices', phone.id, { fcmTokenEnc: before }); return null; } });
+  });
+
+  it('takes a file, and says which device decided a card', async () => {
+    const id = await start();
+    const file = await app.inject({ method: 'POST', url: '/companion/v1/chat/files?name=plan.txt', headers: { authorization: `Bearer ${phone.token}`, 'content-type': 'application/octet-stream' }, payload: Buffer.from('Milch') });
+    expect(file.statusCode, file.body).toBe(200);
+    expect((await app.inject({ url: `/companion/v1/chat/files/${file.json().data.id}`, headers: { authorization: `Bearer ${phone.token}` } })).body).toBe('Milch');
+    expect((await call('GET', `/files/${file.json().data.id}`, undefined, theirs)).status).toBe(404);
+
+    await send(id);
+    await goOn();
+    await vi.waitFor(async () => expect((await call('GET', `/conversations/${id}`)).data.run).toBeNull());
+    const answer = (await call('GET', `/conversations/${id}`)).data.messages.at(-1).id as string;
+    const card = await new ChatActions(db, keyring, owner.runtime).add({ id: answer, conversationId: id, userId: me }, { kind: 'remember_fleet', title: 'Remember', detail: [], text: 'x', confirm: 'Save', change: null, args: {} } as never);
+    expect((await call('POST', `/actions/${card.id}/decision`, { approve: false }, theirs)).status).toBe(404);
+    expect((await call('POST', `/actions/${card.id}/decision`, { approve: false })).data.state).toBe('declined');
+    const [event] = await db.select().from(adminEvents).where(eq(adminEvents.type, 'chat.action')).orderBy(desc(adminEvents.id)).limit(1);
+    expect(event!.payload).toMatchObject({ user_id: me, action_id: card.id, approved: false, device_id: phone.id });
+  });
+
+  it('closes with the module, except for the question whether it is open', async () => {
+    const flag = (version: string) => mutateOwnerState(owner.runtime, { kind: 'fixture.flag', payload: { version }, prepare: (c) => { c.draft.upsert('versions', { name: 'chat_enabled', version, updatedAt: at() }); return null; } });
+    const was = await db.select().from(versions).where(eq(versions.name, 'chat_enabled'));
+    expect(was).toHaveLength(1);
+    await flag('0');
+    expect((await call('GET', '/status')).data).toMatchObject({ enabled: false });
+    expect((await call('GET', '/conversations')).status).toBeGreaterThanOrEqual(400);
+    await flag('1');
+    expect((await call('GET', '/conversations')).status).toBe(200);
   });
 
   it('lets go of the stream and the microphone when the device is unpaired', async () => {

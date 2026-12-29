@@ -21,6 +21,8 @@ export const startSchema = z.discriminatedUnion('mode', [
 type Start = z.output<typeof startSchema>;
 
 export class Talk extends VoiceLine {
+  /** An answer was written to its end, and nothing came from the microphone since. */
+  private ended = false;
   private readonly followed = new Set<string>();
   private writing = false;
   private unfollow = () => {};
@@ -64,6 +66,8 @@ export class Talk extends VoiceLine {
     }
   }
   override microphone(sound: Buffer): void {
+    // It comes all the time, muted or not: whoever sends it is there, and hears the answer.
+    if (this.ended) { this.ended = false; if (this.start.mode === 'talk') this.chat.saw(this.start.conversation_id); }
     if (this.start.mode !== 'read') super.microphone(sound);
   }
   override end(code = 1000, reason = ''): void {
@@ -128,6 +132,7 @@ export class Talk extends VoiceLine {
         const { message } = data as { message: { status: string; error: { code: string; message: string } | null } };
         this.say(sentences.end(), written);
         this.writing = false;
+        this.ended = true;
         if (message.error) this.browser.json({ type: 'error', ...message.error });
         this.pump();
       }

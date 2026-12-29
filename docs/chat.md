@@ -224,11 +224,18 @@ conversation that is still being answered delays its task. A task without its us
 access or with the module switched off waits.
 
 **Notifications** go to browsers that asked for them (Web Push), when an answer ends
-and nobody watches it. They carry the title of the conversation, the kind of event and
+and nobody has seen it. An open page proves nothing: the tab may be hidden, the phone may
+have lost its network. So who followed the answer to its end confirms it with
+`POST /conversations/:id/seen` within five seconds, as the console and the app do while the
+conversation is in front of somebody; without that word everybody is told. In a spoken
+conversation the microphone that is still on confirms it. The notifications carry the title of the conversation, the kind of event and
 its address, never text of an answer. Only the push services of browser vendors are
 accepted as targets. The server's key pair is made at first use and kept sealed; an
 address that is gone is forgotten. The user's phones hear of the same events through the app's
-own push (`services/chat/phones.ts`), with a word for the event instead of a sentence.
+own push (`services/chat/phones.ts`), with a word for the event instead of a sentence. A push
+whose fate is unclear is sent once more under the same number. Until the conversation has its
+name, its title is the beginning of the question; that goes through Google, as the summaries of
+agents do.
 
 ## Speaking
 
@@ -529,7 +536,7 @@ the standard envelope. While the module is off, everything except `status` answe
 | `GET /memories`, `POST /memories` `{text}`, `PATCH /memories/:id` `{text}`, `DELETE /memories/:id` | What the chat remembers about the user |
 | `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection, time_zone}`; the page stores the browser's IANA time zone |
 | `POST /actions/:id/decision` `{approve, confirm_text?}` | Approves or declines a card → the `Action`. Only the first decision counts. `confirm_text`: the typed name of a dangerous change, otherwise 409 `chatty_confirm_text` |
-| `POST /conversations/:id/seen` | The user has seen it: clears `unread` |
+| `POST /conversations/:id/seen` | The user has seen it: clears `unread`, and within five seconds of the end of an answer nobody is notified |
 | `POST /voice/prepare` | Downloads the speech models → `Voice` (below) |
 | `GET /voice/session` | WebSocket ("Speaking") |
 | `GET /module`, `PUT /module` `{enabled, voice?}` | The switches; need `settings.manage` to change |
@@ -655,7 +662,10 @@ Only engines that are switched on fleet-wide appear in `Status.engines`.
 
 `GET /runs/:id/events` is `text/event-stream`. Each event has an increasing `id`;
 a reconnect with `Last-Event-ID` continues after it, and without it starts from the
-beginning, so a reload in the middle of an answer loses nothing.
+beginning, so a reload in the middle of an answer loses nothing. A user may hold twelve of them
+over all tabs, and each phone twelve of its own; a phone that asks for the same answer again
+gives up its older stream. The voice socket is pinged every ten seconds and closed when nothing
+came back, because a phone without network closes nothing.
 
 | `event` | `data` |
 | --- | --- |

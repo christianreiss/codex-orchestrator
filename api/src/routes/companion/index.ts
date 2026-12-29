@@ -26,7 +26,7 @@ import { companionReadCursors } from '../../services/companion/reads.js';
 import { companionPreviews } from '../../services/companion/summary.js';
 import { withoutTranscript } from '../../services/companion/transcript-redaction.js';
 import { CompanionRemote, companionStartSchema, contactPrompt } from '../../services/companion/remote.js';
-import { CompanionLive, ScopeRevisions, daemonSessionAliases, ownedScopeChanges, portalEventsAdvanced, presenceChangeScopes } from '../../services/companion/live.js';
+import { chatChanges, CompanionLive, ScopeRevisions, daemonSessionAliases, ownedScopeChanges, portalEventsAdvanced, presenceChangeScopes } from '../../services/companion/live.js';
 import { buildIdentity } from '../../services/feedback/build-identity.js';
 import { SettingsService } from '../../services/settings.js';
 import { registerWebsocketTransport } from '../../ws/transport.js';
@@ -113,10 +113,12 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       const state = owner.state.subscribe((next, _persistence, changes) => {
         const scopes = ownedScopeChanges(previous, next, changes);
         const unknownSessions = portalEventsAdvanced(previous, next, changes);
+        const chats = chatChanges(previous, next, changes);
         previous = next;
+        if (chats.size) scopes.add('chat');
         if (scopes.size) {
           scopeRevisions.bump(scopes);
-          listener([...scopes], { unknownSessions });
+          listener([...scopes], { unknownSessions, chats });
         }
       });
       const live = ownerPresence(owner);

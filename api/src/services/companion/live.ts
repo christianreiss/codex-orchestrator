@@ -33,7 +33,7 @@ export interface CompanionLiveSources {
    * describes transcript changes: `true` when they cannot be attributed (no session
    * hint is sent), or the ids of the sessions whose transcript advanced (hinted).
    */
-  subscribe?(listener: (scopes?: readonly CompanionScope[], options?: { unknownSessions?: boolean | readonly string[] }) => void): () => void;
+  subscribe?(listener: (scopes?: readonly CompanionScope[], options?: { unknownSessions?: boolean | readonly string[]; chats?: ReadonlyMap<number, ReadonlySet<string>> }) => void): () => void;
   revisions(): Promise<CompanionRevisions>;
   /** Rooms whose members are currently working; ephemeral, never persisted. */
   roomActivity?(): Promise<readonly RoomActivity[]>;
@@ -242,6 +242,24 @@ export function portalEventsAdvanced(
   return ids.length ? ids : true;
 }
 
+/** Conversations of Iris Chat that look different now, by their user; an empty set for one of their projects or tasks. */
+export function chatChanges(previous: OwnerStateSnapshot, next: OwnerStateSnapshot, changes?: OwnerStateChanges): Map<number, Set<string>> {
+  interface Owned { id: string; userId: number }
+  const found = new Map<number, Set<string>>();
+  const of = (userId: number) => found.get(userId) ?? found.set(userId, new Set()).get(userId)!;
+  const each = <N extends 'chatConversations' | 'chatProjects' | 'chatTasks'>(table: N, tell: (row: Owned) => void) => {
+    if (previous.table(table) === next.table(table)) return;
+    if (changes) return changes.forEach(table, (before, after) => { const row = after ?? before; if (row) tell(row as unknown as Owned); });
+    const rows = (snapshot: OwnerStateSnapshot) => new Map((snapshot.table(table).all() as unknown as readonly Owned[]).map((row) => [row.id, row]));
+    const before = rows(previous), after = rows(next);
+    for (const row of [...before.values(), ...after.values()]) if (before.get(row.id) !== after.get(row.id)) tell(row);
+  };
+  each('chatConversations', (row) => of(row.userId).add(row.id));
+  each('chatProjects', (row) => void of(row.userId));
+  each('chatTasks', (row) => void of(row.userId));
+  return found;
+}
+
 export function daemonSessionAliases(snapshot: OwnerStateSnapshot, portalIds: readonly string[]): string[] {
   const bindings = snapshot.table('hostDaemonPortalBindings');
   return portalIds.flatMap(id => {
@@ -365,6 +383,7 @@ export class CompanionLive {
     // the publishes that accompany session and room actions supply them.
     this.unsubscribeState = this.sources.subscribe?.((scopes, options) => {
       const sessions = options?.unknownSessions;
+      if (this.clients.size) for (const [user, ids] of options?.chats ?? []) this.chatHint(user, ids);
       if (!scopes) this.unknownHints();
       else if (sessions === true && this.clients.size) this.hints.sessionsUnknown = true;
       else if (Array.isArray(sessions) && this.clients.size)
@@ -394,9 +413,15 @@ export class CompanionLive {
       }
       if (type === 'chat.changed') {
         const id = hintId(payload, 'conversation_id'), user = (payload as { user_id?: unknown }).user_id;
-        if (id && typeof user === 'number') this.hints.chats.set(user, (this.hints.chats.get(user) ?? new Set()).add(id));
+        if (id && typeof user === 'number') this.chatHint(user, [id]);
       }
     });
+  }
+
+  private chatHint(user: number, ids: Iterable<string>): void {
+    const known = this.hints.chats.get(user) ?? new Set();
+    for (const id of ids) known.add(id);
+    this.hints.chats.set(user, known);
   }
 
   private unknownHints(): void {

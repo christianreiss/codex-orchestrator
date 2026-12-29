@@ -52,6 +52,8 @@ import { startCard, workCard } from './handover.js';
 import { ChatVoice } from './voice.js';
 import { ChatWorkspace } from './workspace.js';
 
+/** So long somebody who followed an answer to its end may take to say that they saw it. */
+const SEEN_MS = 5_000;
 const CHECKPOINT_MS = 10_000;
 const TITLE_MS = 30_000;
 /** Accounts tried before the first word. */
@@ -98,6 +100,8 @@ export class ChatService {
   private readonly active = new Map<string, { run: ChatRun; controller: AbortController; done: Promise<void> }>();
   /** When each user's address was last renewed. */
   private readonly held = new Map<number, number>();
+  /** Answers that ended before somebody's eyes, as far as the server can tell: conversation → the wait for their word that it is so. */
+  private readonly unconfirmed = new Map<string, ReturnType<typeof setTimeout>>();
   /** Decisions this process is carrying out. */
   private readonly performing = new Map<string, Promise<void>>();
   private worker: ReturnType<typeof createOwnerWorker> | undefined;
@@ -175,6 +179,8 @@ export class ChatService {
     await this.worker?.close();
     for (const { controller } of this.active.values()) controller.abort();
     await Promise.all([...this.active.values()].map((entry) => entry.done));
+    for (const timer of this.unconfirmed.values()) clearTimeout(timer);
+    this.unconfirmed.clear();
   }
   /** Also before the answer began: a stopped one never starts. */
   async stop(run: ChatRun): Promise<void> {
@@ -294,25 +300,25 @@ export class ChatService {
     return this.projects.fleet.file(userId, id) ?? (await this.store.files(userId, [id]))[0]!;
   }
 
-  /** The user's click. Only the first decision counts, and an approval runs once. */
-  async decide(userId: number, id: string, approve: boolean, confirmText?: string): Promise<Action> {
+  /** The user's click, in the app with the device it came from. Only the first decision counts, and an approval runs once. */
+  async decide(userId: number, id: string, approve: boolean, confirmText?: string, deviceId?: string): Promise<Action> {
     const { actions } = this.store, asked = await actions.get(userId, id), { kind } = asked.action;
     if (approve && !this.tools.permitted(userId, kind)) throw new ForbiddenError('You may not do this');
     if (approve && kind === 'admin_change') this.admin.assertDecidable(asked, confirmText);
     // A second click waits for the first and sees what became of it.
     let deciding = this.performing.get(id);
     if (!deciding) {
-      deciding = this.decideOnce(userId, id, approve).finally(() => this.performing.delete(id));
+      deciding = this.decideOnce(userId, id, approve, deviceId).finally(() => this.performing.delete(id));
       this.performing.set(id, deciding);
     }
     await deciding;
     return (await actions.get(userId, id)).action;
   }
-  private async decideOnce(userId: number, id: string, approve: boolean): Promise<void> {
+  private async decideOnce(userId: number, id: string, approve: boolean, deviceId?: string): Promise<void> {
     const { actions } = this.store, { mine, decided, ...card } = await actions.decide(userId, id, approve);
     if (!decided) return;
     this.showCard(card);
-    await new AdminEventsService(this.ctx.db).record({ type: 'chat.action', payload: { user_id: userId, action_id: id, kind: card.action.kind, approved: mine, ...(card.action.kind === 'admin_change' ? { tool: card.args.tool } : {}) } });
+    await new AdminEventsService(this.ctx.db).record({ type: 'chat.action', payload: { user_id: userId, action_id: id, kind: card.action.kind, approved: mine, ...(deviceId ? { device_id: deviceId } : {}), ...(card.action.kind === 'admin_change' ? { tool: card.args.tool } : {}) } });
     if (mine) {
       await this.perform(card);
       this.showCard(await actions.get(userId, id));
@@ -455,15 +461,34 @@ export class ChatService {
     if (await this.store.finish(run, { status, ...result })) {
       const message = await this.store.message(run.userId, run.id);
       live.finish(message);
-      if (!watched && (status === 'complete' || status === 'failed')) void this.tell(run.userId, run.conversationId, status === 'failed' ? 'failed' : run.mode === 'research' ? 'research' : 'answer');
+      if (status === 'complete' || status === 'failed') {
+        const event = status === 'failed' ? 'failed' : run.mode === 'research' ? 'research' : 'answer';
+        if (watched) this.unlessSeen(run, event);
+        else void this.tell(run.userId, run.conversationId, event);
+      }
     }
     this.live.retire(run.id);
     this.changed(run);
   }
+  /** An open stream proves nothing: a phone without network and a hidden tab hold one too. Only who says so has seen the end (`saw`). */
+  private unlessSeen({ userId, conversationId }: ChatRun, event: NoticeEvent): void {
+    this.saw(conversationId);
+    const timer = setTimeout(() => {
+      this.unconfirmed.delete(conversationId);
+      void this.tell(userId, conversationId, event);
+    }, SEEN_MS);
+    timer.unref();
+    this.unconfirmed.set(conversationId, timer);
+  }
+  /** The user has the conversation before them, so nobody needs to be told. The caller checked that it is theirs. */
+  saw(conversationId: string): void {
+    clearTimeout(this.unconfirmed.get(conversationId));
+    this.unconfirmed.delete(conversationId);
+  }
   /** To the user's own browsers and phones, when nobody was looking. Only the title: it shows on a locked screen. */
   private async tell(userId: number, conversationId: string, event: NoticeEvent): Promise<void> {
     try {
-      if (this.store.isTemporary(conversationId)) return;
+      if (this.store.isTemporary(conversationId) || !this.store.allowed(userId)) return;
       const notice = { title: (await this.store.head(userId, conversationId)).title, body: NOTICES[event], event, conversation_id: conversationId };
       await Promise.all([this.push.notify(userId, notice), this.phones.notify(userId, notice)]);
     } catch (error) {

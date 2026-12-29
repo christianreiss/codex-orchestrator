@@ -210,11 +210,13 @@ server. It is one and the same chat: a conversation begun on one side goes on at
   one), the model with its effort, the microphone, and Send, which is Stop while an answer runs and Talk while the field is
   empty. Only what is not the rule shows itself beside the plus: research and fleet admin, each off with a tap.
 - **Answers arrive live** (`GET /chat/runs/{id}/events`) and are picked up after the last event when the connection was lost.
-  A stream is held only while the conversation is on the screen; then nobody is told by push. The list follows the answer
-  while the reader is at its end.
+  A stream is held only while the conversation is on the screen. An answer that ended there is confirmed (`…/seen`), and then
+  nobody is told by push. The list follows the answer while the reader is at its end.
 - **Everything the model did** stands in the answer as on the console: thinking, searches with sources, tools and programs as
   quiet lines that open, research with its questions, files and documents as cards. A card that wants something done waits
   for a tap; a dangerous change wants its name typed. The server decides, also when somebody was faster elsewhere.
+- **Pages a model wrote** are shown in a WebView without storage, network and access to the app (`IsolatedPreview`): under the
+  server's policy, with WebRTC removed in every frame before the page's first script, because no policy covers it.
 - **Edit** puts a question back into the field and asks it anew, which makes a second branch; the arrows under a message
   switch between them. **Ask again** answers anew, with the same model or another one.
 - **Sending is safe to repeat:** the ids of a message are made once, so a send whose answer was lost goes again under them.
@@ -230,8 +232,8 @@ server. It is one and the same chat: a conversation begun on one side goes on at
 - **"Share" of other apps** offers Iris Chat: text, links and files become the draft of a new conversation. Nothing is sent by
   itself. Holding the launcher icon offers "New chat".
 - **Push** (`kind: "chat"`, protocol 6, channel "Iris Chat"): an answer or a research is ready, could not be finished, or an
-  agent wrote, and nobody was looking. It names the conversation, never a word of the answer, and on a locked screen not even
-  that. It goes when the conversation is opened.
+  agent wrote, and nobody was looking. It names the conversation, and until that has its name it shows the beginning of the
+  question; never a word of the answer, and on a locked screen neither. It goes when the conversation is opened.
 - **On the console only:** importing the chats of claude.ai or ChatGPT, sharing a project with agents, the module's switches.
   Formulas are shown as they were written, not set.
 

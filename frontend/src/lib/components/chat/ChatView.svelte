@@ -113,9 +113,12 @@
     });
   });
 
+  /** The conversation whose answer came to its end here and was not reported as seen yet. */
+  let ended = $state<string | null>(null);
   function finish(at: string, message: Message) {
     qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => old && ({ ...old, run: null, messages: old.messages.map((m) => (m.id === message.id ? message : m)) }));
     announce = message.status === "complete" ? "Answer finished" : "Answer ended";
+    ended = at;
     // A research hands its report over with the finished answer.
     offer(at, qc.getQueryData<ConversationDetail>(chatKeys.conversation(at))?.messages ?? [], message.id);
     void qc.invalidateQueries({ queryKey: chatKeys.all });
@@ -177,6 +180,13 @@
       })
       // Refused or unreachable: the next look or the next change tries again.
       .catch(() => setTimeout(() => (telling = false), 10_000));
+  });
+
+  /** An answer that ended on the screen: said at once, or the server tells the user's other devices. */
+  $effect(() => {
+    if (!ended || ended !== id || !unread.looking) return;
+    ended = null;
+    void chatApi.seen(id).catch(() => {});
   });
 
   // --- who answers -------------------------------------------------------

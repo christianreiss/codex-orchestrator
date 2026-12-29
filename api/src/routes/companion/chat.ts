@@ -39,6 +39,7 @@ export const APP_CHAT_ROUTES: ReadonlySet<string> = new Set([
 
 export interface AppCaller {
   userId: number;
+  deviceId: string;
   /** Until when the pairing holds, in milliseconds; NaN once it is gone. */
   until(): number;
 }
@@ -57,6 +58,7 @@ export function appDoor(ctx: RouteContext): preHandlerAsyncHookHandler {
     const { state } = ownerRuntimeFor(ctx.db);
     callers.set(req, {
       userId: user.id,
+      deviceId: device.id,
       until: () => {
         const row = state.snapshot().table('companionDevices').get(device.id);
         return row && !row.revokedAt ? Date.parse(row.expiresAt) : NaN;

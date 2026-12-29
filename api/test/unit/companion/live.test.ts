@@ -5,6 +5,7 @@ import {
   OWNED_TABLE_SCOPES,
   ScopeRevisions,
   daemonSessionAliases,
+  chatChanges,
   ownedScopeChanges,
   portalEventsAdvanced,
   presenceScopes,
@@ -540,6 +541,30 @@ describe('owner table -> companion scope map (S1.1)', () => {
     expect(transition((d) => d.upsert('versions', setting('claude_engine_disabled', '1') as never))).toEqual(['me', 'quotas']);
     expect(transition((d) => d.upsert('versions', setting('insecure_fleet_window_until', '2026') as never))).toEqual(['approvals', 'me']);
     expect(transition((d) => d.upsert('versions', setting('agent_portal_enabled', '1') as never))).toEqual(['me']);
+  });
+  it('names the conversations of Iris Chat that changed, each only to its user', () => {
+    const chat = (id: string, userId: number, more = {}) => ({ id, userId, unread: 0, pinned: 0, ...more });
+    const state = new OwnerStateStore(
+      new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
+        chatConversations: [chat('a', 1), chat('b', 2), chat('c', 1)], chatProjects: [{ id: 'p', userId: 1 }],
+      } as unknown as StateSeed),
+    );
+    const step = (mutate: (draft: ReturnType<OwnerStateStore['begin']>) => void) => {
+      const before = state.snapshot(), draft = state.begin();
+      let told: Map<number, Set<string>> | undefined;
+      const stop = state.subscribe((next, _persistence, changes) => { told = chatChanges(before, next, changes); });
+      mutate(draft);
+      state.publish(draft.seal({ ...state.revision(), sequence: state.revision().sequence + 1n }));
+      stop();
+      // The same without the list of changes.
+      expect(chatChanges(before, state.snapshot())).toEqual(told);
+      return Object.fromEntries([...told!].map(([user, ids]) => [user, [...ids].sort()]));
+    };
+    expect(step((d) => { d.upsert('chatConversations', chat('a', 1, { unread: 1 }) as never); d.upsert('chatConversations', chat('b', 2, { pinned: 1 }) as never); })).toEqual({ 1: ['a'], 2: ['b'] });
+    expect(step((d) => { d.remove('chatConversations', 'c' as never); d.upsert('chatConversations', chat('d', 1) as never); })).toEqual({ 1: ['c', 'd'] });
+    // A project is no conversation: the list is read again, no page.
+    expect(step((d) => d.upsert('chatProjects', { id: 'p', userId: 1, name: 'x' } as never))).toEqual({ 1: [] });
+    expect(step((d) => d.upsert('versions', { name: 'x', version: '1', updatedAt: device.createdAt } as never))).toEqual({});
   });
   it('attributes a portal event head advance to the sessions whose cursor moved', () => {
     const a = randomUUID(),

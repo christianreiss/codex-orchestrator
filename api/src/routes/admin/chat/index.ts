@@ -44,7 +44,7 @@ import { zip } from '../../../services/chat/zip.js';
 import { upcoming } from '../../../services/chat/tasks.js';
 import { PRODUCT_NAME } from '../../../util/product.js';
 import { SettingsService } from '../../../services/settings.js';
-import { sameOrigin, whileSignedIn, whileValid } from '../../../ws/guard.js';
+import { sameOrigin, whileSignedIn, whileThere, whileValid } from '../../../ws/guard.js';
 import { registerWebsocketTransport } from '../../../ws/transport.js';
 import { appCaller, appDoor, mirrorChatForApp } from '../../companion/chat.js';
 
@@ -60,7 +60,7 @@ const id = (req: FastifyRequest) => parse(idSchema, req.params).id;
 const IMPORT_BYTES = 40 * 1024 * 1024;
 /** Microphones and loudspeakers of one user at the same time. */
 const MAX_TALKS = 3;
-/** Open live answers of one user, over all tabs. */
+/** Open live answers of one user over all tabs, and of each paired device. */
 const MAX_STREAMS = 12;
 
 export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteContext): Promise<void> {
@@ -242,11 +242,12 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
 
   app.post('/admin/chat/conversations/:id/seen', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     await store.seen(user(req), id(req));
+    chat.saw(id(req));
     return ok({ seen: true });
   });
   app.post('/admin/chat/actions/:id/decision', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const { approve, confirm_text } = parse(decisionSchema, req.body);
-    return ok(await chat.decide(user(req), id(req), approve, confirm_text));
+    return ok(await chat.decide(user(req), id(req), approve, confirm_text, appCaller(req)?.deviceId));
   });
 
   app.post('/admin/chat/runs/:id/stop', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
@@ -254,20 +255,23 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     if (run) await chat.stop(run);
     return ok({ stopped: true });
   });
-  const perUser = new Map<number, number>();
+  const open = new Map<number | string, number>();
+  /** The stream each device holds of an answer. When it asks again, the old one is dead, and nothing else would say so. */
+  const onDevice = new Map<string, () => void>();
   app.get('/admin/chat/runs/:id/events', { preHandler: [app.requireAdmin, enabled] }, async (req, reply) => {
-    const userId = user(req), runId = id(req), sessionId = req.admin?.session.id;
+    const userId = user(req), runId = id(req), sessionId = req.admin?.session.id, device = appCaller(req);
     /** Until when the login that asks holds: the app's pairing or the console's session. */
-    const until = appCaller(req)?.until ?? (() => Date.parse(store.owner.state.snapshot().table('adminSessions').get(sessionId!)?.expiresAt ?? ''));
-    const open = perUser.get(userId) ?? 0;
-    if (open >= MAX_STREAMS) throw new ApiError('Too many open chat tabs', { status: 429 });
+    const until = device?.until ?? (() => Date.parse(store.owner.state.snapshot().table('adminSessions').get(sessionId!)?.expiresAt ?? ''));
+    const holder = device?.deviceId ?? userId, again = device && `${device.deviceId}:${runId}`;
+    if (again) onDevice.get(again)?.();
+    if ((open.get(holder) ?? 0) >= MAX_STREAMS) throw new ApiError('Too many open chat tabs', { status: 429 });
     const run = store.ownRun(userId, runId);
     // An answer that ended before this process started, or a minute ago, is its stored message.
     const stored = run ? null : await store.message(userId, runId);
     const live = chat.live.get(runId) ?? (run ? chat.live.open(runId) : undefined);
     if (!live && !stored) throw new NotFoundError('Answer not found');
     const after = Number(req.headers['last-event-id'] ?? 0) || 0;
-    perUser.set(userId, open + 1);
+    open.set(holder, (open.get(holder) ?? 0) + 1);
     reply.hijack();
     reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
     reply.raw.write('retry: 1000\n\n');
@@ -278,7 +282,10 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
       unfollow();
       clearInterval(keepalive);
       streams.delete(close);
-      perUser.set(userId, Math.max(0, (perUser.get(userId) ?? 1) - 1));
+      if (again && onDevice.get(again) === close) onDevice.delete(again);
+      const left = (open.get(holder) ?? 1) - 1;
+      if (left > 0) open.set(holder, left);
+      else open.delete(holder);
       reply.raw.end();
     };
     const write = (text: string) => {
@@ -295,6 +302,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     const keepalive = setInterval(() => write(': keepalive\n\n'), 15_000);
     keepalive.unref();
     streams.add(close);
+    if (again) onDevice.set(again, close);
     reply.raw.once('close', close);
     if (live) {
       unfollow = live.follow(after, send);
@@ -311,6 +319,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     const end = (code = 1000, reason = '') => {
       if (closed) return;
       closed = true;
+      unping();
       unwatch?.();
       streams.delete(end);
       talks.set(userId, Math.max(0, (talks.get(userId) ?? 1) - 1));
@@ -321,6 +330,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
       if (!(error instanceof ApiError)) req.log.error({ err: error }, 'chat voice failed');
       end(4003, error instanceof ApiError ? error.code : 'voice_failed');
     };
+    const unping = whileThere(socket, () => end());
     talks.set(userId, (talks.get(userId) ?? 0) + 1);
     streams.add(end);
     socket.on('close', () => end());

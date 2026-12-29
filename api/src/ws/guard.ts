@@ -3,6 +3,7 @@
  * cookies from any page, and a socket outlives the request that was checked.
  */
 import type { FastifyRequest } from 'fastify';
+import type { WebSocket } from 'ws';
 import { resolveOwnerAdmin } from '../control-plane/state/admission.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { RouteContext } from '../routes/index.js';
@@ -63,4 +64,28 @@ export function whileValid(ctx: Pick<RouteContext, 'db'>, until: () => number, e
   if (!check()) return null;
   unsubscribe = runtime.state.subscribe(() => void check());
   return stop;
+}
+
+const PING_MS = 10_000;
+/**
+ * A phone that loses its network closes nothing, and TCP takes a quarter of an hour to notice. Whoever sends nothing and
+ * does not answer a ping before the next one is gone: `end` is called and the socket cut. The returned function stops it.
+ */
+export function whileThere(socket: Pick<WebSocket, 'ping' | 'terminate' | 'on'>, end: () => void): () => void {
+  let there = true;
+  const heard = () => { there = true; };
+  socket.on('pong', heard);
+  socket.on('message', heard);
+  const timer = setInterval(() => {
+    if (there) {
+      there = false;
+      try { socket.ping(); } catch { /* closing already */ }
+      return;
+    }
+    clearInterval(timer);
+    end();
+    socket.terminate();
+  }, PING_MS);
+  timer.unref();
+  return () => clearInterval(timer);
 }
