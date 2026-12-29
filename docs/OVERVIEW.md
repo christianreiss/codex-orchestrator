@@ -228,8 +228,9 @@ sessions switch accounts live, at once and also mid-turn (the wrapper rewrites t
 login and Claude Code re-reads it before every model request; a request in flight finishes on the old
 one); a wrapper without mid-turn switching waits for a turn boundary, which the server can make
 by pausing a scope's sessions at their hooks (policy `pause`, off by default); quota warnings and
-`quota_get` name the other accounts and only advise pausing when the whole pool is at
-its limit. See `docs/interface-api.md` → *Claude multiple accounts and live switching*.
+`quota_get` give the same pool advice: what moves the session, or why no other account can
+take it. They only advise pausing in that second case.
+See `docs/interface-api.md` → *Claude multiple accounts and live switching*.
 A new `clx run` can repair a stale local account ID while another session is open by
 confirming that Claude already holds the exact credentials for the assigned account.
 A host that loses a refresh race to another host of the same account (Claude Code blanks
