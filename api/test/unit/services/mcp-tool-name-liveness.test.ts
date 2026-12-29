@@ -8,6 +8,7 @@ import { renderManagedAgentFeatures } from '../../../src/services/managed-agents
 import { buildManagedWatchdogSkill } from '../../../src/services/managed-watchdog-skill.js';
 import { buildManagedWakeCronSkill } from '../../../src/services/managed-wake-cron-skill.js';
 import { managedSkillManagerManifest } from '../../../src/services/managed-skill-manager.js';
+import { guidanceProfile, renderGuidanceProfile } from '../../../src/services/guidance/profiles.js';
 import { AGENT_MESSAGING_TOOLS } from '../../../src/services/agent-messaging-tool-names.js';
 import { MANAGED_BLOCK_UNNAMED_TOOLS } from '../../helpers/unnamed-tools.js';
 import { CURATION_TOOLS } from '../../../src/services/client-config.js';
@@ -76,10 +77,8 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   room_id: 'Shared room and attachment context field, not a tool.',
   client_request_id: 'stable retry UUID argument of resource_claim_acquire and other writes, not a tool.',
   author_role: 'agent_chat_read event field the server stamps "owner" for the fleet owner, not a tool.',
-  delivery_class: 'Explicit queue routing argument.',
   task_result: 'Explicit outcome argument on agent_reply for accepted work.',
   allow_implicit_invocation: 'skill_list listing field gating implicit Skill use, not a tool.',
-  coalesce_key: 'Explicit pending event stream key.',
   answer_mode: 'Operator question answer mode argument, not a tool.',
   notice_id: 'Stable classified attention identifier, not a tool.',
   request_id: 'Stable argument for planned reboot idempotency, not a tool name.',
@@ -88,13 +87,11 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   presence_notice: 'informational session-bound bus message kind, not a tool',
  task_key: 'stable watchdog task identity',
  duration_seconds: 'bounded watchdog lifetime',
-  git_director_worktree_ambiguous: "error code requiring explicit registration to repair duplicate clone mappings, not a tool",
  max_recovery_attempts: 'optional recovery budget argument',
  task_result_status: 'domain outcome metadata field',
  adapter_upgrade_required: 'queued delivery reason when its adapter lacks contract v2',
 
   next_cursor: 'schedule_list pagination response field, not a tool',
-  wait_seconds: 'advisor_status argument that waits for the answer, not a tool',
   // The board write contract #coco teaches (card #3): arguments, answer fields and error codes.
   cursor_expired: 'board_changes_since error code that asks for a fresh sync, not a tool',
   lease_id: 'the lease proof field board_claim_acquire returns, not a tool',
@@ -118,8 +115,6 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   client_message_id: 'the stable publication retry identity, not a tool',
   changed_paths:
     'the git_merge_request argument carrying `git diff --name-only base...head`, not a tool',
-  worktree_path:
-    'the caller-identity argument shared by git_register and project_card_claim, not a tool',
   ttl_seconds: 'the required expiry argument of transfer_put, not a tool',
   expires_at: 'the deadline a transfer_put reply carries back, not a tool',
   content_sha256: 'the checksum on a transfer_get reply that lets a peer verify the bytes, not a tool',
@@ -127,11 +122,8 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   depends_on: 'the card ordering argument of project_card_create/_update, not a tool',
   card_id: 'the card argument of the project_changelog_* tools, not a tool',
   board_template: 'the lane set project_create provisions the board with, not a tool',
-  receiver_unavailable:
-    'the status agent_listen returns when the native receiver is down, so a model does not yield on a dead line, not a tool',
   schedule_host_not_persistent:
     'the refusal code for a persistent schedule on a non-persistent host, not a tool',
-  report_url: 'the workflow run report link the Workflows section tells agents to return, not a tool',
 };
 
 interface Mention {
@@ -280,7 +272,9 @@ describe('mcp tool names in managed agent-facing content', () => {
   });
 
   it('keeps the unnamed-tool exemptions honest', () => {
-    const found = new Set(mentions.map((mention) => mention.name));
+    // Against the document production serves, where the messaging Skill carries its family's text:
+    // CONTENT above renders that family inline, the wording of a host without Skills.
+    const found = new Set([...renderGuidanceProfile(ENGINE_CODEX, guidanceProfile('all-on')).matchAll(IDENTIFIER)].map((match) => match[0]));
     for (const [tool, reason] of Object.entries(MANAGED_BLOCK_UNNAMED_TOOLS)) {
       expect(AGENT_MESSAGING_TOOLS as readonly string[], `${tool} is not served`).toContain(tool);
       expect(found.has(tool), `${tool} is named by the managed block now — drop the exemption`).toBe(false);

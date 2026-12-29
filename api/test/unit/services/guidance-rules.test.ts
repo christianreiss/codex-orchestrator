@@ -99,9 +99,14 @@ describe('guidance rule registry', () => {
   // from both places; this test fails instead.
   it('trimmed: every rule the core left to a tool description or wrapper prompt still stands there', () => {
     const trimmed = GUIDANCE_RULES.filter((rule) => rule.place?.startsWith('source:'));
-    expect(trimmed.map((rule) => rule.id).sort()).toEqual(
-      ['ADV-FIELDS', 'ADV-FOLLOWUP', 'ADV-MODELS', 'AM-LISTEN', 'AM-LISTEN-AUTO', 'AM-NOACK', 'SEC-HANDLING', 'SEC-PASSVALUE'],
-    );
+    expect(trimmed.map((rule) => rule.id).sort()).toEqual([
+      'ADV-CLOSE', 'ADV-CONTEXT', 'ADV-FIELDS', 'ADV-FOLLOWUP', 'ADV-MODELS', 'ADV-QUESTION', 'ADV-WAIT',
+      'AM-COORD', 'AM-DEAD', 'AM-HELDWORK', 'AM-IMMEDIATE', 'AM-INFORMATIONAL', 'AM-INFORMATIONAL-MCP', 'AM-LISTEN',
+      'AM-LISTEN-AUTO', 'AM-NOACK', 'AM-NOREPLY-NOTICE', 'AM-NOREPLY-PUB', 'AM-PORTAL', 'AM-PORTAL-KIMI', 'AM-PROGRESS',
+      'AM-REPLYONLY', 'AM-RESULTLESS', 'FB-FIELDS', 'FB-FIX', 'FB-UNTRUSTED', 'GD-ADVANCED', 'GD-AMBIGUOUS',
+      'GD-KEEPALIVE', 'GD-MERGE', 'GD-VERIFY', 'K-GATE', 'PL-COORDINATE', 'PL-DATA', 'PL-REVIEW', 'PL-WRITES',
+      'PRJ-SLOP-FIX', 'PRJ-SLOP-FLOW', 'SEC-HANDLING', 'SEC-PASSVALUE',
+    ]);
     for (const rule of trimmed) {
       const source = readFileSync(new URL(`../../../../${rule.place!.slice('source:'.length)}`, import.meta.url), 'utf8');
       expect(norm(source).includes(norm(rule.text)), `${rule.id}: ${rule.place} lacks ${rule.text}`).toBe(true);
@@ -109,6 +114,19 @@ describe('guidance rule registry', () => {
         if (rule.released !== undefined) expect(norm(current.get(engine)!).includes(norm(rule.released)), `${rule.id}/${engine} still in the core`).toBe(false);
       }
     }
+  });
+
+  // A Skill can carry a rule only where Skills are served. The renderer keeps such a sentence inline
+  // everywhere else, so a host without Skills loses none of them (guidance M3, feedback b7c4c3fb).
+  it.each(GUIDANCE_ENGINES)('inline: without served Skills the %s document itself carries what the Skills would', (engine) => {
+    const allOn = guidanceProfile('all-on');
+    const body = norm(renderGuidanceProfile(engine, { ...allOn, switches: { ...allOn.switches, skills: false } }));
+    const moved = GUIDANCE_RULES.filter((rule) => ['skill:messaging', 'skill:claims', 'skill:workflows'].includes(rule.place ?? ''));
+    expect(moved.length).toBeGreaterThan(40);
+    const lost = moved.filter((rule) => ![rule.skillText, rule.released].some((text) => text !== undefined && body.includes(norm(text))));
+    expect(lost.map((rule) => rule.id)).toEqual([]);
+    expect(body).not.toContain('`#messaging`');
+    expect(body).not.toContain('`#claims`');
   });
 
   it('forward: every scenario names known rules only', () => {

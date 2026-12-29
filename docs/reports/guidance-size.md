@@ -13,30 +13,30 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 
 | Profile | Production | Engine | Bytes | Tokens | Ceiling | Slack |
 | --- | --- | --- | --- | --- | --- | --- |
-| `fleet` | yes | codex | 31,394 | ~8,721 | 31,400 | 6 |
-| `fleet` | yes | claude | 31,289 | ~8,691 | 31,300 | 11 |
-| `fleet` | yes | grok | 30,896 | ~8,582 | 30,900 | 4 |
-| `fleet` | yes | kimi | 30,819 | ~8,561 | 30,900 | 81 |
-| `fleet-vip` | yes | codex | 32,157 | ~8,933 | 32,200 | 43 |
-| `fleet-vip` | yes | claude | 32,052 | ~8,903 | 32,100 | 48 |
-| `fleet-vip` | yes | grok | 31,659 | ~8,794 | 31,700 | 41 |
-| `fleet-vip` | yes | kimi | 31,582 | ~8,773 | 31,600 | 18 |
-| `all-on` | no | codex | 33,825 | ~9,396 | 33,900 | 75 |
-| `all-on` | no | claude | 33,720 | ~9,367 | 33,800 | 80 |
-| `all-on` | no | grok | 33,327 | ~9,258 | 33,400 | 73 |
-| `all-on` | no | kimi | 33,250 | ~9,236 | 33,300 | 50 |
-| `all-on-standard` | no | codex | 34,698 | ~9,638 | 34,700 | 2 |
-| `all-on-standard` | no | claude | 34,593 | ~9,609 | 34,600 | 7 |
-| `all-on-standard` | no | grok | 34,200 | ~9,500 | 34,200 | 0 |
-| `all-on-standard` | no | kimi | 34,123 | ~9,479 | 34,200 | 77 |
-| `messaging-off` | no | codex | 23,618 | ~6,561 |  |  |
-| `messaging-off` | no | claude | 23,513 | ~6,531 |  |  |
-| `messaging-off` | no | grok | 23,120 | ~6,422 |  |  |
-| `messaging-off` | no | kimi | 23,043 | ~6,401 |  |  |
-| `plain` | no | codex | 28,839 | ~8,011 |  |  |
-| `plain` | no | claude | 28,734 | ~7,982 |  |  |
-| `plain` | no | grok | 28,341 | ~7,873 |  |  |
-| `plain` | no | kimi | 28,264 | ~7,851 |  |  |
+| `fleet` | yes | codex | 26,829 | ~7,453 | 26,900 | 71 |
+| `fleet` | yes | claude | 26,724 | ~7,423 | 26,800 | 76 |
+| `fleet` | yes | grok | 26,331 | ~7,314 | 26,400 | 69 |
+| `fleet` | yes | kimi | 26,254 | ~7,293 | 26,300 | 46 |
+| `fleet-vip` | yes | codex | 26,932 | ~7,481 | 27,000 | 68 |
+| `fleet-vip` | yes | claude | 26,827 | ~7,452 | 26,900 | 73 |
+| `fleet-vip` | yes | grok | 26,434 | ~7,343 | 26,500 | 66 |
+| `fleet-vip` | yes | kimi | 26,357 | ~7,321 | 26,400 | 43 |
+| `all-on` | no | codex | 28,329 | ~7,869 | 28,400 | 71 |
+| `all-on` | no | claude | 28,224 | ~7,840 | 28,300 | 76 |
+| `all-on` | no | grok | 27,831 | ~7,731 | 27,900 | 69 |
+| `all-on` | no | kimi | 27,754 | ~7,709 | 27,800 | 46 |
+| `all-on-standard` | no | codex | 29,202 | ~8,112 | 29,300 | 98 |
+| `all-on-standard` | no | claude | 29,097 | ~8,083 | 29,200 | 103 |
+| `all-on-standard` | no | grok | 28,704 | ~7,973 | 28,800 | 96 |
+| `all-on-standard` | no | kimi | 28,627 | ~7,952 | 28,700 | 73 |
+| `messaging-off` | no | codex | 21,631 | ~6,009 |  |  |
+| `messaging-off` | no | claude | 21,526 | ~5,979 |  |  |
+| `messaging-off` | no | grok | 21,133 | ~5,870 |  |  |
+| `messaging-off` | no | kimi | 21,056 | ~5,849 |  |  |
+| `plain` | no | codex | 25,267 | ~7,019 |  |  |
+| `plain` | no | claude | 25,162 | ~6,989 |  |  |
+| `plain` | no | grok | 24,769 | ~6,880 |  |  |
+| `plain` | no | kimi | 24,692 | ~6,859 |  |  |
 | `solo` | no | codex | 16,369 | ~4,547 |  |  |
 | `solo` | no | claude | 16,264 | ~4,518 |  |  |
 | `solo` | no | grok | 15,871 | ~4,409 |  |  |
@@ -45,10 +45,10 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | `floor` | no | claude | 9,896 | ~2,749 |  |  |
 | `floor` | no | grok | 9,879 | ~2,744 |  |  |
 | `floor` | no | kimi | 9,890 | ~2,747 |  |  |
-| `no-skills` | no | codex | 32,053 | ~8,904 |  |  |
-| `no-skills` | no | claude | 31,937 | ~8,871 |  |  |
-| `no-skills` | no | grok | 31,805 | ~8,835 |  |  |
-| `no-skills` | no | kimi | 31,720 | ~8,811 |  |  |
+| `no-skills` | no | codex | 29,590 | ~8,219 |  |  |
+| `no-skills` | no | claude | 29,474 | ~8,187 |  |  |
+| `no-skills` | no | grok | 29,342 | ~8,151 |  |  |
+| `no-skills` | no | kimi | 29,257 | ~8,127 |  |  |
 
 - `fleet`: Production host: every stored switch on, not VIP.
 - `fleet-vip`: Production VIP host: adds System Spawn.
@@ -83,28 +83,28 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | Midnight Rule 🧃🧯 | 280 | 280 | 280 | 280 |
 | Skills | 1,277 | 1,288 | 1,027 | 1,035 |
 | Memory | 2,688 | 2,698 | 2,668 | 2,572 |
-| Projects / CoCo | 856 | 856 | 856 | 856 |
+| Projects / CoCo | 647 | 647 | 647 | 647 |
 | Secrets | 739 | 739 | 739 | 739 |
 | API keys in chat | 523 | 523 | 523 | 523 |
 | Quotas | 343 | 343 | 343 | 343 |
-| Agent Messaging | 4,976 | 4,976 | 4,976 | 4,976 |
+| Agent Messaging | 3,027 | 3,027 | 3,027 | 3,027 |
 | Shared Chat Rooms | 402 | 402 | 402 | 402 |
-| Scope Coordination | 1,120 | 1,120 | 1,120 | 1,120 |
-| Git Director | 3,053 | 3,053 | 3,053 | 3,053 |
-| File Transfer | 1,088 | 1,088 | 1,088 | 1,088 |
+| Scope Coordination | 886 | 886 | 886 | 886 |
+| Git Director | 2,567 | 2,567 | 2,567 | 2,567 |
+| File Transfer | 185 | 185 | 185 | 185 |
 | Git commit messages | 587 | 588 | 586 | 591 |
-| Orchestrator Feedback | 764 | 764 | 764 | 764 |
+| Orchestrator Feedback | 375 | 375 | 375 | 375 |
 | Model Class Check | 2,278 | 2,133 | 2,118 | 2,124 |
 | Subagent Model Selection | 911 | 929 | 844 | 844 |
-| Fleet Advisor | 473 | 473 | 473 | 473 |
-| Workflows | 495 | 495 | 495 | 495 |
-| **Total** | 31,394 | 31,289 | 30,896 | 30,819 |
+| Fleet Advisor | 241 | 241 | 241 | 241 |
+| Workflows | 332 | 332 | 332 | 332 |
+| **Total** | 26,829 | 26,724 | 26,331 | 26,254 |
 
 ## Posture and module variants, profile `fleet`, Claude
 
 | Posture | All ten modules | Default modules |
 | --- | --- | --- |
-| contained | 31,476 | 31,056 |
-| standard | 32,162 | 31,742 |
-| trusted | 32,365 | 31,945 |
-| unrestricted | 31,289 | 30,869 |
+| contained | 26,911 | 26,491 |
+| standard | 27,597 | 27,177 |
+| trusted | 27,800 | 27,380 |
+| unrestricted | 26,724 | 26,304 |

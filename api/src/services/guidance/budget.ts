@@ -83,12 +83,20 @@
  * 2026-12-29: +100 B, on Claude 200 B in `all-on` and on Kimi 200 B in `fleet`, for the two sentences that `call_start`
  * rings the operator's phone when something burns (rule AM-CALL, operator decision). Core because the moment it is meant
  * for passes no tool that could tell the agent of it. Served only while calls are on and a phone can be called.
+ * 2026-12-29: every ceiling lowered by 4,500–5,500 B (feedback b7c4c3fb, operator request): the situational parts left
+ * by the M3/M4 technique. To `#messaging`: finding a peer, `group:all`, a missing transcript, System Spawn, File
+ * Transfer. To `#claims`: the target of a lab VM claim, the 24-hour release. To the tool description, refusal, answer
+ * or delivery prompt that states it at the moment of use (rules with `place: 'source:…'`): reception, Portal answers,
+ * progress and questions on held work, the slop job steps, feedback fields and fixing, how to use the advisor, four Plans
+ * sentences, the sentence on the Skill gate, and how to merge, which every granted lease now answers as `next_step`.
+ * What stayed although it looks movable has no tool call before it, or a delivery that some engine gets without the
+ * prompt (AM-DIGEST on Kimi). fleet/claude 31,289 → 26,724 B.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 31_400, claude: 31_300, grok: 30_900, kimi: 30_900 },
-  'fleet-vip': { codex: 32_200, claude: 32_100, grok: 31_700, kimi: 31_600 },
-  'all-on': { codex: 33_900, claude: 33_800, grok: 33_400, kimi: 33_300 },
-  'all-on-standard': { codex: 34_700, claude: 34_600, grok: 34_200, kimi: 34_200 },
+  fleet: { codex: 26_900, claude: 26_800, grok: 26_400, kimi: 26_300 },
+  'fleet-vip': { codex: 27_000, claude: 26_900, grok: 26_500, kimi: 26_400 },
+  'all-on': { codex: 28_400, claude: 28_300, grok: 27_900, kimi: 27_800 },
+  'all-on-standard': { codex: 29_300, claude: 29_200, grok: 28_800, kimi: 28_700 },
 };
