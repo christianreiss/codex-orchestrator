@@ -2,6 +2,7 @@ import { mutateOwnerState, type OwnerMutationContext, type OwnerRuntime } from '
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { requireOwnedMessaging, ownedAddress } from '../../control-plane/state/messaging.js';
 import { nowIso } from '../../util/timestamp.js';
+import type { Cancellation } from './owned-cancel.js';
 import { NotFoundError } from '../../http/errors.js';
 import { AGENT_MESSAGING_DEFAULT_TTL_SECONDS } from './constants.js';
 import { z } from 'zod';
@@ -36,14 +37,16 @@ export const unknownTaskResult: TaskResult = {
 export function taskNotAcceptedError(
   message: Pick<AgentBusMessage, 'status' | 'cancelRequestedAt'>,
   fallback: string,
-  cancelReason?: string | null,
+  cancellation?: Cancellation,
 ): ConflictError {
-  if (message.cancelRequestedAt)
+  if (message.cancelRequestedAt) {
+    const reason = cancellation?.fields.cancel_reason;
     return new ConflictError(
-      `Work was canceled (state: ${message.status}). ${cancelReason ? `Cancellation reason: ${cancelReason}. ` : ''}Do not continue, reaccept or rerun this work.`,
+      `Work was ${cancellation?.phrase ?? 'canceled'} (state: ${message.status}). ${reason ? `Cancellation reason: ${reason}. ` : ''}Do not continue, reaccept or rerun this work. This call stored nothing and delivered nothing.`,
       'agent_task_result_canceled',
-      { state: message.status, cancel_reason: cancelReason ?? null },
+      { state: message.status, cancel_reason: null, ...cancellation?.fields },
     );
+  }
   return new ConflictError(
     message.status === 'ambiguous'
       ? 'Work is ambiguous and cannot accept progress or a new result. Read agent_message_get, then report measured outcome and evidence to the original requester with agent_send (or to the operator if unavailable). The original request stays ambiguous; do not reaccept or rerun it. See docs/interface-api.md#reconciling-ambiguous-work.'

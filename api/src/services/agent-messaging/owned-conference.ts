@@ -999,6 +999,7 @@ export class OwnedConferences {
           if (row.member.conversationId) {
             const canceled = stageCancelOwnedConversation(
               ctx,
+              { runtime: this.runtime, keyring: this.keyring },
               row.member.conversationId,
               `agent:${address.id}`,
               reason,

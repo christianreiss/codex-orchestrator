@@ -344,7 +344,7 @@ export class AgentMessagingService {
     const addressId = authenticated.session.agentBusAddressId;
     if (!addressId) throw new ConflictError('Agent session has no messaging address', 'agent_messaging_address_missing');
     const id = normalizeUuid(conversationId, 'conversation_id');
-    const owner=ownerRuntimeFor(this.db); return await cancelOwnedConversation(owner,id,`agent:${addressId}`,reason??'Canceled by participant',{sessionId,token:bridgeToken}) as Record<string,unknown>;
+    const owner=ownerRuntimeFor(this.db); return await cancelOwnedConversation(owner,this.keyring,id,`agent:${addressId}`,reason??'Canceled by participant',{sessionId,token:bridgeToken}) as Record<string,unknown>;
   }
 
   /** `onBlocked` receives why an explicit (`message_id`) claim found nothing, when that can be named. */
@@ -642,7 +642,7 @@ export class AgentMessagingService {
     return await mutateOwnerState(owner,{kind:'messaging.conversation.cancel',payload:{conversationId,canceledBy,reason},authorize(snapshot){
       requireOwnedMessaging(snapshot);
       if(participantAddressId&&participantSessionId){const address=ownedAddress(snapshot,participantAddressId),session=snapshot.sessions.get(participantSessionId),conversation=snapshot.table('agentBusConversations').get(conversationId);if(!session||session.endedAt||address.currentSessionId!==session.id||address.bindingGeneration!==session.bindingGeneration||!conversation||!conversationIncludes(conversation,address.id))throw new NotFoundError('Conversation not found','agent_messaging_conversation_not_found');}
-    },prepare:ctx=>JSON.parse(JSON.stringify(stageCancelOwnedConversation(ctx,conversationId,canceledBy,reason,nowIso())))}) as Record<string,unknown>;
+    },prepare:ctx=>JSON.parse(JSON.stringify(stageCancelOwnedConversation(ctx,{runtime:owner,keyring:this.keyring},conversationId,canceledBy,reason,nowIso())))}) as Record<string,unknown>;
   }
 
   async authenticateBridge(sessionId: string, rawToken: string, allowEnded = false): Promise<{ session: AgentSession; host: MessagingHost }> {

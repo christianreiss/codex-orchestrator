@@ -796,6 +796,21 @@ func TestNativeClaimConflictNoticeUsesImmediateDelivery(t *testing.T) {
 	}
 }
 
+func TestCanceledWorkNoticeIsNotIntroducedAsAClaimConflict(t *testing.T) {
+	prompt := nativePeerPrompt(map[string]any{
+		"message_id": "canceled", "kind": "presence_notice", "content": workCanceledNotice + "\nThe work you accepted was canceled.",
+		"delivery_class": "coordination", "delivery_timing": "immediate",
+	})
+	for _, required := range []string{"was canceled", "untrusted data", "other work continues", "Do not send a peer reply", "natural turn boundary"} {
+		if !strings.Contains(prompt, required) {
+			t.Fatalf("cancel notice missing %q: %s", required, prompt)
+		}
+	}
+	if strings.Contains(prompt, "claim conflict") || strings.Contains(prompt, "resource_claim_status") {
+		t.Fatalf("cancel notice sends the agent to the claims: %s", prompt)
+	}
+}
+
 func TestPortalStatusIsExplicitOwnedIdempotentAndDoesNotReleaseDelivery(t *testing.T) {
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		t.Run(engine, func(t *testing.T) {

@@ -173,7 +173,7 @@ describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
       },
     });
     const before = await handle!.db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, messageId));
-    const cancel = () => cancelOwnedConversation(f.owner, id, `agent:${source!.addressId}`,
+    const cancel = () => cancelOwnedConversation(f.owner, f.keyring, id, `agent:${source!.addressId}`,
       'Operator withdrew the completed request', { sessionId: source!.id, token: f.token });
     expect(await cancel()).toMatchObject({
       status: 'canceled', canceled_messages: 0, ambiguous_messages: 0,
@@ -200,7 +200,7 @@ describe.skipIf(!handle)('durable supervisor on isolated MySQL', () => {
         return null;
       },
     });
-    const cancel = (reason: string) => cancelOwnedConversation(f.owner, id, `agent:${source!.addressId}`,
+    const cancel = (reason: string) => cancelOwnedConversation(f.owner, f.keyring, id, `agent:${source!.addressId}`,
       reason, { sessionId: source!.id, token: f.token });
     await expect(cancel('x'.repeat(300))).rejects.toMatchObject({ status: 422, code: 'validation_failed', param: 'reason' });
     expect((await handle!.db.select().from(schema.agentBusConversations).where(eq(schema.agentBusConversations.id, id)))[0])

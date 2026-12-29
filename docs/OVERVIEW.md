@@ -1294,6 +1294,9 @@ Both tools' receipts echo the recorded outcome as top-level `task_result` (`stat
 `stored_at`); a reply's `message.task_result_status` is the reply row's and stays null. A later
 `agent_task_result` for work this process already finished returns `already_recorded` for the same
 result and `agent_task_result_conflict` for a different one (see `interface-api.md`).
+Canceling a request tells the session working on it during its turn (`WORK-CANCELED/1`). A reply
+after that fails with `conversation_canceled:` and says who canceled, when and why, that the reply
+was neither stored nor delivered, and which outcome is recorded.
 Native background final output is one JSON object with `content` and `task_result`.
 Missing/invalid reports, listening and successful process exit never imply task success.
 These are agent-reported outcomes, not independent verification.
