@@ -165,12 +165,12 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
                             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                         }
                         Status(ui)
-                        ChatComposer(ui, vm, ComposerActions({ over = Over.Add }, { over = Over.Model }, voice.dictate, voice.talk), focus, Modifier.padding(padding))
+                        ChatComposer(ui, vm, ComposerActions({ over = Over.Add }, { over = Over.Model }, voice.dictate, voice.talk, voice.dictation), focus, Modifier.padding(padding))
                     }
                 }
             }
         }
-        voice.Overlay()
+        voice.Overlay(actions)
         when (val open = over) {
             Over.Add -> AddSheet(ui, vm, media) { over = null }
             Over.Model -> ModelSheet(ui.server?.engines.orEmpty(), ui.selection, vm::select, { over = null })

@@ -66,7 +66,7 @@ class CallActions(
 
 private val FACE = 96.dp
 /** Found without looking, and not wider than two thumbs on a tablet. */
-private val BUTTON = 56.dp
+internal val BUTTON = 56.dp
 private val CONTROLS = 420.dp
 
 /** Who calls, what it is about, what is being said, and the way out. [locked]: only who calls; the rest is not for everybody who sees the device. */
@@ -122,7 +122,7 @@ private fun Words(state: CallState) {
 }
 
 @Composable
-private fun Said(who: String, text: String, tag: String, strong: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(Space.half)) {
+internal fun Said(who: String, text: String, tag: String, strong: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(Space.half)) {
     Text(who, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(text, Modifier.testTag(tag), style = if (strong) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge, color = if (strong) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -156,14 +156,14 @@ private fun Controls(state: CallState, actions: CallActions) {
 
 /** Two buttons side by side, one under the other at large text. */
 @Composable
-private fun Halves(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
+internal fun Halves(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
     val tall = Modifier.heightIn(min = BUTTON)
     if (Layout.largeText) { first(tall.fillMaxWidth()); second(tall.fillMaxWidth()) }
     else Row(horizontalArrangement = Arrangement.spacedBy(Space.s3)) { first(tall.weight(1f)); second(tall.weight(1f)) }
 }
 
 @Composable
-private fun Named(icon: ImageVector, text: String) {
+internal fun Named(icon: ImageVector, text: String) {
     Icon(icon, null, Modifier.padding(end = Space.s2).size(Size.IconSmall))
     Text(text)
 }

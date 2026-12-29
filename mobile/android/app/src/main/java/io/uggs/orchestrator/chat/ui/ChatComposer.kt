@@ -127,6 +127,8 @@ internal class ComposerActions(
     /** Null where nobody can speak: no microphone, no button. */
     val dictate: (() -> Unit)?,
     val talk: (() -> Unit)?,
+    /** What the microphone does right now; null while nobody dictates. */
+    val dictation: Dictation? = null,
 )
 
 /** The writing field: what is attached, the words, and below them what goes with them. */
@@ -163,7 +165,7 @@ internal fun ChatComposer(ui: ChatUi, vm: ChatViewModel, actions: ComposerAction
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         decorationBox = { inner ->
                             Box(Modifier.padding(vertical = Space.s3)) {
-                                if (field.text.isEmpty()) Text(stringResource(if (ui.research) R.string.ichat_hint_research else R.string.ichat_hint), style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (field.text.isEmpty()) Text(stringResource(actions.dictation?.hint ?: if (ui.research) R.string.ichat_hint_research else R.string.ichat_hint), style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 inner()
                             }
                         },
@@ -174,7 +176,7 @@ internal fun ChatComposer(ui: ChatUi, vm: ChatViewModel, actions: ComposerAction
                         if (ui.research) Lit(AppIcons.Research, stringResource(R.string.ichat_research), "chat-research-on") { vm.setResearch(false) }
                         if (ui.fleetAdmin) Lit(AppIcons.FleetAdmin, stringResource(R.string.ichat_fleet_admin), "chat-admin-on") { vm.setFleetAdmin(false) }
                         Box(Modifier.weight(1f)) { ModelChip(ui, actions.model) }
-                        if (actions.dictate != null) IconButton(actions.dictate, Modifier.size(Size.TouchMin).testTag("chat-dictate")) { Icon(AppIcons.Mic, stringResource(R.string.ichat_dictate), Modifier.size(20.dp), tint = muted) }
+                        if (actions.dictate != null) DictateButton(actions.dictation, actions.dictate)
                         MainButton(ui, onSend = ::send, onStop = { haptics.reject(); vm.stop() }, onTalk = actions.talk)
                     }
                 }

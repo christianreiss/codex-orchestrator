@@ -18,7 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import java.util.concurrent.atomic.AtomicInteger
 
 /** Keeps the app alive while a call rings or runs, and holds the microphone while somebody talks. */
 class CallService : Service() {
@@ -30,7 +29,7 @@ class CallService : Service() {
         when (intent?.action) {
             ACTION_DECLINE -> intent.getStringExtra(EXTRA_CALL)?.let(calls::decline)
             ACTION_HANG_UP -> calls.hangUp()
-            else -> started()
+            else -> starts.arrived()
         }
         val state = calls.state.value
         if (state != null && state.phase != CallPhase.Ended) { show(state); return START_NOT_STICKY }
@@ -63,15 +62,9 @@ class CallService : Service() {
         const val ACTION_HANG_UP = "io.uggs.orchestrator.call.HANG_UP"
         const val EXTRA_CALL = "call"
 
-        /** Starts that have not reached [onStartCommand]. Android ends an app that stops its service before. */
-        private val underway = AtomicInteger()
-        fun start(context: Context) {
-            underway.incrementAndGet()
-            try { context.startForegroundService(Intent(context, CallService::class.java)) } catch (e: RuntimeException) { underway.decrementAndGet(); throw e }
-        }
-        private fun started() { underway.updateAndGet { maxOf(0, it - 1) } }
-        /** One that is on its way finds the call over and leaves by itself. */
-        fun stop(context: Context) { if (underway.get() == 0) context.stopService(Intent(context, CallService::class.java)) }
+        private val starts = ServiceStarts(CallService::class.java)
+        fun start(context: Context) = starts.start(context)
+        fun stop(context: Context) = starts.stop(context)
     }
 }
 
