@@ -46,13 +46,13 @@ import {
 } from './plans/contract.js';
 import { commandPayload, executePlanCommand, runPlanCommand, type PlanCaller, type PlanWork } from './plans/owner.js';
 import { renderPlanBrief, currentStep, type BriefViewer, type PlanRole, type PlanView } from './plans/brief.js';
-import { complaintView, decisionView, findPlan, handoffView, ledgerView, liveView, planSummary, stepView, viewOf } from './plans/store.js';
+import { complaintView, decisionView, findPlan, handoffView, ledgerCompactView, ledgerView, liveView, planSummary, stepView, viewOf } from './plans/store.js';
 import { coordinatorConnected, hostHoldsPlanRole, planRolesFor, plansEnabled } from './plans/module.js';
 import { isReady, waitingOn } from './plans/steps.js';
 import { coordinatePlan, createPlan, updatePlan, type PlanDeps } from './plans/structure.js';
 import { checkCommand, complaintCommand, journalCommand, reviewStep, stepCommand } from './plans/step-commands.js';
 import { decisionCommand } from './plans/decisions.js';
-import { ledgerCommand } from './plans/ledger.js';
+import { ledgerCommand, ledgerInState } from './plans/ledger.js';
 import { completePlan } from './plans/completion.js';
 import { addressBrief, briefDigest, planApprovalNote, sessionBriefFields } from './plans/reinject.js';
 import { noticeStepMoved, type PlanNotifier } from './plans/notices.js';
@@ -337,6 +337,7 @@ export class PlansService {
 
   async get(input: unknown, context: PlanContext) {
     const args = parseInput(planGetInput, input);
+    if ((args.state || args.compact) && args.section !== 'ledger') throw planErrors.validation('state and compact need section ledger', 'section');
     const snapshot = this.snapshot();
     const plan = findPlan(snapshot, args.plan);
     if (!plan) throw planErrors.notFound();
@@ -370,7 +371,7 @@ export class PlansService {
     }
     if (want('decisions')) out.decisions = view.decisions.map(decisionView);
     if (want('complaints')) out.complaints = view.complaints.map((complaint) => complaintView(complaint, view.steps));
-    if (want('ledger')) out.ledger = view.ledger.map((entry) => ledgerView(entry, view.steps));
+    if (want('ledger')) out.ledger = ledgerInState(view.ledger, args.state).map((entry) => (args.compact ? ledgerCompactView : ledgerView)(entry, view.steps));
     if (want('handoffs')) out.handoffs = view.handoffs.map(handoffView);
     if (section === 'journal' || section === 'full') out.journal = await this.journalPage(plan.id, args.step, args.cursor, args.limit);
     if (section === 'checks' || section === 'full') out.checks = await this.checksPage(view, args.step, args.cursor, args.limit);

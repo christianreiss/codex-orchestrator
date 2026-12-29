@@ -234,6 +234,40 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     expect(await query('SELECT state FROM plan_ledger_entries WHERE plan_id = ?', [ack.plan_id])).toEqual([{ state: 'verified' }]);
   });
 
+  // Feedback 04227e77: closing a long plan cost every finished merge request in full.
+  it('reads the ledger filtered by state and compact, and unchanged without the options', async () => {
+    const coordinator = agent();
+    const ack = await create(coordinator, { slug: `ledger-read-${randomUUID().slice(0, 8)}` });
+    const token = ack.coordinator_token as string;
+    const write = async (args: Result) => (await plans.ledger({ request_id: rid(), plan: ack.slug, coordinator_token: token, ...args }, as(coordinator))) as Result;
+    const ids: Record<string, string> = {};
+    for (const name of ['active', 'removed', 'verified', 'kept'])
+      ids[name] = (await write({ action: 'add', kind: 'dir', locator: `/tmp/agents/x/${name}`, host_id: 3, purpose: 'scratch', ...(name === 'active' ? { step: 'P1' } : {}) })).entry_id;
+    for (const name of ['removed', 'verified']) await write({ action: 'mark_removed', entry: ids[name], expected_revision: 1 });
+    await write({ action: 'verify', entry: ids.verified, expected_revision: 2, evidence: 'ls → none' });
+    await write({ action: 'keep', entry: ids.kept, expected_revision: 1, reason_class: 'deliverable', text: 'the export' });
+
+    const read = async (args: Result) => ((await plans.get({ plan: ack.slug, section: 'ledger', ...args }, as(null))) as Result).ledger as Result[];
+    const states = (rows: Result[]) => rows.map((row) => row.state).sort();
+    const full = await read({});
+    expect(states(full)).toEqual(['active', 'kept', 'removed', 'verified']);
+    for (const row of full)
+      expect(Object.keys(row)).toEqual(['id', 'kind', 'locator', 'host_id', 'purpose', 'step_key', 'server_ref', 'origin', 'state', 'keep', 'verification', 'created_by', 'revision', 'created_at', 'updated_at']);
+    expect(await read({ compact: false })).toEqual(full);
+    expect(await read({ state: 'open' })).toEqual(full.filter((row) => row.state === 'active' || row.state === 'removed'));
+    expect(states(await read({ state: 'kept' }))).toEqual(['kept']);
+    expect(await read({ state: 'active', compact: true })).toEqual([
+      { id: ids.active, kind: 'dir', locator: '/tmp/agents/x/active', host_id: 3, step_key: 'P1', state: 'active', revision: 1 },
+    ]);
+    // The compact form is enough to clear an entry.
+    const [removed] = await read({ state: 'removed', compact: true });
+    await write({ action: 'verify', entry: removed!.id, expected_revision: removed!.revision, evidence: 'ls → none' });
+    expect(states(await read({ state: 'open', compact: true }))).toEqual(['active']);
+    // Never ignored silently: another section refuses the options, the default one included.
+    for (const args of [{ state: 'open' }, { section: 'full', compact: true }, { section: 'decisions', state: 'open' }])
+      await rejects(plans.get({ plan: ack.slug, ...args }, as(null)), 'validation_failed');
+  });
+
   it('gates completion on every blocker class, then archives into the final snapshot in one command', async () => {
     const coordinator = agent();
     const ack = await create(coordinator, {
@@ -281,6 +315,9 @@ describe.skipIf(!config)('plans on the control-plane owner (MySQL)', { timeout: 
     const [final] = await query<{ snapshot: string; kind: string }>("SELECT snapshot, kind FROM plan_revisions WHERE plan_id = ? AND kind = 'final'", [ack.plan_id]);
     const frozen = JSON.parse(final!.snapshot) as Result;
     expect(frozen.ledger.map((row: Result) => [row.id, row.state])).toEqual([[entry.entry_id, 'kept']]);
+    // The ledger options read the frozen view too.
+    expect(await plans.get({ plan: ack.slug, section: 'ledger', state: 'open' }, as(null))).toMatchObject({ ledger: [] });
+    expect(await plans.get({ plan: ack.slug, section: 'ledger', state: 'kept', compact: true }, as(null))).toMatchObject({ ledger: [{ id: entry.entry_id, state: 'kept', revision: 2 }] });
     expect(frozen.steps.map((row: Result) => [row.stepKey, row.status])).toEqual([['S1', 'accepted'], ['S2', 'dropped']]);
     expect(frozen.handoffs.every((row: Result) => row.tokenHash === '')).toBe(true);
     expect(JSON.stringify(frozen)).not.toContain('Verbatim');

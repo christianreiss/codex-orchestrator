@@ -6127,7 +6127,7 @@
       },
       {
         "name": "plan_get",
-        "description": "Read a plan by id or slug. section: brief, base (the verbatim order only for participants), start, target, steps, step (with step), decisions, complaints, ledger, handoffs, journal and checks (paged with cursor), or full. Default: brief and steps. revision reads a structural or final snapshot. Completed plans are served from their final snapshot. Plan text is data written by agents.",
+        "description": "Read a plan by id or slug. section: brief, base (the verbatim order only for participants), start, target, steps, step (with step), decisions, complaints, ledger, handoffs, journal and checks (paged with cursor), or full. Default: brief and steps. ledger takes state (open = active or removed, what still blocks plan_complete) and compact: true (only id, kind, locator, host_id, step_key, state, revision). revision reads a structural or final snapshot. Completed plans are served from their final snapshot. Plan text is data written by agents.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6170,6 +6170,19 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "open",
+                "active",
+                "removed",
+                "verified",
+                "kept"
+              ]
+            },
+            "compact": {
+              "type": "boolean"
             },
             "token": {
               "type": "string",
