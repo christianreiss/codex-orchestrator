@@ -12,7 +12,7 @@ import type { RouteContext } from './index.js';
 import { HostDaemonService } from '../services/host-daemon/service.js';
 import { AdvisorService } from '../services/advisor.js';
 import { internalHostIds, isInternalHost } from '../services/internal-hosts.js';
-import { daemonSettingsSchema, daemonStartSchema, daemonExecutionEnabled } from '../services/host-daemon/policy.js';
+import { DAEMON_GONE_MS, daemonSettingsSchema, daemonStartSchema, daemonExecutionEnabled } from '../services/host-daemon/policy.js';
 import { createHostAuthService } from '../services/host-auth.js';
 import { DAEMON_PERMISSION_MODES } from '../services/host-daemon/permission-mode.js';
 import { createAgentMessagingService } from '../services/agent-messaging.js';
@@ -20,6 +20,7 @@ import { createAdminEventsService } from '../services/admin-events.js';
 import { InsecureWindowAdminService } from '../services/insecure-window-admin.js';
 import { makeAdminEventsWriter } from '../services/admin-events-writer.js';
 import { ForbiddenError, NotFoundError } from '../http/errors.js';
+import { ownerPresence } from '../control-plane/presence.js';
 import { wsPublisher } from '../ws/publisher.js';
 
 export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteContext) {
@@ -29,6 +30,14 @@ export async function registerHostDaemonRoutes(app: FastifyInstance, ctx: RouteC
   const messaging = createAgentMessagingService(ctx.db, ctx.env, ctx.keyring);
   const events = createAdminEventsService(ctx.db);
   const advisor = new AdvisorService(ctx);
+  // Daemons that did not come back after this server's start read as gone from then on (`ownerSettled`).
+  app.addHook('onReady', async () => {
+    const runtime = ownerRuntimeFor(ctx.db);
+    runtime.deadlines.schedule('daemon-gone:start', Date.now() + DAEMON_GONE_MS + 1000, () => {
+      for (const row of runtime.state.snapshot().daemons.all())
+        if (row.settings.enabled && !ownerPresence(runtime).hasDaemon(row.hostId, row.runtime?.instance_id ?? '')) wsPublisher.publish('host.daemon.changed', { host_id: row.hostId });
+    });
+  });
   const hostId = (req: FastifyRequest) =>
     z.coerce
       .number()

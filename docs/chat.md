@@ -330,7 +330,7 @@ an answer is being written, agent messages wait and then come together.
 | `projects_list`, `project_read`, `project_search` | Projects, their notes on file, memories and changelog | |
 | `skills_list`, `skill_read` | Fleet Skills | |
 | `request_work` | Gives a running agent a task, with the user's authority | yes |
-| `start_agent` | Starts a new agent on a host with a task | yes |
+| `start_agent` | Starts a new agent on a host with a task; only hosts whose daemon is connected | yes |
 | `save_knowledge` | Creates or extends a shared memory document | yes |
 | `schedule_task` | Prepares a task (above) | yes |
 | `save_to_project` | Keeps a file in the project, or changes its instructions ("Projects") | when shared, or like `remember` |
@@ -342,6 +342,12 @@ change does not touch it. From the button the user's click is the approval, so i
 already carried out; it stands under the newest finished answer and keeps the id the page
 gave it, which is why a second click sends nothing twice. A running agent takes 31 KB in
 one message, a new one 95,000 characters; more is refused with `chat_handover_long`.
+
+**A start is not an agent yet.** `agents_list` names the hosts that can start one now
+(`start_hosts`) and those that are offline for it (`offline_hosts`). The click checks the
+connection again and refuses without leaving an operation behind. The card then waits up to
+5 seconds: it says "Started on" once the host has taken the task, otherwise "Waiting for",
+and the end after 10 minutes without a taker arrives like a result.
 
 Each tool also needs the user's own capability: `agent_messaging.read` to list agents,
 `agent_messaging.manage` to write to or start one, `memory.read`, `projects.read`,

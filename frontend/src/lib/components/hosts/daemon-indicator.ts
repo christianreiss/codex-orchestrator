@@ -16,6 +16,8 @@ export interface DaemonIndicatorInput {
   stale: boolean;
   /** The host is reachable but its access window is closed (`insecure_window_closed`). */
   accessBlocked: boolean;
+  /** The host itself is connected. False: it is switched off or away, and its daemon with it. */
+  hostOnline?: boolean;
 }
 export interface DaemonIndicatorView {
   /** The server state after the stale rule: a stale green reads as limited. */
@@ -29,7 +31,7 @@ export interface DaemonIndicatorView {
 export const DAEMON_REASONS: Record<string, string> = {
   migration_pending: "update pending",
   installation_pending: "install pending",
-  heartbeat_expired: "the service on the host does not answer",
+  heartbeat_expired: "its service cxx-daemon is not connected",
   reconnecting: "reconnecting",
   service_user_mismatch: "it runs as another user than the service account",
   no_engine_ready: "no engine is ready",
@@ -41,6 +43,8 @@ export const DAEMON_REASONS: Record<string, string> = {
 
 export function daemonIndicator(input: DaemonIndicatorInput): DaemonIndicatorView {
   const state = input.stale && input.state === "green" ? "yellow" : input.state === "disabled" ? "yellow" : input.state;
+  // A machine that is off is no fault; a machine that is there without its service is one.
+  if (state === "red" && input.reasons.every((reason) => reason === "heartbeat_expired")) return { state, label: "offline", tone: input.hostOnline === false ? "muted" : "danger" };
   if (state === "red") return { state, label: "unavailable", tone: "danger" };
   if (input.accessBlocked) return { state, label: "need open access", tone: "muted" };
   if (state === "green") return { state, label: "ready", tone: null };

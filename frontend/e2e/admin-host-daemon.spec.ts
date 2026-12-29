@@ -83,11 +83,11 @@ test("the Hosts list says where agents cannot be started, says nothing where the
   await expect(starts(2)).toHaveAttribute("data-tone", "muted");
   await expect(starts(2)).toHaveClass(/text-muted-foreground/);
   await expect(starts(2).locator("svg")).toHaveCount(0);
-  await expect(starts(3)).toHaveText("Remote starts unavailable");
+  await expect(starts(3)).toHaveText("Remote starts offline");
   await expect(starts(3)).toHaveAttribute("data-tone", "danger");
   await expect(starts(3)).toHaveClass(/text-destructive/);
   await expect(starts(3).locator('svg[data-glyph="cross"]')).toHaveCount(1);
-  await expect(starts(3)).toHaveAttribute("title", "the service on the host does not answer");
+  await expect(starts(3)).toHaveAttribute("title", "its service cxx-daemon is not connected");
   // The host's report reaches the list without a reload.
   daemons[0]!.health.state = "red";
   daemons[0]!.health.reasons = ["heartbeat_expired"];
@@ -98,7 +98,7 @@ test("the Hosts list says where agents cannot be started, says nothing where the
       ts: stamp(),
     }),
   );
-  await expect(starts(1)).toHaveText("Remote starts unavailable");
+  await expect(starts(1)).toHaveText("Remote starts offline");
 });
 
 test('a host with closed access says what remote starts need; opening it makes them ready and Start agent works', async ({ page }) => {

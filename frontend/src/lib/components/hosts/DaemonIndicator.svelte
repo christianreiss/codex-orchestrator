@@ -25,7 +25,7 @@
       && (host.health.presence_source === "connection" || (!!host.health.heartbeat_at && now - Date.parse(host.health.heartbeat_at) < 45_000))
       && !host.health.reasons.includes("reconnecting"),
   );
-  const view = $derived(host ? daemonIndicator({ state: host.health.state, reasons: host.health.reasons, stale, accessBlocked }) : null);
+  const view = $derived(host ? daemonIndicator({ state: host.health.state, reasons: host.health.reasons, stale, accessBlocked, hostOnline: host.host_online }) : null);
   const why = $derived(host ? (stale ? "live status unknown" : host.health.reasons.filter((r) => r !== "busy" && !(accessBlocked && r === "insecure_window_closed")).map((r) => DAEMON_REASONS[r] ?? r).join(", ")) : "");
   const lastThere = $derived(host && host.health.reasons.some((r) => r === "reconnecting" || r === "heartbeat_expired") ? host.health.heartbeat_at : null);
   const ink = $derived(view?.tone === "danger" ? "font-medium text-destructive" : "text-muted-foreground");

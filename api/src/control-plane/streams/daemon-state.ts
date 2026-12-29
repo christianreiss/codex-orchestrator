@@ -14,6 +14,7 @@ import {
   daemonSettingsSchema,
   type DaemonSettings,
   type DaemonRuntime,
+  DAEMON_GONE_MS,
 } from '../../services/host-daemon/policy.js';
 import { assertEngine } from './authorization.js';
 import { stageAdvisorSessionStopped, stageAdvisorTurnAbandoned } from '../../services/advisor-delivery.js';
@@ -225,6 +226,8 @@ export class DaemonState {
       },
     });
     this.changed(id);
+    // Time alone turns "reconnecting" into "offline"; whoever looks at the host has to hear of it.
+    this.owner.deadlines.schedule(`daemon-gone:${id}`, Date.now() + DAEMON_GONE_MS + 1000, () => this.changed(id));
   }
   async expirePending(id: number) {
     const current = this.owner.state.snapshot().daemons.get(id);

@@ -50,6 +50,11 @@ export interface DaemonHealth {
   /** The daemon's open connection decides, so this health does not age. */
   presence_source?: 'connection';
 }
+/** A lost connection may come back for this long (an update, a restart); after that the daemon is gone. */
+export const DAEMON_GONE_MS = 5 * 60_000;
+/** Nobody on the host would take a start right now. */
+export const daemonDisconnected = (health: Pick<DaemonHealth, 'reasons'>) =>
+  health.reasons.some((reason) => ['reconnecting', 'heartbeat_expired', 'installation_pending'].includes(reason));
 export function daemonHealth(
   settings: DaemonSettings,
   runtime: DaemonRuntime | null,
@@ -58,6 +63,8 @@ export function daemonHealth(
   engines: string[],
   now = Date.now(),
   connectionOwned = false,
+  /** This server has been up long enough for every daemon to have come back (`ownerSettled`). */
+  settled = true,
 ): DaemonHealth {
   const result: DaemonHealth = {
     state: 'green',
@@ -75,7 +82,12 @@ export function daemonHealth(
     (enabledAt && now - Date.parse(enabledAt) >= 300_000 ? red : yellow).push('installation_pending');
   } else {
     const age = now - Date.parse(runtime.heartbeat_at);
-    if (connectionOwned) { if (!runtime.connected) yellow.push('reconnecting'); }
+    if (connectionOwned) {
+      if (!runtime.connected) {
+        if (settled && !(age < DAEMON_GONE_MS)) red.push('heartbeat_expired');
+        else yellow.push('reconnecting');
+      }
+    }
     else if (!Number.isFinite(age) || age >= 90_000) red.push('heartbeat_expired');
     else if (!runtime.connected || age >= 45_000) yellow.push('reconnecting');
     if (runtime.error) red.push(runtime.error);

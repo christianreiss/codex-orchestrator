@@ -250,13 +250,15 @@ export class ChatTools {
         run: ({ id }, session) => this.forget(session, id),
       }),
       agents_list: tool({
-        description: 'The agents of the fleet: name, engine, host, presence and what they work on. Also the hosts where start_agent can start one.',
+        description: 'The agents of the fleet: name, engine, host, presence and what they work on. Also the hosts where start_agent can start one now, and those that are offline for it.',
         input: z.object({ name: z.string().max(96).optional().describe('Part of a name'), offline: z.boolean().optional().describe('Also those that are not there right now') }).strict(),
         needs: 'agent_messaging.read',
         on: bus,
         label: () => 'Looked up the agents',
-        run: async ({ name, offline }, { answer }) =>
-          data({ agents: (await agents.list(answer.userId, { name, offline: offline ?? false })).map(({ id: _id, ...agent }) => agent), start_hosts: (await agents.hosts()).map(({ id: _id, ...host }) => host) }),
+        run: async ({ name, offline }, { answer }) => {
+          const start = await agents.startable();
+          return data({ agents: (await agents.list(answer.userId, { name, offline: offline ?? false })).map(({ id: _id, ...agent }) => agent), start_hosts: start.hosts.map(({ id: _id, ...host }) => host), offline_hosts: start.offline });
+        },
       }),
       ask_agent: tool({
         description: 'Send an agent a question, at once. Its reply comes into this conversation later, by itself, and starts your next answer. For work it should do, use request_work.',
@@ -289,8 +291,10 @@ export class ChatTools {
         on: bus,
         label: ({ host }) => `Prepared a new agent on ${short(host)}`,
         run: async (input, session) => {
-          const hosts = await agents.hosts(), wanted = input.host.toLowerCase();
-          const matches = hosts.filter((host) => host.name.toLowerCase() === wanted || host.name.toLowerCase().split('.')[0] === wanted);
+          const { hosts, offline } = await agents.startable(), wanted = input.host.toLowerCase();
+          const named = (name: string) => name.toLowerCase() === wanted || name.toLowerCase().split('.')[0] === wanted;
+          const matches = hosts.filter((host) => named(host.name)), gone = matches.length ? undefined : offline.find(named);
+          if (gone) return refuse(`${gone} is offline for starts: its service cxx-daemon is not connected. Tell the user; nothing can start there until it runs again.`);
           if (matches.length !== 1) return refuse(`No agent can be started on "${input.host}". Possible hosts: ${hosts.map((host) => host.name).join(', ') || 'none'}.`);
           return this.card(session, startCard(matches[0]!, input, await this.carried(session, input.document)));
         },

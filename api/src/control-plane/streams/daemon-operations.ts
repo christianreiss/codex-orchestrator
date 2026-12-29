@@ -111,7 +111,8 @@ export class DaemonOperations extends DaemonState {
       );
     }
   }
-  mobile(c: OwnerMutationContext, hostId: number, engine: Engine, config: StateRow<'hostDaemons'>) {
+  /** A daemon that would take this start now. */
+  private reachable(c: OwnerMutationContext, hostId: number, engine: Engine, config: StateRow<'hostDaemons'>) {
     const host = this.workAccess(c.snapshot, hostId, engine),
       runtime = config.runtime;
     if (
@@ -123,6 +124,9 @@ export class DaemonOperations extends DaemonState {
       throw new ConflictError('Host daemon is not reachable', 'daemon_unreachable');
     if (!runtime.engines.includes(engine) || (host.secure && !host[ENGINE_HOST_FIELDS[engine].authDigest]))
       throw new ConflictError('Engine is not ready on this host', 'daemon_engine_unavailable');
+  }
+  mobile(c: OwnerMutationContext, hostId: number, engine: Engine, config: StateRow<'hostDaemons'>) {
+    this.reachable(c, hostId, engine, config);
     if (
       c.snapshot
         .table('hostDaemonSessions')
@@ -153,7 +157,7 @@ export class DaemonOperations extends DaemonState {
     },
     actor: string,
     portalInput?: PortalDaemonInput,
-    options: { internal?: boolean; model?: string; effort?: string } = {},
+    options: { internal?: boolean; model?: string; effort?: string; connected?: boolean } = {},
   ) {
     const result = await mutateOwnerState(this.owner, {
       kind: 'daemon.operation.start',
@@ -177,7 +181,7 @@ export class DaemonOperations extends DaemonState {
     },
     actor: string,
     portalInput?: PortalDaemonInput,
-    options: { internal?: boolean; model?: string; effort?: string } = {},
+    options: { internal?: boolean; model?: string; effort?: string; connected?: boolean } = {},
   ) {
     assertHeadlessPrompt(input.engine, input.prompt);
     // A replay answers the original operation before any startability check:
@@ -208,6 +212,7 @@ export class DaemonOperations extends DaemonState {
     if (cwd && (!cwd.startsWith('/') || cwd.includes('\0')))
       throw new ValidationError('Working directory must be absolute when specified');
     if (portalInput) this.mobile(c, input.host_id, input.engine, locked);
+    else if (options.connected) this.reachable(c, input.host_id, input.engine, locked);
     assertPermissionMode(input.engine, input.permission_mode, locked.runtime);
     const id = randomUUID(),
       opId = randomUUID(),

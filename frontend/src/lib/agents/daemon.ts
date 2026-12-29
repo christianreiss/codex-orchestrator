@@ -97,6 +97,7 @@ export function hostBlockReason(host: DaemonHost | undefined): string {
   if (!host) return "Choose a host.";
   if (startsOff(host)) return "Remote starts are off on this host.";
   if (host.access?.allowed === false) return "Host access is closed. Enable access on the host page.";
+  if (host.health.reasons.includes("heartbeat_expired")) return "This host is offline for remote starts: its service cxx-daemon is not connected.";
   if (host.health.state === "red" || host.health.state === "disabled") return "The host is unavailable. Check its connection on the host page.";
   return "";
 }

@@ -16,8 +16,14 @@ describe("daemon indicator (C1, engine_dot)", () => {
     assert.deepEqual(view("green", [], true), { state: "yellow", label: "limited", tone: "muted" });
     assert.deepEqual(view("green", [], false, true), { state: "green", label: "need open access", tone: "muted" });
   });
+  it("calls a daemon that is gone offline, and a fault only while its host is there", () => {
+    const gone = (hostOnline?: boolean) => daemonIndicator({ state: "red", reasons: ["heartbeat_expired"], stale: false, accessBlocked: false, hostOnline });
+    assert.deepEqual(gone(true), { state: "red", label: "offline", tone: "danger" });
+    assert.deepEqual(gone(false), { state: "red", label: "offline", tone: "muted" });
+    assert.equal(gone().tone, "danger");
+  });
   it("keeps a tone only for a fault the operator has to fix", () => {
-    assert.deepEqual(view("red", ["heartbeat_expired"]), { state: "red", label: "unavailable", tone: "danger" });
+    assert.deepEqual(view("red", ["no_engine_ready"]), { state: "red", label: "unavailable", tone: "danger" });
     assert.equal(view("red", ["service_user_mismatch"], false, true).tone, "danger");
   });
 });

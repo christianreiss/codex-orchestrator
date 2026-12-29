@@ -331,8 +331,7 @@ export class ChatService {
           break;
         }
         case 'start_agent':
-          await this.agents.start(userId, conversationId, { hostId: args.hostId, engine: args.engine, directory: args.directory, title: args.title, task: text }, id);
-          result = 'Started. The result appears here by itself.';
+          result = await this.agents.start(userId, conversationId, { hostId: args.hostId, engine: args.engine, directory: args.directory, title: args.title, task: text }, id);
           break;
         case 'save_knowledge':
           // The one effect that is not safe to repeat.

@@ -47,6 +47,8 @@ export interface DaemonHost extends DaemonSettings {
   deadline_expired?: boolean;
   host_id: number;
   fqdn?: string;
+  /** The host itself is connected, whatever its daemon does. */
+  host_online?: boolean;
   access?: { allowed: boolean; reason: string | null; secure: boolean; enabled_until: string | null };
   health: {
     presence_source?: "connection";

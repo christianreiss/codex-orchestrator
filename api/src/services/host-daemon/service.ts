@@ -2,6 +2,8 @@ import { assertHeadlessPrompt } from '../headless-prompt.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { DaemonOperations } from '../../control-plane/streams/daemon-operations.js';
 import { ownerPresence } from '../../control-plane/presence.js';
+import { ownerSettled } from '../../control-plane/state/owner-liveness.js';
+import { hostPresenceViews } from '../host-presence.js';
 import { type ChatMetadata } from '../agent-chat/contracts.js';
 import type { RouteContext } from '../../routes/index.js';
 import { activeHostEngines } from '../host-engine-policy.js';
@@ -60,6 +62,7 @@ export class HostDaemonService {
       engines,
       Date.now(),
       true,
+      ownerSettled(this.owned.owner),
     );
     const access = daemonAccess(host);
     if (row.settings.enabled && !access.allowed) {
@@ -83,6 +86,8 @@ export class HostDaemonService {
       deadline_expired: daemonExpired(row.settings),
       host_id: id,
       fqdn: host.fqdn,
+      /** The host itself has a connection, whatever its daemon does. */
+      host_online: (await hostPresenceViews(this.db, [host])).get(id)?.presence === 'online',
       ...row.settings,
       health,
       access,
@@ -122,7 +127,7 @@ export class HostDaemonService {
     },
     owner: string,
     portalInput?: PortalDaemonInput,
-    options: { internal?: boolean; model?: string } = {},
+    options: { internal?: boolean; model?: string; connected?: boolean } = {},
   ) {
     assertHeadlessPrompt(input.engine, input.prompt);
     // `default` and absence are one request: both pass no native flag.

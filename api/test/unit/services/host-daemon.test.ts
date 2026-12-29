@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   daemonSettingsSchema,
+  daemonDisconnected,
   daemonHealth,
   type DaemonRuntime,
 } from '../../../src/services/host-daemon/policy.js';
@@ -48,8 +49,17 @@ describe('optional host daemon policy', () => {
     const owned = (patch: Partial<DaemonRuntime> = {}) =>
       daemonHealth(settings, { ...runtime, ...patch }, null, 0, ['codex'], now + 86_400_000, true);
     expect(owned()).toMatchObject({ state: 'green', reasons: [], presence_source: 'connection' });
-    expect(owned({ connected: false })).toMatchObject({ state: 'yellow', reasons: ['reconnecting'] });
     expect(health()).not.toHaveProperty('presence_source');
+  });
+  it('calls a lost connection reconnecting for five minutes and then gone, but never right after a server start', () => {
+    const lost = (ms: number, settled = true) => {
+      const { state, reasons } = daemonHealth(settings, { ...runtime, connected: false }, null, 0, ['codex'], now + ms, true, settled);
+      return [state, reasons, daemonDisconnected({ reasons })];
+    };
+    expect(lost(299_999)).toEqual(['yellow', ['reconnecting'], true]);
+    expect(lost(300_000)).toEqual(['red', ['heartbeat_expired'], true]);
+    expect(lost(86_400_000, false)).toEqual(['yellow', ['reconnecting'], true]);
+    expect(daemonDisconnected({ reasons: ['busy', 'engines_partially_ready'] })).toBe(false);
   });
   it('allows five minutes for installation', () => {
     const enabled = new Date(now).toISOString();

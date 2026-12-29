@@ -1267,17 +1267,19 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     it('starts an agent after the click and brings back what it says last', async () => {
       const daemon = new HostDaemonService({ db: owner.db, env: loadTestEnv(), keyring: testKeyring() } as never), instance = randomUUID();
       await daemon.configure(hostId, daemonSettingsSchema.parse({ enabled: true }));
-      owner.presence.attach({ hostId, connectionId: randomUUID(), username: 'root', scope: { topic: 'daemon', native_instance_id: instance } });
+      const connectionId = randomUUID();
+      owner.presence.attach({ hostId, connectionId, username: 'root', scope: { topic: 'daemon', native_instance_id: instance } });
       const { generation } = await daemon.connect(hostId, { instance_id: instance, username: 'root', version: 'test', engines: ['claude'], error: null } as never);
       const id = await start(), fqdn = owner.runtime.state.snapshot().hosts.get(hostId)!.fqdn;
       reply = uses('start_agent', { host: fqdn, engine: 'claude', title: 'Platte prüfen', task: 'Prüf die Platte' });
       const card = cardOf(await ask(id, 'Lass das jemanden prüfen'));
       expect(card.detail).toContainEqual({ label: 'Host', value: fqdn });
-      expect((await call('POST', `/actions/${card.id}/decision`, { approve: true })).data).toMatchObject({ state: 'done' });
-      expect((await detail(id)).conversation.waiting_for).toEqual(['Platte prüfen']);
-      const offer = (await daemon.offer(hostId, generation))!;
+      const click = call('POST', `/actions/${card.id}/decision`, { approve: true });
+      const offer = await vi.waitFor(async () => { const found = await daemon.offer(hostId, generation); expect(found).toBeTruthy(); return found!; });
       expect(offer.prompt).toMatch(/a task that .* approved[\s\S]*Prüf die Platte/);
       await daemon.accept(hostId, offer.operation_id, offer.claim_id);
+      expect((await click).data).toMatchObject({ state: 'done', result: `Started on ${fqdn}. The result appears here by itself.` });
+      expect((await detail(id)).conversation.waiting_for).toEqual(['Platte prüfen']);
       reply = says('Alles gut.');
       await daemon.complete(hostId, offer.operation_id, offer.claim_id, { status: 'completed', reply: 'Platte ist zu 40 % voll' });
       const { messages, conversation } = await settled(id, 4);
@@ -1289,9 +1291,21 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       expect((await call('GET', '/agents')).data.hosts).toContainEqual({ id: hostId, name: fqdn, engines: ['claude'], directory: null, recent: ['/fixture'] });
       const started = { host_id: hostId, engine: 'claude', title: 'Umsetzen', directory: '/srv/plan' };
       expect((await call('POST', `/documents/${document.id}/handover`, { id: randomUUID(), version: 1, task: 'Los', start: { ...started, engine: 'grok' } })).status).toBe(422);
-      expect((await call('POST', `/documents/${document.id}/handover`, { id: randomUUID(), version: 1, task: 'Los', start: started })).data).toMatchObject({ kind: 'start_agent', state: 'done' });
+      expect((await call('POST', `/documents/${document.id}/handover`, { id: randomUUID(), version: 1, task: 'Los', start: started })).data).toMatchObject({ kind: 'start_agent', state: 'done', result: expect.stringContaining(`Waiting for ${fqdn}`) });
       const next = (await daemon.offer(hostId, generation))!;
       expect([next.cwd, next.prompt.includes(`Los\n\n--- "Plan", version 1, word for word ---\n\n${'x'.repeat(40_000)}`)]).toEqual(['/srv/plan', true]);
+
+      // Its service goes away: a card from before starts nothing, and the host is no longer offered.
+      reply = uses('start_agent', { host: fqdn, engine: 'claude', title: 'Zu spät', task: 'Prüf die Platte' });
+      const other = await start(), late = cardOf(await ask(other, 'Noch einmal'));
+      await daemon.disconnect(hostId, generation);
+      owner.presence.disconnect(connectionId);
+      const waiting = owner.runtime.state.snapshot().table('hostDaemonOperations').all().length;
+      expect((await call('POST', `/actions/${late.id}/decision`, { approve: true })).data).toMatchObject({ state: 'failed', result: `${fqdn} is not connected right now, so nothing was started.` });
+      expect(owner.runtime.state.snapshot().table('hostDaemonOperations').all()).toHaveLength(waiting);
+      expect((await call('GET', '/agents')).data.hosts).toEqual([]);
+      await ask(await start(), 'Und jetzt?');
+      expect(results.at(-1)).toContain(`${fqdn} is offline for starts`);
     });
 
     it('goes offline with the module and leaves the bus with its user', async () => {

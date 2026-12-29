@@ -119,7 +119,7 @@
     <form bind:this={form} id="start-agent" class="space-y-5 pb-5" novalidate onsubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div class="space-y-2">
         <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
-          <FormField id="start-host" label="Host"><SimpleSelect id="start-host" class="w-full" value={String(hostId)} onValueChange={(value) => (hostId = Number(value))} options={[{ value: "0", label: "Choose a host" }, ...offer.listed.map((row) => ({ value: String(row.host_id), label: row.fqdn ?? "Unknown host" }))]} /></FormField>
+          <FormField id="start-host" label="Host"><SimpleSelect id="start-host" class="w-full" value={String(hostId)} onValueChange={(value) => (hostId = Number(value))} options={[{ value: "0", label: "Choose a host" }, ...offer.listed.map((row) => ({ value: String(row.host_id), label: `${row.fqdn ?? "Unknown host"}${row.enabled && row.health.reasons.includes("heartbeat_expired") ? " · offline" : ""}` }))]} /></FormField>
           <FormField id="start-engine" label="Engine"><SimpleSelect id="start-engine" class="w-full" value={engine} onValueChange={(value) => (engine = value as Engine)} options={$fleet.enabled.map((value) => ({ value, label: engineLabel(value), disabled: !host?.engines?.includes(value as Engine) }))} /></FormField>
         </div>
         {#if startReason}

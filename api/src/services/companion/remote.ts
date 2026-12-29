@@ -5,6 +5,7 @@ import { and, asc, desc, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RouteContext } from '../../routes/index.js';
 import { agentEvents, companionDaemonFollows, companionFollows } from '../../db/schema.js';
+import { daemonDisconnected } from '../host-daemon/policy.js';
 import { HostDaemonService } from '../host-daemon/service.js';
 import { activeHostEngines, assertHostEngineEnabled } from '../host-engine-policy.js';
 import { createAgentPortalService } from '../agent-portal.js';
@@ -347,8 +348,7 @@ export class CompanionRemote {
       // The persisted operation state survives lost connections. Only a fresh
       // daemon or a reachable bound agent can justify live working presence.
       const daemonOnline = !!host && host.health.state !== 'disabled' &&
-        !host.health.reasons.some((reason) =>
-          ['heartbeat_expired', 'reconnecting', 'installation_pending'].includes(reason));
+        !daemonDisconnected(host.health);
       const writable = resumable || (running && bound?.relay_ready === true && bound.read_only !== true);
       const presence = writable
         ? running

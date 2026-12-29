@@ -6,6 +6,7 @@
  * carries the user's authority.
  */
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
 import type { RouteContext } from '../../routes/index.js';
 import { ownedAddressPresence } from '../../control-plane/state/presence-notices.js';
@@ -19,6 +20,7 @@ import { resolveOwnedRecipient } from '../agent-messaging/owned-send.js';
 import type { MessageDelivery } from '../agent-messaging/types.js';
 import { ExternalClientsService } from '../external-clients/index.js';
 import { oneLine } from '../external-clients/normalize.js';
+import { daemonDisconnected } from '../host-daemon/policy.js';
 import { HostDaemonService } from '../host-daemon/service.js';
 import { isInternalHost } from '../internal-hosts.js';
 import { isTruthyFlagValue } from '../settings.js';
@@ -29,6 +31,8 @@ import type { ChatStore } from './store.js';
 /** The address is there while this process is; it renews long before the bus would drop it. */
 export const RENEW_MS = 5 * 60_000;
 const HOLD_MS = 11 * 60_000;
+/** How long a click on "Start agent" waits for the host to take it. */
+const TAKEN_MS = 5_000;
 /** How long the page says that an agent owes a result. */
 const WORK_MS = 7 * 24 * 3_600_000;
 /** How many directories of a host are offered. */
@@ -156,15 +160,22 @@ export class ChatAgents {
     };
   }
   /** Hosts whose daemon can start an agent now. */
+  /** Hosts whose daemon is connected and would take a start. */
   async hosts(): Promise<StartHost[]> {
+    return (await this.startable()).hosts;
+  }
+  /** Also the names of those where starts are on but nobody is there to take one. */
+  async startable(): Promise<{ hosts: StartHost[]; offline: string[] }> {
     const snapshot = this.snapshot;
     const rows = snapshot.daemons.all().filter((row) => row.settings?.enabled && !isInternalHost(snapshot.hosts.get(row.hostId)));
     const views = await Promise.all(rows.map((row) => this.daemon.view(row.hostId).catch(() => null)));
-    return views.flatMap((view) =>
-      view?.enabled && view.access.allowed && view.health.state !== 'red' && view.engines.length
+    const offline = views.flatMap((view) => (view?.enabled && daemonDisconnected(view.health) ? [view.fqdn] : []));
+    const hosts = views.flatMap((view) =>
+      view?.enabled && view.access.allowed && view.health.state !== 'red' && !daemonDisconnected(view.health) && view.engines.length
         ? [{ id: view.host_id, name: view.fqdn, engines: [...view.engines], directory: view.default_cwd || null, recent: recent(snapshot, view.host_id) }]
         : [],
     );
+    return { hosts, offline };
   }
 
   // --- sending
@@ -213,7 +224,7 @@ export class ChatAgents {
       workMessageId: work ? message.id : (known?.workMessageId ?? null), waitingUntil: work ? new Date(Date.now() + WORK_MS).toISOString() : message.expires_at,
     });
   }
-  async start(userId: number, conversationId: string, input: { hostId: number; engine: string; directory: string | null; title: string; task: string }, id: string): Promise<void> {
+  async start(userId: number, conversationId: string, input: { hostId: number; engine: string; directory: string | null; title: string; task: string }, id: string): Promise<string> {
     await this.peer(userId);
     await this.hold(userId);
     const address = this.store.threads.peer(userId)?.addressId;
@@ -225,11 +236,25 @@ export class ChatAgents {
     const started = await this.daemon.start(
       { host_id: input.hostId, engine: input.engine as 'claude', ...(input.directory ? { cwd: input.directory } : {}), title: input.title, prompt, client_message_id: id },
       `admin:${userId}`,
-    );
+      undefined,
+      { connected: true },
+    ).catch((error) => {
+      if (error instanceof ConflictError && error.code === 'daemon_unreachable')
+        throw new ConflictError(`${this.hostName(input.hostId)} is not connected right now, so nothing was started.`, error.code);
+      throw error;
+    });
     await this.store.threads.save({
       id: started.operation_id, conversationId, userId, source: 'start', addressId: null, daemonSessionId: started.session_id, name: input.title, engine: input.engine,
       workMessageId: null, waitingUntil: new Date(Date.now() + WORK_MS).toISOString(),
     });
+    // The server only holds the task; the host starts the agent. Say which of the two has happened.
+    const taken = () => !['queued', 'offered'].includes(this.snapshot.table('hostDaemonOperations').get(started.operation_id)?.status ?? '');
+    for (const until = Date.now() + TAKEN_MS; !taken() && Date.now() < until; ) await sleep(200);
+    const host = this.hostName(input.hostId);
+    return taken() ? `Started on ${host}. The result appears here by itself.` : `Waiting for ${host}, which has 10 minutes to take it. What becomes of it appears here by itself.`;
+  }
+  private hostName(id: number): string {
+    return this.snapshot.hosts.get(id)?.fqdn ?? 'The host';
   }
 
   // --- receiving

@@ -115,7 +115,7 @@ describe('tools of a turn', () => {
   const bus = {
     enabled: vi.fn(() => true),
     find: (name: string) => peers[name.toLowerCase()] ?? (() => { throw new NotFoundError('Agent address not found'); })(),
-    hosts: async () => [{ id: 7, name: 'web01.example.org', engines: ['claude'], directory: '/srv' }],
+    startable: async () => ({ hosts: [{ id: 7, name: 'web01.example.org', engines: ['claude'], directory: '/srv' }], offline: ['biest.example.org'] }),
     ask: vi.fn(async () => {}),
   };
   const knowledge = { exists: vi.fn(async (): Promise<{ title: string } | null> => null), search: vi.fn(async () => ({ matches: ['x'.repeat(100_000)] })) };
@@ -279,6 +279,7 @@ describe('tools of a turn', () => {
     const turn = session(), before = shown.length;
     await tools.call(turn, 'request_work', { to: 'Sabina', task: 'Bau das' });
     expect(await tools.call(turn, 'start_agent', { host: 'db01', engine: 'claude', title: 'T', task: 'x' })).toMatchObject({ isError: true });
+    expect(await tools.call(turn, 'start_agent', { host: 'biest', engine: 'claude', title: 'T', task: 'x' })).toMatchObject({ isError: true, text: expect.stringContaining('biest.example.org is offline for starts') });
     expect(await tools.call(turn, 'start_agent', { host: 'web01', engine: 'codex', title: 'T', task: 'x' })).toMatchObject({ isError: true });
     await tools.call(turn, 'start_agent', { host: 'web01', engine: 'claude', title: 'T', task: 'x' });
     await tools.call(turn, 'save_knowledge', { slug: 'host.web01', title: 'Web', content: 'Neu' });
