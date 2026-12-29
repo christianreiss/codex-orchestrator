@@ -4,7 +4,7 @@ import { fixture as adminFixture, SECTION_FIXTURES } from './admin-fixtures';
 for (const colorScheme of ['light', 'dark'] as const) test.describe(colorScheme, () => {
   test.use({ colorScheme });
   test('calls from agents: the switch, and what still keeps them from working', async ({ page }) => {
-    let state = { enabled: true, voice: true, phones: 0 };
+    let state = { enabled: true, voice: 'ready', phones: 0 };
     const written: unknown[] = [];
     await page.route('**/admin/**', route => {
       const request = route.request();

@@ -8722,7 +8722,7 @@ Agent-written "what changed and why" entries per CoCo project, optionally tied t
 
 The switch for [calls](calls.md). The calls themselves are MCP tools and companion routes.
 
-- `GET /admin/calls` returns `{enabled, voice, phones}`: the switch, whether the voice service is switched on, and how many paired phones can be called. Needs `settings.read`.
+- `GET /admin/calls` returns `{enabled, voice, phones}`: the switch, the state of the voice service (`off`, `unreachable`, `missing` while its models were never downloaded, `downloading`, `ready`), and how many paired phones can be called. Needs `settings.read`.
 - `PUT /admin/calls` `{enabled}` turns calls on or off and ends a running one. Needs `settings.manage`; publishes `calls.module`.
 
 ## Built-in browser

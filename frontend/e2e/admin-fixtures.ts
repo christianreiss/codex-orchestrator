@@ -925,7 +925,7 @@ export function fixture(pathname: string): Record<string, unknown> {
         authorization_mode: "strict",
       };
     case "/admin/calls":
-      return { enabled: true, voice: true, phones: 1 };
+      return { enabled: true, voice: "ready", phones: 1 };
     case "/admin/agent-messaging/state":
       return {
         enabled: true,

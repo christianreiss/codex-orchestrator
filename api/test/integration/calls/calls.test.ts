@@ -397,6 +397,7 @@ describe.skipIf(!handle)('calls of agents', { timeout: 60_000 }, () => {
     await calls.setEnabled(false, userId);
     expect(await pixel.closed).toEqual({ code: 1000, reason: 'stopped' });
     expect(calls.available()).toBe(false);
+    expect(await calls.view()).toEqual({ enabled: false, voice: 'ready', phones: 2 });
     await expect(start({}, other)).rejects.toMatchObject({ code: 'calls_disabled' });
     await settings.delete(CALLS_ENABLED_FLAG);
     // An older app is never rung, and without another phone agents do not even see the tools.

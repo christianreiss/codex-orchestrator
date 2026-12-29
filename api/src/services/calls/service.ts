@@ -21,7 +21,7 @@ import { AdminEventsService } from '../admin-events.js';
 import { createAgentPortalService, type AgentPortalService, type PortalActor } from '../agent-portal.js';
 import { VOICE_ENABLED_FLAG } from '../chat/contracts.js';
 import { discard, type Browser } from '../chat/line.js';
-import { ChatVoice } from '../chat/voice.js';
+import { ChatVoice, type VoiceState } from '../chat/voice.js';
 import { observeCompanion } from '../companion/presence.js';
 import { nativePlanCaller } from '../plans.js';
 import { isTruthyFlagValue, SettingsService } from '../settings.js';
@@ -94,7 +94,7 @@ interface Entry {
   handOverAt: number;
 }
 export interface CallDeps {
-  voice?: Pick<ChatVoice, 'open'>;
+  voice?: Pick<ChatVoice, 'open' | 'state'>;
   ring?: Pick<Ring, 'phones' | 'count' | 'send'>;
   portal?: Pick<AgentPortalService, 'addAgentEvent' | 'enqueueMessage' | 'activityOf'>;
   limits?: Partial<CallLimits>;
@@ -107,7 +107,7 @@ const ASK_INSTEAD = 'Ask with agent_portal_ask instead.';
 
 export class CallService {
   log: Pick<FastifyBaseLogger, 'warn' | 'error'> | undefined;
-  private readonly voice: Pick<ChatVoice, 'open'>;
+  private readonly voice: Pick<ChatVoice, 'open' | 'state'>;
   private readonly ring: Pick<Ring, 'phones' | 'count' | 'send'>;
   private readonly portal: Pick<AgentPortalService, 'addAgentEvent' | 'enqueueMessage' | 'activityOf'>;
   private readonly limits: CallLimits;
@@ -141,9 +141,9 @@ export class CallService {
     const snapshot = this.snapshot();
     return callsAvailable(snapshot) && this.ring.count(snapshot) > 0;
   }
-  view(): { enabled: boolean; voice: boolean; phones: number } {
-    const snapshot = this.snapshot();
-    return { enabled: isTruthyFlagValue(snapshot.setting(CALLS_ENABLED_FLAG), true), voice: this.voiceOn(snapshot), phones: this.ring.count(snapshot) };
+  async view(): Promise<{ enabled: boolean; voice: VoiceState['state']; phones: number }> {
+    const { state } = await this.voice.state(), snapshot = this.snapshot();
+    return { enabled: isTruthyFlagValue(snapshot.setting(CALLS_ENABLED_FLAG), true), voice: state, phones: this.ring.count(snapshot) };
   }
   async setEnabled(enabled: boolean, userId: number): Promise<void> {
     await new SettingsService(this.ctx.db).set(CALLS_ENABLED_FLAG, enabled ? '1' : '0');
