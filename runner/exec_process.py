@@ -29,10 +29,13 @@ def signal_group(proc, sig):
         pass
 
 
-def _stop(proc):
+def _stop(proc, at_once=False):
     # Signal the group even when its leader has exited: descendants may still
     # hold the output pipes or the private credential home open.
-    signal_group(proc, signal.SIGTERM)
+    # `at_once`: a run stopped at a stop text has its answer. Claude Code does
+    # not end on SIGTERM while it finishes its turn into closed pipes, and the
+    # caller would wait out the whole grace for nothing.
+    signal_group(proc, signal.SIGKILL if at_once else signal.SIGTERM)
     try:
         for stream in (proc.stdout, proc.stderr):
             stream.close()
@@ -67,10 +70,10 @@ def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_pat
         if stdin_path:
             stdin.close()
     deadline = time.monotonic() + timeout
+    stopped = False
     try:
         captures = [bytearray(), bytearray()]
         size = 0
-        stopped = False
         with selectors.DefaultSelector() as selector:
             for pipe, target in zip((proc.stdout, proc.stderr), captures):
                 selector.register(pipe, selectors.EVENT_READ, target)
@@ -113,4 +116,4 @@ def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_pat
         result.stopped_early = stopped
         return result
     finally:
-        _stop(proc)
+        _stop(proc, at_once=stopped)

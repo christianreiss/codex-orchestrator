@@ -80,6 +80,29 @@ def test_run_prompt_process_stops_the_process_at_the_stop_text(tmp_path):
     assert watch.answer() == "<tool_call_ab12>{}</tool_call_ab12>"
 
 
+def test_a_stopped_run_does_not_wait_for_a_cli_that_ignores_sigterm(tmp_path):
+    script = tmp_path / "fake_cli.py"
+    script.write_text(
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"print({(text_start() + text_delta('answer' + STOP))!r}, end='', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    watch = claude_stream.StopWatch([STOP])
+    seen = []
+
+    def feed(chunk):
+        stop = watch.feed(chunk)
+        if stop:
+            seen.append(time.monotonic())
+        return stop
+
+    proc = exec_process.run_prompt_process([sys.executable, str(script)], env=None, timeout=30, stop_when=feed)
+
+    assert time.monotonic() - seen[0] < exec_process.TERMINATE_GRACE_SECONDS / 2
+    assert proc.stopped_early is True and watch.answer() == "answer"
+
+
 def test_run_prompt_process_without_a_stop_runs_to_the_end(tmp_path):
     proc = exec_process.run_prompt_process([sys.executable, "-c", "print('done')"], env=None, timeout=30,
                                            stop_when=lambda chunk: False)
