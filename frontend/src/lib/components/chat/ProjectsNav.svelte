@@ -15,6 +15,7 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { chatApi, chatKeys, projectListQuery } from "#lib/api/chat.ts";
   import { cn } from "#lib/utils/cn.ts";
+  import { sideCell, sideHead } from "#lib/components/layout/side-rows.ts";
   import ShareTarget from "./ShareTarget.svelte";
   import { chatUi } from "./state.svelte.ts";
 
@@ -49,7 +50,8 @@
       shared = false;
       target = "";
       await qc.invalidateQueries({ queryKey: chatKeys.projects });
-      chatUi.list = !!problem;
+      // With a problem to read, a list that covers the page stays.
+      if (!problem) chatUi.list = false;
       await goto(resolve(`chat/project/${made.id}`));
     } catch (cause) {
       problem = `Not created: ${cause instanceof Error ? cause.message : "the server refused"}`;
@@ -57,13 +59,13 @@
     busy = false;
   }
   const close = () => (chatUi.list = false);
-  const link = "flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-body outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
+  const link = "flex min-h-(--nav-row) min-w-0 flex-1 items-center gap-2 rounded-md text-body outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
 </script>
 
-<div class="pt-2">
-  <div class="flex items-center justify-between pl-2.5">
-    <h2 class="text-caption text-muted-foreground" id="chat-projects">Projects</h2>
-    <IconAction label="New project" size="sm" onclick={() => { adding = !adding; problem = ""; }}><Plus aria-hidden="true" /></IconAction>
+<div>
+  <div class="flex items-end justify-between">
+    <h2 class={sideHead} id="chat-projects">Projects</h2>
+    <IconAction label="New project" size="sm" class="h-(--nav-row)" onclick={() => { adding = !adding; problem = ""; }}><Plus aria-hidden="true" /></IconAction>
   </div>
   {#if adding}
     <form onsubmit={create} class="space-y-2 pb-2" novalidate>
@@ -83,8 +85,8 @@
   <ul class="space-y-px" aria-labelledby="chat-projects">
     {#each rows as project (project.id)}
       <li>
-        <div class={cn("flex items-center rounded-md transition-colors duration-operator", here === project.id ? "bg-card shadow-panel" : "hover:bg-foreground/5")}>
-          <button type="button" class="grid h-9 w-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+        <div class={cn("flex items-center rounded-md transition-colors duration-operator", here !== project.id && "hover:bg-foreground/5")} data-current={here === project.id ? "" : undefined}>
+          <button type="button" class={cn(sideCell, "rounded-md text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring")}
             aria-expanded={open.has(project.id)} aria-label={`Conversations of ${project.name}`} onclick={() => { if (!open.delete(project.id)) open.add(project.id); }}>
             <ChevronRight class={cn("h-4 w-4 transition-transform duration-operator", open.has(project.id) && "rotate-90")} aria-hidden="true" />
           </button>
@@ -92,13 +94,13 @@
         </div>
         {#if open.has(project.id)}
           {@const list = listOf(project.id)}
-          <ul class="ml-4 space-y-px border-l pl-2" aria-label={`In ${project.name}`}>
+          <ul class="ml-[1.0625rem] space-y-px border-l pl-2" aria-label={`In ${project.name}`}>
             {#each list?.data?.conversations ?? [] as conversation (conversation.id)}
-              <li><a class={cn(link, conversationId === conversation.id ? "bg-card shadow-panel" : "hover:bg-foreground/5")} href={resolve(`chat/${conversation.id}`)} aria-current={conversationId === conversation.id ? "page" : undefined} onclick={close}><span class="min-w-0 truncate">{conversation.title || "New chat"}</span></a></li>
+              <li><a class={cn(link, "px-2", conversationId !== conversation.id && "hover:bg-foreground/5")} data-current={conversationId === conversation.id ? "" : undefined} href={resolve(`chat/${conversation.id}`)} aria-current={conversationId === conversation.id ? "page" : undefined} onclick={close}><span class="min-w-0 truncate">{conversation.title || "New chat"}</span></a></li>
             {/each}
-            {#if list?.isError}<li class="px-1.5 text-body-sm text-destructive">Could not load them.</li>{/if}
-            {#if list?.data?.next_cursor != null}<li><a class={cn(link, "text-muted-foreground")} href={resolve(`chat/project/${project.id}`)} onclick={close}>All conversations</a></li>{/if}
-            <li><a class={cn(link, "text-muted-foreground hover:text-foreground")} href={`${resolve("chat")}?project=${project.id}`} onclick={close}><SquarePen class="h-4 w-4 shrink-0" aria-hidden="true" />New chat here</a></li>
+            {#if list?.isError}<li class="px-2 text-body-sm text-destructive">Could not load them.</li>{/if}
+            {#if list?.data?.next_cursor != null}<li><a class={cn(link, "px-2 text-muted-foreground hover:text-foreground")} href={resolve(`chat/project/${project.id}`)} onclick={close}>All conversations</a></li>{/if}
+            <li><a class={cn(link, "px-2 text-muted-foreground hover:text-foreground")} href={`${resolve("chat")}?project=${project.id}`} onclick={close}><SquarePen class="h-4 w-4 shrink-0" aria-hidden="true" />New chat here</a></li>
           </ul>
         {/if}
       </li>

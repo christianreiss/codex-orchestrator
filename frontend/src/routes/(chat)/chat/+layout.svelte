@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * Iris Chat's own frame, in place of the console's: conversations at the left, one of them on the panel.
-   * Below md one of the two fills the screen.
+   * Iris Chat inside the console's frame (layout/AppShell.svelte): its list goes into the shared sidebar, a
+   * conversation onto the panel. Below md one of the two fills the screen.
    */
   import "#lib/styles/chat.css";
   import type { Snippet } from "svelte";
@@ -13,7 +13,7 @@
   import { browserZone } from "#lib/chat/timing.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import FilePreview from "#lib/components/chat/FilePreview.svelte";
-  import ConversationList from "#lib/components/chat/ConversationList.svelte";
+  import ChatSidebar from "#lib/components/chat/ChatSidebar.svelte";
   import MemorySheet from "#lib/components/chat/MemorySheet.svelte";
   import HandOver from "#lib/components/chat/HandOver.svelte";
   import VoiceSetup from "#lib/components/chat/VoiceSetup.svelte";
@@ -21,7 +21,7 @@
   import { onDestroy, untrack } from "svelte";
   import { page } from "$app/state";
   import { chatUi } from "#lib/components/chat/state.svelte.ts";
-  import DiscardQuestion from "#lib/components/layout/DiscardQuestion.svelte";
+  import { shellLayout } from "#lib/components/layout/shell.svelte.ts";
 
   let { children }: { children?: Snippet } = $props();
   const phone = new MediaQuery("max-width: 767px");
@@ -29,7 +29,11 @@
   // Below lg a document covers the page: nothing behind it takes the keyboard.
   const narrow = new MediaQuery("max-width: 1023px");
   const covered = $derived(narrow.current && !!chatUi.document);
-  $effect(() => () => { chatUi.list = false; chatUi.memory = false; chatUi.files = false; chatUi.voiceSetup = false; chatUi.handover = chatUi.reveal = null; chatUi.preview = null; chatUi.document = null; });
+  $effect.pre(() => {
+    shellLayout.side = { content: ChatSidebar, get full() { return listOnly; }, get covered() { return covered; }, close: () => (chatUi.list = false) };
+    return () => (shellLayout.side = null);
+  });
+  $effect(() => () => { chatUi.list = chatUi.archived = false; chatUi.search = ""; chatUi.memory = false; chatUi.files = false; chatUi.voiceSetup = false; chatUi.handover = chatUi.reveal = null; chatUi.preview = null; chatUi.document = null; });
 
   // Microphone and loudspeaker belong to the page they were started on.
   $effect(() => {
@@ -68,18 +72,8 @@
   {#if themeColor}<meta name="theme-color" content={themeColor} />{/if}
 </svelte:head>
 
-<a class="skip-link" href="#main-content">Skip to content</a>
-<div class="flex h-full min-h-0 w-full bg-canvas">
-  <!-- On a phone the list alone is the page: its landmark is then the main one. -->
-  <svelte:element this={listOnly ? "main" : "aside"} id={listOnly ? "main-content" : undefined} tabindex={listOnly ? -1 : undefined} class={["sidebar-surface h-full min-h-0 shrink-0 flex-col md:flex md:w-72", listOnly ? "flex w-full" : "hidden"]} aria-label="Iris Chat" inert={covered}>
-    <ConversationList heading={listOnly} />
-  </svelte:element>
-  <svelte:element this={listOnly ? "div" : "main"} id={listOnly ? undefined : "main-content"} tabindex={listOnly ? undefined : -1} class={["min-w-0 flex-1 overflow-hidden bg-background focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:my-2 md:mr-2 md:rounded-xl md:shadow-panel", listOnly && "hidden"]}><!-- slop-ok: skip-link target (tabindex=-1), not a control -->
-    {@render children?.()}
-  </svelte:element>
-</div>
+{@render children?.()}
 <MemorySheet />
 <VoiceSetup />
 <HandOver />
 <FilePreview />
-<DiscardQuestion />

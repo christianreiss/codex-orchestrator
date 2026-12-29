@@ -10,7 +10,9 @@ sources: frontend/src/lib/components/chat/HandOver.svelte, api/src/services/chat
 fleet's own provider accounts and keeps your conversations in Iris. Nobody else
 can read them. It does not administer the fleet; that is [Chatty](chatty).
 
-Open it with **Chat** in the sidebar, or at `/admin/chat`. It needs the Owner or
+Switch between **Console** and **Chat** at the top of the sidebar or with `Ctrl J`
+(`⌘ J` on a Mac); each brings you back to where you were. On a phone the switch is
+under **More** and above the list of conversations. The address is `/admin/chat`. It needs the Owner or
 Admin role. It is on unless somebody switched it off; an owner or admin turns it
 on again from that page.
 

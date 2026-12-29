@@ -1,163 +1,100 @@
 <script lang="ts">
   /**
-   * The navigation of the console from md up. Every destination is listed under its plain name, all
-   * the time: nothing folds, nothing hides behind a group. It lies on the canvas; the page lies on the
-   * panel beside it. From the top: where you are, search, the destinations, then what is true for the
-   * whole console (ShellStatus), Chatty, and the person signed in.
+   * The one sidebar from md up, for the console and for Iris Chat. It lies on the canvas; the page lies on the
+   * panel beside it. The frame stays while the operator switches: the name, the switch, and at the foot what is
+   * true for the whole console (ShellStatus) and the person signed in. Between them stands what the mode is
+   * about: the console's destinations (ConsoleNav), or the list the chat registers (`shellLayout.side`).
    *
    * Collapsed (by the operator, and always below lg) it is a rail of icons with tooltips. Icons keep
-   * their place while it folds: every row starts with the same 36 px icon cell.
+   * their place while it folds: every row starts with the same 36 px icon cell. On a phone the console has its
+   * tab bar instead (MobileNav), and the chat's list fills the window when it is open.
    */
-  import { tick } from "svelte";
+  import { fade } from "svelte/transition";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { base } from "#lib/utils/base-path.ts";
-  import { RAIL, isActive, navItem, navItemVisible, railMark, type NavItem } from "#lib/nav.ts";
+  import { isActive, navItem } from "#lib/nav.ts";
   import { cn } from "#lib/utils/cn.ts";
-  import { slideIndicator } from "#lib/utils/slide-indicator.ts";
+  import { motionMs } from "#lib/utils/motion.ts";
   import { authStore } from "#lib/stores/auth.ts";
-  import { commandPalette } from "#lib/stores/command-palette.ts";
   import { signOut } from "#lib/auth/sign-out.ts";
-  import { fleetDisabledTitle, useFleetEngines } from "#lib/engines/fleet-engines.ts";
-  import { engineLabel } from "#lib/constants/engines.ts";
   import * as Tooltip from "#lib/components/ui/tooltip/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import BrandMark from "#lib/components/brand/BrandMark.svelte";
   import Keyboard from "@lucide/svelte/icons/keyboard";
   import LogOut from "@lucide/svelte/icons/log-out";
   import PanelLeft from "@lucide/svelte/icons/panel-left";
-  import Search from "@lucide/svelte/icons/search";
+  import X from "@lucide/svelte/icons/x";
   import { ACCOUNT_LINKS } from "./account-links";
-  import AgentsNavBadge from "./AgentsNavBadge.svelte";
   import ChattyLauncher from "./ChattyLauncher.svelte";
-  import HostsNavBadge from "./HostsNavBadge.svelte";
-  import PlansNavMark from "./PlansNavMark.svelte";
-  import ProjectsNavBadge from "./ProjectsNavBadge.svelte";
-  import ReportsNavBadge from "./ReportsNavBadge.svelte";
+  import ConsoleNav from "./ConsoleNav.svelte";
+  import { MODE_START, modeOf } from "./mode-places.ts";
+  import ModeSwitch from "./ModeSwitch.svelte";
   import ShellStatus from "./ShellStatus.svelte";
   import ThemeMenu from "./ThemeMenu.svelte";
-  import { useChatNav } from "./chat-nav.ts";
-  import { usePlansNav } from "./plans-nav.ts";
-  import { useBrowserNav } from "./browser-nav.ts";
   import { shellLayout } from "./shell.svelte";
   import { PRODUCT_NAME } from "#lib/product.ts";
 
   const path = $derived(page.url.pathname.replace(base, "") || "/");
-  const group = $derived(page.url.searchParams.get("group"));
+  const mode = $derived(modeOf(path));
   const auth = $derived($authStore);
   const rail = $derived(shellLayout.rail);
-  const plansNav = usePlansNav();
-  const browserNav = useBrowserNav();
-  const chatNav = useChatNav();
-  // Engine-specific pages stay listed while their engine is off; the entry says so.
-  const fleet = useFleetEngines();
-  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, browser: browserNav.visible, chat: chatNav.visible }) || isActive(item, path);
+  const side = $derived(mode === "chat" ? shellLayout.side : null);
+  const full = $derived(!!side?.full);
   const manual = navItem("manual");
   const account = navItem("account");
 
   const displayName = $derived(auth.user ? (auth.user.name ?? auth.user.username ?? "?") : "");
   const initials = $derived(displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]!).join("").toUpperCase() || "?");
-  const modifierKey = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "⌘" : "Ctrl";
-
-  // A short window scrolls the list; keep the current page in view (only the list scrolls, never the page).
-  let nav = $state<HTMLElement>();
-  let mark = $state<HTMLElement>();
-  $effect(() => {
-    void path;
-    // An entry that waits for its module's status pushes the ones below it down when it appears.
-    void chatNav.visible;
-    void plansNav.visible;
-    void tick().then(() => nav?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }));
-  });
 
   function openShortcuts(): void {
     // After the menu has closed and returned focus, so the dialog keeps it.
     setTimeout(() => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")), 0);
   }
 
-  const row = "relative flex min-h-(--nav-row) w-full items-center rounded-md text-left text-body outline-hidden transition-colors duration-operator focus-visible:ring-2 focus-visible:ring-ring";
-  const cell = "grid h-(--nav-row) w-9 shrink-0 place-items-center";
+  const iconButton = "grid shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 </script>
 
-{#snippet destination(item: NavItem)}
-  {@const Icon = item.icon}
-  {@const current = railMark(item, path, group)}
-  {@const active = !!current}
-  {@const off = item.engine && !$fleet.isEnabled(item.engine)}
-  <li>
-    <Tooltip.Root disabled={!rail}>
-      <Tooltip.Trigger>
-        {#snippet child({ props })}
-          <a
-            {...props}
-            href={resolve(item.route.slice(1))}
-            class={cn(row, active ? "font-semibold text-foreground" : "font-medium text-foreground/80 hover:bg-foreground/5 hover:text-foreground")}
-            aria-current={current}
-          >
-            <span class={cn(cell, active ? "text-primary" : "text-muted-foreground")}><Icon class="h-4 w-4" aria-hidden="true" /></span>
-            <span class={cn("min-w-0 truncate", rail && "sr-only")}>{item.label}</span>
-            {#if off}<span class={cn("ml-auto shrink-0 pr-2.5 text-caption text-muted-foreground", rail && "sr-only")} title={fleetDisabledTitle(engineLabel(item.engine!))}>Off</span>{/if}
-            {#if item.id === "agents"}<AgentsNavBadge />{:else if item.id === "projects"}<ProjectsNavBadge />{:else if item.id === "hosts"}<HostsNavBadge />{:else if item.id === "reports"}<ReportsNavBadge />{:else if item.id === "plans"}<PlansNavMark />{/if}
-          </a>
-        {/snippet}
-      </Tooltip.Trigger>
-      <Tooltip.Portal><Tooltip.Content side="right" sideOffset={8}>{item.label}</Tooltip.Content></Tooltip.Portal>
-    </Tooltip.Root>
-  </li>
-{/snippet}
-
 <Tooltip.Provider delayDuration={200}>
-  <aside
-    aria-label="Fleet workspace"
+  <!-- On a phone the chat's list alone is the page: its landmark is then the main one. -->
+  <svelte:element
+    this={full ? "main" : "aside"}
+    id={full ? "main-content" : undefined}
+    tabindex={full ? -1 : undefined}
+    aria-label={mode === "chat" ? "Iris Chat" : "Fleet workspace"}
     data-rail={rail}
-    class={cn("sidebar-surface hidden h-full shrink-0 flex-col overflow-hidden transition-[width] duration-200 ease-operator md:flex", rail ? "w-[3.75rem]" : "w-60")}
+    inert={side?.covered}
+    class={cn("sidebar-surface h-full shrink-0 flex-col overflow-hidden outline-hidden transition-[width] duration-200 ease-operator md:flex", full ? "flex w-full pt-[env(safe-area-inset-top)]" : `hidden ${shellLayout.width}`)}
   >
     <div class="flex h-14 shrink-0 items-center px-3">
-      <a href={resolve("dashboard")} class="flex min-w-0 flex-1 items-center rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+      {#if full}
         <span class="grid h-9 w-9 shrink-0 place-items-center"><BrandMark class="h-7 w-7" /></span>
-        <span class={cn("ml-1 min-w-0 truncate text-body font-semibold tracking-tight", rail && "sr-only")}>{PRODUCT_NAME}</span>
-      </a>
-      {#if !rail}
-        <button type="button" class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label="Collapse the sidebar" title="Collapse the sidebar" onclick={() => shellLayout.toggle()}><PanelLeft class="h-4 w-4" aria-hidden="true" /></button>
+        <h1 class="ml-1 min-w-0 flex-1 truncate text-body font-semibold tracking-tight">Iris Chat</h1>
+        <button type="button" class={cn(iconButton, "h-11 w-11")} aria-label="Close the list" onclick={() => side?.close()}><X class="h-5 w-5" aria-hidden="true" /></button>
+      {:else}
+        <a href={resolve(MODE_START[mode].slice(1))} class="flex min-w-0 flex-1 items-center rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+          <span class="grid h-9 w-9 shrink-0 place-items-center"><BrandMark class="h-7 w-7" /></span>
+          <span class={cn("ml-1 min-w-0 truncate text-body font-semibold tracking-tight", rail && "sr-only")}>{PRODUCT_NAME}</span>
+        </a>
+        {#if !rail}
+          <button type="button" class={cn(iconButton, "h-8 w-8")} aria-label="Collapse the sidebar" title="Collapse the sidebar" onclick={() => shellLayout.toggle()}><PanelLeft class="h-4 w-4" aria-hidden="true" /></button>
+        {/if}
       {/if}
     </div>
 
-    <div class="shrink-0 px-3 pb-2">
-      <button
-        type="button"
-        class="flex min-h-9 w-full items-center rounded-md bg-card text-left text-body text-muted-foreground shadow-hairline outline-hidden ring-1 ring-border transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        onclick={() => commandPalette.open()}
-        aria-keyshortcuts="Control+K Meta+K"
-        title={rail ? `Search (${modifierKey} K)` : undefined}
-      >
-        <span class="grid h-9 w-9 shrink-0 place-items-center"><Search class="h-4 w-4" aria-hidden="true" /></span>
-        <span class={cn("min-w-0 flex-1 truncate", rail && "sr-only")}>Search</span>
-        {#if !rail}<kbd class="mr-2.5 shrink-0 font-sans text-caption" aria-hidden="true">{modifierKey} K</kbd>{/if}
-      </button>
-    </div>
+    <div class="shrink-0 px-3"><ModeSwitch {rail} class="mb-2" /></div>
 
-    <nav bind:this={nav} use:slideIndicator={{ active: "[aria-current]", mark }} class="relative isolate min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-3 pt-1" aria-label="Primary navigation">
-      <!-- The current page: one white row that slides from entry to entry. -->
-      <span bind:this={mark} class="pointer-events-none absolute left-0 top-0 -z-10 rounded-md bg-card opacity-0 shadow-panel transition-[transform,width,height,opacity] duration-200 ease-operator" aria-hidden="true"></span>
-      {#each RAIL as group (group.id)}
-        {@const items = group.items.filter(listed)}
-        {#if group.label}
-          <!-- Folded, a short rule stands where the heading was, so the icons do not move. -->
-          <h2 id="nav-{group.id}" class="flex h-(--nav-head) items-end px-2.5 pb-(--nav-gap) text-caption text-muted-foreground">
-            <span class={cn(rail && "sr-only")}>{group.label}</span>
-            {#if rail}<span class="mb-2 h-px w-4 bg-foreground/15" aria-hidden="true"></span>{/if}
-          </h2>
-        {/if}
-        <ul class="space-y-px" aria-labelledby={group.label ? `nav-${group.id}` : undefined}>
-          {#each items as item (item.id)}{@render destination(item)}{/each}
-        </ul>
-      {/each}
-    </nav>
+    <!-- Only this part changes with the mode. -->
+    {#key mode}
+      <div class="flex min-h-0 flex-1 flex-col" in:fade={{ duration: motionMs(150) }}>
+        {#if mode === "console"}<ConsoleNav />{:else if side}<side.content />{/if}
+      </div>
+    {/key}
 
-    <div class="shrink-0 space-y-px px-3 pb-3 pt-2">
+    <div class={cn("shrink-0 space-y-px px-3 pt-2", full ? "pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "pb-3")}>
       <ShellStatus {rail} />
-      <ChattyLauncher {rail} />
+      {#if mode === "console"}<ChattyLauncher {rail} />{/if}
       {#if auth.authenticated && auth.user}
         <div class={cn("flex", rail ? "flex-col" : "items-center")}>
           <DropdownMenu.Root>
@@ -183,13 +120,13 @@
               <DropdownMenu.Item onSelect={signOut}><LogOut class="h-4 w-4 text-muted-foreground" aria-hidden="true" />Sign out</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
-          <a href={resolve("manual")} class={cn("grid h-9 w-9 shrink-0 place-items-center rounded-md pointer-coarse:h-11 pointer-coarse:w-11 outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", isActive(manual, path) ? "bg-foreground/5 text-primary" : "text-muted-foreground")} aria-label={manual.label} title={manual.label} aria-current={isActive(manual, path) ? "page" : undefined}><manual.icon class="h-4 w-4" aria-hidden="true" /></a>
+          <a href={resolve("manual")} class={cn(iconButton, "h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11", isActive(manual, path) && "bg-foreground/5 text-primary")} aria-label={manual.label} title={manual.label} aria-current={isActive(manual, path) ? "page" : undefined}><manual.icon class="h-4 w-4" aria-hidden="true" /></a>
           <ThemeMenu />
         </div>
       {/if}
       {#if rail && shellLayout.canToggle}
-        <button type="button" class="grid h-9 w-9 place-items-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label="Expand the sidebar" title="Expand the sidebar" onclick={() => shellLayout.toggle()}><PanelLeft class="h-4 w-4" aria-hidden="true" /></button>
+        <button type="button" class={cn(iconButton, "h-9 w-9")} aria-label="Expand the sidebar" title="Expand the sidebar" onclick={() => shellLayout.toggle()}><PanelLeft class="h-4 w-4" aria-hidden="true" /></button>
       {/if}
     </div>
-  </aside>
+  </svelte:element>
 </Tooltip.Provider>

@@ -110,7 +110,7 @@ test("the sidebar's rows share one height, and what is normal takes no room", as
   await expect(page.getByRole("dialog")).toContainText("Keyboard shortcuts");
 });
 
-test("the list of pages fits without scrolling, with Chat in it", async ({ page }) => {
+test("the list of pages fits without scrolling, below the switch to the chat", async ({ page }) => {
   await shell(page);
   await page.goto("/admin/activity");
   const nav = page.getByRole("navigation", { name: "Primary navigation", exact: true });

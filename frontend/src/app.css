@@ -232,6 +232,10 @@
   /* In the dark theme a sheet, dialog or menu is as light as --muted: a muted box on it takes the next step. */
   .dark .bg-popover { --muted: var(--secondary); }
 
+  /* Console and chat share the panel: its new content comes up from under the panel's own colour. */
+  .mode-veil { animation: mode-veil 180ms var(--ease) both; }
+  @keyframes mode-veil { to { opacity: 0; } }
+
   /* The one raised surface: every page lives on it. Below md it fills the window. */
   .app-main {
     position: relative;

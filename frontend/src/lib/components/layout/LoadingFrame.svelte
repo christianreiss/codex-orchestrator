@@ -16,7 +16,7 @@
 </script>
 
 <div class="flex h-full bg-canvas">
-  <div class={cn("hidden shrink-0 px-3 md:block", shellLayout.rail ? "w-[3.75rem]" : "w-60")}>
+  <div class={cn("hidden shrink-0 px-3 md:block", shellLayout.width)}>
     <span class="grid h-14 w-9 place-items-center"><BrandMark class="h-7 w-7" /></span>
   </div>
   <div role="status" class="grid min-w-0 flex-1 place-content-center justify-items-center gap-3 bg-background text-body-sm text-muted-foreground md:my-2 md:mr-2 md:rounded-xl md:shadow-panel">

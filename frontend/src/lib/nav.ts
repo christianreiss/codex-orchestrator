@@ -6,7 +6,7 @@
  * states all consume the same records. A page gets one stable id and one
  * place; labels are never copied into an individual shell component.
  *
- * Three places exist, and every page has exactly one (`NAV-1`):
+ * Four places exist, and every page has exactly one (`NAV-1`):
  *
  *   `rail`      a destination in the sidebar, always visible under its plain
  *               name. A group adds a quiet heading; it never folds.
@@ -14,6 +14,8 @@
  *               Projects) or to Settings (Usage limits). Its parent's tabs or
  *               the settings menu list it, and the parent stays lit.
  *   `help`      the manual, beside the account in the sidebar's foot.
+ *   `mode`      Iris Chat, the other mode of the same frame: the switch at
+ *               the head of the sidebar leads there (ModeSwitch).
  *
  * The `routes/(group)` directories only keep the source tree tidy; no URL
  * depends on the grouping.
@@ -63,12 +65,14 @@ export type RailGroupId = "main" | "automation" | "between" | "knowledge" | "sys
 export interface NavItem {
   /** Stable identifier for tests, analytics-free command ids, and persisted UI state. */
   id: string;
-  /** The sidebar group that lists the page. Exactly one of `rail`, `parent` and `help` is set. */
+  /** The sidebar group that lists the page. Exactly one of `rail`, `parent`, `help` and `mode` is set. */
   rail?: RailGroupId;
   /** The rail destination this page belongs to; `settings` puts it into the settings menu. */
   parent?: string;
   /** Listed beside the account in the sidebar's foot. */
   help?: true;
+  /** Reached by the mode switch, not by an entry. */
+  mode?: true;
   /** Canonical client route, without SvelteKit's /admin base. */
   route: string;
   label: string;
@@ -93,7 +97,7 @@ export interface NavItem {
 }
 
 /** The modules whose navigation entry follows the module's state. */
-export type NavGate = "plans" | "browser" | "chat";
+export type NavGate = "plans" | "browser";
 
 /** Whether the sidebar and the phone menu list `item`: ungated, or its module says so, or it is the current page. */
 export function navItemVisible(item: Pick<NavItem, "gate">, open: Readonly<Partial<Record<NavGate, boolean>>>): boolean {
@@ -166,8 +170,8 @@ export const NAV: NavItem[] = [
     description: "Provider sign-ins and how much of each is used", keywords: ["accounts", "chatgpt", "claude", "grok", "kimi", "quota", "credentials", "balance", "providers"], icon: UserRoundCog,
   },
   {
-    id: "chat", rail: "main", route: "/chat", label: "Chat",
-    description: "A general assistant with its own history and memory", keywords: ["iris chat", "assistant", "ask", "question", "write"], icon: MessageCircle, gate: "chat",
+    id: "chat", mode: true, route: "/chat", label: "Chat",
+    description: "A general assistant with its own history and memory", keywords: ["iris chat", "assistant", "ask", "question", "write"], icon: MessageCircle,
   },
   {
     id: "workflows", rail: "automation", route: "/workflows", label: "Workflows",

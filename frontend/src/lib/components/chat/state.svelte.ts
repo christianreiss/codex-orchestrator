@@ -5,7 +5,11 @@ import type { Action, FileRef } from "#lib/api/chat.ts";
 export const decisions = $state<Record<string, Action>>({});
 
 export const chatUi = $state({
+  /** The list over the conversation: the page itself on a phone, a sheet beside the folded sidebar. */
   list: false,
+  /** What the list shows. It outlives the list, which comes and goes with the sidebar. */
+  search: "",
+  archived: false,
   memory: false,
   /** The dialog of the first use of speaking. */
   voiceSetup: false,

@@ -12,11 +12,12 @@ Keyboard shortcuts, the API key controls, and a pointer to the full API route re
 
 Shortcuts are bound globally in `frontend/src/routes/+layout.svelte` via `bindGlobalShortcuts()` (`frontend/src/lib/utils/shortcuts.ts`); the list behind `?` is `frontend/src/lib/components/shortcuts/ShortcutsModal.svelte`.
 
-Single-key shortcuts pause while typing in an editable target (`input`, `textarea`, `select`, or `contenteditable`) and while a select, a menu or a dialog has the focus — except `Esc`, which always fires regardless of focus. `Ctrl`/`Cmd`+`K` is wired by a separate global listener and is **not** suppressed while typing.
+Single-key shortcuts pause while typing in an editable target (`input`, `textarea`, `select`, or `contenteditable`) and while a select, a menu or a dialog has the focus — except `Esc`, which always fires regardless of focus. `Ctrl`/`Cmd`+`K` and `Ctrl`/`Cmd`+`J` have listeners of their own and also work while you type.
 
 | Key | Action |
 |-----|--------|
 | `Ctrl`/`Cmd` + `K` | Open or close the search |
+| `Ctrl`/`Cmd` + `J` | Switch between console and [chat](chat), back to where you were (when the chat is available to you; not while a dialog is open) |
 | `/` | Open the search |
 | `n` | **Add host**: opens its sheet on `/hosts` |
 | `c` | Ask Chatty: open or close it (when Chatty is available to you) |

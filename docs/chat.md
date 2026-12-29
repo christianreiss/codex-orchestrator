@@ -13,7 +13,7 @@ Fleet plan: `iris-chat`. This document describes the whole chat. The module swit
 
 | Part | Where | Job |
 | --- | --- | --- |
-| Page | `frontend/src/routes/(chat)/chat/`, `/admin/chat`; `/chat` redirects there | Conversations, live answers, picker, memory |
+| Page | `frontend/src/routes/(chat)/chat/`, `/admin/chat`; `/chat` redirects there | Conversations, live answers, picker, memory. It stands in the console's `AppShell` and registers its list there (`shellLayout.side`) |
 | Service | `api/src/services/chat/`, `api/src/routes/admin/chat/` | Conversations, runs, accounts, live stream; runs in the control-plane owner |
 | Tools | `POST /internal/chat/mcp` on the API | The only MCP server a chat turn sees |
 | Runner | `chat-runner` Compose service, `runner/chat_app.py` | One vendor CLI process per turn, normalized to one event stream |

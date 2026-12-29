@@ -26,7 +26,9 @@ If a page needs a paragraph to be understood, change the page.
 
 **NAV-4 — One level of tabs.** The sidebar lists the pages in groups (work, Automation, Between agents, Knowledge, System). Settings keeps its own second column. On a page, **underlined tabs switch to another kind of content** (`TabNav` when each has an address, `Tabs` inside one page) or to another stage of the work when a list is too long to be read as one (Plans, PLN-2), **the grey `SegmentedControl` narrows or redraws the same list** and stands in the toolbar. One row of tabs at most, one toolbar at most. A single tab is not drawn.
 
-There is no top bar and no breadcrumb row. Search (`Ctrl K`, `/`) opens the palette, `C` opens Chatty, `?` the shortcuts. Phones get five entries at the bottom: Overview, Agents, Projects, Hosts, More.
+**One frame, two modes.** The console and Iris Chat are one product and look like it: one `AppShell`, one `Sidebar`, one panel. `ModeSwitch` stands under the name in both, `Ctrl J` does the same, and each leads back to where one was (`mode-places.ts`). While the mode changes the frame stands still, down to the pixel (`admin-modes.spec.ts`); only the middle of the sidebar and the page change. Its width has one source, `shellLayout.width` (256 px, folded 60 px), folding holds for both, and both build their rows from [side-rows.ts](frontend/src/lib/components/layout/side-rows.ts). The chat is no entry of the sidebar: the switch is its place.
+
+There is no top bar and no breadcrumb row. Search (`Ctrl K`, `/`) opens the palette, `Ctrl J` switches between console and chat, `C` opens Chatty, `?` the shortcuts. Phones get five entries at the bottom: Overview, Agents, Projects, Hosts, More.
 
 ## 3. Page templates
 
@@ -206,7 +208,7 @@ All paths under `/admin`. Add a row in the change that adds a page.
 | `/people`, `/api-keys`, `/connectors`, `/external-clients` | List; Settings | Who and what may get in? |
 | `/account` | Settings | My sign-in, my look, my devices |
 | `/assistant` (Chatty) | Workspace | Ask and look back |
-| `/chat`, `/chat/[id]` (Iris Chat, its own frame; the talk view lies over the conversation; the first use of speaking and giving a document to an agent are dialogs, the latter a sheet on a phone) | Workspace | Ask anything, by typing or by voice, and pick up an earlier conversation |
+| `/chat`, `/chat/[id]` (Iris Chat, in the console's frame; with the sidebar folded its conversations open as a sheet; the talk view lies over the conversation; the first use of speaking and giving a document to an agent are dialogs, the latter a sheet on a phone) | Workspace | Ask anything, by typing or by voice, and pick up an earlier conversation |
 | `/chat/project/[id]` (Iris Chat; sharing with agents is a dialog) | Detail | What do these conversations share, and do agents share it? |
 | `/chat/scheduled` (Iris Chat) | List | What does the chat ask by itself, and when? |
 | `/manual`, `/manual/[slug]` | Reading | How does this work? |

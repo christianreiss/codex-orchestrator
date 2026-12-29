@@ -9,6 +9,7 @@
   /** `keys` holds the ways to do it, each a list of keys pressed together. A key a role cannot use is not listed. */
   const SHORTCUTS: { does: string; keys: string[][]; capability?: Capability }[] = [
     { does: "Search", keys: [[mod, "K"], ["/"]] },
+    { does: "Switch between console and chat", keys: [[mod, "J"]], capability: "chat.use" },
     { does: "Ask Chatty", keys: [["C"]], capability: "chatty.use" },
     { does: "Add host", keys: [["N"]], capability: "hosts.security_transition" },
     { does: "Close what is open", keys: [["Esc"]] },

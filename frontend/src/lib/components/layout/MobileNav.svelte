@@ -27,7 +27,7 @@
   import ShellStatus from "./ShellStatus.svelte";
   import ThemeMenu from "./ThemeMenu.svelte";
   import { chattyDock } from "../chatty/dock.svelte";
-  import { useChatNav } from "./chat-nav.ts";
+  import ModeSwitch from "./ModeSwitch.svelte";
   import { usePlansNav } from "./plans-nav.ts";
   import { useBrowserNav } from "./browser-nav.ts";
 
@@ -41,8 +41,7 @@
   const fleet = useFleetEngines();
   const plansNav = usePlansNav();
   const browserNav = useBrowserNav();
-  const chatNav = useChatNav();
-  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, browser: browserNav.visible, chat: chatNav.visible }) || isActive(item, path);
+  const listed = (item: NavItem) => navItemVisible(item, { plans: plansNav.visible, browser: browserNav.visible }) || isActive(item, path);
   // Chatty is the one entry behind More that can wait for the operator.
   const chattyWaits = $derived(chattyDock.launcher?.mark === "needs-you");
   const primaryIds = new Set(MOBILE_NAV_PRIMARY.map((item) => item.id));
@@ -94,7 +93,8 @@
 <Sheet.Root bind:open={menuOpen}>
   <Sheet.Content side="bottom" class="max-h-[88dvh] overflow-y-auto overscroll-contain px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
     <Sheet.Header class="sr-only"><Sheet.Title>Navigation</Sheet.Title><Sheet.Description>Every page of the console</Sheet.Description></Sheet.Header>
-    <button type="button" class="flex min-h-11 w-[calc(100%-3rem)] items-center rounded-lg bg-muted text-left text-body text-muted-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={search}>
+    <ModeSwitch class="mb-3 mr-12" onnavigate={() => (menuOpen = false)} />
+    <button type="button" class="flex min-h-11 w-full items-center rounded-lg bg-muted text-left text-body text-muted-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onclick={search}>
       <span class={cell}><Search class="h-4 w-4" aria-hidden="true" /></span>Search
     </button>
     <div class="mt-3 space-y-1">

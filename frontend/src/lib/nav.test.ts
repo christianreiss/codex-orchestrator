@@ -26,7 +26,7 @@ function item(id: string): NavItem {
 describe("route registry", () => {
   it("lists every destination of the sidebar under its plain name, in one level", () => {
     assert.deepEqual(RAIL.map((group) => [group.label, group.items.map((entry) => entry.id)]), [
-      [undefined, ["overview", "agents", "projects", "hosts", "provider-accounts", "chat"]],
+      [undefined, ["overview", "agents", "projects", "hosts", "provider-accounts"]],
       ["Automation", ["workflows", "plans", "schedules", "browser"]],
       ["Between agents", ["agent-messaging", "git-director", "transfers", "advisor"]],
       ["Knowledge", ["library", "secrets"]],
@@ -47,7 +47,7 @@ describe("route registry", () => {
 
   it("gives every page exactly one place, a unique id and a unique route", () => {
     for (const entry of NAV) {
-      assert.equal([entry.rail, entry.parent, entry.help].filter(Boolean).length, 1, `${entry.id} needs exactly one place`);
+      assert.equal([entry.rail, entry.parent, entry.help, entry.mode].filter(Boolean).length, 1, `${entry.id} needs exactly one place`);
       if (entry.parent) assert.ok(item(entry.parent).rail, `${entry.id} belongs to a page that is not in the sidebar`);
       assert.ok(entry.keywords.length > 0, `${entry.id} has no command-palette keywords`);
       assert.ok(entry.description.length > 0, `${entry.id} has no description`);
@@ -86,6 +86,8 @@ describe("route registry", () => {
       ["/external-clients", "settings"], ["/engines", "settings"], ["/limits", "settings"], ["/account", "settings"],
     ] as const) assert.deepEqual(lit(path), [id], path);
     assert.deepEqual(lit("/manual"), []);
+    // The chat is the other mode, not a destination of the console.
+    assert.deepEqual(lit("/chat"), []);
     assert.deepEqual(lit("/git-directorx"), []);
   });
 

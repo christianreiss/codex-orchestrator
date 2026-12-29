@@ -208,7 +208,7 @@ test("on a phone shows one pane at a time", async ({ page }) => {
   await expect(field(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   // Enter is a new line on touch and on narrow screens with a pointer it sends; the button always sends.
-  await expect(page.getByRole("link", { name: "Back to console" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Console or chat" })).toBeHidden();
 });
 
 test("says why it cannot answer", async ({ page }) => {
@@ -222,7 +222,8 @@ test("says why it cannot answer", async ({ page }) => {
 test("offers to turn the module on, and hides the entry while it is off", async ({ page }) => {
   const server = await chatServer(page, { status: { ...STATUS, enabled: false, available: false, reason: "disabled" } });
   await page.goto("/admin/dashboard");
-  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Chat", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Hosts", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Console or chat" })).toHaveCount(0);
   await page.goto("/admin/chat");
   await expect(page.getByRole("heading", { name: "Chat is off" })).toBeVisible();
   await page.getByRole("button", { name: "Turn on chat" }).click();
@@ -235,9 +236,9 @@ test("says no access without the capability", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
 });
 
-test("lists in the sidebar and the search while the module is on", async ({ page }) => {
+test("is offered by the switch and the search while the module is on", async ({ page }) => {
   await page.goto("/admin/dashboard");
-  await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Chat", exact: true }).click();
+  await page.getByRole("navigation", { name: "Console or chat" }).getByRole("link", { name: "Chat", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/chat$/);
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "Search fleet and commands" }).fill("Go to Chat");

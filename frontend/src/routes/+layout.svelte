@@ -16,6 +16,7 @@
   // Not from the page barrel, which would add every page component to the sign-in download.
   import AuthShell from "#lib/components/page/AuthShell.svelte";
   import LoadingFrame from "#lib/components/layout/LoadingFrame.svelte";
+  import { modeOf, modePlaces } from "#lib/components/layout/mode-places.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import Toaster from "#lib/components/feedback/Toaster.svelte";
   import { commandPalette } from "#lib/stores/command-palette.ts";
@@ -37,8 +38,8 @@
   const STANDALONE = ["/setup", "/login", "/password/reset"];
   const standalone = $derived(STANDALONE.some((p) => path === p || path.startsWith(p + "/")));
 
-  // Iris Chat is signed in like the console, but brings its own shell: no console sidebar.
-  const chat = $derived(path === "/chat" || path.startsWith("/chat/"));
+  // Iris Chat stands in the same shell as the console and brings its own list.
+  const chat = $derived(modeOf(path) === "chat");
   // The browser's screen in a window of its own: only the screen, no console around it.
   const detached = $derived(path === "/browser/window");
 
@@ -123,6 +124,7 @@
           queryClient.clear();
           queryClient = createQueryClient();
           commandPalette.close();
+          modePlaces.forget();
           toast.dismiss();
         }
         if (actorId !== null) {
@@ -233,14 +235,9 @@
       <LoadingFrame />
     {:else if detached}
       {@render children?.()}
-    {:else if chat}
-      {@render children?.()}
-      {#if auth.authenticated && wsHandle}
-        <shell.InsecureApprovalsAutoPopup events={wsHandle.events} />
-      {/if}
     {:else}
       <shell.AppShell>
-        {#if setupError}<div role="alert" class="m-4 text-body-sm text-destructive">Setup status unavailable: {setupError}. Your current page and drafts are retained. <Button size="sm" variant="outline" onclick={() => void authActions.recheck()}>Retry setup check</Button></div>{/if}
+        {#if setupError && !chat}<div role="alert" class="m-4 text-body-sm text-destructive">Setup status unavailable: {setupError}. Your current page and drafts are retained. <Button size="sm" variant="outline" onclick={() => void authActions.recheck()}>Retry setup check</Button></div>{/if}
         {@render children?.()}
       </shell.AppShell>
       {#if auth.authenticated && wsHandle}

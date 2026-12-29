@@ -4,7 +4,7 @@ section: Orientation
 order: 10
 summary: What Iris is, how the console is laid out, who can do what and a suggested reading path.
 tags: [getting-started]
-sources: README.md, api/src/server.ts, api/src/routes/admin/pages/static.ts, api/src/services/admin-auth.ts, api/src/http/plugins/auth-admin.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/env.ts, frontend/src/lib/nav.ts, frontend/src/routes/+page.svelte, frontend/src/routes/setup/+page.svelte, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/settings/SettingsIndex.svelte, frontend/src/lib/components/layout/Sidebar.svelte, frontend/src/lib/components/layout/MobileNav.svelte, frontend/src/lib/components/layout/ShellStatus.svelte, frontend/src/lib/utils/shortcuts.ts, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte, frontend/src/routes/+layout.svelte, wrappers/cxx
+sources: README.md, api/src/server.ts, api/src/routes/admin/pages/static.ts, api/src/services/admin-auth.ts, api/src/http/plugins/auth-admin.ts, api/src/security/capabilities.ts, api/src/security/route-capabilities.ts, api/src/env.ts, frontend/src/lib/nav.ts, frontend/src/routes/+page.svelte, frontend/src/routes/setup/+page.svelte, frontend/src/routes/dashboard/+page.svelte, frontend/src/lib/components/settings/SettingsIndex.svelte, frontend/src/lib/components/layout/Sidebar.svelte, frontend/src/lib/components/layout/ConsoleNav.svelte, frontend/src/lib/components/layout/ModeSwitch.svelte, frontend/src/lib/components/layout/MobileNav.svelte, frontend/src/lib/components/layout/ShellStatus.svelte, frontend/src/lib/utils/shortcuts.ts, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte, frontend/src/routes/+layout.svelte, wrappers/cxx
 ---
 
 Iris keeps **Codex**, **Claude Code**, **Grok Build** and **Kimi Code** in step on every machine you own. You add each provider account once and register every machine as a *host*. From then on Iris
@@ -16,6 +16,8 @@ Iris keeps **Codex**, **Claude Code**, **Grok Build** and **Kimi Code** in step 
 Each host runs one program, `cxx`. Called as `cdx`, `clx`, `cgx` or `ckx` it starts Codex, Claude, Grok or Kimi Code. Every host has an API key of its own; machines never share one.
 
 ## Where things are
+
+At the top of the sidebar you switch between **Console** and **[Chat](chat)**. The switch appears when you may use the chat, and brings you back to where you were.
 
 The sidebar lists every area by name. A page that belongs to another one shows its parent in the title, and the parent's name leads back.
 
@@ -53,6 +55,7 @@ Below that are **Ask Chatty**, your account menu, this manual and the switch bet
 | Key | What it does |
 |---|---|
 | `Ctrl` or `⌘` with `K`, or `/` | Search: go to any page, host, project or person, or start an action |
+| `Ctrl` or `⌘` with `J` | Switch between console and chat |
 | `n` | Add a host |
 | `c` | Open or close Chatty |
 | `?` | Show all shortcuts |
@@ -101,6 +104,6 @@ Articles are written from the code, and nothing dates them. When an article and 
 - frontend/src/routes/setup/+page.svelte (first-run wizard)
 - frontend/src/routes/dashboard/+page.svelte (Overview)
 - frontend/src/lib/components/settings/SettingsIndex.svelte (Settings and *Find a setting*)
-- frontend/src/lib/components/layout/Sidebar.svelte, frontend/src/lib/components/layout/MobileNav.svelte (sidebar and phone navigation)
+- frontend/src/lib/components/layout/Sidebar.svelte, frontend/src/lib/components/layout/ConsoleNav.svelte, frontend/src/lib/components/layout/ModeSwitch.svelte, frontend/src/lib/components/layout/MobileNav.svelte (sidebar, switch to the chat and phone navigation)
 - frontend/src/lib/components/layout/ShellStatus.svelte (connection, open access)
 - frontend/src/lib/utils/shortcuts.ts, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte (keyboard shortcuts)

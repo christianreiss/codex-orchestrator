@@ -1525,7 +1525,7 @@ test("failed initial auth status preserves the route instead of opening setup", 
 test("daily navigation reaches every page by its name on desktop, in the folded sidebar and on a phone", async ({ page }, info) => {
   await page.goto("/admin/dashboard");
   const primary = page.getByRole("navigation", { name: "Primary navigation" });
-  for (const name of ["Overview", "Agents", "Projects", "Hosts", "Accounts", "Chat", "Workflows", "Wake-ups", "Browser", "Messaging", "Git merges", "Shared files", "Library", "Secrets", "Activity", "Feedback", "Settings"]) {
+  for (const name of ["Overview", "Agents", "Projects", "Hosts", "Accounts", "Workflows", "Wake-ups", "Browser", "Messaging", "Git merges", "Shared files", "Library", "Secrets", "Activity", "Feedback", "Settings"]) {
     await expect(primary.getByRole("link", { name, exact: true })).toBeVisible();
   }
   await page.screenshot({ path: info.outputPath("workspace-desktop.png") });
