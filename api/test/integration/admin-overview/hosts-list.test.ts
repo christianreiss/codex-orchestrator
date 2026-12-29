@@ -201,6 +201,18 @@ describe('GET /admin/hosts', () => {
     } finally { await local.close(); }
   });
 
+  it('offers a rescue medium eight hours of access, whatever length is stored', async () => {
+    const db = createDbFake();
+    seedHost(db, { id: 5, fqdn: 'rescue-glacier', engines: 'claude', secure: 0, insecureWindowMinutes: 10 });
+    const local = Fastify({ logger: false });
+    await local.register(cookie); await local.register(requestIdPlugin); await local.register(envelopePlugin);
+    local.decorate('requireAdmin', async () => undefined); local.decorate('resolveAdmin', async () => null);
+    await registerAdminOverviewRoutes(local, { db: db as never, env: { ...loadTestEnv(), ADMIN_WS_ENABLED: false }, keyring: testKeyring() });
+    try {
+      expect((await local.inject({ method: 'GET', url: '/admin/hosts/5/detail' })).json().data.host.insecure_window_minutes).toBe(480);
+    } finally { await local.close(); }
+  });
+
   it('says when the pruner removes the host, from the pruner\'s own rules (D-7)', async () => {
     const db = createDbFake();
     const now = Date.now();

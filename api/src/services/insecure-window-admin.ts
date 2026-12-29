@@ -26,6 +26,7 @@ import { SettingsService } from './settings.js';
 import { clampFleetWindowMinutes, INSECURE_FLEET_WINDOW_KEY, readFleetWindow, type FleetWindowState } from './insecure-fleet-window.js';
 import {
   insecureWindowActive,
+  offeredWindowMinutes,
   PENDING_APPROVAL_TTL_MS,
   stalePendingReason,
 } from './insecure-window.js';
@@ -381,7 +382,7 @@ export class InsecureWindowAdminService {
       const host = ctx.draft.table('hosts').get(hostId);
       if (!host) throw new NotFoundError('Host not found');
       if (host.secure === 1) throw new ValidationError('Host is secure; insecure window not applicable');
-      const fallback = host.insecureWindowMinutes ?? DEFAULT_INSECURE_WINDOW_MINUTES;
+      const fallback = offeredWindowMinutes(host) ?? DEFAULT_INSECURE_WINDOW_MINUTES;
       const minutes = clampInsecureMinutes(durationMinutes ?? fallback, fallback);
       const until = this.ownedGrant(ctx, host, minutes);
       const details = { host_id: hostId, fqdn: host.fqdn, enabled_until: until.toISOString(), window_minutes: minutes, ...actorDetails };

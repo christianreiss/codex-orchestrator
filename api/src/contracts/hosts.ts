@@ -148,7 +148,7 @@ export interface HostDetailRow<Time = string> extends HostRowCommon<Time> {
   engine_readiness: Record<Engine, HostEngineReadiness>;
   claude_reasoning_effort_override: string | null;
   agents_document_id_override: number | null;
-  /** Length in minutes of the host's sliding access window; null until one was set. */
+  /** Length in minutes of the host's sliding access window; null until one was set. Always 480 for a rescue media host. */
   insecure_window_minutes: number | null;
   /** The host's own auto-update choice; null = it follows the fleet setting. */
   auto_update_override: boolean | null;

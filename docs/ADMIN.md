@@ -526,7 +526,7 @@ Admin routes:
     - Approve/deny: `POST /admin/insecure-approvals/{id}/approve|deny`. Approve grants **480 minutes** by default, not the host's 10-minute sliding window, and stores that length in `hosts.insecure_window_minutes` so later slides keep it; an explicit `duration_minutes` (0–480) wins.
     - Approve + allow parent domain: `POST /admin/insecure-approvals/{id}/allow-domain`. Also resolves every other pending request whose FQDN falls under the domain (same suffix rule as the gate; returned as `cleared_request_ids`, capped at 200). `permanent: true` writes an allow with no `enabled_until`, which survives a restart; **Close all access** and the end of the fleet window still pull it back to now, leaving the row un-revoked so it can be re-armed.
     - Revoke domain allow: `POST /admin/insecure-domain-allows/{id}/revoke`.
-    - A pending request that nobody answers is denied after five minutes. One whose host stopped asking lapses after 30 seconds.
+    - A pending request that nobody answers is denied after five minutes. One whose host stopped asking lapses after 30 seconds. The request of a rescue medium waits the whole five minutes, because its launcher may ask only once ([Rescue media](interface-api.md#rescue-media)).
   - In the console a request opens a box on every page except the Overview, which lists it under *Needs you*. It also beeps, once per two seconds at most, and shows a desktop notification for a tab in the background once you allowed that in the box. The sheet **Host access** (`?insecure=1`) lists requests, open access and allowed domains.
 - **People**:
   - List/create/update/delete: `/admin/users`, `/admin/users/{id}`.
