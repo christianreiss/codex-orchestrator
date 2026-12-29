@@ -86,17 +86,21 @@ const pushProtocol = (d: Device) => Number(d.pushProtocol ?? 1);
 /** Devices that render `banked_reset` and `quota_reset` pushes announce push protocol 3; older apps never receive them. */
 export const BANKED_PUSH_PROTOCOL = 3;
 
-/** How an item left pending, or null while it is still pending (S4 `resolved`). */
+/**
+ * How an item left pending, or null while it is still pending (S4 `resolved`).
+ * `observed` adds the polls of a waiting host, which only memory knows.
+ */
 export function itemResolution(
   snapshot: Snapshot,
   ref: ResolvedRef,
   itemId: string,
   fallbackAt: string,
+  observed: <T extends { id: number; updatedAt: string }>(request: T) => T = (request) => request,
   now = Date.now(),
 ): { resolution: string; resolvedAt: string } | null {
   if (ref === 'approval') {
     const r = snapshot.table('insecureAuthRequests').get(Number(itemId));
-    if (r?.status === 'pending' && !stalePendingReason(r, now)) return null;
+    if (r?.status === 'pending' && !stalePendingReason(observed(r), now)) return null;
     const resolution = r?.status === 'approved' ? 'approved' : r?.status === 'denied' ? 'denied' : 'expired';
     return { resolution, resolvedAt: r?.resolvedAt ?? fallbackAt };
   }
@@ -309,6 +313,7 @@ export class OwnerCompanionPush {
       }
     return work;
   }
+  private readonly observed = <T extends { id: number; updatedAt: string }>(request: T): T => pendingWithInterest(this.owner, request);
   /** The item a shown source job pushed, when it has left pending since. */
   private resolvedSource(
     snapshot: Snapshot,
@@ -335,7 +340,7 @@ export class OwnerCompanionPush {
     if (!item) return null;
     if (!roleHasCapability(accessLevel, item.ref === 'approval' ? 'hosts.activate_insecure' : 'agent_portal.reveal_transcript'))
       return null;
-    return itemResolution(snapshot, item.ref, item.itemId, job.createdAt) ? item : null;
+    return itemResolution(snapshot, item.ref, item.itemId, job.createdAt, this.observed) ? item : null;
   }
   private enqueue(
     c: OwnerMutationContext,
@@ -649,7 +654,7 @@ export class OwnerCompanionPush {
       data.event_cursor = String(snapshot.table('companionReads').get([device.userId, job.targetId])?.readCursor ?? 0);
     } else if (job.kind === 'resolved') {
       const key = RESOLVED_KEY.exec(job.sourceKey);
-      const resolved = key && itemResolution(snapshot, key[1] as ResolvedRef, key[2]!, job.createdAt);
+      const resolved = key && itemResolution(snapshot, key[1] as ResolvedRef, key[2]!, job.createdAt, this.observed);
       if (!key || !resolved) {
         await finish('canceled');
         return { status: 'delivered' };

@@ -15,6 +15,8 @@ import { isoOffsetSeconds } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { sha256Hex } from '../security/hash.js';
 import { supersedeAgentGrants } from './insecure-agent-grants.js';
+import { isRescueMediaHost } from './rescue-identity.js';
+import { ENGINE_CODEX, type Engine } from '../util/engine.js';
 
 /**
  * Tracks per-host insecure access
@@ -41,6 +43,8 @@ export const DEFAULT_INSECURE_WINDOW_MINUTES = 10;
 /** Window a freshly registered insecure host gets to install and sync. */
 export const PROVISIONING_WINDOW_MINUTES = 30;
 const APPROVAL_DENY_COOLDOWN_SECONDS = 60;
+/** The same pause for a rescue medium, whose console asks every ten seconds for as long as it runs. */
+const RESCUE_DENY_COOLDOWN_SECONDS = 30 * 60;
 
 /** A pending approval auto-denies once it has been waiting this long. */
 export const PENDING_APPROVAL_TTL_MS = 5 * 60_000;
@@ -121,6 +125,13 @@ export interface InsecureWindowService {
  */
 export interface InsecureEnforceOptions {
   unattended?: boolean;
+  /**
+   * A rescue medium's `start` for this engine (`POST /rescue/v1/session`).
+   * Somebody stands at the medium, but some launchers ask once and exit. So the
+   * request counts as waited for from its first hit until it times out, and a
+   * denied or unanswered one is followed by a longer pause.
+   */
+  rescueEngine?: Engine;
 }
 
 const unattendedRefusal = () => new LockedError('Insecure host approval pending', 'insecure_pending');
@@ -132,6 +143,9 @@ export interface InsecureWindowDeps {
 
 export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureWindowService {
   const { db, env } = deps;
+  /** When the caller of this request counts as last seen. */
+  const seenAt = (request: { requestedAt: string }, options: InsecureEnforceOptions, now: number) =>
+    options.rescueEngine ? Date.parse(request.requestedAt) + PENDING_APPROVAL_TTL_MS : now;
 
   return {
     async enforce(host, command, requestIp = null, options = {}) {
@@ -145,7 +159,7 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
       const fleetActive = (parseDate(owner.state.snapshot().setting('insecure_fleet_window_until'))?.getTime() ?? 0) > Date.now();
       if (options.unattended && !insecureWindowActive(admitted) && !activeDomain && !fleetActive) throw unattendedRefusal();
       if (waiting && !insecureWindowActive(admitted) && !activeDomain && !fleetActive && !stalePendingReason(pendingWithInterest(owner, waiting))) {
-        if (observeAdmissionInterest(owner, waiting.id)) wsPublisher.publish('insecure.requested', { host_id: host.id, fqdn: admitted.fqdn, request_id: waiting.id, live: true });
+        if (observeAdmissionInterest(owner, waiting.id, seenAt(waiting, options, Date.now()))) wsPublisher.publish('insecure.requested', { host_id: host.id, fqdn: admitted.fqdn, request_id: waiting.id, live: true });
         throw new LockedError('Insecure host approval pending', 'insecure_pending');
       }
       let denied = false; const notifications: Array<() => void> = [];
@@ -199,20 +213,25 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
             notifications.push(() => wsPublisher.publish('insecure.denied', { host_id: current.id, fqdn: current.fqdn, request_id: pending.id, reason: stale }));
             if (stale === 'timeout') { denied = true; return null; }
           } else {
-            const first = observeAdmissionInterest(owner, pending.id, now.getTime());
+            const first = observeAdmissionInterest(owner, pending.id, seenAt(pending, options, now.getTime()));
             if (first) notifications.push(() => wsPublisher.publish('insecure.requested', { host_id: current.id, fqdn: current.fqdn, request_id: pending.id, live: true }));
             return 'pending';
           }
         }
         const latest = [...ctx.draft.table('insecureAuthRequests').by('hostId', current.id)].sort((a,b) => Date.parse(b.requestedAt)-Date.parse(a.requestedAt))[0];
         const resolved = latest && parseDate(latest.resolvedAt);
-        if (latest?.status === 'denied' && resolved && now.getTime()-resolved.getTime() < APPROVAL_DENY_COOLDOWN_SECONDS*1000) { denied = true; return null; }
-        const values = { hostId: current.id, status: 'pending', requestIp: requestIp ? requestIp.slice(0,64) : null, requestedAt: at, updatedAt: at, resolvedAt: null, engine: 'codex' };
+        if (latest?.status === 'denied' && resolved && now.getTime()-resolved.getTime() < (options.rescueEngine ? RESCUE_DENY_COOLDOWN_SECONDS : APPROVAL_DENY_COOLDOWN_SECONDS)*1000) { denied = true; return null; }
+        const values = { hostId: current.id, status: 'pending', requestIp: requestIp ? requestIp.slice(0,64) : null, requestedAt: at, updatedAt: at, resolvedAt: null, engine: options.rescueEngine ?? ENGINE_CODEX };
+        let requestId = 0;
         ctx.write(async tx => {
           const [inserted] = await tx.insert(insecureAuthRequests).values(values);
-          ctx.draft.upsert('insecureAuthRequests', { ...values, id: Number(inserted.insertId) });
+          requestId = Number(inserted.insertId);
+          ctx.draft.upsert('insecureAuthRequests', { ...values, id: requestId });
         });
-        notifications.push(() => wsPublisher.publish('insecure.requested', { host_id: current.id, fqdn: current.fqdn, command }));
+        notifications.push(() => {
+          if (options.rescueEngine) observeAdmissionInterest(owner, requestId, seenAt(values, options, now.getTime()));
+          wsPublisher.publish('insecure.requested', { host_id: current.id, fqdn: current.fqdn, command, ...(options.rescueEngine ? { request_id: requestId, live: true } : {}) });
+        });
         return 'pending';
       } });
       for (const notify of notifications) notify();
@@ -222,6 +241,15 @@ export function createInsecureWindowService(deps: InsecureWindowDeps): InsecureW
       throw new LockedError('Insecure host approval pending', 'insecure_pending');
     },
   };
+}
+
+/**
+ * The window length an operator is offered for a host: its stored one. A rescue
+ * medium always gets the whole eight hours, because its launcher ends the
+ * running session as soon as the window closes, in the middle of a recovery.
+ */
+export function offeredWindowMinutes(host: Pick<Host, 'fqdn' | 'secure' | 'vip' | 'insecureWindowMinutes'>): number | null {
+  return isRescueMediaHost(host) ? MAX_INSECURE_WINDOW_MINUTES : host.insecureWindowMinutes;
 }
 
 /** Window length in minutes, clamped to [0, 480]; the stored default when unset. */

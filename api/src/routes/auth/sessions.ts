@@ -5,7 +5,7 @@ import { decryptOrNull } from '../../security/secret-box.js';
 import { bindOwnerHostPrincipal, resolveOwnerHost } from '../../control-plane/state/admission.js';
 import { addOwnerResponseProof } from '../../control-plane/state/runtime.js';
 import { ownedEngineState } from '../../control-plane/state/messaging.js';
-import { ApiError, UnauthorizedError, ForbiddenError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
+import { ApiError, UnauthorizedError, ForbiddenError, LockedError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
 import { insecureWindowActive } from '../../services/insecure-window.js';
 import { appendAuditLog } from '../../services/audit-log.js';
 import { readLiveSwitch } from '../../services/account-switch.js';
@@ -21,7 +21,7 @@ import { createKimiAuthOwner } from '../../services/kimi-auth-owner.js';
 import { resolveProviderAccount } from '../../services/provider-account-reference.js';
 import { applyHostVersionPolicy } from '../../services/version-snapshot.js';
 import { kimiUsageAuthFields, readKimiUsage } from '../../services/kimi-usage.js';
-import { assertHostEngineAssigned, assertHostEngineEnabled } from '../../services/host-engine-policy.js';
+import { activeHostEngines, assertHostEngineAssigned, assertHostEngineEnabled } from '../../services/host-engine-policy.js';
 import { readFleetEngineState } from '../../services/engine-switch.js';
 import { resolveAuthRequestEngine } from './engine-resolution.js';
 import { readPayload, assertApiNotDisabled, maybeEnforceInsecure, unattendedRequest, accountIdFrom, opaqueId } from './shared.js';
@@ -53,7 +53,17 @@ export function registerSessionRoutes(core: AuthRoutesCore): void {
         (host.expiresAt && Date.parse(host.expiresAt) <= Date.now()))
       throw new UnauthorizedError('Inactive rescue identity');
     const launch = action === 'start' || action === 'heartbeat';
-    if (launch && !insecureWindowActive(host)) throw new ForbiddenError('Open the rescue host window in the fleet portal', 'rescue_approval_required');
+    if (launch && !insecureWindowActive(host)) {
+      const closed = (message: string) => new ForbiddenError(message, 'rescue_approval_required');
+      // Only a start the approval would let through asks for it. A heartbeat belongs to a session whose access was closed.
+      if (action === 'heartbeat' || !activeHostEngines(host.engines, await readFleetEngineState(ctx.db)).includes(engine))
+        throw closed('Open the rescue host window in the fleet portal');
+      host = await insecure.enforce(host, 'rescue', req.clientIp, { rescueEngine: engine }).catch((error: unknown) => {
+        if (error instanceof LockedError) throw closed('Access requested; allow it in the fleet portal');
+        if (error instanceof ForbiddenError && error.code === 'insecure_denied') throw closed('Open the rescue host window in the fleet portal');
+        throw error;
+      });
+    }
     if (launch) {
       host = await hostAuth.authenticate({
         headers: { authorization: 'Bearer ' + key }, method: 'POST', clientIp: req.clientIp, query: {},
