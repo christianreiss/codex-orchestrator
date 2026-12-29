@@ -1,5 +1,5 @@
 import { assertRunnerPrompt } from './runner-prompt.js';
-import { runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
+import { RUNNER_FETCH, runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
 import { randomBytes } from 'node:crypto';
 import { ApiError } from '../../http/errors.js';
 import { requireWebSearch, type WebSearchPolicy } from '../anthropic-web-search.js';
@@ -42,6 +42,8 @@ export interface OpenAiGenerationParams {
   /** OpenAI `stop` — accepted as string or array; mapped to runner `stop_sequences`. */
   stop?: string | string[];
   system?: string;
+  /** A level the model has (`gateway-emulated/effort.ts`); absent: the model's default. */
+  effort?: string;
 }
 
 export interface ChatCompletionResult {
@@ -361,6 +363,7 @@ export class RunnerOpenAiAdapter {
       // reports a `max_tokens` finish reason on this transport as a result.
       if (params.max_tokens !== undefined) body.max_tokens = params.max_tokens;
       if (params.system !== undefined) body.system = params.system;
+      if (params.effort !== undefined) body.effort = params.effort;
       // A gateway tool turn: the client's tools are in the instructions, the CLI's own stay off.
       if (options.webSearch) body.web_search = options.webSearch;
       if (options.toolTurn) body.builtin_tools = false;
@@ -383,6 +386,7 @@ export class RunnerOpenAiAdapter {
             headers,
             body: JSON.stringify(body),
             signal: activeSignal,
+            ...RUNNER_FETCH,
           });
         } catch (err) {
           activeSignal.throwIfAborted();

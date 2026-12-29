@@ -68,6 +68,8 @@ Every API is answered in one of four ways, chosen per API on the **Who answers**
 
 A fallback happens only when no provider key could take the request (with the monthly credit: no key with credit left): none is configured or usable, every key is cooling down after a 429, every key was refused (401, 403 or 429) or could not be reached, or the provider's engine is switched off. It never happens once the provider has answered (a 5xx or 529 included), after a header timeout or a lost connection, for embeddings, while all API traffic is off, or when the subscription route would refuse the request itself. After a fallback the subscription runs the provider's model id when its catalog has it, otherwise its standard model; the response's `model` says what ran, and the response carries `x-gateway-source: emulated` and an `x-gateway-fallback` header. Settings a subscription does not know (`temperature`, `top_p`, `top_k`, on Grok and Kimi Code also the token limit) are left out and named in `x-gateway-ignored`; stop sequences still end the answer.
 
+A subscription follows the **effort** a request asks for (`reasoning_effort`, `reasoning.effort`, `output_config.effort`), as far as the model has that level; otherwise the model's default applies and `x-gateway-ignored` names the field. Kimi Code always uses its default. High levels can take minutes: up to ten per answer, so give the app a long timeout or let it stream.
+
 The API's own engine switch under **Settings → Engines** gates both kinds of provider answers (Codex for `/v1`, Claude for `/anthropic/v1`, and so on). Choosing a provider answer needs the `keys.manage` capability.
 
 ### The Who answers tab

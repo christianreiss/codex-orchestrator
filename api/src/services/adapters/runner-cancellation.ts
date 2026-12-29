@@ -1,4 +1,12 @@
+import { Agent } from 'undici';
 import { ApiError } from '../../http/errors.js';
+
+/**
+ * Fetch options of a runner exec. The runner answers when the CLI is done, and
+ * a turn with a high effort takes longer than the 300 seconds `fetch` waits for
+ * response headers, so `withRunnerCancellation` alone sets the deadline.
+ */
+export const RUNNER_FETCH = { dispatcher: new Agent({ headersTimeout: 0, bodyTimeout: 0 }) } as unknown as RequestInit;
 
 /** Keep caller cancellation and the runner deadline active through body parsing. */
 export async function withRunnerCancellation<T>(

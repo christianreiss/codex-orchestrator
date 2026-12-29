@@ -44,6 +44,7 @@ export type GenerationControl =
   | 'top_k'
   | 'stop_sequences'
   | 'system'
+  | 'effort'
   | 'stream'
   | 'tools';
 
@@ -66,17 +67,20 @@ export interface TransportCapabilities {
  *
  * `system` is enforced only for Claude: the runner writes it into the Claude
  * invocation, and `codex exec` has nowhere to put it.
+ *
+ * `effort` never refuses a request (`gateway-emulated/effort.ts`). Kimi has no
+ * flag for it.
  */
 const RUNNER_CLI_CONTROLS: Record<Engine, Record<GenerationControl, ControlSupport>> = {
   [ENGINE_GROK]: {
     model: 'enforced', max_tokens: 'unsupported', temperature: 'unsupported',
     top_p: 'unsupported', top_k: 'unsupported', stop_sequences: 'unsupported',
-    system: 'enforced', stream: 'unsupported', tools: 'unsupported',
+    system: 'enforced', effort: 'enforced', stream: 'unsupported', tools: 'unsupported',
   },
   [ENGINE_KIMI]: {
     model: 'enforced', max_tokens: 'unsupported', temperature: 'unsupported',
     top_p: 'unsupported', top_k: 'unsupported', stop_sequences: 'unsupported',
-    system: 'enforced', stream: 'unsupported', tools: 'unsupported',
+    system: 'enforced', effort: 'unsupported', stream: 'unsupported', tools: 'unsupported',
   },
   [ENGINE_CODEX]: {
     model: 'enforced',
@@ -86,6 +90,7 @@ const RUNNER_CLI_CONTROLS: Record<Engine, Record<GenerationControl, ControlSuppo
     top_k: 'unsupported',
     stop_sequences: 'unsupported',
     system: 'unsupported',
+    effort: 'enforced',
     stream: 'unsupported',
     tools: 'unsupported',
   },
@@ -97,6 +102,7 @@ const RUNNER_CLI_CONTROLS: Record<Engine, Record<GenerationControl, ControlSuppo
     top_k: 'unsupported',
     stop_sequences: 'unsupported',
     system: 'enforced',
+    effort: 'enforced',
     stream: 'unsupported',
     tools: 'unsupported',
   },

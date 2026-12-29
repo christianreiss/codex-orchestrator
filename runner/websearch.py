@@ -168,6 +168,7 @@ def build_command(
     system_file: Optional[str] = None,
     stream_input: bool = False,
     partial: bool = False,
+    effort: Optional[str] = None,
 ) -> list[str]:
     """`claude --print` with the native WebSearch tool as its only tool. The
     caller feeds the prompt as stdin: a conversation can outgrow one argument.
@@ -177,6 +178,8 @@ def build_command(
     cmd = [cli_path, "--print"]
     if isinstance(model, str) and model.strip():
         cmd.extend(["--model", model.strip()])
+    if effort:
+        cmd.extend(["--effort", effort])
     if system_file:
         cmd.extend(["--system-prompt-file", system_file])
     cmd.extend([

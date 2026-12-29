@@ -199,7 +199,7 @@ def parse_result(stdout: str) -> Optional[dict]:
 
 def build_command(
     prompt: str, model: Optional[str], image_paths: Optional[list[str]] = None, *, json_output: bool = False,
-    catalog: bool = False, search: Optional[list[str]] = None,
+    catalog: bool = False, search: Optional[list[str]] = None, effort: Optional[str] = None,
 ) -> list[str]:
     """`catalog` also takes the tools out of the model's own description; the
     verification probe goes without, so its verdict never hangs on that file.
@@ -213,6 +213,8 @@ def build_command(
         cmd.append("--json")
     if isinstance(model, str) and model.strip():
         cmd.extend(["--model", model.strip()])
+    if effort:
+        cmd.extend(["-c", f'model_reasoning_effort="{effort}"'])
     for image_path in image_paths or []:
         cmd.extend(["--image", image_path])
     cmd.extend([

@@ -101,6 +101,34 @@ class RunnerAppTest(unittest.TestCase):
         self.assertEqual("", seen["cmd"][seen["cmd"].index("--tools") + 1])
         self.assertTrue(all(len(arg.encode()) <= runner_app.ARGV_SAFE_BYTES for arg in seen["cmd"]))
 
+    def test_effort_reaches_every_cli_that_has_the_setting(self):
+        claude_auth = {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}
+        codex_auth = {"tokens": {"access_token": "tok_test_12345678901234567890"}}
+        for engine, auth, extra, expected in (
+            ("claude", claude_auth, {}, ["--effort", "max"]),
+            ("claude", claude_auth, {"web_search": {}}, ["--effort", "max"]),
+            ("codex", codex_auth, {}, ["-c", 'model_reasoning_effort="max"']),
+        ):
+            for effort in ("max", None):
+                seen = []
+
+                def run(cmd, seen=seen, **kwargs):
+                    seen.extend(cmd)
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="stop here")
+
+                with self.subTest(engine=engine, extra=extra, effort=effort), patch_launch(side_effect=run):
+                    runner_app._exec_prompt(runner_app.ExecRequest(
+                        auth_json=auth, engine=engine, prompt="hi", effort=effort, **extra))
+                    pairs = [seen[i:i + 2] for i in range(len(seen) - 1)]
+                    self.assertEqual(effort is not None, expected in pairs)
+                    self.assertEqual(effort is not None, any(
+                        arg == "--effort" or arg.startswith("model_reasoning_effort") for arg in seen))
+
+    def test_effort_is_one_plain_word(self):
+        for value in ("--model", 'high"', "a b", ""):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                runner_app.ExecRequest(auth_json={}, prompt="hi", effort=value)
+
     def test_small_claude_payload_stays_on_the_command_line(self):
         cmd = claude.build_command("hi", system="be brief", output_format="json")
         self.assertEqual(["--", "hi"], cmd[-2:])

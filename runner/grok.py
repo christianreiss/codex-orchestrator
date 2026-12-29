@@ -155,7 +155,7 @@ def user_query(prompt: str) -> str:
 
 
 def build_command(prompt: str, home: str, model: str | None = None,
-                  system: str | None = None) -> list[str]:
+                  system: str | None = None, effort: str | None = None) -> list[str]:
     # Grok answers a leading `/context` or `/status` itself and runs `/compact`,
     # also headless, and `--verbatim` alone does not stop that. Such a prompt
     # goes verbatim inside Grok's own wrapper, so the model gets the request a
@@ -174,6 +174,8 @@ def build_command(prompt: str, home: str, model: str | None = None,
         cmd.append("--verbatim")
     if model:
         cmd.extend(["--model", model])
+    if effort:
+        cmd.extend(["--reasoning-effort", effort])
     if system:
         # A file for the same reasons as the prompt: a gateway system prompt
         # with a tool catalog outgrows one argument (Linux: 128 KiB).

@@ -13,6 +13,7 @@ import {
 } from '../../http/gateway-dispatch.js';
 import { runChatTurn, type ChatTurnRequest } from '../../services/gateway-emulated/chat-turn.js';
 import { assertImagesSupported, assertNoProviderState, cutText, fallbackControls } from '../../services/gateway-emulated/controls.js';
+import { turnEffort } from '../../services/gateway-emulated/effort.js';
 import { chatSearchPolicy } from '../../services/gateway-emulated/openai-web-search.js';
 import { chatFormat, responsesFormat } from '../../services/gateway-emulated/structured-output.js';
 import { OpenAiKeyService } from '../../services/openai-keys.js';
@@ -233,6 +234,7 @@ async function mountOpenAiCompatRoutes(
       }
       const model = await resolveRequested(backend, payload.model, req);
       const { params, stops } = turnControls(req, reply, backend.engine, payload, ['max_completion_tokens', 'max_tokens']);
+      Object.assign(params, turnEffort(reply, backend.engine, model, payload, 'chat'));
       const turn = async (): Promise<ChatCompletionResult> => {
         const { completion, calls } = await runChatTurn(adapter, {
           messages, model, params, stops, protocol: tools?.protocol ?? null, webSearch, format, signal, onRetry: retryLog(req.log),
@@ -274,6 +276,7 @@ async function mountOpenAiCompatRoutes(
       }
       const model = await resolveRequested(backend, payload.model, req);
       const { params, stops } = turnControls(req, reply, backend.engine, payload, ['max_output_tokens']);
+      Object.assign(params, turnEffort(reply, backend.engine, model, payload, 'responses'));
       const turn = async (): Promise<ResponsesResult> => {
         const { completion, calls, searches } = await runChatTurn(adapter, {
           messages, model, params, stops, protocol, webSearch, format, signal, onRetry: retryLog(req.log),
