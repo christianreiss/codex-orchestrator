@@ -130,7 +130,7 @@ class ChatRepositoryTest {
         first.until("c") { it.detail != null }
         first.until("t") { it.detail != null }
         first.refreshList()
-        cache.flush()
+        first.saveNow(); cache.flush()
         val later = repo(BlobWriter(EncryptedFileStore(tmp.root.resolve("chat"), testCipher(), ChatRepository.MAX_BYTES)))
         later.restoreCache()
         assertEquals(listOf("c"), later.list.value.data!!.rows.map { it.id })
@@ -193,12 +193,16 @@ class ChatRepositoryTest {
         drafts.retry("c", failed.key)
         assertEquals("f2", drafts.settled("c").files.last().file!!.id)
 
-        drafts.setText("c", "Schau mal")
+        drafts.typed("c", "Schau mal")
         val sent = drafts.current("c")
-        drafts.setText("c", "Schau mal, und noch was")
+        drafts.typed("c", "Schau mal, und noch was")
         drafts.sent("c", sent)
         assertEquals("what was typed meanwhile stays", "Schau mal, und noch was", drafts.current("c").text)
         assertTrue(drafts.current("c").files.isEmpty())
+        assertEquals("the field is not told its own words", sent.revision, drafts.current("c").revision)
+        drafts.sent("c", drafts.current("c"))
+        assertEquals("", drafts.current("c").text)
+        assertTrue("but that they are gone", drafts.current("c").revision > sent.revision)
     }
 
     @Test fun aRemovedFileIsAlsoDroppedOnTheServer() = runBlocking {

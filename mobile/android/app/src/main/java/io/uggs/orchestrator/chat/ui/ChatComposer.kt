@@ -137,9 +137,9 @@ internal fun ChatComposer(ui: ChatUi, vm: ChatViewModel, actions: ComposerAction
     val muted = colors.onSurfaceVariant
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    // The field keeps its own cursor; words that arrive from elsewhere (dictation, an edited question) put it at their end.
+    // The field is ahead of the draft while somebody types. Only words from elsewhere (dictation, an edited question) come back into it, with the cursor at their end.
     var field by remember { mutableStateOf(TextFieldValue(ui.draft.text, TextRange(ui.draft.text.length))) }
-    LaunchedEffect(ui.draft.text) { if (ui.draft.text != field.text) field = TextFieldValue(ui.draft.text, TextRange(ui.draft.text.length)) }
+    LaunchedEffect(ui.draft.revision) { if (ui.draft.text != field.text) field = TextFieldValue(ui.draft.text, TextRange(ui.draft.text.length)) }
     fun send() { if (ui.canSend) { haptics.confirm(); vm.send() } }
     Surface(modifier.fillMaxWidth().testTag("chat-composer"), color = colors.surface) {
         Column(Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter).padding(top = Space.s1, bottom = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
@@ -154,7 +154,7 @@ internal fun ChatComposer(ui: ChatUi, vm: ChatViewModel, actions: ComposerAction
                     }
                     BasicTextField(
                         value = field,
-                        onValueChange = { next -> val changed = next.text != field.text; field = next; if (changed) vm.setText(next.text) },
+                        onValueChange = { next -> val changed = next.text != field.text; field = next; if (changed) vm.type(next.text) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s3).heightIn(min = Size.TouchMin).focusRequester(focus).testTag("chat-field").onPreviewKeyEvent { event ->
                             // A hardware keyboard: Enter sends, Shift+Enter is a new line.
                             if ((event.key == Key.Enter || event.key == Key.NumPadEnter) && !event.isShiftPressed) { if (event.type == KeyEventType.KeyDown) send(); true } else false

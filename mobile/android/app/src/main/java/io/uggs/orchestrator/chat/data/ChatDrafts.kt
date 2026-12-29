@@ -39,7 +39,12 @@ data class Attachment(
 }
 
 @Immutable
-data class Draft(val text: String = "", val files: List<Attachment> = emptyList()) {
+data class Draft(
+    val text: String = "",
+    val files: List<Attachment> = emptyList(),
+    /** Counts the changes of [text] that did not come from the field itself: only those are written into it, never the echo of its own typing. */
+    val revision: Int = 0,
+) {
     val uploading: Boolean get() = files.any { it.state == AttachmentState.Uploading }
     val ready: Boolean get() = files.all { it.state == AttachmentState.Ready }
 }
@@ -66,7 +71,10 @@ class ChatDrafts(private val scope: CoroutineScope, private val api: ChatApi, pr
     fun draft(key: String): Flow<Draft> = state.map { it[key] ?: Draft() }.distinctUntilChanged()
     fun current(key: String): Draft = state.value[key] ?: Draft()
 
-    fun setText(key: String, text: String) { edit(key) { it.copy(text = text) }; save() }
+    /** The words as they stand in the field right now. */
+    fun typed(key: String, text: String) { edit(key) { it.copy(text = text) }; save() }
+    /** Words from elsewhere: a question that is edited, dictation, another app. */
+    fun setText(key: String, text: String) { edit(key) { it.copy(text = text, revision = it.revision + 1) }; save() }
 
     /** Takes [local] over and sends it at once; the answer says why it was not taken. */
     fun add(key: String, local: File, name: String, mediaType: String, limits: ChatLimits): AttachProblem? {
@@ -115,7 +123,7 @@ class ChatDrafts(private val scope: CoroutineScope, private val api: ChatApi, pr
     /** The message went out: what was typed meanwhile stays. */
     fun sent(key: String, draft: Draft) {
         val gone = draft.files.mapTo(mutableSetOf()) { it.key }
-        edit(key) { now -> Draft(if (now.text == draft.text) "" else now.text, now.files.filterNot { it.key in gone }) }
+        edit(key) { now -> now.copy(files = now.files.filterNot { it.key in gone }).let { if (it.text == draft.text) it.copy(text = "", revision = it.revision + 1) else it } }
         save()
     }
     fun forget(key: String) { current(key).files.forEach { remove(key, it.key) }; state.update { it - key }; save() }
@@ -136,7 +144,7 @@ class ChatDrafts(private val scope: CoroutineScope, private val api: ChatApi, pr
 
     fun restore() {
         val saved = runCatching { writer.read()?.let { AppJson.decodeFromString(DraftFile.serializer(), it) } }.getOrNull()?.takeIf { it.version == 1 && it.owner == owner } ?: return
-        state.update { now -> saved.texts.mapValues { Draft(it.value) } + now }
+        state.update { now -> saved.texts.mapValues { Draft(it.value, revision = 1) } + now }
     }
     fun clear() {
         synchronized(uploads) { uploads.values.forEach { it.cancel() }; uploads.clear(); saving?.cancel() }

@@ -22,7 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +42,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.chat.data.Conversation
 import io.uggs.orchestrator.chat.data.MessageHit
@@ -71,8 +71,8 @@ internal data class ChatPlace(val conversation: String? = null, val project: Str
 /** Search, a new chat, projects, then the conversations: pinned, today, earlier. The same in the drawer of a phone and beside a wide page. */
 @Composable
 internal fun ChatListPane(vm: ChatListViewModel, place: ChatPlace, navigator: AppNavigator, onPicked: () -> Unit, modifier: Modifier = Modifier) {
-    val ui by vm.ui.collectAsState()
-    val problem by vm.problem.collectAsState()
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val problem by vm.problem.collectAsStateWithLifecycle()
     var acting by remember { mutableStateOf<Conversation?>(null) }
     var allProjects by rememberSaveable { mutableStateOf(false) }
     fun go(where: () -> Unit) { onPicked(); where() }

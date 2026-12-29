@@ -17,9 +17,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
@@ -116,6 +119,7 @@ private val SheetSaver = Saver<ShellSheet?, String>(
     restore = { raw -> raw.takeIf { it.isNotEmpty() }?.let { runCatching { sheetJson.decodeFromString(ShellSheet.serializer(), it) }.getOrNull() } },
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShellContent(
     app: AppGraph,
@@ -159,8 +163,10 @@ private fun ShellContent(
     val destination = entry?.destination
     val current = destination?.let(::destinationOfNav)
     val detail = destination?.let(::isDetailNav) ?: false
+    // Over the keyboard the field of a new chat stands on it, not on the bar.
+    val typing = current == Destination.Chat && WindowInsets.isImeVisible
     val kind = when {
-        !windowClass.hasRail && detail -> NavigationKind.None
+        !windowClass.hasRail && (detail || typing) -> NavigationKind.None
         windowClass.hasRail -> NavigationKind.Rail
         else -> NavigationKind.Bar
     }

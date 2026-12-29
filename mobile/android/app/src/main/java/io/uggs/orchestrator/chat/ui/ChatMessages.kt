@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -175,7 +176,7 @@ private fun Question(message: Message, context: RowContext, actions: ChatActions
         if (message.text.isNotEmpty()) Surface(Modifier.widthIn(max = 560.dp).padding(start = Space.s8), shape = AppShape.Bubble, color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
             SelectionContainer { TypedText(message.text, Modifier.padding(horizontal = Space.s4, vertical = 10.dp)) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.offset(x = ACTION_INSET), verticalAlignment = Alignment.CenterVertically) {
             Branches(message, context, actions)
             if (message.text.isNotEmpty()) CopyButton(message.text)
             SmallAction(AppIcons.Edit, stringResource(R.string.ichat_edit), enabled = !context.locked, tag = "message-edit") { actions.edit(message) }
@@ -520,7 +521,8 @@ private fun AnswerFoot(row: ChatRow.Foot, context: RowContext, actions: ChatActi
                 if (row.last) SecondaryButton({ actions.retry(message) }, enabled = !context.locked) { Text(stringResource(R.string.ichat_try_again)) }
             }
         }
-        Row(Modifier.padding(start = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The drawings line up with the words; only the touch areas reach further out.
+        Row(Modifier.offset(x = -ACTION_INSET), verticalAlignment = Alignment.CenterVertically) {
             Branches(message, context, actions)
             if (message.text.isNotBlank()) CopyButton(message.text)
             if (message.text.isNotBlank() && message.status == "complete" && context.canRead) {
@@ -533,6 +535,8 @@ private fun AnswerFoot(row: ChatRow.Foot, context: RowContext, actions: ChatActi
     }
 }
 private const val SOURCES_SHOWN = 3
+/** Between the edge of a small action and its drawing. */
+private val ACTION_INSET = (Size.TouchMin - Size.IconSmall) / 2
 
 /** What happened to an answer that did not finish. */
 @Composable

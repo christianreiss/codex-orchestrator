@@ -237,7 +237,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     }
 
     /** The writers reach the disk (before this graph is replaced by one over the same files). */
-    suspend fun flush() { chatDrafts.saveNow(); outbox.flush(); roomsWriter.flush(); transcriptsWriter.flush(); chatWriter.flush(); chatDraftsWriter.flush() }
+    suspend fun flush() { chatDrafts.saveNow(); chat.saveNow(); outbox.flush(); roomsWriter.flush(); transcriptsWriter.flush(); chatWriter.flush(); chatDraftsWriter.flush() }
 
     private var lastHoldReleaseAt = Long.MIN_VALUE / 2
 
@@ -296,7 +296,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     }
 
     /** The app went to the background: the link stops (pushes take over). */
-    fun background() { live.stop(); chatDrafts.saveNow() }
+    fun background() { live.stop(); chatDrafts.saveNow(); scope.launch { chat.saveNow() } }
 
     /**
      * Sign-out or revoke: every repository discards its own state and files (outbox entries and drafts,

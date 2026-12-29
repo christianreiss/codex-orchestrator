@@ -148,7 +148,7 @@ The page follows a conversation over a live stream and reads it again after a ga
 
 Install the Iris app (`io.uggs.orchestrator`, Android 8 or newer). Open **My account → Companion devices** (`/account#devices`), choose **Pair companion device** and scan the code. It works once, for five minutes. The phone gets its own access to your account; revoke a lost phone at the same place.
 
-- The app has the pages you know from here: Overview, Agents, Accounts, Hosts and Settings. What needs you stands on its **Overview**, with the answers.
+- The app has the pages you know from here: Overview, Agents, [Chat](chat), Accounts, Hosts and Settings. With the chat, Settings is the gear at the top of Overview. What needs you stands on its **Overview**, with the answers.
 - A host that asks for access stands there, too. Allowing it does not allow a tool or command inside an agent.
 - **Notify me about every reply**, in a chat's menu, decides whether ordinary replies notify you. Important notices and blockers always do.
 - Push notifications need Firebase; see `docs/android-companion.md`. Without it, the app works while it is open.

@@ -207,5 +207,25 @@ holds their text; pictures and other files are not in it.
 
 ## On a phone
 
-Add the chat to your home screen from the browser's menu to open it as
-"Iris Chat". It needs a connection; nothing is stored for offline use.
+**The Iris app for Android has the chat** (1.3.0 or newer, entry **Chat**). It is
+the same chat: a conversation you began here goes on there, and the other way
+round.
+
+- The list of your conversations slides in from the left. On a tablet it stands
+  beside the page.
+- The plus in the field attaches photos, the camera and files, and holds the
+  switches: web search, research, administration (here "Fleet admin") and, for a
+  new chat, a temporary one.
+- Other apps offer Iris Chat under **Share**. What you share becomes a draft; you
+  send it.
+- A notification tells you when an answer is ready and you were not looking. It
+  names the conversation, never what the answer says.
+- Without a connection you can read your last conversations. A temporary one is
+  never kept on the phone.
+- Bringing conversations over and sharing a project with agents are here only.
+
+Pair the phone under **My account → Companion devices**; see
+[Agents](agent-portal).
+
+**Without the app**, add the chat to your home screen from the browser's menu to
+open it as "Iris Chat". That needs a connection; nothing is stored for offline use.

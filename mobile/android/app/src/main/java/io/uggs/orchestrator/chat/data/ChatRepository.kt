@@ -312,7 +312,14 @@ class ChatRepository(
         threads.update { now -> saved.threads.associate { it.conversation.id to Thread(it.conversation.id, it) } + now }
         synchronized(watchers) { for (thread in saved.threads) if (thread.conversation.id !in recent) recent.addFirst(thread.conversation.id) }
     }
-    private fun persist() {
+    private var saving: Job? = null
+    /** Soon, and once for many changes: the whole cache is written each time. */
+    private fun persist() = synchronized(watchers) {
+        if (saving?.isActive != true) saving = scope.launch { delay(SAVE_AFTER_MS); write() }
+    }
+    fun saveNow() { synchronized(watchers) { saving?.cancel(); saving = null }; write() }
+    private fun write() {
+        if (list.value.data == null && threads.value.isEmpty()) return
         val order = synchronized(watchers) { recent.toList().asReversed() }
         val now = threads.value
         var room = CACHE_CHARS
@@ -334,7 +341,7 @@ class ChatRepository(
 
     /** Sign-out, or the right to chat is gone: nothing stays. */
     fun clear() {
-        synchronized(watchers) { followers.values.forEach { it.second.cancel() }; followers.clear(); recent.clear() }
+        synchronized(watchers) { saving?.cancel(); followers.values.forEach { it.second.cancel() }; followers.clear(); recent.clear() }
         threads.value = emptyMap()
         listState.reset(); statusState.reset()
         writer.discard()
@@ -350,6 +357,7 @@ class ChatRepository(
         private const val CACHE_ROWS = 100
         private const val KEEP = 20
         private const val LINGER_MS = 3_000L
+        private const val SAVE_AFTER_MS = 1_000L
     }
 }
 

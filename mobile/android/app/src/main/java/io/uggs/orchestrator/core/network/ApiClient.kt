@@ -192,7 +192,8 @@ class ApiClient(
         client.newCall(request).await().use { answer ->
             val text = withContext(Dispatchers.IO) { answer.body?.string().orEmpty() }
             if (!answer.isSuccessful) return ApiResult.Err(httpError(answer.code, text, answer.header("Retry-After")))
-            decode(text, response)
+            // A long conversation is a megabyte: nobody reads that on the thread that draws.
+            withContext(Dispatchers.Default) { decode(text, response) }
         }
     } catch (e: CancellationException) { throw e } catch (e: IOException) { ApiResult.Err(transportError(e)) }
 

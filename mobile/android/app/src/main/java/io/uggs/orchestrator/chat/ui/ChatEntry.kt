@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.chat.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.safeDrawing
@@ -54,6 +55,7 @@ internal fun ChatDrawer(session: SessionGraph, navigator: AppNavigator, place: C
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val keyboard = LocalFocusManager.current
+    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {

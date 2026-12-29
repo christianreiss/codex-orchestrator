@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -157,6 +158,8 @@ class ChatUiTest {
         compose.onNodeWithTag("chat-messages").performScrollToNode(hasText("Erst suchen", substring = true).or(hasText("Hat nachgedacht")).or(hasText("Thought about it")))
         compose.screenshot("chat-answer")
 
+        // Somebody who scrolled up stays where they are, also when the card changes under their finger.
+        compose.onNodeWithTag("chat-messages").performTouchInput { swipeDown() }
         compose.onNodeWithTag("chat-messages").performScrollToNode(hasText("Send task"))
         compose.screenshot("chat-card")
         compose.onNodeWithText("Send task").performClick()
@@ -182,7 +185,7 @@ class ChatUiTest {
         server.on("POST", "/chat/conversations/c/seen") { "{}" }
         launch(link("orchestrator://iris"))
         waitFor("chat-greeting")
-        waitFor("nav-badge-count")
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("nav-badge-count", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         tap("chat-open-list")
         waitFor("chat-row")
         assertEquals(2, compose.onAllNodesWithTag("chat-row").fetchSemanticsNodes().size)
@@ -248,6 +251,7 @@ class ChatUiTest {
         waitFor("chat-editing")
         compose.onNodeWithTag("chat-field").assertTextContains("Wie lange?")
         compose.onNodeWithTag("chat-field").performTextReplacement("Wie lange genau?")
+        SystemClock.sleep(1500)
         compose.screenshot("chat-editing")
         tap("chat-send")
         waitFor("chat-problem")

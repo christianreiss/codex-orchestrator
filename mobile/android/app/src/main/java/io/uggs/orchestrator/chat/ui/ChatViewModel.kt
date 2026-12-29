@@ -66,8 +66,9 @@ private data class Choices(
     val temporary: Boolean = false,
     /** Of a new conversation; an existing one has its own on the server. */
     val fleetAdmin: Boolean = false,
-    /** The question that is being asked again in other words. */
+    /** The question that is being asked again in other words, and the draft that waits meanwhile. */
     val editing: Message? = null,
+    val aside: String = "",
     val sending: Boolean = false,
     val problem: ChatProblem? = null,
     val deciding: Map<String, Boolean> = emptyMap(),
@@ -143,7 +144,10 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
 
     fun refresh() { viewModelScope.launch { chat.refreshStatus(RefreshReason.Action); id?.let { chat.load(it) } } }
 
-    fun setText(text: String) { drafts.setText(draftKey, text); if (choices.value.problem != null) choices.update { it.copy(problem = null) } }
+    /** What the field holds after a key. */
+    fun type(text: String) { drafts.typed(draftKey, text); if (choices.value.problem != null) choices.update { it.copy(problem = null) } }
+    /** Words from elsewhere, for example dictation: the field takes them over. */
+    fun setText(text: String) = drafts.setText(draftKey, text)
     fun attach(file: File, name: String, mediaType: String) {
         val limits = chat.status.value.data?.limits ?: return
         val problem = drafts.add(draftKey, file, name, mediaType, limits)
@@ -183,7 +187,11 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
             now.research -> Mode.RESEARCH
             else -> Mode.CHAT
         }
-        post(draft.text, files, parent, mode) { drafts.sent(draftKey, draft); choices.update { it.copy(editing = null, research = false) } }
+        post(draft.text, files, parent, mode) {
+            drafts.sent(draftKey, draft)
+            if (editing != null) putBack()
+            choices.update { it.copy(editing = null, research = false) }
+        }
     }
 
     private fun post(text: String, files: List<String>, parent: String?, mode: String, done: () -> Unit) {
@@ -210,8 +218,13 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
     /** Asking again for an answer that was a research is a research again. */
     private fun modeOf(answer: Message?): String = if (answer?.parts?.any { it is Part.Research } == true) Mode.RESEARCH else Mode.CHAT
 
-    fun edit(message: Message) { drafts.setText(draftKey, message.text); choices.update { it.copy(editing = message, problem = null) } }
-    fun stopEditing() { drafts.setText(draftKey, ""); choices.update { it.copy(editing = null) } }
+    fun edit(message: Message) {
+        choices.update { it.copy(editing = message, aside = if (it.editing == null) drafts.current(draftKey).text else it.aside, problem = null) }
+        drafts.setText(draftKey, message.text)
+    }
+    fun stopEditing() { drafts.setText(draftKey, ""); putBack(); choices.update { it.copy(editing = null) } }
+    /** The draft that made room for the edited question comes back. */
+    private fun putBack() { choices.value.aside.takeIf { it.isNotEmpty() && drafts.current(draftKey).text.isEmpty() }?.let { drafts.setText(draftKey, it) }; choices.update { it.copy(aside = "") } }
 
     fun retry(message: Message, other: Selection? = null) {
         val now = ui.value

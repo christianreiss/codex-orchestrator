@@ -1,7 +1,6 @@
 package io.uggs.orchestrator.chat.ui
 
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -55,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.chat.ChatNotifications
@@ -80,6 +79,7 @@ import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import kotlinx.coroutines.launch
 import java.time.LocalTime
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** What is open above the conversation. */
 private sealed interface Over {
@@ -96,9 +96,10 @@ private sealed interface Over {
 /** One conversation, or the page where a new one begins. [onList] opens the list; null where it stands beside the page. */
 @Composable
 internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatListViewModel, files: ChatFileStore, navigator: AppNavigator, project: String?, message: String?, onList: (() -> Unit)?) {
-    val ui by vm.ui.collectAsState()
-    val rows by vm.rows.collectAsState()
-    val sidebar by list.ui.collectAsState()
+    // With the lifecycle: in the background nobody watches, so the server lets go of the stream and says by push that the answer is ready.
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val rows by vm.rows.collectAsStateWithLifecycle()
+    val sidebar by list.ui.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -119,7 +120,8 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
             }
         }
     }
-    LaunchedEffect(message) { if (message != null) vm.reveal(message) }
+    var revealed by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(message) { if (message != null && message != revealed) { revealed = message; vm.reveal(message) } }
     // Opened, or something arrived while somebody looks: the server is told.
     var resumed by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -148,17 +150,20 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
                     if (conversation != null) BarMenu(ui, vm, rows, { over = it }, { format -> downloads.export(vm.id, title, format) })
                 }
             },
-            snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
-            Column(Modifier.weight(1f).fillMaxWidth().imePadding()) {
+            Column(Modifier.weight(1f).fillMaxWidth()) {
                 val server = ui.server
                 when {
                     server == null && ui.status.error != null && ui.thread?.detail == null -> ErrorState(stringResource(R.string.ichat_status_failed), body = ui.status.error?.let { errorText(it) }, onRetry = vm::refresh)
                     server?.enabled == false -> EmptyState(stringResource(R.string.ichat_off_title), icon = AppIcons.Chat, body = stringResource(R.string.ichat_off_body), tone = StatusTone.Neutral)
                     ui.missing -> EmptyState(stringResource(R.string.ichat_missing_title), icon = AppIcons.Chat, body = stringResource(R.string.ichat_missing_body), tone = StatusTone.Neutral, primary = StateAction(stringResource(R.string.ichat_new)) { navigator.openChat() })
                     else -> {
-                        if (vm.id == null) Greeting(ui, session.me.me.collectAsState().value.data?.name, projectName, Modifier.weight(1f))
-                        else Conversation(ui, rows, vm, RowContext(server?.engines.orEmpty(), locked = ui.running || ui.sending || !ui.canWrite, ui.deciding, ui.undecided, server?.voice?.offered == true, voice.reading, marked), actions, { marked = null }, Modifier.weight(1f))
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            if (vm.id == null) Greeting(ui, session.me.me.collectAsStateWithLifecycle().value.data?.name, projectName, Modifier.fillMaxSize())
+                            else Conversation(ui, rows, vm, RowContext(server?.engines.orEmpty(), locked = ui.running || ui.sending || !ui.canWrite, ui.deciding, ui.undecided, server?.voice?.offered == true, voice.reading, marked), actions, { marked = null }, Modifier.fillMaxSize())
+                            // Above the field, never over it.
+                            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                        }
                         Status(ui)
                         ChatComposer(ui, vm, ComposerActions({ over = Over.Add }, { over = Over.Model }, voice.dictate, voice.talk), focus, Modifier.padding(padding))
                     }
@@ -238,14 +243,17 @@ private fun Conversation(ui: ChatUi, rows: List<ChatRow>, vm: ChatViewModel, con
     val scope = rememberCoroutineScope()
     val keyboard = LocalFocusManager.current
     var follow by rememberSaveable { mutableStateOf(true) }
-    val dragged by state.interactionSource.collectIsDraggedAsState()
     val atEnd by remember { derivedStateOf { !state.canScrollForward } }
-    // The finger decides: dragging away from the end lets go, coming back to it holds on again.
-    LaunchedEffect(dragged, atEnd) { if (dragged && !atEnd) follow = false else if (atEnd) follow = true }
+    // True while the page itself moves the list. Every other move away from the end, by finger, keys or TalkBack, lets go; coming back to it holds on again.
+    val own = remember { AtomicBoolean(false) }
+    suspend fun toEnd() { own.set(true); try { state.scrollToItem((state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) } finally { own.set(false) } }
+    LaunchedEffect(Unit) { snapshotFlow { state.isScrollInProgress to state.canScrollForward }.collect { (moving, more) -> if (!more) follow = true else if (moving && !own.get()) follow = false } }
     val asked = rows.lastOrNull { it is ChatRow.Question }?.key
     var seenQuestion by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(asked) { if (asked != null && asked != seenQuestion) { seenQuestion = asked; if (context.marked == null) follow = true } }
-    LaunchedEffect(rows, follow) { if (follow && rows.isNotEmpty() && !state.isScrollInProgress) state.scrollToItem(rows.size, 0) }
+    LaunchedEffect(rows, follow) { if (follow && rows.isNotEmpty() && !state.isScrollInProgress) toEnd() }
+    // The keyboard makes the page smaller: its end stays in view.
+    LaunchedEffect(Unit) { snapshotFlow { state.layoutInfo.viewportSize }.collect { if (follow && state.layoutInfo.totalItemsCount > 0) toEnd() } }
     LaunchedEffect(context.marked, rows.isNotEmpty()) {
         val at = rows.indexOfFirst { it.message.id == context.marked }
         if (at >= 0) { follow = false; state.scrollToItem(at) }
@@ -273,7 +281,7 @@ private fun Conversation(ui: ChatUi, rows: List<ChatRow>, vm: ChatViewModel, con
             }
         }
         if (!atEnd && !follow) SmallFloatingActionButton(
-            { follow = true; onShown(); scope.launch { state.scrollToItem(rows.size, 0) } }, Modifier.align(Alignment.BottomCenter).padding(Space.s3).testTag("chat-to-end"), shape = AppShape.Pill,
+            { follow = true; onShown(); scope.launch { toEnd() } }, Modifier.align(Alignment.BottomCenter).padding(Space.s3).testTag("chat-to-end"), shape = AppShape.Pill,
             containerColor = AppTheme.status.control, contentColor = MaterialTheme.colorScheme.onSurface,
         ) { Icon(AppIcons.ToEnd, stringResource(R.string.ichat_to_end), Modifier.size(Size.IconSmall)) }
     }
