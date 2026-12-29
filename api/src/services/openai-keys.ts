@@ -1,4 +1,4 @@
-import { ownerRuntimeFor, mutateOwnerState, setOwnerRequestPrincipal } from '../control-plane/state/runtime.js';
+import { ownerRuntimeFor, mutateOwnerState, setOwnerRequestPrincipal, type OwnerMutationContext } from '../control-plane/state/runtime.js';
 import { stageUpdate, stageDelete } from '../control-plane/state/rows.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 import { recordGatewayKeyUse, pendingGatewayKeyUse } from './gateway-key-usage.js';
@@ -82,6 +82,81 @@ export interface OpenAiKeyServiceDeps {
   db: Database;
 }
 
+/** A key value and the row that will hold its hash; nothing is stored yet. */
+export interface MintedKey {
+  key: string;
+  adminUserId: number | null;
+  /** The issue command's payload: the hash, never the value. */
+  payload: {
+    name: string;
+    engine: Engine;
+    backendEngine: Engine | null;
+    source: 'emulated' | 'upstream' | null;
+    fallback: ApiFallback;
+    providerKeyId: number | null;
+    keyHash: string;
+    expiresAt: string | null;
+  };
+}
+
+export function mintKey(input: CreateKeyInput): MintedKey {
+  const name = input.name.trim();
+  if (name === '') throw new Error('name is required');
+  const engine: Engine = input.engine ?? ENGINE_CODEX;
+  const raw = randomBytes(32).toString('hex');
+  const key = `${input.prefix ?? ({ codex: OPENAI_KEY_PREFIX, claude: 'sk-ant-', grok: 'sk-cgx-', kimi: 'sk-ckx-' } satisfies Record<Engine, string>)[engine]}${raw}`;
+  return {
+    key,
+    adminUserId: input.adminUserId ?? null,
+    payload: {
+      name,
+      engine,
+      backendEngine: input.backendEngine ?? null,
+      source: input.source ?? null,
+      fallback: input.fallback ?? null,
+      providerKeyId: input.providerKeyId ?? null,
+      keyHash: sha256Hex(key),
+      expiresAt: input.expiresAt ?? null,
+    },
+  };
+}
+
+/** Stage the row of a minted key and its audit in the running command; the record exists once the writes ran. */
+export function stageIssuedKey(ctx: OwnerMutationContext, minted: MintedKey, now: string): () => OpenaiApiKey {
+  let record: OpenaiApiKey;
+  const row = {
+    ...minted.payload,
+    keyPrefix: `${minted.key.slice(0, 16)}...`,
+    adminUserId: minted.adminUserId,
+    isActive: 1,
+    useCount: 0,
+    lastUsedAt: null,
+    lastRefusal: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  ctx.write(async (tx) => {
+    const [inserted] = await tx.insert(openaiApiKeys).values(row);
+    record = { ...row, id: Number(inserted.insertId) };
+    ctx.draft.upsert('openaiApiKeys', record);
+  });
+  adminAudit(ctx, 'gateway.key.issued', () => ({ key_id: record.id, name: row.name, engine: row.engine }));
+  return () => record;
+}
+
+/**
+ * The fleet secret a key request filled goes with its key, unless its value was
+ * replaced since (`lastRotatedAt` moved on): then it is somebody's own credential.
+ */
+function stageRequestedSecretRemoval(ctx: OwnerMutationContext, keyId: number, now: string): void {
+  for (const request of ctx.snapshot.table('apiKeyRequests').by('keyId', keyId)) {
+    const secret = request.secretId === null ? undefined : ctx.draft.table('secrets').get(request.secretId);
+    if (!secret || secret.deletedAt || secret.lastRotatedAt !== request.decidedAt) continue;
+    stageUpdate(ctx, 'secrets', secret.id, { deletedAt: now, updatedAt: now });
+    adminAudit(ctx, 'secret.deleted', { id: secret.id, key_id: keyId });
+  }
+}
+
 export class OpenAiKeyService {
   constructor(private readonly deps: OpenAiKeyServiceDeps) {}
 
@@ -90,23 +165,16 @@ export class OpenAiKeyService {
    * sha256 hash is stored.
    */
   async issue(input: CreateKeyInput): Promise<IssuedKey> {
-    const name = input.name.trim();
-    if (name === '') {
-      throw new Error('name is required');
-    }
-    const engine: Engine = input.engine ?? ENGINE_CODEX;
-
-    const raw = randomBytes(32).toString('hex');
-    const key = `${input.prefix ?? ({ codex: OPENAI_KEY_PREFIX, claude: 'sk-ant-', grok: 'sk-cgx-', kimi: 'sk-ckx-' } satisfies Record<Engine, string>)[engine]}${raw}`;
-    const keyHash = sha256Hex(key);
-    const prefix = `${key.slice(0, 16)}...`;
-    const now = nowIso();
-
-    const owner=ownerRuntimeFor(this.deps.db);
-    return await mutateOwnerState(owner,{kind:'gateway.key.issue',payload:{name,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,keyHash,expiresAt:input.expiresAt??null},prepare(ctx){
-      let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,lastRefusal:null,createdAt:now,updatedAt:now};
-      ctx.write(async tx=>{const [inserted]=await tx.insert(openaiApiKeys).values(row);record={...row,id:Number(inserted.insertId)};ctx.draft.upsert('openaiApiKeys',record);});adminAudit(ctx,'gateway.key.issued',()=>({key_id:record.id,name,engine}));return ()=>({key,record});
-    }}) as unknown as IssuedKey;
+    const minted = mintKey(input);
+    const owner = ownerRuntimeFor(this.deps.db);
+    return await mutateOwnerState(owner, {
+      kind: 'gateway.key.issue',
+      payload: minted.payload,
+      prepare(ctx) {
+        const record = stageIssuedKey(ctx, minted, nowIso());
+        return () => ({ key: minted.key, record: record() });
+      },
+    }) as unknown as IssuedKey;
   }
 
   /**
@@ -173,12 +241,13 @@ export class OpenAiKeyService {
   }
 
   /**
-   * Delete a key, scoped to `engine` for the same reason as `setActive`.
+   * Delete a key, scoped to `engine` for the same reason as `setActive`, with
+   * the fleet secret an approved key request stored it in.
    * Returns false when no row matched the (id, engine) pair.
    */
   async delete(id: number, engine: Engine = ENGINE_CODEX): Promise<boolean> {
     const owner=ownerRuntimeFor(this.deps.db);
-    return await mutateOwnerState(owner,{kind:'gateway.key.delete',payload:{id,engine},prepare(ctx){const row=ctx.snapshot.table('openaiApiKeys').get(id);if(!row||row.engine!==engine)return false;stageDelete(ctx,'openaiApiKeys',id);adminAudit(ctx,'gateway.key.deleted',{key_id:id,engine});return true;}}) as boolean;
+    return await mutateOwnerState(owner,{kind:'gateway.key.delete',payload:{id,engine},prepare(ctx){const row=ctx.snapshot.table('openaiApiKeys').get(id);if(!row||row.engine!==engine)return false;stageDelete(ctx,'openaiApiKeys',id);stageRequestedSecretRemoval(ctx,id,nowIso());adminAudit(ctx,'gateway.key.deleted',{key_id:id,engine});return true;}}) as boolean;
   }
 
 }

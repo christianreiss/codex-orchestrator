@@ -94,6 +94,7 @@ GET /admin/agents
 GET /admin/agents-generation-mode
 GET /admin/agents/render
 GET /admin/agents/versions/:id
+GET /admin/api-key-requests
 GET /admin/api-keys-in-chat
 GET /admin/api/state
 GET /admin/api/surfaces
@@ -390,6 +391,7 @@ HEAD /admin/agents
 HEAD /admin/agents-generation-mode
 HEAD /admin/agents/render
 HEAD /admin/agents/versions/:id
+HEAD /admin/api-key-requests
 HEAD /admin/api-keys-in-chat
 HEAD /admin/api/state
 HEAD /admin/api/surfaces
@@ -726,6 +728,8 @@ POST /admin/agents/retention
 POST /admin/agents/revert
 POST /admin/agents/serve
 POST /admin/agents/store
+POST /admin/api-key-requests/:id/approve
+POST /admin/api-key-requests/:id/deny
 POST /admin/api-keys-in-chat
 POST /admin/api/state
 POST /admin/api/surfaces/:surface

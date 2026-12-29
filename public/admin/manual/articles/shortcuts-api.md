@@ -43,6 +43,8 @@ An app needs two things to use AI through this server: an address and an **app k
 
 App keys are this server's own keys, not keys of the providers. They are stored in one table, `openai_api_keys`; its `engine` column (in brackets above) names the API a key belongs to, and `GET /admin/{openai|claude|grok|kimi}/keys` returns only the keys of that API.
 
+Agents can ask for an app key themselves. The request stands above the list on the **App keys** tab, under **Needs you** on the Overview and as a question with two buttons on your phone. **Allow…** opens the key as asked for; you can change its name, its expiry and, under **More options**, who answers. The key goes straight into **Secrets**, and the agent is told the name of the secret. **Decline…** takes an optional reason the agent reads. A request nobody answers expires after seven days. Revoking the key removes its secret too, unless you replaced its value.
+
 > **Critical:** The plaintext key is returned **once only**, in the `{ key, record }` response body at creation time. It is never retrievable again. If you lose it, revoke the key and issue a new one.
 
 ### The API keys page

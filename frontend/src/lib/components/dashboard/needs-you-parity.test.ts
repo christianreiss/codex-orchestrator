@@ -38,14 +38,14 @@ describe("Needs you parity fixture", () => {
     const state = needsYou({
       approvals: ok(approvals), agents: ok(agents), runner: ok(runner),
       accounts: ok(accounts), keys: ok(keys), resets: ok(resets), stops: ok(fixture.stops),
-      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), questions: ok(fixture.questions),
+      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), questions: ok(fixture.questions), keyRequests: ok(fixture.key_requests),
     });
     assert.deepEqual(state.rows, fixture.expected.rows);
     // D-8: what this role may not act on is a neutral notice, never a row.
     const limited = needsYou({
       approvals: ok(approvals), agents: ok(agents), runner: ok(runner),
       accounts: ok(accounts), keys: ok(keys), resets: ok(resets), stops: ok(fixture.stops),
-      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), questions: ok(fixture.questions), act: fixture.without_action.act,
+      freshStarts: ok(fixture.fresh_starts), wakes: ok(fixture.wakes), questions: ok(fixture.questions), keyRequests: ok(fixture.key_requests), act: fixture.without_action.act,
     });
     assert.deepEqual(limited.rows.map((row) => row.id), fixture.without_action.rows);
     assert.deepEqual(limited.notices, fixture.without_action.notices);

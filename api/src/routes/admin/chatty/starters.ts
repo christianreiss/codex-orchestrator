@@ -15,6 +15,7 @@ import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import { countNeedsFreshStart } from '../../../services/agent-messaging/fresh-start-queue.js';
 import { SchedulesService } from '../../../services/schedules.js';
 import { SettingsService } from '../../../services/settings.js';
+import { ApiKeyRequestsService } from '../../../services/api-key-requests.js';
 import { OpenAiKeyService } from '../../../services/openai-keys.js';
 import { ENGINES } from '../../../util/engine.js';
 import { toAdminApiKey } from '../keys/gateway-keys.js';
@@ -86,6 +87,7 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
         const keys = new OpenAiKeyService({ db: ctx.db });
         return keysSignal((await Promise.all(ENGINES.map((engine) => keys.listByEngine(engine)))).flat().map(toAdminApiKey), now);
       }),
+      keyRequests: await read(can('auth.read_metadata'), async () => new ApiKeyRequestsService({ db: ctx.db, keyring: ctx.keyring }).listPending(now).length),
       resets: await read(can('auth.read_metadata'), async () => resetsSignal(await consoleAccounts(), enabled)),
       stops: await read(can('agent_messaging.read'), async () => (await listQuotaStops(ctx.db, { all: false })).actionable_count),
       // Only for an operator who may release them (D-12), as on the Overview.

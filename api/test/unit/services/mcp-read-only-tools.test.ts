@@ -6,7 +6,7 @@ import { PREAPPROVED_READ_TOOLS, READ_ONLY_TOOLS } from '../../../src/services/m
 /** Claude Code asks before every MCP tool without `readOnlyHint` in plan mode, allow rules or not. */
 const ALL_DEPS = Object.fromEntries(
   ['feedback', 'hostSpawn', 'schedules', 'taskMessaging', 'memories', 'sharedMemories', 'projects', 'skills',
-    'resources', 'fs', 'secrets', 'gitDirector', 'board', 'transfers', 'workflows', 'slopJobs', 'changelog', 'plans',
+    'resources', 'fs', 'secrets', 'gitDirector', 'board', 'transfers', 'workflows', 'slopJobs', 'changelog', 'plans', 'apiKeyRequests',
   ].map((name) => [name, {}]),
 ) as unknown as ToolDeps;
 

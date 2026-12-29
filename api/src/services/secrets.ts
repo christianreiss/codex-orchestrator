@@ -1,4 +1,5 @@
-import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import { mutateOwnerState, ownerRuntimeFor, type OwnerMutationContext } from '../control-plane/state/runtime.js';
+import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 import type { Json } from '../control-plane/commands.js';
@@ -651,33 +652,47 @@ export class SecretsService {
       deletedAt: null,
     };
   }
+  /** Refuses a slug a live secret already holds. */
+  assertSlugFree(snapshot: OwnerStateSnapshot, raw: string): string {
+    const slug = this.normalizeSlug(raw);
+    const prior = snapshot.table('secrets').by('slug', slug)[0];
+    if (prior && !prior.deletedAt)
+      throw new ConflictError(`A secret with slug '${slug}' already exists`, 'secret_slug_taken');
+    return slug;
+  }
+
+  /** Stage a new secret and its audit in the running command; the metadata exists once the writes ran. */
+  stageCreate(ctx: OwnerMutationContext, input: CreateSecretInput, now: string): () => SecretMetadata {
+    const slug = this.assertSlugFree(ctx.snapshot, input.slug);
+    const prior = ctx.snapshot.table('secrets').by('slug', slug)[0];
+    const values = this.createValues(input, now);
+    let saved: SecretMetadata | undefined;
+    if (prior) saved = toMetadata(stageUpdate(ctx, 'secrets', prior.id, values));
+    else
+      ctx.write(async (tx) => {
+        const row = { ...values, createdAt: now },
+          inserted = await tx.insert(secrets).values(row);
+        const next = { id: Number(inserted[0].insertId), ...row };
+        ctx.draft.upsert('secrets', next);
+        saved = toMetadata(next);
+      });
+    adminAudit(ctx, 'secret.created', { slug });
+    return () => saved!;
+  }
+
   async create(input: CreateSecretInput): Promise<SecretMetadata> {
     const owner = ownerRuntimeFor(this.deps.db);
-    let saved: SecretMetadata | undefined;
+    let saved: (() => SecretMetadata) | undefined;
     const slug = this.normalizeSlug(input.slug);
     await mutateOwnerState(owner, {
       kind: 'secret.create',
       payload: { slug },
       prepare: (ctx) => {
-        const prior = ctx.snapshot.table('secrets').by('slug', slug)[0];
-        if (prior && !prior.deletedAt)
-          throw new ConflictError(`A secret with slug '${slug}' already exists`, 'secret_slug_taken');
-        const now = nowIso(),
-          values = this.createValues(input, now);
-        if (prior) saved = toMetadata(stageUpdate(ctx, 'secrets', prior.id, values));
-        else
-          ctx.write(async (tx) => {
-            const row = { ...values, createdAt: now },
-              inserted = await tx.insert(secrets).values(row);
-            const next = { id: Number(inserted[0].insertId), ...row };
-            ctx.draft.upsert('secrets', next);
-            saved = toMetadata(next);
-          });
-        adminAudit(ctx, 'secret.created', { slug });
-        return () => saved as unknown as Json;
+        saved = this.stageCreate(ctx, input, nowIso());
+        return () => saved!() as unknown as Json;
       },
     });
-    return saved!;
+    return saved!();
   }
 
   async update(

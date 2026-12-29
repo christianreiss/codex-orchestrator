@@ -22,6 +22,7 @@ export function projectHostDeletion(draft: OwnerStateDraft, hostId: number): voi
     'advisorTurns',
     'engineDestroyHosts',
     'insecureAgentGrants',
+    'apiKeyRequests',
   ] as const) {
     for (const row of draft.table(table).by('hostId', hostId)) draft.removeRow(table, row);
   }

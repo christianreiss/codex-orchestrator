@@ -349,6 +349,8 @@ describe('migrations against the test baseline', () => {
       'chat_projects',
       'chat_tasks',
       'chat_push',
+      // 0243: app keys agents ask for.
+      'api_key_requests',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',

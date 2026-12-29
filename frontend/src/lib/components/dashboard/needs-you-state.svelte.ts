@@ -19,6 +19,7 @@ import { stuckWakeUpsQuery } from "#lib/api/schedules.ts";
 import { boardDisabled, inboxQueryOptions, waitingForYou, type InboxView } from "#lib/api/board.ts";
 import { ApiError } from "#lib/api/client.ts";
 import { keyQueryKeys, keysApi } from "#lib/api/keys.ts";
+import { keyRequestsQuery } from "#lib/api/key-requests.ts";
 import type { AdminApiKey } from "#lib/api/types.ts";
 import { GATEWAY_SURFACES } from "../api-keys/gateway-model";
 import { accountsSignal, agentsSignal, keysSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
@@ -65,6 +66,8 @@ export function createNeedsYou(): NeedsYouReads {
   // Same key as the Projects badge and the Questions page; question changes keep it current.
   const inbox = createQuery(() => inboxQueryOptions(canAnswer));
 
+  // Same key as the API keys page; api_key_request.changed keeps it current.
+  const keyRequests = keyRequestsQuery(() => canReadKeys);
   // The server keeps the app keys per API: same four keys as the API keys page; apikey.updated keeps them current.
   const keyLists = GATEWAY_SURFACES.map(({ keys: engine }) => createQuery<AdminApiKey[]>(() => ({ queryKey: keyQueryKeys.list(engine), queryFn: () => keysApi.list(engine), enabled: canReadKeys })));
   const appKeys = $derived.by((): Readable<AdminApiKey[]> => {
@@ -92,6 +95,7 @@ export function createNeedsYou(): NeedsYouReads {
       runner: read(auth.can("admin.read"), runner, (data) => runnerSignal(data.runner, fleetState.enabled)),
       accounts: read(auth.can("auth.read_metadata"), accounts, (data) => accountsSignal(data.accounts ?? [], fleetState.isEnabled, auth.can("auth.login"))),
       keys: read(canReadKeys, appKeys, (data) => keysSignal(data)),
+      keyRequests: read(canReadKeys, keyRequests, (data) => data.requests?.length ?? 0),
       resets: read(auth.can("auth.read_metadata"), accounts, (data) => resetsSignal(data.accounts ?? [], fleetState.isEnabled)),
       stops: read(canReadStops, stops, (data) => data.actionable_count ?? data.open_count ?? 0),
       freshStarts: read(canRelease, messaging, (data) => data.needs_fresh_start ?? 0),
@@ -115,6 +119,7 @@ export function createNeedsYou(): NeedsYouReads {
         runner: () => runner.refetch(),
         accounts: () => accounts.refetch(),
         keys: () => Promise.all(keyLists.filter((query) => query.isError).map((query) => query.refetch())),
+        keyRequests: () => keyRequests.refetch(),
         resets: () => accounts.refetch(),
         stops: () => stops.refetch(),
         freshStarts: () => messaging.refetch(),

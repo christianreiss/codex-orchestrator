@@ -1016,6 +1016,7 @@ export class OwnedPortal {
               text,
               choiceValue: metadata.choice_value,
               user: { id: user.id, name: user.displayName, accessLevel: user.accessLevel },
+              deps: { db: this.db, keyring: this.keyring, publicBaseUrl: this.env.PUBLIC_BASE_URL },
             }),
           );
         stageAttachmentLink(

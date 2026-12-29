@@ -71,6 +71,7 @@ export const READ_ONLY_TOOLS = [
   'fs_search_in_files',
   'schedule_list',
   'schedule_get',
+  'api_key_request_status',
   'plan_list',
   'plan_get',
   'plan_next',

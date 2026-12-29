@@ -49,6 +49,7 @@ const ALL_DEPS = {
   taskMessaging: {},
   workflows: {},
   plans: {},
+  apiKeyRequests: {},
   browser: {},
 } as unknown as ToolDeps;
 

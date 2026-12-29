@@ -27,6 +27,7 @@ import {
   assertCreditDrainable, assertPinnableProviderKey, mergeKeyRoute, parseKeyBackend, parseKeyFallback, parseKeySource, parseProviderKeyPin,
 } from '../../../services/api-key-routing.js';
 import { API_SURFACES, API_SURFACE_IDS } from '../../../services/api-surfaces.js';
+import type { ProviderId } from '../../../services/gateway-upstream/providers.js';
 import { assertFleetEngineEnabledForAdmin } from '../../../services/engine-switch.js';
 import type { UpdateKeyChanges } from '../../../services/openai-keys.js';
 import { ENGINES, isEngine } from '../../../util/engine.js';
@@ -54,7 +55,7 @@ function invalid(message: string, param?: string): ApiError {
   return new ApiError(message, { status: 400, code: 'invalid_request', type: 'invalid_request_error', param });
 }
 
-function objectBody(body: unknown): Record<string, unknown> {
+export function objectBody(body: unknown): Record<string, unknown> {
   if (body === undefined || body === null) return {};
   if (typeof body !== 'object' || Array.isArray(body)) throw invalid('Request body must be a JSON object');
   return body as Record<string, unknown>;
@@ -67,7 +68,7 @@ function parseKeyId(params: unknown): number {
   return id;
 }
 
-function parseName(value: unknown): string {
+export function parseName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
   if (!name) throw invalid('name is required', 'name');
   if (name.length > NAME_MAX) throw invalid(`name must be at most ${NAME_MAX} characters`, 'name');
@@ -75,7 +76,7 @@ function parseName(value: unknown): string {
 }
 
 /** Absent, null or blank means "never expires"; anything else must be RFC3339. */
-function parseExpiresAt(value: unknown): string | null {
+export function parseExpiresAt(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') throw invalid('expires_at must be an RFC3339 timestamp or null', 'expires_at');
   const trimmed = value.trim();
@@ -121,11 +122,27 @@ export function toAdminApiKey(
   };
 }
 
+/** The provider a pinned key must belong to: the provider of the API this key namespace serves. */
+export const providerOfKeys = (engine: string) => API_SURFACES[API_SURFACE_IDS.find((id) => API_SURFACES[id].keyEngine === engine)!].provider;
+
+/** Who answers a new key, from the route fields of a request body; an omitted field follows the API. */
+export async function parseNewKeyRoute(db: RouteContext['db'], body: Record<string, unknown>, provider: ProviderId) {
+  const backendEngine = await parseKeyBackend(db, body.backend_engine);
+  const source = parseKeySource(body.source);
+  // Validated together: a fallback and a provider key pin need a pinned upstream source.
+  const { fallback, providerKeyId } = mergeKeyRoute(
+    { source: null, fallback: null },
+    { source, fallback: parseKeyFallback(body.fallback), providerKeyId: parseProviderKeyPin(body.provider_key_id) },
+  );
+  if (providerKeyId !== null) await assertPinnableProviderKey(db, provider, providerKeyId);
+  if (fallback === 'credit_drain') assertCreditDrainable(db, provider);
+  return { backendEngine, source, fallback, providerKeyId };
+}
+
 export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, surface: GatewayKeySurface) {
   const engine = GATEWAY_KEY_SURFACES[surface];
   const keys = new OpenAiKeyService({ db: ctx.db });
-  // The provider a pinned key must belong to: the provider of the API this key namespace serves.
-  const provider = API_SURFACES[API_SURFACE_IDS.find((id) => API_SURFACES[id].keyEngine === engine)!].provider;
+  const provider = providerOfKeys(engine);
 
   async function audit(action: 'create' | 'update' | 'toggle' | 'delete', details: Record<string, unknown>): Promise<void> {
     try {
@@ -149,15 +166,7 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
       const body = objectBody(req.body);
       const name = parseName(body.name);
       const expiresAt = parseExpiresAt(body.expires_at);
-      const backendEngine = await parseKeyBackend(ctx.db, body.backend_engine);
-      const source = parseKeySource(body.source);
-      // Validated together: a fallback and a provider key pin need a pinned upstream source.
-      const { fallback, providerKeyId } = mergeKeyRoute(
-        { source: null, fallback: null },
-        { source, fallback: parseKeyFallback(body.fallback), providerKeyId: parseProviderKeyPin(body.provider_key_id) },
-      );
-      if (providerKeyId !== null) await assertPinnableProviderKey(ctx.db, provider, providerKeyId);
-      if (fallback === 'credit_drain') assertCreditDrainable(ctx.db, provider);
+      const { backendEngine, source, fallback, providerKeyId } = await parseNewKeyRoute(ctx.db, body, provider);
       const adminUserId = req.admin?.user.id ?? null;
       const issued = await keys.issue({ name, engine, adminUserId, expiresAt, backendEngine, source, fallback, providerKeyId });
       await audit('create', { key_id: issued.record.id, name, admin_user_id: adminUserId });

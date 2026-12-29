@@ -15,6 +15,8 @@ import { hostSpawnTools } from './mcp-tools/host-spawn.js';
 import { memoryTools } from './mcp-tools/memories.js';
 import { sharedMemoryTools } from './mcp-tools/shared-memories.js';
 import { secretTools } from './mcp-tools/secrets.js';
+import { apiKeyRequestTools } from './mcp-tools/api-key-requests.js';
+import type { ApiKeyRequestCalls } from './api-key-requests/agent-calls.js';
 import { projectTools } from './mcp-tools/projects.js';
 import { projectChangelogTools } from './mcp-tools/project-changelog.js';
 import { skillTools } from './mcp-tools/skills.js';
@@ -98,6 +100,8 @@ export interface ToolDeps {
    * serve, while this only decides whether the tools exist at all.
    */
   secrets?: SecretsService;
+  /** App keys agents ask for. Optional: when omitted the api_key_request* tools are neither listed nor callable. */
+  apiKeyRequests?: ApiKeyRequestCalls;
   /**
    * Project board (card #3). Optional like `secrets`: when omitted the board
    * tools and the 1.0 adapters are neither listed nor callable. The `board_*`,
@@ -409,6 +413,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     ...memoryTools(deps),
     ...sharedMemoryTools(deps),
     ...secretTools(deps),
+    ...apiKeyRequestTools(deps),
     ...projectTools(deps),
     ...projectChangelogTools(deps),
     ...skillTools(deps),

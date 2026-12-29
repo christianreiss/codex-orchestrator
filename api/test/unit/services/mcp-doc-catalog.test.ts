@@ -36,6 +36,7 @@ const GROUPS = [
   'Fleet-wide shared memory',
   'Projects',
   'Fleet secrets store',
+  'App keys on request',
   'Git Director',
   'File transfer',
   'Slop jobs',

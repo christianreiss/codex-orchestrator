@@ -23,7 +23,7 @@
  */
 import type { Capability } from "../../auth/capabilities";
 
-export type NeedsYouId = "approvals" | "agents" | "questions" | "freshStarts" | "runner" | "accounts" | "keys" | "resets" | "stops" | "wakes";
+export type NeedsYouId = "approvals" | "agents" | "questions" | "keyRequests" | "freshStarts" | "runner" | "accounts" | "keys" | "resets" | "stops" | "wakes";
 
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
@@ -50,6 +50,8 @@ export interface NeedsYouInput {
    * `projects.participate`, or the board module is off).
    */
   questions?: Source<number>;
+  /** App keys agents ask for (`GET /admin/api-key-requests`): an agent waits for each. Absent: hidden. */
+  keyRequests?: Source<number>;
   /** Whether the credential check service runs (`runner-state.ts` `runnerHealth`). */
   runner: Source<"ready" | "unavailable" | "unconfigured" | "none">;
   /**
@@ -99,6 +101,7 @@ export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
   approvals: "hosts.activate_insecure",
   agents: "agent_portal.manage",
   questions: "projects.participate",
+  keyRequests: "keys.manage",
   freshStarts: "agent_messaging.manage",
   runner: "settings.manage",
   accounts: "auth.login",
@@ -143,15 +146,16 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 10;
+export const NEEDS_YOU_LIMIT = 11;
 
 /** Rows appear in this order: what expires or blocks someone first. */
-const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "questions", "freshStarts", "runner", "accounts", "keys", "resets", "stops", "wakes"];
+const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "questions", "keyRequests", "freshStarts", "runner", "accounts", "keys", "resets", "stops", "wakes"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
   agents: "waiting agents",
   questions: "project questions",
+  keyRequests: "key requests",
   runner: "the credential runner",
   accounts: "accounts",
   keys: "app keys",
@@ -185,6 +189,12 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
       return { id, count: n, tone: "warning", href: "/project-questions", text: `${n} ${plural(n, "question waits", "questions wait")} for your answer` };
+    }
+    case "keyRequests": {
+      const source = input.keyRequests ?? HIDDEN;
+      if (source.status !== "ok" || source.value <= 0) return null;
+      const n = source.value;
+      return { id, count: n, tone: "warning", href: "/api-keys", text: `${n} ${plural(n, "agent asks", "agents ask")} for an API key` };
     }
     case "runner": {
       const source = input.runner;
@@ -249,6 +259,7 @@ function noticeText(entry: NeedsYouRow): string {
     case "approvals": return `${n} ${plural(n, "host is", "hosts are")} asking an operator for access`;
     case "agents": return `${n} ${plural(n, "agent is", "agents are")} waiting for an operator`;
     case "questions": return `${n} ${plural(n, "question waits", "questions wait")} for an operator's answer`;
+    case "keyRequests": return `${n} API key ${plural(n, "request waits", "requests wait")} for an operator`;
     case "runner": return "The credential check cannot run until an operator fixes it";
     case "accounts": return `${n} account ${plural(n, "sign-in waits", "sign-ins wait")} for an operator`;
     case "keys": return `${n} app ${plural(n, "key", "keys")} with refused requests ${plural(n, "waits", "wait")} for an operator`;

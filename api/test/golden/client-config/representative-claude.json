@@ -38,6 +38,7 @@
             "mcp__clx__slop_job_describe",
             "mcp__clx__slop_job_run",
             "mcp__clx__slop_job_close",
+            "mcp__clx__api_key_request",
             "mcp__clx__plan_create",
             "mcp__clx__plan_update",
             "mcp__clx__plan_coordinate",
@@ -71,6 +72,7 @@
             "mcp__srv__slop_job_describe",
             "mcp__srv__slop_job_run",
             "mcp__srv__slop_job_close",
+            "mcp__srv__api_key_request",
             "mcp__srv__plan_create",
             "mcp__srv__plan_update",
             "mcp__srv__plan_coordinate",
@@ -104,6 +106,7 @@
             "mcp__stdio__slop_job_describe",
             "mcp__stdio__slop_job_run",
             "mcp__stdio__slop_job_close",
+            "mcp__stdio__api_key_request",
             "mcp__stdio__plan_create",
             "mcp__stdio__plan_update",
             "mcp__stdio__plan_coordinate",
@@ -168,6 +171,7 @@
             "mcp__clx__transfer_get",
             "mcp__clx__schedule_list",
             "mcp__clx__schedule_get",
+            "mcp__clx__api_key_request_status",
             "mcp__clx__plan_list",
             "mcp__clx__plan_get",
             "mcp__clx__plan_next",
@@ -261,7 +265,7 @@
         "permissions.deny",
         "advisorModel"
       ],
-      "sha256": "d0598a2c6621e8d3c0ac0a6b7f47f2d2964c0c4d8ddeecb92a720cfd3c45b130",
+      "sha256": "0c9d650759b8d60f14e504c5e4d19c013f53816257cd95a571f970f00567612e",
       "clamped": null
     }
   },

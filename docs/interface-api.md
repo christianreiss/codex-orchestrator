@@ -528,6 +528,7 @@ provider API key stored server-side in `provider_api_keys` (see
   day; a plain connection test does not clear the refusal of a request with
   tools. Stored in `openai_api_keys.last_refusal`; a change publishes
   `apikey.updated`. API keys and the Overview show it in red.
+- **App keys agents ask for.** See [App keys agents ask for](#app-keys-agents-ask-for).
 - **Draining the monthly credit (`credit_drain`).** Only keys with monthly credit
   left ([Monthly API credit](#monthly-api-credit)) are candidates, soonest reset
   first. A key without a credit or with a used-up one is never asked, not even as a
@@ -660,6 +661,39 @@ provider API key stored server-side in `provider_api_keys` (see
   listed in `GATEWAY_UPSTREAM_PRIVATE_HOSTS`. Timeouts:
   `GATEWAY_UPSTREAM_CONNECT_TIMEOUT` (10 s), `GATEWAY_UPSTREAM_HEADERS_TIMEOUT`
   (900 s), `GATEWAY_UPSTREAM_BODY_IDLE_TIMEOUT` (300 s between body chunks).
+
+#### App keys agents ask for
+
+An agent that builds a tool asks for a gateway key with the MCP tool `api_key_request`
+(`api` = `openai|anthropic|grok|kimi`, `name`, `purpose`, `request_id`, optional `secret_slug`,
+default `api-key.<name>`, and `expires_at`). Nothing is issued until an operator answers. The
+caller is the bound agent session, or its host without one; the same `request_id` returns the
+same request. Refused at once: the secrets module is off (`secrets_disabled`), the slug is taken
+(`secret_slug_taken`) or outside the host's secret scope, or five requests of that agent wait
+(`api_key_requests_full`). Unanswered after seven days it reads `expired`.
+
+- **The answer.** `GET /admin/api-key-requests` (`auth.read_metadata`) lists what waits.
+  `POST /admin/api-key-requests/:id/approve` (`keys.manage`) takes the fields of
+  `POST /admin/openai/keys`, each optional: an omitted `name` or `expires_at` keeps what was asked
+  for, an omitted route follows the API. `POST /admin/api-key-requests/:id/deny` takes an optional
+  `reason`, which the agent reads. Neither response carries the key. A second answer is
+  `409 api_key_request_decided`, a late one `409 api_key_request_expired`.
+- **On the phone.** The request is also one question with the buttons Erlauben and Ablehnen in the
+  agent's portal conversation, with a push. The server writes it and quotes the agent's words; its
+  prompt id is never told to the agent. It allows exactly what was asked for and needs `keys.manage`.
+  Any other text goes to the agent as a message and the request keeps waiting in the console. If the
+  agent already waits on another question, or the portal is off, only the console has it. An answer
+  in the console closes the question.
+- **The key.** Key, fleet secret and decision commit together or not at all. The secret belongs to the
+  operator (`source_host_id` NULL), so no agent can overwrite it, and every host whose secret scope
+  allows it can read it. Deleting the key deletes the secret too, unless its value was replaced since.
+- **What the agent learns.** An `APIKEY/1` notice and `api_key_request_status` give the status, the
+  slug, `base_url`, `models_url` and for Anthropic `sdk_base_url` (its SDKs append `/v1`). Who answers
+  the key (`backend_engine`, `source`, `fallback`, `provider_key_id`) is the operator's business and
+  appears in no text an agent reads (operator decision 2026-12-29).
+
+Stored in `api_key_requests`; changes publish `api_key_request.changed` and are audited as
+`api_key_request.created|approved|denied`. All four engines behave the same.
 
 #### Provider API key admin
 

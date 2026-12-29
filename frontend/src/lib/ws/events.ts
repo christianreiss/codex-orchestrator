@@ -86,6 +86,7 @@ export const OWNED_TABLE_EVENTS: Record<string, readonly string[]> = {
   clientConfigDocuments: ["settings.changed"],
   versions: ["settings.changed"],
   openaiApiKeys: ["apikey.updated"],
+  apiKeyRequests: ["api_key_request.changed"],
   providerApiKeys: ["provider_key.changed"],
   wrapperSigningKeys: ["version.wrapper_rollout"],
   connectorRecords: ["connector.changed"],
@@ -329,6 +330,8 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
     ["keys", "claude"],
     ["keys", "grok"], ["keys", "kimi"],
   ],
+  // An allowed request also issues a key and fills a secret; those have their own events.
+  "api_key_request.changed": [["key-requests"]],
   "apikey.created": [
     ["keys", "openai"],
     ["keys", "claude"],

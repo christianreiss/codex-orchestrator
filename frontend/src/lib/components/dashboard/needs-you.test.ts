@@ -111,7 +111,7 @@ describe("needs you", () => {
     assert.equal(only.notices[0]!.text, "1 agent is waiting for an operator");
     assert.equal(needsYou({ ...quiet, runner: ok("unavailable"), act: { runner: false } }).notices[0]!.text, "The credential check cannot run until an operator fixes it");
     // Every signal names the capability that acts on it.
-    assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "keys", "questions", "resets", "runner", "stops", "wakes"]);
+    assert.deepEqual(Object.keys(NEEDS_YOU_ACTION).sort(), ["accounts", "agents", "approvals", "freshStarts", "keyRequests", "keys", "questions", "resets", "runner", "stops", "wakes"]);
   });
 
   it("lists work waiting for a fresh-start approval and stuck wake-ups only when readable (D-12)", () => {
@@ -149,10 +149,16 @@ describe("needs you", () => {
     assert.equal(needsYou({ ...quiet, questions: { status: "hidden" } }).calm, true);
     assert.deepEqual(needsYou({ ...quiet, questions: { status: "error" } }).failed, [{ id: "questions", label: "project questions" }]);
     assert.equal(NEEDS_YOU_ACTION.questions, "projects.participate");
-    // Ten kinds, ten rows at most: the cap never hides a kind.
-    const all = needsYou({ ...quiet, approvals: ok(1), agents: ok(1), questions: ok(1), runner: ok("unavailable"), accounts: ok({ attention: 1 }), keys: ok({ refused: 2, name: null }), resets: ok({ useNow: 1, inWindow: 0 }), stops: ok(1), freshStarts: ok(1), wakes: ok(1) });
-    assert.equal(all.rows.length, 10);
-    assert.equal(NEEDS_YOU_LIMIT, 10);
+    // Eleven kinds, eleven rows at most: the cap never hides a kind.
+    const all = needsYou({ ...quiet, approvals: ok(1), agents: ok(1), questions: ok(1), runner: ok("unavailable"), accounts: ok({ attention: 1 }), keys: ok({ refused: 2, name: null }), resets: ok({ useNow: 1, inWindow: 0 }), stops: ok(1), freshStarts: ok(1), wakes: ok(1), keyRequests: ok(1) });
+    assert.equal(all.rows.length, 11);
+    assert.equal(NEEDS_YOU_LIMIT, 11);
+  });
+
+  it("lists agents asking for an API key, and only tells an operator who may not answer", () => {
+    assert.deepEqual(needsYou({ ...quiet, keyRequests: ok(1) }).rows, [{ id: "keyRequests", count: 1, tone: "warning", href: "/api-keys", text: "1 agent asks for an API key" }]);
+    assert.equal(needsYou({ ...quiet, keyRequests: ok(1), act: { keyRequests: false } }).notices[0]!.text, "1 API key request waits for an operator");
+    assert.equal(needsYou({ ...quiet, keyRequests: { status: "hidden" } }).calm, true);
   });
 
   it("names the app key whose requests are refused, in red, and opens the keys", () => {

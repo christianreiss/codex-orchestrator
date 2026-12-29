@@ -15,6 +15,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import AddressesSheet from "#lib/components/api-keys/AddressesSheet.svelte";
+  import KeyRequests from "#lib/components/api-keys/KeyRequests.svelte";
   import KeysList from "#lib/components/api-keys/KeysList.svelte";
   import NewKeyDialog from "#lib/components/api-keys/NewKeyDialog.svelte";
   import RoutingPanel from "#lib/components/api-keys/RoutingPanel.svelte";
@@ -130,6 +131,7 @@
               {#snippet action()}<Button variant="outline" size="sm" href={resolve("api-keys?tab=routing#service-availability")}>Open the switch</Button>{/snippet}
             </Notice>
           {/if}
+          <KeyRequests />
           <KeysList bind:setAllOpen bind:setAllReason bind:verdict={verdicts.keys} />
         </div>
       {/if}

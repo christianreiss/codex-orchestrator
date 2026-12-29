@@ -15,7 +15,7 @@ import { loginEndsAt } from '../login-expiry.js';
 import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
 import type { Capability } from '../../security/capabilities.js';
 
-export type NeedsYouId = 'approvals' | 'agents' | 'questions' | 'freshStarts' | 'runner' | 'accounts' | 'keys' | 'resets' | 'stops' | 'wakes';
+export type NeedsYouId = 'approvals' | 'agents' | 'questions' | 'keyRequests' | 'freshStarts' | 'runner' | 'accounts' | 'keys' | 'resets' | 'stops' | 'wakes';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
 export interface NeedsYouInput {
   approvals: Source<number>;
@@ -26,6 +26,8 @@ export interface NeedsYouInput {
    * `projects.participate`, or the board module is off).
    */
   questions?: Source<number>;
+  /** App keys agents ask for (`GET /admin/api-key-requests`): an agent waits for each. Absent: hidden. */
+  keyRequests?: Source<number>;
   /** Whether the credential check service runs: `ready`, `unavailable`, `unconfigured` or `none`. */
   runner: Source<RunnerHealth>;
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
@@ -49,6 +51,7 @@ export const NEEDS_YOU_ACTION: Record<NeedsYouId, Capability> = {
   approvals: 'hosts.activate_insecure',
   agents: 'agent_portal.manage',
   questions: 'projects.participate',
+  keyRequests: 'keys.manage',
   freshStarts: 'agent_messaging.manage',
   runner: 'settings.manage',
   accounts: 'auth.login',
@@ -79,12 +82,13 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 10;
-const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'questions', 'freshStarts', 'runner', 'accounts', 'keys', 'resets', 'stops', 'wakes'];
+export const NEEDS_YOU_LIMIT = 11;
+const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'questions', 'keyRequests', 'freshStarts', 'runner', 'accounts', 'keys', 'resets', 'stops', 'wakes'];
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
   questions: 'project questions',
+  keyRequests: 'key requests',
   runner: 'the credential runner',
   accounts: 'accounts',
   keys: 'app keys',
@@ -116,6 +120,12 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (s.status !== 'ok' || s.value <= 0) return null;
       const n = s.value;
       return { id, count: n, tone: 'warning', href: '/project-questions', text: `${n} ${plural(n, 'question waits', 'questions wait')} for your answer` };
+    }
+    case 'keyRequests': {
+      const s = input.keyRequests ?? HIDDEN;
+      if (s.status !== 'ok' || s.value <= 0) return null;
+      const n = s.value;
+      return { id, count: n, tone: 'warning', href: '/api-keys', text: `${n} ${plural(n, 'agent asks', 'agents ask')} for an API key` };
     }
     case 'runner': {
       const s = input.runner;
@@ -178,6 +188,7 @@ function noticeText(entry: NeedsYouRow): string {
     case 'approvals': return `${n} ${plural(n, 'host is', 'hosts are')} asking an operator for access`;
     case 'agents': return `${n} ${plural(n, 'agent is', 'agents are')} waiting for an operator`;
     case 'questions': return `${n} ${plural(n, 'question waits', 'questions wait')} for an operator's answer`;
+    case 'keyRequests': return `${n} API key ${plural(n, 'request waits', 'requests wait')} for an operator`;
     case 'runner': return 'The credential check cannot run until an operator fixes it';
     case 'accounts': return `${n} account ${plural(n, 'sign-in waits', 'sign-ins wait')} for an operator`;
     case 'keys': return `${n} app ${plural(n, 'key', 'keys')} with refused requests ${plural(n, 'waits', 'wait')} for an operator`;
@@ -327,6 +338,7 @@ const PROMPTS: Record<NeedsYouId, string> = {
   approvals: 'Which hosts are asking for access, and what should I check before allowing them?',
   agents: 'Which agents need me, and for what?',
   questions: 'Which project questions wait for my answer, and what do they ask?',
+  keyRequests: 'Which agents ask for an API key, and what for?',
   runner: 'Why can the credential check not run, and how do I fix it?',
   accounts: 'Which account sign-ins need attention, and what should I do about it?',
   keys: 'Which app keys get refused requests, why, and what do I need to change?',

@@ -122,6 +122,7 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('PRJ-BOARD-PROC', 'board claim/release discipline', 'Coordinated work: `board_*` (follow `#coco`)', 'card #3 (2026-12-15)', { place: 'skill:coco', skillText: 'board_claim_acquire' }),
   c('SEC-LOOKUP', 'secret store first', 'before asking the human'),
   c('SEC-STORE', 'store/rotate/delete under posture', '`secret_store` saves'),
+  c('SEC-KEYREQUEST', 'ask for an AI API key with api_key_request', 'When a tool you build needs an AI API key, ask with `api_key_request`, not in chat.', 'operator request 2026-12-29'),
   c('SEC-PASSVALUE', 'how to pass a secret value (secret_get description)', 'Prefer a tool-native secret parameter; otherwise use stdin, an inherited file descriptor, or a process-scoped environment variable.', 'proposal §9 M4 (card #6, 2026-12-16): stated where it is used, so the core no longer repeats it', {
     place: 'source:api/src/services/mcp-tools/secrets.ts',
     released: 'Pass a value by tool-native secret parameter, stdin, an inherited file descriptor, or a process-scoped environment variable.',
@@ -382,4 +383,5 @@ export const GUIDANCE_SCENARIOS: ReadonlyArray<{ n: number; task: string; rules:
   { n: 43, task: 'Immediate informational update arrives mid-task', rules: ['AM-IMMEDIATE', 'AM-LISTEN', 'AM-NOACK', 'AM-SERVER', 'AM-PORTAL-PREFS'] },
   { n: 44, task: 'Long task under a plan, resumed after compaction', rules: ['PL-RECORD', 'PL-RESUME', 'PL-DATA', 'PL-WRITES', 'PL-COORDINATE', 'PL-HANDOFF', 'PL-LEDGER', 'PL-REVIEW', 'PL-CLOSE'] },
   { n: 45, task: 'Fill a form on a website that needs a login', rules: ['BR-SKILL', 'BR-LOGINS', 'SEC-LOOKUP', 'M-TRUST'] },
+  { n: 46, task: 'Build a tool that calls an AI API', rules: ['SEC-LOOKUP', 'SEC-KEYREQUEST'] },
 ];

@@ -119,6 +119,8 @@ export const WS_EVENT_TYPES = [
   'apikey.updated',
   'apikey.toggled',
   'apikey.deleted',
+  // An agent asked for an app key, or an operator answered. Payload {id, status}.
+  'api_key_request.changed',
   // Provider API keys (gateway upstream source): any create, edit, state,
   // order, verification or background invalidation. Payload {id, provider, action}.
   'provider_key.changed',

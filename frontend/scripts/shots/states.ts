@@ -187,7 +187,13 @@ const dialogShown = (title: string | RegExp) => async (page: Page) => page.getBy
 
 const SETUP_STEPS = ["infrastructure", "owner", "engines", "auth", "defaults", "policy", "modules", "collaboration", "host"];
 
-export const VARIANTS: Variant[] = [
+export /** Two agents wait for an app key, one of them with an expiry. */
+const keyRequests: Variant["respond"] = (path, method) => (method === "GET" && path === "/admin/api-key-requests" ? { body: { requests: [
+  { id: "5b2f7a10-3c1d-4e8a-9a55-0c4b6f0d2a31", api: "anthropic", name: "Kitchen assistant", purpose: "Answers spoken questions in the kitchen. Runs all day on the home server.", secret_slug: "api-key.kitchen-assistant", expires_at: null, agent_name: "Hanna", host_id: 1, fqdn: "ws01.example.org", created_at: ago(240), answer_by: ahead(6 * 86_400) },
+  { id: "6c3f8b21-4d2e-4f9b-8b66-1d5c7a1e3b42", api: "openai", name: "Release notes", purpose: "Writes a draft of the release notes from the merged changes.", secret_slug: "api-key.release-notes", expires_at: ahead(30 * 86_400), agent_name: "Karl", host_id: 2, fqdn: "build02.example.org", created_at: ago(7200), answer_by: ahead(6 * 86_400) },
+] } } : undefined);
+
+const VARIANTS: Variant[] = [
   // Generic: any page, with every non-shell read failing or held.
   { id: "error-500", except: STATIC_ROUTES, respond: failing(500, { message: "The database did not answer in time." }) },
   { id: "denied-403", except: STATIC_ROUTES, respond: failing(403, { message: "Forbidden", required_capability: "settings.read" }) },
@@ -246,6 +252,17 @@ export const VARIANTS: Variant[] = [
   { id: "infrastructure-failing", only: ["/admin/setup"], url: "/admin/setup?step=infrastructure", signedOut: true, respond: freshSetup(true) },
   { id: "host-ready", only: ["/admin/setup"], url: "/admin/setup?step=host", ...firstHost(false) },
   { id: "host-agent", only: ["/admin/setup"], url: "/admin/setup?step=host", ...firstHost(true) },
+
+  // App keys agents ask for: the section above the keys, and its two answers.
+  { id: "key-requests", only: ["/admin/api-keys"], respond: keyRequests, reached: (page) => page.getByRole("heading", { name: "Asked for by agents" }).isVisible() },
+  { id: "key-request-allow", only: ["/admin/api-keys"], respond: keyRequests, act: async (page) => {
+    await page.getByRole("button", { name: "Allow…" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Create key" }).waitFor({ timeout: 5000 });
+  } },
+  { id: "key-request-decline", only: ["/admin/api-keys"], respond: keyRequests, act: async (page) => {
+    await page.getByRole("button", { name: "Decline…" }).first().click();
+    await page.getByRole("dialog").getByLabel("Reason (optional)").waitFor({ timeout: 5000 });
+  } },
 
   // Project board (card #3): the card sheet with a question for you, and the list view.
   { id: "card-sheet", only: ["/admin/projects/checkout-v2/board"], url: "/admin/projects/checkout-v2/board?card=3",

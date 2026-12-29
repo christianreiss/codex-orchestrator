@@ -99,6 +99,7 @@ export const TABLE_POLICY = {
   mcpSessionTokens: 'owned',
   versions: 'owned',
   openaiApiKeys: 'owned',
+  apiKeyRequests: 'owned',
   providerApiKeys: 'owned',
   wrapperSigningKeys: 'owned',
   agentNamePool: 'owned',

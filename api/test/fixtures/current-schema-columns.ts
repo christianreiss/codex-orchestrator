@@ -428,5 +428,11 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!fleetAdmin.includes("'ALTER TABLE chat_conversations ADD COLUMN fleet_admin TINYINT NOT NULL DEFAULT 0'"))
     throw new Error('Migration 0242 must declare chat_conversations.fleet_admin; cannot project the bootstrap schema');
   tables.get('chat_conversations')!.add('fleet_admin');
+  // Migration 0243 keeps the app keys agents ask for.
+  const keyRequests = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0243_api_key_requests.sql'), 'utf8');
+  const requestTable = /CREATE TABLE IF NOT EXISTS api_key_requests \(([\s\S]*?)\n\) ENGINE/.exec(keyRequests);
+  if (!requestTable)
+    throw new Error('Migration 0243 must create api_key_requests; cannot project the bootstrap schema');
+  tables.set('api_key_requests', new Set([...requestTable[1]!.matchAll(/^\s+([a-z0-9_]+)\s+(?:char|varchar|bigint|text)\b/gm)].map((m) => m[1]!)));
   return tables;
 }

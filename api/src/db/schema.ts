@@ -1899,6 +1899,48 @@ export const openaiApiKeys = mysqlTable(
 );
 
 /**
+ * App keys agents ask for (0243, docs/interface-api.md "App keys agents ask for").
+ * An approved row names the issued key and the fleet secret that holds it; no
+ * key value is stored here. `engine` is the key namespace, like `openai_api_keys.engine`.
+ */
+export const apiKeyRequests = mysqlTable(
+  'api_key_requests',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    /** `agent:<address>`, or `host:<id>` without a bound session. */
+    principal: varchar('principal', { length: 64 }).notNull(),
+    requestId: varchar('request_id', { length: 64 }).notNull(),
+    hostId: bigint('host_id', { mode: 'number', unsigned: true }).notNull().references(() => hosts.id, { onDelete: 'cascade' }),
+    agentAddressId: char('agent_address_id', { length: 36 }),
+    sessionId: char('session_id', { length: 36 }),
+    agentName: varchar('agent_name', { length: 160 }),
+    engine: varchar('engine', { length: 16 }).notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
+    purpose: text('purpose').notNull(),
+    secretSlug: varchar('secret_slug', { length: 96 }).notNull(),
+    keyExpiresAt: varchar('key_expires_at', { length: 100 }),
+    /** `pending`, `approved` or `denied`; a pending row past its answer time reads as expired. */
+    status: varchar('status', { length: 16 }).notNull().default('pending'),
+    /** The agent portal question that carries this request; never shown to the agent. */
+    promptId: char('prompt_id', { length: 36 }),
+    decidedBy: bigint('decided_by', { mode: 'number', unsigned: true }),
+    decidedVia: varchar('decided_via', { length: 16 }),
+    decidedAt: varchar('decided_at', { length: 100 }),
+    reason: text('reason'),
+    keyId: bigint('key_id', { mode: 'number', unsigned: true }),
+    secretId: bigint('secret_id', { mode: 'number', unsigned: true }),
+    createdAt: varchar('created_at', { length: 100 }).notNull(),
+    updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+  },
+  (t) => ({
+    requestUnique: uniqueIndex('uq_api_key_requests_request').on(t.principal, t.requestId),
+    statusIdx: index('idx_api_key_requests_status').on(t.status),
+    hostIdx: index('idx_api_key_requests_host').on(t.hostId),
+    keyIdx: index('idx_api_key_requests_key').on(t.keyId),
+  }),
+);
+
+/**
  * Real provider API keys for the gateway surfaces' `upstream` source (0151).
  * Server-side only: the value is a secretbox envelope (`key_enc`), never
  * leased, synced or revealed; `key_hash` only deduplicates per provider and

@@ -456,7 +456,8 @@ call \`secret_list\` or \`secret_search\` **first, before asking the human and
 before hunting through env files**, config or shell history, and read it with \`secret_get\`.
 Whether the store is available or writable: read \`secret_list\`'s live \`status\` and
 \`capabilities\`; a capability question is read-only. \`secret_store\` saves/rotates;
-\`secret_delete\` retires host-owned credentials. Authority to do so or write values anywhere
+\`secret_delete\` retires host-owned credentials. When a tool you build needs an
+AI API key, ask with \`api_key_request\`, not in chat. Authority to do so or write values anywhere
 is set by the Hard Stop Lines and Standing Authorizations above.`,
     'mcp',
   );

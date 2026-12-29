@@ -493,11 +493,12 @@ describe('served document byte invariance', () => {
     // Skills with both families moved, as production serves them); six sentences a tool description or the
     // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
     // 2026-12-28: the Browser section replaces the Codex-only BrowserOS sentence (operator decision).
-    expect(out.features_sha256).toBe('380c8feb68977c1524e065480bb5097a28c446d809d1ad1016b6177c8360977d');
-    expect(out.managed_sha256).toBe('599bcd222f9d1fbaaa5ea49bc8c648e4862822c767102cced76f29e840debca5');
+    // 2026-12-29: the Secrets section names api_key_request (rule SEC-KEYREQUEST, operator request).
+    expect(out.features_sha256).toBe('662cb13cfc52476515de99ff8c2de09694ffe33ea206e6c2556249259f47a5ec');
+    expect(out.managed_sha256).toBe('3613268fc7cb611d3ae8b5b36914121c2eba2fc958425fb85ab5622f798dbb32');
     // 2026-12-18/20: the whole body follows the base digest above (time-estimate and shell-command paragraphs, M-ESTIMATE, M-SHELL);
     // the policy, feature and managed blocks are unchanged.
-    expect(sha256(out.body)).toBe('eae98487988c8d9d731c997cff16d5b38c90d8bd6277bed877687930cfc8c05b');
+    expect(sha256(out.body)).toBe('65972abcf8a5bd4307ca122e2ba125b30b956da86c2952917d6c500fcbbe60c1');
   });
 });
 

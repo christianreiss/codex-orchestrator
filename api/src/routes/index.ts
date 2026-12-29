@@ -33,6 +33,7 @@ import { registerProjectsMcpRoutes } from './projects-mcp/index.js';
 import { registerWrapperV2Routes } from './wrapper-v2/index.js';
 
 import { registerOpenAiCompatRoutes } from './v1/index.js';
+import { registerAdminKeyRequestRoutes } from './admin/keys/requests.js';
 import { registerAdminOpenAiKeyRoutes } from './admin/keys/openai.js';
 import { registerAnthropicCompatRoutes } from './anthropic-v1/index.js';
 import { registerAdminClaudeKeyRoutes } from './admin/keys/claude.js';
@@ -119,6 +120,7 @@ export async function registerAllRoutes(app: FastifyInstance, ctx: RouteContext)
   });
   await registerOpenAiCompatRoutes(app, ctx, { gateway });
   await registerAdminOpenAiKeyRoutes(app, ctx);
+  await registerAdminKeyRequestRoutes(app, ctx);
   await registerAnthropicCompatRoutes(app, ctx, { gateway });
   await registerAdminClaudeKeyRoutes(app, ctx);
   await registerGrokCompatRoutes(app, ctx, { gateway });

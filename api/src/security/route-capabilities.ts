@@ -344,6 +344,10 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/kimi/keys/:id/toggle': cap('keys.manage'),
   'PATCH /admin/grok/keys/:id': cap('keys.manage'),
   'PATCH /admin/kimi/keys/:id': cap('keys.manage'),
+  // App keys agents ask for: answering one issues a key.
+  'GET /admin/api-key-requests': cap('auth.read_metadata'),
+  'POST /admin/api-key-requests/:id/approve': cap('keys.manage'),
+  'POST /admin/api-key-requests/:id/deny': cap('keys.manage'),
   // Stored upstream provider keys and the surface source that spends them.
   'GET /admin/provider-keys': cap('auth.read_metadata'),
   'POST /admin/provider-keys': cap('keys.manage'),

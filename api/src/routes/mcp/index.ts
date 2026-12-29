@@ -57,6 +57,8 @@ import { BoardService } from '../../services/board/index.js';
 import { sharedLegacyToolUse } from '../../services/board/compat/usage.js';
 import { publishImportProgress } from '../../services/board/events.js';
 import { createWorkflowsService } from '../agent-messaging/workflows.js';
+import { ApiKeyRequestCalls } from '../../services/api-key-requests/agent-calls.js';
+import type { PlanPortalSender } from '../../services/plans/portal.js';
 import { PlansService } from '../../services/plans.js';
 import { createAgentPortalService } from '../../services/agent-portal.js';
 import { ENGINE_CLAUDE } from '../../util/engine.js';
@@ -135,6 +137,9 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
 
   const workflows = createWorkflowsService(ctx, taskMessaging);
   const resources = new McpResourcesService({ memories, sharedMemories, projects, skills, workflows, board });
+  // One question in the calling agent's portal conversation, sent as that agent.
+  const askInPortal: PlanPortalSender = (sessionId, bridge, event) =>
+    createAgentPortalService(ctx.db, ctx.env, ctx.keyring).addAgentEvent(sessionId, bridge.token, { clientEventId: event.clientEventId, type: 'waiting_input', source: 'bridge', payload: event.payload }, bridge.hostId);
   const tools = new McpToolsRegistry({
     feedback: new FeedbackService(ctx.db, ctx.keyring),
     hostSpawn: new HostSpawnService(ctx),
@@ -155,6 +160,12 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     slopJobs: slopJobsService(ctx),
     browser: browserService(ctx),
     changelog: new ProjectChangelogService(ctx.db),
+    apiKeyRequests: new ApiKeyRequestCalls({
+      db: ctx.db,
+      keyring: ctx.keyring,
+      publicBaseUrl: ctx.env.PUBLIC_BASE_URL,
+      portal: askInPortal,
+    }),
     plans: new PlansService({
       db: ctx.db,
       keyring: ctx.keyring,
@@ -162,8 +173,7 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
       // Plan event notices (card #2 §4.4) ride the bus as server notices.
       notify: (addressIds, content, noticeId) => taskMessaging.noticeAddresses(addressIds, content, noticeId),
       // A decision batch is one prompt in the coordinator's portal conversation, sent as that agent.
-      portal: (sessionId, bridge, event) =>
-        createAgentPortalService(ctx.db, ctx.env, ctx.keyring).addAgentEvent(sessionId, bridge.token, { clientEventId: event.clientEventId, type: 'waiting_input', source: 'bridge', payload: event.payload }, bridge.hostId),
+      portal: askInPortal,
     }),
   }, { enforceSchema: ctx.env.MCP_SCHEMA_ENFORCE, log: app.log });
   const server = new McpServer(tools, resources);

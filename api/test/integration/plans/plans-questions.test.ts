@@ -82,7 +82,7 @@ describe.skipIf(!config)('plan decisions and board questions (MySQL)', { timeout
     mutateOwnerState(plane.runtime, { kind: 'test.run', payload: { n: randomUUID() }, id: rid(), principal: 'test', prepare: (ctx) => { fn(ctx); return null; } });
   const portal = (promptId: string, choiceValue: string | undefined, text = choiceValue ?? '') =>
     run((ctx) => {
-      runPortalAnswerHooks({ ctx, prompt: { id: promptId } as never, session: {} as never, text, choiceValue, user: { id: adminId, name: 'Chris', accessLevel: 'owner' } });
+      runPortalAnswerHooks({ ctx, prompt: { id: promptId } as never, session: {} as never, text, choiceValue, user: { id: adminId, name: 'Chris', accessLevel: 'owner' }, deps: { db: plane.runtime as never, keyring } });
       return null;
     });
   const ask = (ack: Result, extra: Result) => plans.decision({ request_id: rid(), plan: ack.plan_id, action: 'ask', coordinator_token: ack.coordinator_token, ...extra }, as()) as Promise<Result>;

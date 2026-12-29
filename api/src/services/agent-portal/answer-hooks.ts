@@ -8,6 +8,8 @@
  */
 import type { OwnerMutationContext } from '../../control-plane/state/runtime.js';
 import type { StateRow } from '../../control-plane/state/catalog.js';
+import type { Database } from '../../db/client.js';
+import type { Keyring } from '../../security/keyring.js';
 
 export interface PortalAnswerInput {
   readonly ctx: OwnerMutationContext;
@@ -18,6 +20,8 @@ export interface PortalAnswerInput {
   /** The value of the button that was pressed, if any. */
   readonly choiceValue: string | undefined;
   readonly user: { readonly id: number; readonly name: string; readonly accessLevel: string };
+  /** For a hook that stores encrypted content or names a public address. */
+  readonly deps: { readonly db: Database; readonly keyring: Keyring; readonly publicBaseUrl?: string };
 }
 export type PortalAnswerHook = (input: PortalAnswerInput) => (() => void) | void;
 
