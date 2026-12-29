@@ -316,7 +316,10 @@ Server-side, per account: `GET {base_url}/usages` with
 `{usages:{limit_5h,limit_7d,limit_month_total,limit_month_code:{used_ratio,reset_time}}, …}`
 (`limit_7d` exists only on legacy plans). The 5 h window is the short quota
 window and the 7 d window the long one, so Kimi takes part in quota
-observation, `quota_get`, warnings and hard-fail like Codex and Claude.
+observation, `quota_get` and warnings like Codex and Claude. At the fleet limit
+`ckx`, like `clx` and `cgx`, only warns: `quota_hard_fail` refuses a start in
+`cdx` alone. Server-side runs (emulated gateways, runner work) honour it on Kimi
+accounts too: they skip one at its limit (`server-account-lease.ts`).
 
 ### Native argument boundaries
 

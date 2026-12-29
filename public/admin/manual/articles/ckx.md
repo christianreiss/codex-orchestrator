@@ -34,8 +34,10 @@ keys; consult the linked Kimi configuration reference before editing.
 Accounts and Overview show server-polled 5-hour, optional weekly, monthly total
 and monthly code windows with reset times and observation age. Weekly is absent
 on plans that do not report it. Missing windows stay unknown. The 5-hour and
-weekly windows participate in quota warnings and hard limits; monthly windows
-remain visible as provider observations.
+weekly windows count for the quota limit. A `ckx` start only warns there. Unless the
+limit is set to *Only warn*, requests to the APIs and the server's own work skip such
+an account and are refused only when every account is there. Monthly windows remain
+visible as provider observations.
 
 ## Managed launches and messages
 

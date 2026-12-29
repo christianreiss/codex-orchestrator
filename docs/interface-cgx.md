@@ -1412,8 +1412,8 @@ account); an account whose login must be renewed is skipped (`docs/interface-api
 Supported endpoints are chat completions, responses, legacy completions, and
 model list/retrieve. Embeddings are unsupported. The CLI transport accepts text,
 model selection, and system instructions. Client tools run through the gateway tool
-protocol and streams are synthesized from the finished answer, as on every emulated
-backend. Server tools such as web search, sampling, stop sequences, output-token caps,
+protocol, as on every emulated backend, and streams are synthesized from the finished
+answer. Server tools such as web search, sampling, stop sequences, output-token caps,
 and image inputs are rejected with explicit 400 errors. Native `text`, `stopReason`, and optional `usage` are parsed; `end_turn`
 maps to `stop`, `max_tokens` to `length`, and `refusal` to `content_filter`.
 Responses cut short by the native token limit report `status:incomplete`; cache and reasoning details are returned only when native accounting supplies them. Missing or incomplete usage remains unknown; unavailable subscription quota

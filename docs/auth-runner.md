@@ -119,11 +119,11 @@ issuance/resolution and DB-backed routing in a dedicated MySQL database, and
 forwards generation to a separately started runner. It never changes production
 routing or writes provider credentials to its test database.
 
-Supply a JSON object on stdin with `snapshots.codex`, `snapshots.claude` and
-`snapshots.grok` containing enabled, verified canonical access snapshots. All
-refresh-token fields must be empty or absent. Grok snapshots must come from the
-existing central owner and remain valid for the runner timeout plus its refresh
-buffer; the test must not create another refresher.
+Supply a JSON object on stdin with `snapshots.codex`, `snapshots.claude`,
+`snapshots.grok` and `snapshots.kimi` containing enabled, verified canonical
+access snapshots. All refresh-token fields must be empty or absent. Grok and Kimi
+snapshots must come from the existing central owner and remain valid for the
+runner timeout plus its refresh buffer; the test must not create another refresher.
 
 From `api/`, with that snapshot pipe already connected to stdin:
 
@@ -143,16 +143,20 @@ runner, creates temporary gateway keys and deletes them on exit. Credentials
 stay in process memory and the runner's disposable native homes. The JSON
 report contains no auth payloads or API keys.
 
-Each of the nine surface/backend combinations exercises every generation
-endpoint and supported stream with an assigned key while the endpoint default
-deliberately names another engine. Unassigned keys also exercise all nine
+Each of the sixteen surface/backend combinations exercises every generation
+endpoint, with and without `stream: true`, with an assigned key while the endpoint
+default deliberately names another engine. Unassigned keys also exercise all sixteen
 endpoint-default combinations. Fresh arithmetic challenges verify answer content;
 a recording HTTP relay verifies the actual runner engine, model, matching
 credential snapshot and successful execution. Catalog/list/retrieve, namespace
 rejection, native-model fallback, backend master switches, token estimation and
-documented unsupported operations are checked separately. Unsupported Grok
-streaming, Responses streaming and embeddings remain explicit error contracts,
-not claimed capabilities. Exit status is nonzero on any failed check.
+documented unsupported operations are checked separately. Every backend must
+stream on every generation endpoint, `/responses` included. The relay also checks
+that the runner hands text on while the CLI writes it for plain Messages and Chat
+Completions streams on a Claude backend, and for no other turn
+([Exposed API routing](interface-api.md#exposed-api-routing-any-to-any)). Embeddings
+remain an explicit error contract, not a claimed capability. Exit status is nonzero
+on any failed check.
 
 ## Grok credential ownership
 

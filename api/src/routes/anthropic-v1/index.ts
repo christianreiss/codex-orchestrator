@@ -9,7 +9,7 @@
  *   POST    /anthropic/v1/completions           (deprecated alias of /complete)
  *   GET     /anthropic/v1/models
  *   GET     /anthropic/v1/models/:model_id      (single-model lookup)
- *   POST    /anthropic/v1/responses             (SSE not implemented)
+ *   POST    /anthropic/v1/responses             (OpenAI Responses shape)
  *   POST    /anthropic/v1/embeddings            (501 — Anthropic has no embeddings API)
  *   GET     /anthropic/v1/*                     (upstream forward, else 404)
  *   POST    /anthropic/v1/*                     (upstream forward, else 404)
