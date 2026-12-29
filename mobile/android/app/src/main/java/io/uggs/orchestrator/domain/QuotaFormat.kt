@@ -140,11 +140,21 @@ fun elapsedFraction(account: Account, window: UsageWindow, now: Long): Float? {
     if (window.emulated || window.kind == "emulated") return null
     val mark = account.paceMark
     if (window.slot == "long" && mark != null) return ((reading.percent - mark) / 100.0).toFloat().coerceIn(0f, 1f)
+    return resetProgress(window, now)
+}
+
+/**
+ * How near a window's next reset is (0..1), by the clock alone: the ring beside the time left. It needs no reading, because a
+ * reset comes whatever was used. Null once the reset passed, and for a period whose length this app does not know.
+ */
+fun resetProgress(window: UsageWindow, now: Long): Float? {
     val hours = when (window.kind) {
         "five_hour" -> window.labelHours?.takeIf { it > 0 } ?: 5.0
         "weekly" -> 7 * 24.0
+        "emulated" -> window.labelHours?.takeIf { it > 0 } ?: return null
         else -> return null
     }
+    if (resetPassed(window, now)) return null
     val left = (epochMillis(window.resetsAt) ?: return null) - now
     return (1.0 - left / (hours * 3_600_000)).toFloat().coerceIn(0f, 1f)
 }

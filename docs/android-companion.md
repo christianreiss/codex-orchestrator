@@ -205,7 +205,9 @@ translates them (EN and DE).
 - **A row** is the name, one large percentage and one bar. The number is the account's fuller window, because that one stops it
   first; an account whose 5 hours are used up reads 100 % although its week is at 71 %. Below stand what it is doing ("In use · 2
   sessions", "At limit · back 16:40", "Draining → 80%", "Drain queued", "Drain done"; an idle account says nothing), a sign-in
-  only when it does not work, and both windows in small print ("5 h 36% · Week 45%"). Bars are coloured by consequence, like the
+  only when it does not work, and both windows in small print, each with
+  a ring that fills until its next reset and the time left ("5 h 36% ◔ 3 h 10 m", "Week 45% ◕ 11 h"; a calendar month has
+  no ring and says "Resets in 12 d 4 h"). Bars are coloured by consequence, like the
   console: amber at 80 % and red at 95 % (or the server's level) only while no account of the engine has room. A stale reading is
   faded and says "last known · 43 h ago". No reading shows "—", never 0 %.
 - **Beside the engine's name** stands only what no row can say: no usable account, no room left, or a limit before the reset.
@@ -532,6 +534,8 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.1.5 (2026-12-29) shows on every account when its limits come back: a ring that fills until the reset, and the time left.
+- 1.1.4 (2026-12-29) notifies about a sign-in that Iris could not repair.
 - 1.1.3 (2026-12-28) wears the Iris mark: launcher icon, themed icon, splash screen and start of the pairing.
 - 1.1.2 (2026-12-28) carries the product's new name, Iris. Same package and signing key: it installs over 1.1.1 and keeps the
   pairing.

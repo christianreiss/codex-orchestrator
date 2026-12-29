@@ -101,9 +101,9 @@ class QuotasUiTest {
         openAccounts()
         // The fuller window is the number: 5 hours at 100 % stop the account although its week is at 71 %.
         scrollTo("account:23")
-        compose.onNodeWithTag("account:23").assert(hasDescription(used(100))).assert(hasDescription(windows(100, 71)))
+        compose.onNodeWithTag("account:23").assert(hasDescription(used(100))).assert(hasDescription(short(100))).assert(hasDescription(week(71)))
         scrollTo("account:22")
-        compose.onNodeWithTag("account:22").assert(hasDescription(used(51))).assert(hasDescription(windows(42, 51)))
+        compose.onNodeWithTag("account:22").assert(hasDescription(used(51))).assert(hasDescription(short(42))).assert(hasDescription(week(51)))
         compose.onNodeWithTag("account:22").assert(hasDescription(plural(R.plurals.quotas_usage_in_use, 2)))
         compose.screenshot("quotas-multi-account")
         // Forecasts, averages and running sessions by host are the console's; actions wait in the sheet.
@@ -153,7 +153,7 @@ class QuotasUiTest {
         scrollTo("account:21")
         compose.onNodeWithTag("account:21").assert(hasDescription(context.getString(R.string.quotas_last_known, context.getString(R.string.quotas_age_hours, 43))))
         // No reading is "—", never 0 %.
-        compose.onNodeWithTag("account:21").assert(hasDescription(str(R.string.quotas_duration_h, 5) + "\u00A0" + str(R.string.quotas_no_reading)))
+        compose.onNodeWithTag("account:21").assert(hasDescription(str(R.string.quotas_duration_h, 5) + " " + str(R.string.quotas_no_reading)))
         // A window past its reset drops its old figure, and the row says why.
         scrollTo("account:24")
         compose.onNodeWithTag("account:24").assert(hasDescription(str(R.string.quotas_reset_passed)))
@@ -494,8 +494,10 @@ class QuotasUiTest {
     private fun plural(id: Int, count: Int): String = context.resources.getQuantityString(id, count, count)
     private fun pct(value: Int) = str(R.string.quotas_percent, value)
     private fun used(value: Int) = str(R.string.quotas_used, pct(value))
-    /** "5 h 42% · Week 51%" as a row writes it. */
-    private fun windows(short: Int, week: Int) = str(R.string.quotas_duration_h, 5) + "\u00A0" + pct(short) + " · " + str(R.string.quotas_short_week) + "\u00A0" + pct(week)
+    /** "5 h 42%, Resets in" and "Week 51%, Resets in": each window of a row says when it comes back. */
+    private fun short(value: Int) = str(R.string.quotas_duration_h, 5) + " " + pct(value) + resets
+    private fun week(value: Int) = str(R.string.quotas_short_week) + " " + pct(value) + resets
+    private val resets get() = ", " + str(R.string.quotas_time_resets, str(R.string.quotas_reset_in, ""))
 
     private fun hasDescription(text: String, substring: Boolean = true) = SemanticsMatcher("contentDescription contains \"$text\"") { node ->
         val all = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }

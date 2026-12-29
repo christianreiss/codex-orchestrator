@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as GeoSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -89,6 +91,23 @@ fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier,
             drawRoundRect(ground, Offset(x - width / 2 - gap, 0f), GeoSize(width + gap * 2, size.height), CornerRadius(width))
             drawRoundRect(tick, Offset(x - width / 2, 0f), GeoSize(width, size.height), CornerRadius(width / 2))
         }
+    }
+}
+
+/**
+ * How near the next reset is: a small ring that fills like a clock and is full when the quota comes back. Always in the action
+ * colour, because a reset is good news and never a warning. Decorative: the time left stands beside it.
+ */
+@Composable
+fun ResetRing(progress: Float, modifier: Modifier = Modifier) {
+    val track = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(modifier.size(Size.ResetRing)) {
+        val line = 2.5.dp.toPx()
+        val box = GeoSize(size.width - line, size.height - line)
+        val at = Offset(line / 2, line / 2)
+        drawArc(track, 0f, 360f, false, at, box, style = Stroke(line))
+        drawArc(color, -90f, 360f * progress.coerceIn(0f, 1f), false, at, box, style = Stroke(line, cap = StrokeCap.Round))
     }
 }
 

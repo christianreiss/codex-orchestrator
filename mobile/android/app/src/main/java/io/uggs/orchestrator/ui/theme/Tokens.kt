@@ -32,6 +32,8 @@ object Size {
     val UsageBar = 6.dp
     /** The one bar of a row that is read at a glance (Accounts). */
     val UsageBarLarge = 10.dp
+    /** The ring that fills until a quota's next reset, beside small print. */
+    val ResetRing = 14.dp
     /** An icon inline with body or label text. */
     val IconInline = 16.dp
     val IconSmall = 18.dp

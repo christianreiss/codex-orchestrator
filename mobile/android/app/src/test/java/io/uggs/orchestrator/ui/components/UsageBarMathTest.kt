@@ -3,6 +3,7 @@ package io.uggs.orchestrator.ui.components
 import io.uggs.orchestrator.core.model.Account
 import io.uggs.orchestrator.core.model.UsageWindow
 import io.uggs.orchestrator.domain.elapsedFraction
+import io.uggs.orchestrator.domain.resetProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -47,6 +48,16 @@ class UsageBarMathTest {
         // One of five hours is left; the pace mark belongs to the long window and is not used here.
         val short = UsageWindow(slot = "short", kind = "five_hour", labelHours = 5.0, usedPercent = 42.0, resetsAt = "2026-12-27T13:00:00Z")
         assertEquals(0.8f, elapsedFraction(Account(paceMark = 8.0), short, now)!!, 1e-4f)
+    }
+
+    @Test fun theResetRingFollowsTheClockAloneAndNeedsNoReading() {
+        assertEquals(4f / 7f, resetProgress(weekly(10.0), now)!!, 1e-4f)
+        assertEquals("an old reading", 4f / 7f, resetProgress(weekly(10.0).copy(stale = true), now)!!, 1e-4f)
+        assertEquals("no reading", 4f / 7f, resetProgress(weekly(10.0).copy(usedPercent = null), now)!!, 1e-4f)
+        assertEquals("an estimated window of 8 hours", 0.75f, resetProgress(UsageWindow(slot = "short", kind = "emulated", labelHours = 8.0, emulated = true, resetsAt = "2026-12-27T14:00:00Z"), now)!!, 1e-4f)
+        assertNull("the reset has passed", resetProgress(weekly(20.0, "2026-12-27T11:00:00Z"), now))
+        assertNull("no reset time", resetProgress(weekly(20.0, null), now))
+        assertNull("a month has no fixed length", resetProgress(weekly(20.0).copy(kind = "monthly"), now))
     }
 
     @Test fun noTickWhereTheTimePassedIsNotKnown() {

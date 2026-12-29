@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,11 +36,13 @@ import io.uggs.orchestrator.domain.barLevel
 import io.uggs.orchestrator.domain.loginTone
 import io.uggs.orchestrator.domain.occupancy
 import io.uggs.orchestrator.domain.resetDisplay
+import io.uggs.orchestrator.domain.resetProgress
 import io.uggs.orchestrator.domain.rowWindows
 import io.uggs.orchestrator.domain.windowLabel
 import io.uggs.orchestrator.domain.windowReading
 import io.uggs.orchestrator.ui.components.DotState
 import io.uggs.orchestrator.ui.components.Layout
+import io.uggs.orchestrator.ui.components.ResetRing
 import io.uggs.orchestrator.ui.components.StatusDot
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.StatusWord
@@ -53,7 +56,7 @@ import io.uggs.orchestrator.ui.theme.tabular
 
 /**
  * One account for one look: its name and, large at the other end, how full it is; the bar; then what it is doing and the
- * windows behind the number. The number is the fuller window, because that one stops the account first. An account that
+ * windows behind the number, each with the time to its next reset. The number is the fuller window, because that one stops the account first. An account that
  * just has nothing to do says so by saying nothing. The row opens the account, where its actions are.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -82,34 +85,52 @@ internal fun AccountRow(account: Account, state: QuotasUiState, actions: Account
         if (!account.unlimited) UsageBar(full?.let { (it.percent / 100).toFloat() }, level, muted = full?.stale == true, thickness = Size.UsageBarLarge)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             AccountStateLine(account, now, state.verifying(account.id), Modifier.padding(end = Space.s3))
-            if (!account.unlimited) StateText(windowsText(account, now), Modifier.testTag("windows:${account.id}"))
+            if (!account.unlimited) Windows(account, now, Modifier.testTag("windows:${account.id}"))
         }
         ActionFailures(account, state, actions)
     }
 }
 
-/** "5 h 36% · Week 45%", and what is wrong with the reading when something is. */
+/** "5 h 36% ◔ 3 h 10 m   Week 45% ◕ 11 h": each window with the time to its next reset, and what is wrong with the reading when something is. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun windowsText(account: Account, now: Long): String {
+private fun Windows(account: Account, now: Long, modifier: Modifier = Modifier) {
     val windows = rowWindows(account).toList().filterNotNull()
-    if (windows.isEmpty()) return noteText(account.note)?.let { stringResource(it) }.orEmpty()
-    val none = stringResource(R.string.quotas_no_reading)
+    if (windows.isEmpty()) { StateText(noteText(account.note)?.let { stringResource(it) }.orEmpty(), modifier); return }
     val readings = windows.map { it to windowReading(it, now) }
-    val parts = readings.map { (window, reading) ->
-        val percent = when (reading) {
-            is WindowReading.Current -> percentText(reading.percent)
-            is WindowReading.Stale -> percentText(reading.percent)
-            else -> none
-        }
-        shortWindowText(windowLabel(window)) + "\u00A0" + percent
-    }
     val stale = readings.firstNotNullOfOrNull { it.second as? WindowReading.Stale }
     val caption = when {
         stale != null -> stale.age?.let { stringResource(R.string.quotas_last_known, ageText(it)) } ?: stringResource(R.string.quotas_last_known_plain)
         readings.any { it.second is WindowReading.ResetPassed } -> stringResource(R.string.quotas_reset_passed)
         else -> null
     }
-    return (parts + listOfNotNull(caption)).joinToString(" · ")
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s3), itemVerticalAlignment = Alignment.CenterVertically) {
+        readings.forEach { (window, reading) -> WindowFact(window, reading, now) }
+        if (caption != null) StateText(caption)
+    }
+}
+
+/** One window in small print; it stays together when the line wraps, and is spoken as one sentence. */
+@Composable
+private fun WindowFact(window: UsageWindow, reading: WindowReading, now: Long) {
+    val label = shortWindowText(windowLabel(window))
+    val percent = when (reading) {
+        is WindowReading.Current -> percentText(reading.percent)
+        is WindowReading.Stale -> percentText(reading.percent)
+        else -> stringResource(R.string.quotas_no_reading)
+    }
+    val left = (resetDisplay(window, now) as? ResetDisplay.In)?.let { durationText(it.time) }
+    val sentence = left?.let { stringResource(R.string.quotas_time_resets, stringResource(R.string.quotas_reset_in, it)) }
+    val progress = resetProgress(window, now)
+    val spoken = listOfNotNull("$label $percent", sentence).joinToString(", ")
+    Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+        StateText(label + "\u00A0" + percent)
+        if (left != null) {
+            if (progress != null) ResetRing(progress)
+            // Without the ring a bare time would not say what it is.
+            Text(if (progress != null) left else sentence.orEmpty(), style = MaterialTheme.typography.bodySmall.tabular, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        }
+    }
 }
 
 /** What of an account's sign-in belongs in its state line; what its usage already says ("In use", "At limit") does not. */
