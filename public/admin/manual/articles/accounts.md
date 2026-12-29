@@ -87,7 +87,7 @@ Click a row to open the account. It shows what the account is doing and on which
 
 A drain uses one account up on purpose, for example before its week resets. New sessions take it first, and running ones move to it while it has room.
 
-It ends when the weekly usage reaches your mark, when the provider refuses at the weekly limit, at the weekly reset, when the account becomes unusable, or when you stop it. Its sessions then go back to the other accounts. A drain that you start works in the manual mode too.
+It ends when the weekly usage reaches your mark, when the provider refuses at the weekly limit, at the weekly reset, when the account becomes unusable, or when you stop it. At your mark and at the provider's limit its sessions go back to the other accounts. If you stop it, nothing is moved: the normal order decides from then on. A drain that you start works in the manual mode too.
 
 Each engine has one drain at a time; a new one ends the other. The account needs a proven sign-in and a weekly limit, so a Grok account that is billed monthly cannot be drained. If you keep a reserve, a drain stops before it. **Overdrive**, under **More options**, spends the reserve too.
 
@@ -142,7 +142,7 @@ Weekly quota left at a reset is lost, while quota of a week that has just begun 
 
 - An account whose 5-hour window is full is skipped until that window resets.
 - An account without a known weekly reset comes after the others. Unlimited accounts come last.
-- An account with a 5-hour window counts as resetting within a day while it is not far ahead of its weekly pace. Otherwise its 5-hour windows would pass unused. Between two such accounts the one whose week ends first goes first.
+- A 5-hour window gives an account no head start. If its week ends last, it comes last, and its 5-hour limit may then leave some of the week unused.
 - A running session moves to an account that resets sooner only if it does so at least an hour sooner, not within the next 30 minutes, and has 5 points of room. Work gathers on one account at a time, so expect more switches than with Balanced.
 
 ## Where sessions run

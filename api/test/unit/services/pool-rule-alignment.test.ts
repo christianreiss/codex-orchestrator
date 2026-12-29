@@ -74,7 +74,6 @@ describe('pool rules shared by the console and the launch pick', () => {
     expect(pool.find((a) => a.id === 1)!.score).toBe(97);
     expect(launch.score).toBe(97);
     expect(launch.weeklyResetsAt).toBe(at(3000));
-    expect(launch.fiveHour).toBe(true);
   });
 
   it('reads an unlimited quota policy by one rule for scoring and for the emulated budget', async () => {

@@ -42,7 +42,6 @@ import {
   selectForLaunch,
   switchUrgent,
   drainPulls,
-  handBackOf,
   type AccountPolicy,
   type PolicyCandidate,
   type PoolRecommendation,
@@ -1466,7 +1465,7 @@ export class AccountSwitchService {
   /**
    * Live Mythos scopes per bound account that no other account may take: no
    * other usable, proven, CVP-verified account exists (`claudeMythosRule`).
-   * A drain or a hand-back cannot move them off (`DrainView.blocked_reason`).
+   * A drain cannot move them off (`DrainView.blocked_reason`).
    */
   async mythosHeld(engine: Engine, pool?: PoolAccount[]): Promise<Map<number, number>> {
     const snapshot = ownerRuntimeFor(this.db).state.snapshot();
@@ -1504,7 +1503,6 @@ export class AccountSwitchService {
         active: a.active_sessions,
         lastSelectedAt: a.last_selected_at,
         weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
-        fiveHour: !a.unlimited && a.short_used_percent !== null,
       }));
   }
 
@@ -1623,7 +1621,6 @@ export class AccountSwitchService {
       usable: a.id === bound?.id ? this.usable(pool, a.id) : bound ? this.proven(pool, a.id) && allowed(a.id) : launchable.has(a.id),
       weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
       weekly: a.unlimited ? null : weeklyScore(a, now),
-      fiveHour: !a.unlimited && a.short_used_percent !== null,
       // Enabled and verified, held back only by its proof: the advice names it rather than call it full.
       unproven: !!bound && a.id !== bound.id && this.usable(pool, a.id) && !a.proven && allowed(a.id),
       proofGap: a.proof_gap,
@@ -1764,11 +1761,9 @@ export class AccountSwitchService {
       ceiling: policyCeiling(policy, limitPercent),
       // A drain past the ceiling raises its account's own (`accountCeiling`).
       ceilingOf: (id) => accountCeiling(policy, id, policyCeiling(policy, limitPercent)),
-      // A drain that is done, or stopped with a hand-back, hands its scopes back at once, like a full account.
+      // A drain that is done hands its scopes back at once, like a full account.
       urgent: (id) => {
         const account = pool.find((a) => a.id === id);
-        const back = handBackOf(policy, id);
-        if (back && now < Date.parse(back.until)) return true;
         return !!account && drainReached(drainOf(policy, id), { id, score: account.score, weekly: weeklyScore(account, now) });
       },
     });
@@ -1800,10 +1795,10 @@ export class AccountSwitchService {
    */
   private async rebalance(engine: Engine, policy: AccountPolicy, pool: PoolAccount[], scopes: PolicyScope[]): Promise<number> {
     const limitPercent = await this.limitPercent();
-    // Under the manual policy only drains (and their hand-backs) and dead bound
+    // Under the manual policy only drains and dead bound
     // accounts move scopes: starting a drain is the operator's explicit
     // instruction, and an account that cannot carry on leaves nothing to keep.
-    const automatic = policy.mode === 'auto' || !!policy.drains?.length || !!policy.hand_backs?.length;
+    const automatic = policy.mode === 'auto' || !!policy.drains?.length;
     let requested = 0;
     for (const scope of scopes) {
       const boundUsable = this.usable(pool, scope.account_id);

@@ -1,3 +1,8 @@
+# 2026-12-29
+
+- **Accounts: the one that expires first is used first, without exceptions.** An account with a 5-hour window no longer jumps ahead of accounts whose week ends earlier. The price: such an account comes late, and its 5-hour limit may leave some of its weekly quota unused at the reset.
+- **Stopping a drain only stops the forcing.** Sessions stay where they are, and the normal order decides from then on. Until now a stop pushed every session off the account and kept it closed for 15 minutes, even when it was next in line anyway.
+
 # 2026-12-28
 
 - **An app key keeps working when the monthly credit is used up, whatever the app asks for.** The subscription took over plain questions, but refused a request that offered to open web pages, so an app like a voice assistant got "credit exhausted" for everything. Iris now opens the pages itself, on every engine, and only addresses that already stand in the conversation. What a subscription lacks and an answer does not depend on is left out and named in the header `x-gateway-ignored` instead of refusing the request. A conversation that began on the provider's API goes on, and a missing `anthropic-version` is no longer an error after the switch.

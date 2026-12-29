@@ -64,27 +64,11 @@ export interface AccountPolicy extends StoredAccountPolicy {
    */
   drains?: PolicyDrain[];
   /**
-   * Stopped drains still handing their account's scopes back (`hand_back_until`
-   * on the stored drain), read with the drains and never stored. See `handBackOf`.
-   */
-  hand_backs?: PolicyHandBack[];
-  /**
    * Auto-drain (`account_auto_drain_<engine>`, read and written with the policy,
    * never inside the stored policy JSON): only where `autoDrainEngine` holds;
    * false elsewhere. See services/account-drain.ts `startAutoDrain`.
    */
   auto_drain?: boolean;
-}
-
-/** A stopped drain that hands its scopes back (services/account-drain.ts `stopDrain`). */
-export interface PolicyHandBack {
-  account_id: number;
-  /** Always true since every drain pulls (2026-11-30); kept on the wire, the rules do not read it. */
-  pull: boolean;
-  /** Scopes bound to the account before this move to the policy's pick, without the dwell. */
-  ended_at: string;
-  /** Until then no move goes onto the account (one dwell period, at least HAND_BACK_MIN_MS). */
-  until: string;
 }
 
 /** What the rules need of an account drain (services/account-drain/store.ts). */
@@ -143,20 +127,10 @@ export function policyDrains(stored: StoredDrain[], policy?: Pick<AccountPolicy,
     });
 }
 
-/** Stopped drains whose hand-back still applies: on record (24 h) with `hand_back_until`. */
-export function policyHandBacks(stored: StoredDrain[]): PolicyHandBack[] {
-  return stored
-    .filter((d) => d.state === 'ended' && d.ended_reason === 'stopped' && d.hand_back_until && d.ended_at)
-    .map((d) => ({ account_id: d.account_id, pull: true, ended_at: d.ended_at!, until: d.hand_back_until! }));
-}
-
 /** The policy with the engine's drains attached (owner snapshot readers parse the policy themselves). */
 export function withDrains(policy: AccountPolicy, stored: StoredDrain[], reserveOf?: (accountId: number) => number): AccountPolicy {
   const drains = policyDrains(stored, policy, reserveOf);
-  const handBacks = policyHandBacks(stored);
-  return drains.length || handBacks.length
-    ? { ...policy, ...(drains.length ? { drains } : {}), ...(handBacks.length ? { hand_backs: handBacks } : {}) }
-    : policy;
+  return drains.length ? { ...policy, drains } : policy;
 }
 
 export const DEFAULT_ACCOUNT_POLICY: StoredAccountPolicy = {
@@ -341,16 +315,13 @@ export function switchUrgent(
 
 /**
  * Whether a move between these accounts belongs to a drain: the drain of the
- * target (a pull onto it), or the drain or hand-back of the bound account (a
- * return off it). Every drain pulls since 2026-11-30, so the stored `pull` is
- * not read. Only steering drains (active, returning) are on the policy.
+ * target (a pull onto it), or the drain of the bound account (a return off
+ * it). Every drain pulls since 2026-11-30, so the stored `pull` is not read. Only steering drains (active, returning) are on the policy.
  */
 export function drainPulls(policy: AccountPolicy, boundId: number, targetId: number | null | undefined): boolean {
   return [boundId, targetId].some(
     (id) =>
-      typeof id === 'number' &&
-      (policy.drains?.some((d) => d.account_id === id) === true ||
-        (id === boundId && policy.hand_backs?.some((h) => h.account_id === id) === true)),
+      typeof id === 'number' && policy.drains?.some((d) => d.account_id === id) === true,
   );
 }
 
@@ -526,9 +497,10 @@ export async function writeAccountPolicy(
     throw new ValidationError('policy must be an object');
   // `drains` is read-only (account drains have their own routes): a console
   // that sends back what it read must not fail the strict schema.
-  const { drains: _readOnly, hand_backs: _readOnlyHandBacks, auto_drain: autoDrain, ...input } = patch as Record<string, unknown>;
+  // `hand_backs` (gone since 2026-12-29) may still come from an older console.
+  const { drains: _readOnly, hand_backs: _retired, auto_drain: autoDrain, ...input } = patch as Record<string, unknown>;
   const current = await readAccountPolicy(db, engine);
-  const { spread_points: _ignored, drains: _drains, hand_backs: _handBacks, auto_drain: _autoDrain, ...stored } = current;
+  const { spread_points: _ignored, drains: _drains, auto_drain: _autoDrain, ...stored } = current;
   const parsed = policySchema.safeParse({ ...stored, ...input });
   if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid account policy');
   if (autoDrain !== undefined) await writeAutoDrain(db, engine, autoDrain, actor);
@@ -545,7 +517,6 @@ export async function writeAccountPolicy(
   return {
     ...written,
     ...(current.drains ? { drains: current.drains } : {}),
-    ...(current.hand_backs ? { hand_backs: current.hand_backs } : {}),
     auto_drain: await readAutoDrain(db, engine),
   };
 }
@@ -557,8 +528,6 @@ export interface PolicyCandidate extends AccountChoice {
   weekly?: number | null;
   /** The account's quota reserve (already added to `score`); absent: none. Only the soft preference reads it. */
   reserve?: number;
-  /** The account has a 5-hour window on record (`rankDeadline`). Every candidate builder sets it. */
-  fiveHour?: boolean;
 }
 
 const effective = (score: number | null) => score ?? 0;
@@ -580,10 +549,8 @@ interface Ranked {
   score: number | null;
   weeklyResetsAt?: string | null;
   active?: number;
-  /** The weekly window as scored; account drains and `rankDeadline` read it. */
+  /** The weekly window as scored; account drains read it. */
   weekly?: number | null;
-  /** The account has a 5-hour window on record (`rankDeadline`). */
-  fiveHour?: boolean;
 }
 
 /** Why a sign-in is not proven (`proof_gap`), finishing "its sign-in needs a check: …". */
@@ -593,86 +560,6 @@ const PROOF_GAP_WORDS: Record<string, string> = {
   never_checked: 'it has never been checked',
   not_verified: 'it is not verified',
 };
-
-/**
- * How soon a 5-hour account behind its weekly pace ranks in the reset-aware
- * order (`rankDeadline`): as if its week ended this soon.
- */
-export const FIVE_HOUR_RANK_MS = 24 * 3_600_000;
-/**
- * Weekly points one full 5-hour window can spend, measured on a Claude Max
- * account 2026-12-03 to 12-09 (59 % of 5 h -> +16 weekly, 95 % -> +24,
- * 100 % -> +23). A 5-hour account stays preferred while it is less than one
- * such window ahead of its weekly pace, so every fresh window gets used.
- */
-export const FIVE_HOUR_WINDOW_WEEKLY_POINTS = 25;
-const WEEK_MS = 7 * 86_400_000;
-
-/**
- * The deadline the reset-aware order compares. Usually the weekly reset
- * (`weeklyDeadline`). An account with a 5-hour window can spend only one
- * window's worth at a time (FIVE_HOUR_WINDOW_WEEKLY_POINTS), and a window
- * left unused is gone. Kept for the end of its week, its quota runs dry
- * against the 5-hour limit while the accounts without one are already full
- * (operator report 2026-12-09). So while such an account is less than one
- * window ahead of its weekly pace (weekly used below the share of its week
- * that has passed plus one window), it ranks as if its week ended within
- * FIVE_HOUR_RANK_MS. An account without a 5-hour window that resets sooner
- * still goes first. Further ahead the preference ends, so the 5-hour
- * account is spread over its week instead of being run dry early. A full
- * 5-hour window puts it behind the ceilings by its score anyway, and only
- * until that window resets.
- *
- * `preferred` are the accounts of the pool that hold this preference
- * (`fiveHourPreferred`); by default the account is judged on its own.
- */
-export function rankDeadline(account: Ranked, now: number, preferred: ReadonlySet<number> = fiveHourPreferred([account], now)): number | null {
-  const deadline = weeklyDeadline(account.weeklyResetsAt, now);
-  return deadline !== null && preferred.has(account.id) ? Math.min(deadline, now + FIVE_HOUR_RANK_MS) : deadline;
-}
-
-/**
- * The accounts of a pool that hold the 5-hour preference of `rankDeadline`:
- * every 5-hour account less than one window ahead of its weekly pace, and
- * every 5-hour account whose week ends before such a one. Among 5-hour
- * accounts the one that expires first is used first, until it is full
- * (operator decision 2026-12-27): without the second half it would lose its
- * place to the later one at the pace line and get it back an hour later, and
- * the running scopes would move back and forth. They tie in `rankDeadline`,
- * so their real weekly resets decide (`resetAwareOrder`, `resetLead`).
- */
-export function fiveHourPreferred(pool: readonly Ranked[], now: number): ReadonlySet<number> {
-  const dated = pool.flatMap((a) => {
-    const reset = a.fiveHour && typeof a.weekly === 'number' ? weeklyDeadline(a.weeklyResetsAt, now) : null;
-    if (reset === null) return [];
-    const elapsed = Math.min(1, Math.max(0, 1 - (reset - now) / WEEK_MS));
-    return [{ id: a.id, reset, onPace: a.weekly! < elapsed * 100 + FIVE_HOUR_WINDOW_WEEKLY_POINTS }];
-  });
-  const last = Math.max(-Infinity, ...dated.filter((a) => a.onPace).map((a) => a.reset));
-  return new Set(dated.filter((a) => a.reset <= last).map((a) => a.id));
-}
-
-/**
- * How much earlier `target` expires than `current` for a move of a running
- * scope (ms; negative: later), or null when the target has no proven weekly
- * reset. It compares the deadlines of the order (`rankDeadline`), but two
- * accounts that both hold the 5-hour preference by their real weekly resets:
- * the preference puts both at "within 24 h", and that tie kept every running
- * scope on the later one while the earlier one expired unused (incident
- * 2026-12-27: 4 % used and 17 h earlier, against 33 %).
- */
-function resetLead(current: Ranked, target: Ranked, now: number, preferred: ReadonlySet<number>): number | null {
-  const real = preferred.has(current.id) && preferred.has(target.id);
-  const deadline = (a: Ranked) => (real ? weeklyDeadline(a.weeklyResetsAt, now) : rankDeadline(a, now, preferred));
-  const to = deadline(target);
-  return to === null ? null : (deadline(current) ?? Infinity) - to;
-}
-
-/** Whether `rankDeadline` moved the account forward: a 5-hour account within one window of its weekly pace. */
-export function fiveHourAhead(account: Ranked, now: number): boolean {
-  const deadline = weeklyDeadline(account.weeklyResetsAt, now);
-  return deadline !== null && (rankDeadline(account, now) ?? deadline) < deadline;
-}
 
 /**
  * Account drains (services/account-drain.ts). A drain is an operator override
@@ -702,36 +589,15 @@ export function fiveHourAhead(account: Ranked, now: number): boolean {
  *    last started or changed the drain (`changed_at`: an operator action is not
  *    held by the dwell), and nobody (admin, host, agent) moved that scope since
  *    the drain began.
- * 5. Hand-back: every stopped drain (before 2026-11-30: one with `pull`, or
- *    one returning; older stops keep what they recorded) moves the
- *    scopes bound to its account before the stop to the policy's pick, without
- *    the dwell, and no move goes onto that account for one dwell period
- *    (`hand_backs`, at least HAND_BACK_MIN_MS).
+ * 5. Stop: a stopped drain only stops forcing (operator decision 2026-12-29).
+ *    Its scopes stay and the strategy decides, from the same pass on: an
+ *    account that is next anyway keeps its work.
  * A reached drain is no target of launches or moves while any other account
  * remains, so a target below the strategy's own thresholds cannot bounce a
  * scope back and forth. At most one drain per engine is active
  * (services/account-drain.ts); legacy duplicates: earliest weekly reset first, then ID.
  */
 export const DRAIN_PULL_ROOM_POINTS = 5;
-/** The shortest hand-back exclusion, also under a dwell of 0, so a stopped drain does not attract its scopes back at once. */
-export const HAND_BACK_MIN_MS = 15 * 60_000;
-
-/** The hand-back of a stopped drain on the account, while it is on record. */
-export function handBackOf(policy: AccountPolicy, accountId: number): PolicyHandBack | undefined {
-  return policy.hand_backs?.find((h) => h.account_id === accountId);
-}
-
-/**
- * The accounts without a hand-back exclusion now. A move has its own account
- * to stay on, so it never falls back; a launch takes an excluded account when
- * nothing else remains (`fallback`).
- */
-function notHandedBack<T extends Ranked>(policy: AccountPolicy, accounts: T[], now: number, fallback = false): T[] {
-  if (!policy.hand_backs?.length) return accounts;
-  const rest = accounts.filter((a) => !policy.hand_backs!.some((h) => h.account_id === a.id && now < Date.parse(h.until)));
-  return rest.length || !fallback ? rest : accounts;
-}
-
 export function drainOf(policy: AccountPolicy, accountId: number): PolicyDrain | undefined {
   return policy.drains?.find((d) => d.account_id === accountId);
 }
@@ -827,7 +693,7 @@ function drainPull(
 /**
  * Whether the soft ceiling no longer holds an account back (reset-aware,
  * operator decision 2026-12-14): its proven weekly reset (`weeklyDeadline`,
- * never a guess or the 5-hour ranking) is within `use_up_before_reset_hours`.
+ * never a guess) is within `use_up_before_reset_hours`.
  * The quota above the soft ceiling would expire unused at that reset. Its last
  * few points (`thinNearReset`) are left alone while another account has room:
  * a session that cannot switch live would run into the provider limit there.
@@ -868,8 +734,8 @@ function ceilingTier(policy: AccountPolicy, account: Pick<Ranked, 'score' | 'wee
  * below the hard ceiling, each group by weekly reset, earliest first. An
  * account whose proven weekly reset is within `use_up_before_reset_hours`
  * counts with the first group up to the hard ceiling (`ceilingTier`), so its
- * last points go before they expire. Accounts that tie because both hold the
- * 5-hour preference (`rankDeadline`) go by their real weekly reset. This is
+ * last points go before they expire. A 5-hour window earns no place in the order
+ * (the preference of 2026-12-09 was withdrawn by the operator on 2026-12-29). This is
  * earliest-deadline-first, which leaves the least quota to expire whatever the
  * demand turns out to be; the needed burn rate (unused share / time left) only
  * describes the urgency, sorting by it would strand a small early remainder
@@ -877,11 +743,11 @@ function ceilingTier(policy: AccountPolicy, account: Pick<Ranked, 'score' | 'wee
  * (`weeklyDeadline`) sorts after every dated one, so missing data never looks
  * urgent. Accounts at the hard ceiling come last, least used first.
  */
-export function resetAwareOrder<T extends Ranked>(policy: AccountPolicy, accounts: T[], now: number, preferred = fiveHourPreferred(accounts, now)): T[] {
+export function resetAwareOrder<T extends Ranked>(policy: AccountPolicy, accounts: T[], now: number): T[] {
   const key = (a: T) => {
     const tier = ceilingTier(policy, a, now);
     const reset = tier === 2 ? null : weeklyDeadline(a.weeklyResetsAt, now);
-    return { tier, deadline: reset === null ? Infinity : (rankDeadline(a, now, preferred) ?? reset), reset: reset ?? Infinity };
+    return { tier, deadline: reset ?? Infinity };
   };
   return accounts
     .map((account) => ({ account, ...key(account) }))
@@ -889,7 +755,6 @@ export function resetAwareOrder<T extends Ranked>(policy: AccountPolicy, account
       (a, b) =>
         a.tier - b.tier ||
         (a.deadline === b.deadline ? 0 : a.deadline < b.deadline ? -1 : 1) ||
-        (a.reset === b.reset ? 0 : a.reset < b.reset ? -1 : 1) ||
         effective(a.account.score) - effective(b.account.score) ||
         (a.account.active ?? 0) - (b.account.active ?? 0) ||
         a.account.id - b.account.id,
@@ -924,7 +789,6 @@ export function selectForLaunch(
   now: number,
 ): PolicyCandidate | null {
   if (!candidates.length) return null;
-  candidates = notHandedBack(policy, candidates, now, true);
   if (policy.drains?.length) {
     const open = openDrains(policy, candidates, policyCeiling(policy, threshold), now);
     if (open.length) return open[0]!;
@@ -995,9 +859,7 @@ function resetAwareMove(
   now: number,
 ): PolicyCandidate | null {
   const tier = ceilingTier(policy, current, now);
-  // Judged with the bound account, as a launch sees the pool.
-  const preferred = fiveHourPreferred([current, ...others], now);
-  for (const target of resetAwareOrder(policy, others, now, preferred)) {
+  for (const target of resetAwareOrder(policy, others, now)) {
     const targetTier = ceilingTier(policy, target, now);
     if (targetTier === 2 || targetTier > tier) return null;
     // A running scope goes onto an account past its soft ceiling (near its reset) only with
@@ -1005,13 +867,11 @@ function resetAwareMove(
     // only when nothing else is below the hard ceiling (`resetAwareLaunch`).
     if (targetTier < tier && thinNearReset(policy, target, now)) continue;
     if (targetTier < tier) return target;
-    // The order's own deadlines, so a launch pick is also where a running scope settles.
-    const lead = resetLead(current, target, now, preferred);
-    // Sorted by deadline: no later entry of this tier has an earlier one.
-    if (lead === null || lead < RESET_LEAD_MS) return null;
-    const limit = tier === 0 && !usesUpBeforeReset(policy, target, now) ? policy.soft_ceiling : policy.hard_ceiling;
     const reset = weeklyDeadline(target.weeklyResetsAt, now);
-    if (reset !== null && reset - now >= RESET_HORIZON_MS && effective(target.score) <= limit - RESET_ROOM_POINTS) return target;
+    // Sorted by deadline: no later entry of this tier has an earlier one.
+    if (reset === null || (weeklyDeadline(current.weeklyResetsAt, now) ?? Infinity) - reset < RESET_LEAD_MS) return null;
+    const limit = tier === 0 && !usesUpBeforeReset(policy, target, now) ? policy.soft_ceiling : policy.hard_ceiling;
+    if (reset - now >= RESET_HORIZON_MS && effective(target.score) <= limit - RESET_ROOM_POINTS) return target;
   }
   return null;
 }
@@ -1060,15 +920,7 @@ export function rebalanceMove(
 ): RebalanceMove | null {
   const current = candidates.find((a) => a.id === currentId);
   const ceiling = policyCeiling(policy, limitPercent);
-  // A stopped drain hands back the scopes bound to it before the stop: the operator's action, so no dwell.
-  const back = handBackOf(policy, currentId);
-  if (back && !policy.drains?.some((d) => d.account_id === currentId) && !(boundAt && Date.parse(boundAt) > Date.parse(back.ended_at))) {
-    const others = candidates.filter((a) => a.id !== currentId && !spent(policy, a));
-    const target = preferredTarget(policy, others, ceiling, now);
-    return target ? { target, reason: 'drain' } : null;
-  }
-  // No move goes onto an account handing back its scopes.
-  const movable = notHandedBack(policy, candidates.filter((a) => a.id !== currentId), now);
+  const movable = candidates.filter((a) => a.id !== currentId);
   if (policy.drains?.length && current) {
     const others = movable;
     const own = drainOf(policy, currentId);
@@ -1159,10 +1011,8 @@ export interface PoolAccountView {
   usable: boolean;
   /** Weekly reset of the newest reading (see `AccountChoice.weeklyResetsAt`). */
   weeklyResetsAt?: string | null;
-  /** The weekly window as scored (account drains, `rankDeadline`). */
+  /** The weekly window as scored (account drains). */
   weekly?: number | null;
-  /** The account has a 5-hour window on record (`rankDeadline`). */
-  fiveHour?: boolean;
   /**
    * The account is enabled and verified but its sign-in is not proven right now, so it is no
    * switch target (`usable` is false). The recommendation names it instead of calling it full.
@@ -1202,7 +1052,6 @@ export function resetAwareReason(policy: AccountPolicy, account: PoolAccountView
   if (!resetAware(policy)) return '';
   const deadline = weeklyDeadline(account.weeklyResetsAt, now);
   if (deadline === null) return '';
-  if (fiveHourAhead(account, now)) return `it has a 5-hour window, which is lost when unused, and is not ahead of its weekly pace (weekly quota resets in ${untilText(deadline, now)})`;
   return `its weekly quota resets in ${untilText(deadline, now)}, the soonest with room`;
 }
 

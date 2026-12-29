@@ -4562,18 +4562,9 @@ reset (*Account quota reserve* → Release before the reset). A stored policy fr
     account only with at least 5 points of room below `hard_ceiling` (a running scope after the dwell, or at
     once when leaving an account at the soft ceiling); a launch takes one with less room only when no other
     account is below `hard_ceiling`, because a session that cannot switch live would hit the provider limit
-    within minutes. A scope already on it stays there past the soft ceiling. The 5-hour ranking (`rankDeadline`) does not count as a reset here.
-  - 5-hour accounts (`rankDeadline`): an account whose newest reading has a 5-hour window can
-    spend only one window's worth at a time, and an unused window is lost. Measured on a Claude Max account,
-    a full 5-hour window is about 25 weekly points. While such an account is less than one window ahead of
-    its weekly pace (weekly used below the share of its week that has passed plus 25 points), it ranks as if
-    its week ended within 24 h. An account without a 5-hour window that resets within those 24 h still goes
-    first. Between two 5-hour accounts the real weekly reset decides, and the earlier one keeps its place until it is full,
-    also further ahead of its pace, as long as a later one holds the preference (`fiveHourPreferred`, since 2026-12-27;
-    before, they tied and a running scope stayed on the later one). Otherwise the preference ends further ahead, so the 5-hour account is spread over its week. Launches and moves of running scopes use the same
-    deadline, and the reason in `recommendation.message` names the 5-hour window.
-    Open drains still come first: the indicator orders only the strategy. Auto-drain selection is
-    unchanged, because a drain pulls every scope and a 5-hour account cannot absorb that.
+    within minutes. A scope already on it stays there past the soft ceiling.
+  - A 5-hour window earns no place in the order (operator decision 2026-12-29; the preference of 2026-12-09
+    is gone). An account with one may therefore reach its reset with weekly quota its 5-hour limit did not let out.
   - The score stays the gate, so an account whose 5-hour window is full is skipped until that window
     resets, and an emulation-blocked account (score 100) is never chosen.
   - A weekly reset counts only while it is proven: a missing or unreadable one, one that has passed (the
@@ -4923,8 +4914,7 @@ move off.
 moves its scope off under ANY mode (`auto` and `manual`), at once (no dwell), onto a proven account only,
 with the switch reason `unusable`: always urgent (`switchUrgent`), re-derived on every pass like `policy`
 requests, never withdrawn because the policy is `manual`, and withdrawn (`readings`) once the bound account
-can carry on again. An account still handing back a stopped drain's scopes (rule 5) is taken only when no
-other proven account remains (`selectForLaunch`). With no proven account the scope stays, and the operator gets one audit row
+can carry on again. The pick is the policy's (`selectForLaunch`). With no proven account the scope stays, and the operator gets one audit row
 `provider_account.move_blocked` (`engine`, `scope_id`, `account_id`, `reason: "bound_account_unusable"`,
 `bound_proof_gap`, `candidates: [{account_id, proof_gap}]`) and one `accounts.updated` event with
 `attention: "no_proven_target"` per scope and account, again after 6 hours while it lasts.
@@ -5393,12 +5383,11 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   (`waiting_reason: provider_limit`) and opens at the reset. A change of a running drain is not refused; the
   next policy pass ends it `provider_limit`.
 - `DELETE /admin/accounts/:id/drain` stops it (`ended`, reason `stopped`; idempotent, `drain: null`
-  without one). Every stop hands the scopes back: the stored drain gets `hand_back_until` (the stop plus the policy's `min_dwell_minutes`, at
-  least 15 minutes) and rule 5 applies.
+  without one). A stop only stops forcing the account (rule 5).
 - Both use `auth.manage`; both re-evaluate the pool at once and publish `accounts.updated`.
 - Stored in `versions` as `account_drain_<account id>` (JSON `{account_id, engine, target_percent, pull` (always
   written `true`, read as `true` whatever is stored)`,
-  started_at, started_by, changed_at, long_resets_at, until, state, ended_at, ended_reason, hand_back_until?}`);
+  started_at, started_by, changed_at, long_resets_at, until, state, ended_at, ended_reason}`);
   no table, the audit log is the history. `until` is the weekly reset at the start. `changed_at` is absent on
   older records and reads as `started_at`. At most one per account and one active per engine; a policy pass
   that finds several active (older records) keeps the newest by `changed_at` and supersedes
@@ -5426,13 +5415,12 @@ below its ceiling: the hand-over ceiling, or the target for a drain past the cei
    5 points of room below target and ceiling, the scope's dwell has passed or the scope was bound before the
    drain's `changed_at` (the operator's start or change is not held by the dwell), and the scope was not moved
    by an admin, host or agent since the drain began (`started_at`, `provider_account_sessions.bound_reason`).
-5. Hand-back (a stopped drain with `hand_back_until`, every stop, while on record): a scope bound to the account before
-   the stop gets a pending switch with reason `drain` to the policy's pick among the other accounts, at once
-   and without the dwell, in every strategy and in `manual`; with no headroom elsewhere it stays. Until
-   `hand_back_until` no strategy move, drain return or pull goes onto the account, and a launch takes it only
-   when no other account remains, so the reset-aware strategy does not move the scope straight back.
+5. Stop: a stopped drain moves nothing and keeps nothing away from its account (operator decision 2026-12-29).
+   The strategy decides from the next pass on, so sessions stay when the account is next anyway. A
+   `hand_back_until` stored by an older server is ignored. The auto-drain does not start again on the account
+   in the same weekly window.
    A reached drain is no target of launches or moves while another account remains.
-Pull targets and the account a returning or stopped (hand-back) drain hands its scopes to must be proven
+Pull targets and the account a returning drain hands its scopes to must be proven
 (*Account switch safety*).
 
 **Auto-drain** (`startAutoDrain` / `autoDrainCandidate` in
@@ -5461,12 +5449,12 @@ and a pending derived request to the same target takes the new reason in place (
 `provider_account.switch_requested` with `previous_reason`). Under `manual` the strategy asks for nothing, so a
 pending `policy` request is withdrawn (`provider_account.switch_withdrawn`, `withdrawn: "manual"`); an
 `unusable` move off a dead bound account is not. With
-`pause: on` the return of a reached drain, and a hand-back, is urgent (a pause round at once, as at the ceiling); with
+`pause: on` the return of a reached drain is urgent (a pause round at once, as at the ceiling); with
 `pause: off` it waits for a natural gap between turns, so the account can pass the target until then,
 bounded by the ceiling and the provider. Without live switching, Codex, Grok and Kimi drains steer launches
 only: running sessions keep their account until they exit. With it on (Grok switches live), a scope that can only restart its
 backend (Codex, Kimi between devices) is moved by every drain: a drain move (onto the drained account, or
-back off it at the target or after a stop) is urgent (`switchUrgent`, `drainPulls`), so the wrapper
+back off it at the target) is urgent (`switchUrgent`, `drainPulls`), so the wrapper
 restarts at an idle point. For a drained Codex account `quota_week_partition` is reported as `0` (off)
 in the host's quota controls, since the daily share would stop the drain.
 
@@ -5488,9 +5476,9 @@ is bounded by the ceiling again.
 target, or at the engine's current maximum when the policy lowered it below the target) and `provider_limit`
 (a refusal marker whose window is `long`; a refusal of the 5-hour window or of an unknown window passes, as in
 `quota_pool`) set `returning`; `window_reset` (a weekly reset later than at the start, or `until` passed) and
-`account_unusable` set `ended` with no forced move; `stopped` sets `ended` with the hand-back above;
+`account_unusable` set `ended` with no forced move; `stopped` sets `ended` with no forced move (rule 5);
 `superseded` (another drain of the engine started) sets `ended` with no forced move. Audit
-`provider_account.drain_ended` (`reason`, `state`, `hand_back` for a stop). An ended drain is removed after 24 h.
+`provider_account.drain_ended` (`reason`, `state`). An ended drain is removed after 24 h.
 
 **Payloads.** `GET /admin/accounts` rows carry `drain` (`null` or the stored fields without `engine`, plus
 `phase` `open|queued|waiting|returning|ended`, `weekly_percent`, `waiting_until` (when a waiting drain opens
@@ -5502,8 +5490,7 @@ CVP-verified account can take them, else null) and `blocked_scopes` (how many)),
 above it, up to `drain_max_percent`, the drain runs past the ceiling; for Grok the ceiling is always `null`, and the maximum unless its billing period is weekly). Pool accounts in `quota_pool` and `GET /auth/accounts`
 carry the same `drain`. The policy (`GET /admin/accounts/policy/:engine`, `GET /auth/accounts`) carries a
 read-only `drains` list (`{account_id, target_percent, pull, state, started_at, changed_at, past_ceiling?}` of active and
-returning drains; `pull` is always `true`) and a read-only `hand_backs` list (`{account_id, pull, ended_at, until}` of stopped drains
-handing back); `POST /admin/accounts/policy/:engine` ignores both. `recommendation` for a session on an open
+returning drains; `pull` is always `true`); `POST /admin/accounts/policy/:engine` ignores it. `recommendation` for a session on an open
 drained account is `continue` with "being drained to N % weekly usage on purpose; keep working" and carries
 `drain_target_percent`; so does the `switch` advice once the drain reached its target and the move back is
 planned (absent otherwise). While it is set, the session gets no QUOTA/1 `warning` notice for that account

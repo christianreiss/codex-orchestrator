@@ -73,7 +73,6 @@ export interface OwnedPoolPosition {
   weekly: number | null;
   weeklyResetsAt: string | null;
   reserve: number;
-  fiveHour: boolean;
 }
 
 /**
@@ -85,7 +84,7 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
   const configured = s.accounts.get(id)?.reservePercent;
   const drain = parseDrain(s.setting(accountDrainKey(id)), id);
   // Unlimited quota never expires, so it has no reset to race.
-  if (quotaUnlimited((key) => s.setting(key), engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve: effectiveReserve(configured, drain), fiveHour: false };
+  if (quotaUnlimited((key) => s.setting(key), engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve: effectiveReserve(configured, drain) };
   // The provider refused a turn on this account with its usage limit: a new
   // launch goes elsewhere while any other account has room.
   const exhausted = !!ownedQuotaExhaustion(s, id, now);
@@ -93,8 +92,6 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
   let weeklyResetsAt: string | null;
   // Grok has one window; it counts as weekly (drains) only for a weekly period.
   let grokWeekly: number | null | undefined;
-  // A 5-hour window on record in the newest reading (`rankDeadline`); Grok has none.
-  let fiveHour = false;
   if (engine === 'grok') {
     // The billing window is the long window (operator decision 6), as in `poolPosition`.
     const r = s.table('grokUsageSnapshots').get(id);
@@ -110,7 +107,6 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
     // (kimi-usage.ts): it is scored like the last good reading of the other engines.
     const r = s.table('kimiUsageSnapshots').get(id);
     values = [quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now), quotaWindowScore(r?.weeklyUsedPercent ?? null, r?.weeklyResetsAt ?? null, now)];
-    fiveHour = r?.fiveHourUsedPercent != null;
     weeklyResetsAt = r?.weeklyResetsAt ?? null;
   } else if (engine === 'claude') {
     const r = [...s.table('claudeUsageSnapshots').by('accountId', id)].sort((a, b) => b.id - a.id)[0];
@@ -119,7 +115,6 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
       quotaWindowScore(r?.sevenDayUsedPercent ?? null, r?.sevenDayResetsAt ?? null, now),
     ];
     weeklyResetsAt = r?.sevenDayResetsAt ?? null;
-    fiveHour = r?.fiveHourUsedPercent != null;
   } else {
     const r = [...s.table('chatgptUsageSnapshots').by('accountId', id)]
       .filter((r) => r.status === 'ok')
@@ -135,12 +130,11 @@ export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: num
       quotaWindowScore(weekly?.used ?? null, weekly?.reset ?? null, now),
     ];
     weeklyResetsAt = weekly?.reset ?? null;
-    fiveHour = !!short;
   }
   // An active overdrive drain suspends the reserve; the release before the weekly reset shrinks it (`effectiveReserve`).
   const reserve = effectiveReserve(configured, drain, reserveRelease(parseStoredPolicy(s.setting(accountPolicyKey(engine))), weeklyResetsAt, now));
   const { score } = accountScore({ windows: values, unlimited: false, full: exhausted, reserve });
-  return { score, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt, reserve, fiveHour };
+  return { score, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt, reserve };
 }
 
 /** One account of the pool as the launch pick sees it. */

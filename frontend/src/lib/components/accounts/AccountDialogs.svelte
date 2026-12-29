@@ -156,7 +156,7 @@
 <ConfirmDialog
   bind:open={() => dialog?.kind === "stopDrain", close}
   title={`Stop the drain of ${name}?`}
-  description="New sessions use every account again. Its running sessions go back to the other accounts as soon as they can switch, and none move here again for at least 15 minutes."
+  description="The account is no longer emptied first. From now on the normal order decides, so work stays here if this account is next anyway."
   confirmLabel="Stop drain"
   {busy}
   error={drainError}

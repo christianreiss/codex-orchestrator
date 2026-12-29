@@ -7,7 +7,6 @@ import { appendAuditLog } from './audit-log.js';
 import { nowIso } from '../util/timestamp.js';
 import {
   DRAIN_PULL_ROOM_POINTS,
-  HAND_BACK_MIN_MS,
   RESET_HORIZON_MS,
   fullDrainAllowed,
   policyCeiling,
@@ -40,9 +39,8 @@ export { readStoredDrains } from './account-drain/store.js';
  *   Returning scopes move back to the pool at once.
  * - active|returning → ended: `window_reset` (a later weekly reset than at
  *   the start, or `until` passed) and `account_unusable` (paused, removed,
- *   unverified, unlimited), with no forced move; `stopped` (the operator),
- *   which hands the scopes back (`hand_back_until`, rule 5 in
- *   services/account-policy.ts).
+ *   unverified, unlimited) and `stopped` (the operator), all with no forced
+ *   move: the strategy decides from then on (rule 5 in account-policy.ts).
  * Every drain pulls running scopes onto its account (operator decision
  * 2026-11-30: a drain takes precedence over the other accounts); `pull` is no
  * longer a choice, a start ignores it and every drain reports `pull: true`.
@@ -115,7 +113,7 @@ export interface DrainView extends Omit<StoredDrain, 'engine'> {
    * (DRAIN_PULL_ROOM_POINTS below target and ceiling); null when not open.
    */
   pull_room: boolean | null;
-  /** Returning, or stopped and handing back: why some scopes cannot leave the account (null: none held). */
+  /** Returning: why some scopes cannot leave the account (null: none held). */
   blocked_reason: DrainBlockedReason | null;
   /** How many running scopes `blocked_reason` holds on the account (0 without one). */
   blocked_scopes: number;
@@ -175,9 +173,9 @@ export function drainView(drain: StoredDrain, account: DrainAccount | undefined,
   return { ...stored, phase, weekly_percent: weekly, waiting_until: waiting, waiting_reason: reason, queued_behind: null, pull_room: room, blocked_reason: null, blocked_scopes: 0 };
 }
 
-/** Whether a drain is handing its scopes back: returning, or stopped with its hand-back still running. */
-function handingBack(view: DrainView, now: number): boolean {
-  return view.phase === 'returning' || (view.state === 'ended' && view.ended_reason === 'stopped' && !!view.hand_back_until && now < Date.parse(view.hand_back_until));
+/** Whether a drain is handing its scopes back. */
+function handingBack(view: DrainView): boolean {
+  return view.phase === 'returning';
 }
 
 /**
@@ -197,7 +195,7 @@ export function drainViews(
     drains.map((d) => {
       const view = drainView(d, accountOf(d.account_id), ceilingOf(d.account_id), now);
       const held = mythosHeld?.get(d.account_id) ?? 0;
-      return [d.account_id, held && handingBack(view, now) ? { ...view, blocked_reason: 'mythos_target_unavailable' as const, blocked_scopes: held } : view];
+      return [d.account_id, held && handingBack(view) ? { ...view, blocked_reason: 'mythos_target_unavailable' as const, blocked_scopes: held } : view];
     }),
   );
   const deadline = (id: number) => weeklyDeadline(accountOf(id)?.weekly_resets_at, now) ?? Infinity;
@@ -560,25 +558,20 @@ export async function startAutoDrain(
 }
 
 /**
- * Ends a running drain (`stopped`). Idempotent. Every stop hands the scopes
- * back: those bound to the account before the stop move to the policy's pick
- * without the dwell, and no move goes onto the account for one dwell period
- * (at least HAND_BACK_MIN_MS).
+ * Ends a running drain (`stopped`). Idempotent. A stop only stops forcing the
+ * account: no session is moved off it and nothing is kept away from it; the
+ * strategy decides from now on (operator decision 2026-12-29).
  */
 export async function stopDrain(db: Database, accountId: number, actor: string | null, now = Date.now()): Promise<StoredDrain | null> {
   const existing = await readStoredDrain(db, accountId);
   if (!existing || existing.state === 'ended') return existing;
-  const dwell = (await readAccountPolicy(db, existing.engine)).min_dwell_minutes * 60_000;
-  const next: StoredDrain = {
-    ...ended(existing, 'ended', 'stopped', now),
-    hand_back_until: new Date(now + Math.max(dwell, HAND_BACK_MIN_MS)).toISOString(),
-  };
+  const next = ended(existing, 'ended', 'stopped', now);
   if (
     !(await transition(
       db,
       existing,
       next,
-      auditOf(existing, 'provider_account.drain_ended', { reason: 'stopped', state: 'ended', previous_state: existing.state, actor, hand_back: true }),
+      auditOf(existing, 'provider_account.drain_ended', { reason: 'stopped', state: 'ended', previous_state: existing.state, actor }),
     ))
   )
     throw new ConflictError('The drain changed; retry', 'account_drain_changed');

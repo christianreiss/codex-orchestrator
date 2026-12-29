@@ -213,8 +213,6 @@ export interface AccountDrain {
   state: "active" | "returning" | "ended";
   ended_at: string | null;
   ended_reason: "target_reached" | "provider_limit" | "window_reset" | "account_unusable" | "stopped" | "superseded" | null;
-  /** A stop that hands the account's scopes back: no move goes onto the account until then. */
-  hand_back_until?: string | null;
   phase: "open" | "queued" | "waiting" | "returning" | "ended";
   weekly_percent: number | null;
   waiting_until: string | null;

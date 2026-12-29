@@ -243,12 +243,12 @@ refusals and continuing on another account*.
 An operator can drain one account to a weekly target: the pool prefers it until the target and
 then hands its sessions back. A running session that has to leave a full account (soft ceiling) goes
 to the drained account first while it has 5 points of room. Every drain moves running
-sessions onto it while it has room and back off it at the target or when it is stopped: Claude always,
+sessions onto it while it has room and back off it at the target: Claude always,
 Codex and Kimi once their live switching is on (a restart-only scope restarts at an idle point for it). A Claude drain under the `auto` policy may target 100 %: its
 account then runs past the hand-over ceiling until the provider refuses a turn, and the refused
 session continues on another account by itself; other engines keep the ceiling. One drain per engine
-runs at a time (starting one ends the other, `superseded`); stopping a drain hands its
-sessions back without waiting for the dwell. Claude under the `auto` policy also auto-drains: in the
+runs at a time (starting one ends the other, `superseded`); stopping a drain only
+stops forcing the account: sessions stay and the strategy decides. Claude under the `auto` policy also auto-drains: in the
 24 h before an account's weekly reset the server drains it to 100 % by itself (`started_by: "auto"`,
 `account_auto_drain_claude`, never beside another drain or after an operator's stop in that window). A turn stopped at a
 usage limit is recorded as a quota stop on Accounts. If a switch gives the session room to continue,

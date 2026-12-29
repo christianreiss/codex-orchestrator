@@ -161,79 +161,37 @@ describe('pool-aware quota recommendation', () => {
   });
 });
 
-describe('reset-aware strategy with a 5-hour account (operator report 2026-12-09)', () => {
-  const p = policy({ strategy: 'reset_aware' });
-  // Wednesday 2026-12-09 12:00 UTC, as on the day: Cod has a 5-hour window, Private and Bay do not.
-  const t = Date.parse('2026-12-09T12:00:00Z');
-  const inHours = (hours: number) => new Date(t + hours * 3_600_000).toISOString();
-  const candidate = (id: number, score: number, weekly: number, resetIn: number, fiveHour: boolean): PolicyCandidate => ({
-    id, score, weekly, fiveHour, active: 0, lastSelectedAt: null, weeklyResetsAt: inHours(resetIn),
-  });
+describe('reset-aware strategy: the account that expires first is used first (operator decision 2026-12-29)', () => {
+  const p = policy({ strategy: 'reset_aware', soft_ceiling: 99, hard_ceiling: 100 });
+  const at = Date.parse('2026-12-29T07:12:00Z');
+  const account = (id: number, score: number, weekly: number, weeklyResetsAt: string): PolicyCandidate => ({ id, score, weekly, weeklyResetsAt, active: 0, lastSelectedAt: null });
+  // As live that morning. ICS and Buffies report a 5-hour window, DLS and Private do not: it earns no place.
+  const privat = account(1, 15, 0, '2027-01-03T15:00:00Z');
+  const dls = account(8, 0, 0, '2027-01-01T11:00:00Z');
+  const ics = account(9, 0, 0, '2027-01-05T03:00:00Z');
+  const buffies = (used: number) => account(10, used, used, '2026-12-29T20:00:00Z');
   const ids = (accounts: PolicyCandidate[]) => accounts.map((a) => a.id);
-  // Cod: week reset in 6 days (one day of seven passed), 3 % used: behind its pace of 14 %.
-  const ics = (patch: Partial<PolicyCandidate> = {}) => ({ ...candidate(9, 10, 3, 144, true), ...patch });
-  const privat = candidate(1, 40, 40, 96, false); // resets in 4 days
-  const dls = candidate(8, 60, 60, 20, false); // resets in 20 h
 
-  it('takes a weekly-only account that resets within a day before a 5-hour account with a far reset', () => {
-    expect(ids(resetAwareOrder(p, [ics(), privat, dls], t))).toEqual([8, 9, 1]);
-    expect(selectForLaunch(p, [ics(), privat, dls], 95, t)?.id).toBe(8);
+  it('orders Buffies, DLS, Private, ICS, and moves running scopes along it', () => {
+    const pool = [privat, dls, ics, buffies(74)];
+    expect(ids(resetAwareOrder(p, pool, at))).toEqual([10, 8, 1, 9]);
+    expect(selectForLaunch(p, pool, 95, at)?.id).toBe(10);
+    expect(rebalanceTarget(p, 9, pool, longAgo, at, 100)?.id).toBe(10);
+    expect(rebalanceTarget(p, 10, pool, longAgo, at, 100)).toBeNull();
+    // The reason names the reset, never a 5-hour window.
+    expect(resetAwareReason(p, { ...buffies(74), label: 'Buffies', usable: true }, at)).not.toMatch(/5-hour/);
+    const full = [privat, dls, ics, buffies(100)];
+    expect(ids(resetAwareOrder(p, full, at))).toEqual([8, 1, 9, 10]);
+    expect(selectForLaunch(p, full, 95, at)?.id).toBe(8);
+    expect(rebalanceTarget(p, 10, full, longAgo, at, 100)?.id).toBe(8);
+    expect(rebalanceTarget(p, 8, full, longAgo, at, 100)).toBeNull();
   });
 
-  it('takes a 5-hour account within one window of its pace before a weekly-only account that resets in days', () => {
-    expect(selectForLaunch(p, [ics(), privat], 95, t)?.id).toBe(9);
-    // As live at 15:45: Cod at 24 % weekly, 5.5 days left (pace 22 %), Private at 93 % with 3.9 days left.
-    const live = Date.parse('2026-12-09T15:45:00Z');
-    const icsLive: PolicyCandidate = { id: 9, score: 24, weekly: 24, fiveHour: true, active: 0, lastSelectedAt: null, weeklyResetsAt: '2026-12-15T03:00:00Z' };
-    const privatLive: PolicyCandidate = { id: 1, score: 93, weekly: 93, fiveHour: false, active: 10, lastSelectedAt: null, weeklyResetsAt: '2026-12-13T15:00:00Z' };
-    expect(selectForLaunch(p, [icsLive, privatLive], 95, live)?.id).toBe(9);
-    expect(rebalanceTarget(p, 1, [icsLive, privatLive], longAgo, live, 95)?.id).toBe(9);
-    expect(resetAwareReason(p, { id: 9, label: 'Cod', score: 10, usable: true, weeklyResetsAt: inHours(144), weekly: 3, fiveHour: true }, t)).toMatch(/5-hour window, which is lost when unused/);
-    // Without a 5-hour window the same readings keep the plain reset order.
-    expect(selectForLaunch(p, [ics({ fiveHour: false }), privat], 95, t)?.id).toBe(1);
-  });
-
-  it('drops the preference once the 5-hour account is a window ahead of its pace, and when its 5-hour window is full', () => {
-    // One day into its week the pace is 14 %; 40 % is more than one window (25) ahead: back to the plain order.
-    expect(selectForLaunch(p, [ics({ weekly: 40, score: 40 }), privat], 95, t)?.id).toBe(1);
-    expect(selectForLaunch(p, [ics({ weekly: 38, score: 38 }), privat], 95, t)?.id).toBe(9);
-    // A full 5-hour window scores 100: last, whatever its weekly room; after the reset it is back.
-    expect(selectForLaunch(p, [ics({ score: 100 }), privat], 95, t)?.id).toBe(1);
-  });
-
-  it('uses the 5-hour account that really resets first, also for running scopes (incident 2026-12-27)', () => {
-    // As live: ICS 3 % weekly, reset 17 h before Buffies at 33 %; both hold the 5-hour preference,
-    // so both ranked "within 24 h" and every running scope stayed on Buffies.
-    const at = (iso: string) => Date.parse(iso);
-    const icsLive: PolicyCandidate = { id: 9, score: 3, weekly: 3, fiveHour: true, active: 0, lastSelectedAt: null, weeklyResetsAt: '2026-12-29T03:00:00Z' };
-    const buffies: PolicyCandidate = { id: 10, score: 44, weekly: 33, fiveHour: true, active: 14, lastSelectedAt: null, weeklyResetsAt: '2026-12-29T20:00:00Z' };
-    const dls: PolicyCandidate = { id: 8, score: 0, weekly: 0, fiveHour: false, active: 0, lastSelectedAt: null, weeklyResetsAt: '2027-01-01T11:00:00Z' };
-    const pool = [dls, icsLive, buffies];
-    for (const moment of ['2026-12-27T06:20:00Z', '2026-12-27T13:50:00Z', '2026-12-28T02:30:00Z', '2026-12-28T03:30:00Z']) {
-      expect(ids(resetAwareOrder(p, pool, at(moment)))).toEqual([9, 10, 8]);
-      expect(rebalanceTarget(p, 10, pool, '2026-12-27T05:58:53Z', at(moment), 100)?.id).toBe(9);
-      expect(rebalanceTarget(p, 9, pool, '2026-12-27T05:58:53Z', at(moment), 100)).toBeNull();
-    }
-    // The real reset decides, not the score: the earlier account goes first when it is the fuller one too.
-    const fuller = [dls, { ...icsLive, score: 60, weekly: 60 }, { ...buffies, score: 5, weekly: 5 }];
-    expect(ids(resetAwareOrder(p, fuller, at('2026-12-27T13:50:00Z')))).toEqual([9, 10, 8]);
-    // More than a window ahead of its pace (80 % with half of its week gone) it still keeps its place, from either side.
-    const ahead = [dls, { ...icsLive, score: 80, weekly: 80, weeklyResetsAt: '2026-12-31T03:00:00Z' }, { ...buffies, weeklyResetsAt: '2026-12-31T20:00:00Z' }];
-    expect(ids(resetAwareOrder(p, ahead, at('2026-12-27T13:50:00Z')))).toEqual([9, 10, 8]);
-    expect(rebalanceTarget(p, 9, ahead, '2026-12-27T05:58:53Z', at('2026-12-27T13:50:00Z'), 100)).toBeNull();
-    expect(rebalanceTarget(p, 10, ahead, '2026-12-27T05:58:53Z', at('2026-12-27T13:50:00Z'), 100)?.id).toBe(9);
-    // Resets less than an hour apart are not worth a rebuilt cache, and the dwell still holds.
-    const close = [dls, { ...icsLive, weeklyResetsAt: '2026-12-29T19:30:00Z' }, buffies];
-    expect(rebalanceTarget(p, 10, close, '2026-12-27T05:58:53Z', at('2026-12-27T13:50:00Z'), 100)).toBeNull();
-    expect(rebalanceTarget(p, 10, pool, '2026-12-27T13:45:00Z', at('2026-12-27T13:50:00Z'), 100)).toBeNull();
-  });
-
-  it('settles a running scope where a launch would go (the pick is a fixed point of the move rule)', () => {
-    const pool = [ics(), privat];
-    const launch = selectForLaunch(p, pool, 95, t)!.id;
-    // On the launch pick nothing moves; on the other account the scope moves to it.
-    expect(rebalanceTarget(p, launch, pool, longAgo, t, 95)).toBeNull();
-    expect(rebalanceTarget(p, privat.id, pool, longAgo, t, 95)?.id).toBe(launch);
+  it('skips a full 5-hour window only until it resets, keeps the dwell, and ignores resets less than an hour apart', () => {
+    // A full 5-hour window scores 100.
+    expect(selectForLaunch(p, [dls, { ...buffies(74), score: 100 }], 95, at)?.id).toBe(8);
+    expect(rebalanceTarget(p, 9, [ics, buffies(74)], new Date(at - 5 * 60_000).toISOString(), at, 100)).toBeNull();
+    expect(rebalanceTarget(p, 10, [{ ...ics, weeklyResetsAt: '2026-12-29T19:30:00Z' }, buffies(74)], longAgo, at, 100)).toBeNull();
   });
 });
 
@@ -667,38 +625,6 @@ describe('account drains in the distribution policy', () => {
       // Without 5 points of room below the drain's ceiling nothing is pulled: the strategy decides.
       const e = drained({ strategy: 'exhaust' }, [drain(3, { target_percent: 95 })]);
       expect(rebalanceMove(e, 1, [c(1, 92, 92), c(2, 91, 91), c(3, 93, 93)], longAgo, now, 95)).toBeNull();
-    });
-  });
-
-  describe('a stopped drain handing its scopes back', () => {
-    const stoppedAt = new Date(now - 60_000).toISOString();
-    const until = new Date(now + 14 * 60_000).toISOString();
-    const handedBack = (patch: Partial<AccountPolicy> = {}) => policy({ ...patch, hand_backs: [{ account_id: 1, pull: true, ended_at: stoppedAt, until }] });
-
-    it('moves the scopes bound before the stop at once, without the dwell, also under manual', () => {
-      const justBound = new Date(now - 5 * 60_000).toISOString();
-      for (const m of modes) {
-        const move = rebalanceMove(handedBack(m), 1, [c(1, 20, 20, 1), c(2, 40, 40), c(3, 30, 30)], justBound, now, 95);
-        expect(move?.reason, `${m.mode}/${m.strategy}`).toBe('drain');
-        expect([2, 3]).toContain(move?.target.id);
-      }
-      // A scope that came to the account after the stop is not handed back.
-      expect(rebalanceMove(handedBack({ mode: 'manual' }), 1, [c(1, 20, 20, 1), c(2, 40, 40)], new Date(now - 30_000).toISOString(), now, 95)).toBeNull();
-      // Nowhere else to go: it stays.
-      expect(rebalanceMove(handedBack(), 1, [c(1, 20, 20, 1), c(2, 99, 99)], justBound, now, 95)).toBeNull();
-    });
-
-    it('takes no move or launch onto the account for one dwell period, so reset-aware does not bounce the scope back', () => {
-      const p = handedBack({ strategy: 'reset_aware' });
-      // Account 1 resets first: reset-aware would move the scope on 2 there, and give it launches.
-      const pool = [c(1, 20, 20, 1), c(2, 40, 40, 3)];
-      expect(rebalanceMove(p, 2, pool, longAgo, now, 95)).toBeNull();
-      expect(selectForLaunch(p, pool, 95, now)?.id).toBe(2);
-      // After the period the strategy is free again.
-      const later = now + 15 * 60_000;
-      expect(rebalanceMove(p, 2, pool, longAgo, later, 95)).toMatchObject({ reason: 'policy', target: { id: 1 } });
-      // Alone, the account still takes a launch.
-      expect(selectForLaunch(p, [c(1, 20, 20, 1)], 95, now)?.id).toBe(1);
     });
   });
 

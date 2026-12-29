@@ -56,12 +56,6 @@ export interface StoredDrain {
   ended_at: string | null;
   ended_reason: DrainEndReason | null;
   /**
-   * A stop that hands the account's scopes back (`stopDrain`; before
-   * 2026-11-30 only of a drain with `pull` or one that was returning): scopes bound before `ended_at` move
-   * to the policy's pick, and moves onto the account wait until this time.
-   */
-  hand_back_until?: string | null;
-  /**
    * Overdrive: while the drain is active the account's quota reserve does not
    * count, so the drain may run into it, up to 100 % (`effectiveReserve`). An
    * explicit operator choice per drain; absent: false. The reserve applies
@@ -119,7 +113,6 @@ export function parseDrain(raw: string | null | undefined, accountId: number): S
     state,
     ended_at: iso(value.ended_at),
     ended_reason: REASONS.find((r) => r === value.ended_reason) ?? null,
-    ...(iso(value.hand_back_until) ? { hand_back_until: iso(value.hand_back_until) } : {}),
     ...(value.overdrive === true ? { overdrive: true } : {}),
   };
 }
