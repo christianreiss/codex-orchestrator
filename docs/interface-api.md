@@ -6653,8 +6653,23 @@ and model context, without a guarantee of native title synchronization.
 Managed startup, `sync`, and the content-only cron pass maintain a short MCP
 routing reminder at native memory entrypoints. It tells agents to look up fleet
 knowledge with `shared_memory_list/search/read`, save it with
-`shared_memory_write/append`, correct one fact with `shared_memory_replace`, and use `project_bootstrap` / `project_memory_*`
-for project context. Host-scoped `memory_*` remains scratch.
+`shared_memory_write/append`, correct one fact with `shared_memory_replace`, and use
+`project_summary`, `project_files` and `project_memory_*` for project context. Host-scoped
+`memory_*` remains scratch.
+
+**Which memory instruction wins.** A runtime with its own memory may tell the model to save
+facts in local files; Claude Code's system prompt does. The served Memory section and the
+reminder both say that the operator's rule in that section wins over such a prompt, and what
+the local files are still for:
+
+- New facts: none, and no copies of central records. Durable or shared ones go to `shared_memory_*`,
+  those of one workstream to `project_memory_*`.
+- Existing notes: they stay and may be read. They are checked against the current state first,
+  and a wrong one is fixed or deleted.
+
+The rule reads the same for Codex, Claude and Grok. Kimi has no native memory, so its section
+names no competing prompt. Claude Code can also be told to stop:
+[Switching Claude's own memory off](interface-clx.md#switching-claudes-own-memory-off).
 
 The API sends `memory_routing: { enabled: boolean, content: string }` in
 `POST /sync/bootstrap`, using the same effective per-host, per-engine MCP gate

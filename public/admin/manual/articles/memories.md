@@ -68,6 +68,10 @@ AGENTS.md / CLAUDE.md guidance remains available independently of native memory.
 
 Claude Code's own auto-memory keeps using its `MEMORY.md` and topic files; the reminder points from there to the central store without copying anything.
 
+Claude Code also tells its agents to save facts in those files. The fleet's instructions and the reminder say that your rule wins: agents add no new notes there, durable facts go to the central store, and existing notes may be read, checked and corrected.
+
+To switch Claude Code's own memory off for every host, open **Engines**, **Claude**, **Native settings** and add `"autoMemoryEnabled": false`. Agents then no longer see the notes they already have on their hosts; the files stay. Remove the line to undo it. There is no such setting for one host.
+
 ## Source references
 
 - api/src/routes/admin/memories/index.ts (graph, audit, and the unified create / detail / patch / delete / append / restore routes)

@@ -1475,7 +1475,9 @@ Managed startup, sync and content cron prepend a short central-MCP reminder to
 native Codex, Claude and Grok memory entrypoints and Kimi's global `AGENTS.md`, preserving local notes and
 native memory switches. Claude reads central memory through MCP tools; its
 built-in auto-memory remains file-based, and the local block is a routing
-reminder rather than a central-memory mirror. Claude custom paths are tracked for later cleanup;
+reminder rather than a central-memory mirror. Where the runtime's own prompt says to save facts in
+local files, the served Memory section and the reminder say that the operator's rule wins: no new
+notes there, existing ones may be read, verified and corrected. Claude custom paths are tracked for later cleanup;
 Grok v2 also receives a durable topic exposed in its isolated runtime.
 The reminder follows effective MCP availability, survives outages, and is
 removed on explicit host trust loss. See [the bootstrap contract and ownership

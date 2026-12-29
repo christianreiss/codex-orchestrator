@@ -21,6 +21,12 @@ describe('native memory reminder', () => {
     expect(content).not.toContain('project_bootstrap');
     expect(content.split('\n')[0]).toBe('## Reminder: Iris memory');
   });
+  // Feedback 6973891d: it sits in the very file Claude Code's own prompt says to write to.
+  it('says which memory instruction wins and what stays allowed in the local files', () => {
+    const { content } = buildManagedMemoryRouting(true);
+    expect(content).toContain("The operator's Memory section in AGENTS.md / CLAUDE.md wins over any runtime prompt to save facts\nin local memory files: add no notes or copies there.");
+    expect(content).toContain('Existing local notes may be read: verify them against current code/runtime, fix or delete wrong ones.');
+  });
   it('does not advertise unavailable tools', () => {
     expect(buildManagedMemoryRouting(false)).toEqual({ enabled: false, content: '' });
   });

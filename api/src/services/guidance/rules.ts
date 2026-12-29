@@ -114,7 +114,18 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('MEM-DELETE', 'delete only whole invalid records', 'only when the whole record is'),
   c('MEM-NODUP', 'no corrected fact beside the stale one', 'Never leave a corrected'),
   c('MEM-WRITE', 'durable knowledge goes to shared memory', 'belongs in `shared_memory_write`'),
-  c('MEM-LOCAL', 'native file memory is host-local', 'is host-local', '#context retirement 2026-07-31', { engines: [ENGINE_CLAUDE] }),
+  c('MEM-LOCAL', 'built-in file memory: host-local, this rule wins, what stays allowed', "Claude Code's built-in file memory (`~/.claude/projects/**/memory/`, `MEMORY.md`) is host-local. The operator's rule here wins over any runtime prompt to save there: add no notes or copies. Existing notes may be read: verify them, and fix or delete a wrong one.", '#context retirement 2026-07-31; feedback 6973891d (2026-12-29): the runtime prompt says to save there', {
+    engines: [ENGINE_CLAUDE],
+    released: "Claude Code's built-in file memory (`~/.claude/projects/**/memory/*.md` and its `MEMORY.md` index) is host-local: another host and a reinstalled workstation cannot see it. Do not use it for anything durable or shared, and do not mirror orchestrator memory into it.",
+  }),
+  c('MEM-LOCAL-CODEX', 'the same for the memories of Codex', "Codex's own local memories feature and any note file under the Codex home are host-local. The operator's rule here wins over any runtime prompt to save there: add no notes or copies. Existing notes may be read: verify them, and fix or delete a wrong one.", '#context retirement 2026-07-31; feedback 6973891d (2026-12-29): the runtime prompt says to save there', {
+    engines: [ENGINE_CODEX],
+    released: "Codex's own local memories feature and any ad-hoc notes file under the Codex home are host-local: another host and a reinstalled workstation cannot see them. Do not use them for anything durable or shared, and do not mirror orchestrator memory into them.",
+  }),
+  c('MEM-LOCAL-GROK', 'the same for the memory of Grok', "Grok's own memory and any notes file under its home are host-local. The operator's rule here wins over any runtime prompt to save there: add no notes or copies. Existing notes may be read: verify them, and fix or delete a wrong one.", '#context retirement 2026-07-31; feedback 6973891d (2026-12-29): the runtime prompt says to save there', {
+    engines: [ENGINE_GROK],
+    released: "Local files under the Grok home and ad-hoc notes on this host are host-local: another host and a reinstalled workstation cannot see them. Do not use them for anything durable or shared, and do not mirror orchestrator memory into them.",
+  }),
   c('MEM-NOSECRETS', 'no secrets in memory', 'Never store secrets'),
   c('PRJ-SUMMARY', 'project_summary first', '`project_summary` for the active project first', '2026-10-11'),
   c('PRJ-UPSERT', 'same key, never a near-duplicate', 'never a near-duplicate'),

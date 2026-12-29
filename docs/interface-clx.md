@@ -3358,6 +3358,28 @@ MCP storage backend is configured. The managed index block is only a routing
 reminder, not a local copy of central knowledge. See Anthropic's
 [auto-memory documentation](https://code.claude.com/docs/en/memory#auto-memory).
 
+While its auto memory is on, Claude Code's system prompt has a `# Memory` section that tells the
+model to write facts to the project's memory directory "directly with the Write tool", and the first
+message carries `MEMORY.md` as background context. The served Memory section and the reminder
+say that the operator's rule wins over that prompt; what stays allowed is in
+[interface-api.md](interface-api.md#native-memory-reminders) → *Which memory instruction wins*.
+
+### Switching Claude's own memory off
+
+`autoMemoryEnabled: false` in `settings.json` removes the prompt section and the loaded
+`MEMORY.md`, and with it the reminder. The files stay on disk. Measured on 2.1.358 (2026-12-29)
+against a local mock API, with `--print` and in a terminal session: without the key, or with
+`true`, both parts are sent; with `false` neither is. `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` has the
+same effect. A project's `.claude/settings.json` and `--settings` each beat the user's file in both
+directions, so a repository can switch the memory on again.
+
+The fleet sends no value, because `false` also stops loading the notes a user already has. An
+operator sets it for the whole fleet under **Engines → Claude → Native settings** as
+`{"autoMemoryEnabled": false}`. It is then an owned path like every other native setting: clx
+merges it into each user's `~/.claude/settings.json`, and removes it on the next sync after the
+operator removes it. The console has no such value for one host or one user. As long as the fleet does
+not set the key, a user's own `autoMemoryEnabled` is left alone.
+
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
 documented in [interface-api.md](interface-api.md#native-memory-reminders).
 

@@ -14,40 +14,40 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | Profile | Production | Engine | Bytes | Tokens | Ceiling | Slack |
 | --- | --- | --- | --- | --- | --- | --- |
 | `fleet` | yes | codex | 31,394 | ~8,721 | 31,400 | 6 |
-| `fleet` | yes | claude | 31,289 | ~8,691 | 31,300 | 11 |
-| `fleet` | yes | grok | 30,896 | ~8,582 | 30,900 | 4 |
+| `fleet` | yes | claude | 31,286 | ~8,691 | 31,300 | 14 |
+| `fleet` | yes | grok | 30,894 | ~8,582 | 30,900 | 6 |
 | `fleet` | yes | kimi | 30,819 | ~8,561 | 30,900 | 81 |
 | `fleet-vip` | yes | codex | 32,157 | ~8,933 | 32,200 | 43 |
-| `fleet-vip` | yes | claude | 32,052 | ~8,903 | 32,100 | 48 |
-| `fleet-vip` | yes | grok | 31,659 | ~8,794 | 31,700 | 41 |
+| `fleet-vip` | yes | claude | 32,049 | ~8,903 | 32,100 | 51 |
+| `fleet-vip` | yes | grok | 31,657 | ~8,794 | 31,700 | 43 |
 | `fleet-vip` | yes | kimi | 31,582 | ~8,773 | 31,600 | 18 |
 | `all-on` | no | codex | 33,825 | ~9,396 | 33,900 | 75 |
-| `all-on` | no | claude | 33,720 | ~9,367 | 33,800 | 80 |
-| `all-on` | no | grok | 33,327 | ~9,258 | 33,400 | 73 |
+| `all-on` | no | claude | 33,717 | ~9,366 | 33,800 | 83 |
+| `all-on` | no | grok | 33,325 | ~9,257 | 33,400 | 75 |
 | `all-on` | no | kimi | 33,250 | ~9,236 | 33,300 | 50 |
 | `all-on-standard` | no | codex | 34,698 | ~9,638 | 34,700 | 2 |
-| `all-on-standard` | no | claude | 34,593 | ~9,609 | 34,600 | 7 |
-| `all-on-standard` | no | grok | 34,200 | ~9,500 | 34,200 | 0 |
+| `all-on-standard` | no | claude | 34,590 | ~9,608 | 34,600 | 10 |
+| `all-on-standard` | no | grok | 34,198 | ~9,499 | 34,200 | 2 |
 | `all-on-standard` | no | kimi | 34,123 | ~9,479 | 34,200 | 77 |
 | `messaging-off` | no | codex | 23,618 | ~6,561 |  |  |
-| `messaging-off` | no | claude | 23,513 | ~6,531 |  |  |
-| `messaging-off` | no | grok | 23,120 | ~6,422 |  |  |
+| `messaging-off` | no | claude | 23,510 | ~6,531 |  |  |
+| `messaging-off` | no | grok | 23,118 | ~6,422 |  |  |
 | `messaging-off` | no | kimi | 23,043 | ~6,401 |  |  |
 | `plain` | no | codex | 28,839 | ~8,011 |  |  |
-| `plain` | no | claude | 28,734 | ~7,982 |  |  |
-| `plain` | no | grok | 28,341 | ~7,873 |  |  |
+| `plain` | no | claude | 28,731 | ~7,981 |  |  |
+| `plain` | no | grok | 28,339 | ~7,872 |  |  |
 | `plain` | no | kimi | 28,264 | ~7,851 |  |  |
 | `solo` | no | codex | 16,369 | ~4,547 |  |  |
-| `solo` | no | claude | 16,264 | ~4,518 |  |  |
-| `solo` | no | grok | 15,871 | ~4,409 |  |  |
+| `solo` | no | claude | 16,261 | ~4,517 |  |  |
+| `solo` | no | grok | 15,869 | ~4,408 |  |  |
 | `solo` | no | kimi | 15,794 | ~4,387 |  |  |
 | `floor` | no | codex | 10,040 | ~2,789 |  |  |
 | `floor` | no | claude | 9,896 | ~2,749 |  |  |
 | `floor` | no | grok | 9,879 | ~2,744 |  |  |
 | `floor` | no | kimi | 9,890 | ~2,747 |  |  |
 | `no-skills` | no | codex | 32,053 | ~8,904 |  |  |
-| `no-skills` | no | claude | 31,937 | ~8,871 |  |  |
-| `no-skills` | no | grok | 31,805 | ~8,835 |  |  |
+| `no-skills` | no | claude | 31,934 | ~8,871 |  |  |
+| `no-skills` | no | grok | 31,803 | ~8,834 |  |  |
 | `no-skills` | no | kimi | 31,720 | ~8,811 |  |  |
 
 - `fleet`: Production host: every stored switch on, not VIP.
@@ -82,7 +82,7 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | Default Response Shape | 185 | 185 | 185 | 185 |
 | Midnight Rule 🧃🧯 | 280 | 280 | 280 | 280 |
 | Skills | 1,277 | 1,288 | 1,027 | 1,035 |
-| Memory | 2,688 | 2,698 | 2,668 | 2,572 |
+| Memory | 2,688 | 2,695 | 2,666 | 2,572 |
 | Projects / CoCo | 856 | 856 | 856 | 856 |
 | Secrets | 739 | 739 | 739 | 739 |
 | API keys in chat | 523 | 523 | 523 | 523 |
@@ -98,13 +98,13 @@ A profile with a ceiling must stay at or below it and above the floor 300 B unde
 | Subagent Model Selection | 911 | 929 | 844 | 844 |
 | Fleet Advisor | 473 | 473 | 473 | 473 |
 | Workflows | 495 | 495 | 495 | 495 |
-| **Total** | 31,394 | 31,289 | 30,896 | 30,819 |
+| **Total** | 31,394 | 31,286 | 30,894 | 30,819 |
 
 ## Posture and module variants, profile `fleet`, Claude
 
 | Posture | All ten modules | Default modules |
 | --- | --- | --- |
-| contained | 31,476 | 31,056 |
-| standard | 32,162 | 31,742 |
-| trusted | 32,365 | 31,945 |
-| unrestricted | 31,289 | 30,869 |
+| contained | 31,473 | 31,053 |
+| standard | 32,159 | 31,739 |
+| trusted | 32,362 | 31,942 |
+| unrestricted | 31,286 | 30,866 |

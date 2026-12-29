@@ -1578,6 +1578,8 @@ A dedicated `memory-v2/global/topics/cxx-memory-routing.md` keeps the reminder a
 source material for regenerated v2 indices. Existing runtime directory links expose
 both memory trees inside the access-only session home. No authentication material or
 memory facts are added to these files; neither native memory switch is enabled.
+Reminder and served Memory section say that the operator's rule wins over a runtime prompt to save
+facts there, and what existing notes are still for (*Which memory instruction wins* in the link below).
 
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
 documented in [interface-api.md](interface-api.md#native-memory-reminders).
