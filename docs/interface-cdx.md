@@ -1984,8 +1984,10 @@ conversations; re-enable starts a clean boundary with no automatic replay.
 The worker, the host daemon and a headless reboot continuation start every engine
 through one launcher: own process group, private prompt file for Grok, no background
 upkeep inside the child, the native session looked up on disk before a resume, and on a
-stop SIGTERM with 20 seconds before the rest of the group is killed. Arguments,
-environment and prompt channel of each start are recorded in
+stop SIGTERM with 20 seconds before the rest of the group is killed. The last message
+of such a turn is its stored answer, so the launcher sets `CXX_AGENT_HEADLESS_TURN=1` and
+the wrapper's `Stop` hook (Claude, Kimi) then never keeps the turn open for waiting mail.
+Arguments, environment and prompt channel of each start are recorded in
 `wrappers/cxx/internal/agentbus/testdata/headless_launches.golden`.
 
 The answer and the terminal receipt of a finished run are written to
