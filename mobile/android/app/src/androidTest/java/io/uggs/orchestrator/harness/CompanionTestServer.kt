@@ -121,8 +121,9 @@ class CompanionTestServer(
     }
 
     /** A live `changed` frame (S1 hints optional). */
-    fun changed(scope: String, sessions: List<String>? = null) {
-        val hint = sessions?.joinToString(",", prefix = ""","sessions":[""", postfix = "]") { "\"$it\"" }.orEmpty()
+    fun changed(scope: String, sessions: List<String>? = null, chats: List<String>? = null) {
+        fun ids(name: String, ids: List<String>?) = ids?.joinToString(",", prefix = ""","$name":[""", postfix = "]") { "\"$it\"" }.orEmpty()
+        val hint = ids("sessions", sessions) + ids("chats", chats)
         Assert.assertTrue("live socket is open", live.get()?.send("""{"type":"changed","scopes":["$scope"]$hint}""") == true)
     }
 

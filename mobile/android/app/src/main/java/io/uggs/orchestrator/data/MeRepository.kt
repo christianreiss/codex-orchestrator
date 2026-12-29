@@ -102,10 +102,10 @@ class MeRepository(
     suspend fun patchDevice(patch: DevicePatch): ApiResult<JsonObject> = api.patch<DevicePatch, JsonObject>(Endpoints.DEVICE, patch)
 
     /**
-     * Registers [fcmToken] and, once per device and protocol, `push_protocol: 5`: protocol 2 gets `resolved`
+     * Registers [fcmToken] and, once per device and protocol, `push_protocol: 6`: protocol 2 gets `resolved`
      * pushes (S3), protocol 3 also `banked_reset` ones, protocol 4 also `account_login` ones, and
-     * protocol 5 lets agents call. An older server answers 400 `invalid_push_protocol`; the app then asks for 4, 3 and
-     * 2, and without that for nothing. The flag is set only once 5 is accepted.
+     * protocol 5 lets agents call, protocol 6 says that an answer of Iris Chat is ready. An older server answers 400
+     * `invalid_push_protocol`; the app then asks for 5 down to 2, and without that for nothing. The flag is set only once 6 is accepted.
      */
     suspend fun registerPush(deviceId: String, fcmToken: String?): ApiResult<JsonObject> {
         val key = PUSH_PROTOCOL_FLAG + PUSH_PROTOCOL + ":" + deviceId
@@ -130,7 +130,7 @@ class MeRepository(
     fun reset() { resource.reset(); healthState.value = SessionHealth.Unknown; firebaseSeen = false; lastFirebase = null }
 
     companion object {
-        const val PUSH_PROTOCOL = 5
+        const val PUSH_PROTOCOL = 6
         const val PUSH_PROTOCOL_FLAG = "push_protocol_sent:"
     }
 }

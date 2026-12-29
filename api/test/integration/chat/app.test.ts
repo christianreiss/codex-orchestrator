@@ -167,7 +167,7 @@ describe.skipIf(!handle)('Iris Chat in the app (isolated MySQL)', () => {
     held.shift()!();
     await vi.waitFor(() => expect(pushes).toHaveLength(1));
     // No word of the answer goes through Google.
-    expect(pushes[0]).toEqual({ kind: 'chat', conversation_id: alone, title: expect.any(String), body: 'Answer ready', device_id: phone.id });
+    expect(pushes[0]).toEqual({ kind: 'chat', notification_id: expect.any(String), conversation_id: alone, title: expect.any(String), event: 'answer', device_id: phone.id });
   });
 
   it('lets go of the stream and the microphone when the device is unpaired', async () => {

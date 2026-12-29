@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Held on the launcher icon: straight into a new conversation. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="new-chat" android:enabled="true" android:icon="@drawable/ic_notification_message" android:shortcutShortLabel="@string/ichat_new">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="io.uggs.orchestrator" android:targetClass="io.uggs.orchestrator.app.MainActivity" android:data="orchestrator://iris" />
+  </shortcut>
+</shortcuts>

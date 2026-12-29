@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.SessionGraph
+import io.uggs.orchestrator.chat.ChatNotifications
 import io.uggs.orchestrator.chat.data.ChatFileStore
 import io.uggs.orchestrator.chat.data.Message
 import io.uggs.orchestrator.navigation.AppNavigator
@@ -120,7 +122,8 @@ internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatList
     LaunchedEffect(message) { if (message != null) vm.reveal(message) }
     // Opened, or something arrived while somebody looks: the server is told.
     var resumed by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
+    val context = LocalContext.current
+    LifecycleResumeEffect(vm) { resumed = true; vm.id?.let { ChatNotifications.opened(context, it) }; onPauseOrDispose { resumed = false } }
     val unread = ui.thread?.detail?.conversation?.unread == true
     LaunchedEffect(resumed, unread) { if (resumed && unread) vm.seen() }
 

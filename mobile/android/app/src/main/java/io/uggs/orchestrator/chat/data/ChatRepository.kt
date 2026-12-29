@@ -126,6 +126,9 @@ class ChatRepository(
     /** Somebody has this conversation on the screen. */
     fun watched(id: String): Boolean = synchronized(watchers) { (watchers[id] ?: 0) > 0 }
 
+    /** A push says that something happened there; the live link may be down. */
+    fun changedElsewhere(id: String) { scope.launch { refreshList(RefreshReason.Live); if (watched(id)) load(id) } }
+
     private fun enter(id: String) {
         synchronized(watchers) { watchers[id] = (watchers[id] ?: 0) + 1; recent.remove(id); recent.addLast(id) }
         scope.launch { load(id) }

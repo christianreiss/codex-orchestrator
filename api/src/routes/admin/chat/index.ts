@@ -238,7 +238,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     return ok(await chat.push.state(user(req)));
   });
   app.post('/admin/chat/push/test', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
-    ok({ sent: await chat.push.notify(user(req), { title: `${PRODUCT_NAME} Chat`, body: 'Notifications work', conversation_id: '' }) }));
+    ok({ sent: await chat.push.notify(user(req), { title: `${PRODUCT_NAME} Chat`, body: 'Notifications work', event: 'answer', conversation_id: '' }) }));
 
   app.post('/admin/chat/conversations/:id/seen', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     await store.seen(user(req), id(req));

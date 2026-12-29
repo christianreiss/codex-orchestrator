@@ -19,6 +19,7 @@ import androidx.core.net.toUri
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.MainActivity
 import io.uggs.orchestrator.app.OrchestratorApp
+import io.uggs.orchestrator.chat.ChatNotifications
 import io.uggs.orchestrator.core.store.Connection
 import io.uggs.orchestrator.core.store.PrefsStore
 import io.uggs.orchestrator.data.UnreadLedger
@@ -97,6 +98,7 @@ object NotificationPresenter {
             // The device's own channel settings and "do not disturb" decide what a call may do, not the reply switch.
             is PushEvent.Call -> OrchestratorApp.from(context).graph.calls.ring(event.call)
             is PushEvent.CallEnded -> OrchestratorApp.from(context).graph.calls.over(event.callId, event.reason)
+            is PushEvent.Chat -> chat(env, journal, scope, event)
             is PushEvent.Reply -> reply(env, journal, scope, event, data.containsKey("event_cursor"))
             is PushEvent.Read -> if (env.ledger.observeSharedRead(connection, event.sessionId, event.cursor)) reconcile(env)
             is PushEvent.Room -> room(env, journal, scope, event)
@@ -143,6 +145,16 @@ object NotificationPresenter {
         if (VisibleConversation.isVisible(event.roomId) || !journal.repliesEnabled(scope) || !canPost(env, NotificationChannels.MESSAGES)) return
         postRoom(env, scope, event.push)
         reconcile(env)
+    }
+
+    /** An answer of Iris Chat: about the conversation, so it does not count as a message of an agent. */
+    private fun chat(env: Env, journal: PushJournal, scope: String, event: PushEvent.Chat) {
+        if (journal.seen(scope, event.notificationId)) return
+        journal.remember(scope, event.notificationId)
+        val chat = OrchestratorApp.from(env.context).graph.session.value?.chat
+        chat?.changedElsewhere(event.conversation)
+        if (chat?.watched(event.conversation) == true || !canPost(env, NotificationChannels.CHAT)) return
+        ChatNotifications.post(env.context, event)
     }
 
     private fun approval(env: Env, journal: PushJournal, scope: String, event: PushEvent.Approval) {

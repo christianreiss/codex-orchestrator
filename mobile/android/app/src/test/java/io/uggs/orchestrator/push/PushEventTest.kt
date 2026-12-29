@@ -135,4 +135,11 @@ class PushEventTest {
         // An occasion this app does not know is not shown.
         assertTrue(PushEvent.parse(data("banked_reset", "account_id" to "4", "occasion" to "later"), device) is PushEvent.Unknown)
     }
+
+    @Test fun anAnswerOfIrisChatNamesTheConversationAndNothingItSays() {
+        val data = mapOf("kind" to "chat", "device_id" to "d1", "notification_id" to "n1", "conversation_id" to "c1", "title" to "Einkauf", "event" to "research")
+        assertEquals(PushEvent.Chat("n1", "c1", "Einkauf", "research"), PushEvent.parse(data, "d1"))
+        assertEquals(PushEvent.Unknown("chat"), PushEvent.parse(data - "conversation_id", "d1"))
+        assertEquals(PushEvent.Unknown("chat"), PushEvent.parse(data, "another"))
+    }
 }

@@ -13,7 +13,7 @@ import io.uggs.orchestrator.core.store.PrefsStore
 
 /**
  * The channels: `calls` (an agent rings; high, with the ringtone), `needs_you` (questions, blockers, approvals; high),
- * `messages` (replies and rooms; high), `quota` (default) and `background` (the silent unread counter and
+ * `messages` (replies and rooms; high), `chat` (an answer of Iris Chat is ready; high), `quota` (default) and `background` (the silent unread counter and
  * background sending; min). On the first 1.0 start the six 0.x channels are deleted once (Android also
  * removes their notifications), so their per-channel settings do not linger; a flag records it.
  */
@@ -21,9 +21,10 @@ object NotificationChannels {
     const val CALLS = "calls"
     const val NEEDS_YOU = "needs_you"
     const val MESSAGES = "messages"
+    const val CHAT = "chat"
     const val QUOTA = "quota"
     const val BACKGROUND = "background"
-    val ALL = listOf(CALLS, NEEDS_YOU, MESSAGES, QUOTA, BACKGROUND)
+    val ALL = listOf(CALLS, NEEDS_YOU, MESSAGES, CHAT, QUOTA, BACKGROUND)
 
     /** The 0.10.2 channel ids (`PushService.kt`), deleted once. */
     val LEGACY = listOf("approvals", "agents", "agent-replies", "unread-replies", "quota-warnings", "rooms")
@@ -38,7 +39,7 @@ object NotificationChannels {
     @DrawableRes fun icon(channel: String): Int = when (channel) {
         CALLS -> R.drawable.ic_notification_call
         NEEDS_YOU -> R.drawable.ic_notification_shield
-        MESSAGES -> R.drawable.ic_notification_message
+        MESSAGES, CHAT -> R.drawable.ic_notification_message
         QUOTA -> R.drawable.ic_notification_gauge
         else -> R.drawable.ic_notification_app
     }
@@ -72,6 +73,10 @@ object NotificationChannels {
             description = context.getString(R.string.push_channel_messages_desc)
             // The launcher counts conversations through the one silent counter in `background` (and needs-you items).
             setShowBadge(false)
+        })
+        manager.createNotificationChannel(NotificationChannel(CHAT, context.getString(R.string.ichat_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = context.getString(R.string.ichat_channel_desc)
+            setShowBadge(true)
         })
         manager.createNotificationChannel(NotificationChannel(QUOTA, context.getString(R.string.push_channel_quota), NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = context.getString(R.string.push_channel_quota_desc)

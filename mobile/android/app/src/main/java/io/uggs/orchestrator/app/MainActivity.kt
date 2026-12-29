@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import io.uggs.orchestrator.chat.SharedToChat
 import io.uggs.orchestrator.navigation.AppRoot
 import io.uggs.orchestrator.navigation.DeepLink
 import io.uggs.orchestrator.navigation.DeepLinks
@@ -25,8 +26,8 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) link = DeepLinks.parse(intent?.dataString)
         val graph = OrchestratorApp.from(this).graph
+        if (savedInstanceState == null) { link = DeepLinks.parse(intent?.dataString); SharedToChat.of(intent)?.let { graph.shared.value = it } }
         setContent { AppRoot(graph, link) { link = null } }
     }
 
@@ -34,5 +35,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         DeepLinks.parse(intent.dataString)?.let { link = it }
+        SharedToChat.of(intent)?.let { OrchestratorApp.from(this).graph.shared.value = it }
     }
 }

@@ -4,7 +4,7 @@
     <string name="ichat_nav">Chat</string>
     <string name="ichat_new">New chat</string>
     <string name="ichat_you">You</string>
-    <string name="ichat_list_open">Conversations</string>
+    <string name="ichat_list_open">Your chats</string>
     <string name="ichat_search">Search chats</string>
     <string name="ichat_search_none">Nothing found for “%1$s”.</string>
     <string name="ichat_found">In messages</string>
@@ -13,8 +13,8 @@
     <string name="ichat_today">Today</string>
     <string name="ichat_earlier">Earlier</string>
     <string name="ichat_list_more">Show more</string>
-    <string name="ichat_list_none">Your conversations appear here.</string>
-    <string name="ichat_list_failed">Couldn\'t load your conversations</string>
+    <string name="ichat_list_none">Your chats appear here.</string>
+    <string name="ichat_list_failed">Couldn\'t load your chats</string>
     <string name="ichat_archived">Archived</string>
     <string name="ichat_archived_none">Nothing is archived.</string>
     <string name="ichat_archived_leave">Back to your chats</string>
@@ -37,7 +37,7 @@
     <string name="ichat_move_none">There is no project yet.</string>
     <string name="ichat_move_nowhere">No project</string>
     <string name="ichat_delete">Delete</string>
-    <string name="ichat_delete_title">Delete this conversation?</string>
+    <string name="ichat_delete_title">Delete this chat?</string>
     <string name="ichat_delete_body">“%1$s” goes with its messages and files. This cannot be undone.</string>
     <string name="ichat_menu">Chat actions</string>
     <string name="ichat_files">Documents and files</string>
@@ -65,8 +65,8 @@
     <string name="ichat_web_search_hint">Answers may look things up</string>
     <string name="ichat_research">Research</string>
     <string name="ichat_research_hint">Several searches and a report, takes minutes</string>
-    <string name="ichat_fleet_admin">Fleet admin</string>
-    <string name="ichat_fleet_admin_hint">This chat reads and changes your fleet. Every change waits for your tap.</string>
+    <string name="ichat_fleet_admin">Administration</string>
+    <string name="ichat_fleet_admin_hint">This chat reads and changes hosts, accounts and agents. Every change waits for your tap.</string>
     <string name="ichat_temporary">Temporary chat</string>
     <string name="ichat_temporary_hint">Not listed, searched or remembered, and deleted after 24 hours unless you keep it</string>
     <string name="ichat_temporary_until">Temporary chat, deleted %1$s.</string>
@@ -149,7 +149,7 @@
     <string name="ichat_details_time">Time</string>
     <string name="ichat_details_in">Tokens in</string>
     <string name="ichat_details_out">Tokens out</string>
-    <string name="ichat_details_cached">From cache</string>
+    <string name="ichat_details_cached">Of it known before</string>
     <string name="ichat_end_stopped">You stopped this answer.</string>
     <string name="ichat_end_interrupted">This answer was interrupted before it finished.</string>
     <string name="ichat_end_usage_limit">The account reached its usage limit.</string>
@@ -179,11 +179,11 @@
     <string name="ichat_reason_other">The chat cannot answer right now.</string>
     <string name="ichat_reconnecting">Picking up the answer again…</string>
     <string name="ichat_waiting_for">Waiting for %1$s. The answer appears here by itself.</string>
-    <string name="ichat_status_failed">Couldn\'t load the chat</string>
-    <string name="ichat_conversation_failed">Couldn\'t load this conversation</string>
+    <string name="ichat_status_failed">Couldn\'t reach the chat</string>
+    <string name="ichat_conversation_failed">Couldn\'t load this chat</string>
     <string name="ichat_off_title">The chat is off</string>
     <string name="ichat_off_body">An owner or admin can turn it on in the console.</string>
-    <string name="ichat_missing_title">This conversation does not exist</string>
+    <string name="ichat_missing_title">This chat does not exist</string>
     <string name="ichat_missing_body">It may have been deleted.</string>
     <string name="ichat_to_end">To the newest</string>
     <string name="ichat_file_image">Picture</string>
@@ -203,4 +203,12 @@
     <plurals name="ichat_programs_ran"><item quantity="one">Ran %1$d program</item><item quantity="other">Ran %1$d programs</item></plurals>
     <plurals name="ichat_research_done"><item quantity="one">Done, %1$d source</item><item quantity="other">Done, %1$d sources</item></plurals>
     <plurals name="ichat_research_searching"><item quantity="one">Searching, %1$d page read</item><item quantity="other">Searching, %1$d pages read</item></plurals>
+    <string name="ichat_channel">Iris Chat</string>
+    <string name="ichat_channel_desc">An answer is ready and nobody was looking</string>
+    <string name="ichat_ready">Answer ready</string>
+    <string name="ichat_ready_research">Research finished</string>
+    <string name="ichat_ready_failed">Could not be finished</string>
+    <string name="ichat_ready_agent">An agent wrote</string>
+    <string name="ichat_share_off">Iris Chat is not available here</string>
+    <string name="ichat_share_partly">Not everything could be added</string>
 </resources>

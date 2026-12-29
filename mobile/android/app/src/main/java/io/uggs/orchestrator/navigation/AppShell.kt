@@ -3,6 +3,7 @@ package io.uggs.orchestrator.navigation
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -25,6 +26,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +50,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.chat.data.FileRef
@@ -78,6 +81,8 @@ import io.uggs.orchestrator.ui.components.LocalShellChrome
 import io.uggs.orchestrator.ui.components.ShellChrome
 import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.rememberAnimationsEnabled
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 /**
@@ -138,6 +143,16 @@ private fun ShellContent(
             navigator.open(link)
             onLinkHandled()
         }
+    }
+
+    // Something shared from another app opens a new conversation with it; without the chat it is let go with a word.
+    val shared by app.shared.collectAsState()
+    LaunchedEffect(shared) {
+        val taken = shared ?: return@LaunchedEffect
+        app.shared.value = null
+        if (!routeAllowed(ChatRoute(), currentMe)) { Toast.makeText(context, R.string.ichat_share_off, Toast.LENGTH_LONG).show(); return@LaunchedEffect }
+        navigator.openChat()
+        app.scope.launch(Dispatchers.Main) { if (!taken.into(context, session)) Toast.makeText(context, R.string.ichat_share_partly, Toast.LENGTH_LONG).show() }
     }
 
     val entry by nav.currentBackStackEntryAsState()

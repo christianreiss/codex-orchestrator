@@ -43,7 +43,7 @@ import { ChatResearch, RESEARCH_SECONDS, ResearchFailed, type ResearchState } fr
 import { ChatRunner, type TurnRequest } from './runner.js';
 import { ChatSandbox } from './sandbox.js';
 import { ChatPhones } from './phones.js';
-import { ChatPush } from './push.js';
+import { ChatPush, type NoticeEvent } from './push.js';
 import { SideTurnError, SideTurns } from './side.js';
 import { ChatStore, type ChatRun, type StoredMessage } from './store.js';
 import { ChatTasks } from './tasks.js';
@@ -67,6 +67,8 @@ const MESSAGES: Record<string, string> = {
   busy: 'Too many answers are being written right now. Try again in a moment.',
   no_account: 'No provider account is available right now.',
 };
+
+const NOTICES: Record<NoticeEvent, string> = { answer: 'Answer ready', research: 'Research finished', failed: 'Could not be finished', agent: 'An agent wrote' };
 
 interface Turn {
   error: TurnError | null;
@@ -232,7 +234,7 @@ export class ChatService {
       if (placed) {
         this.changed({ conversationId: id, userId: placed.userId });
         // The answer to it tells the user; without one this does.
-        if (!this.store.runs().some((run) => run.conversationId === id)) void this.tell(placed.userId, id, 'An agent wrote');
+        if (!this.store.runs().some((run) => run.conversationId === id)) void this.tell(placed.userId, id, 'agent');
       }
     } else if (kind === 'ended') await this.agents.finished(id);
     else if (kind === 'card') {
@@ -453,16 +455,16 @@ export class ChatService {
     if (await this.store.finish(run, { status, ...result })) {
       const message = await this.store.message(run.userId, run.id);
       live.finish(message);
-      if (!watched && (status === 'complete' || status === 'failed')) void this.tell(run.userId, run.conversationId, status === 'failed' ? 'Could not be finished' : run.mode === 'research' ? 'Research finished' : 'Answer ready');
+      if (!watched && (status === 'complete' || status === 'failed')) void this.tell(run.userId, run.conversationId, status === 'failed' ? 'failed' : run.mode === 'research' ? 'research' : 'answer');
     }
     this.live.retire(run.id);
     this.changed(run);
   }
   /** To the user's own browsers and phones, when nobody was looking. Only the title: it shows on a locked screen. */
-  private async tell(userId: number, conversationId: string, body: string): Promise<void> {
+  private async tell(userId: number, conversationId: string, event: NoticeEvent): Promise<void> {
     try {
       if (this.store.isTemporary(conversationId)) return;
-      const notice = { title: (await this.store.head(userId, conversationId)).title, body, conversation_id: conversationId };
+      const notice = { title: (await this.store.head(userId, conversationId)).title, body: NOTICES[event], event, conversation_id: conversationId };
       await Promise.all([this.push.notify(userId, notice), this.phones.notify(userId, notice)]);
     } catch (error) {
       this.log.warn({ err: error }, 'chat notification failed'); // The conversation is gone.

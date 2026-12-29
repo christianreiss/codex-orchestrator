@@ -41,6 +41,16 @@
     <!-- The 0.x component name stays the launcher entry, so home-screen icons survive the upgrade. -->
     <activity-alias android:name=".MainActivity" android:targetActivity=".app.MainActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+    </activity-alias>
+    <!-- "Share" of other apps: text, links and files become the draft of a new conversation (chat/SharedToChat.kt). -->
+    <activity-alias android:name=".ShareToChat" android:targetActivity=".app.MainActivity" android:exported="true" android:label="@string/ichat_channel">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <action android:name="android.intent.action.SEND_MULTIPLE" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="*/*" />
+      </intent-filter>
     </activity-alias>
     <activity android:name=".call.CallActivity" android:exported="false" android:launchMode="singleInstance" android:excludeFromRecents="true" android:taskAffinity="io.uggs.orchestrator.call" android:theme="@style/AppTheme" android:screenOrientation="unspecified" tools:ignore="DiscouragedApi" />
     <service android:name=".call.CallService" android:exported="false" android:foregroundServiceType="phoneCall|microphone" />

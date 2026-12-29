@@ -1243,15 +1243,16 @@ QR/exchange request payloads stay compatible.
 
 ## Android companion
 
-The app (1.1.1) is built on Companion API 2 (`/me.companion_api >= 2`; older servers
+The app is built on Companion API 2 (`/me.companion_api >= 2`; older servers
 get "Server update needed") and has the console's pages, in the console's order and look:
 **Overview** (what needs you with its answers, usage per engine, who works now, the
 counts), **Agents** (agents and rooms in one list with search and filter, and the chats),
 **Accounts** (every Codex, Claude, Grok and Kimi account from `/companion/v1/accounts` by
 engine, with the console's codes; needs `admin.read` + `auth.read_metadata`), **Hosts**
-(state, access windows, the agents of a host) and **Settings**. Projects, workflows and
+(state, access windows, the agents of a host) and **Settings**; from 1.3.0 also **Chat**, the
+whole of Iris Chat over `/companion/v1/chat`. Projects, workflows and
 administration are on the console only. Every own message shows the server-derived
-delivery state, and notifications use four channels. Pairing uses a QR code from
+delivery state, and notifications use a channel per kind. Pairing uses a QR code from
 My account → Companion devices and revocable device credentials bound to existing
 administrator permissions; FCM delivers notifications. Starts and later native
 resumptions share one durable Portal conversation. Agent-authored summaries (one

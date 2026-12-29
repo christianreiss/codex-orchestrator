@@ -6,6 +6,8 @@ import io.uggs.orchestrator.call.CallController
 import io.uggs.orchestrator.call.CallPlatform
 import io.uggs.orchestrator.call.CallSound
 import io.uggs.orchestrator.call.DeviceCallSound
+import io.uggs.orchestrator.chat.ChatNotifications
+import io.uggs.orchestrator.chat.SharedToChat
 import io.uggs.orchestrator.core.live.ConnectivityNetworkMonitor
 import io.uggs.orchestrator.core.live.NetworkMonitor
 import io.uggs.orchestrator.core.network.HttpClientFactory
@@ -35,24 +37,24 @@ import io.uggs.orchestrator.data.dictation.MediaAudioRecorder
 import io.uggs.orchestrator.data.outbox.OutboxScheduler
 import io.uggs.orchestrator.push.NotificationPresenter
 import io.uggs.orchestrator.push.PushJournal
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
-import java.io.File
 
 /**
  * The process graph (manual DI), built once in `OrchestratorApp.onCreate`. It owns process
@@ -234,7 +236,11 @@ class AppGraph(
         runCatching { graph.wipe() }
         (SESSION_FILES + SessionFiles.OUTBOX).forEach { File(app.noBackupFilesDir, it).delete() }
         wipeDeviceCaches(app.cacheDir, NotificationPresenter.journal(app))
+        ChatNotifications.clear(app)
     }
+
+    /** What another app shared to Iris Chat, until the shell has taken it. */
+    val shared = MutableStateFlow<SharedToChat?>(null)
 
     companion object {
         /** Swapped by instrumentation tests (MockWebServer + okhttp-tls) before the graph is created. */

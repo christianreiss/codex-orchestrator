@@ -48,9 +48,12 @@ export function vapid(endpoint: string, secret: string, now = Date.now()): strin
   return `vapid t=${claim}.${b64(sign('sha256', Buffer.from(claim), { key, dsaEncoding: 'ieee-p1363' }))}, k=${b64(point)}`;
 }
 
+/** What a notification is about; the words of it are the reader's. */
+export type NoticeEvent = 'answer' | 'research' | 'failed' | 'agent';
 export interface Notice {
   title: string;
   body: string;
+  event: NoticeEvent;
   conversation_id: string;
 }
 

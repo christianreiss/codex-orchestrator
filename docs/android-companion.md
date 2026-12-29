@@ -2,7 +2,7 @@
 
 The current contract of the native Android app (`mobile/android`, package `io.uggs.orchestrator`) from
 **app 1.1.0** (`versionCode` 110). The app has the pages of the web console in the console's order: Overview, Agents,
-Accounts, Hosts and Settings. It opens on Overview, where what needs you stands on top with its answers. Projects,
+Accounts, Hosts and Settings, and from 1.3.0 [Iris Chat](#iris-chat). It opens on Overview, where what needs you stands on top with its answers. Projects,
 workflows and administration are on the console only. The visual standard is [`android-design.md`](android-design.md). The server routes are in
 [`interface-api.md` → Companion API 2](interface-api.md#companion-api-2-app-10).
 
@@ -30,14 +30,17 @@ destination only when the device has its capability:
 |---|---|---|---|
 | **Overview** | what needs you, usage, who works now, the counts | none; each part appears with its own capability | none |
 | **Agents** | chats with agents and rooms in one list | `agent_portal.read` or `agent_messaging.read` | agents waiting for an answer this device may give, failed sends, starts with an unknown outcome |
+| **Chat** | [Iris Chat](#iris-chat): conversations with a model | `chat.use`, `/me.chat_protocol` ≥ 1 and `/me.chat` (the module is on) | conversations with something new |
 | **Accounts** | the accounts of each engine with their limits | `admin.read` + `auth.read_metadata` | how many accounts need a sign-in; a red "!" when an engine has no usable account |
 | **Hosts** | the machines, their access and agents | `admin.read` | hosts that need you: a waiting access request, a host not installed yet |
 | **Settings** | who is signed in, notifications, appearance, this device | none | "!" while notifications are blocked on the device |
 
+- The bar holds five entries. Where the chat makes six, Settings leaves the bar and is the gear at the top of Overview, with
+  the mark its entry would have. The rail holds all six.
 - A route the device may not open shows "Not available for this device", never another screen.
 - At ≥ 840 dp Overview has two columns, the list of Agents sits beside the open chat, and the list of hosts beside the
   host's page.
-- **Deep links** (`orchestrator://`): `overview`, `inbox` (Agents), `chat/<key>`, `approval/<id>`,
+- **Deep links** (`orchestrator://`): `overview`, `inbox` (Agents), `chat/<key>`, `iris[/<conversation>]` (Iris Chat), `approval/<id>`,
   `quotas[/<engine>[/<account>]]` (Accounts), `hosts[/<id>]`, `settings`, `search?q=`, `start?host=`. Notifications use the
   same links. The names of 1.0 stay valid.
 
@@ -194,6 +197,36 @@ Rooms show an aggregate under the latest own message ("2 of 3 answered · 1 work
 member: Not reached (offline), Queued, Delivering, Delivered, Working, Answered, No answer, Expired, Failed.
 Daemon conversations map `remote_status`: `queued` → "Waking agent…", `running` → Working, idle after a
 reply → Replied, `failed` → failed.
+
+## Iris Chat
+
+What the console has at `/admin/chat` ([`chat.md`](chat.md)), for a phone: `chat/` in the app, `/companion/v1/chat` on the
+server. It is one and the same chat: a conversation begun on one side goes on at the other.
+
+- **A new conversation** is what the destination opens: a greeting, the field, nothing else. The list slides in from the left
+  (the button at the top or a swipe) and stands beside the page at ≥ 840 dp: search through titles and messages, New chat,
+  projects, then pinned, today and earlier. A long press on a row, or its three dots: rename, pin, move, archive, delete.
+- **The field** has a plus (photos, camera, files; web search, research, fleet admin, and for a new conversation a temporary
+  one), the model with its effort, the microphone, and Send, which is Stop while an answer runs and Talk while the field is
+  empty. Only what is not the rule shows itself beside the plus: research and fleet admin, each off with a tap.
+- **Answers arrive live** (`GET /chat/runs/{id}/events`) and are picked up after the last event when the connection was lost.
+  A stream is held only while the conversation is on the screen; then nobody is told by push. The list follows the answer
+  while the reader is at its end.
+- **Everything the model did** stands in the answer as on the console: thinking, searches with sources, tools and programs as
+  quiet lines that open, research with its questions, files and documents as cards. A card that wants something done waits
+  for a tap; a dangerous change wants its name typed. The server decides, also when somebody was faster elsewhere.
+- **Edit** puts a question back into the field and asks it anew, which makes a second branch; the arrows under a message
+  switch between them. **Ask again** answers anew, with the same model or another one.
+- **Sending is safe to repeat:** the ids of a message are made once, so a send whose answer was lost goes again under them.
+- **Without network** the list and the last conversations are readable (encrypted, up to 20; never a temporary one), and what
+  was typed survives a restart. Files that were not sent do not: the server drops them.
+- **"Share" of other apps** offers Iris Chat: text, links and files become the draft of a new conversation. Nothing is sent by
+  itself. Holding the launcher icon offers "New chat".
+- **Push** (`kind: "chat"`, protocol 6, channel "Iris Chat"): an answer or a research is ready, could not be finished, or an
+  agent wrote, and nobody was looking. It names the conversation, never a word of the answer, and on a locked screen not even
+  that. It goes when the conversation is opened.
+- **On the console only:** importing the chats of claude.ai or ChatGPT, sharing a project with agents, the module's switches.
+  Formulas are shown as they were written, not set.
 
 ## Calls
 
@@ -414,7 +447,8 @@ unknown ones.
   `push_protocol`, `resolved_push_protocol`, the view flags `accounts_protocol`, `delivery_protocol`,
   `rooms_live_protocol`, `hosts_fleet_protocol`, `room_send_timing_protocol` (gates the room composer's "Deliver during the current turn"), and the 0.x flags it still reads (`read_sync_protocol`,
   `room_delta_protocol`, `search_protocol`, `portal_queue_protocol`, `feedback_protocol`, …).
-- `PATCH /device`: `fcm_token`, `notifications`, `push_protocol: 5`, `visible_session_id`.
+- `PATCH /device`: `fcm_token`, `notifications`, `push_protocol: 6`, `visible_session_id`.
+- Iris Chat: `/chat/…`, the console's chat routes for the device (`docs/interface-api.md`).
 - `/calls/current`, `/calls/:id/decline` and the socket `/calls/:id/audio`, with `/me.calls_protocol: 1`.
 - `GET /agents`: per agent `liveness`, `needs_operator` (`kind`, `summary`, `prompt_id`, `answer_mode`,
   `choices`, `severity`, `since`), `active_turn_started_at`, `last_operator_message` with its `delivery`
@@ -556,6 +590,8 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.3.0 (2026-12-29) brings Iris Chat: conversations with a model, by typing or by voice, with files, documents, projects and
+  scheduled tasks; push protocol 6; "Share" of other apps; Settings moves to a gear on Overview on phones with the chat.
 - 1.2.0 (2026-12-29) lets agents call: ringing, a page to talk on, push protocol 5.
 - 1.1.5 (2026-12-29) shows on every account when its limits come back: a ring that fills until the reset, and the time left.
 - 1.1.4 (2026-12-29) notifies about a sign-in that Iris could not repair.

@@ -14,6 +14,7 @@ Fleet plan: `iris-chat`. This document describes the whole chat. The module swit
 
 | Part | Where | Job |
 | --- | --- | --- |
+| App | `mobile/android`, `chat/`; `/companion/v1/chat` | The same chat on a phone ([android-companion.md](android-companion.md#iris-chat)) |
 | Page | `frontend/src/routes/(chat)/chat/`, `/admin/chat`; `/chat` redirects there | Conversations, live answers, picker, memory. It stands in the console's `AppShell` and registers its list there (`shellLayout.side`) |
 | Service | `api/src/services/chat/`, `api/src/routes/admin/chat/` | Conversations, runs, accounts, live stream; runs in the control-plane owner |
 | Tools | `POST /internal/chat/mcp` on the API | The only MCP server a chat turn sees |
@@ -224,7 +225,8 @@ access or with the module switched off waits.
 and nobody watches it. They carry the title of the conversation, the kind of event and
 its address, never text of an answer. Only the push services of browser vendors are
 accepted as targets. The server's key pair is made at first use and kept sealed; an
-address that is gone is forgotten.
+address that is gone is forgotten. The user's phones hear of the same events through the app's
+own push (`services/chat/phones.ts`), with a word for the event instead of a sentence.
 
 ## Speaking
 
@@ -472,6 +474,9 @@ unused for 30 days are removed by the runner itself.
 
 ## Console API
 
+The app has most of these under `/companion/v1/chat`, with a paired device in place of the session
+(`routes/companion/chat.ts` lists them); the handlers are the same.
+
 All under `/admin/chat`, all need `chat.use`, all scoped to the caller. Answers use
 the standard envelope. While the module is off, everything except `status` answers
 503 `chat_disabled`.
@@ -659,7 +664,8 @@ beginning, so a reload in the middle of an answer loses nothing.
 The title of a new conversation arrives through the ordinary list: the server
 publishes `chat.changed` with `{conversation_id, user_id}` and no content. The same event
 announces an agent message, the automatic answer after it (then `run` is set) and a card
-that changed. A change of
+that changed. The app hears of it as the scope `chat` of `/companion/v1/ws`, only the devices of that
+user, with the ids in `chats`. A change of
 the module switch is `chat.module`.
 
 ### Cards

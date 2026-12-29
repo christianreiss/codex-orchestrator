@@ -4,7 +4,7 @@
     <string name="ichat_nav">Chat</string>
     <string name="ichat_new">Neuer Chat</string>
     <string name="ichat_you">Du</string>
-    <string name="ichat_list_open">Gespräche</string>
+    <string name="ichat_list_open">Deine Chats</string>
     <string name="ichat_search">Chats durchsuchen</string>
     <string name="ichat_search_none">Nichts gefunden zu „%1$s“.</string>
     <string name="ichat_found">In Nachrichten</string>
@@ -13,8 +13,8 @@
     <string name="ichat_today">Heute</string>
     <string name="ichat_earlier">Früher</string>
     <string name="ichat_list_more">Mehr anzeigen</string>
-    <string name="ichat_list_none">Hier erscheinen deine Gespräche.</string>
-    <string name="ichat_list_failed">Gespräche konnten nicht geladen werden</string>
+    <string name="ichat_list_none">Hier erscheinen deine Chats.</string>
+    <string name="ichat_list_failed">Chats konnten nicht geladen werden</string>
     <string name="ichat_archived">Archiv</string>
     <string name="ichat_archived_none">Nichts im Archiv.</string>
     <string name="ichat_archived_leave">Zurück zu den Chats</string>
@@ -37,7 +37,7 @@
     <string name="ichat_move_none">Es gibt noch kein Projekt.</string>
     <string name="ichat_move_nowhere">Kein Projekt</string>
     <string name="ichat_delete">Löschen</string>
-    <string name="ichat_delete_title">Gespräch löschen?</string>
+    <string name="ichat_delete_title">Chat löschen?</string>
     <string name="ichat_delete_body">„%1$s“ wird mit Nachrichten und Dateien gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="ichat_menu">Chat-Aktionen</string>
     <string name="ichat_files">Dokumente und Dateien</string>
@@ -65,8 +65,8 @@
     <string name="ichat_web_search_hint">Antworten dürfen nachschlagen</string>
     <string name="ichat_research">Recherche</string>
     <string name="ichat_research_hint">Mehrere Suchen und ein Bericht, dauert Minuten</string>
-    <string name="ichat_fleet_admin">Flottenverwaltung</string>
-    <string name="ichat_fleet_admin_hint">Dieser Chat liest und ändert deine Flotte. Jede Änderung wartet auf dein Okay.</string>
+    <string name="ichat_fleet_admin">Verwaltung</string>
+    <string name="ichat_fleet_admin_hint">Dieser Chat liest und ändert Hosts, Konten und Agenten. Jede Änderung wartet auf dein Okay.</string>
     <string name="ichat_temporary">Temporärer Chat</string>
     <string name="ichat_temporary_hint">Wird nicht gelistet, durchsucht oder gemerkt und nach 24 Stunden gelöscht, wenn du ihn nicht behältst</string>
     <string name="ichat_temporary_until">Temporärer Chat, wird gelöscht: %1$s.</string>
@@ -149,7 +149,7 @@
     <string name="ichat_details_time">Zeit</string>
     <string name="ichat_details_in">Token gelesen</string>
     <string name="ichat_details_out">Token geschrieben</string>
-    <string name="ichat_details_cached">Aus dem Cache</string>
+    <string name="ichat_details_cached">Davon schon bekannt</string>
     <string name="ichat_end_stopped">Du hast diese Antwort angehalten.</string>
     <string name="ichat_end_interrupted">Diese Antwort wurde unterbrochen.</string>
     <string name="ichat_end_usage_limit">Das Konto hat sein Limit erreicht.</string>
@@ -179,11 +179,11 @@
     <string name="ichat_reason_other">Der Chat kann gerade nicht antworten.</string>
     <string name="ichat_reconnecting">Verbindet sich neu mit der Antwort …</string>
     <string name="ichat_waiting_for">Wartet auf %1$s. Die Antwort erscheint hier von selbst.</string>
-    <string name="ichat_status_failed">Chat konnte nicht geladen werden</string>
-    <string name="ichat_conversation_failed">Gespräch konnte nicht geladen werden</string>
+    <string name="ichat_status_failed">Der Chat ist nicht erreichbar</string>
+    <string name="ichat_conversation_failed">Chat konnte nicht geladen werden</string>
     <string name="ichat_off_title">Der Chat ist aus</string>
     <string name="ichat_off_body">In der Konsole kann ihn ein Owner oder Admin einschalten.</string>
-    <string name="ichat_missing_title">Dieses Gespräch gibt es nicht</string>
+    <string name="ichat_missing_title">Diesen Chat gibt es nicht</string>
     <string name="ichat_missing_body">Vielleicht wurde es gelöscht.</string>
     <string name="ichat_to_end">Zum Neuesten</string>
     <string name="ichat_file_image">Bild</string>
@@ -203,4 +203,12 @@
     <plurals name="ichat_programs_ran"><item quantity="one">%1$d Programm ausgeführt</item><item quantity="other">%1$d Programme ausgeführt</item></plurals>
     <plurals name="ichat_research_done"><item quantity="one">Fertig, %1$d Quelle</item><item quantity="other">Fertig, %1$d Quellen</item></plurals>
     <plurals name="ichat_research_searching"><item quantity="one">Sucht, %1$d Seite gelesen</item><item quantity="other">Sucht, %1$d Seiten gelesen</item></plurals>
+    <string name="ichat_channel">Iris Chat</string>
+    <string name="ichat_channel_desc">Eine Antwort ist fertig und niemand hat hingeschaut</string>
+    <string name="ichat_ready">Antwort fertig</string>
+    <string name="ichat_ready_research">Recherche fertig</string>
+    <string name="ichat_ready_failed">Konnte nicht beendet werden</string>
+    <string name="ichat_ready_agent">Ein Agent hat geschrieben</string>
+    <string name="ichat_share_off">Iris Chat gibt es hier nicht</string>
+    <string name="ichat_share_partly">Nicht alles konnte übernommen werden</string>
 </resources>

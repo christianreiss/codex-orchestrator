@@ -51,6 +51,21 @@ class AppNavigationTest {
         assertTrue("every link host is registered", DeepLinks.HOSTS.containsAll(listOf("chat", "approval", "quotas", "hosts", "inbox", "settings", "search", "start")))
     }
 
+    @Test fun irisChatHasLinksOfItsOwnAndAPlaceInTheMiddle() {
+        assertEquals(DeepLink.Route(ChatRoute()), DeepLinks.parse("orchestrator://iris"))
+        assertEquals(DeepLink.Route(ChatConversationRoute("3f1c")), DeepLinks.parse(DeepLinks.iris("3f1c")))
+        assertNull(DeepLinks.parse("orchestrator://iris/a/b"))
+        val chatting = operator.copy(capabilities = operator.capabilities + Capability.CHAT, chatProtocol = 1, chat = true)
+        val all = Destination.allowed(chatting)
+        assertEquals(listOf(Destination.Overview, Destination.Inbox, Destination.Chat, Destination.Quotas, Destination.Hosts, Destination.Settings), all)
+        assertEquals("the bar holds five, Settings is the gear on Overview", all - Destination.Settings, Destination.inBar(all))
+        assertEquals("with room it stays", Destination.allowed(operator), Destination.inBar(Destination.allowed(operator)))
+        for (without in listOf(chatting.copy(chat = false), chatting.copy(chatProtocol = 0), chatting.copy(capabilities = operator.capabilities))) {
+            assertFalse(Destination.Chat in Destination.allowed(without))
+            for (route in listOf(ChatRoute(), ChatConversationRoute("a"), ChatProjectRoute("a"), ChatTasksRoute, ChatSettingsRoute, ChatDocumentRoute("a", "b"))) assertFalse(routeAllowed(route, without))
+        }
+    }
+
     @Test fun destinationsFollowTheCapabilities() {
         assertEquals("the console's order", listOf(Destination.Overview, Destination.Inbox, Destination.Quotas, Destination.Hosts, Destination.Settings), Destination.allowed(operator))
         // Overview and Settings are always there; what this device may not read has no place between them.

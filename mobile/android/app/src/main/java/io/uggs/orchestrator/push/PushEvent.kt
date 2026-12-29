@@ -140,6 +140,9 @@ sealed interface PushEvent {
     /** That call is over, or another device took it: stop ringing. */
     data class CallEnded(override val notificationId: String, val callId: String, val reason: String?) : PushEvent
 
+    /** An answer of Iris Chat is ready while nobody looked (protocol 6). [event] is `answer`, `research`, `failed` or `agent`; no word of it comes along. */
+    data class Chat(override val notificationId: String, val conversation: String, val title: String?, val event: String) : PushEvent
+
     /** Anything this app does not know or cannot read. Posts nothing. */
     data class Unknown(val kind: String?) : PushEvent {
         override val notificationId: String? get() = null
@@ -172,6 +175,7 @@ sealed interface PushEvent {
                 "resolved" -> resolved(id, data)
                 "call" -> call(id, data)
                 "call_ended" -> data.field("call_id", 64)?.let { CallEnded(id, it, data.field("reason", 40)) }
+                "chat" -> data.field("conversation_id", 64)?.let { Chat(id, it, data.field("title", 200), data.field("event", 20) ?: "answer") }
                 else -> null
             } ?: Unknown(kind)
         }

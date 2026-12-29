@@ -1,4 +1,5 @@
 /** The user's phones, told about an answer like their browsers (push.ts): the title, the kind of event, never text. */
+import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RouteContext } from '../../routes/index.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
@@ -22,7 +23,7 @@ export class ChatPhones {
       const snapshot = ownerRuntimeFor(this.ctx.db).state.snapshot();
       const phones = snapshot.table('companionDevices').by('userId', userId)
         .filter((row) => Number(row.pushProtocol ?? 1) >= CHAT_PUSH_PROTOCOL && pushDevice(snapshot, row.id));
-      return await this.push.send(phones, () => ({ kind: 'chat', conversation_id: notice.conversation_id, title: notice.title.slice(0, 200), body: notice.body }), KEEP_SECONDS);
+      return await this.push.send(phones, () => ({ kind: 'chat', notification_id: randomUUID(), conversation_id: notice.conversation_id, title: notice.title.slice(0, 200), event: notice.event }), KEEP_SECONDS);
     } catch (error) {
       this.log.warn({ err: error }, 'chat notification to a phone failed');
       return 0;

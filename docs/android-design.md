@@ -45,6 +45,8 @@ One word per thing, in every user-visible string of both locales. German uses th
 | Usage · Working now · At a glance | Verbrauch · Arbeitet gerade · Auf einen Blick | the parts of Overview (the console's "Fleet" is "At a glance" here, see the banned words) |
 | Working · Ready · Recent | Arbeitet · Bereit · Zuletzt | the sections of Agents: agents mid-turn; agents that can take a message now (also busy ones, whose word says so, and sleeping ones, which wake on the next message); Recent holds what is offline or over, folded until it is opened or searched |
 | chat, chats | der Chat, die Chats | one conversation with an agent or in a room |
+| Chat (destination); New chat | Chat; Neuer Chat | Iris Chat: chats with a model. In its own pages "chat" means these; the ones with agents are under Agents |
+| Administration | Verwaltung | what the console calls "Fleet admin" in Iris Chat (a banned word here) |
 | room; Close room; This room is closed; Closed | Raum; Raum schließen; Dieser Raum ist geschlossen; Geschlossen | a multi-agent room and its end |
 | turn; Deliver during the current turn; · now | Turn; Noch im laufenden Turn zustellen; · sofort | one agent turn, and a room question shown to a busy agent at its next step instead of after that turn (`chat_deliver_now`, recipients menu, only with `room_send_timing_protocol`) |
 | All messages · When I'm asked or mentioned · Off | Alle Nachrichten · Wenn ich gefragt oder erwähnt werde · Aus | the three room notification modes (one string set, `inbox_mode_*`) |
@@ -237,6 +239,9 @@ The parts of each page, top to bottom, as on the console:
 | Overview | one sentence (what needs you, or that nothing does) · Needs you with its buttons · Usage per engine: both windows, next reset, pace · Working now, the longest running first · At a glance: hosts, agents, usable accounts |
 | Agents | search and filter · Needs you · Working · Ready · Recent (folded) |
 | A chat | bar with face, name and what it does now, info button, menu · timeline · the open question above the field · the field |
+| A new chat | the button of the list · a greeting, one line for a project or a temporary chat · the field with plus, model, microphone and Talk |
+| A conversation of Iris Chat | the button of the list, title, New chat, menu · question at the right, answer over the whole width with what the model did as quiet lines · one status line only when something is not as usual · the field |
+| The list of Iris Chat | search · New chat · projects · pinned, today, earlier · at its foot Scheduled, Archived, Chat settings |
 | Accounts | all engines in one list · per account its name, one large percentage (its fuller window), one 10 dp bar, what it does · an account's sheet with drain and pause as buttons |
 | A call | face, name, one line with what the agent does and the time · the reason · the sentence being said and one's own · Mute and Speaker, below them Hang up over the whole width, which never moves |
 | Hosts | one sentence · search and filter · the open window of all hosts · Offline and Online, a group with something to do first · a host's page: state, agents there, access, facts |
@@ -280,21 +285,23 @@ The parts of each page, top to bottom, as on the console:
 
 | Class | Navigation | Layout |
 |---|---|---|
-| Compact (< 600 dp) | bottom bar | single pane; a chat covers the bar |
+| Compact (< 600 dp) | bottom bar | single pane; a chat covers the bar; the list of Iris Chat slides in from the left |
 | Medium (600–839 dp) | rail | single pane, content max-width centred; engine tabs take the width their verdict needs and scroll |
-| Expanded (≥ 840 dp) | rail | Overview in two columns; Agents list (a third of the width, 340–420 dp) + chat; Hosts list + host |
+| Expanded (≥ 840 dp) | rail | Overview in two columns; Agents list (a third of the width, 340–420 dp) + chat; the list of Iris Chat + whatever of it is open; Hosts list + host |
 
-- Destinations in the console's order: **Overview · Agents · Accounts · Hosts · Settings**. Overview and Settings are always
-  there, the others only with their capability. Projects are on the console only; Accounts have their place in the bar.
+- Destinations in the console's order: **Overview · Agents · Chat · Accounts · Hosts · Settings**. Overview and Settings are always
+  there, the others only with their capability. The bar holds five: with the chat, Settings is the gear at the top of Overview.
+  The console has a switch between its two halves; a phone reaches the chat with one tap from everywhere instead. Projects are on the console only; Accounts have their place in the bar.
 - **Badges** (operator rule C1: only what the operator can act on):
   - Overview has none: it is the page the others are counted on.
   - Agents shows how many agents wait for an answer this device may give (operator decision D-8), and failed sends and starts
     of one's own.
+  - Chat shows how many conversations hold something new that came by itself (an agent answered, a task ran).
   - Accounts shows how many need a sign-in, or a red "!" when no account of an engine can work. Near quota, a pace and an
     account at its limit do not raise it.
   - Hosts shows how many need you by the console's rule (`hostsNeedingYou`): a waiting access request this device may answer
     and a host not installed yet. Offline and an open access window are not counted.
-  - Settings shows an amber "!" while notifications of this server are blocked on the device.
+  - Settings shows an amber "!" while notifications of this server are blocked on the device; the gear carries it as a dot.
 - **Open access** is no warning. The host's row says it in muted words ("Open access until 14:53"); End and Extend stand on the
   host's page. The window of all hosts is one line above the list with "End access for all hosts" (confirmed).
 - **Offline** means seen before and gone now. A host not installed yet waits for you and counts as neither offline nor online.
