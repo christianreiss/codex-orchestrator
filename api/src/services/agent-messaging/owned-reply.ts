@@ -494,7 +494,7 @@ export async function replyOwnedMessage(
     ...result,
     created,
     message: result.message,
-    ...targetTimingReceipt(current, target, String(result.message.delivery_timing ?? 'after_turn')),
+    ...targetTimingReceipt(current, target, String(result.message.delivery_timing ?? 'after_turn'), { runtime, message }),
     ...deliveryReceiptFields(presence, target ? ownedDeliveryHintContext(runtime, current, target, presence) : {}),
     ...waitingCoordinationFields(current, String(result.message.conversation_id), session!.agentBusAddressId!, parentId),
     observed_at: nowIso(),

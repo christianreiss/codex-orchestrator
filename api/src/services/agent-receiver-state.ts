@@ -26,6 +26,8 @@ export interface ReceiverState {
   queue_delivery_v1?: boolean;
   delivery_timing_v1?: boolean;
   immediate_claim_notice_v1?: boolean;
+  /** Takes later coordination of a busy turn in spaced, batched insertions (`coordination_only` claims). */
+  immediate_coordination_v1?: boolean;
   peer_batch_v1?: boolean;
   claim_gate_v1?: boolean;
   claim_gate?: ReceiverClaimGate & { observed_at: string };
@@ -45,8 +47,16 @@ export function receiverIdleDelivery(receiver: Pick<ReceiverState, 'protocol'> |
   return protocol !== undefined && protocol !== 'kimi-hooks-v1';
 }
 
+/**
+ * Whether the receiver claims only at a prompt or Stop. Nothing is inserted into its
+ * turns, so `immediate` mail is an ordinary delivery there (docs/interface-ckx.md).
+ */
+export function receiverClaimsBetweenTurns(receiver: Pick<ReceiverState, 'protocol'> | null | undefined): boolean {
+  return receiver?.protocol === 'kimi-hooks-v1';
+}
+
 export type ReceiverDeliveryCapabilities = Pick<ReceiverState,
-  'delivery_timing_v1' | 'immediate_claim_notice_v1' | 'queue_delivery_v1' | 'peer_batch_v1' | 'claim_gate_v1'>;
+  'delivery_timing_v1' | 'immediate_claim_notice_v1' | 'immediate_coordination_v1' | 'queue_delivery_v1' | 'peer_batch_v1' | 'claim_gate_v1'>;
 
 export function receiverState(raw: unknown): ReceiverState | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -83,6 +93,7 @@ export function receiverView(raw: unknown, now = Date.now()) {
     queue_delivery_v1: s.queue_delivery_v1 === true,
     delivery_timing_v1: s.delivery_timing_v1 === true,
     immediate_claim_notice_v1: s.immediate_claim_notice_v1 === true,
+    immediate_coordination_v1: s.immediate_coordination_v1 === true,
     peer_batch_v1: s.peer_batch_v1 === true,
     claim_gate_v1: s.claim_gate_v1 === true,
     ...(showGate ? {

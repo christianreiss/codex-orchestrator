@@ -71,6 +71,8 @@ transaction as claiming. It contains at most 20 entries and 8192 UTF-8 bytes.
 Each entry includes sender, original UUID, creation time, age, a preview of at most
 240 Unicode code points, event count, and first/last event times. `remaining`
 counts eligible messages beyond this digest; subsequent turns drain them.
+Coordination that waits for the next insertion into a busy turn is bundled too, in full and
+as an `immediate` presentation ([later coordination](agent-messaging-timing.md#later-coordination-of-a-busy-turn)).
 
 `agent_digest_get({digest_id, after: 0, limit: 20})` pages through retained
 originals in dispatch order, including coalesced messages. The complete JSON text

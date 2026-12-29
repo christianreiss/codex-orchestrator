@@ -15,6 +15,7 @@ import type { StateSeed } from '../../../../src/control-plane/state/catalog.js';
 import { prepareOwnedPresentations } from '../../../../src/services/agent-messaging/owned-presentations.js';
 import { peerBatchTimingEligible } from '../../../../src/services/agent-messaging/peer-batch.js';
 import { SERVER_ADDRESS_ID } from '../../../../src/services/agent-messaging/groups.js';
+import { targetTimingReceipt } from '../../../../src/services/agent-messaging/smart-queue.js';
 import { claimOwnedDelivery, explicitClaimBlocker, type OwnedClaimOptions } from '../../../../src/services/agent-messaging/owned-claim.js';
 import { newQueuedMessage } from '../../../../src/services/agent-messaging/views.js';
 import { decrypt, encrypt } from '../../../../src/security/secret-box.js';
@@ -531,6 +532,138 @@ it('lets a Claude turn the owner still sees as busy take immediate information t
     turn.busy = false;
     await f.close();
   }
+});
+
+// Kimi never asks: it has no insertion during a turn (docs/engine-parity.md).
+describe.each(['codex', 'claude', 'grok'])('%s later coordination of a busy turn (feedback 0cf753ef)', (engine) => {
+  type Row = schema.AgentBusMessage;
+  /** `patches[i]` goes to the i-th message; the receiver takes spaced coordination unless told otherwise. */
+  function setup(patches: Partial<Row>[], capable = true) {
+    const f = fixture(engine, patches.length);
+    const upsert = (table: 'agentBusMessages' | 'agentSessions', rows: object[]) => {
+      const draft = f.state.begin();
+      for (const row of rows) draft.upsert(table, row as never);
+      f.state.publish(draft.seal({ ...f.state.revision(), sequence: f.state.revision().sequence + 1n }));
+    };
+    const session = () => f.state.snapshot().sessions.get(f.sessionId)!;
+    upsert('agentBusMessages', f.messages.map((m, i) => ({ ...f.state.snapshot().messages.get(m.id)!, ...patches[i] })));
+    upsert('agentSessions', [{ ...session(), receiver: { ...session().receiver as object, queue_delivery_v1: true, peer_batch_v1: true,
+      ...(capable ? { immediate_coordination_v1: true } : {}) } }]);
+    const change = (id: string, patch: Partial<Row>) => upsert('agentBusMessages', [{ ...f.state.snapshot().messages.get(id)!, ...patch }]);
+    /** The newest activity report: a turn that runs since `since`, or none. */
+    const turnSince = (since: string | null) => upsert('agentSessions', [{ ...session(), activity: {
+      sequence: 1, expires_at: '2099-01-01T00:00:00Z', state: since ? 'working' : 'idle', ...(since ? { turn_started_at: since } : {}) } }]);
+    const later = (overrides: Partial<OwnedClaimOptions> = {}) =>
+      f.claim(randomUUID(), { smartQueue: true, peerBatch: true, coordinationOnly: true, ...overrides });
+    const receipt = (id: string) => {
+      const snapshot = f.state.snapshot(), message = snapshot.messages.get(id)!;
+      const r = targetTimingReceipt(snapshot, snapshot.addresses.get(message.targetAddressId), 'immediate', { runtime: f.runtime, message });
+      return [r.effective_delivery_timing, r.timing_fallback_reason];
+    };
+    return { ...f, ids: f.messages.map((m) => m.id), change, turnSince, later, receipt };
+  }
+  const coordination = { deliveryClass: 'coordination' } as const;
+
+  it('offers one waiting stop order past ordinary information, and only once the earlier insertion is finished', async () => {
+    const f = setup([{}, {}, coordination]);
+    try {
+      expect((await f.claim(randomUUID(), { smartQueue: true }))?.message_id).toBe(f.ids[2]);
+      f.change(f.ids[2]!, { status: 'accepted', deliveryClass: 'information' });
+      f.change(f.ids[1]!, coordination);
+      expect(await f.later()).toBeNull();
+      f.change(f.ids[2]!, { status: 'completed' });
+      const delivery = await f.later();
+      expect(delivery).toMatchObject({ message_id: f.ids[1], delivery_class: 'coordination', delivery_timing: 'immediate' });
+      expect(delivery?.busy_turn_hint).toContain('at most once a minute');
+      expect(delivery!.busy_turn_hint!.length).toBeLessThan(200);
+      f.change(f.ids[1]!, { status: 'completed' });
+      // The older information stays where it was; this lane never carries it.
+      expect(await f.later()).toBeNull();
+      expect(f.state.snapshot().messages.get(f.ids[0]!)?.status).toBe('queued');
+    } finally { await f.close(); }
+  });
+
+  it('brings several waiting messages as one batch in order, beside the backlog that began the turn', async () => {
+    const f = setup([
+      { kind: 'digest', deliveryTiming: 'after_turn', status: 'accepted' },
+      coordination, {}, { ...coordination, relatedWorkId: randomUUID() }, { ...coordination, kind: 'reply' },
+    ]);
+    try {
+      const delivery = await f.later();
+      expect(delivery).toMatchObject({ kind: 'digest', delivery_class: 'coordination', delivery_timing: 'immediate' });
+      const body = JSON.parse(delivery!.content) as { presentation: string; entries: Array<{ message_id: string; content: string }> };
+      expect(body.presentation).toBe('peer_batch_v1');
+      expect(body.entries.map((entry) => entry.message_id)).toEqual([f.ids[1], f.ids[4]]);
+      expect(body.entries[0]!.content).toBe('immediate information');
+      const status = (i: number) => f.state.snapshot().messages.get(f.ids[i]!)?.status;
+      expect([status(1), status(2), status(3), status(4)]).toEqual(['batched', 'queued', 'queued', 'batched']);
+      // One unfinished insertion at a time, the batch included.
+      f.change(f.ids[2]!, coordination);
+      expect(await f.later()).toBeNull();
+    } finally { await f.close(); }
+  });
+
+  it('never bundles for a receiver that does not know such a batch', async () => {
+    const f = setup([coordination, coordination], false);
+    try {
+      expect((await f.later())?.message_id).toBe(f.ids[0]);
+      expect(f.state.snapshot().messages.all().some((row) => row.kind === 'digest')).toBe(false);
+    } finally { await f.close(); }
+  });
+
+  it('does not promise the sender an insertion that the running turn no longer has', async () => {
+    const f = setup([{}, {}, coordination], false);
+    const started = new Date(Date.now() - 600_000).toISOString();
+    try {
+      f.turnSince(started);
+      f.change(f.ids[1]!, { status: 'completed' });
+      f.change(f.ids[2]!, { status: 'completed' });
+      expect(f.receipt(f.ids[0]!)).toEqual(['immediate', null]);
+      expect(await f.claim(randomUUID(), { smartQueue: true })).not.toBeNull();
+      f.change(f.ids[0]!, { status: 'completed' });
+      const spent = ['after_turn', 'immediate_slot_used'];
+      f.change(f.ids[1]!, { status: 'queued' });
+      f.change(f.ids[2]!, { status: 'queued' });
+      expect(f.receipt(f.ids[1]!)).toEqual(spent);
+      expect(f.receipt(f.ids[2]!)).toEqual(spent);
+      // An idle session, or the next turn, has it again.
+      f.change(f.ids[1]!, { status: 'completed' });
+      f.turnSince(null);
+      expect(f.receipt(f.ids[2]!)).toEqual(['immediate', null]);
+      f.turnSince(new Date().toISOString());
+      expect(f.receipt(f.ids[2]!)).toEqual(['immediate', null]);
+    } finally { await f.close(); }
+  });
+
+  it('counts the message that began the turn, and one that waits ahead', async () => {
+    const f = setup([{}, coordination, coordination], false);
+    try {
+      f.turnSince(null);
+      f.change(f.ids[1]!, { status: 'completed' });
+      f.change(f.ids[2]!, { status: 'completed' });
+      expect(await f.claim(randomUUID(), { smartQueue: true, immediateOnly: false })).not.toBeNull();
+      f.change(f.ids[0]!, { status: 'completed' });
+      f.turnSince(new Date(Date.now() + 2_000).toISOString());
+      expect(f.receipt(f.ids[1]!)).toEqual(['after_turn', 'immediate_slot_used']);
+    } finally { await f.close(); }
+    const g = setup([{}, coordination], false);
+    try {
+      g.turnSince(new Date(Date.now() - 600_000).toISOString());
+      expect(g.receipt(g.ids[0]!)).toEqual(['after_turn', 'immediate_slot_used']);
+      // Coordination goes ahead of information, so nothing is before it.
+      expect(g.receipt(g.ids[1]!)).toEqual(['immediate', null]);
+    } finally { await g.close(); }
+  });
+
+  it('keeps its word for coordination where the receiver takes it later in the turn', async () => {
+    const f = setup([{}, {}, coordination]);
+    try {
+      f.turnSince(new Date(Date.now() - 600_000).toISOString());
+      expect(await f.claim(randomUUID(), { smartQueue: true })).not.toBeNull();
+      expect(f.receipt(f.ids[1]!)).toEqual(['after_turn', 'immediate_slot_used']);
+      expect(f.receipt(f.ids[2]!)).toEqual(['immediate', null]);
+    } finally { await f.close(); }
+  });
 });
 
 describe.each(['codex', 'claude', 'grok', 'kimi'])('%s owned immediate admission', (engine) => {

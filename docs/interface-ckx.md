@@ -1225,8 +1225,11 @@ proven idle boundary, `unsupported` means no negotiated native insertion, and
 During active work, `agent_wait(conversation_id)` reads known-conversation
 coordination without finishing the accepted task. Otherwise yield at a natural
 safe boundary, retaining the original work claim. An MCP tool boundary, listen,
-or reconnect does not reset the immediate-delivery budget. Kimi gets no insertion
-and so no `busy_turn_hint`; the receipt of `agent_send` and `agent_reply` counts
+or reconnect does not reset the immediate-delivery budget. Kimi gets no insertion,
+neither the first nor [later coordination](agent-messaging-timing.md#later-coordination-of-a-busy-turn)
+nor a room message of the fleet owner during the turn. Such mail is an ordinary delivery at
+the next prompt, Stop or `agent_listen`, also when its sender asked for `immediate`, and it
+carries no `busy_turn_hint`; the receipt of `agent_send` and `agent_reply` counts
 coordination still queued for the sender in that conversation
 (`waiting_coordination`) and names the `agent_wait` call that reads it.
 

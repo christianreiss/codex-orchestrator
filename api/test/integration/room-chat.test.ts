@@ -233,6 +233,20 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       expect(await timings(later.id)).toEqual(['after_turn', 'after_turn']);
       // Omitted and explicit after_turn are the same request.
       expect((await service.send(admin, { ...plain, delivery_timing: 'after_turn' })).id).toBe(later.id);
+      // The fleet owner's message does not wait for the end of a turn unless the owner says so.
+      const stamp = new Date().toISOString();
+      const [ownerRow] = await db.insert(adminUsers).values({ name: 'Owner', username: `room-timing-${randomUUID().slice(0, 8)}`,
+        email: `${randomUUID()}@example.test`, passwordHash: 'x', accessLevel: 'owner', active: 1, createdAt: stamp, updatedAt: stamp }).$returningId();
+      try {
+        await owner.sync();
+        const fleetOwner = { adminId: ownerRow!.id, name: 'Owner' };
+        const stop = await service.send(fleetOwner, { ...plain, client_request_id: randomUUID(), content: 'Stop your load' });
+        expect(await timings(stop.id)).toEqual(['immediate', 'after_turn']);
+        const patient = await service.send(fleetOwner, { ...plain, client_request_id: randomUUID(), delivery_timing: 'after_turn' });
+        expect(await timings(patient.id)).toEqual(['after_turn', 'after_turn']);
+      } finally {
+        await db.delete(adminUsers).where(eq(adminUsers.id, ownerRow!.id));
+      }
     } finally {
       await store(db.update(agentSessions).set({ receiver: previous?.receiver ?? null }).where(eq(agentSessions.id, members[0]!.sessionId)));
     }

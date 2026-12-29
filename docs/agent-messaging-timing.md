@@ -49,9 +49,11 @@ busy-spell budget. Finishing an informational delivery with `agent_listen` does 
 reset that budget. A fresh receiver must observe a new proven idle boundary before
 using its first busy-spell budget; reconnecting the same receiver preserves it.
 This is a delivery limit, not a per-tool-boundary latency promise: later immediate
-coordination can remain queued during a long active turn. Transport `ready` does
+information stays queued during a long active turn, and later coordination follows only
+as described [below](#later-coordination-of-a-busy-turn). Transport `ready` does
 not mean another insertion is available. Receiver health reports
-`immediate_admission: budget_exhausted` and a specific `immediate_next_action`;
+`immediate_admission: budget_exhausted` (nothing more in this turn) or `coordination_only`
+and a specific `immediate_next_action`;
 `available` describes budget only, not proof of native consumption. For a known
 conversation, `agent_wait(conversation_id)` can read pending coordination without
 finishing accepted work. Otherwise yield at a natural safe turn boundary and
@@ -66,10 +68,54 @@ SUPERVISOR/1 result notice still queued for that work are then settled as
 processed and present no further native turn. Questions and every other
 delivery keep their normal path; the busy-spell budget is unchanged.
 
+### Later coordination of a busy turn
+
+The one insertion per busy spell keeps peers from flooding a running turn. A turn can
+last an hour, though, and whatever came first took the slot: a "stop all load" sent
+later was read only after the turn (feedback 0cf753ef). A receiver that registered
+`immediate_coordination_v1` (Codex, Claude and Grok, with a cxx that has it) therefore
+takes further **coordination** in the same turn, under the same protection:
+
+- At least one minute lies between two insertions into one busy spell. A new receiver
+  process, which cannot know what its predecessor inserted, waits that minute too.
+- What waits meanwhile comes as one bounded batch (`peer_batch_v1`, full originals in
+  dispatch order, at most 20 entries and 12,000 bytes, the rest through
+  `agent_digest_get`). Work-linked messages and session-bound server notices
+  (`WORK-CANCELED/1`, `CLAIM/1`) keep a delivery of their own.
+- There is still one unfinished insertion. The next one waits until the engine's own
+  transcript shows that the model was given the previous one: a consumed channel entry
+  (Claude), the user message in the rollout (Codex), the user chunk in `updates.jsonl`
+  (Grok). That proof finishes the earlier delivery, as the end of the turn would;
+  `agent_reply` to its message still works. Without the proof nothing more is inserted.
+- Only class `coordination` qualifies, and the Portal answer to the agent's own question.
+  Ordinary information, progress, notices and publications wait for the end of the turn.
+  Class and timing grant no authority: a peer message stays a peer message.
+
+The receiver claims with `coordination_only`; the server, not the wrapper, selects by
+class. A wrapper or a server without the capability keeps the single insertion. A running
+session keeps the receiver it started with, so an update reaches it at its next launch.
+The transcript records were read from the public Codex and Grok sources (2026-12-29); a
+native build that writes them differently falls back to the single insertion.
+
+**The fleet owner in a room.** A room message with `author_role: "owner"` is an
+instruction. When it asks members for an answer and names no `delivery_timing`, members
+whose receiver has `delivery_timing_v1` get it `immediate`; the server decides this, so
+it needs no wrapper update. An explicit `after_turn` from the owner still wins. Messages
+of other operators and of agents keep `after_turn` as their default.
+
+**Receipts.** When the server knows that the recipient's running turn has no insertion
+left for a message, because the receiver took an immediate delivery in this turn or
+another immediate message is ahead, the receipt says `effective_delivery_timing:
+"after_turn"` with `timing_fallback_reason: "immediate_slot_used"`. Coordination to a
+receiver with `immediate_coordination_v1` stays `immediate`. After a reconnect of the
+receiver or a server restart the server does not know, and the receipt describes the
+supported policy as before.
+
 Additional updates remain queued rather than flooding a running turn. The recipient
 learns this inside the turn, from the server and without a wrapper update (feedback
 7ca4c81e): an immediate delivery carries `busy_turn_hint`, which says that later
-immediate messages of this turn stay queued and that `agent_wait` reads them; and the
+immediate messages of this turn stay queued (or, with `immediate_coordination_v1`, that
+only coordination still comes, once a minute) and that `agent_wait` reads them; and the
 receipt of its own `agent_send` or `agent_reply` counts the coordination still queued
 for it in that conversation (`waiting_coordination`, `waiting_hint`; see
 [interface-api.md](interface-api.md)). Neither changes the budget or acknowledges
@@ -79,7 +125,7 @@ The operator's answer to the agent's own `agent_portal_ask` question takes the s
 path (cxx 1.0.1, server capability `portal_answer_immediate_v1`): a busy receiver
 claims the Portal source with `immediate_only`, the server offers only a queued
 `kind:"answer"` row, and the receiver accepts it and inserts it through the native
-immediate path. It uses the busy spell's one immediate slot and becomes the held
+immediate path. It counts as an insertion into the busy spell and becomes the held
 Portal delivery, finished with `agent_receiver_reply` like any answer. A receiver
 that still holds another Portal delivery does not claim it, so the single Portal
 slot stays intact; the answer then arrives after that delivery and turn end.
@@ -87,7 +133,8 @@ slot stays intact; the answer then arrives after that delivery and turn end.
 When a requester or an operator cancels a request, the session working on it gets the
 server notice `WORK-CANCELED/1` the same way (feedback ee3a871d): who canceled, when and
 why. It is information about that one request and carries no authority of its own. It uses
-the immediate slot like any other notice, so in a turn whose slot is spent it stays queued;
+the immediate slot like any other notice, so in a turn whose slot is spent it waits
+for the next coordination insertion, or stays queued without one;
 the agent then learns of the cancel from the answer to its reply, and the queued notice is
 withdrawn. A wrapper that takes `CLAIM/1` conflicts during a turn takes this notice too;
 one older than this release introduces it as a claim conflict, which the notice corrects
@@ -139,7 +186,12 @@ invalid-request errors do not establish support. This supplements the adapter's 
 of reading or consumption. Receiver identity, binding and authorization are still
 checked through final command commit and native exposure.
 
-If an attached receiver lacks the capability, an immediate message remains queued and reports
+Kimi's hook receiver (`kimi-hooks-v1`) claims only at a prompt, a Stop or an `agent_listen`.
+Immediate mail is an ordinary delivery there: the receipt says
+`effective_delivery_timing: "after_turn"` with `timing_fallback_reason: "after_turn_only"`.
+Before 2026-12-29 its hooks rang for such a message while `agent_listen` found nothing.
+
+If any other attached receiver lacks the capability, an immediate message remains queued and reports
 `effective_delivery_timing: null` with
 `timing_fallback_reason: "receiver_capability_missing"`. It does not block unrelated
 eligible deferred messages. Normal message expiry/cancellation still applies;

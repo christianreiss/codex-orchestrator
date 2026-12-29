@@ -55,6 +55,20 @@ test("whatever changed while a message was under way belongs to the next one", a
   assert.deepEqual([draft.text, draft.uploads.map((item) => item.id), draft.replyTo, draft.audience], ["First, and more", ["f2"], "e2", "note"]);
 });
 
+test("a room message waits for the end of a turn, and the fleet owner's does not, until somebody chooses", () => {
+  const draft = new RoomDrafts(() => false).open("a");
+  assert.deepEqual([draft.duringTurn, draft.message.delivery_timing], [false, undefined]);
+  draft.immediate = true;
+  assert.deepEqual([draft.duringTurn, draft.message.delivery_timing], [true, "immediate"]);
+  const owner = new RoomDrafts(() => true).open("a");
+  assert.deepEqual([owner.duringTurn, owner.message.delivery_timing], [true, "immediate"]);
+  owner.ask("note");
+  assert.deepEqual([owner.duringTurn, owner.message.delivery_timing], [false, undefined]);
+  owner.ask("everyone");
+  owner.immediate = false;
+  assert.deepEqual([owner.duringTurn, owner.message.delivery_timing], [false, "after_turn"]);
+});
+
 test("the unchanged message after a lost answer is the same request; anything else is a new one", async () => {
   const draft = new RoomDrafts().open("a");
   draft.text = "Ship it";

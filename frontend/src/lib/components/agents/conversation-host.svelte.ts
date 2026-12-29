@@ -17,6 +17,7 @@ import { joinDaemon, remoteForAgent, rowForRemote, type DaemonLink } from "#lib/
 import { baseline, markSeen, readSeen, seenKey, unreadAgents, writeSeen, type SeenMap } from "#lib/agents/unread.ts";
 import { createConversationState } from "./conversation-state.svelte";
 import { conversationGate } from "./conversation-gate";
+import { isOwner } from "../users/roles";
 import { RoomDrafts } from "./room-drafts.svelte";
 import { agentName } from "./session-text";
 
@@ -27,7 +28,7 @@ export class ConversationHost {
   readonly #client = useQueryClient();
   readonly sessions = agentSessionsQuery();
   readonly conversation;
-  readonly rooms = new RoomDrafts();
+  readonly rooms = new RoomDrafts(() => isOwner(this.#auth.current.user?.access_level));
 
   /** Wall clock, ticking once a second only while the page is visible. */
   clock = $state(Date.now());

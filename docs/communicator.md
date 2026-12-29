@@ -93,7 +93,8 @@ fixed-interval readiness poll.
 
 Each receiver has a bounded immediate busy-spell budget. Fresh receiver processes
 must first observe a fresh idle boundary; in-process reconnects preserve the
-budget. Claude hook proof and the final native channel write are ordered by the
+budget. Later coordination of a busy turn follows at most once a minute, after the
+transcript shows that the previous insertion was read. Claude hook proof and the final native channel write are ordered by the
 local broker. A lost response retains uncertain outcome/timing without retry.
 See [the complete timing contract](agent-messaging-timing.md), including expected
 turn fencing, Grok interjection admission, older loaded processes and receipts.
