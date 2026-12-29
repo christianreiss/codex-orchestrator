@@ -46,6 +46,7 @@ func TestBusyReceiverTakesLaterCoordinationOfTheSameTurn(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		offered  bool // the server's immediate_coordination_v1
+		refuses  bool // a server that does not know the capability answers 422
 		consumed bool // the rollout shows the first insertion
 		next     string
 		steers   int32
@@ -55,6 +56,7 @@ func TestBusyReceiverTakesLaterCoordinationOfTheSameTurn(t *testing.T) {
 		{name: "batch", offered: true, consumed: true, next: batch, steers: 2},
 		{name: "first insertion not read yet", offered: true, next: order, steers: 1},
 		{name: "older server", consumed: true, next: order, steers: 1},
+		{name: "older server that refuses the capability", refuses: true, consumed: true, next: order, steers: 1},
 		{name: "ordinary mail refused", offered: true, consumed: true, next: ordinary, steers: 1, failed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -66,7 +68,7 @@ func TestBusyReceiverTakesLaterCoordinationOfTheSameTurn(t *testing.T) {
 				records = append(records, codexUserRecord(firstUpdate))
 			}
 			copyFixture(t, writeTranscript(t, records...), rollout)
-			var steers, widened atomic.Int32
+			var steers, widened, refused atomic.Int32
 			var mu sync.Mutex
 			var completed []string
 			socket, _ := fakeCodexAppServer(t, func(method string, params map[string]any) nativeAnswer {
@@ -108,7 +110,13 @@ func TestBusyReceiverTakesLaterCoordinationOfTheSameTurn(t *testing.T) {
 						Capabilities map[string]any `json:"capabilities"`
 					}
 					_ = json.NewDecoder(req.Body).Decode(&request)
-					if request.Capabilities["immediate_coordination_v1"] != true {
+					switch asked := request.Capabilities["immediate_coordination_v1"] == true; {
+					case tc.refuses && asked:
+						refused.Add(1)
+						return &http.Response{StatusCode: 422, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"code":"validation_failed","message":"Unrecognized key"}}`))}, nil
+					case tc.refuses && request.Capabilities["delivery_timing_v1"] != true:
+						t.Error("the retry dropped more than the refused capability")
+					case !tc.refuses && !asked:
 						t.Error("the server is not told that later coordination can be inserted")
 					}
 					body = fmt.Sprintf(`{"sources":["peer"],"capabilities":{"control_state_protocol":1,"delivery_timing_v1":true,"queue_delivery_v1":true,"immediate_coordination_v1":%t}}`, tc.offered)
@@ -175,6 +183,9 @@ func TestBusyReceiverTakesLaterCoordinationOfTheSameTurn(t *testing.T) {
 			}
 			if steers.Load() != tc.steers {
 				t.Fatalf("steers=%d, want %d", steers.Load(), tc.steers)
+			}
+			if tc.refuses != (refused.Load() == 1) {
+				t.Fatalf("registration refused %d times", refused.Load())
 			}
 			if tracker.get("work") != work {
 				t.Fatal("accepted work was released")

@@ -188,7 +188,16 @@ func (r *autoReceiver) connection(parent context.Context) error {
 		capabilities["immediate_claim_notice_v1"] = true
 		capabilities["immediate_coordination_v1"] = true
 	}
-	if err := r.client.receiver(ctx, "register", map[string]any{"generation": generation, "protocol": protocol, "native_session_id": nativeID, "capabilities": capabilities}, &registered); err != nil {
+	registration := map[string]any{"generation": generation, "protocol": protocol, "native_session_id": nativeID, "capabilities": capabilities}
+	err := r.client.receiver(ctx, "register", registration, &registered)
+	var refused *APIError
+	if nativeTimingReady && errors.As(err, &refused) && (refused.Status == 400 || refused.Status == 422) {
+		// A server from before cxx 1.1.27, for example after a rollback, refuses a
+		// capability it does not know. Without it, it still delivers everything else.
+		delete(capabilities, "immediate_coordination_v1")
+		err = r.client.receiver(ctx, "register", registration, &registered)
+	}
+	if err != nil {
 		return err
 	}
 	r.mu.Lock()
