@@ -121,6 +121,13 @@ export function createRotateHostKeyMutation(qc: QueryClient) {
   }));
 }
 
+/** What the media of a rescue host carries (`rescue_media`); the host's key it is made from stays on the server. */
+export function createRescueIdentityMutation() {
+  return createMutation<{ host: string; base_url: string; token: string }, ApiError, { id: number | string }>(() => ({
+    mutationFn: ({ id }) => api.post(`/admin/hosts/${id}/rescue-identity`),
+  }));
+}
+
 export function createDeleteHostMutation(qc: QueryClient) {
   return createMutation<void, ApiError, { id: number | string }>(() => ({
     mutationFn: ({ id }) => api.delete<void>(`/admin/hosts/${id}`),

@@ -505,6 +505,7 @@
       "PUT /admin/chatty/selection",
       "PUT /admin/chatty/settings",
       "POST /admin/hosts/:id/rotate-key",
+      "POST /admin/hosts/:id/rescue-identity",
       "PUT /admin/hosts/:id/daemon",
       "GET /admin/agent-messaging/scopes/state",
       "POST /admin/agent-messaging/scopes/state",

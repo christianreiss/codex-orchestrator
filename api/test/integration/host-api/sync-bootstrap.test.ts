@@ -22,6 +22,8 @@ import { Keyring } from '../../../src/security/keyring.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
+import { HostManagementService } from '../../../src/services/host-management.js';
+import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { assertContract } from '../../helpers/contract-schema.js';
 
 const env = {
@@ -93,6 +95,25 @@ describe('rescue media admission', () => {
         headers: { authorization: 'Bearer ' + token }, payload: { action, engine: 'codex' } });
       expect((await post('version')).json().host).toBe('rescue-owl');
       expect((await post('start')).statusCode).toBe(403);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('accepts the identity the console issues until the host key is renewed', async () => {
+    const db = createDbFake();
+    const keyring = makeKeyring();
+    const hosts = new HostManagementService({ db: asDatabase(db), env, keyring, events: makeAdminEventsWriter(asDatabase(db)) });
+    const { host } = await hosts.register({ fqdn: 'rescue-owl', secure: false });
+    const app = await buildHostApiTestApp({ db: db as never, env, keyring });
+    try {
+      const version = (token: string) => app.inject({ method: 'POST', url: '/rescue/v1/session',
+        headers: { authorization: 'Bearer ' + token }, payload: { action: 'version', engine: 'codex' } });
+      const issued = await hosts.issueRescueIdentity(host.id);
+      expect((await version(issued.token)).json().host).toBe('rescue-owl');
+      await hosts.rotateKey(host.id, 'rescue-owl');
+      expect((await version(issued.token)).statusCode).toBe(401);
+      expect((await version((await hosts.issueRescueIdentity(host.id)).token)).statusCode).toBe(200);
     } finally {
       await app.close();
     }

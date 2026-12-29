@@ -16,6 +16,7 @@ import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import { addRow, changeRow, storedRow } from '../../helpers/owner-rows.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { HostManagementService } from '../../../src/services/host-management.js';
+import { rescueToken } from '../../../src/services/rescue-identity.js';
 import { InsecureWindowAdminService } from '../../../src/services/insecure-window-admin.js';
 import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { decrypt as sboxDecrypt } from '../../../src/security/secret-box.js';
@@ -178,6 +179,43 @@ describe('HostManagementService.register', () => {
     expect(rows(fake, hosts)[0]!.apiKeyHash).toBe(originalHash);
     expect(rows(fake, installTokens)).toHaveLength(1);
     expect(rows(fake, adminEvents).some((e) => e.type === 'host.installer.minted')).toBe(true);
+  });
+
+  it('issues the media identity of a rescue host without its API key; renewing the key replaces it', async () => {
+    const { fake, svc } = hostManagement({ ...buildEnv(), PUBLIC_BASE_URL: 'https://orch.example.com/' });
+    const { host, apiKeyPlain } = await svc.register({ fqdn: 'rescue-owl', secure: false });
+
+    const identity = await svc.issueRescueIdentity(host.id);
+    expect(identity).toEqual({ host: 'rescue-owl', base_url: 'https://orch.example.com', token: rescueToken(host.id, apiKeyPlain) });
+    expect(JSON.stringify(identity)).not.toContain(apiKeyPlain);
+    expect(await svc.issueRescueIdentity(host.id)).toEqual(identity);
+    const issued = rows(fake, adminEvents).filter((e) => e.type === 'host.rescue_identity.issued');
+    expect(issued).toHaveLength(2);
+    expect(issued[0]).toMatchObject({ hostId: host.id, payload: { host_id: host.id, fqdn: 'rescue-owl' } });
+    // Neither the token nor the key it derives from is written down anywhere.
+    const written = JSON.stringify([...fake.tables.values()]);
+    expect(written).not.toContain(identity.token);
+    expect(written).not.toContain(apiKeyPlain);
+
+    const renewed = await svc.rotateKey(host.id, 'rescue-owl');
+    const next = await svc.issueRescueIdentity(host.id);
+    expect(next.token).toBe(rescueToken(host.id, renewed.apiKeyPlain));
+    expect(next.token).not.toBe(identity.token);
+  });
+
+  it('refuses a media identity for every other host and for a key it cannot read', async () => {
+    const { fake, svc } = hostManagement();
+    const ordinary = await svc.register({ fqdn: 'ordinary.example.com', secure: false });
+    const trusted = await svc.register({ fqdn: 'rescue-owl', secure: true });
+    const vip = await svc.register({ fqdn: 'rescue-dalason', secure: false, vip: true });
+    for (const { host } of [ordinary, trusted, vip])
+      await expect(svc.issueRescueIdentity(host.id), host.fqdn).rejects.toMatchObject({ status: 409, code: 'rescue_media_host_required' });
+    await expect(svc.issueRescueIdentity(999)).rejects.toMatchObject({ status: 404 });
+
+    const unreadable = await svc.register({ fqdn: 'rescue-glacier', secure: false });
+    fake.tables.set(hosts, rows(fake, hosts).map((row) => (row.id === unreadable.host.id ? { ...row, apiKeyEnc: null } : row)));
+    await expect(svc.issueRescueIdentity(unreadable.host.id)).rejects.toMatchObject({ status: 409, code: 'host_api_key_unavailable' });
+    expect(rows(fake, adminEvents).some((e) => e.type === 'host.rescue_identity.issued')).toBe(false);
   });
 
   it('unions caller-supplied engines with the host row and persists the result', async () => {

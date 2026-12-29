@@ -397,8 +397,9 @@ Admin routes:
   behave as before under both modes.
 - `hosts.security_transition` joined that list on 2026-12-14 so that turning a
   host's VIP flag on (`POST /admin/hosts/{id}/vip`, a `hosts.manage` route)
-  can raise its floor to it from the handler. Its four own routes are all in
-  the legacy set, so they behave as before.
+  can raise its floor to it from the handler. The four routes it had before the
+  capability layer are in the legacy set, so they behave as before; key renewal
+  and the media identity of a rescue host came later.
 
 ## Git Director Operations
 
@@ -500,6 +501,7 @@ Admin routes:
     - Always creates an untrusted temporary `tmp-*` host that expires 2 hours after its last contact.
   - Host actions:
     - Mint existing-key installer: `POST /admin/hosts/{id}/installer` (replaces pending installer tokens for that host).
+    - Media identity of a rescue host: `POST /admin/hosts/{id}/rescue-identity` (`hosts.security_transition`; see `docs/interface-api.md` → Rescue media).
     - Delete host: `DELETE /admin/hosts/{id}`.
     - Toggle roaming: `POST /admin/hosts/{id}/roaming` (`allow` bool).
     - Toggle secure flag: `POST /admin/hosts/{id}/secure` (`secure` bool).

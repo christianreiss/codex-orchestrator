@@ -21,6 +21,7 @@
   import HostRemovalNotice from "#lib/components/hosts/detail/HostRemovalNotice.svelte";
   import HostUpkeep from "#lib/components/hosts/detail/HostUpkeep.svelte";
   import InstallCommand from "#lib/components/hosts/detail/InstallCommand.svelte";
+  import RescueIdentity from "#lib/components/hosts/detail/RescueIdentity.svelte";
   import { hostAttention } from "#lib/components/hosts/hostAttention.ts";
   import HostUpdateSteps from "#lib/components/hosts/HostUpdateSteps.svelte";
   import InsecureCountdown from "#lib/components/hosts/InsecureCountdown.svelte";
@@ -43,6 +44,7 @@
 
   let installer = $state<InstallCommand>();
   let deletion = $state<DeleteHost>();
+  let rescue = $state<RescueIdentity>();
 
   const approvals = insecureApprovalsQuery();
   const waiting = $derived(actionableRequests(approvals.data?.requests, now).some((request) => request.host_id === host?.id));
@@ -71,7 +73,7 @@
   <!-- Every part below belongs to this one host; another host gets fresh ones. -->
   {#key id}
     <PageShell title={host.fqdn} monoTitle inlineActions>
-      {#snippet actions()}<HostActions {host} {id} onInstall={() => void installer?.mint()} onRenew={() => installer?.renew()} onDelete={() => deletion?.ask()} />{/snippet}
+      {#snippet actions()}<HostActions {host} {id} onInstall={() => void installer?.mint()} onRescueIdentity={() => rescue?.show()} onRenew={() => installer?.renew()} onDelete={() => deletion?.ask()} />{/snippet}
       {#snippet status()}
         <StatusDot state={kind === "online" ? "on" : kind === "offline" ? "off" : "attention"} />
         <span class="fact-line">
@@ -109,5 +111,6 @@
     </PageShell>
     <InstallCommand bind:this={installer} {id} fqdn={host.fqdn} curlInsecure={host.curl_insecure} {host} />
     <DeleteHost bind:this={deletion} {id} fqdn={host.fqdn} />
+    {#if host.rescue_media}<RescueIdentity bind:this={rescue} {id} fqdn={host.fqdn} onRenew={() => installer?.renew()} />{/if}
   {/key}
 {/if}

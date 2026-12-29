@@ -175,6 +175,37 @@ test('a host that was never installed reads "Not installed yet", not Offline, an
   expect(writes.some(w => w.path === '/admin/hosts/1/installer')).toBe(true);
 });
 
+test('a rescue host shows the identity for its media, never a host key, and leads to Renew key', async ({ page }) => {
+  const { host } = await fixture(page);
+  await detail(page, { host: { ...host, fqdn: 'rescue-owl', secure: false, rescue_media: true } });
+  const posts: string[] = [];
+  await page.route('**/admin/hosts/1/rescue-identity', route => {
+    posts.push(route.request().method());
+    if (posts.length === 1) return route.fulfill({ status: 409, json: { status: 'error', code: 'host_api_key_unavailable', message: 'Host API key is not recoverable' } });
+    return route.fulfill({ json: { status: 'ok', data: { host: 'rescue-owl', base_url: 'https://fleet.example.test', token: 'rescue1.1.fixture' } } });
+  });
+  await page.goto('/admin/hosts/1');
+  await (await menu(page, 'Media identity…')).click();
+  const dialog = page.getByRole('dialog', { name: 'Media identity' });
+  await expect(dialog).toContainText('Could not get the media identity: Host API key is not recoverable');
+  await dialog.getByRole('button', { name: 'Retry the media identity' }).click();
+  expect(JSON.parse(await dialog.locator('pre').innerText())).toEqual({ host: 'rescue-owl', base_url: 'https://fleet.example.test', token: 'rescue1.1.fixture' });
+  expect(posts).toEqual(['POST', 'POST']);
+  expect((await new AxeBuilder({ page }).include('[role=dialog]').analyze()).violations).toEqual([]);
+  await dialog.getByRole('button', { name: 'Renew key…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Renew the key of this host?' })).toBeVisible();
+  await expect(page.getByText('rescue1.1.fixture')).toHaveCount(0);
+});
+
+test('only a rescue host offers a media identity, and only to somebody who may renew keys', async ({ page }) => {
+  const { host } = await fixture(page, false, false);
+  await page.goto('/admin/hosts/1');
+  await expect(await menu(page, 'Media identity…')).toHaveCount(0);
+  await detail(page, { host: { ...host, fqdn: 'rescue-owl', secure: false, rescue_media: true } });
+  await page.reload();
+  await expect(await menu(page, 'Media identity…')).toBeDisabled();
+});
+
 test('a host that was seen and is gone is Offline in its status, and needs no attention', async ({ page }) => {
   const { host } = await fixture(page);
   await detail(page, { host: { ...host, presence: 'offline', presence_heartbeat_at: null, presence_observed_at: null, last_contact_at: new Date(Date.now() - 3 * 3_600_000).toISOString() } });

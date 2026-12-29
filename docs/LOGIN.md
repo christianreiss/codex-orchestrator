@@ -146,7 +146,9 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
   `POST /admin/hosts/{id}/secure`) share `hosts.security_transition`, held by
   `owner` and `admin` alone, because each can atomically revoke or
   generation-fence Agent Messaging work — or, for `secure`, decide whether a
-  host is authorized outright or only inside its allowed window. There is no
+  host is authorized outright or only inside its allowed window. The media
+  identity of a rescue host (`POST /admin/hosts/{id}/rescue-identity`), a
+  credential derived from that API key, needs the same capability. There is no
   per-host Agent Messaging gate: the fleet switch is the only switch.
   Turning a host's VIP flag on (`POST /admin/hosts/{id}/vip` with `vip: true`)
   also needs `hosts.security_transition`, under `compatible` too (it is on

@@ -102,6 +102,10 @@ function makeMocks() {
         installer,
       };
     },
+    issueRescueIdentity: async (id: number) => {
+      calls.push({ method: 'issueRescueIdentity', args: [id] });
+      return { host: 'rescue-owl', base_url: 'https://orch.example.com', token: 'rescue1.42.fixture' };
+    },
     requireById: async (id: number) => {
       calls.push({ method: 'requireById', args: [id] });
       return fakeHost({ id });
@@ -525,6 +529,25 @@ describe('admin hosts routes', () => {
       const { app } = await build({ authenticated: true });
       const r = await app.inject({ method: 'POST', url: '/admin/hosts/nope/installer' });
       expect(r.statusCode).toBe(422);
+      await app.close();
+    });
+  });
+
+  describe('POST /admin/hosts/:id/rescue-identity', () => {
+    it('answers the media identity alone, and no cache keeps it', async () => {
+      const { app, calls } = await build({ authenticated: true });
+      const r = await app.inject({ method: 'POST', url: '/admin/hosts/42/rescue-identity' });
+      expect(r.statusCode).toBe(200);
+      expect(r.headers['cache-control']).toBe('no-store');
+      expect(JSON.parse(r.payload).data).toEqual({ host: 'rescue-owl', base_url: 'https://orch.example.com', token: 'rescue1.42.fixture' });
+      expect(calls).toEqual([{ method: 'issueRescueIdentity', args: [42] }]);
+      await app.close();
+    });
+
+    it('needs a session', async () => {
+      const { app, calls } = await build({ authenticated: false });
+      expect((await app.inject({ method: 'POST', url: '/admin/hosts/42/rescue-identity' })).statusCode).toBe(401);
+      expect(calls).toEqual([]);
       await app.close();
     });
   });

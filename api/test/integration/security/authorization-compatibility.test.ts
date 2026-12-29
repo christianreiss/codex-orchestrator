@@ -500,10 +500,11 @@ describe('the exceptions are exceptions, not holes', () => {
       'POST /admin/accounts/logins/:id/retry',
       'DELETE /admin/accounts/logins/:id',
       // `hosts.security_transition` (always enforced so turning VIP on can
-      // raise its floor to it): all four routes sit in the legacy set.
+      // raise its floor to it): the routes that predate the matrix sit in the legacy set.
       'DELETE /admin/hosts/:id',
       'POST /admin/hosts/:id/engines',
       'POST /admin/hosts/:id/rotate-key',
+      'POST /admin/hosts/:id/rescue-identity',
       'POST /admin/hosts/:id/secure',
       'POST /admin/hosts/register',
       // Plans (card #2): new surfaces with no legacy caller (S-02).

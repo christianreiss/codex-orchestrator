@@ -13,6 +13,7 @@ import { isTruthyFlagValue } from './settings.js';
 import type { Json } from '../control-plane/commands.js';
 import { normalizeHostAgentsExtra, summarizeHostAgentsExtra } from './host-agents-extra.js';
 import { normalizeSecretScope } from './secret-scope.js';
+import { RESCUE_MEDIA_NAMES, isRescueMediaHost, rescueToken } from './rescue-identity.js';
 /**
  * Admin-side host management: register / clear / delete / toggle flags / set
  * version overrides. Covers the admin host routes
@@ -165,6 +166,13 @@ export interface InstallerInfo {
   url: string;
   command: string;
   expires_at: string;
+}
+
+/** Everything a rescue medium needs to call `POST /rescue/v1/session`. */
+export interface RescueIdentity {
+  host: string;
+  base_url: string;
+  token: string;
 }
 
 /** `createOnly` refuses a known name; `rotateId` requires exactly that existing host (key renewal). */
@@ -521,6 +529,35 @@ export class HostManagementService {
     host = await this.requireById(id);
     wsPublisher.publish('host.updated', { id, fqdn: host.fqdn });
     return { host, installer };
+  }
+
+  /**
+   * What a rescue medium carries instead of the host API key it derives from, which stays on the server.
+   * Audited, not stored: asking again gives the same token until `rotateKey` revokes every copy.
+   */
+  async issueRescueIdentity(id: number): Promise<RescueIdentity> {
+    const host = await this.requireById(id);
+    if (!isRescueMediaHost(host)) {
+      throw new ConflictError(`Only an untrusted host without VIP named ${RESCUE_MEDIA_NAMES.join(', ')} has a media identity`, 'rescue_media_host_required');
+    }
+    const [credential] = await this.db.select({ apiKeyEnc: hosts.apiKeyEnc }).from(hosts).where(eq(hosts.id, id)).limit(1);
+    // The same source `POST /rescue/v1/session` verifies against; no legacy plaintext key, which it would refuse.
+    const apiKeyPlain = decryptOrNull(credential?.apiKeyEnc ?? null, this.keyring);
+    if (!apiKeyPlain) {
+      throw new ApiError('Host API key is not recoverable; renew the key (Renew key… on the host page) to get a media identity', {
+        status: 409,
+        code: 'host_api_key_unavailable',
+      });
+    }
+    const baseUrl = this.resolveInstallerBaseUrl().replace(/\/+$/, '');
+    await mutateOwnerState(ownerRuntimeFor(this.db), { kind: 'host.rescue_identity.issue', payload: { id }, prepare: ctx => {
+      const current = ctx.draft.table('hosts').get(id);
+      if (!current) throw new NotFoundError('Host not found', 'host_not_found');
+      if (current.credentialLookupHash !== sha256Hex(apiKeyPlain) || !isRescueMediaHost(current)) throw new ConflictError('Host changed; retry the operation', 'host_changed');
+      adminAudit(ctx, 'host.rescue_identity.issued', { host_id: id, fqdn: current.fqdn }, nowIso(), id);
+      return null;
+    } });
+    return { host: host.fqdn, base_url: baseUrl, token: rescueToken(id, apiKeyPlain) };
   }
 
   private async generateQuickHostName(): Promise<string> {

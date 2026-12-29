@@ -392,6 +392,19 @@ export async function registerAdminHostsRoutes(
     },
   });
 
+  // ─── POST /admin/hosts/:id/rescue-identity ───
+  // "Media identity…" on the page of a rescue media host: what the medium
+  // carries. The host API key it derives from is never part of the answer.
+  app.route({
+    method: 'POST',
+    url: '/admin/hosts/:id/rescue-identity',
+    preHandler: app.requireAdmin,
+    handler: async (req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      return hostService.issueRescueIdentity(parseId((req.params as { id: string }).id));
+    },
+  });
+
   // ─── #5 DELETE /admin/hosts/:id ───
   app.route({
     method: 'DELETE',
