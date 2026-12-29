@@ -7,7 +7,9 @@ import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.chat.data.ChatStatus
 import io.uggs.orchestrator.chat.data.Conversation
 import io.uggs.orchestrator.chat.data.MessageHit
+import io.uggs.orchestrator.chat.data.Outcome
 import io.uggs.orchestrator.chat.data.Project
+import io.uggs.orchestrator.chat.data.outcome
 import io.uggs.orchestrator.core.network.ApiResult
 import io.uggs.orchestrator.core.network.AppError
 import io.uggs.orchestrator.data.RefreshReason
@@ -110,6 +112,8 @@ internal class ChatListViewModel(private val session: SessionGraph) : ViewModel(
     fun archive(row: Conversation) = act { chat.archive(row.id, !row.archived) }
     fun move(id: String, project: String?) = act { chat.move(id, project) }
     fun delete(id: String, done: () -> Unit) = act { chat.delete(id).also { if (it == null) { session.chatDrafts.forget(id); done() } } }
+
+    fun createProject(name: String, done: (Outcome<Project>) -> Unit) { viewModelScope.launch { val made = chat.api.createProject(name).outcome(); if (made is Outcome.Done) loadProjects(); done(made) } }
 
     private companion object { const val TYPING_MS = 300L }
 }

@@ -294,6 +294,30 @@ data class Project(
 @Serializable
 data class Projects(val projects: List<Project> = emptyList())
 
+@Immutable @Serializable
+data class ProjectFile(
+    val id: String,
+    val name: String = "",
+    @SerialName("media_type") val mediaType: String = "application/octet-stream",
+    @SerialName("size_bytes") val sizeBytes: Long = 0,
+    val kind: String = "other",
+    @SerialName("updated_at") val updatedAt: String = "",
+    /** Where the agent works that wrote it last. */
+    val host: String? = null,
+) {
+    val ref: FileRef get() = FileRef(id, name, mediaType, sizeBytes, kind)
+}
+
+/** One thing the chat remembers. */
+@Immutable @Serializable
+data class ChatMemory(val id: String, val text: String = "")
+
+@Serializable
+data class Memories(val memories: List<ChatMemory> = emptyList())
+
+@Immutable @Serializable
+data class ProjectDetail(val project: Project, val files: List<ProjectFile> = emptyList(), val memories: List<ChatMemory> = emptyList())
+
 // ---- Requests ----
 
 @Serializable

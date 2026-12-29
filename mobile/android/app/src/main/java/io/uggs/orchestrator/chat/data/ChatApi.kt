@@ -1,6 +1,7 @@
 package io.uggs.orchestrator.chat.data
 
 import io.uggs.orchestrator.core.model.AppJson
+import io.uggs.orchestrator.core.model.str
 import io.uggs.orchestrator.core.model.with
 import io.uggs.orchestrator.core.network.ApiClient
 import io.uggs.orchestrator.core.network.ApiResult
@@ -58,7 +59,37 @@ class ChatApi(private val api: ApiClient) {
 
     suspend fun settings(): ApiResult<ChatSettings> = api.get("$root/settings")
     suspend fun saveSettings(settings: ChatSettings): ApiResult<JsonObject> = api.put("$root/settings", settings)
+
     suspend fun projects(): ApiResult<Projects> = api.get("$root/projects")
+    suspend fun createProject(name: String): ApiResult<Project> = api.post("$root/projects", text("name", name))
+    suspend fun project(id: String): ApiResult<ProjectDetail> = api.get("$root/projects/${seg(id)}")
+    /** [change] holds `name`, or `instructions` with the `instructions_version` they were changed on. */
+    suspend fun patchProject(id: String, change: JsonObject): ApiResult<Project> = api.patch("$root/projects/${seg(id)}", change)
+    suspend fun deleteProject(id: String): ApiResult<JsonObject> = api.delete("$root/projects/${seg(id)}", JsonObject.serializer())
+    /** Null when the file became the project's instructions. [replaces] is the file of this name that may go. */
+    suspend fun addProjectFile(project: String, file: File, name: String, mediaType: String, replaces: String?): ApiResult<FileRef?> {
+        val path = "$root/files?name=${q(name)}&project=${q(project)}" + (replaces?.let { "&replaces=${q(it)}" } ?: "")
+        return when (val answer = api.upload(path, file, mediaType, JsonObject.serializer())) {
+            is ApiResult.Err -> answer
+            // The answer of an upload without a file is `data: null`, which the client hands on as the envelope itself.
+            is ApiResult.Ok -> ApiResult.Ok(answer.value.takeIf { it.str("id") != null }?.let { AppJson.decodeFromJsonElement(FileRef.serializer(), it) })
+        }
+    }
+    suspend fun removeProjectFile(project: String, file: String): ApiResult<JsonObject> = api.delete("$root/projects/${seg(project)}/files/${seg(file)}", JsonObject.serializer())
+
+    suspend fun tasks(): ApiResult<Tasks> = api.get("$root/tasks")
+    /** Changes the task [id], or creates one without it. */
+    suspend fun saveTask(id: String?, task: TaskInput): ApiResult<ChatTask> = if (id == null) api.post("$root/tasks", task) else api.put("$root/tasks/${seg(id)}", task)
+    suspend fun deleteTask(id: String): ApiResult<JsonObject> = api.delete("$root/tasks/${seg(id)}", JsonObject.serializer())
+    suspend fun runTask(id: String): ApiResult<TaskRun> = api.post("$root/tasks/${seg(id)}/run", nothing)
+    suspend fun nextTimes(timing: Timing): ApiResult<NextTimes> = api.post("$root/tasks/preview", timing)
+
+    /** Every change of the memory answers with all of it. */
+    suspend fun memories(): ApiResult<Memories> = api.get("$root/memories")
+    suspend fun addMemory(text: String): ApiResult<Memories> = api.post("$root/memories", text("text", text))
+    suspend fun editMemory(id: String, text: String): ApiResult<Memories> = api.patch("$root/memories/${seg(id)}", text("text", text))
+    suspend fun deleteMemory(id: String): ApiResult<Memories> = api.delete("$root/memories/${seg(id)}", Memories.serializer())
+    private fun text(field: String, value: String) = JsonObject(mapOf(field to JsonPrimitive(value)))
 
     /** Speaking, dictation and reading out (docs/chat.md, "Speaking"). */
     fun voice(listener: WebSocketListener): WebSocket = api.callSocket("$root/voice/session", listener)

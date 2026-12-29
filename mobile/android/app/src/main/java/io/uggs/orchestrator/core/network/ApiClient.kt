@@ -213,7 +213,7 @@ class ApiClient(
             401 -> AppError.Unauthorized(code, message)
             403 -> AppError.Forbidden(code, message)
             404 -> AppError.NotFound(code, message)
-            409 -> AppError.Conflict(code, message)
+            409 -> AppError.Conflict(code, message, root)
             429 -> AppError.RateLimited(
                 retryAfterHeader?.trim()?.toIntOrNull()?.takeIf { it > 0 }
                     ?: (root?.get("retry_after_seconds") as? JsonPrimitive)?.content?.toIntOrNull()?.takeIf { it > 0 },
