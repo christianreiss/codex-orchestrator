@@ -42,7 +42,8 @@ function sseAnswer(raw: string, anthropic: boolean): string {
   return raw.split(/\r?\n/).filter(line => line.startsWith('data: '))
     .map(line => line.slice(6)).filter(line => line !== '[DONE]')
     .map(line => object(JSON.parse(line)))
-    .map(event => anthropic ? text(object(event.delta).text)
+    .map(event => event.type === 'response.output_text.delta' ? text(event.delta)
+      : anthropic ? text(object(event.delta).text)
       : text(object(object(list(event.choices)[0]).delta).content) || text(object(list(event.choices)[0]).text)).join('');
 }
 async function listen(server: Server): Promise<string> {
@@ -98,9 +99,13 @@ const proxy = createServer(async (req, res) => {
       body: raw, signal: AbortSignal.timeout(70_000),
     });
     const response = await upstream.text();
+    const contentType = upstream.headers.get('content-type') ?? 'application/json';
+    // A streamed exec answers in NDJSON lines (`adapters/runner-stream.ts`); the last one holds the result.
+    const lines = contentType.includes('ndjson') ? response.trim().split('\n').map(line => object(JSON.parse(line))) : [];
     trace.http = upstream.status;
-    trace.runner_status = object(JSON.parse(response)).status;
-    res.writeHead(upstream.status, { 'content-type': 'application/json' });
+    trace.live = lines.some(line => line.type === 'text');
+    trace.runner_status = (lines.length ? object(lines.at(-1)?.result) : object(JSON.parse(response))).status;
+    res.writeHead(upstream.status, { 'content-type': contentType });
     res.end(response);
   } catch {
     res.writeHead(502, { 'content-type': 'application/json' });
@@ -140,8 +145,12 @@ function headers(surface: ApiSurfaceId, engine = API_SURFACES[surface].keyEngine
     : { authorization: `Bearer ${key}` };
 }
 
-/** The Grok and Kimi CLIs answer in one piece; the gateway refuses `stream` on them. */
-const streams = (backend: Engine) => backend === 'codex' || backend === 'claude';
+/**
+ * Every backend streams on every generation route. Only plain Messages and Chat
+ * Completions turns on Claude get their text while the CLI writes it; every other
+ * stream is written from the finished answer.
+ */
+const streamsLive = (backend: Engine, path: string) => backend === 'claude' && ['/messages', '/chat/completions'].includes(path);
 
 interface Case {
   surface: ApiSurfaceId;
@@ -197,6 +206,7 @@ async function check(test: Case) {
       assert.equal(dispatched[0]?.credential_engine, test.backend);
       assert.equal(dispatched[0]?.http, 200);
       assert.equal(dispatched[0]?.runner_status, 'ok');
+      assert.equal(dispatched[0]?.live, test.stream === true && streamsLive(test.backend, test.path), 'Text comes live exactly where the gateway streams live');
       if (!test.fallback) assert.equal(dispatched[0]?.model, model[test.backend]);
       if (!test.stream) {
         assert.equal(body.model, dispatched[0]?.model);
@@ -207,7 +217,8 @@ async function check(test: Case) {
       }
       if (test.stream) {
         assert(response.headers.get('content-type')?.includes('text/event-stream'));
-        assert(raw.includes(test.surface === 'anthropic' ? 'event: message_stop' : 'data: [DONE]'));
+        assert(raw.includes(test.path === '/responses' ? 'event: response.completed'
+          : test.surface === 'anthropic' ? 'event: message_stop' : 'data: [DONE]'));
       }
     } else {
       assert.equal(dispatched.length, 0, 'Refused/metadata requests must not execute a provider');
@@ -270,12 +281,8 @@ try {
       await check({ ...common, name: 'reject-other-key-namespace', path: '/models', method: 'GET', badKey: true, status: 401 });
       for (const path of (surface === 'anthropic' ? ['/messages', '/complete', '/completions', '/responses'] : ['/chat/completions', '/completions', '/responses'])) {
         await check({ ...common, name: `generate${path}`, path, generation: true });
+        await check({ ...common, name: `stream${path}`, path, payload: { stream: true }, stream: true, generation: true });
       }
-      for (const path of surface === 'anthropic' ? ['/messages', '/complete', '/completions'] : ['/chat/completions', '/completions']) {
-        await check({ ...common, name: `stream${path}`, path, payload: { stream: true },
-          stream: true, generation: streams(backend), status: streams(backend) ? 200 : 400 });
-      }
-      await check({ ...common, name: 'responses-reject-stream', path: '/responses', payload: { stream: true }, status: 400 });
       if (backend !== API_SURFACES[surface].identityBackend) {
         await check({ ...common, name: 'native-model-fallback', path: primary, generation: true, fallback: true,
           payload: { model: model[API_SURFACES[surface].identityBackend] } });

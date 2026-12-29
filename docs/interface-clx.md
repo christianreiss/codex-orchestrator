@@ -1635,7 +1635,7 @@ not make it functional in managed CLI sessions.
 Claude Code's SDK result carries a nullable `stop_reason` and
 per-bucket usage. The runner returns these on successful print calls. A failed
 process or an SDK `is_error` result remains a gateway error, including a native
-refusal flagged as a failure. Anthropic Messages and its buffered SSE preserve
+refusal flagged as a failure. Anthropic Messages and its SSE preserve
 native stop reasons. Required integer usage fields on this wire use zero for
 unavailable counters. OpenAI chat and completions map `end_turn` and
 `stop_sequence` to `stop`, length limits to `length` and a successful

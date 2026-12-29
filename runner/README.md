@@ -253,8 +253,9 @@ least 300 seconds remaining. Canonical refresh tokens never enter a runner home.
 
 Grok `/exec` uses `--prompt-file`, JSON output, an isolated `GROK_HOME`, and
 `--no-leader`. It accepts model and system prompt; sampling, output caps,
-stop sequences, tools, streaming, and images are unsupported. The token must
-last for the execution timeout plus the native 300-second refresh buffer.
+stop sequences, tools, and images are unsupported, and with `"stream": true`
+only `ping` lines come before the result. The token must last for the
+execution timeout plus the native 300-second refresh buffer.
 Native `text` / `stopReason` / `usage` are parsed explicitly: cache input buckets
 are included in OpenAI input counts; missing or incomplete usage remains unknown.
 No native rewrite is returned as `updated_auth`.
