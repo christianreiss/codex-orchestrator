@@ -399,7 +399,7 @@ private fun DrawScope.drawCodeGrounds(layout: TextLayoutResult, codes: List<Anno
     }
 }
 
-@Composable private fun MarkdownBlock(block: MdBlock, colors: MarkdownColors, first: Boolean) {
+@Composable internal fun MarkdownBlock(block: MdBlock, colors: MarkdownColors, first: Boolean) {
     val body = MaterialTheme.typography.bodyLarge
     when (block) {
         is MdBlock.Paragraph -> MdText(block.inlines, colors, body)

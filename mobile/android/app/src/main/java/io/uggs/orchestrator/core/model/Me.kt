@@ -42,11 +42,16 @@ data class Me(
     @SerialName("account_actions_protocol") val accountActionsProtocol: Int = 0,
     /** Agents can call this device (docs/calls.md). */
     @SerialName("calls_protocol") val callsProtocol: Int = 0,
+    /** Iris Chat for the app exists on this server; [chat] says whether it is switched on. */
+    @SerialName("chat_protocol") val chatProtocol: Int = 0,
+    val chat: Boolean = false,
     /** The speech-to-text service this server offers (https); absent or blank: no dictation, the microphone is hidden. */
     @SerialName("dictation_url") val dictationUrl: String? = null,
 ) {
     val supported: Boolean get() = companionApi >= REQUIRED_COMPANION_API
     fun can(capability: String) = capability in capabilities
+    /** Iris Chat is there for this device. */
+    val canChat: Boolean get() = chatProtocol >= 1 && chat && can(Capability.CHAT)
     fun canAll(vararg required: String) = required.all { it in capabilities }
 }
 
@@ -63,6 +68,8 @@ object Capability {
     const val MESSAGING_CONTENT = "agent_messaging.reveal_content"
     const val HOSTS_ACCESS = "hosts.activate_insecure"
     const val FEEDBACK = "feedback.manage"
+    /** Iris Chat. */
+    const val CHAT = "chat.use"
 }
 
 /** `POST /companion/v1/pair` → `{device_id, token, firebase, capabilities}`. */

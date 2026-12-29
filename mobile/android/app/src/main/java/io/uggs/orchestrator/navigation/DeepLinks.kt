@@ -19,19 +19,21 @@ sealed interface DeepLink {
  * - `orchestrator://approval/{id}`: the approval sheet
  * - `orchestrator://quotas[/{engine}[/{account}]]`
  * - `orchestrator://hosts[/{id}]`
+ * - `orchestrator://iris[/{conversation}]`: Iris Chat, or one conversation of it
  * - `orchestrator://overview`, `orchestrator://inbox`, `orchestrator://settings`, `orchestrator://search[?q=…]`, `orchestrator://start[?host=…]`
  *
  * Anything else (including 0.x notification identities such as `orchestrator://notification/…`) is null.
  */
 object DeepLinks {
     const val SCHEME = "orchestrator"
-    val HOSTS = listOf("chat", "approval", "quotas", "hosts", "overview", "inbox", "settings", "search", "start")
+    val HOSTS = listOf("chat", "iris", "approval", "quotas", "hosts", "overview", "inbox", "settings", "search", "start")
 
     fun encode(segment: String): String = URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
     fun decode(segment: String): String? =
         runCatching { URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8") }.getOrNull()?.takeIf { it.isNotBlank() }
 
     fun chat(key: String) = "$SCHEME://chat/${encode(key)}"
+    fun iris(conversation: String) = "$SCHEME://iris/${encode(conversation)}"
     fun approval(id: Long) = "$SCHEME://approval/$id"
     fun quotas(engine: String? = null, account: String? = null) =
         "$SCHEME://quotas" + (engine?.let { "/${encode(it)}" + (account?.let { a -> "/${encode(a)}" } ?: "") } ?: "")
@@ -50,6 +52,7 @@ object DeepLinks {
                 if (key.startsWith(ROOM_PREFIX) && key.removePrefix(ROOM_PREFIX).isBlank()) return null
                 DeepLink.Route(ConversationRoute(key))
             }
+            "iris" -> if (segments.size > 1) null else DeepLink.Route(segments.firstOrNull()?.let { ChatConversationRoute(decode(it) ?: return null) } ?: ChatRoute())
             "approval" -> segments.singleOrNull()?.toLongOrNull()?.takeIf { it > 0 }?.let { DeepLink.Sheet(ShellSheet.Approval(it)) }
             "quotas" -> if (segments.size > 2) null else
                 DeepLink.Route(QuotasRoute(segments.getOrNull(0)?.let(::decode), segments.getOrNull(1)?.let(::decode)))

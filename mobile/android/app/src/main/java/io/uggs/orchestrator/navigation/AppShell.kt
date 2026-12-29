@@ -50,6 +50,15 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionGraph
+import io.uggs.orchestrator.chat.data.FileRef
+import io.uggs.orchestrator.chat.ui.ChatDocumentEntry
+import io.uggs.orchestrator.chat.ui.ChatEntry
+import io.uggs.orchestrator.chat.ui.ChatFileEntry
+import io.uggs.orchestrator.chat.ui.ChatListEntry
+import io.uggs.orchestrator.chat.ui.ChatProjectEntry
+import io.uggs.orchestrator.chat.ui.ChatSettingsEntry
+import io.uggs.orchestrator.chat.ui.ChatTasksEntry
+import io.uggs.orchestrator.chat.ui.LocalChatListOwner
 import io.uggs.orchestrator.core.model.Me
 import io.uggs.orchestrator.domain.canSpawn
 import io.uggs.orchestrator.feature.approvals.ApprovalSheetEntry
@@ -146,12 +155,14 @@ private fun ShellContent(
     // The agents list stands beside the chat or on a page of its own, by the width of the window; its search lives above both.
     val agentsFilter = rememberSaveable(session.connection.owner, stateSaver = ListFilterSaver) { mutableStateOf(ListFilter()) }
     val inboxPane = windowClass.twoPane && destination != null && (destination.hasRoute<InboxRoute>() || destination.hasRoute<ConversationRoute>())
+    val chatPane = windowClass.twoPane && current == Destination.Chat && destination?.hasRoute<NotAvailableRoute>() == false
     val openKey = entry?.takeIf { it.destination.hasRoute<ConversationRoute>() }?.toRoute<ConversationRoute>()?.key
     val activityOwner = LocalActivity.current as? ComponentActivity
     // The open conversation is "visible" for notifications while resumed (AN5, push/VisibleConversation.kt).
     io.uggs.orchestrator.push.ReportVisibleConversation(session, openKey)
 
-    CompositionLocalProvider(LocalShellChrome provides chrome) {
+    val gear = if (windowClass.hasRail || Destination.Settings in Destination.inBar(destinations)) null else badges[Destination.Settings] is NavBadge.Alert
+    CompositionLocalProvider(LocalShellChrome provides chrome, LocalSettingsGear provides gear) {
         ShellFrame(destinations, current, badges, kind, windowClass.hasRail, onOpen = navigator::openTopLevel) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val listWidth = listPaneWidth(maxWidth)
@@ -164,7 +175,21 @@ private fun ShellContent(
                         }
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    Box(Modifier.weight(1f).fillMaxHeight().testTag(if (inboxPane) "pane-detail" else "pane-main")) {
+                    if (chatPane && activityOwner != null && routeAllowed(ChatRoute(), me)) {
+                        // The conversations of Iris Chat stand beside whatever of it is open.
+                        Box(Modifier.width(listWidth).fillMaxHeight().testTag("pane-list")) {
+                            InboxScope {
+                                val new = entry?.takeIf { it.destination.hasRoute<ChatRoute>() }?.toRoute<ChatRoute>()
+                                ChatListEntry(
+                                    session, navigator, conversation = entry?.takeIf { it.destination.hasRoute<ChatConversationRoute>() }?.toRoute<ChatConversationRoute>()?.id,
+                                    project = new?.project ?: entry?.takeIf { it.destination.hasRoute<ChatProjectRoute>() }?.toRoute<ChatProjectRoute>()?.id, fresh = new != null && new.project == null,
+                                    tasks = destination?.hasRoute<ChatTasksRoute>() == true, settings = destination?.hasRoute<ChatSettingsRoute>() == true,
+                                )
+                            }
+                        }
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight().testTag(if (inboxPane || chatPane) "pane-detail" else "pane-main")) {
                         NavHost(
                             nav,
                             startDestination = OverviewRoute,
@@ -198,6 +223,28 @@ private fun ShellContent(
                                 Gate(route, navigator) { SearchEntry(session, route.query, navigator) }
                             }
                             composable<SettingsRoute> { SettingsEntry(app, session, navigator) }
+                            composable<ChatRoute> { back ->
+                                val route = back.toRoute<ChatRoute>()
+                                Gate(route, navigator) { ChatPage { ChatEntry(session, null, route.project, null, navigator) } }
+                            }
+                            composable<ChatConversationRoute> { back ->
+                                val route = back.toRoute<ChatConversationRoute>()
+                                Gate(route, navigator) { ChatPage { ChatEntry(session, route.id, null, route.message, navigator) } }
+                            }
+                            composable<ChatProjectRoute> { back ->
+                                val route = back.toRoute<ChatProjectRoute>()
+                                Gate(route, navigator) { ChatPage { ChatProjectEntry(session, route.id, navigator) } }
+                            }
+                            composable<ChatTasksRoute> { Gate(ChatTasksRoute, navigator) { ChatPage { ChatTasksEntry(session, navigator) } } }
+                            composable<ChatSettingsRoute> { Gate(ChatSettingsRoute, navigator) { ChatPage { ChatSettingsEntry(session, navigator) } } }
+                            composable<ChatDocumentRoute> { back ->
+                                val route = back.toRoute<ChatDocumentRoute>()
+                                Gate(route, navigator) { ChatPage { ChatDocumentEntry(session, route.conversation, route.id, route.version, navigator) } }
+                            }
+                            composable<ChatFileRoute> { back ->
+                                val route = back.toRoute<ChatFileRoute>()
+                                Gate(route, navigator) { ChatFileEntry(session, route.file, navigator) }
+                            }
                             composable<NotAvailableRoute> { NotAvailableScreen(onHome = navigator::openHome, onBack = navigator::back) }
                         }
                     }
@@ -228,6 +275,13 @@ private fun InboxScope(content: @Composable () -> Unit) {
     if (activity == null) content() else CompositionLocalProvider(LocalViewModelStoreOwner provides activity, content = content)
 }
 
+/** The list of conversations has one view model for all pages of Iris Chat, the pane and the drawers; each page keeps its own beside it. */
+@Composable
+private fun ChatPage(content: @Composable () -> Unit) {
+    val activity = LocalActivity.current as? ComponentActivity
+    if (activity == null) content() else CompositionLocalProvider(LocalChatListOwner provides activity, content = content)
+}
+
 /** Shows [content] only when the route is permitted now (capabilities can shrink while a screen is open). */
 @Composable
 private fun Gate(route: Any, navigator: ShellNavigator, content: @Composable () -> Unit) {
@@ -240,15 +294,20 @@ private fun destinationOfNav(destination: NavDestination): Destination? = when {
     destination.hasRoute<QuotasRoute>() -> Destination.Quotas
     destination.hasRoute<HostsRoute>() -> Destination.Hosts
     destination.hasRoute<SettingsRoute>() -> Destination.Settings
+    isChatNav(destination) -> Destination.Chat
     else -> null
 }
 
+private fun isChatNav(destination: NavDestination): Boolean =
+    destination.hasRoute<ChatRoute>() || destination.hasRoute<ChatConversationRoute>() || destination.hasRoute<ChatProjectRoute>() || destination.hasRoute<ChatTasksRoute>() ||
+        destination.hasRoute<ChatSettingsRoute>() || destination.hasRoute<ChatDocumentRoute>() || destination.hasRoute<ChatFileRoute>()
+
 private fun isDetailNav(destination: NavDestination): Boolean =
-    destination.hasRoute<ConversationRoute>() || destination.hasRoute<SearchRoute>() || destination.hasRoute<NotAvailableRoute>()
+    (isChatNav(destination) && !destination.hasRoute<ChatRoute>()) || destination.hasRoute<ConversationRoute>() || destination.hasRoute<SearchRoute>() || destination.hasRoute<NotAvailableRoute>()
 
 private fun isTopLevelNav(destination: NavDestination): Boolean =
     destination.hasRoute<OverviewRoute>() || destination.hasRoute<InboxRoute>() || destination.hasRoute<QuotasRoute>() ||
-        destination.hasRoute<HostsRoute>() || destination.hasRoute<SettingsRoute>()
+        destination.hasRoute<HostsRoute>() || destination.hasRoute<SettingsRoute>() || destination.hasRoute<ChatRoute>()
 
 /** The host whose page is open; the list of hosts is the same route without one. */
 private fun NavBackStackEntry.openHost(): String? = if (destination.hasRoute<HostsRoute>()) toRoute<HostsRoute>().host else null
@@ -278,7 +337,8 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(forward: Bool
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.sameInboxFamily(): Boolean {
     fun inbox(d: NavDestination) = d.hasRoute<InboxRoute>() || d.hasRoute<ConversationRoute>()
-    return inbox(initialState.destination) && inbox(targetState.destination)
+    fun chat(d: NavDestination) = d.hasRoute<ChatRoute>() || d.hasRoute<ChatConversationRoute>()
+    return (inbox(initialState.destination) && inbox(targetState.destination)) || (chat(initialState.destination) && chat(targetState.destination))
 }
 
 /**
@@ -312,6 +372,8 @@ internal class ShellNavigator(
             destination == Destination.Overview -> nav.popBackStack(OverviewRoute, inclusive = false, saveState = true)
             destination == Destination.Hosts && here?.openHost() != null -> toList(HostsRoute())
             destination == Destination.Inbox && inside && !twoPane() -> toList(InboxRoute)
+            // In the chat its own entry begins a new conversation, as the pencil does.
+            destination == Destination.Chat && here != null && isChatNav(here.destination) -> openChat(null)
             else -> topLevel(destination.route, restore = true)
         }
     }
@@ -339,6 +401,8 @@ internal class ShellNavigator(
             is HostsRoute -> route.host?.let(::openHost) ?: openHosts()
             is SearchRoute -> openSearch(route.query)
             SettingsRoute -> openSettings()
+            is ChatRoute -> openChat(route.project)
+            is ChatConversationRoute -> openChatConversation(route.id, route.message)
             else -> go(route)
         }
     }
@@ -368,6 +432,22 @@ internal class ShellNavigator(
     /** A host's page lies above whatever led to it. List and page are one route, so "single top" would replace the list. */
     override fun openHost(id: String) { if (nav.currentBackStackEntry?.openHost() != id) go(HostsRoute(id)) {} }
     override fun openSettings() = topLevel(SettingsRoute, restore = true)
+
+    /** The page of a new conversation is the ground of the chat: everything else of it lies above. */
+    override fun openChat(project: String?) = topLevel(ChatRoute(project), restore = false)
+
+    /** One conversation at a time: the next one takes the place of the last, and Back leads to the page of a new one. */
+    override fun openChatConversation(id: String, message: String?) {
+        val here = nav.currentBackStackEntry
+        if (here?.destination?.hasRoute<ChatConversationRoute>() == true && here.toRoute<ChatConversationRoute>().let { it.id == id && message == null }) return
+        if (here == null || !isChatNav(here.destination)) topLevel(ChatRoute(), restore = false)
+        go(ChatConversationRoute(id, message)) { popUpTo<ChatRoute> { inclusive = false } }
+    }
+    override fun openChatProject(id: String) = go(ChatProjectRoute(id)) { popUpTo<ChatRoute> { inclusive = false } }
+    override fun openChatTasks() = go(ChatTasksRoute) { popUpTo<ChatRoute> { inclusive = false } }
+    override fun openChatSettings() = go(ChatSettingsRoute) { popUpTo<ChatRoute> { inclusive = false } }
+    override fun openChatDocument(conversation: String, id: String, version: Int?) = go(ChatDocumentRoute(conversation, id, version))
+    override fun openChatFile(file: FileRef) = go(ChatFileRoute.of(file))
     override fun openApproval(id: Long) = open(ShellSheet.Approval(id))
     override fun startAgent(host: String?) = open(ShellSheet.Start(host))
     override fun closeSheet() = setSheet(null)

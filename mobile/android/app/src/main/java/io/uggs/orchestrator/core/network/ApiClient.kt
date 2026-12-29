@@ -4,6 +4,9 @@ import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
@@ -16,12 +19,16 @@ import kotlinx.serialization.serializer
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.BufferedSink
+import okio.source
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -121,6 +128,46 @@ class ApiClient(
         } catch (e: CancellationException) { throw e } catch (e: IOException) { ApiResult.Err(transportError(e)) }
     }
 
+    /** POSTs [file] as the request body itself; [onSent] gets how many bytes are out. The answer may take a while: the server reads the file first. */
+    suspend fun <T> upload(path: String, file: File, mediaType: String, response: DeserializationStrategy<T>, onSent: (Long) -> Unit = {}): ApiResult<T> {
+        val body = object : RequestBody() {
+            override fun contentType() = mediaType.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+            override fun contentLength() = file.length()
+            override fun writeTo(sink: BufferedSink) {
+                file.source().use { source ->
+                    var sent = 0L
+                    while (true) {
+                        val count = source.read(sink.buffer, UPLOAD_STEP); if (count < 0) break
+                        sent += count; sink.emitCompleteSegments(); onSent(sent)
+                    }
+                }
+            }
+        }
+        val request = request(path, "GET", null, Idempotency.newKey()).newBuilder().post(body).build()
+        return execute(request, response, UPLOAD_ANSWER_SECONDS)
+    }
+
+    /** A document the server wrote for a frame: its bytes and the `Content-Security-Policy` that goes with them. */
+    suspend fun page(path: String): ApiResult<ServedPage> = try {
+        http.newBuilder().readTimeout(UPLOAD_ANSWER_SECONDS.toLong(), TimeUnit.SECONDS).build().newCall(request(path, "GET", null, null)).await().use { answer ->
+            val bytes = withContext(Dispatchers.IO) { answer.body?.bytes() ?: ByteArray(0) }
+            if (answer.isSuccessful) ApiResult.Ok(ServedPage(bytes, answer.header("Content-Security-Policy").orEmpty()))
+            else ApiResult.Err(httpError(answer.code, bytes.decodeToString(), answer.header("Retry-After")))
+        }
+    } catch (e: CancellationException) { throw e } catch (e: IOException) { ApiResult.Err(transportError(e)) }
+
+    /** One `text/event-stream` until it ends; fails with an [AppException]. A silent one is given up: the server sends a sign of life every 15 s. */
+    fun events(path: String, lastEventId: Long?): Flow<ServerEvent> = flow {
+        val request = request(path, "GET", null, null).newBuilder().header("Accept", "text/event-stream").apply { lastEventId?.let { header("Last-Event-ID", it.toString()) } }.build()
+        val answer = try { http.newBuilder().readTimeout(STREAM_SILENCE_SECONDS, TimeUnit.SECONDS).build().newCall(request).await() } catch (e: IOException) { throw AppException(transportError(e)) }
+        answer.use {
+            if (!answer.isSuccessful) throw AppException(httpError(answer.code, answer.body?.string(), answer.header("Retry-After")))
+            val source = answer.body!!.source()
+            val reader = ServerEventReader()
+            try { while (true) reader.line(source.readUtf8Line() ?: break)?.let { emit(it) } } catch (e: IOException) { throw AppException(transportError(e)) }
+        }
+    }.flowOn(Dispatchers.IO)
+
     /** The native live socket (`GET /companion/v1/ws`, Bearer). */
     fun webSocket(listener: WebSocketListener): WebSocket = socket(http, Endpoints.WS, listener)
 
@@ -178,6 +225,10 @@ class ApiClient(
 
     companion object {
         private const val CALL_PING_SECONDS = 4L
+        private const val UPLOAD_STEP = 64L * 1024
+        /** A recording is written down before the server answers. */
+        private const val UPLOAD_ANSWER_SECONDS = 180
+        private const val STREAM_SILENCE_SECONDS = 40L
         private val JSON = "application/json".toMediaType()
 
         fun transportError(e: IOException): AppError = when (e) {

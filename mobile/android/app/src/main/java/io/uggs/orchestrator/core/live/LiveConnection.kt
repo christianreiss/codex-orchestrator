@@ -45,7 +45,7 @@ sealed interface LinkState {
 }
 
 /** One `changed` scope, with the S1 hints when the frame had them. */
-data class Invalidation(val scope: String, val sessions: Set<String>?, val rooms: Set<String>?, val cursor: LiveCursor?)
+data class Invalidation(val scope: String, val sessions: Set<String>?, val rooms: Set<String>?, val cursor: LiveCursor?, val chats: Set<String>? = null)
 
 sealed interface LiveEvent {
     /** The link is up (the `hello` frame). [downForMs]: how long it was down; null on the first connect. */
@@ -197,7 +197,7 @@ class LiveConnection(
         when (frame) {
             is LiveFrame.Changed -> frame.scopes.forEach { scope ->
                 liveEvents.emit(LiveEvent.Invalidated(Invalidation(scope,
-                    frame.sessions.takeIf { scope == LiveScopes.AGENTS }, frame.rooms.takeIf { scope == LiveScopes.ROOMS }, frame.cursor)))
+                    frame.sessions.takeIf { scope == LiveScopes.AGENTS }, frame.rooms.takeIf { scope == LiveScopes.ROOMS }, frame.cursor, frame.chats.takeIf { scope == LiveScopes.CHAT })))
             }
             is LiveFrame.RoomActivity -> liveEvents.emit(LiveEvent.RoomActivity(frame, clock.elapsed()))
             is LiveFrame.Hello, LiveFrame.Ping -> Unit

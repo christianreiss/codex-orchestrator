@@ -1,0 +1,277 @@
+package io.uggs.orchestrator.chat.ui
+
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.uggs.orchestrator.R
+import io.uggs.orchestrator.app.SessionGraph
+import io.uggs.orchestrator.chat.data.ChatFileStore
+import io.uggs.orchestrator.chat.data.Message
+import io.uggs.orchestrator.navigation.AppNavigator
+import io.uggs.orchestrator.ui.components.AppIcons
+import io.uggs.orchestrator.ui.components.AppMenu
+import io.uggs.orchestrator.ui.components.AppScaffold
+import io.uggs.orchestrator.ui.components.ConfirmDialog
+import io.uggs.orchestrator.ui.components.EmptyState
+import io.uggs.orchestrator.ui.components.ErrorState
+import io.uggs.orchestrator.ui.components.Layout
+import io.uggs.orchestrator.ui.components.QuietButton
+import io.uggs.orchestrator.ui.components.SkeletonList
+import io.uggs.orchestrator.ui.components.StateAction
+import io.uggs.orchestrator.ui.components.StatusTone
+import io.uggs.orchestrator.ui.components.contentWidth
+import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.AppTheme
+import io.uggs.orchestrator.ui.theme.MaxWidth
+import io.uggs.orchestrator.ui.theme.Size
+import io.uggs.orchestrator.ui.theme.Space
+import kotlinx.coroutines.launch
+import java.time.LocalTime
+
+/** What is open above the conversation. */
+private sealed interface Over {
+    data object Add : Over
+    data object Model : Over
+    data object Rename : Over
+    data object Move : Over
+    data object Delete : Over
+    data object Files : Over
+    data class Retry(val message: Message) : Over
+    data class Details(val message: Message) : Over
+}
+
+/** One conversation, or the page where a new one begins. [onList] opens the list; null where it stands beside the page. */
+@Composable
+internal fun ChatScreen(session: SessionGraph, vm: ChatViewModel, list: ChatListViewModel, files: ChatFileStore, navigator: AppNavigator, project: String?, message: String?, onList: (() -> Unit)?) {
+    val ui by vm.ui.collectAsState()
+    val rows by vm.rows.collectAsState()
+    val sidebar by list.ui.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
+    val focus = remember { FocusRequester() }
+    var over by remember { mutableStateOf<Over?>(null) }
+    var marked by remember { mutableStateOf<String?>(null) }
+    fun say(text: Int) { scope.launch { snackbar.showSnackbar(resources.getString(text)) } }
+    val media = rememberChatMedia(vm::attach, ::say)
+    val voice = rememberChatVoice(session, ui, vm, navigator, project) { scope.launch { snackbar.showSnackbar(it) } }
+    val downloads = rememberChatDownloads(session, files) { scope.launch { snackbar.showSnackbar(it) } }
+
+    LaunchedEffect(vm) {
+        vm.effect.collect { effect ->
+            when (effect) {
+                is ChatEffect.Opened -> navigator.openChatConversation(effect.id)
+                ChatEffect.Gone -> navigator.openChat()
+                is ChatEffect.ToMessage -> marked = effect.id
+            }
+        }
+    }
+    LaunchedEffect(message) { if (message != null) vm.reveal(message) }
+    // Opened, or something arrived while somebody looks: the server is told.
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
+    val unread = ui.thread?.detail?.conversation?.unread == true
+    LaunchedEffect(resumed, unread) { if (resumed && unread) vm.seen() }
+
+    val conversation = ui.thread?.detail?.conversation
+    val projectName = (conversation?.projectId ?: project)?.let { id -> sidebar.projects.firstOrNull { it.id == id }?.name }
+    val title = if (vm.id == null) "" else ui.title.ifBlank { stringResource(R.string.ichat_new) }
+    val actions = remember(vm, navigator) {
+        ChatActions(
+            openFile = navigator::openChatFile, openDocument = { navigator.openChatDocument(vm.id.orEmpty(), it.id, it.version) }, edit = { vm.edit(it); runCatching { focus.requestFocus() } },
+            retry = { vm.retry(it) }, retryWith = { over = Over.Retry(it) }, branch = vm::branch, details = { over = Over.Details(it) }, decide = vm::decide,
+            readAloud = { voice.readAloud(it) }, downloadAll = { downloads.answer(vm.id.orEmpty(), it.id) },
+        )
+    }
+
+    CompositionLocalProvider(LocalChatFiles provides files) {
+        AppScaffold(
+            title, Modifier.testTag("screen-chat"), subtitle = projectName,
+            leading = onList?.let { open -> { IconButton(open, Modifier.testTag("chat-open-list")) { Icon(AppIcons.ChatList, stringResource(R.string.ichat_list_open)) } } },
+            actions = {
+                if (vm.id != null) {
+                    IconButton({ navigator.openChat() }, Modifier.testTag("chat-bar-new")) { Icon(AppIcons.NewChat, stringResource(R.string.ichat_new), Modifier.size(22.dp)) }
+                    if (conversation != null) BarMenu(ui, vm, rows, { over = it }, { format -> downloads.export(vm.id, title, format) })
+                }
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            Column(Modifier.weight(1f).fillMaxWidth().imePadding()) {
+                val server = ui.server
+                when {
+                    server == null && ui.status.error != null && ui.thread?.detail == null -> ErrorState(stringResource(R.string.ichat_status_failed), body = ui.status.error?.let { errorText(it) }, onRetry = vm::refresh)
+                    server?.enabled == false -> EmptyState(stringResource(R.string.ichat_off_title), icon = AppIcons.Chat, body = stringResource(R.string.ichat_off_body), tone = StatusTone.Neutral)
+                    ui.missing -> EmptyState(stringResource(R.string.ichat_missing_title), icon = AppIcons.Chat, body = stringResource(R.string.ichat_missing_body), tone = StatusTone.Neutral, primary = StateAction(stringResource(R.string.ichat_new)) { navigator.openChat() })
+                    else -> {
+                        if (vm.id == null) Greeting(ui, session.me.me.collectAsState().value.data?.name, projectName, Modifier.weight(1f))
+                        else Conversation(ui, rows, vm, RowContext(server?.engines.orEmpty(), locked = ui.running || ui.sending || !ui.canWrite, ui.deciding, ui.undecided, server?.voice?.offered == true, voice.reading, marked), actions, { marked = null }, Modifier.weight(1f))
+                        Status(ui)
+                        ChatComposer(ui, vm, ComposerActions({ over = Over.Add }, { over = Over.Model }, voice.dictate, voice.talk), focus, Modifier.padding(padding))
+                    }
+                }
+            }
+        }
+        voice.Overlay()
+        when (val open = over) {
+            Over.Add -> AddSheet(ui, vm, media) { over = null }
+            Over.Model -> ModelSheet(ui.server?.engines.orEmpty(), ui.selection, vm::select, { over = null })
+            Over.Rename -> RenameDialog(ui.title, vm::rename) { over = null }
+            Over.Move -> MoveSheet(sidebar.projects, conversation?.projectId, vm::move) { over = null }
+            Over.Delete -> ConfirmDialog(stringResource(R.string.ichat_delete_title), stringResource(R.string.ichat_delete_body, title), stringResource(R.string.ichat_delete), { over = null; vm.delete() }, { over = null }, destructive = true)
+            Over.Files -> ConversationFilesSheet(ui.thread?.detail?.documents.orEmpty(), conversationFiles(ui.thread?.messages.orEmpty()), actions) { over = null }
+            is Over.Retry -> RetrySheet(ui, open.message, vm) { over = null }
+            is Over.Details -> DetailsSheet(ui, open.message) { over = null }
+            null -> Unit
+        }
+    }
+}
+
+@Composable
+private fun BarMenu(ui: ChatUi, vm: ChatViewModel, rows: List<ChatRow>, open: (Over) -> Unit, export: (String) -> Unit) {
+    val conversation = ui.thread?.detail?.conversation ?: return
+    var shown by remember { mutableStateOf(false) }
+    val documents = ui.thread.detail.documents.isNotEmpty() || remember(rows) { conversationFiles(ui.thread.messages).isNotEmpty() }
+    @Composable fun entry(label: Int, tag: String, danger: Boolean = false, onClick: () -> Unit) =
+        DropdownMenuItem({ Text(stringResource(label), color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }, { shown = false; onClick() }, Modifier.testTag(tag))
+    Box {
+        IconButton({ shown = true }, Modifier.testTag("chat-menu")) { Icon(AppIcons.More, stringResource(R.string.ichat_menu)) }
+        AppMenu(shown, { shown = false }) {
+            if (documents) entry(R.string.ichat_files, "menu-files") { open(Over.Files) }
+            if (conversation.temporaryUntil == null) {
+                entry(R.string.ichat_rename, "menu-rename") { open(Over.Rename) }
+                entry(if (conversation.pinned) R.string.ichat_unpin else R.string.ichat_pin, "menu-pin") { vm.pin(!conversation.pinned) }
+                entry(R.string.ichat_move, "menu-move") { open(Over.Move) }
+                entry(if (conversation.archived) R.string.ichat_unarchive else R.string.ichat_archive, "menu-archive") { vm.archive(!conversation.archived) }
+            }
+            entry(R.string.ichat_export_pdf, "menu-export-pdf") { export("pdf") }
+            entry(R.string.ichat_export_docx, "menu-export-docx") { export("docx") }
+            entry(R.string.ichat_export_md, "menu-export-md") { export("md") }
+            entry(R.string.ichat_delete, "menu-delete", danger = true) { open(Over.Delete) }
+        }
+    }
+}
+
+@Composable
+private fun Greeting(ui: ChatUi, name: String?, project: String?, modifier: Modifier) {
+    val hour = remember { LocalTime.now().hour }
+    val first = name?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() }
+    val words = stringResource(when (hour) { in 5..11 -> R.string.ichat_morning; in 12..17 -> R.string.ichat_afternoon; else -> R.string.ichat_evening })
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.s6), verticalArrangement = Arrangement.spacedBy(Space.s3, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (ui.canWrite || ui.server == null) Text(if (first == null) words else stringResource(R.string.ichat_greeting, words, first), Modifier.semantics { heading() }.testTag("chat-greeting"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        if (project != null) Text(stringResource(R.string.ichat_in_project, project), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (ui.temporary) Text(stringResource(R.string.ichat_temporary_hint), Modifier.testTag("chat-temporary-note"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+/** One quiet line above the field, only when something is not as usual. */
+@Composable
+private fun Status(ui: ChatUi) {
+    val waiting = ui.thread?.detail?.conversation?.waitingFor.orEmpty()
+    val text = when {
+        ui.server?.enabled == true && !ui.canWrite -> stringResource(reasonText(ui.server?.reason))
+        ui.running && ui.thread?.connected == false -> stringResource(R.string.ichat_reconnecting)
+        !ui.running && waiting.isNotEmpty() -> stringResource(R.string.ichat_waiting_for, waiting.joinToString(", "))
+        else -> null
+    } ?: return
+    Text(text, Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1).testTag("chat-status").semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** The messages. The list follows an answer while the reader is at its end; whoever scrolled up is left where they are. */
+@Composable
+private fun Conversation(ui: ChatUi, rows: List<ChatRow>, vm: ChatViewModel, context: RowContext, actions: ChatActions, onShown: () -> Unit, modifier: Modifier) {
+    val thread = ui.thread
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalFocusManager.current
+    var follow by rememberSaveable { mutableStateOf(true) }
+    val dragged by state.interactionSource.collectIsDraggedAsState()
+    val atEnd by remember { derivedStateOf { !state.canScrollForward } }
+    // The finger decides: dragging away from the end lets go, coming back to it holds on again.
+    LaunchedEffect(dragged, atEnd) { if (dragged && !atEnd) follow = false else if (atEnd) follow = true }
+    val asked = rows.lastOrNull { it is ChatRow.Question }?.key
+    var seenQuestion by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(asked) { if (asked != null && asked != seenQuestion) { seenQuestion = asked; if (context.marked == null) follow = true } }
+    LaunchedEffect(rows, follow) { if (follow && rows.isNotEmpty() && !state.isScrollInProgress) state.scrollToItem(rows.size, 0) }
+    LaunchedEffect(context.marked, rows.isNotEmpty()) {
+        val at = rows.indexOfFirst { it.message.id == context.marked }
+        if (at >= 0) { follow = false; state.scrollToItem(at) }
+    }
+    Box(modifier.fillMaxWidth()) {
+        if (rows.isEmpty()) {
+            if (thread?.error != null && thread.detail == null) ErrorState(stringResource(R.string.ichat_conversation_failed), body = errorText(thread.error), onRetry = vm::refresh)
+            else if (thread?.detail == null) SkeletonList(Modifier.padding(Layout.gutter), count = 4)
+        }
+        LazyColumn(Modifier.fillMaxSize().testTag("chat-messages").pointerInput(Unit) { detectTapGestures { keyboard.clearFocus() } }, state, contentPadding = PaddingValues(horizontal = Layout.gutter, vertical = Space.s3)) {
+            itemsIndexed(rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
+                Column(Modifier.contentWidth(MaxWidth.Chat)) {
+                    Spacer(Modifier.height(gapBefore(row, rows.getOrNull(index - 1))))
+                    ChatRowView(row, context, actions)
+                }
+            }
+            item("end") {
+                val until = thread?.detail?.conversation?.temporaryUntil
+                Column(Modifier.contentWidth(MaxWidth.Chat).heightIn(min = 1.dp)) {
+                    if (until != null) {
+                        Text(stringResource(R.string.ichat_temporary_until, timeText(until)), Modifier.padding(top = Space.s4), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        QuietButton(vm::keep, flush = true) { Text(stringResource(R.string.ichat_temporary_keep)) }
+                    }
+                }
+            }
+        }
+        if (!atEnd && !follow) SmallFloatingActionButton(
+            { follow = true; onShown(); scope.launch { state.scrollToItem(rows.size, 0) } }, Modifier.align(Alignment.BottomCenter).padding(Space.s3).testTag("chat-to-end"), shape = AppShape.Pill,
+            containerColor = AppTheme.status.control, contentColor = MaterialTheme.colorScheme.onSurface,
+        ) { Icon(AppIcons.ToEnd, stringResource(R.string.ichat_to_end), Modifier.size(Size.IconSmall)) }
+    }
+}

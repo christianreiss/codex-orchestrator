@@ -25,8 +25,8 @@ enum class SyncReason {
     Backstop,
 }
 
-/** One refresh request for a scope; [sessions] / [rooms] are the live hints (null: anything may have changed). */
-data class SyncTrigger(val reason: SyncReason, val sessions: Set<String>? = null, val rooms: Set<String>? = null)
+/** One refresh request for a scope; [sessions] / [rooms] / [chats] are the live hints (null: anything may have changed). */
+data class SyncTrigger(val reason: SyncReason, val sessions: Set<String>? = null, val rooms: Set<String>? = null, val chats: Set<String>? = null)
 
 /** A repository refresh bound to a scope. It must not throw for expected failures (repositories keep their own error state). */
 fun interface ScopeHandler { suspend fun refresh(trigger: SyncTrigger) }
@@ -75,7 +75,7 @@ class SyncCoordinator(
                 if (event.resync || (event.downForMs ?: Long.MAX_VALUE) > resyncAfterMs) launchRefreshAll()
             is LiveEvent.Invalidated -> {
                 val i = event.invalidation
-                launchRefresh(listOf(i.scope), SyncTrigger(SyncReason.Live, i.sessions, i.rooms))
+                launchRefresh(listOf(i.scope), SyncTrigger(SyncReason.Live, i.sessions, i.rooms, i.chats))
             }
             is LiveEvent.RoomActivity -> Unit // RoomsRepository consumes these directly.
         }

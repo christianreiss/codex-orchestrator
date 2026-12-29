@@ -19,7 +19,9 @@ object LiveScopes {
     const val HOSTS = "hosts"
     const val ROOMS = "rooms"
     const val QUOTAS = "quotas"
-    val ALL = listOf(ME, AGENTS, APPROVALS, HOSTS, ROOMS, QUOTAS)
+    /** Iris Chat: conversations of this user. */
+    const val CHAT = "chat"
+    val ALL = listOf(ME, AGENTS, APPROVALS, HOSTS, ROOMS, QUOTAS, CHAT)
 }
 
 /** The server's publisher cursor (`epoch`, `sequence`) carried on `hello` and `changed` frames. */
@@ -33,10 +35,10 @@ sealed interface LiveFrame {
     /** Sent once per connection; [resync] asks the client to reload every scope (the server always sets it). */
     data class Hello(val resync: Boolean, val cursor: LiveCursor?) : LiveFrame
     /**
-     * Scopes that changed. [sessions] / [rooms] are the optional S1 hints: when present, only those ids
+     * Scopes that changed. [sessions] / [rooms] / [chats] are the optional S1 hints: when present, only those ids
      * changed; when absent, anything in the scope may have.
      */
-    data class Changed(val scopes: Set<String>, val sessions: Set<String>?, val rooms: Set<String>?, val cursor: LiveCursor?) : LiveFrame
+    data class Changed(val scopes: Set<String>, val sessions: Set<String>?, val rooms: Set<String>?, val cursor: LiveCursor?, val chats: Set<String>? = null) : LiveFrame
     data object Ping : LiveFrame
     /** Ephemeral: who works in a room, valid for [ttlSeconds] unless renewed (0 or no actors clears). */
     data class RoomActivity(val roomId: String, val actors: List<RoomActivityActor>, val ttlSeconds: Int) : LiveFrame
@@ -56,7 +58,7 @@ fun parseLiveFrame(text: String): LiveFrame? {
     val frame = runCatching { AppJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
     return when (frame.str("type")) {
         "hello" -> LiveFrame.Hello(frame.bool("resync") ?: false, cursorOf(frame))
-        "changed" -> LiveFrame.Changed(frame.arr("scopes")?.strings()?.toSet().orEmpty(), idSet(frame, "sessions"), idSet(frame, "rooms"), cursorOf(frame))
+        "changed" -> LiveFrame.Changed(frame.arr("scopes")?.strings()?.toSet().orEmpty(), idSet(frame, "sessions"), idSet(frame, "rooms"), cursorOf(frame), idSet(frame, "chats"))
         "ping" -> LiveFrame.Ping
         "room_activity" -> {
             val room = frame.text("room_id")?.takeIf { it.length <= 64 } ?: return null

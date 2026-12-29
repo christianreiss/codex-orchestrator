@@ -3,6 +3,7 @@ package io.uggs.orchestrator.navigation
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import io.uggs.orchestrator.chat.data.FileRef
 import io.uggs.orchestrator.ui.components.StatusTone
 
 /**
@@ -21,6 +22,14 @@ interface AppNavigator {
     fun openHosts()
     fun openHost(id: String)
     fun openSettings()
+    /** Iris Chat: a new conversation, optionally in [project]. */
+    fun openChat(project: String? = null)
+    fun openChatConversation(id: String, message: String? = null)
+    fun openChatProject(id: String)
+    fun openChatTasks()
+    fun openChatSettings()
+    fun openChatDocument(conversation: String, id: String, version: Int? = null)
+    fun openChatFile(file: FileRef)
     /** The approval sheet (Needs you, Hosts › "Access requested", a notification). */
     fun openApproval(id: Long)
     /** The start sheet, preselecting [host] when given ("Start here" on a host). */
@@ -41,6 +50,13 @@ interface AppNavigator {
         override fun openHosts() = Unit
         override fun openHost(id: String) = Unit
         override fun openSettings() = Unit
+        override fun openChat(project: String?) = Unit
+        override fun openChatConversation(id: String, message: String?) = Unit
+        override fun openChatProject(id: String) = Unit
+        override fun openChatTasks() = Unit
+        override fun openChatSettings() = Unit
+        override fun openChatDocument(conversation: String, id: String, version: Int?) = Unit
+        override fun openChatFile(file: FileRef) = Unit
         override fun openApproval(id: Long) = Unit
         override fun startAgent(host: String?) = Unit
         override fun closeSheet() = Unit
@@ -51,7 +67,7 @@ interface AppNavigator {
 
 /**
  * A destination's badge: Agents = how many need you; Accounts = red or amber dot; Hosts = number of hosts that wait for
- * you; Settings = blocked notifications. Overview has none: it is the page these numbers lead to. Each feature fills its
+ * you; Chat = conversations with something new; Settings = blocked notifications. Overview has none: it is the page these numbers lead to. Each feature fills its
  * own provider in its `<Name>Entry.kt`.
  */
 @Immutable

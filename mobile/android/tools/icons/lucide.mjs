@@ -13,11 +13,14 @@ const lucide = join(root, "frontend/node_modules/@lucide/svelte");
 const target = join(root, "mobile/android/app/src/main/java/io/uggs/orchestrator/ui/components/Lucide.kt");
 
 const ICONS = [
-  "arrow-up", "bell", "bell-off", "camera", "check", "check-check", "chevron-down", "chevron-left", "chevron-right", "chevron-up",
-  "circle-alert", "circle-arrow-up", "circle-check", "circle-stop", "circle-x", "clock", "cloud-off", "copy", "ear", "ellipsis", "external-link",
-  "file-text", "hash", "house", "images", "info", "keyboard", "list-filter", "lock", "lock-open", "megaphone", "messages-square", "mic",
-  "mic-off", "moon", "phone", "phone-off", "plus", "radio-tower", "refresh-cw", "reply", "scan-qr-code", "search", "server", "settings", "square-terminal",
-  "undo-2", "user-round", "user-round-cog", "users", "volume-2", "x",
+  "archive", "archive-restore", "arrow-down", "arrow-up", "audio-lines", "bell", "bell-off", "brain", "calendar-clock", "camera", "check",
+  "check-check", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "chevrons-up-down", "circle-alert", "circle-arrow-up",
+  "circle-check", "circle-stop", "circle-x", "clock", "cloud-off", "code-xml", "copy", "download", "ear", "ellipsis", "external-link", "file",
+  "file-archive", "file-spreadsheet", "file-text", "files", "folder", "folder-input", "globe", "hash", "house", "image", "images", "info",
+  "keyboard", "link-2", "list-filter", "lock", "lock-open", "maximize-2", "megaphone", "message-circle-dashed", "messages-square", "mic", "mic-off",
+  "moon", "panel-left", "pencil", "phone", "phone-off", "pin", "pin-off", "play", "plus", "radio-tower", "refresh-cw", "reply", "rotate-cw", "save",
+  "scan-qr-code", "search", "send", "server", "server-cog", "settings", "share-2", "sparkles", "square", "square-pen", "square-terminal", "table-2",
+  "telescope", "trash-2", "undo-2", "user-round", "user-round-cog", "users", "volume-2", "x",
 ];
 /** Mirrored in right-to-left layouts: they point along the reading direction. */
 const MIRRORED = new Set(["chevron-left", "chevron-right", "external-link", "reply", "undo-2"]);

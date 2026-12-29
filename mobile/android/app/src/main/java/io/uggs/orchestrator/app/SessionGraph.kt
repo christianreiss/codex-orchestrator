@@ -1,5 +1,10 @@
 package io.uggs.orchestrator.app
 
+import io.uggs.orchestrator.chat.data.ChatApi
+import io.uggs.orchestrator.chat.data.ChatDrafts
+import io.uggs.orchestrator.chat.data.ChatFileStore
+import io.uggs.orchestrator.chat.data.ChatPrefs
+import io.uggs.orchestrator.chat.data.ChatRepository
 import io.uggs.orchestrator.core.live.AuthVerdict
 import io.uggs.orchestrator.core.live.LinkState
 import io.uggs.orchestrator.core.live.LiveConnection
@@ -124,6 +129,16 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     val transcripts = TranscriptRepository(scope, { api }, outbox, transcriptsWriter, clock, connection.owner, agents::agent, { listOf(deps.dir) })
     val attachments = AttachmentRepository(api, scope, deps.downloads)
 
+    private val chatWriter = BlobWriter(EncryptedFileStore(File(deps.dir, ChatRepository.FILE), deps.cipher, ChatRepository.MAX_BYTES))
+    private val chatDraftsWriter = BlobWriter(EncryptedFileStore(File(deps.dir, ChatDrafts.FILE), deps.cipher, ChatDrafts.MAX_BYTES))
+    /** Iris Chat (`chat/`): conversations with a model, as on the console's chat page. */
+    val chat = ChatRepository(scope, ChatApi(api), chatWriter, connection.owner, now)
+    val chatDrafts = ChatDrafts(scope, chat.api, chatDraftsWriter, connection.owner)
+    /** Choices of this device in the chat: web search, the voice. */
+    val chatPrefs = ChatPrefs(deps.flags)
+    /** Files of the chat in the cache; deleted at sign-out. */
+    val chatFileStore = ChatFileStore(chat.api, File(deps.downloads.parentFile ?: deps.dir, deps.downloads.name + "-iris"))
+
     /** The `/me` the content repositories were last told about; null until the first `/me` (their reads wait for it). */
     @Volatile private var appliedMe: Me? = null
 
@@ -141,6 +156,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         LiveScopes.APPROVALS to listOf(handler { approvals.refresh(it) }),
         LiveScopes.HOSTS to listOf(handler { hosts.refresh(it) }),
         LiveScopes.QUOTAS to listOf(handler { accounts.refresh(it) }),
+        LiveScopes.CHAT to listOf(ScopeHandler { trigger -> if (me.current?.canChat == true) chat.onChanged(trigger.chats, reasonOf(trigger.reason)) }),
     ), now)
 
     private fun reasonOf(reason: SyncReason) = when (reason) { SyncReason.Live -> RefreshReason.Live; SyncReason.Resync -> RefreshReason.Resync; SyncReason.Backstop -> RefreshReason.Backstop }
@@ -155,6 +171,8 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         transcripts.applyMe(current)
         if (!current.can(Capability.PORTAL_MANAGE)) attachments.clearWhere { !ConversationKeys.isRoom(it) }
         if (!current.can(Capability.MESSAGING_MANAGE)) attachments.clearWhere(ConversationKeys::isRoom)
+        if (!current.can(Capability.CHAT)) { chat.clear(); chatDrafts.clear() }
+        else if (current.canChat && appliedMe?.canChat == false) scope.launch { chat.onChanged(null) }
         appliedMe = current
     }
 
@@ -173,6 +191,8 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         scope.launch { outboxWriter.drain() }
         scope.launch { roomsWriter.drain() }
         scope.launch { transcriptsWriter.drain() }
+        scope.launch { chatWriter.drain() }
+        scope.launch { chatDraftsWriter.drain() }
         scope.launch {
             outbox.restore(connection.owner)
             starts.migrateLegacy(deps.legacyStart(), deps.clearLegacyStart)
@@ -180,6 +200,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         // Offline content renders before the server answers; live data loaded meanwhile wins.
         scope.launch { rooms.restoreCache() }
         scope.launch { transcripts.restoreCache() }
+        scope.launch { chat.restoreCache(); chatDrafts.restore() }
         // Connectivity returned: retries are due now and the link tries at once.
         scope.launch {
             deps.network.drop(1).filter { it }.collect { outbox.retryNow(); live.reconnectNow(); pumpOutbox() }
@@ -216,7 +237,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     }
 
     /** The writers reach the disk (before this graph is replaced by one over the same files). */
-    suspend fun flush() { outbox.flush(); roomsWriter.flush(); transcriptsWriter.flush() }
+    suspend fun flush() { chatDrafts.saveNow(); outbox.flush(); roomsWriter.flush(); transcriptsWriter.flush(); chatWriter.flush(); chatDraftsWriter.flush() }
 
     private var lastHoldReleaseAt = Long.MIN_VALUE / 2
 
@@ -275,7 +296,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     }
 
     /** The app went to the background: the link stops (pushes take over). */
-    fun background() { live.stop() }
+    fun background() { live.stop(); chatDrafts.saveNow() }
 
     /**
      * Sign-out or revoke: every repository discards its own state and files (outbox entries and drafts,
@@ -286,6 +307,9 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         attachments.clear()
         rooms.clear()
         transcripts.clear()
+        chat.clear()
+        chatDrafts.clear()
+        chatFileStore.dir.deleteRecursively()
         outbox.clear()
         starts.clear()
         flush()
@@ -295,7 +319,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     fun close() {
         live.stop()
         sync.close()
-        outboxWriter.close(); roomsWriter.close(); transcriptsWriter.close()
+        outboxWriter.close(); roomsWriter.close(); transcriptsWriter.close(); chatWriter.close(); chatDraftsWriter.close()
         scope.cancel()
     }
 

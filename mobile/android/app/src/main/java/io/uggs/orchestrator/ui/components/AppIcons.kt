@@ -70,4 +70,42 @@ object AppIcons {
     /** A small disclosure arrow inside a line of text. */
     val ArrowDown: ImageVector = Lucide.ChevronDown
     val ArrowUp: ImageVector = Lucide.ChevronUp
+
+    // Iris Chat, the drawings of the console's chat page.
+    val NewChat: ImageVector = Lucide.SquarePen
+    val ChatList: ImageVector = Lucide.PanelLeft
+    val Temporary: ImageVector = Lucide.MessageCircleDashed
+    val WebSearch: ImageVector = Lucide.Globe
+    val Research: ImageVector = Lucide.Telescope
+    val FleetAdmin: ImageVector = Lucide.ServerCog
+    val Talk: ImageVector = Lucide.AudioLines
+    val ReadAloud: ImageVector = Lucide.Volume2
+    val StopFilled: ImageVector = Lucide.Square
+    val ToEnd: ImageVector = Lucide.ArrowDown
+    val Edit: ImageVector = Lucide.Pencil
+    val Retry: ImageVector = Lucide.RotateCw
+    val Pin: ImageVector = Lucide.Pin
+    val Unpin: ImageVector = Lucide.PinOff
+    val Archive: ImageVector = Lucide.Archive
+    val Unarchive: ImageVector = Lucide.ArchiveRestore
+    val Delete: ImageVector = Lucide.Trash2
+    val Share: ImageVector = Lucide.Share2
+    val Download: ImageVector = Lucide.Download
+    val Save: ImageVector = Lucide.Save
+    val Play: ImageVector = Lucide.Play
+    val Project: ImageVector = Lucide.Folder
+    val MoveTo: ImageVector = Lucide.FolderInput
+    val Scheduled: ImageVector = Lucide.CalendarClock
+    val Memory: ImageVector = Lucide.Brain
+    val Files: ImageVector = Lucide.Files
+    val Image: ImageVector = Lucide.Image
+    val Table: ImageVector = Lucide.Table2
+    val Spreadsheet: ImageVector = Lucide.FileSpreadsheet
+    val ArchiveFile: ImageVector = Lucide.FileArchive
+    val AnyFile: ImageVector = Lucide.File
+    val Code: ImageVector = Lucide.CodeXml
+    val Link: ImageVector = Lucide.Link2
+    val Spark: ImageVector = Lucide.Sparkles
+    val Choose: ImageVector = Lucide.ChevronsUpDown
+    val Enlarge: ImageVector = Lucide.Maximize2
 }

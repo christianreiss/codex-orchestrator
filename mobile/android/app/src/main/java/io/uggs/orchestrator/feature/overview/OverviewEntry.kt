@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -44,6 +47,8 @@ import io.uggs.orchestrator.feature.inbox.InboxUiState
 import io.uggs.orchestrator.feature.inbox.InboxViewModel
 import io.uggs.orchestrator.feature.inbox.ScopeProblem
 import io.uggs.orchestrator.navigation.AppNavigator
+import io.uggs.orchestrator.navigation.LocalSettingsGear
+import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppScaffold
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.MoreLink
@@ -55,6 +60,7 @@ import io.uggs.orchestrator.ui.components.colors
 import io.uggs.orchestrator.ui.components.contentWidth
 import io.uggs.orchestrator.ui.components.defaultIcon
 import io.uggs.orchestrator.ui.components.glyphSize
+import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -84,12 +90,23 @@ fun OverviewEntry(session: SessionGraph, nav: AppNavigator, modifier: Modifier =
     val refresh = { chats.refresh(); vm.refreshHosts() }
     val wide = Layout.windowClass.twoPane && !Layout.largeText
     val width = if (wide) MaxWidth.Grid else MaxWidth.Chat
-    AppScaffold(stringResource(R.string.nav_overview), modifier.testTag("screen-overview"), snackbarHost = { SnackbarHost(snackbar) }, contentMaxWidth = width) { padding ->
+    AppScaffold(stringResource(R.string.nav_overview), modifier.testTag("screen-overview"), snackbarHost = { SnackbarHost(snackbar) }, contentMaxWidth = width, actions = { SettingsGear(nav) }) { padding ->
         PullToRefreshBox(refreshing, refresh, Modifier.fillMaxSize().testTag("overview-refresh")) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("overview-list").contentWidth(width)
                     .padding(horizontal = Layout.gutter).padding(bottom = padding.calculateBottomPadding() + Space.s6),
             ) { OverviewSections(list, state, actions, chats, nav, wide, refresh) }
+        }
+    }
+}
+
+/** Settings, where the bar has no room for it beside the chat; it carries the mark its tab would have. */
+@Composable
+private fun SettingsGear(nav: AppNavigator) {
+    val attention = LocalSettingsGear.current ?: return
+    IconButton(nav::openSettings, Modifier.testTag("overview-settings")) {
+        BadgedBox({ if (attention) Badge(containerColor = AppTheme.status.attentionMark) }) {
+            Icon(AppIcons.Settings, stringResource(if (attention) R.string.settings_title_attention else R.string.settings_title))
         }
     }
 }

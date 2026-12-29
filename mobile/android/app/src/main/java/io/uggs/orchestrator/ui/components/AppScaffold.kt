@@ -64,6 +64,8 @@ fun AppScaffold(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    /** What stands before the title where there is no way back: the button of a list that slides in. */
+    leading: (@Composable () -> Unit)? = null,
     showBanner: Boolean = true,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     titleContent: (@Composable () -> Unit)? = null,
@@ -101,6 +103,7 @@ fun AppScaffold(
                     },
                     navigationIcon = {
                         if (onBack != null) IconButton(onBack, Modifier.testTag("back")) { Icon(AppIcons.Back, stringResource(R.string.action_back)) }
+                        else leading?.invoke()
                     },
                     actions = actions,
                     colors = TopAppBarDefaults.topAppBarColors(

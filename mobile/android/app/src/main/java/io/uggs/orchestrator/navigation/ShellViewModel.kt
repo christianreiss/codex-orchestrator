@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionGraph
+import io.uggs.orchestrator.chat.ui.chatBadge
 import io.uggs.orchestrator.feature.hosts.hostsBadge
 import io.uggs.orchestrator.feature.inbox.inboxBadge
 import io.uggs.orchestrator.feature.quotas.quotasBadge
@@ -39,9 +40,9 @@ class ShellViewModel(private val graph: AppGraph) : ViewModel() {
     /** Badges per destination, each from its feature's provider. */
     val badges: StateFlow<Map<Destination, NavBadge>> = graph.session.flatMapLatest { session ->
         if (session == null) flowOf(emptyMap())
-        else combine(inboxBadge(session), quotasBadge(session), hostsBadge(session), notificationsBlocked) { inbox, quotas, hosts, blocked ->
+        else combine(inboxBadge(session), quotasBadge(session), hostsBadge(session), notificationsBlocked, chatBadge(session)) { inbox, quotas, hosts, blocked, chat ->
             mapOf(
-                Destination.Inbox to inbox, Destination.Quotas to quotas, Destination.Hosts to hosts,
+                Destination.Inbox to inbox, Destination.Quotas to quotas, Destination.Hosts to hosts, Destination.Chat to chat,
                 Destination.Settings to if (blocked) NavBadge.Alert(R.string.settings_title_attention) else NavBadge.None,
             )
         }

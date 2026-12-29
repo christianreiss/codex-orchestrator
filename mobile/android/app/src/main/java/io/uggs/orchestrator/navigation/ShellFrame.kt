@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -80,6 +81,9 @@ import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.rememberAnimationsEnabled
+
+/** Whether Overview shows the gear of Settings, because the bar has no room for it: null no, otherwise whether Settings needs attention. */
+val LocalSettingsGear = compositionLocalOf<Boolean?> { null }
 
 /** What the navigation shows: nothing (a detail screen on a phone), the bottom bar, or the rail. */
 internal enum class NavigationKind { None, Bar, Rail }
@@ -129,7 +133,7 @@ internal fun ShellFrame(
             ) {
                 Column(Modifier.background(canvas)) {
                     RowDivider()
-                    NavigationBar(destinations, current, badges, onOpen, Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
+                    NavigationBar(Destination.inBar(destinations), current, badges, onOpen, Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
                 }
             }
         }
@@ -272,6 +276,7 @@ private const val BADGE_LINE_SP = 14f
 internal val Destination.label: Int get() = when (this) {
     Destination.Overview -> R.string.nav_overview
     Destination.Inbox -> R.string.nav_inbox
+    Destination.Chat -> R.string.ichat_nav
     Destination.Quotas -> R.string.nav_quotas
     Destination.Hosts -> R.string.nav_hosts
     Destination.Settings -> R.string.settings_title
@@ -280,6 +285,7 @@ internal val Destination.label: Int get() = when (this) {
 internal val Destination.icon: ImageVector get() = when (this) {
     Destination.Overview -> AppIcons.Overview
     Destination.Inbox -> AppIcons.Agents
+    Destination.Chat -> AppIcons.Chat
     Destination.Quotas -> AppIcons.Accounts
     Destination.Hosts -> AppIcons.Hosts
     Destination.Settings -> AppIcons.Settings

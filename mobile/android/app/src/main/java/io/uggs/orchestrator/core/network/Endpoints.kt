@@ -21,6 +21,8 @@ object Endpoints {
     const val FEEDBACK = "/feedback"
     /** Calls of agents: `/current`, `/{id}/decline` and the socket `/{id}/audio`. */
     const val CALLS = "/calls"
+    /** Iris Chat (`docs/chat.md`); its paths are in `chat/data/ChatApi.kt`. */
+    const val CHAT = "/chat"
 
     const val AGENTS = "/agents"
     fun events(session: String, after: Long? = null, tail: Boolean = false): String =
