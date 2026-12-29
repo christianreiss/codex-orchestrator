@@ -23,6 +23,9 @@ export const LEDGER_KINDS = [
   'worktree', 'branch', 'dir', 'file', 'container', 'image', 'volume', 'db', 'unit', 'process', 'lease',
   'claim', 'merge_request', 'transfer', 'slop_job', 'watchdog', 'schedule', 'other',
 ] as const;
+export const LEDGER_STATES = ['active', 'removed', 'verified', 'kept'] as const;
+/** What `plan_get` section ledger filters by; `open` is what still blocks completion (`openLedger`). */
+export const LEDGER_FILTERS = ['open', ...LEDGER_STATES] as const;
 /** Kinds the server can see; their verification is a server fact once `server_ref` points at the row. */
 export const SERVER_LEDGER_KINDS: ReadonlySet<string> = new Set(['claim', 'worktree', 'merge_request', 'transfer', 'slop_job', 'watchdog', 'schedule']);
 export const SERVER_REF_TABLES = ['agent_resource_claims', 'git_worktrees', 'git_merge_requests', 'agent_transfers', 'slop_jobs', 'agent_watchdogs', 'agent_schedules'] as const;
@@ -225,6 +228,8 @@ export const planGetInput = z.object({
   revision: z.number().int().min(1).optional(),
   cursor: z.string().regex(/^\d{1,9}$/).optional(),
   limit: z.number().int().min(1).max(100).optional(),
+  state: z.enum(LEDGER_FILTERS).optional(),
+  compact: z.boolean().optional(),
   token: token.optional(),
 }).strict();
 

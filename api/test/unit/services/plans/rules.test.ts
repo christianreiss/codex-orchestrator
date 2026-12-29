@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { allowedMoves, assertDependencies, assertMove, assertUpdateMove, updateMoves, findCycle, isReady, waitingOn, addCheckToSummary, emptyChecksSummary } from '../../../../src/services/plans/steps.js';
-import { assertKeep, assertVerifyEvidence, ledgerTarget, openLedger } from '../../../../src/services/plans/ledger.js';
+import { assertKeep, assertVerifyEvidence, ledgerInState, ledgerTarget, openLedger } from '../../../../src/services/plans/ledger.js';
 import { clearBlockersHint, hasBlockers, planBlockers } from '../../../../src/services/plans/completion.js';
-import type { ComplaintRow, DecisionRow, LedgerRow, StepRow } from '../../../../src/services/plans/contract.js';
+import { LEDGER_STATES, type ComplaintRow, type DecisionRow, type LedgerRow, type StepRow } from '../../../../src/services/plans/contract.js';
 
 const step = (stepKey: string, status: string, dependsOn: string[] = [], extra: Partial<StepRow> = {}) =>
   ({ id: `id-${stepKey}`, stepKey, status, dependsOn, blockedReason: null, position: 0, ...extra }) as StepRow;
@@ -109,6 +109,13 @@ describe('plan ledger', () => {
 
   it('counts active and removed entries as open', () => {
     expect(openLedger([entry('active'), entry('removed', 'file'), entry('verified', 'db'), entry('kept', 'image')]).map((row) => row.state)).toEqual(['active', 'removed']);
+  });
+
+  it('filters by one state or by what still blocks completion', () => {
+    const all = [entry('active'), entry('verified', 'merge_request'), entry('removed', 'file'), entry('kept', 'image')];
+    expect(ledgerInState(all)).toEqual(all);
+    expect(ledgerInState(all, 'open')).toEqual(openLedger(all));
+    for (const state of LEDGER_STATES) expect(ledgerInState(all, state).map((row) => row.state)).toEqual([state]);
   });
 });
 

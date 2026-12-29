@@ -53,7 +53,7 @@ const CLEAR_BLOCKER: Record<keyof PlanBlockers, string> = {
   complaints: 'complaints: plan_complaint resolve or reject.',
   decisions: 'decisions: plan_decision decide, record_answer or withdraw (an asked one settles through its question).',
   criteria: 'criteria: plan_update criteria_assess [{id, met, evidence}] with the plan expected_revision (it bumps the revision).',
-  ledger: 'ledger: plan_ledger mark_removed, then verify with evidence, or keep with a reason_class; each with the entry expected_revision (plan_get section ledger).',
+  ledger: 'ledger: plan_ledger mark_removed, then verify with evidence, or keep with a reason_class; each with the entry expected_revision (plan_get section ledger, state open, compact true).',
 };
 
 /** The `next_step` of a `plan_incomplete` refusal: one line per kind that blocks. */

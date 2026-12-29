@@ -80,7 +80,7 @@ still holds a role in an open plan.
 | --- | --- |
 | `plan_list` | Plans with your role, `standing`, current step and decisions waiting on the operator; `mine`, `state`, `project_slug`. |
 | `plan_next` | Where am I: the `PLAN/1` brief, ready and blocked steps, whether the coordinator is connected. Read-only; after compaction, resume, switch or wake. With two or more roles it also lists server resources not recorded in a ledger. |
-| `plan_get` | Read a section: `brief`, `base`, `start`, `target`, `steps`, `step`, `decisions`, `complaints`, `ledger`, `handoffs`, `journal`, `checks`, `full`. `revision` reads a snapshot. The verbatim order only reaches participants (below). |
+| `plan_get` | Read a section: `brief`, `base`, `start`, `target`, `steps`, `step`, `decisions`, `complaints`, `ledger`, `handoffs`, `journal`, `checks`, `full`. `ledger` takes `state` and `compact` (below). `revision` reads a snapshot. The verbatim order only reaches participants (below). |
 | `plan_create` | Create a plan from an order; you become coordinator. |
 | `plan_update` | Coordinator: patch structure, add or patch steps, assess criteria, pause or activate. |
 | `plan_coordinate` | Take or renew coordination and get a new coordinator token. |
@@ -157,6 +157,13 @@ SHA-256 only.
   take the entry's revision (`plan_get` section `ledger`); a server entry that
   the auto-ledger verified has moved on, so a stale revision conflicts. A
   stale revision is `409 plan_revision_conflict` with `current`.
+- `plan_get` section `ledger` returns every entry in full, finished ones too.
+  `state` keeps one state (`active`, `removed`, `verified`, `kept`) or `open`:
+  `active` and `removed`, what still blocks `plan_complete`.
+  `compact: true` returns only `id`, `kind`, `locator`, `host_id`, `step_key`,
+  `state` and `revision` per entry, which is what `mark_removed`, `verify` and
+  `keep` need. Both work on completed plans and are refused with any other
+  section (`validation_failed`).
 - `dry_run: true` runs the same validation and authority checks without writing
   and without consuming the `request_id`.
 - Acknowledgements are compact: `plan_id`, `slug`, `revision`, `object`,
