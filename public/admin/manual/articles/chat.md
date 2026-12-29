@@ -216,6 +216,8 @@ round.
 - The plus in the field attaches photos, the camera and files, and holds the
   switches: web search, research, administration (here "Fleet admin") and, for a
   new chat, a temporary one.
+- A talk goes on when the screen goes dark or you open another app; the
+  notification ends it. When an agent calls you, the call goes first.
 - Other apps offer Iris Chat under **Share**. What you share becomes a draft; you
   send it.
 - A notification tells you when an answer is ready and you were not looking. It

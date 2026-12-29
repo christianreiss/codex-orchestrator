@@ -218,6 +218,13 @@ server. It is one and the same chat: a conversation begun on one side goes on at
 - **Edit** puts a question back into the field and asks it anew, which makes a second branch; the arrows under a message
   switch between them. **Ask again** answers anew, with the same model or another one.
 - **Sending is safe to repeat:** the ids of a message are made once, so a send whose answer was lost goes again under them.
+- **Talking** (`chat/voice/`, the socket of [`chat.md`](chat.md#speaking)) fills the page: what is happening, what was
+  understood, the sentence being said, cards and documents of the talk, Mute, Interrupt and End. It goes on with the screen off
+  or another app in front, held by `TalkService` (foreground, type microphone), whose notification ends it. It sounds from a
+  headset, else from the loudspeaker. An ordinary phone call holds it, an agent's call ends it, and a line that broke is not
+  resumed: "Go on talking" begins again in the same conversation. Opening another conversation ends it.
+- **Dictating** writes at the end of the field while somebody speaks; typing or sending ends it. **Reading aloud** stops when
+  the app leaves the screen or the headphones are pulled out.
 - **Without network** the list and the last conversations are readable (encrypted, up to 20; never a temporary one), and what
   was typed survives a restart. Files that were not sent do not: the server drops them.
 - **"Share" of other apps** offers Iris Chat: text, links and files become the draft of a new conversation. Nothing is sent by

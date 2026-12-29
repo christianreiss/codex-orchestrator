@@ -241,6 +241,7 @@ The parts of each page, top to bottom, as on the console:
 | A chat | bar with face, name and what it does now, info button, menu · timeline · the open question above the field · the field |
 | A new chat | the button of the list · a greeting, one line for a project or a temporary chat · the field with plus, model, microphone and Talk |
 | A conversation of Iris Chat | the button of the list, title, New chat, menu · question at the right, answer over the whole width with what the model did as quiet lines · one status line only when something is not as usual · the field |
+| Talking with Iris Chat | the model, small · one shape that listens, thinks or speaks, and the word for it · what was understood, what is being said · cards and documents of the talk · Mute and Interrupt, below them End over the whole width, which never moves |
 | The list of Iris Chat | search · New chat · projects · pinned, today, earlier · at its foot Scheduled, Archived, Chat settings |
 | Accounts | all engines in one list · per account its name, one large percentage (its fuller window), one 10 dp bar, what it does · an account's sheet with drain and pause as buttons |
 | A call | face, name, one line with what the agent does and the time · the reason · the sentence being said and one's own · Mute and Speaker, below them Hang up over the whole width, which never moves |
