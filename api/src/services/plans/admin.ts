@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import {
   PLAN_OUTCOMES,
+  PLAN_RESTING_MS,
   PlanError,
   planErrors,
   REQUEST_ID_RE,
@@ -17,6 +18,7 @@ import {
   type DecisionRow,
   type PlanActor,
   type PlanHead,
+  type PlanStanding,
   type StepRow,
 } from './contract.js';
 import { assertRevision, loadOpenPlan, loadStep, planAck, type PlanWork } from './owner.js';
@@ -232,16 +234,31 @@ export function adminArchive(work: PlanWork, admin: AdminPlanCaller, planRef: st
   return planAck(work, plan.id, { kind: 'plan', revision: plan.revision, status: 'completed' }, deps.baseUrl, { archived_at: work.now });
 }
 
-/** Whether the operator is needed on a plan (C1): asked decisions, or a lost coordinator with nobody assigned. */
+/** Where a plan stands (`PLAN_STANDINGS`). Any work on a resting plan, or an agent coming back, moves it on by itself. */
+export function planStanding(
+  plan: Pick<PlanHead, 'state' | 'updatedAt' | 'coordinatorDetachedAt'>,
+  decisions: readonly Pick<DecisionRow, 'state'>[],
+  connected: boolean,
+  now = Date.now(),
+): PlanStanding {
+  if (plan.state === 'completed') return 'finished';
+  if (connected) return plan.state === 'active' ? 'working' : 'open';
+  if (decisions.some((decision) => decision.state === 'asked')) return 'open';
+  const quietSince = Math.max(Date.parse(plan.updatedAt), plan.coordinatorDetachedAt ? Date.parse(plan.coordinatorDetachedAt) : 0);
+  return now - quietSince >= PLAN_RESTING_MS ? 'resting' : 'open';
+}
+
+/** Whether the operator is needed on a plan (C1): asked decisions, or a lost coordinator with nobody assigned, until the plan rests. */
 export function operatorAttention(
   plan: PlanHead,
   decisions: readonly Pick<DecisionRow, 'state'>[],
   coordinator: { connected: boolean; takeover_open: boolean },
+  standing: PlanStanding,
 ): { decisions: number; coordinator_lost: boolean } {
   const assigned = Boolean((plan.coordinatorAssignment as { address_id?: string } | null)?.address_id);
   return {
     decisions: plan.state === 'completed' ? 0 : decisions.filter((decision) => decision.state === 'asked').length,
-    coordinator_lost: plan.state !== 'completed' && !assigned && coordinator.takeover_open,
+    coordinator_lost: plan.state !== 'completed' && standing !== 'resting' && !assigned && coordinator.takeover_open,
   };
 }
 

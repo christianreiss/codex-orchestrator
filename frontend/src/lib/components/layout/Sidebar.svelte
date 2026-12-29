@@ -32,6 +32,7 @@
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
   import ChattyLauncher from "./ChattyLauncher.svelte";
   import HostsNavBadge from "./HostsNavBadge.svelte";
+  import PlansNavMark from "./PlansNavMark.svelte";
   import ProjectsNavBadge from "./ProjectsNavBadge.svelte";
   import ReportsNavBadge from "./ReportsNavBadge.svelte";
   import ShellStatus from "./ShellStatus.svelte";
@@ -97,7 +98,7 @@
             <span class={cn(cell, active ? "text-primary" : "text-muted-foreground")}><Icon class="h-4 w-4" aria-hidden="true" /></span>
             <span class={cn("min-w-0 truncate", rail && "sr-only")}>{item.label}</span>
             {#if off}<span class={cn("ml-auto shrink-0 pr-2.5 text-caption text-muted-foreground", rail && "sr-only")} title={fleetDisabledTitle(engineLabel(item.engine!))}>Off</span>{/if}
-            {#if item.id === "agents"}<AgentsNavBadge />{:else if item.id === "projects"}<ProjectsNavBadge />{:else if item.id === "hosts"}<HostsNavBadge />{:else if item.id === "reports"}<ReportsNavBadge />{/if}
+            {#if item.id === "agents"}<AgentsNavBadge />{:else if item.id === "projects"}<ProjectsNavBadge />{:else if item.id === "hosts"}<HostsNavBadge />{:else if item.id === "reports"}<ReportsNavBadge />{:else if item.id === "plans"}<PlansNavMark />{/if}
           </a>
         {/snippet}
       </Tooltip.Trigger>

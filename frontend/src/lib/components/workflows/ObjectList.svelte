@@ -42,6 +42,8 @@
 
   const width = $derived(columns + 1 + (actions ? 1 : 0));
   const marked = $derived(!!dot && !!items?.some((item) => dot(item)));
+  /** A turning circle is wider than a dot; the dots beside it then stand in the middle of its room. */
+  const turning = $derived(!!dot && !!items?.some((item) => dot(item) === "progress"));
   function open(event: MouseEvent, item: T): void {
     // Real links and buttons inside the row keep their own behaviour, and so does selecting text.
     if ((event.target as HTMLElement).closest("a,button") || getSelection()?.toString()) return;
@@ -51,7 +53,7 @@
 </script>
 
 {#snippet mark(item: T)}
-  {#if marked}{@const state = dot?.(item)}<span class="inline-flex w-2 shrink-0">{#if state}<StatusDot {state} class="translate-y-[-1px]" />{/if}</span>{/if}
+  {#if marked}{@const state = dot?.(item)}<span class={["inline-flex shrink-0 justify-center", turning ? "w-3.5" : "w-2", state === "progress" && "self-center"]}>{#if state}<StatusDot {state} class={state === "progress" ? undefined : "translate-y-[-1px]"} />{/if}</span>{/if}
 {/snippet}
 {#snippet title(item: T, stretched: boolean)}
   {@const look = "min-w-0 rounded-sm text-left font-medium outline-hidden" + (stretched ? " line-clamp-3 min-h-6 flex-1 [overflow-wrap:anywhere] after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring" : " max-w-full shrink-0 truncate focus-visible:ring-2 focus-visible:ring-ring")}
@@ -83,8 +85,8 @@
     <div class="flex items-start gap-2">
       <div class="@container min-w-0 flex-1">
         <!-- With large text the time moves under the name instead of squeezing it. -->
-        <span class="flex min-w-0 items-baseline gap-2.5 @max-[16rem]:flex-wrap">{@render mark(item)}{@render title(item, true)}{#if time}<span class={["shrink-0 text-body-sm text-muted-foreground @max-[16rem]:basis-full", marked && "@max-[16rem]:pl-[1.125rem]"]}>{@render time(item)}</span>{/if}</span>
-        <div class={["mt-0.5 min-w-0 text-body-sm text-muted-foreground", marked && "pl-[1.125rem]"]}><div class="fact-line">{@render line(item)}</div></div>
+        <span class="flex min-w-0 items-baseline gap-2.5 @max-[16rem]:flex-wrap">{@render mark(item)}{@render title(item, true)}{#if time}<span class={["shrink-0 text-body-sm text-muted-foreground @max-[16rem]:basis-full", marked && (turning ? "@max-[16rem]:pl-6" : "@max-[16rem]:pl-[1.125rem]")]}>{@render time(item)}</span>{/if}</span>
+        <div class={["mt-0.5 min-w-0 text-body-sm text-muted-foreground", marked && (turning ? "pl-6" : "pl-[1.125rem]")]}><div class="fact-line">{@render line(item)}</div></div>
         {@render failure?.(item)}
       </div>
       {#if actions}<span class="relative z-10 -my-1.5 flex shrink-0 items-center">{@render actions(item)}</span>{/if}

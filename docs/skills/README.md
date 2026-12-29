@@ -158,13 +158,13 @@ jq -n --arg m "$(cat docs/skills/<slug>.SKILL.md)" \
 
 ## Managed skills (code-derived, never stored)
 
-`afk`, `claims`, `coco`, `conference`, `messaging`, `reboot-safe`, `wake-cron`, `watchdog`, and `skill-manager` are NOT rows in the `skills`
+`afk`, `claims`, `coco`, `conference`, `messaging`, `plan-tidy`, `reboot-safe`, `wake-cron`, `watchdog`, and `skill-manager` are NOT rows in the `skills`
 table and must never be stored with `POST /admin/skills/store` or MCP `skill_store`; the
 mutation paths reject every managed slug. Their manifests are constants in
 `api/src/services/managed-afk-skill.ts`, `api/src/services/managed-coco-skill.ts`,
 `api/src/services/managed-conference-skill.ts`, `api/src/services/managed-messaging-skill.ts`,
 `api/src/services/managed-claims-skill.ts`, `api/src/services/managed-watchdog-skill.ts`, `api/src/services/managed-wake-cron-skill.ts`,
-and `api/src/services/managed-skill-manager.ts`, assembled by
+`api/src/services/managed-plan-tidy-skill.ts` and `api/src/services/managed-skill-manager.ts`, assembled by
 `api/src/services/managed-skills.ts`, and served through the normal `/skills` and
 MCP paths. A managed slug shadows any same-named row left over from before, so an
 existing deployment needs no migration.
@@ -173,7 +173,7 @@ Editing the constant and shipping the API image IS the release: the manifest sha
 host picks it up on its next sync. `docs/skills/context.SKILL.md` used to be the authoring copy for
 `context` and was deleted when it moved into code — a checked-in file that ships nothing is exactly
 the drift this change removes. `coco` is served only while
-`projects_module_enabled = 1`; `afk`, `claims`, `conference`, `messaging` and `skill-manager` are unconditional.
+`projects_module_enabled = 1`, and `plan-tidy` only while Plans are on (`plans_enabled`); `afk`, `claims`, `conference`, `messaging` and `skill-manager` are unconditional.
 
 `conference` is managed rather than stored for a sharper reason than convenience: its verb
 table describes a turn discipline that the `agent_conf_*` tools enforce, and a stored row

@@ -21,6 +21,7 @@
   import AgentsNavBadge from "./AgentsNavBadge.svelte";
   import ChattyLauncher from "./ChattyLauncher.svelte";
   import HostsNavBadge from "./HostsNavBadge.svelte";
+  import PlansNavMark from "./PlansNavMark.svelte";
   import ProjectsNavBadge from "./ProjectsNavBadge.svelte";
   import ReportsNavBadge from "./ReportsNavBadge.svelte";
   import ShellStatus from "./ShellStatus.svelte";
@@ -111,7 +112,7 @@
               <a href={resolve(item.route.slice(1))} class={cn(row, active ? "bg-accent font-semibold text-accent-foreground" : "hover:bg-muted")} onclick={() => (menuOpen = false)} aria-current={railMark(item, path, group)}>
                 <span class={cn(cell, !active && "text-muted-foreground")}><Icon class="h-[18px] w-[18px]" aria-hidden="true" /></span>
                 <span class="min-w-0 flex-1 pr-2">{item.label}{#if item.engine && !$fleet.isEnabled(item.engine)}<span class="block text-body-sm font-normal text-muted-foreground">{fleetDisabledTitle(engineLabel(item.engine))}</span>{/if}</span>
-                {#if item.id === "reports"}<ReportsNavBadge />{/if}
+                {#if item.id === "reports"}<ReportsNavBadge />{:else if item.id === "plans"}<PlansNavMark variant="menu" />{/if}
               </a>
             </li>
           {/each}

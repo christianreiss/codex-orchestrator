@@ -11,7 +11,7 @@ import { plansApi, planKeys } from "#lib/api/plans.ts";
 import { authStore } from "#lib/stores/auth.ts";
 import { get } from "svelte/store";
 
-export function usePlansNav(): { readonly visible: boolean } {
+export function usePlansNav(): { readonly visible: boolean; /** Plans an agent is on right now; 0 while that is not known. */ readonly working: number } {
   const state = createQuery(() => ({
     queryKey: planKeys.state,
     queryFn: () => plansApi.state(),
@@ -22,6 +22,9 @@ export function usePlansNav(): { readonly visible: boolean } {
     get visible() {
       if (get(authStore).can("plans.manage")) return true;
       return Boolean(state.data && (state.data.enabled || state.data.open_plans > 0));
+    },
+    get working() {
+      return state.data?.working_plans ?? 0;
     },
   };
 }

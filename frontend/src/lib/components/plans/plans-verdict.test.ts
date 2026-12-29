@@ -8,11 +8,11 @@ const textModule: string = "../../verdict/verdict.ts";
 const modelModule: string = "./plan-model.ts";
 const { plansVerdict } = (await import(verdictModule)) as typeof import("./plans-verdict");
 const { verdictText } = (await import(textModule)) as typeof import("../../verdict/verdict");
-const { checkCounts, checksWords, decisionBatches, decisionSections, groupPlans, ledgerWords, liveStep, logWords, outcomeSource, outcomeWords, planState, reviewWords, stepWord, takeoverDueAt } = (await import(modelModule)) as typeof import("./plan-model");
+const { checkCounts, checksWords, decisionBatches, decisionSections, groupPlans, ledgerWords, liveStep, logWords, outcomeSource, outcomeWords, plansTotal, planState, reviewWords, startView, stepWord, TABS_ABOVE, takeoverDueAt } = (await import(modelModule)) as typeof import("./plan-model");
 import type { PlanRow, PlanStep } from "../../api/plans";
 
 const row = (changes: Partial<PlanRow> = {}): PlanRow => ({
-  id: "p1", slug: "audit", title: "Audit", state: "active", outcome: null, revision: 3, project: null, current_step: "P7-SEC", steps: { accepted: 3, terminal: 3, total: 8 },
+  id: "p1", slug: "audit", title: "Audit", state: "active", outcome: null, standing: "working", revision: 3, project: null, current_step: "P7-SEC", steps: { accepted: 3, terminal: 3, total: 8 },
   operator_decisions: 0, coordinator: null, coordinator_connected: true, needs_operator: false, coordinator_lost: false,
   created_at: "2026-12-15T08:00:00.000Z", updated_at: "2026-12-15T09:00:00.000Z", completed_at: null, archived_at: null, ...changes,
 });
@@ -41,11 +41,12 @@ describe("plans list verdict", () => {
 
 describe("one plan in a phrase", () => {
   it("is calm where the plan is, and live only while its coordinator is there", () => {
-    assert.deepEqual(planState(row()), { dot: "working", text: "Active, step P7-SEC", tone: "plain", group: "active" });
-    assert.equal(planState(row({ coordinator_connected: false })).dot, null);
-    assert.deepEqual([planState(row({ state: "paused" })).text, planState(row({ state: "paused" })).dot], ["Paused", null]);
-    assert.equal(planState(row({ current_step: null })).text, "Active");
-    assert.deepEqual((["succeeded", "partial", "failed", "canceled"] as const).map((outcome) => planState(row({ state: "completed", outcome })).text), ["Succeeded", "Partly done", "Failed", "Canceled"]);
+    assert.deepEqual(planState(row()), { dot: "progress", text: "In progress, step P7-SEC", tone: "plain", group: "working" });
+    assert.deepEqual(planState(row({ standing: "open", coordinator_connected: false })), { dot: null, text: "No agent, step P7-SEC", tone: "plain", group: "open" });
+    assert.deepEqual(planState(row({ standing: "resting", coordinator_connected: false })), { dot: null, text: "No agent, step P7-SEC", tone: "plain", group: "resting" });
+    assert.deepEqual([planState(row({ state: "paused", standing: "open" })).text, planState(row({ state: "paused", standing: "open" })).dot], ["Paused", null]);
+    assert.equal(planState(row({ current_step: null })).text, "In progress");
+    assert.deepEqual((["succeeded", "partial", "failed", "canceled"] as const).map((outcome) => planState(row({ state: "completed", standing: "finished", outcome })).text), ["Succeeded", "Partly done", "Failed", "Canceled"]);
     assert.equal(planState(row({ state: "completed", outcome: "succeeded" })).group, "finished");
   });
   it("says what waits for you, as a warning", () => {
@@ -57,14 +58,26 @@ describe("one plan in a phrase", () => {
     assert.equal(planState(row({ operator_decisions: 2, coordinator_lost: true })).text, "2 decisions, coordinator not connected");
   });
   it("groups what waits for you first and history last, each in the server's order", () => {
-    const rows = [row({ id: "done", state: "completed", outcome: "failed" }), row({ id: "a" }), row({ id: "ask", operator_decisions: 1 }), row({ id: "b", state: "paused" })];
-    assert.deepEqual(groupPlans(rows).map(({ plan, state }) => [plan.id, state.group]), [["ask", "waiting"], ["a", "active"], ["b", "active"], ["done", "finished"]]);
+    const rows = [row({ id: "done", state: "completed", standing: "finished", outcome: "failed" }), row({ id: "old", standing: "resting" }), row({ id: "b", state: "paused", standing: "open" }), row({ id: "a" }), row({ id: "ask", operator_decisions: 1 }), row({ id: "a2" })];
+    assert.deepEqual(groupPlans(rows).map(({ plan, state }) => [plan.id, state.group]), [["ask", "waiting"], ["a", "working"], ["a2", "working"], ["b", "open"], ["old", "resting"], ["done", "finished"]]);
+  });
+});
+
+describe("the tabs", () => {
+  const views = (progress: number, open: number, finished: number) => ({ progress: { total: progress, needs_operator: 0 }, open: { total: open, needs_operator: 0 }, finished: { total: finished, needs_operator: 0 } });
+  it("count every plan, and stand from the eleventh on", () => {
+    assert.equal(plansTotal(views(4, 17, 28)), 49);
+    assert.equal(plansTotal(undefined), 0);
+    assert.equal(TABS_ABOVE, 10);
+  });
+  it("open at the work under way, else at what is open, else at the history", () => {
+    assert.deepEqual([startView(views(1, 9, 9)), startView(views(0, 1, 9)), startView(views(0, 0, 11)), startView(views(0, 0, 0))], ["progress", "open", "finished", "open"]);
   });
 });
 
 describe("C1: only the operator's two duties count", () => {
   it("takes nothing but the server's two flags as a warning", () => {
-    for (const changes of [{ coordinator_connected: false }, { needs_operator: true }, { state: "closing" }, { state: "completed", outcome: "failed" }, { state: "completed", operator_decisions: 1, coordinator_lost: true }] as Partial<PlanRow>[]) {
+    for (const changes of [{ coordinator_connected: false }, { standing: "resting" }, { needs_operator: true }, { state: "closing" }, { state: "completed", outcome: "failed" }, { state: "completed", operator_decisions: 1, coordinator_lost: true }] as Partial<PlanRow>[]) {
       const state = planState(row(changes));
       assert.deepEqual([state.tone, state.dot === "attention"], ["plain", false], JSON.stringify(changes));
     }

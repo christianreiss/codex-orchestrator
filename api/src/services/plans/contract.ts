@@ -36,6 +36,18 @@ export const ORDER_MAX_BYTES = 64 * 1024;
 export const BRIEF_MAX_CHARS = 1200;
 /** A coordinator whose session ended, or that is detached this long, can be replaced by another address. */
 export const COORDINATOR_TAKEOVER_MS = 5 * 60_000;
+/** An open plan with no agent on it and no change for this long rests: listed apart, no longer a warning (operator decision 2026-12-29). */
+export const PLAN_RESTING_MS = 3 * 24 * 60 * 60_000;
+
+/**
+ * Where a plan stands for people, derived and never stored: `working` while an active plan's coordinator is
+ * connected, `resting` after `PLAN_RESTING_MS` without an agent, a change or a question to the operator.
+ */
+export const PLAN_STANDINGS = ['working', 'open', 'resting', 'finished'] as const;
+export type PlanStanding = (typeof PLAN_STANDINGS)[number];
+/** The console's tabs, each a set of standings. */
+export const PLAN_VIEWS = { progress: ['working'], open: ['open', 'resting'], finished: ['finished'] } as const satisfies Record<string, readonly PlanStanding[]>;
+export type PlanListView = keyof typeof PLAN_VIEWS;
 
 export type PlanRow = Row<'plans'>;
 export type StepRow = Row<'planSteps'>;

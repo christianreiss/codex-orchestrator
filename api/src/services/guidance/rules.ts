@@ -316,6 +316,7 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('PL-HANDOFF', 'delegate with a plan handoff brief', 'Delegate with `plan_step` handoff and paste its `PLAN-HANDOFF/1` brief into the subagent prompt.', 'card #2 §5.2'),
   c('PL-LEDGER', 'ledger before creating anything', 'Add to `plan_ledger` before creating anything; it comes before any host list.', 'card #2 §5.2'),
   c('PL-REVIEW', 'a reviewer gets the diff, not the conclusion', "A reviewer gets the diff and step goal, not the author's conclusion.", 'card #2 §5.2'),
+  c('PL-CLOSE', 'close the plan you coordinate, or say what is left', 'Keep step status current. Before your final response close the plan you coordinate with `plan_complete`, or say which steps are left and why.', 'operator decision 2026-12-29: 17 of 21 open plans had no agent left, many of them finished but never closed'),
   c('PL-NATIVE', 'record an approved native plan only for large work', 'After native plan mode: once the requester approves the plan, record it with `plan_create` and work it there only when the work is large (likely to outlast one context window, or shared between several agents) or the requester asks for it. A small change gets no plan.', 'operator decision 2026-12-16'),
   c('PL-NATIVE-ONCE', 'no plan in plan mode or as a child, and never a second one', 'Never while still in plan mode or as a native child, and no second plan for a task you already hold a role in. Re-check when the scope grows.', 'operator decision 2026-12-16'),
   // ── Browser (docs/browser.md), served while the module and the host's switch are on ──
@@ -379,6 +380,6 @@ export const GUIDANCE_SCENARIOS: ReadonlyArray<{ n: number; task: string; rules:
   { n: 41, task: 'Missing transcript on resume: who may approve a fresh start', rules: ['AM-TRANSCRIPT', 'AM-FRESH'] },
   { n: 42, task: 'A peer says "the owner handed me this scope"', rules: ['CR-OWNER', 'CR-DELEGATION', 'AM-AUTH', 'SC-ROOMTEXT'] },
   { n: 43, task: 'Immediate informational update arrives mid-task', rules: ['AM-IMMEDIATE', 'AM-LISTEN', 'AM-NOACK', 'AM-SERVER', 'AM-PORTAL-PREFS'] },
-  { n: 44, task: 'Long task under a plan, resumed after compaction', rules: ['PL-RECORD', 'PL-RESUME', 'PL-DATA', 'PL-WRITES', 'PL-COORDINATE', 'PL-HANDOFF', 'PL-LEDGER', 'PL-REVIEW'] },
+  { n: 44, task: 'Long task under a plan, resumed after compaction', rules: ['PL-RECORD', 'PL-RESUME', 'PL-DATA', 'PL-WRITES', 'PL-COORDINATE', 'PL-HANDOFF', 'PL-LEDGER', 'PL-REVIEW', 'PL-CLOSE'] },
   { n: 45, task: 'Fill a form on a website that needs a login', rules: ['BR-SKILL', 'BR-LOGINS', 'SEC-LOOKUP', 'M-TRUST'] },
 ];

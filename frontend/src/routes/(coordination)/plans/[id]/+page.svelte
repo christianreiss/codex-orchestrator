@@ -98,8 +98,10 @@
   {:else if detail.isError}<StateBlock state={plan ? "stale" : "error"} cause={detail.error} message={plan ? "Could not refresh this plan." : `Could not load the plan: ${detail.error.message}`} onRetry={() => void detail.refetch()} />{/if}
 
   {#if plan}
-    {#if plan.list.coordinator_lost}
-      <Notice tone="warning" title="Coordinator not connected" description={plan.coordinator ? `Nobody continues this plan until ${agentOf(plan.coordinator.address_id).name} is back or another agent takes over.` : "Nobody continues this plan until an agent takes over."} testId="plan-coordinator-lost">
+    {@const resting = plan.list.standing === "resting"}
+    {#if plan.list.coordinator_lost || resting}
+      <!-- For three days this is something to act on; then the plan just lies there, and stays as it is. -->
+      <Notice tone={resting ? undefined : "warning"} title={resting ? "Untouched for 3 days" : "Coordinator not connected"} description={plan.coordinator ? `Nobody continues this plan until ${agentOf(plan.coordinator.address_id).name} is back or another agent takes over.` : "Nobody continues this plan until an agent takes over."} testId={resting ? "plan-resting" : "plan-coordinator-lost"}>
         {#snippet action()}{#if canManage}<Button size="sm" variant="outline" onclick={() => (assigning = true)}>Assign coordinator</Button>{/if}{/snippet}
       </Notice>
     {/if}

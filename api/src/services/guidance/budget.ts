@@ -72,12 +72,16 @@
  * (rules BR-SKILL, BR-LOGINS, operator decision): the built-in browser replaces the Codex-only BrowserOS
  * sentence and reaches every engine. Core because an agent that does not know of it opens a local browser
  * without any call that could tell it. Served only while the browser is on, so `fleet` is unchanged.
+ * 2026-12-29: `all-on` and `all-on-standard` raised by 100 B, on Codex by 200 B in `all-on`, for the sentence that a
+ * coordinator closes its plan or says what is left (rule PL-CLOSE, operator decision): 17 of 21 open plans had no agent
+ * left. Core because an agent that thinks it is done makes no further plan call that could remind it. Served only with
+ * the Plans module, so the other profiles are unchanged.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   fleet: { codex: 31_200, claude: 31_100, grok: 30_700, kimi: 30_700 },
   'fleet-vip': { codex: 32_100, claude: 31_900, grok: 31_500, kimi: 31_400 },
-  'all-on': { codex: 33_500, claude: 33_500, grok: 33_100, kimi: 33_100 },
-  'all-on-standard': { codex: 34_400, claude: 34_400, grok: 34_000, kimi: 33_900 },
+  'all-on': { codex: 33_700, claude: 33_600, grok: 33_200, kimi: 33_200 },
+  'all-on-standard': { codex: 34_500, claude: 34_500, grok: 34_100, kimi: 34_000 },
 };

@@ -63,6 +63,7 @@ const managedSlugs = [
   MANAGED_SKILL_MANAGER_SLUG,
   'reboot-safe',
   'messaging',
+  'plan-tidy',
   'claims',
   'wake-cron',
   'watchdog',
