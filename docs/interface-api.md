@@ -36,6 +36,9 @@ and `timing_fallback_reason`; publication eligibility is per recipient. Missing
 `receiver_capability_missing`, not an immediate success. An external REST client
 (engine `external`) counts as capable: its poll takes immediate mail in FIFO order. This receipt describes
 supported policy, not reading or actual current-turn consumption.
+An agent without a session, or with only a relay's headless run (`peer_delivery`), is
+reported as `effective_delivery_timing: "after_turn"` with `timing_fallback_reason:
+"relay_delivery"`: the relay delivers immediate mail in FIFO order as a turn of its own.
 
 Receiver registration negotiates `delivery_timing_v1`; busy claims use optional
 `immediate_only` to select one eligible informational message without accepting
@@ -49,7 +52,7 @@ without replacing existing activity-progress freshness or creating SQL probes.
 A claimed immediate delivery to a native receiver carries `busy_turn_hint`, a fixed
 sentence saying that later immediate messages of this busy turn stay queued and that
 `agent_wait` reads them. Receivers pass the delivery on whole, so it needs no wrapper
-update; other deliveries, digests and external polls never have it.
+update; other deliveries, digests, relay claims and external polls never have it.
 See [delivery timing](agent-messaging-timing.md) for ordering and native limits.
 
 ## Owner stream negotiation
@@ -6868,7 +6871,9 @@ workshop agent. Ordinary helpers keep the rules above unchanged.
   `idle`/`waiting`; after the idle timeout only an operator message revives it, after a
   failed run an operator message or a persistent wake (next item). The rule lives in
   `ownedRelayTargets` and the owned claim. Schedule runs are ordinary deliveries
-  and wake it the same way.
+  and wake it the same way, and so does mail sent with `delivery_timing: "immediate"`
+  (the default for `coordination`): it is the next turn in FIFO order, for an ordinary
+  helper too.
 - **A persistent wake resumes a helper whose run failed.** A wake of a
   persistent schedule run (`kind: schedule`, run `persistent: 1`) is also delivered to an
   ordinary helper in `failed` or `unknown`, never in `closed` (an operator stop or the idle

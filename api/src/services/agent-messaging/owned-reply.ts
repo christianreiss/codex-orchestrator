@@ -1,4 +1,4 @@
-import { deliveryTimingReceipt, captureQueuePolicy, receivesImmediately } from './smart-queue.js';
+import { captureQueuePolicy, targetTimingReceipt } from './smart-queue.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
@@ -484,8 +484,7 @@ export async function replyOwnedMessage(
     ...result,
     created,
     message: result.message,
-    ...deliveryTimingReceipt(String(result.message.delivery_timing ?? 'after_turn'), !!target?.currentSessionId &&
-      receivesImmediately(target.engine, current.sessions.get(target.currentSessionId)?.receiver)),
+    ...targetTimingReceipt(current, target, String(result.message.delivery_timing ?? 'after_turn')),
     ...deliveryReceiptFields(presence, target ? ownedDeliveryHintContext(runtime, current, target, presence) : {}),
     ...waitingCoordinationFields(current, String(result.message.conversation_id), session!.agentBusAddressId!, parentId),
     observed_at: nowIso(),

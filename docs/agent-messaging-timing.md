@@ -129,7 +129,7 @@ invalid-request errors do not establish support. This supplements the adapter's 
 of reading or consumption. Receiver identity, binding and authorization are still
 checked through final command commit and native exposure.
 
-If capability is missing, an immediate message remains queued and reports
+If an attached receiver lacks the capability, an immediate message remains queued and reports
 `effective_delivery_timing: null` with
 `timing_fallback_reason: "receiver_capability_missing"`. It does not block unrelated
 eligible deferred messages. Normal message expiry/cancellation still applies;
@@ -141,6 +141,17 @@ An external REST client (engine `external`, `/external/v1`) needs no capability:
 poll has no native turn and fetches every message as it comes, so its receipts report
 `effective_delivery_timing: "immediate"` and its claim (`pollReceiver`) never refuses an
 immediate message (feedback bc801c25).
+
+A relay (the per-user `cxx-agent` worker or a host's daemon relay) needs none either.
+It holds no running turn: each delivery starts a headless turn of its own, on all four
+engines. An address without a session, including a daemon helper and a standing agent
+at rest, therefore gets `immediate` mail like `after_turn` mail, one turn per message in
+dispatch order; it does not overtake what was queued earlier. Mail for a helper whose
+headless run is still going waits for that run to end. The sender's receipt says so:
+`effective_delivery_timing: "after_turn"` with `timing_fallback_reason: "relay_delivery"`.
+The server decides this at claim time, so it needs no wrapper update and covers mail
+that was already queued. Before, no relay ever took such a message and it expired unread
+(feedback 8acc34eb).
 
 Receipts distinguish requested policy from current eligibility. An effective mode
 describes a supported policy, not actual model awareness. Queued, transport/actor

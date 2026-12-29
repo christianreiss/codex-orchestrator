@@ -5,6 +5,7 @@ import {
   captureQueuePolicy,
   deliveryTimingReceipt,
   receivesImmediately,
+  targetTimingReceipt,
   assertQueuePolicyReplay,
 } from '../../../../src/services/agent-messaging/smart-queue.js';
 import {
@@ -79,6 +80,49 @@ describe('explicit message delivery timing', () => {
     expect(ownedClaimCandidates(snapshot, options, now).map((message) => message.id)).toEqual([
       coordination.id,
     ]);
+  });
+  it('names relay delivery on the receipt only where a relay brings the mail (feedback 8acc34eb)', () => {
+    const receiver = { generation: 'g', heartbeat_at: '2026-12-29T00:00:00Z', probes: {}, delivery_timing_v1: true };
+    const sessions = [
+      { id: 'capable', invocationKind: 'interactive', receiver },
+      { id: 'incapable', invocationKind: 'interactive', receiver: null },
+      { id: 'headless', invocationKind: 'peer_delivery', receiver: null },
+    ];
+    const snapshot = new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { agentSessions: sessions } as unknown as StateSeed);
+    const receipt = (engine: string, currentSessionId: string | null, requested = 'immediate') => {
+      const r = targetTimingReceipt(snapshot, { engine, currentSessionId }, requested);
+      return [r.effective_delivery_timing, r.timing_fallback_reason];
+    };
+    for (const engine of ['codex', 'claude', 'grok', 'kimi']) {
+      expect(receipt(engine, 'capable')).toEqual(['immediate', null]);
+      expect(receipt(engine, 'incapable')).toEqual([null, 'receiver_capability_missing']);
+      expect(receipt(engine, 'headless')).toEqual(['after_turn', 'relay_delivery']);
+      expect(receipt(engine, null)).toEqual(['after_turn', 'relay_delivery']);
+      expect(receipt(engine, null, 'after_turn')).toEqual(['after_turn', null]);
+    }
+    // No relay serves an external client or an unknown recipient.
+    expect(receipt('external', null)).toEqual([null, 'receiver_capability_missing']);
+    expect(targetTimingReceipt(snapshot, undefined, 'immediate')).toMatchObject({ effective_delivery_timing: null });
+  });
+  it('gives a relay immediate mail in dispatch order, and a session without the capability none of it (feedback 8acc34eb)', () => {
+    const target = randomUUID(),
+      now = '2026-12-29T12:00:00Z';
+    const row = (order: number, patch: Record<string, unknown>) => ({
+      id: randomUUID(), targetAddressId: target, kind: 'message', workKind: null, deliveryTiming: 'after_turn', deliveryClass: 'information',
+      status: 'queued', dispatchOrder: order, conversationId: randomUUID(), expiresAt: '2099-01-01T00:00:00Z', nextAttemptAt: now, ...patch,
+    });
+    const first = row(1, {}), stop = row(2, { deliveryTiming: 'immediate', deliveryClass: 'coordination' }), last = row(3, {});
+    const candidates = (rows: ReturnType<typeof row>[], options: Partial<OwnedClaimOptions>) =>
+      ownedClaimCandidates(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { agentBusMessages: rows } as unknown as StateSeed), {
+        targetAddressIds: [target], claimId: randomUUID(), informationalOnly: false, smartQueue: false, peerBatch: false,
+        skipReceiveCapable: false, relayGeneration: null, leaseOwner: `session:${randomUUID()}`, ...options,
+      }, now).map((message) => message.id);
+    const relay = { leaseOwner: `relay:${randomUUID()}:1`, relayGeneration: 1, skipReceiveCapable: true };
+    expect(candidates([first, stop, last], relay)).toEqual([first.id]);
+    expect(candidates([stop, last], relay)).toEqual([stop.id]);
+    // The turn it started occupies the address like any other delivery.
+    expect(candidates([{ ...stop, status: 'accepted' }, last], relay)).toEqual([]);
+    expect(candidates([stop, last], {})).toEqual([last.id]);
   });
   it('rejects immediate work and conflicting UUID policy replay', () => {
     expect(() => queuePolicy({ delivery_timing: 'immediate' } as never, true)).toThrow();
