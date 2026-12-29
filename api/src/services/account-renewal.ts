@@ -4,12 +4,11 @@
  *
  * The server renews an idle pool account's expired access token itself, through
  * the account policy worker's pre-verification and the refresh-spend path
- * (account-refresh-spend.ts). It spends the refresh token only once no host can
- * still be renewing the same sign-in: `NATIVE_REFRESH_WINDOW_MS` after the
- * access token expired. Until then the login is not proven, and nothing the
- * operator does helps, so the console shows the planned renewal as neutral
- * words (operator rule C1, decision 2026-12-15): only a renewal that ran and
- * failed is a warning.
+ * (account-refresh-spend.ts), `RENEW_AHEAD_MS` before the token expires, so the
+ * login stays proven (operator rule 2026-12-29: no gap). A renewal is only seen
+ * here when that did not happen in time: an open session still holds the login,
+ * or attempts failed. The first is neutral words (operator rule C1), a renewal
+ * that ran and failed is a warning.
  *
  * - `scheduled` from the moment the proof lapses (`access_expired`: expiry
  *   within `ACCESS_PROOF_MARGIN_MS`) until `due_at` + `RENEWAL_OVERDUE_GRACE_MS`;
@@ -34,7 +33,7 @@ import { ENGINES, type Engine } from '../util/engine.js';
 import type { ProofGap } from './account-proof.js';
 import { RENEWAL_OVERDUE_GRACE_MS, type RenewalRow } from './account-view.js';
 import {
-  NATIVE_REFRESH_WINDOW_MS,
+  RENEW_AHEAD_MS,
   RENEWAL_UNAVAILABLE_FAILURES,
   refreshSpendAttemptFrom,
   refreshSpendIntentFrom,
@@ -81,7 +80,7 @@ export interface RenewalInput {
 }
 
 /** When the server may first spend the refresh token of a login whose access token expires at `accessExpiresAt`. */
-export const renewalDueAt = (accessExpiresAt: number): number => accessExpiresAt + NATIVE_REFRESH_WINDOW_MS;
+export const renewalDueAt = (accessExpiresAt: number): number => accessExpiresAt - RENEW_AHEAD_MS;
 
 /** Pure: the planned renewal of one account, or null when the server does not renew it. */
 export function accountRenewal(input: RenewalInput, now = Date.now()): RenewalRow | null {

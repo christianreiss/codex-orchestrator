@@ -126,14 +126,18 @@ describe('starting and stopping an account drain', () => {
     expect(audits(f, 'provider_account.drain_updated')).toHaveLength(1);
   });
 
-  it('refuses accounts without a weekly reading, targets out of bounds and an account already at its target', async () => {
+  it('refuses targets out of bounds and an account already at its target', async () => {
     const f = pool({ b: { short: 10, weekly: 90 } });
     await expect(start(f, { target_percent: 49 })).rejects.toMatchObject({ status: 422, param: 'target_percent' });
     // Balanced under the manual policy: the ceiling is the fleet quota limit (95).
     await expect(start(pool({ mode: 'manual' }), { target_percent: 96 })).rejects.toMatchObject({ status: 422, extra: { max: 95 } });
     await expect(start(f, { target_percent: 85 })).rejects.toMatchObject({ status: 409, code: 'account_drain_at_target' });
     const stale = pool({ b: { short: 10, weekly: 50, weeklyReset: at(-HOUR) } });
-    await expect(start(stale)).rejects.toMatchObject({ status: 409, code: 'account_drain_no_reading' });
+    // An unknown quota refuses nothing (2026-12-29): the drain waits for the reading the server fetches.
+    const waiting = await start(stale);
+    expect(waiting).toMatchObject({ state: 'active' });
+    expect(Date.parse(waiting.until)).toBeGreaterThan(Date.now() + 6 * 24 * HOUR);
+    expect(drainView(waiting, { id: 2, state: 'enabled', verified: true, unlimited: false, score: null, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null }, 95)).toMatchObject({ phase: 'waiting', waiting_reason: 'no_reading' });
     // Every drain pulls (2026-11-30): with live switching off a Codex drain still starts; it steers launches only.
     expect(await start(pool({ engine: 'codex', extraVersions: [{ name: liveSwitchKey('codex'), version: '0' }] }), { engine: 'codex' })).toMatchObject({ pull: true, state: 'active' });
   });

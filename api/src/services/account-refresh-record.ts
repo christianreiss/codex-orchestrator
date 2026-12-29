@@ -1,21 +1,20 @@
 /**
  * The refresh spend's durable records, as pure data: the fence (`account_refresh_spend:<id>`) and
- * the attempt record (`account_refresh_attempt:<id>`), with their snapshot readers and the native
- * refresh window. A leaf module, so the account listing (account-renewal.ts, provider-accounts.ts)
+ * the attempt record (`account_refresh_attempt:<id>`), with their snapshot readers and the
+ * renewal lead. A leaf module, so the account listing (account-renewal.ts, provider-accounts.ts)
  * can read them without importing the spend itself, whose imports lead back to the listing (an
  * import cycle that leaves the bundled server's top-level await unsettled). The spend
  * (account-refresh-spend.ts) re-exports everything here.
  */
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
-import { PROVIDER_LEASE_TTL_MS } from '../control-plane/streams/provider-lease-rules.js';
 import { ENGINE_CLAUDE, type Engine } from '../util/engine.js';
 
 /**
- * How long past access expiry a running CLI could still be refreshing the head.
- * Codex refreshes within 5 minutes of its JWT expiry and Claude Code at expiry;
- * one lease TTL more lets that host's upload of the rotated login land.
+ * How long before its access token expires the server renews a login nobody holds (operator rule
+ * 2026-12-29: every account can be used at any time, without a gap). Well above ACCESS_PROOF_MARGIN_MS,
+ * so the login stays proven throughout and a failed attempt can be repeated.
  */
-export const NATIVE_REFRESH_WINDOW_MS = 5 * 60_000 + PROVIDER_LEASE_TTL_MS;
+export const RENEW_AHEAD_MS = 60 * 60_000;
 export type SpendRefreshCode = 'holder_present' | 'recovering' | 'login_rejected' | 'rotated_elsewhere' | 'runner_unavailable' | 'unverifiable';
 
 /**

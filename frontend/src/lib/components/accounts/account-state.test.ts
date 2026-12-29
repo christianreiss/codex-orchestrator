@@ -852,7 +852,7 @@ describe("planned renewal (operator report 2026-12-15, account Buffies)", () => 
     assert.equal(status.label, contract.groups.sign_in.renews!.en.replace("{time}", clock(dueAt)));
     assert.equal(contract.groups.sign_in.renews!.tone, "muted");
     assert.equal(renewsText(dueAt), status.label);
-    assert.equal(status.detail, `Its access token expired 5 min ago. The server renews it once no host can still be renewing the same sign-in, at ${clock(dueAt)}; until then it is not used as a switch target.`);
+    assert.equal(status.detail, `Its access token expired 5 min ago. The server renews it as soon as no open session holds it, at ${clock(dueAt)}; until then it is not used as a switch target.`);
     assert.deepEqual(status.times.map((t) => [t.label, t.at]), [["Renews", dueAt], ["Access token expired", at(-5)], ["Last checked", at(-30)]]);
     assert.doesNotMatch(status.detail, /Verify/);
     assert.deepEqual([renewalState(scheduled, now), renewalPlanned(scheduled, now), loginUnchecked(scheduled, now)], ["scheduled", true, false]);
@@ -868,7 +868,7 @@ describe("planned renewal (operator report 2026-12-15, account Buffies)", () => 
     assert.equal(renewalState(scheduled, later), "overdue");
     const status = accountStatus(scheduled, true, false, later);
     assert.deepEqual([status.label, status.tone], [contract.groups.sign_in.renewal_pending!.en, "neutral"]);
-    assert.match(status.detail, new RegExp(`The server renews it once no host can still be renewing the same sign-in; it was due at ${clock(dueAt)}`));
+    assert.match(status.detail, new RegExp(`The server renews it as soon as no open session holds it; it was due at ${clock(dueAt)}`));
     assert.deepEqual(status.times.map((t) => t.label), ["Renewal due", "Access token expired", "Last checked"]);
     assert.equal(loginUnchecked(scheduled, later), false);
     const serverOverdue = buffies({ state: "overdue", due_at: dueAt, failure: null });

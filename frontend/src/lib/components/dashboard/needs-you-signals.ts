@@ -11,6 +11,7 @@ import type { ProviderAccount } from "../../api/accounts";
 import type { AgentSessionRow } from "../../api/agentSessions";
 import type { RunnerStatus } from "../../api/runner";
 import { ENGINES, type Engine } from "../../constants/engines";
+import { accountExpiry } from "../accounts/credential-check";
 import { liveGrants, loginNeedsRenewal, needsAttention } from "../accounts/account-state";
 import { countNeedsOperator } from "../../agents/inbox";
 import { runnerHealth, type RunnerHealth } from "./runner-state";
@@ -24,9 +25,9 @@ export { keysSignal } from "../api-keys/key-refusals";
  * Usage and Accounts show it.
  */
 export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: (engine: Engine) => boolean, canLogin: boolean) {
-  const listed = accounts.filter((account) => isEnabled(account.engine) && needsAttention(account));
+  const listed = accounts.filter((account) => isEnabled(account.engine) && (needsAttention(account) || accountExpiry(account)));
   // One account whose login needs renewal: the row opens its renewal directly.
-  const renew = listed.length === 1 && loginNeedsRenewal(listed[0]!) && canLogin ? listed[0]!.id : null;
+  const renew = listed.length === 1 && (loginNeedsRenewal(listed[0]!) || accountExpiry(listed[0]!)) && canLogin ? listed[0]!.id : null;
   // The Accounts tab to land on: the first listed engine in tab order; the tab captions show the rest.
   const engine = ENGINES.find((candidate) => listed.some((account) => account.engine === candidate)) ?? null;
   return { attention: listed.length, renew, engine };

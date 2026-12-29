@@ -11,8 +11,8 @@ import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { drainOwnedProviders, isLiveLease, ownedAccountProof, ownedAccountUsable, ownedRefreshState, reapAbandonedProviders } from '../control-plane/streams/provider-leases.js';
 import { anyOwnedDrain } from '../services/account-drain/store.js';
 import { accountProverFor, type AccountProver } from '../services/account-live-proof.js';
-import { ACCESS_PROOF_MARGIN_MS, PROOF_MAX_AGE_MS } from '../services/account-proof.js';
-import { loginRecoveryUntil, NATIVE_REFRESH_WINDOW_MS } from '../services/account-refresh-record.js';
+import { PROOF_MAX_AGE_MS } from '../services/account-proof.js';
+import { loginRecoveryUntil, RENEW_AHEAD_MS } from '../services/account-refresh-record.js';
 import { serverRenewalEngines } from '../services/account-renewal.js';
 import { ENGINES, type Engine } from '../util/engine.js';
 import { sha256Hex } from '../security/hash.js';
@@ -169,12 +169,8 @@ export async function preverifyAccounts(
       const stale = !Number.isFinite(checked) || now - checked >= PREVERIFY_AFTER_MS;
       // Grok/Kimi tokens are renewed by the server on demand; only their check ages.
       const serverRefreshed = engine === 'grok' || engine === 'kimi';
-      // From the proof margin until the native refresh window has passed no check can prove a
-      // Claude/Codex login: a free probe is too close to expiry, and a refresh spend would find
-      // `holder_present`. Picking it then only burned its gap and pushed the renewal past `due_at`
-      // (account-renewal.ts), so it waits and is picked right at `due_at`.
-      if (!serverRefreshed && Number.isFinite(expires) && now >= expires - ACCESS_PROOF_MARGIN_MS && now < expires + NATIVE_REFRESH_WINDOW_MS) continue;
-      const expiring = !serverRefreshed && Number.isFinite(expires) && expires <= now + ACCESS_PROOF_MARGIN_MS + PROOF_MAX_AGE_MS - PREVERIFY_AFTER_MS;
+      // A Claude/Codex login is renewed ahead of its expiry, so a resting account has no gap.
+      const expiring = !serverRefreshed && Number.isFinite(expires) && expires <= now + RENEW_AHEAD_MS;
       if (!stale && !expiring) continue;
       due.push({ engine, id: account.id, checked: Number.isFinite(checked) ? checked : -Infinity });
     }

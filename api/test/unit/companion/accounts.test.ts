@@ -227,12 +227,12 @@ describe('GET /companion/v1/accounts', () => {
 
   it('sends a planned renewal as neutral and uncounted, and a failed one as the warning (2026-12-15)', async () => {
     const base = seed();
-    // Account 3 rests in the Claude pool; its access token expired 5 min ago: the server renews it at +5 min.
+    // Account 3 rests in the Claude pool; its access token expired 5 min ago: the renewal due an hour before that is pending.
     const expired = { credentialKind: 'claude_oauth', accessExpiresAt: at(-5) };
     owner = memoryOwner({ ...base, authPayloads: base.authPayloads.map((p) => (p.id === 3 ? { ...p, ...expired } : p)) });
     const planned = (await companionAccounts(ctxOf(owner))).engines.find((e) => e.engine === 'claude')!;
     const row = planned.accounts.find((a) => a.id === 3)!;
-    expect(row).toMatchObject({ rank: 2, login: { code: 'unchecked', tone: 'neutral', renewal: { state: 'scheduled', due_at: at(5), failure: null } } });
+    expect(row).toMatchObject({ rank: 2, login: { code: 'unchecked', tone: 'neutral', renewal: { state: 'overdue', due_at: at(-65), failure: null } } });
     expect(planned.pool).toMatchObject({ code: 'ok', tone: 'ok', count: 0 });
     owner.close();
     // The fence of an earlier spend whose outcome is unknown: the server never sends this token again.

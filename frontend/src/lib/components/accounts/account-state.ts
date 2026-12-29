@@ -74,6 +74,7 @@ type Drain = NonNullable<ProviderAccount["drain"]>;
 /** Why a waiting drain takes no work, in words (older servers send no reason: the 5-hour window). */
 export function drainWaitingText(drain: Pick<Drain, "waiting_reason" | "waiting_until">): string {
   switch (drain.waiting_reason) {
+    case "sign_in": return "getting its sign-in ready; it starts by itself";
     case "no_reading": return "waiting for a current weekly reading";
     case "provider_limit": return "waiting: the provider refused a turn";
     case "ceiling": return "waiting: at the pool's hand-over ceiling";
@@ -601,7 +602,7 @@ const verifyNow = (account: ProviderAccount, tone: AccountTone): string => {
 };
 const HOST_RENEWS = "A host that uses it renews it; if the provider refuses, it shows Sign-in needed.";
 /** Why the server waits before it renews a resting sign-in (the refresh token rotates per use). */
-const SERVER_WAITS = "The server renews it once no host can still be renewing the same sign-in";
+const SERVER_WAITS = "The server renews it as soon as no open session holds it";
 
 /** A local clock time, "08:10": short visible words whose tooltip keeps the zoned time (`times`). */
 const clock = (iso: string): string => {
@@ -657,7 +658,7 @@ function plannedRenewal(account: ProviderAccount, now: number): Pick<AccountStat
     };
   return {
     label: RENEWAL_PENDING,
-    detail: `${accessSentence(account, now)}${SERVER_WAITS}; it was due at ${clock(renewal.due_at)} and waits while a host may still hold it. Until then it is not used as a switch target.`,
+    detail: `${accessSentence(account, now)}${SERVER_WAITS}; it was due at ${clock(renewal.due_at)}. Until then it is not used as a switch target.`,
     times: [{ label: "Renewal due", at: renewal.due_at }, ...accessTime(account, now)],
   };
 }

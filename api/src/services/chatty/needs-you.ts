@@ -11,6 +11,7 @@
  *
  * Pure: no I/O here; the route gathers the rows with the operator's capabilities.
  */
+import { loginEndsAt } from '../login-expiry.js';
 import { actionableRequestCount, type AccessRequestFacts } from '../access-request-rule.js';
 import type { Capability } from '../../security/capabilities.js';
 
@@ -226,6 +227,8 @@ function loginHealthOf(a: Row, now: number): string {
 /** account-view.ts `needsAttention`: an account being removed is no task. */
 const ACCOUNT_TAB_ORDER = ['codex', 'claude', 'grok', 'kimi'] as const;
 const needsAttention = (a: Row, now: number) => a.state !== 'removing' && ['rejected', 'failed'].includes(loginHealthOf(a, now));
+/** The console's `accountExpiry`: a working sign-in that ends for good within 3 days. */
+const endsSoon = (a: Row, now: number) => a.state !== 'removing' && typeof a.refresh_expires_at === 'string' && loginEndsAt(a.refresh_expires_at, now) !== null;
 const loginNeedsRenewal = (a: Row, now: number) => loginHealthOf(a, now) === 'rejected';
 /**
  * The Overview's accounts signal over `GET /admin/accounts` rows of switched-on engines: accounts
@@ -233,8 +236,8 @@ const loginNeedsRenewal = (a: Row, now: number) => loginHealthOf(a, now) === 're
  * waits on its reset, not on a person.
  */
 export function accountsSignal(rows: readonly unknown[], enabledEngines: readonly string[], canLogin: boolean, now: number) {
-  const listed = rows.map(obj).filter((a) => enabledEngines.includes(String(a.engine)) && needsAttention(a, now));
-  const renew = listed.length === 1 && loginNeedsRenewal(listed[0]!, now) && canLogin ? Number(listed[0]!.id) : null;
+  const listed = rows.map(obj).filter((a) => enabledEngines.includes(String(a.engine)) && (needsAttention(a, now) || endsSoon(a, now)));
+  const renew = listed.length === 1 && (loginNeedsRenewal(listed[0]!, now) || endsSoon(listed[0]!, now)) && canLogin ? Number(listed[0]!.id) : null;
   // Accounts tab order is the fleet's engine order (frontend constants/engines.ts `ENGINES`).
   const engine = ACCOUNT_TAB_ORDER.find((candidate) => listed.some((a) => a.engine === candidate)) ?? null;
   return { attention: listed.length, renew, engine };

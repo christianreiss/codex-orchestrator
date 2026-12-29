@@ -10,9 +10,11 @@
  *
  * - spend safety: no live lease on the account (any host), no agent session
  *   bound to it that is there (connected, or heard from within the same window)
- *   on an online host, no host that fetched the current head
- *   within one lease TTL + detach grace, and the access token expired longer
- *   than the CLIs' native refresh window. Otherwise `holder_present`.
+ *   on an online host, and no host that fetched the current head
+ *   within one lease TTL + detach grace (skipped when the account is needed
+ *   now, `demand`). Otherwise `holder_present`.
+ * - no gap: a login nobody holds is renewed RENEW_AHEAD_MS before its access
+ *   token expires, never first after it (operator rule 2026-12-29).
  * - one spender: the per-account lock serializes spenders (MySQL GET_LOCK, or
  *   the owner queue), a durable intent row fences the base head before the send,
  *   and the refreshed login lands as a pending candidate whose promotion is a
@@ -54,11 +56,11 @@ import { createRunnerValidationService } from './runner-validation.js';
 import type { MessagingHost } from './agent-messaging/types.js';
 import {
   LOGIN_RECOVERY_MS,
-  NATIVE_REFRESH_WINDOW_MS,
   refreshSpendAttemptFrom,
   refreshSpendAttemptKey,
   refreshSpendIntentFrom,
   refreshSpendIntentKey,
+  RENEW_AHEAD_MS,
   RENEWAL_UNAVAILABLE_FAILURES,
   type RefreshSpendAttempt,
   type RefreshSpendIntent,
@@ -70,11 +72,11 @@ export { PROVIDER_LEASE_TTL_MS };
 // The pure records live in a leaf module (account-renewal.ts reads them without this file's imports).
 export {
   LOGIN_RECOVERY_MS,
-  NATIVE_REFRESH_WINDOW_MS,
   refreshSpendAttemptFrom,
   refreshSpendAttemptKey,
   refreshSpendIntentFrom,
   refreshSpendIntentKey,
+  RENEW_AHEAD_MS,
   RENEWAL_UNAVAILABLE_FAILURES,
 };
 export type { RefreshSpendAttempt, RefreshSpendIntent, RefreshSpendState, SpendRefreshCode };
@@ -97,6 +99,8 @@ export type SpendRefreshResult = { ok: true } | { ok: false; code: SpendRefreshC
 export interface SpendRefreshContext {
   actor?: string | null;
   trigger?: string | null;
+  /** The account is needed now (a drain, a switch): a host's recent fetch alone does not hold the login. */
+  demand?: boolean;
 }
 export type SpendRefresh = (engine: Engine, accountId: number, context?: SpendRefreshContext) => Promise<SpendRefreshResult>;
 
@@ -108,7 +112,7 @@ export interface AccountRefreshSpendDeps {
   hostAnswerWaitMs?: number;
 }
 
-export type RefreshSpendHolderKind = 'lease' | 'agent_session' | 'host_fetch' | 'access_recent';
+export type RefreshSpendHolderKind = 'lease' | 'agent_session' | 'host_fetch' | 'expiry_unknown';
 export interface RefreshSpendHolder {
   kind: RefreshSpendHolderKind;
   detail: string;
@@ -134,17 +138,11 @@ export async function findRefreshSpendHolders(
   headPayloadId: number,
   accessExpiresAt: string | null,
   now = Date.now(),
+  demand = false,
 ): Promise<RefreshSpendHolder[]> {
   const holders: RefreshSpendHolder[] = [];
   const expires = accessExpiresAt ? Date.parse(accessExpiresAt) : NaN;
-  if (!Number.isFinite(expires) || expires > now - NATIVE_REFRESH_WINDOW_MS) {
-    holders.push({
-      kind: 'access_recent',
-      detail: Number.isFinite(expires)
-        ? `access token expired less than ${NATIVE_REFRESH_WINDOW_MS / 60_000} min ago; a running CLI may be refreshing it`
-        : 'access token expiry is unknown',
-    });
-  }
+  if (!Number.isFinite(expires)) holders.push({ kind: 'expiry_unknown', detail: 'access token expiry is unknown' });
   const owner = ownerRuntimeFor(db);
   owner.assertOwner();
   const snapshot = owner.state.snapshot();
@@ -177,7 +175,8 @@ export async function findRefreshSpendHolders(
     }
   }
 
-  const fetched = snapshot.table('hostAuthStates').all().filter((row) => row.engine === engine && row.payloadId === headPayloadId);
+  // A launch fetches the login a moment before its lease exists; an account that is needed now does not wait for that.
+  const fetched = demand ? [] : snapshot.table('hostAuthStates').all().filter((row) => row.engine === engine && row.payloadId === headPayloadId);
   for (const row of fetched) {
     const seen = Date.parse(row.seenAt);
     if (!Number.isFinite(seen) || seen > seenSince)
@@ -440,8 +439,11 @@ async function spendLocked(
   const identity = inspectCredential(full.auth, engine);
   if (!identity || (identity.kind !== 'claude_oauth' && identity.kind !== 'codex_oauth'))
     return fail('unverifiable', 'login is not a refreshable OAuth subscription login');
+  const expires = identity.accessExpiresAt ? Date.parse(identity.accessExpiresAt) : NaN;
+  const due = !Number.isFinite(expires) || expires <= Date.now() + RENEW_AHEAD_MS;
   // A second spender lands here after the first promoted: nothing to spend.
   if (
+    !due &&
     accountProven({
       state: account.state,
       verificationState: head.verificationState,
@@ -452,16 +454,16 @@ async function spendLocked(
     return { ok: true };
   if (!identity.refresh) return fail('unverifiable', 'login carries no refresh token');
   if (refreshCredentialExpired(identity)) return fail('unverifiable', 'login refresh token has expired');
-  const expires = identity.accessExpiresAt ? Date.parse(identity.accessExpiresAt) : NaN;
-  if (Number.isFinite(expires) && expires > Date.now())
+  if (!due)
     return fail('unverifiable', 'access token is still valid: a free probe proves it, no refresh is needed');
 
-  let holders = await findRefreshSpendHolders(db, engine, accountId, head.id, identity.accessExpiresAt);
+  const holdersNow = () => findRefreshSpendHolders(db, engine, accountId, head!.id, identity!.accessExpiresAt, Date.now(), context.demand);
+  let holders = await holdersNow();
   if (!holders.length && (await askHostsForLogin(db, engine, accountId, deps.hostAnswerWaitMs ?? HOST_ANSWER_WAIT_MS))) {
     if ((await validation.resolveCanonicalPayload(engine, accountId))?.id !== head.id)
       return fail('rotated_elsewhere', 'a host uploaded a newer login when asked; nothing was sent');
     // Somebody may have started work on the account while the hosts were asked.
-    holders = await findRefreshSpendHolders(db, engine, accountId, head.id, identity.accessExpiresAt);
+    holders = await holdersNow();
   }
   if (holders.length) return fail('holder_present', holders.map((holder) => holder.detail).join('; ').slice(0, 500));
 

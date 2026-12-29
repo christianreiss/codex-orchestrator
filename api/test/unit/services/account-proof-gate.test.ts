@@ -6,13 +6,13 @@ import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { acquireOwnedProvider } from '../../../src/control-plane/streams/provider-leases.js';
 import { AccountSwitchService, poolPosition } from '../../../src/services/account-switch.js';
 import { DEFAULT_ACCOUNT_POLICY, readAccountPolicy } from '../../../src/services/account-policy.js';
-import { startAccountDrain } from '../../../src/services/account-drain.js';
+import { drainView, startAccountDrain } from '../../../src/services/account-drain.js';
 import { readStoredDrain } from '../../../src/services/account-drain/store.js';
 import { poolContinuePossible, poolMoveTargets, poolQuotaState, quotaRecoveryGate } from '../../../src/services/quota-pool.js';
 import { proveAccountLive, type AccountLiveProofDeps, type LiveProofResult } from '../../../src/services/account-live-proof.js';
 import { accountUsable, proofInput, accountProof } from '../../../src/services/account-proof.js';
 import { accountPolicyObligations, preverifyAccounts, PREVERIFY_GAP_MS, settleLoginRecoveries } from '../../../src/ops/account-policy-worker.js';
-import { NATIVE_REFRESH_WINDOW_MS } from '../../../src/services/account-refresh-spend.js';
+import { RENEW_AHEAD_MS } from '../../../src/services/account-refresh-spend.js';
 import { ApiError } from '../../../src/http/errors.js';
 import type { RunnerClient } from '../../../src/services/runner-client.js';
 
@@ -407,7 +407,7 @@ describe('quota continuation headroom', () => {
 });
 
 describe('drain start', () => {
-  it('answers 409 account_drain_target_unproven for an unproven account unless a live proof succeeds', async () => {
+  it('starts waiting while the sign-in is being repaired, and answers 409 only when it is really broken', async () => {
     const f = gate({ accounts: [{ id: 1 }, { id: 2, weekly: 40, checkedAgo: 2 * HOUR }] });
     const switches = new AccountSwitchService(f.db, f.keyring);
     const input = async (prove?: () => Promise<LiveProofResult>) => ({
@@ -415,19 +415,26 @@ describe('drain start', () => {
       policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95, actor: 'operator@example.test', ...(prove ? { prove } : {}),
     });
     await expect(startAccountDrain(f.db, await input())).rejects.toMatchObject({ status: 409, code: 'account_drain_target_unproven' });
-    await expect(startAccountDrain(f.db, await input(async () => ({ ok: false, code: 'unavailable', reason: 'runner down' })))).rejects.toMatchObject({
-      status: 409, code: 'account_drain_target_unproven', extra: { live_check: 'unavailable' },
+    await expect(startAccountDrain(f.db, await input(async () => ({ ok: false, code: 'rejected', reason: 'refused' })))).rejects.toMatchObject({
+      status: 409, code: 'account_drain_target_unproven', extra: { live_check: 'rejected' },
     });
+    const { drain } = await startAccountDrain(f.db, await input(async () => ({ ok: false, code: 'unavailable', reason: 'runner down' })));
+    expect(drain).toMatchObject({ account_id: 2, state: 'active' });
+    const account = { ...(await switches.pool('claude')).find((a) => a.id === 2)!, proof_gap: 'access_expired' as const };
+    expect(drainView(drain, account, 95)).toMatchObject({ phase: 'waiting', waiting_reason: 'sign_in' });
+    expect(drainView(drain, { ...account, proven: true, proof_gap: null }, 95)).toMatchObject({ phase: 'open', waiting_reason: null });
+    // Sessions already work on it: nothing to wait for.
+    expect(drainView(drain, { ...account, active_sessions: 1 }, 95).phase).toBe('open');
     expect(await startAccountDrain(f.db, await input(async () => ({ ok: true, code: 'proven' })))).toMatchObject({ drain: { account_id: 2, state: 'active' } });
   });
 
-  it('leaves the running drain of another account alone when an unproven start is refused', async () => {
+  it('leaves the running drain of another account alone when a start with a broken sign-in is refused', async () => {
     const f = gate({ accounts: [{ id: 1, weekly: 40 }, { id: 2, weekly: 40, checkedAgo: 2 * HOUR }] });
     const switches = new AccountSwitchService(f.db, f.keyring);
     const input = async (accountId: number) => ({
       engine: 'claude' as const, accountId, account: (await switches.pool('claude')).find((a) => a.id === accountId),
       policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95, actor: 'operator@example.test',
-      prove: async (): Promise<LiveProofResult> => ({ ok: false, code: 'unavailable', reason: 'runner down' }),
+      prove: async (): Promise<LiveProofResult> => ({ ok: false, code: 'rejected', reason: 'refused' }),
     });
     expect(await startAccountDrain(f.db, await input(1))).toMatchObject({ drain: { account_id: 1, state: 'active' } });
     await expect(startAccountDrain(f.db, await input(2))).rejects.toMatchObject({ code: 'account_drain_target_unproven' });
@@ -549,21 +556,18 @@ describe('policy worker', () => {
     expect(await preverifyAccounts(f.state.snapshot(), prover, attempts, now + PREVERIFY_GAP_MS)).toEqual([3, 1]);
   });
 
-  it('leaves a login alone from its proof margin until the native refresh window passed, then picks it at once (2026-12-15)', async () => {
-    // 1: expired 5 min ago (a CLI may still refresh it), 2: expires in 10 min (too close to prove),
-    // 3: expired 11 min ago (past the window: the spend may run), 4: valid for hours, check 25 min old.
-    const f = gate({ accounts: [{ id: 1, accessExpiresIn: -5 * MIN }, { id: 2, accessExpiresIn: 10 * MIN }, { id: 3, accessExpiresIn: -11 * MIN }, { id: 4, accessExpiresIn: 3 * HOUR, checkedAgo: 25 * MIN }] });
+  it('renews a login an hour before it expires, so a resting account has no gap (2026-12-29)', async () => {
+    // Incident: DLS lapsed 15 min before its expiry and was renewed first 10 min after it, and a drain asked
+    // for in between was refused. 1: just expired, 2: expires in 50 min, 3: in 70 min, 4: hours, check 25 min old.
+    const f = gate({ accounts: [{ id: 1, accessExpiresIn: -5 * MIN }, { id: 2, accessExpiresIn: 50 * MIN }, { id: 3, accessExpiresIn: 70 * MIN }, { id: 4, accessExpiresIn: 3 * HOUR, checkedAgo: 25 * MIN }] });
     const prover = okProver();
     const attempts = new Map<number, number>();
     const now = Date.now();
-    expect(NATIVE_REFRESH_WINDOW_MS).toBe(10 * MIN);
-    // Before: 1 and 2 were picked here, came back unproven or `holder_present`, and their 10-minute
-    // gap pushed the renewal up to 10 min past the time the console names.
-    expect(await preverifyAccounts(f.state.snapshot(), prover, attempts, now)).toEqual([4, 3]);
-    expect(attempts.has(1)).toBe(false);
-    // Account 1 is picked within the first pass after its renewal is due (expiry + 10 min).
-    expect(await preverifyAccounts(f.state.snapshot(), prover, attempts, now + 5 * MIN + 2_000)).toEqual([1]);
-    expect(prover).toHaveBeenLastCalledWith('claude', 1, expect.objectContaining({ reason: 'preverify', allowSpend: true }));
+    expect(RENEW_AHEAD_MS).toBe(60 * MIN);
+    const first = await preverifyAccounts(f.state.snapshot(), prover, attempts, now);
+    const second = await preverifyAccounts(f.state.snapshot(), prover, attempts, now + 1_000);
+    expect([...first, ...second].sort()).toEqual([1, 2, 4]);
+    expect(prover).toHaveBeenCalledWith('claude', 2, expect.objectContaining({ reason: 'preverify', allowSpend: true }));
   });
 });
 
@@ -584,7 +588,7 @@ describe('the 2026-11-29 incident replayed', () => {
       ],
     });
 
-  it('moves nothing to Private, launches elsewhere and refuses an operator switch or drain onto it', async () => {
+  it('moves nothing to Private, launches elsewhere and refuses an operator switch onto it; a drain waits for its sign-in', async () => {
     const f = incident();
     const unverifiable = vi.fn(async (): Promise<LiveProofResult> => ({ ok: false, code: 'unverifiable', reason: 'access token expired' }));
     const switches = new AccountSwitchService(f.db, f.keyring, { prover: unverifiable });
@@ -595,12 +599,16 @@ describe('the 2026-11-29 incident replayed', () => {
     await expect(switches.requestSwitch({ hostId: HOST, engine: 'claude', scopeId: 'scope-2', target: 1, reason: 'admin' })).rejects.toMatchObject({
       code: 'account_switch_target_unproven', extra: { proof_gap: 'access_expired', live_check: 'unverifiable' },
     });
-    await expect(
-      startAccountDrain(f.db, {
+    expect(
+      await startAccountDrain(f.db, {
         engine: 'claude', accountId: 1, account: (await switches.pool('claude')).find((a) => a.id === 1), policy: await readAccountPolicy(f.db, 'claude'),
         limitPercent: 95, actor: 'operator@example.test', prove: () => switches.proveTarget('claude', 1, 'admin', null, 'drain_target'),
       }),
-    ).rejects.toMatchObject({ code: 'account_drain_target_unproven' });
+    ).toMatchObject({ drain: { account_id: 1, state: 'active' } });
+    expect(unverifiable).toHaveBeenLastCalledWith('claude', 1, expect.objectContaining({ allowSpend: true, demand: true }));
+    // Still nothing moves onto it before its sign-in is proven.
+    await switches.evaluate('claude');
+    for (const id of ['lease-2', 'lease-3']) expect(f.lease(id).desiredAccountId).not.toBe(1);
   });
 });
 
@@ -633,6 +641,21 @@ describe('proveAccountLive', () => {
     expect(await proveAccountLive({ ...d.value, spendRefresh: spend }, 'claude', 2, { reason: 'test', allowSpend: true })).toMatchObject({ code: 'rotated_elsewhere' });
     expect(d.ensure).not.toHaveBeenCalled();
     expect(f.audits('provider_account.live_check_failed')).toHaveLength(0);
+  });
+
+  it('renews ahead of the expiry, and a session that holds the login leaves it proven by its access token', async () => {
+    const f = account();
+    const d = deps(f, oauth(40 * MIN), async () => {
+      await f.patchPayload(2, { verificationCheckedAt: new Date().toISOString() });
+      return { state: 'verified', probe: { reachable: true, definitive: true } };
+    });
+    const renewed = vi.fn(async (): Promise<LiveProofResult> => ({ ok: true, code: 'proven' }));
+    expect(await proveAccountLive({ ...d.value, spendRefresh: renewed }, 'claude', 2, { reason: 'test', allowSpend: true })).toMatchObject({ ok: true });
+    expect(renewed).toHaveBeenCalledTimes(1);
+    expect(d.ensure).not.toHaveBeenCalled();
+    const held = vi.fn(async (): Promise<LiveProofResult> => ({ ok: false, code: 'unverifiable', reason: 'live claude lease' }));
+    expect(await proveAccountLive({ ...d.value, spendRefresh: held }, 'claude', 2, { reason: 'test', allowSpend: true })).toMatchObject({ ok: true, code: 'proven' });
+    expect(d.ensure).toHaveBeenCalledTimes(1);
   });
 
   it('proves a valid head by a forced probe and reads the verdict from the stored head', async () => {

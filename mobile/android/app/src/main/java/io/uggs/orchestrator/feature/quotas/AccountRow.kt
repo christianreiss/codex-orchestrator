@@ -29,6 +29,7 @@ import io.uggs.orchestrator.core.model.LoginCode
 import io.uggs.orchestrator.core.model.UsageCode
 import io.uggs.orchestrator.core.model.UsageLevel as ServerLevel
 import io.uggs.orchestrator.core.model.UsageWindow
+import io.uggs.orchestrator.core.time.RelativeTime
 import io.uggs.orchestrator.core.time.epochMillis
 import io.uggs.orchestrator.domain.ResetDisplay
 import io.uggs.orchestrator.domain.WindowReading
@@ -146,6 +147,9 @@ internal fun AccountStateLine(account: Account, now: Long, verifying: Boolean, m
             val tagged = Modifier.testTag("login:${account.id}")
             if (tone == StatusTone.Neutral) StateText(stringResource(loginLabel(login)), tagged)
             else StatusWord(stringResource(loginLabel(login)), tone, tagged, maxLines = 3)
+        }
+        epochMillis(account.login?.endsAt)?.takeIf { it > now }?.let {
+            StatusWord(stringResource(R.string.quotas_login_ends, durationText(RelativeTime.between(now, it))), StatusTone.Warning, Modifier.testTag("login-ends:${account.id}"), maxLines = 3)
         }
         if (usage != null) Row(Modifier.testTag("usage:${usage.code.wire}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1 + Space.half)) {
             if (usage.code == UsageCode.Active) StatusDot(DotState.On)

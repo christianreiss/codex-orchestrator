@@ -39,7 +39,7 @@ import {
 } from './quota-push.js';
 import { BANKED_PUSH_KIND, bankedAlerts, bankedPushData, bankedSourceKey } from './banked-push.js';
 import { EARLY_RESET_PUSH_KIND, earlyResetAlerts, earlyResetPushData, earlyResetSourceKey } from './early-reset-push.js';
-import { LOGIN_PUSH_KIND, LOGIN_PUSH_PROTOCOL, LOGIN_PUSH_TTL_MS, brokenLogins, loginPushData, loginPushRevision, loginSourceKey } from './login-push.js';
+import { LOGIN_PUSH_KIND, LOGIN_PUSH_PROTOCOL, LOGIN_PUSH_TTL_MS, brokenLogins, endingLogins, loginPushData, loginPushRevision, loginSourceKey } from './login-push.js';
 import { earlyResetKey } from '../quota-reset-early.js';
 import { sha256Hex } from '../../security/hash.js';
 
@@ -448,6 +448,8 @@ export class OwnerCompanionPush {
             if (account && !account.mergedIntoAccountId)
               this.enqueue(c, d, loginSourceKey(account), LOGIN_PUSH_KIND, String(account.id), new Date(Date.now() + LOGIN_PUSH_TTL_MS).toISOString());
           }
+          for (const { row, sourceKey } of await endingLogins(this.ctx.db, this.ctx.keyring))
+            this.enqueue(c, d, sourceKey, LOGIN_PUSH_KIND, String(row.id), row.refresh_expires_at!);
           return null;
         }
         if (kind === 'rooms') {

@@ -472,6 +472,8 @@ const blockedGaps = new Map<string, ProofGap | null>();
  */
 export type BlockedMoveReason = 'bound_account_unusable' | 'mythos_target_unavailable';
 const blockedReasons = new Map<string, BlockedMoveReason>();
+/** Renewing, checking and reading an account the operator waits for takes longer than a bare check. */
+const DEMAND_TIMEOUT_MS = 25_000;
 const BLOCKED_MOVE_REPEAT_MS = 6 * 3_600_000;
 
 const EXPLICIT_REASONS: ReadonlySet<SwitchReason> = new Set(['admin', 'host', 'agent']);
@@ -906,7 +908,10 @@ export class AccountSwitchService {
   async proveTarget(engine: Engine, accountId: number, trigger: string, actor: string | null, reason = 'switch_target'): Promise<LiveProofResult> {
     if (!this.prover) return { ok: false, code: 'unavailable', reason: 'no live check available here' };
     try {
-      return await this.prover(engine, accountId, { reason, actor, trigger });
+      // Whoever asks needs the account now, so an expired sign-in is renewed here. Not after a session's
+      // sign-in error (that session holds it) and not for a rollback, which must answer at once.
+      const demand = reason === 'switch_target' || reason === 'drain_target';
+      return await this.prover(engine, accountId, { reason, actor, trigger, ...(demand ? { allowSpend: true, demand, ...(trigger === 'admin' ? { timeoutMs: DEMAND_TIMEOUT_MS } : {}) } : {}) });
     } catch (err) {
       return { ok: false, code: 'unavailable', reason: err instanceof Error ? err.message : String(err) };
     }
@@ -1798,6 +1803,14 @@ export class AccountSwitchService {
     return requested;
   }
 
+  /** Makes an account the operator needs ready: its sign-in renewed and proven, then its quota read. */
+  async makeReady(engine: Engine, accountId: number, actor: string | null): Promise<LiveProofResult> {
+    const account = (await this.pool(engine)).find((a) => a.id === accountId);
+    const live: LiveProofResult = account?.proven ? { ok: true, code: 'proven' } : await this.proveTarget(engine, accountId, 'admin', actor, 'drain_target');
+    if (live.ok && account) await this.refreshTarget(engine, account);
+    return live;
+  }
+
   /**
    * Reads the quota of `target` when its reading is old. True: something the
    * decision rests on changed (a new reading, or a refused login), so decide again.
@@ -1814,13 +1827,17 @@ export class AccountSwitchService {
    * - when new launches start going to another account, that one is read once;
    *   a pick that stays the same asks nothing, however long the fleet rests;
    * - an account whose sessions run on a host that reports no usage
-   *   (`silentUsageHosts`) is read instead, at most every USAGE_SILENCE_MS.
+   *   (`silentUsageHosts`) is read instead, at most every USAGE_SILENCE_MS;
+   * - an account whose drain waits for its quota is read once its sign-in works.
    */
   async refreshReadings(engine: Engine): Promise<void> {
     if (engine !== 'claude' || !(await isFleetEngineEnabled(this.db, engine))) return;
     const now = Date.now();
     for (const row of (await this.accounts.list(engine)) as unknown as AccountRow[])
       if (row.state === 'enabled' && silentUsageHosts(row, now).length) await this.refreshTarget(engine, { id: row.id, fetched_at: row.usage.fetched_at ?? null });
+    const waiting = (await readStoredDrains(this.db, engine)).filter((d) => d.state === 'active').map((d) => d.account_id);
+    if (waiting.length)
+      for (const account of await this.pool(engine, false)) if (waiting.includes(account.id) && account.proven && weeklyScore(account, now) === null) await this.refreshTarget(engine, account);
     const snapshot = ownerRuntimeFor(this.db).state.snapshot();
     const next = pickLaunchAccount(snapshot, projectPool(snapshot, engine, Date.now()), { threshold: await this.limitPercent() }).account;
     if (!next || this.nextLaunch.get(engine) === next.id) return;

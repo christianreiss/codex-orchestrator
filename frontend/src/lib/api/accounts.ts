@@ -106,7 +106,7 @@ export interface ProviderAccount {
   proof_gap?: "account_unusable" | "not_verified" | "login_required" | "access_expired" | "check_stale" | "never_checked" | null;
   /**
    * The server's planned renewal of a resting Claude/Codex sign-in (`renewal`, 2026-12-15): it spends
-   * the refresh token at `due_at`, once no host can still be renewing it. Null when it does not renew it.
+   * the refresh token at `due_at`, as soon as no open session holds it. Null when it does not renew it.
    */
   renewal?: {
     /** `recovering`: the provider refused it and hosts may still bring a renewed one until `due_at`. */
@@ -218,7 +218,7 @@ export interface AccountDrain {
   weekly_percent: number | null;
   waiting_until: string | null;
   /** Why a `waiting` drain takes no work (older servers: absent). */
-  waiting_reason?: "no_reading" | "provider_limit" | "short_window" | "ceiling" | null;
+  waiting_reason?: "sign_in" | "no_reading" | "provider_limit" | "short_window" | "ceiling" | null;
   /** `queued`: the account whose drain goes first. */
   queued_behind?: number | null;
   /** Overdrive: while active the account's quota reserve does not count (absent: off). */

@@ -7,7 +7,15 @@ export interface LoginExpiry {
 }
 
 const DAY = 86_400_000;
-const WARNING_WINDOW = 3 * DAY;
+/** A sign-in that ends this soon needs a new one: console, app and push warn from here on. */
+export const LOGIN_ENDING_MS = 3 * DAY;
+const WARNING_WINDOW = LOGIN_ENDING_MS;
+
+/** When a working sign-in ends for good (its refresh token), if that is within LOGIN_ENDING_MS; else null. */
+export function loginEndsAt(refreshExpiresAt: string | null | undefined, now = Date.now()): string | null {
+  const end = refreshExpiresAt ? Date.parse(refreshExpiresAt) : NaN;
+  return end > now && end - now <= LOGIN_ENDING_MS ? refreshExpiresAt! : null;
+}
 
 /** Advisory only: expiry never changes runner verification or launch eligibility. */
 export function assessLoginExpiry(identity: CredentialIdentity | null, now = Date.now()): LoginExpiry {

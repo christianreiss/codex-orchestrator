@@ -1,3 +1,4 @@
+import { loginEndsAt } from '../login-expiry.js';
 import { providerAccountSessions } from '../../db/schema.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { isLiveLease } from '../../control-plane/streams/provider-lease-rules.js';
@@ -191,6 +192,8 @@ export async function companionAccounts(ctx: RouteContext) {
               checked_at: row.login_checked_at ?? row.verification_checked_at ?? null,
               rejected_host: row.login_rejected_host ?? null,
               access_expires_at: row.access_expires_at ?? null,
+              // It works, but ends for good within 3 days: only a new sign-in helps (2026-12-29).
+              ends_at: row.state === 'enabled' && !status.login.signIn ? loginEndsAt(row.refresh_expires_at, nowMs) : null,
               // The server's planned renewal (account-renewal.ts): `scheduled`/`overdue` are neutral, `failed` warns.
               renewal: row.renewal ? { ...row.renewal, state: renewalState(row, nowMs) } : null,
               sign_in: status.login.signIn,

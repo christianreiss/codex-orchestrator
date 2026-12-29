@@ -67,6 +67,9 @@ export interface DrainAccount {
   exhausted_until?: string | null;
   /** The login is proven to work right now (`PoolAccount.proven`); a new drain needs it. */
   proven?: boolean;
+  /** Why not (`PoolAccount.proof_gap`), and how many sessions run on it: a sign-in in use is no reason to wait. */
+  proof_gap?: string | null;
+  active_sessions?: number;
   /** The quota reserve that counts (`PoolAccount.reserve_percent`, 0 under overdrive; absent: 0). `score` already carries it. */
   reserve_percent?: number;
   /** The configured reserve, also while overdrive suspends it (`PoolAccount.reserve_configured_percent`; absent: `reserve_percent`). */
@@ -78,6 +81,10 @@ export interface DrainAccount {
 
 /** Resets closer together than this are the same window (as for the exhaustion marker). */
 const SAME_RESET_MS = 60_000;
+/** The end of a drain whose weekly reset is not known yet: no window lasts longer. */
+const WEEK_MS = 7 * 86_400_000;
+/** Live-check answers no waiting repairs: a person has to sign in. */
+const BROKEN_SIGN_IN = new Set(['rejected', 'login_required', 'no_credentials', 'account_unusable']);
 /** The default target, bounded by the engine's maximum. */
 export const DRAIN_DEFAULT_TARGET = 95;
 export const DRAIN_MIN_TARGET = 50;
@@ -89,11 +96,11 @@ export const DRAIN_MIN_TARGET = 50;
  */
 export type DrainPhase = 'open' | 'queued' | 'waiting' | 'returning' | 'ended';
 /**
- * Why an active drain takes no work: no current weekly reading, the provider
+ * Why an active drain takes no work: its sign-in is being renewed or repaired, no current weekly reading, the provider
  * refused a turn (until `waiting_until`), the 5-hour window is at the ceiling
  * (until its reset), or the account's score is at its ceiling otherwise.
  */
-export type DrainWaitingReason = 'no_reading' | 'provider_limit' | 'short_window' | 'ceiling';
+export type DrainWaitingReason = 'sign_in' | 'no_reading' | 'provider_limit' | 'short_window' | 'ceiling';
 /**
  * Why a drain cannot hand its account's scopes back: a scope runs Claude
  * Mythos and no other usable, proven, CVP-verified account may take it
@@ -157,8 +164,9 @@ export function drainView(drain: StoredDrain, account: DrainAccount | undefined,
     const exhausted = account.exhausted_until && Date.parse(account.exhausted_until) > now ? account.exhausted_until : null;
     // The score carries the reserve; the 5-hour window holds the account at its ceiling with it added too.
     const short = reservedScore(quotaWindowScore(account.short_used_percent, account.short_resets_at, now), account.reserve_percent);
-    if (weekly === null) reason = 'no_reading';
-    else if (weekly >= drain.target_percent) phase = 'returning';
+    if (weekly !== null && weekly >= drain.target_percent) phase = 'returning';
+    else if (account.proven === false && account.proof_gap !== 'check_stale' && !account.active_sessions) reason = 'sign_in';
+    else if (weekly === null) reason = 'no_reading';
     else if (score < ceiling) {
       phase = 'open';
       room = weekly <= drain.target_percent - DRAIN_PULL_ROOM_POINTS && score <= ceiling - DRAIN_PULL_ROOM_POINTS;
@@ -397,18 +405,23 @@ export async function startAccountDrain(
       { param: 'target_percent', extra: { min: DRAIN_MIN_TARGET, max, ...(!overdrive && configured > 0 ? { overdrive_max: drainMaxTarget(engine, input.policy, input.limitPercent, 0) } : {}) } },
     );
   const weekly = weeklyScore(account, now);
-  if (weekly === null || weeklyDeadline(account.weekly_resets_at, now) === null)
+  const deadline = weekly === null ? null : weeklyDeadline(account.weekly_resets_at, now);
+  // An unknown quota refuses no operator's drain (2026-12-29): the server reads it, the drain waits
+  // for it (`no_reading`). A Grok account without a weekly reading may have no weekly limit at all.
+  if (deadline === null && (engine === 'grok' || input.onlyIfNone))
     throw new ConflictError('The account has no current weekly usage reading with a known reset', 'account_drain_no_reading');
   // A running drain may be lowered to or below its reading: the next pass latches `target_reached`.
-  if (!editing && weekly >= target)
+  if (!editing && weekly !== null && weekly >= target)
     throw new ConflictError(`The account is already at ${Math.round(weekly)}% weekly usage`, 'account_drain_at_target', { weekly_percent: weekly });
-  // Contract decision 2/7: a new drain makes the account the target of
-  // launches and running sessions, so its login must be proven to work now
-  // (a live proof when the stored one is stale). Changing the target of a
-  // running drain moves nothing new onto it.
+  // A new drain makes the account ready first (`prove` renews and checks its
+  // sign-in). Only a sign-in that is really broken refuses it; one that needs
+  // longer starts the drain waiting (`sign_in`): nothing moves onto the
+  // account before it is proven, and then it does by itself (operator rule
+  // 2026-12-29). If the repair fails, the head fails, the drain ends and the
+  // operator gets the push.
   if (!editing && account.proven !== true) {
     const live = input.prove ? await input.prove() : null;
-    if (!live?.ok)
+    if (!live || (!live.ok && BROKEN_SIGN_IN.has(live.code)))
       throw new ConflictError("The account's login is not proven to work right now; no drain was started", 'account_drain_target_unproven', {
         ...(live ? { live_check: live.code, ...(live.reason ? { live_reason: live.reason } : {}) } : {}),
       });
@@ -442,7 +455,8 @@ export async function startAccountDrain(
     } else {
       // A restart in the same weekly window keeps the original start: explicit
       // moves away since then stay protected from the pull.
-      const sameWindow = !!own && Math.abs(Date.parse(own.long_resets_at) - Date.parse(account.weekly_resets_at!)) <= SAME_RESET_MS;
+      const resets = deadline === null ? new Date(now + WEEK_MS).toISOString() : account.weekly_resets_at!;
+      const sameWindow = !!own && Math.abs(Date.parse(own.long_resets_at) - Date.parse(resets)) <= SAME_RESET_MS;
       next = {
         account_id: input.accountId,
         engine,
@@ -451,8 +465,8 @@ export async function startAccountDrain(
         started_at: sameWindow ? own!.started_at : at,
         started_by: input.actor,
         changed_at: at,
-        long_resets_at: account.weekly_resets_at!,
-        until: account.weekly_resets_at!,
+        long_resets_at: resets,
+        until: resets,
         state: 'active',
         ended_at: null,
         ended_reason: null,

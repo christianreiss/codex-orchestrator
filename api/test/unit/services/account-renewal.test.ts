@@ -5,7 +5,7 @@ import { encrypt } from '../../../src/security/secret-box.js';
 import { accountRenewal, renewalDueAt, RENEWAL_OVERDUE_GRACE_MS, type RenewalInput } from '../../../src/services/account-renewal.js';
 import {
   createAccountRefreshSpender,
-  NATIVE_REFRESH_WINDOW_MS,
+  RENEW_AHEAD_MS,
   recordRefreshSpendAttempt,
   refreshSpendAttemptFrom,
   refreshSpendAttemptKey,
@@ -26,7 +26,7 @@ import type { RunnerClient } from '../../../src/services/runner-client.js';
 const MIN = 60_000;
 // Buffies: access token expired 07:03.
 const EXPIRED = Date.parse('2026-12-15T07:03:00Z');
-const DUE = EXPIRED + NATIVE_REFRESH_WINDOW_MS;
+const DUE = EXPIRED - RENEW_AHEAD_MS;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 const base: RenewalInput = {
@@ -48,15 +48,13 @@ const fence = (state: RefreshSpendIntent['state'], basePayloadId = 41): RefreshS
 });
 
 describe('accountRenewal', () => {
-  it('is due one native refresh window after expiry, never earlier', () => {
-    expect(NATIVE_REFRESH_WINDOW_MS).toBe(10 * MIN);
+  it('is due an hour before expiry, so the login never lapses (2026-12-29)', () => {
+    expect(RENEW_AHEAD_MS).toBe(60 * MIN);
     expect(renewalDueAt(EXPIRED)).toBe(DUE);
-    expect(accountRenewal(base, EXPIRED + 5 * MIN)).toEqual({ state: 'scheduled', due_at: iso(DUE), failure: null });
+    expect(accountRenewal(base, EXPIRED + 5 * MIN)).toEqual({ state: 'overdue', due_at: iso(DUE), failure: null });
   });
 
-  it('is scheduled from the proof margin before expiry, and overdue past due_at plus the grace', () => {
-    // The proof lapses 15 min before expiry (`access_expired`): the planned renewal starts there.
-    expect(accountRenewal(base, EXPIRED - 14 * MIN)?.state).toBe('scheduled');
+  it('is scheduled until due_at plus the grace, and overdue after it', () => {
     expect(accountRenewal(base, DUE + RENEWAL_OVERDUE_GRACE_MS)?.state).toBe('scheduled');
     expect(accountRenewal(base, DUE + RENEWAL_OVERDUE_GRACE_MS + 1)?.state).toBe('overdue');
   });
@@ -176,7 +174,7 @@ describe('listing: Buffies at rest in a Claude pool (GET /admin/accounts, compan
     ctx = memoryOwner(seed());
     const list = await rows();
     const buffies = list.find((a) => a.id === 1)!;
-    expect(buffies).toMatchObject({ login_health: 'unchecked', proof_gap: 'access_expired', renewal: { state: 'scheduled', due_at: iso(DUE), failure: null } });
+    expect(buffies).toMatchObject({ login_health: 'unchecked', proof_gap: 'access_expired', renewal: { state: 'overdue', due_at: iso(DUE), failure: null } });
     expect(list.find((a) => a.id === 2)!.renewal).toBeNull();
     const now = Date.now();
     expect(loginUnchecked(buffies, now)).toBe(false);
@@ -185,7 +183,7 @@ describe('listing: Buffies at rest in a Claude pool (GET /admin/accounts, compan
 
   it('reads overdue by the clock and failed from a fence or a failed attempt', async () => {
     ctx = memoryOwner(seed());
-    vi.setSystemTime(DUE + RENEWAL_OVERDUE_GRACE_MS + MIN);
+    vi.setSystemTime(EXPIRED + 20 * MIN);
     expect((await rows()).find((a) => a.id === 1)!.renewal?.state).toBe('overdue');
     ctx.close();
     ctx = memoryOwner(seed([{ name: refreshSpendIntentKey(1), version: JSON.stringify(fence('uncertain')), updatedAt: iso(DUE + MIN) }]));

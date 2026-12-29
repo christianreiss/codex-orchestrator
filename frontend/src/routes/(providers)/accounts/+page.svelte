@@ -25,7 +25,7 @@
   import EngineTabs from "#lib/components/accounts/EngineTabs.svelte";
   import PoolHeading from "#lib/components/accounts/PoolHeading.svelte";
   import { accountFacts } from "#lib/components/accounts/account-facts.ts";
-  import { signInExpiry } from "#lib/components/accounts/credential-check.ts";
+  import { accountExpiry, signInExpiry } from "#lib/components/accounts/credential-check.ts";
   import AccountDialogs, { type AccountDialog } from "#lib/components/accounts/AccountDialogs.svelte";
   import AccountPolicy from "#lib/components/accounts/AccountPolicy.svelte";
   import AccountScopes from "#lib/components/accounts/AccountScopes.svelte";
@@ -156,7 +156,7 @@
     const ends = expiryOf(engine);
     return {
       engine, label: ENGINE_META[engine].label, accounts: listed.length, usable: entry?.usable.length ?? 0,
-      attention: listed.filter((account) => needsAttention(account)).length + stuckScopes(engine) + (ends && !(ends.account && needsAttention(ends.account)) ? 1 : 0),
+      attention: listed.filter((account) => needsAttention(account) || ends?.account?.id === account.id || accountExpiry(account, now)).length + stuckScopes(engine) + (ends && !ends.account ? 1 : 0),
       resets: useNow + inWindow, nearQuota: entry?.nearQuota ?? false, atLimit: entry ? poolAtLimit(entry) : false, pooled: entry?.pooled ?? false,
       pace: paced.get(engine) ?? null, nextReset: next ? Date.parse(next.at) : null,
     };

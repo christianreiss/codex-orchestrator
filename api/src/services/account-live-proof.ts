@@ -1,4 +1,5 @@
 import { createAccountRefreshSpender, type SpendRefresh } from './account-refresh-spend.js';
+import { RENEW_AHEAD_MS } from './account-refresh-record.js';
 import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
 import type { Keyring } from '../security/keyring.js';
@@ -63,6 +64,8 @@ export interface LiveProofResult {
 export interface LiveProofOptions {
   /** May an expired Claude/Codex access token be proven by spending its refresh token (when spend-safe)? */
   allowSpend?: boolean;
+  /** The account is needed now: renew it even if a host fetched its login a moment ago. */
+  demand?: boolean;
   /** Why the proof is wanted (audit): `switch_target`, `drain_target`, `preverify`, … */
   reason: string;
   actor?: string | null;
@@ -109,7 +112,7 @@ export async function proveAccountLive(
   options: LiveProofOptions,
 ): Promise<LiveProofResult> {
   // Routes and the policy worker share one probe per account.
-  const key = `${engine}:${accountId}:${options.allowSpend ? 'spend' : 'free'}`;
+  const key = `${engine}:${accountId}:${options.allowSpend ? (options.demand ? 'demand' : 'spend') : 'free'}`;
   const running = inflight.get(deps.db) ?? new Map<string, { work: Promise<LiveProofResult>; since: number }>();
   inflight.set(deps.db, running);
   const joined = running.get(key);
@@ -162,6 +165,13 @@ async function proveAndRecord(deps: AccountLiveProofDeps, engine: Engine, accoun
   return result;
 }
 
+/** A Claude/Codex sign-in close enough to its access expiry to be renewed ahead (`RENEW_AHEAD_MS`). */
+function renewalDue(credential: ReturnType<typeof inspectCredential>): boolean {
+  if (!credential || (credential.kind !== 'claude_oauth' && credential.kind !== 'codex_oauth') || !credential.refresh) return false;
+  const expires = credential.accessExpiresAt ? Date.parse(credential.accessExpiresAt) : NaN;
+  return Number.isFinite(expires) && expires <= Date.now() + RENEW_AHEAD_MS;
+}
+
 async function prove(deps: AccountLiveProofDeps, engine: Engine, accountId: number, options: LiveProofOptions): Promise<LiveProofResult> {
   const account = await resolveProviderAccount(deps.db, accountId, engine);
   if (!account || account.state !== 'enabled') return { ok: false, code: 'account_unusable' };
@@ -194,7 +204,15 @@ async function prove(deps: AccountLiveProofDeps, engine: Engine, accountId: numb
   const decoded = validation.validateCanonicalPayload(row);
   if (!row || !decoded) return { ok: false, code: 'no_credentials' };
 
-  if (unverifiableWithoutRefreshSpend(inspectCredential(decoded.auth, engine))) {
+  const credential = inspectCredential(decoded.auth, engine);
+  const unverifiable = unverifiableWithoutRefreshSpend(credential);
+  if (!unverifiable && options.allowSpend && deps.spendRefresh && renewalDue(credential)) {
+    // Renewed ahead of its expiry, so the account never has a gap. When that is not possible
+    // (a session uses it and renews it itself, no runner), its access token still proves it.
+    const renewed = await deps.spendRefresh(engine, account.id, options);
+    if (renewed.ok || renewed.code === 'rejected') return renewed;
+  }
+  if (unverifiable) {
     if (options.allowSpend && deps.spendRefresh) return deps.spendRefresh(engine, account.id, options);
     return { ok: false, code: 'unverifiable', reason: 'access token expired; proving it would spend the refresh token' };
   }
@@ -237,7 +255,7 @@ export function accountProverFor(ctx: { db: Database; keyring: Keyring; env: Env
  */
 export function spendRefreshHook(spend: SpendRefresh): NonNullable<AccountLiveProofDeps['spendRefresh']> {
   return async (engine, accountId, options) => {
-    const result = await spend(engine, accountId, { actor: options.actor ?? null, trigger: options.trigger ?? options.reason ?? null });
+    const result = await spend(engine, accountId, { actor: options.actor ?? null, trigger: options.trigger ?? options.reason ?? null, demand: options.demand });
     if (result.ok) return { ok: true, code: 'proven' };
     const code: LiveProofCode =
       result.code === 'login_rejected' ? 'rejected'

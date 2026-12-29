@@ -76,3 +76,19 @@ export function signInExpiry(expiry: LoginExpiry | null | undefined, accounts: r
   const days = expiry.days_remaining;
   return { tone: "warning", text: `Sign-in ends ${days === null ? "soon" : `in ${days} ${days === 1 ? "day" : "days"}`}`, at, account };
 }
+
+/** The server's own window for a sign-in that ends soon (`login-expiry.ts`). */
+const ENDING_MS = 3 * 86_400_000;
+
+/**
+ * The same for any one account, by its own refresh token: the server's check judges only the engine's
+ * serving credential, so a resting account's end went unsaid (2026-12-29, DLS). Null while it is far off,
+ * unknown, or past (then the sign-in itself is refused and the row says so).
+ */
+export function accountExpiry(account: ProviderAccount, now = Date.now()): SignInExpiry | null {
+  const at = account.refresh_expires_at;
+  const left = at ? Date.parse(at) - now : NaN;
+  if (account.state === "removing" || !(left > 0 && left <= ENDING_MS)) return null;
+  const days = Math.ceil(left / 86_400_000);
+  return { tone: "warning", text: `Sign-in ends in ${days} ${days === 1 ? "day" : "days"}`, at: at!, account };
+}

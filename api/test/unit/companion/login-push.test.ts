@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OwnerCompanionPush } from '../../../src/services/companion/push-owner.js';
-import { brokenLogins, loginPushData, loginPushRevision, loginSourceKey } from '../../../src/services/companion/login-push.js';
+import { brokenLogins, loginPushData, loginPushRevision, loginSourceKey, endingLogins } from '../../../src/services/companion/login-push.js';
 import { refreshSpendIntentKey } from '../../../src/services/account-refresh-record.js';
 import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 type Login = 'failed' | 'ok' | 'recovering' | 'fenced';
-function fixture(login: Login, o: { protocol?: number; engineOff?: boolean } = {}) {
+function fixture(login: Login, o: { protocol?: number; engineOff?: boolean; endsIn?: number } = {}) {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   const ok = login === 'ok';
@@ -32,7 +32,7 @@ function fixture(login: Login, o: { protocol?: number; engineOff?: boolean } = {
     providerAccounts: [{ id: 5, engine: 'claude', label: 'Buffies', state: 'enabled', payloadId: 41, generation: 1, mergedIntoAccountId: null, createdAt: at(-9000), updatedAt: at(-60) },
       // The server renews resting logins of a pool (two or more accounts).
       { id: 6, engine: 'claude', label: 'Other', state: 'enabled', payloadId: 42, generation: 1, mergedIntoAccountId: null, createdAt: at(-9000), updatedAt: at(-60) }],
-    authPayloads: [{ id: 42, accountId: 6, engine: 'claude', sha256: 'e', generation: 1, credentialKind: 'claude_oauth', verificationState: 'verified', verificationReason: null, verificationCheckedAt: at(-5), accessExpiresAt: at(300), refreshExpiresAt: null, lastRefresh: at(-60), createdAt: at(-60) }, { id: 41, accountId: 5, engine: 'claude', sha256: 'd', generation: 1, credentialKind: 'claude_oauth', verificationState: login === 'failed' ? 'failed' : 'verified', verificationReason: null, verificationCheckedAt: at(-5), accessExpiresAt: at(ok ? 300 : -15), refreshExpiresAt: null, lastRefresh: at(-500), createdAt: at(-500) }],
+    authPayloads: [{ id: 42, accountId: 6, engine: 'claude', sha256: 'e', generation: 1, credentialKind: 'claude_oauth', verificationState: 'verified', verificationReason: null, verificationCheckedAt: at(-5), accessExpiresAt: at(300), refreshExpiresAt: null, lastRefresh: at(-60), createdAt: at(-60) }, { id: 41, accountId: 5, engine: 'claude', sha256: 'd', generation: 1, credentialKind: 'claude_oauth', verificationState: login === 'failed' ? 'failed' : 'verified', verificationReason: null, verificationCheckedAt: at(-5), accessExpiresAt: at(ok ? 300 : -15), refreshExpiresAt: o.endsIn ? at(o.endsIn) : null, lastRefresh: at(-500), createdAt: at(-500) }],
     versions: [
       ...(login === 'recovering' ? [{ name: refreshSpendIntentKey(5), version: JSON.stringify({ ...intent, state: 'recovering', recover_until: at(9) }), updatedAt: NOW }] : []),
       ...(login === 'fenced' ? [{ name: refreshSpendIntentKey(5), version: JSON.stringify({ ...intent, state: 'uncertain' }), updatedAt: NOW }] : []),
@@ -79,6 +79,20 @@ describe('push for a sign-in the server could not repair', () => {
     healed.ctx.close();
     const replaced = fixture('failed');
     expect(await loginPushData(replaced.ctx.db, keyring, { sourceKey: 'login:5:40' }, replaced.account)).toBeNull();
+  });
+
+  it('reports a working sign-in three days before it ends for good, once', async () => {
+    const f = fixture('ok', { endsIn: 2 * 24 * 60 });
+    await run(f.push, f.work());
+    await run(f.push, f.work());
+    const [ending] = await endingLogins(f.ctx.db, keyring);
+    expect(f.jobs()).toEqual([expect.objectContaining({ kind: 'account_login', targetId: '5', sourceKey: 'login:5:ends:2026-12-31T10' })]);
+    const data = await loginPushData(f.ctx.db, keyring, { sourceKey: ending!.sourceKey }, f.account);
+    expect(data).toMatchObject({ account_id: '5', summary: expect.stringContaining('ends on 2026-12-31 10:00 UTC') });
+    expect(data).not.toHaveProperty('account_label');
+    f.ctx.close();
+    const later = fixture('ok', { endsIn: 5 * 24 * 60 });
+    expect(await endingLogins(later.ctx.db, keyring)).toEqual([]);
   });
 
   it('reaches only apps that can show it, and only while the engine is on', async () => {

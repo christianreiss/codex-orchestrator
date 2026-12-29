@@ -174,6 +174,8 @@ data class AccountLogin(
     @SerialName("checked_at") val checkedAt: String? = null,
     @SerialName("rejected_host") val rejectedHost: String? = null,
     @SerialName("access_expires_at") val accessExpiresAt: String? = null,
+    /** It works, but ends for good within days; only a new sign-in helps. Null otherwise and on an older server. */
+    @SerialName("ends_at") val endsAt: String? = null,
     @SerialName("sign_in") val signIn: Boolean = false,
 )
 

@@ -7,7 +7,7 @@ import type { RunnerStatus } from "../../api/runner";
 // Console modules import each other without extensions (Vite resolves them); node needs the `.ts`.
 registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
 const mod: string = "./credential-check.ts";
-const { blamedAccount, engineCheck, signInExpiry } = (await import(mod)) as typeof import("./credential-check");
+const { accountExpiry, blamedAccount, engineCheck, signInExpiry } = (await import(mod)) as typeof import("./credential-check");
 
 const T = "2026-12-14T10:00:00.000Z";
 const runner = (patch: Partial<RunnerStatus> = {}, engines: RunnerStatus["engines"] = {}): RunnerStatus =>
@@ -39,6 +39,17 @@ describe("engine credential check on Accounts (D-9)", () => {
     assert.equal(blamedAccount("Claude credential failed its check: no answer", listed), null);
     assert.equal(blamedAccount("Claude credential of Gone failed its check", listed), null);
     assert.equal(blamedAccount(null, listed), null);
+  });
+});
+
+describe("every account's own sign-in end (2026-12-29)", () => {
+  const now = Date.parse("2026-12-29T13:00:00.000Z");
+  const account = (refresh: string | null, state = "enabled") => ({ id: 8, label: "DLS", state, refresh_expires_at: refresh }) as unknown as ProviderAccount;
+  it("warns three days ahead, whichever credential the server happens to check", () => {
+    const soon = accountExpiry(account("2027-01-01T01:10:15.771Z"), now);
+    assert.deepEqual([soon?.tone, soon?.text, soon?.account?.id], ["warning", "Sign-in ends in 3 days", 8]);
+    assert.equal(accountExpiry(account("2026-12-30T01:00:00.000Z"), now)?.text, "Sign-in ends in 1 day");
+    for (const quiet of [account("2027-01-09T09:03:39.000Z"), account(null), account("2026-12-29T12:00:00.000Z"), account("2027-01-01T01:00:00.000Z", "removing")]) assert.equal(accountExpiry(quiet, now), null);
   });
 });
 

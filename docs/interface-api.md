@@ -4205,7 +4205,7 @@ within each account.
   | --- | --- |
   | `login_health` | `ok`, `unchecked`, `rejected`, `failed` or `pending`; first match wins: `rejected` when only a new sign-in helps (`refresh_state: "login_required"` from a host's `rejected_canonical` report or the Grok/Kimi central refresh, or `refresh_expires_at` in the past); `failed` for any other failed verification; `pending` without a head or a verified head; `ok` when `proven`, or verified with an unexpired access token and a check no older than the verification worker's longest re-check interval (`AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS`, default 6 h) plus 15 minutes; otherwise `unchecked` (verified, but the access token expired, or an OAuth head's expiry is unknown, or nothing checked it for too long). |
   | `proven`, `proof_gap` | The switch-target predicate `accountProof` (enabled, verified, access valid ≥ 15 min, checked ≤ 30 min ago, not `login_required`) and why it fails (`account_unusable`, `not_verified`, `login_required`, `access_expired`, `check_stale`, `never_checked`; `null` when proven). An OAuth head without a known access expiry is never proven. |
-  | `renewal` | The server's planned renewal of a resting Claude/Codex login, or `null` (2026-12-15; see *Account switch safety → Planned renewal*): `{state: scheduled|overdue|failed, due_at, failure: {code, at, reason, attempts} | null}`. `due_at` is the earliest moment the server spends the refresh token (`access_expires_at` + the native refresh window, 10 min). |
+  | `renewal` | The server's planned renewal of a resting Claude/Codex login, or `null` (2026-12-15; see *Account switch safety → Planned renewal*): `{state: scheduled|overdue|failed, due_at, failure: {code, at, reason, attempts} | null}`. `due_at` is the earliest moment the server spends the refresh token (`access_expires_at` - 60 min). |
   | `login_checked_at` | Same as `verification_checked_at`: the last runner probe or provider-accepted gateway traffic. |
   | `login_rejected_at`, `login_rejected_host` | For a host-reported Claude refresh rejection: when it was recorded and the reporting host's FQDN; `null` otherwise. |
   | `access_expires_at`, `refresh_expires_at`, `last_refresh` | The head's credential metadata for every engine and state (`null` when unknown; API keys have no expiry). Codex access expiry comes from the access JWT `exp`. |
@@ -4898,8 +4898,12 @@ move off.
 - Quota continuation: `poolContinuePossible` and the switch wait of `quotaRecoveryGate` count only proven
   accounts with room (`poolMoveTargets`). Room only on unproven accounts waits for the failed account's
   reset and looks again every 5 minutes.
-- Drain start (`POST /admin/accounts/:id/drain`): a new drain on an unproven account proves it live first
-  (about 8 s); not proven: 409 `account_drain_target_unproven` (`live_check`, `live_reason`). Changing
+- Drain start (`POST /admin/accounts/:id/drain`): the server makes the account ready first (`makeReady`, up to 25 s): it
+  renews and checks the sign-in (`demand`) and reads the quota. A sign-in the provider refused answers 409
+  `account_drain_target_unproven` (`live_check`, `live_reason`). Anything else starts the drain: what is not ready yet
+  leaves it `waiting` (`sign_in`, `no_reading`), nothing moves onto the account before it is proven, and it opens by
+  itself. If the repair fails, the head fails, the drain ends `account_unusable` and the push `account_login` goes out.
+  An explicit switch renews its target the same way (`demand`). Changing
   target or pull of a running drain needs no proof.
 - Launch selection (`POST /auth/sessions`, internal leases, rescue media) prefers proven accounts. When no
   usable account of the pool is proven (runner down, idle pool), it falls back to the stored `verified` rule
@@ -4958,10 +4962,9 @@ alike. Deltas kept on purpose:
 accounts of an enabled engine) exists. After each pass it live-proves pool accounts whose check is 20
 minutes old or more, or whose access token would not outlast the proof: at most 3 per pass, at most one
 attempt per account every 10 minutes whatever the outcome, oldest check first, expired Claude/Codex access
-tokens with `allowSpend`. A Claude/Codex account is not picked from 15 minutes before its access expiry (the
-proof margin: no probe can prove it) until the native refresh window after it has passed (a spend would
-answer `holder_present`), so it is picked within one pass of its renewal's `due_at` (2026-12-15; before,
-such a pick burned the 10-minute gap and the renewal landed up to 10 minutes late). The worker also runs a pass at once when a head's verdict, access expiry, a Grok/Kimi
+tokens with `allowSpend`. A Claude/Codex account is picked 60 min before its access expiry and
+renewed then, so a resting account has no gap (operator rule 2026-12-29; before, it was renewed first 10 min after
+the expiry and was no target for 25 minutes, three times a day). The worker also runs a pass at once when a head's verdict, access expiry, a Grok/Kimi
 refresh state or an account's proof changes (a failed verdict does not wait for the 60 s tick); a
 gateway request that only moves the check time of a proven head does not.
 
@@ -5266,7 +5269,7 @@ answers `{ok: true}` or `{ok: false, code, reason}`:
 | `runner_unavailable` | Runner or provider unreachable, or the refreshed login's probe was inconclusive (the refreshed login is kept and the next call only re-probes it). |
 | `unverifiable` | Not spendable: Grok/Kimi (central owner), engine switched off, account not `enabled`, head not `verified`, no refresh token, refresh token expired, access token still valid (a free probe proves it), or the token is fenced (below). |
 
-**Spend safety.** All four must hold, else `holder_present`:
+**Spend safety.** All must hold, else `holder_present`:
 
 - no live lease on the account on any host (`provider_account_sessions`: `ownership_mode = connection`, or
   `expires_at` in the future);
@@ -5276,8 +5279,10 @@ answers `{ok: true}` or `{ok: false, code, reason}`:
   (`hostPresenceViews`);
 - no `host_auth_states` row on the current head seen within the holder window: lease TTL (300 s) plus the
   detached-lease grace (300 s);
-- the access token expired more than 10 min ago (the native refresh window) (Codex refreshes within 5 min
-  of expiry, Claude Code at expiry; plus one lease TTL for that host's upload to land).
+- the access token's expiry is known. How long ago it expired does not matter (2026-12-29; before, 10 min had to pass).
+
+With `demand` (somebody needs the account now: a drain start, an explicit switch) the third check is skipped: only a
+live lease or a present session holds the login. The hosts are asked for a newer login first all the same.
 
 **Repair before alarm** (operator rule 2026-12-29). A refused token proves only that the server's copy is dead: a
 native session may have renewed the login without the server seeing it (incident 2026-12-28/29). So:
@@ -5342,9 +5347,9 @@ falls back to its local copy during an API outage would replay the spent token.
 #### Planned renewal (Claude, Codex)
 
 An idle pool account's access token (Claude: 8 h) is renewed by the server itself: pre-verification picks
-it once its renewal is due and spends the refresh token as above. Until then the login is unproven
-(`proof_gap: access_expired` starts 15 minutes before expiry) and nothing the operator does helps ("Check"
-answers `holder_present`). `GET /admin/accounts` rows say so in `renewal`
+it an hour before its access token expires and spends the refresh token as above, so the login stays proven. A
+`renewal` is only seen when that did not happen in time (`proof_gap: access_expired` starts 15 minutes before
+expiry): an open session still holds the login, or attempts fail. `GET /admin/accounts` rows say so in `renewal`
 (`api/src/services/account-renewal.ts`), and the console and the companion read it neutral (operator rule
 C1, 2026-12-15: a sign-in becomes a warning only after a check or renewal failed).
 
@@ -5353,7 +5358,7 @@ C1, 2026-12-15: a sign-in becomes a warning only after a check or renewal failed
   access expiry, its refresh token not expired, on an engine the worker pre-verifies (switched on, two or more
   usable accounts). Otherwise `null`: a single account is renewed by the host that uses it; Grok and Kimi are
   renewed centrally on demand and never read `access_expired`.
-- `due_at` = `access_expires_at` + the native refresh window (10 min, as in *Spend safety*). The server never spends earlier; the
+- `due_at` = `access_expires_at` - 60 min. The server never spends earlier; the
   spend-safety checks above are unchanged.
 - `state`: `scheduled` until `due_at` + 11 min (one policy pass plus 10 min),
   then `overdue` (a host may still hold the login; the clients derive it from `due_at` too, so a cached row
@@ -5407,9 +5412,8 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   drain steers launches only. 409 `account_drain_unsupported_period` (Grok with a monthly or
   unknown billing period: a drain target is weekly; with a weekly period Grok drains like Codex and Kimi, up to the
   hand-over ceiling), `account_drain_unavailable` (paused, unverified, unlimited or removed),
-  `account_drain_no_reading` (no current weekly reading with a proven reset), `account_drain_at_target`,
-  `account_drain_target_unproven` (a new drain on an account whose login is not proven and a live check did
-  not prove it; *Account switch safety*), `account_drain_provider_limit` (a new drain on an account the
+  `account_drain_no_reading` (Grok only: no current weekly reading; elsewhere the drain waits for it and ends at most 7 days later), `account_drain_at_target`,
+  `account_drain_target_unproven` (a new drain on an account whose sign-in the provider refused; *Account switch safety*), `account_drain_provider_limit` (a new drain on an account the
   provider refused at its weekly limit, `account_quota_exhausted_<id>` with `window: "long"`; body `until`,
   `window`; message "<name> is at its weekly limit until <until>; a drain can start after the reset"). The
   refusal comes before anything is written: the engine's running drain is not superseded (2026-12-15). A
@@ -5516,7 +5520,7 @@ target, or at the engine's current maximum when the policy lowered it below the 
 
 **Payloads.** `GET /admin/accounts` rows carry `drain` (`null` or the stored fields without `engine`, plus
 `phase` `open|queued|waiting|returning|ended`, `weekly_percent`, `waiting_until` (when a waiting drain opens
-again, when known), `waiting_reason` (`no_reading` | `provider_limit` | `short_window` | `ceiling`, null unless
+again, when known), `waiting_reason` (`sign_in` | `no_reading` | `provider_limit` | `short_window` | `ceiling`, null unless
 waiting), `queued_behind` (the account whose open drain goes first; only legacy duplicates are queued) and
 `pull_room` (while open: whether there are 5 points of room to pull scopes; null otherwise), `blocked_reason`
 (`mythos_target_unavailable` while handing back and running Mythos scopes cannot leave because no other
@@ -5997,7 +6001,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
 - Approval pushes (all devices) add `fqdn`, `request_ip` (may be empty), `engine`, `requested_at` and `expires_at`.
 - Pushes that carry a pending prompt add `prompt_version` and, for one to three choices, `choices` (a JSON array of labels). Protocol 2 devices get a waiting-input prompt with `answer_mode` as `kind:"question"` whether or not the conversation is followed; protocol 1 devices keep the earlier behaviour.
 - Quota pushes already carry `account_id` and `resets_at`; `pool_code` is not sent yet (open: the quota push path does not run the "Accounts" pool derivation).
-- `kind:"account_login"` (HIGH; only to devices with `push_protocol` 4, `api/src/services/companion/login-push.ts`): an account whose sign-in the server could not repair, by the console's own rule (`needsAttention` or `loginUnchecked`; never while `recovering`). `engine`, `account_id`, `account_label`, `summary`, `conversation_key:"account_login:<account>"`. Once per device and login (source key `login:<account>:<payload id>`), read fresh at send time: a login that works again cancels it. Still broken after 8 days, it is sent again.
+- `kind:"account_login"` (HIGH; only to devices with `push_protocol` 4, `api/src/services/companion/login-push.ts`): an account whose sign-in the server could not repair, by the console's own rule (`needsAttention` or `loginUnchecked`; never while `recovering`). `engine`, `account_id`, `account_label`, `summary`, `conversation_key:"account_login:<account>"`. Once per device and login (source key `login:<account>:<payload id>`), read fresh at send time: a login that works again cancels it. Still broken after 8 days, it is sent again. A working sign-in whose refresh token ends within 3 days is reported ahead, once per end (source key `login:<account>:ends:<hour>`): then `account_label` is absent and `summary` names the end, because no renewal moves it.
 - `kind:"quota_reset"` (an off-schedule reset of any engine; only to devices with `push_protocol` 3): `engine`, `account_id`, `account_label`, `windows` (`short`, `long` or both, comma-separated), `detected_at`, `summary` (e.g. "Work (Codex): the weekly limit is back at 0 % (was 62 %), 3 d 8 h before its scheduled reset."), `conversation_key:"quota_reset:<engine>"`. Once per device and detection (source key `early:<account>:<detected_at ms>`, job for 24 h), read fresh at send time and canceled when a newer detection replaced it. Same capabilities as quota pushes. NORMAL priority.
 - `kind:"banked_reset"` (Claude banked usage-limit resets, only to devices with `push_protocol` 3, so an older app never spends an occasion it cannot show): `account_id`, `account_label`, `grant_label`, `reset_kind` (`session|weekly|full|fable`), `occasion` (`expiry48`: a reset with something left ends within 48 h; `use_now`: the pace advises spending it now), `resets_left`, `ends_at`, `summary`, `conversation_key:"banked:claude"`. Sent once per device and occasion (source key `banked:<account>:<grant_key>:<occasion>`, job until `ends_at`), read fresh at send time and canceled when the grant was spent, ended or the advice changed. Same capabilities as quota pushes. NORMAL priority.
 
@@ -6087,7 +6091,7 @@ their routes, fields, defaults and error codes. Clients treat an absent field as
   - `engine`, `ceiling_percent` (the hand-over ceiling the console's Cooldown uses, `drain_ceiling_percent`; null for Grok), `stops_open` (open quota stops of the engine).
   - `pool {code, tone: ok|warning|danger, count, accounts, usable, with_headroom, avg_short_percent, avg_weekly_percent, short_reporting, weekly_reporting, least_used {account_id, percent|null}|null, usage_line, draining_account_ids}`. `count` is the N of "N logins …" (or the high accounts for near quota); `logins_unchecked` counts only enabled accounts whose access token expired and whose renewal by the server failed (`loginUnchecked`, decision D-10 as refined 2026-12-15), every other unproven login, a planned or pending renewal included, heals by itself and leaves the pool `ok`. `usage_line` is the console's muted header line as numbers, null where the console shows none: `{window: weekly|short|null, percent, reporting, of, least_used, unread}` renders "Weekly 60% avg (1 of 2) · Least used Bay 15% · Private: not read since its reset"; `window: null` is "No usage reported yet". `least_used {account_id, percent}` is only an account with a current reading and an OK login, named only when there is a choice (two read accounts, or none unread beside it), else null. `unread [{account_id, reason: reset_passed|never_read}]` lists the usable accounts with an OK login but no current reading (a window past its reset scores as no reading, never as its old figure or 0 %), in the order to show them ("not read since its reset", then "no reading yet").
   - `pace {verdict: room|on_course|tight|too_hot|no_data, confidence: normal|low, since, with_room, counted, computed_at, action, dry_from, unused_points, paced_accounts} | null`. `too_hot` is the server's `hot` (a shortage within 24 h or before the weekly reset, decision D-17) and the only warning verdict; `tight` is its own word, neutral. `action` is the server's `text.action` for a dry forecast (`hot`, `tight`), null otherwise. Apps older than the `tight` word read it as no known verdict. The figure behind the word: `dry_from` (when the pool is full; `too_hot` and `tight` only), `unused_points` (quota that expires unused, in points of one account; `room` only), and `paced_accounts`, how many accounts the forecast covers. Apps that do not know them show the word alone.
-  - `accounts[]` in the console's order (`sortAccounts`: by the next long reset — weekly, Grok's billing period — soonest first, accounts without a known reset (paused, removing, unlimited, unread or past) last, then by name; `rank` carries the urgency): `id`, `name` (`displayName`), `email` (provider e-mail or null), `label` (the stored label, null when it is a default label like "Claude 1"), `state`, `unlimited`, `rank` (0 attention, 1 paused, an expired access token whose renewal failed, or near quota, 2 other), `login {code, tone: warning|danger|neutral (an OK sign-in is `neutral` since 2026-12-15; older servers sent `success`), proof_gap: bool, proof_gap_code, checked_at, rejected_host, access_expires_at, renewal, sign_in}` (`renewal`: the row's `renewal` with `state` judged at `generated_at`, or null; a planned renewal keeps `code: unchecked` with tone `neutral`, and the console words it "Renews at {time}" / "Renewal pending", status-terms `sign_in.renews` / `sign_in.renewal_pending`), `usage {code, until, target_percent, weekly_percent, waiting_reason} | null` (null: idle, removing or engine off), `sessions {count, hosts: [short host name], runner}`, `in_use`, `near_quota`, `pool_covered`, `usable`, `score`, `windows[]`, `note: unsupported|no_reading|waiting|null`, `server_read` (Claude: `read_by_server` when the newest reading came from the server's own read after a reset, else why that read failed: `no_window|access_expired|no_credentials|rejected|unavailable`; null otherwise), `pace_mark` (points ahead (+) or behind (−) linear pace on the long window, null when not counted or when its pace is assumed) and `pace_mark_kind: ahead|behind|on_pace|null`.
+  - `accounts[]` in the console's order (`sortAccounts`: by the next long reset — weekly, Grok's billing period — soonest first, accounts without a known reset (paused, removing, unlimited, unread or past) last, then by name; `rank` carries the urgency): `id`, `name` (`displayName`), `email` (provider e-mail or null), `label` (the stored label, null when it is a default label like "Claude 1"), `state`, `unlimited`, `rank` (0 attention, 1 paused, an expired access token whose renewal failed, or near quota, 2 other), `login {code, tone: warning|danger|neutral (an OK sign-in is `neutral` since 2026-12-15; older servers sent `success`), proof_gap: bool, proof_gap_code, checked_at, rejected_host, access_expires_at, ends_at, renewal, sign_in}` (`ends_at`: a working sign-in that ends for good within 3 days, else null; the clients warn and offer a new sign-in, also on every console row by its own `refresh_expires_at`) (`renewal`: the row's `renewal` with `state` judged at `generated_at`, or null; a planned renewal keeps `code: unchecked` with tone `neutral`, and the console words it "Renews at {time}" / "Renewal pending", status-terms `sign_in.renews` / `sign_in.renewal_pending`), `usage {code, until, target_percent, weekly_percent, waiting_reason} | null` (null: idle, removing or engine off), `sessions {count, hosts: [short host name], runner}`, `in_use`, `near_quota`, `pool_covered`, `usable`, `score`, `windows[]`, `note: unsupported|no_reading|waiting|null`, `server_read` (Claude: `read_by_server` when the newest reading came from the server's own read after a reset, else why that read failed: `no_window|access_expired|no_credentials|rejected|unavailable`; null otherwise), `pace_mark` (points ahead (+) or behind (−) linear pace on the long window, null when not counted or when its pace is assumed) and `pace_mark_kind: ahead|behind|on_pace|null`.
   - `windows[] {slot: short|long|extra, kind: five_hour|weekly|monthly|period|emulated|month_total|month_code, label_hours, emulated, used_percent|null, level: ok|warn|critical|none (≥ 80 warn, ≥ 95 critical, as the console bar), resets_at, reset_passed, observed_at, stale, reading_age {value, unit: min|h|days}|null}`. No reading is `used_percent: null` (show "—", never 0 %); Kimi's month totals are `extra`.
   - `scopes[] {id, host_id, host_short_name, account_id, bound_reason, pending_switch_account_id}` for live host scopes.
 

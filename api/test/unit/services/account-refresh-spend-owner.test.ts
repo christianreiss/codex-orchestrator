@@ -53,7 +53,13 @@ describe('refresh spend under the owner runtime', () => {
     expect((await findRefreshSpendHolders(ctx.db, 'claude', 2, 41, expiredLongAgo, NOW)).map((h) => h.kind)).toEqual(['lease']);
     expect((await findRefreshSpendHolders(ctx.db, 'claude', 3, 41, expiredLongAgo, NOW)).map((h) => h.kind)).toEqual(['lease']);
     expect((await findRefreshSpendHolders(ctx.db, 'claude', 1, 40, expiredLongAgo, NOW)).map((h) => h.kind)).toEqual(['host_fetch']);
-    expect((await findRefreshSpendHolders(ctx.db, 'claude', 1, 41, iso(-60_000), NOW)).map((h) => h.kind)).toEqual(['access_recent']);
+    // An account that is needed now does not wait for a host's recent fetch, only for one that works on it.
+    expect(await findRefreshSpendHolders(ctx.db, 'claude', 1, 40, expiredLongAgo, NOW, true)).toEqual([]);
+    expect((await findRefreshSpendHolders(ctx.db, 'claude', 2, 41, expiredLongAgo, NOW, true)).map((h) => h.kind)).toEqual(['lease']);
+    // Just expired or about to: nothing waits for the clock (2026-12-29).
+    expect(await findRefreshSpendHolders(ctx.db, 'claude', 1, 41, iso(-60_000), NOW)).toEqual([]);
+    expect(await findRefreshSpendHolders(ctx.db, 'claude', 1, 41, iso(30 * 60_000), NOW)).toEqual([]);
+    expect((await findRefreshSpendHolders(ctx.db, 'claude', 1, 41, null, NOW)).map((h) => h.kind)).toEqual(['expiry_unknown']);
   });
 
   it('a session that died with its host does not hold the login for ever, a quiet one still does', async () => {

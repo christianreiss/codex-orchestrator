@@ -118,6 +118,9 @@ async function drainAnswer({ ctx, switches }: AccountActionDeps, engine: Engine,
 export async function startDrain(deps: AccountActionDeps, id: number, input: z.infer<typeof drainStartSchema>, actor: string | null) {
   const { ctx, switches, log } = deps;
   const engine = await listedEngine(deps, id);
+  // Ready first, then judged: the operator needs this account, so nothing unknown refuses it.
+  const running = (await readStoredDrains(ctx.db, engine)).some((d) => d.account_id === id && d.state === 'active');
+  const live = running ? null : await switches.makeReady(engine, id, actor);
   const pool = await switches.pool(engine);
   const { superseded } = await startAccountDrain(ctx.db, {
     engine,
@@ -128,7 +131,7 @@ export async function startDrain(deps: AccountActionDeps, id: number, input: z.i
     target_percent: input.target_percent,
     overdrive: input.overdrive,
     actor,
-    prove: () => switches.proveTarget(engine, id, 'admin', actor, 'drain_target'),
+    prove: async () => live ?? { ok: false, code: 'unavailable' },
   });
   // Launch steering holds at once; running scopes move on this pass.
   void switches.evaluate(engine).catch((err) => log.warn({ err }, 'account policy evaluation failed'));

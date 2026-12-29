@@ -212,7 +212,7 @@ test("a planned renewal reads Renews at its local time, neutral, and the header 
   await expect(rowOf(page, /^Buffies/).getByRole("button", { name: /^Verify/ })).toHaveCount(0);
   await expect(page.getByTestId("engine-tab-state").filter({ hasText: "needs you" })).toHaveCount(0);
   const login = (await details(page, "Buffies")).getByTestId("account-login-detail");
-  await expect(login).toContainText("The server renews it once no host can still be renewing the same sign-in");
+  await expect(login).toContainText("The server renews it as soon as no open session holds it");
   await expect(login).not.toContainText("Verify in its actions");
 });
 

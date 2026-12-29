@@ -258,6 +258,16 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       expect(sent).toHaveLength(1);
     });
 
+    it('a recent fetch by a host does not hold up an account that is needed now', async () => {
+      const accountId = await enrollClaude();
+      const base = (await head('claude', accountId))!;
+      const h = await host();
+      await db.insert(hostAuthStates).values({ hostId: h.id, payloadId: base.id, seenDigest: base.sha256, seenAt: new Date(Date.now() - 2 * MINUTE).toISOString(), engine: 'claude' });
+      await owner!.sync();
+      expect(await spender()('claude', accountId, { demand: true })).toEqual({ ok: true });
+      expect(sent).toHaveLength(1);
+    });
+
     it('a host that fetched the head within lease TTL + grace blocks; an older fetch does not', async () => {
       const accountId = await enrollClaude();
       const base = (await head('claude', accountId))!;
@@ -271,11 +281,19 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
       expect(await spender()('claude', accountId)).toEqual({ ok: true });
     });
 
-    it('an access token expired within the native refresh window blocks; a valid one needs no spend', async () => {
+    it('a just expired login is renewed at once, one that ends within the hour ahead of it; a valid one needs no spend', async () => {
       const recent = await enrollClaude(3);
-      expect(await spender()('claude', recent)).toMatchObject({ code: 'holder_present', reason: expect.stringContaining('expired less than') });
+      expect(await spender()('claude', recent)).toEqual({ ok: true });
       await cleanup();
-      const valid = await enrollClaude(-60);
+      run += 1;
+      sent.length = 0;
+      const ending = await enrollClaude(-40);
+      expect(await spender()('claude', ending)).toEqual({ ok: true });
+      expect(sent).toHaveLength(1);
+      await cleanup();
+      run += 1;
+      sent.length = 0;
+      const valid = await enrollClaude(-90);
       expect(await spender()('claude', valid)).toMatchObject({ code: 'unverifiable', reason: expect.stringContaining('still valid') });
       expect(sent).toHaveLength(0);
     });

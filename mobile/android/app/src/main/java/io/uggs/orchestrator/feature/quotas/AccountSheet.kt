@@ -229,6 +229,7 @@ private fun SignIn(account: Account, now: Long, explained: Boolean) {
         if (!explained && code != LoginCode.Ok) loginDetailText(account)?.let { FactNote(it, Modifier.testTag("login-detail")) }
         if (login?.proofGap == true) FactNote(stringResource(R.string.quotas_proof_gap, stringResource(proofGapText(login.proofGapCode))))
         epochMillis(login?.checkedAt)?.let { FactNote(stringResource(R.string.quotas_checked_at, stringResource(R.string.quotas_ago, durationText(RelativeTime.between(now, it))))) }
+        epochMillis(login?.endsAt)?.takeIf { it > now }?.let { FactNote(stringResource(R.string.quotas_login_ends_detail, fullTimeText(it)), Modifier.testTag("login-ends-detail")) }
         epochMillis(login?.accessExpiresAt)?.let { FactNote(stringResource(if (it <= now) R.string.quotas_access_expired else R.string.quotas_access_expires, fullTimeText(it))) }
     }
 }

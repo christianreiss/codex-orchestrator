@@ -3,7 +3,7 @@
  * words of `account-state.ts`. Pure, so `node --test` can load it.
  */
 import type { ProviderAccount } from "../../api/accounts";
-import type { SignInExpiry } from "./credential-check";
+import { accountExpiry, type SignInExpiry } from "./credential-check";
 import {
   atLimitWarns, bankedCell, displayName, earlyResetWindows, isNearQuota, isStranded, quotaExhausted, renewalState, rowStatus,
   sessionsText, usageCells, usageSilenceText, usageSilenceWarns, type AccountStatus, type RowStatus,
@@ -103,7 +103,7 @@ export function accountFacts(account: ProviderAccount, context: FactsContext, no
   const stranded = engineOn && peers.length > 0 && account.state === "enabled" && isStranded(account, peers, now);
   const row = rowStatus(account, engineOn, hostNames, poolCovered, now, stranded);
   const problem = row.login.tone === "danger" || row.login.tone === "warning";
-  const ends = !problem && account.state !== "removing" && context.expiry?.account?.id === account.id ? context.expiry : null;
+  const ends = problem || account.state === "removing" ? null : context.expiry?.account?.id === account.id ? context.expiry : accountExpiry(account, now);
   const limitWarns = atLimitWarns(account, peers, now);
   const banked = bankedCell(account, now);
   const silence = usageSilenceText(account, hostNames, now);
