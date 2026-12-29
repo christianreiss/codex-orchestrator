@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { peekOwnedMailbox } from '../../../src/services/agent-messaging/owned-read.js';
+import { getOwnedMessage, peekOwnedMailbox } from '../../../src/services/agent-messaging/owned-read.js';
+import { encrypt } from '../../../src/security/secret-box.js';
+import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
+import * as schema from '../../../src/db/schema.js';
 import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
@@ -149,5 +153,163 @@ describe('missed calls in the mailbox ring', () => {
     const notices = Array.from({ length: 25 }, () => expired(SERVER, 'presence_notice', 'notice'));
     const box = fixture({ portal: false, peers, messages: [...notices, expired(PEER, 'message', 'information')] }).peek();
     expect((box.missed as Array<{ from: { address: string } }>).map((entry) => entry.from.address)).toEqual([`agent:${PEER}`]);
+  });
+});
+
+// Feedback 84dcf794: the ring told the model to read a listed Portal message
+// with agent_message_get, which knew peer mail only and answered 404.
+describe.each(['codex', 'claude', 'grok', 'kimi'])('%s reads the Portal message its ring lists', (engine) => {
+  const token = 'mailbox-test',
+    hostKey = 'fixture-host',
+    keyring = testKeyring();
+  function portal(row: Record<string, unknown> = {}, options: { enabled?: boolean; active?: number } = {}) {
+    const mine = randomUUID(),
+      other = randomUUID(),
+      messageId = randomUUID(),
+      now = new Date().toISOString();
+    const addresses = [mine, other].map((currentSessionId) => ({
+      id: randomUUID(),
+      hostId: 1,
+      engine,
+      enabled: 1,
+      archivedAt: null,
+      currentSessionId,
+      bindingGeneration: 1,
+    }));
+    const owner = memoryOwner({
+      versions: [
+        { name: 'agent_messaging_enabled', version: '1' },
+        { name: 'agent_portal_enabled', version: options.enabled === false ? '0' : '1' },
+      ],
+      hosts: [{ id: 1, status: 'active', secure: 1, engines: engine, apiKey: hostKey, apiKeyHash: null, expiresAt: null }],
+      agentSessions: addresses.map((address) => ({
+        id: address.currentSessionId,
+        hostId: 1,
+        engine,
+        endedAt: null,
+        bridgeTokenHash: sha256Hex(token),
+        bridgeExpiresAt: '2099-01-01T00:00:00.000Z',
+        hostAuthFingerprint: sha256Hex(hostKey),
+        agentBusAddressId: address.id,
+        bindingGeneration: 1,
+      })),
+      agentBusAddresses: addresses,
+      adminUsers: [{ id: 7, name: 'Operator', active: options.active ?? 1 }],
+      agentMessages: [
+        {
+          id: 1,
+          sessionId: mine,
+          messageId,
+          adminUserId: 7,
+          kind: 'message',
+          promptId: null,
+          status: 'queued',
+          attempts: 0,
+          nextAttemptAt: now,
+          contentEnc: encrypt('Stop, use the other branch.', keyring),
+          metadataEnc: encrypt(JSON.stringify({ attachments: ['shot'] }), keyring),
+          leaseOwner: null,
+          acceptedAt: null,
+          readAt: null,
+          createdAt: now,
+          updatedAt: now,
+          ...row,
+        },
+      ],
+    });
+    const read = (session = mine) => getOwnedMessage(owner.db, owner.owner, keyring, session, token, messageId);
+    const listed = () => (peekOwnedMailbox(owner.owner, mine, token).pending as { message_id: string }[]).map((entry) => entry.message_id);
+    return { ...owner, mine, other, messageId, read, listed };
+  }
+  const missing = { code: 'agent_messaging_message_not_found' };
+
+  it('shows the body and acknowledges nothing', async () => {
+    const h = portal();
+    try {
+      const revision = h.state.revision(),
+        stored = structuredClone(persisted(h.fake, schema.agentMessages));
+      expect(h.listed()).toEqual([h.messageId]);
+      const seen = await h.read();
+      expect(seen).toMatchObject({
+        message: {
+          id: h.messageId,
+          source: 'portal',
+          kind: 'message',
+          sender: { address: 'admin:7', alias: 'Operator', engine: 'operator' },
+          status: 'queued',
+          content: 'Stop, use the other branch.',
+          metadata: { attachments: ['shot'] },
+        },
+        note: expect.stringContaining('still delivered later'),
+      });
+      // Still queued, unread for the operator, and still ringing.
+      expect(h.state.revision()).toEqual(revision);
+      expect(persisted(h.fake, schema.agentMessages)).toEqual(stored);
+      expect(h.listed()).toEqual([h.messageId]);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('stays readable while delivery backs off and once it was delivered', async () => {
+    for (const row of [{ attempts: 1, nextAttemptAt: '2099-01-01T00:00:00.000Z' }, { status: 'leased' }, { status: 'accepted' }]) {
+      const h = portal(row);
+      try {
+        const seen = await h.read();
+        expect(seen).toMatchObject({ message: { content: 'Stop, use the other branch.' } });
+        expect('note' in seen).toBe(row.status !== 'accepted');
+      } finally {
+        h.close();
+      }
+    }
+  });
+
+  it('never shows it to another agent', async () => {
+    const h = portal();
+    try {
+      await expect(h.read(h.other)).rejects.toMatchObject(missing);
+    } finally {
+      h.close();
+    }
+  });
+
+  it.each([
+    ['withdrawn', { status: 'canceled', terminalReason: 'withdrawn' }, {}],
+    ['refused', { status: 'dead', terminalReason: 'refused' }, {}],
+    ['from a disabled operator', {}, { active: 0 }],
+    ['while the Portal is off', {}, { enabled: false }],
+  ])('neither rings nor shows a message %s', async (_name, row, options) => {
+    const h = portal(row, options);
+    try {
+      expect(h.listed()).toEqual([]);
+      await expect(h.read()).rejects.toMatchObject(missing);
+    } finally {
+      h.close();
+    }
+  });
+
+  // The ring keeps it: Kimi's agent_listen claims only what the mailbox lists,
+  // and that claim is what tells the operator it was not delivered.
+  it('does not show a listed message past its delivery deadline, and says why', async () => {
+    const h = portal({ createdAt: '2000-01-01T00:00:00.000Z' });
+    try {
+      expect(h.listed()).toEqual([h.messageId]);
+      await expect(h.read()).rejects.toMatchObject({ ...missing, message: expect.stringContaining('expired') });
+    } finally {
+      h.close();
+    }
+  });
+
+  it('does not show a message withdrawn while its body is being read', async () => {
+    const h = portal();
+    try {
+      const reading = h.read();
+      const draft = h.state.begin();
+      draft.upsert('agentMessages', { ...h.state.snapshot().table('agentMessages').get(1)!, status: 'canceled' } as never);
+      h.state.publish(draft.seal({ ...h.state.revision(), sequence: h.state.revision().sequence + 1n }));
+      await expect(reading).rejects.toMatchObject(missing);
+    } finally {
+      h.close();
+    }
   });
 });

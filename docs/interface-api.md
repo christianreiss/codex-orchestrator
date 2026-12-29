@@ -3414,7 +3414,17 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   existence-neutral 404 `agent_messaging_message_not_found`, so a bare message
   UUID handed to a third agent is unreadable for it. To hand a message on, quote
   its full text in a new message, forward it with `forward_message_id` on `send`,
-  or put it in a project file. Message metadata (here, in send/reply
+  or put it in a project file. The id of an operator Portal message to this very
+  session, as the mailbox below lists it, is readable too: `message` carries
+  `id`, `source:"portal"`, `kind` (`message`, `answer` or `close`), `sender` (the
+  mailbox `from`), `prompt_id`, `status`, `content`, `metadata`, `accepted_at` and
+  `created_at`, and a `note` says when it has not been delivered yet. This reads
+  without a claim or a read receipt: the operator still sees it waiting and can
+  withdraw it, and it still arrives through the receiver, which alone lets
+  `agent_receiver_reply` answer it. The 404 also covers a Portal message of
+  another session, a withdrawn or failed one, one past its 24 h undelivered limit
+  (the mailbox lists it until a claim cancels it), one of a disabled operator, and
+  every one while the Portal is off. Message metadata (here, in send/reply
   receipts, wait and digest results, and the admin message views) carries nullable
   `sender_session_id`, the lifecycle (`agent_sessions.id`, the `session_id`
   `agent_self` reports) that wrote the row; it is null for server-originated
@@ -3468,7 +3478,7 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   engine: "operator", fqdn:null`). Portal commands have no per-message expiry.
   Disabled Portal, inactive authors and already leased/accepted commands do not
   ring. Portal metadata uses a separate bounded page so peer traffic cannot hide it;
-  it neither reveals encrypted bodies nor claims a receipt. Kimi's hooks ring on
+  it neither reveals encrypted bodies nor claims a receipt; `message` above reads one. Kimi's hooks ring on
   this metadata and `agent_listen` claims through the Portal receiver source.
   The Claude Stop ringer uses `kind`/`delivery_class` to skip
   `presence_notice`, `publication`, `digest` and `progress`/`notice` mail (a client that
