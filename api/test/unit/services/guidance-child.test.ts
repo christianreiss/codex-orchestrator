@@ -59,8 +59,9 @@ describe('native-child guidance document (card #8)', () => {
     expect(bytes).toBeLessThanOrEqual(CHILD_CEILING_BYTES);
     expect(bytes).toBeGreaterThan(CHILD_CEILING_BYTES - 300 - 1);
     const main = Buffer.byteLength(renderGuidanceProfile(GUIDANCE_ENGINES[0]!, fleet), 'utf8');
-    // Under 11 % of the main document.
-    expect(bytes * 9).toBeLessThan(main);
+    // Under 15 % of the main document. It was 11 % until feedback b7c4c3fb (2026-12-29) took 4.5 KB out of
+    // the main one; the child text did not change, and its own ceiling above holds it.
+    expect(bytes * 7).toBeLessThan(main);
   });
 
   it('is not rendered where the main document has no work lanes', () => {

@@ -223,9 +223,11 @@ image as the tools.
 - `#messaging` and `#claims` — code-derived in `api/src/services/managed-messaging-skill.ts` and
   `api/src/services/managed-claims-skill.ts`, unconditional (guidance M3, card #6, 2026-12-16). They
   hold the rare messaging procedures (groups and publishing, operator questions, helpers and the
-  insecure window, scope rooms, answering a shared chat room round) and the rare claim cases (a
-  waiting or refused claim and the 120-second isolation rule, `claim_connection_required` recovery,
-  continuing an own earlier claim, the sole-agent release). The sentences stood in the served
+  insecure window, scope rooms, answering a shared chat room round; since 2026-12-29, feedback
+  b7c4c3fb, also finding a peer, registering a new host, handing over files and work whose transcript
+  is missing) and the rare claim cases (the target of a lab VM claim, a waiting or refused claim and
+  the 120-second isolation rule, `claim_connection_required` recovery, continuing an own earlier
+  claim, the sole-agent release). The sentences stood in the served
   guidance until 2026-12-16 and moved word for word; a row of the guidance's "Read first" pointer
   table names their tools. Managed for the `conference` reason: they describe tool behaviour and
   ship with the tools. While Skills are not served to a host, or the fleet setting

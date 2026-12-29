@@ -150,6 +150,16 @@ interface RegistrationAddress {
 export type Verdict = 'allow' | 'wait' | 'deny';
 export type DecidedBy = 'policy' | 'llm' | 'operator';
 
+/**
+ * How to merge, answered with every live grant (`next_step`). The served guidance no longer
+ * repeats it (`guidance/rules.ts`, GD-MERGE, GD-ADVANCED and GD-VERIFY name this constant's text).
+ */
+export const MERGE_GRANT_STEPS =
+  'Isolated work: merge under the lease only while the original checkout is on the target branch and its index and worktree are clean, preferring fast-forward. ' +
+  'If the target advanced, release, merge it into your branch, resolve conflicts there, recheck and request again. ' +
+  'Verify with `git merge-base --is-ancestor <task-sha> <target-sha>`; on retries check that first, since an already integrated result needs no second commit or merge. ' +
+  'Then git_release.';
+
 export interface MergeBriefContender {
   worktree_path: string;
   branch: string | null;
@@ -2547,6 +2557,7 @@ export class GitDirectorService {
       outcome_reported_at: request.outcomeReportedAt,
       completed_at: request.completedAt,
     };
+    if (request.verdict === 'allow' && !request.completedAt) out.next_step = MERGE_GRANT_STEPS;
     const receipt = overlapReceipt(request);
     const storedPaths = storedJson(request.changedPaths);
     // New rows contain relative paths. Only historical absolute entries need

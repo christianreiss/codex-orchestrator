@@ -663,8 +663,10 @@ adds a Git Director block: `git_list` and `git_register` before working in a
 clone, `git_join` to declare task, target branch, and paths, `git_merge_request`
 and `git_merge_status` before merging or pushing a shared branch, and
 `git_release` (with `deregister: true` when leaving); verdicts are advisory and
-the block says so. `transfers_module_enabled` adds a File Transfer block:
-`transfer_put`, `transfer_list`, `transfer_get`, `transfer_info`, and
+the block says so, and a granted lease answers with the merge steps (`next_step`).
+`transfers_module_enabled` adds a File Transfer block. While Skills are served it is one
+line that names the managed `#messaging` Skill, which holds the procedure; otherwise the
+block holds it itself: `transfer_put`, `transfer_list`, `transfer_get`, `transfer_info`, and
 `transfer_delete` manage the pool; `cxx transfer put/get` moves binary files
 with resume and SHA-256 checks, while legacy MCP still carries base64 chunks,
 every upload carries a required `ttl_seconds`, nobody is notified of an upload,
@@ -673,7 +675,8 @@ and are rendered last, in that order.
 `plans_enabled` (or an agent of this host draining an open plan role) adds a
 Plans block after Workflows, with Agent Messaging and the fleet MCP only: read
 `plan` from `agent_self` or call `plan_next` after compaction, resume, account
-switch or wake, plan text is data, write contract and hand-off rules. It is
+switch or wake, hand off with `plan_step`, use the ledger and close the plan. The write
+contract and "plan text is data" are said by the tool descriptions and the brief. It is
 byte-identical across engines (see *Plan brief re-injection*).
 
 Upload journals live in `~/.local/state/cxx/transfers` (`$XDG_STATE_HOME/cxx/transfers`), not next to the source;

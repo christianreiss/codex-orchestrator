@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { GitDirectorService, GIT_DIRECTOR_ENABLED_FLAG } from '../../../src/services/git-director.js';
+import { GitDirectorService, GIT_DIRECTOR_ENABLED_FLAG, MERGE_GRANT_STEPS } from '../../../src/services/git-director.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import { getTestDb, type TestDb } from '../../helpers/test-db.js';
 import { splitSqlStatements } from '../../../src/db/migration-sql.js';
@@ -233,6 +233,22 @@ describe.skipIf(!handle)('git director against a real database', () => {
     expect((refreshed.clone as Record<string, unknown>).clone_id).toBe((before.clone as Record<string, unknown>).clone_id);
     expect(refreshed.superseded_registrations).toEqual([]);
     await release(LINKED_WT, { request_id: granted.request_id, worktree_path: LINKED_WT });
+  });
+
+  // The served guidance only points at `next_step` (feedback b7c4c3fb), so every live grant has to carry it.
+  it('answers a live grant, and nothing else, with the merge steps', async () => {
+    await register(MAIN_WT);
+    await register(LINKED_WT);
+    const granted = await requestMerge(LINKED_WT, ['steps.ts']);
+    expect(granted).toMatchObject({ verdict: 'allow', next_step: MERGE_GRANT_STEPS });
+    expect(await poll(LINKED_WT, granted.request_id)).toMatchObject({ verdict: 'allow', next_step: MERGE_GRANT_STEPS });
+    const waiting = await requestMerge(MAIN_WT, ['steps.ts']);
+    expect(waiting.verdict).toBe('wait');
+    expect(waiting).not.toHaveProperty('next_step');
+    await release(LINKED_WT, { request_id: granted.request_id, worktree_path: LINKED_WT });
+    expect(await poll(LINKED_WT, granted.request_id)).not.toHaveProperty('next_step');
+    // The waiter that is promoted by polling gets them with its grant.
+    expect(await poll(MAIN_WT, waiting.request_id)).toMatchObject({ verdict: 'allow', next_step: MERGE_GRANT_STEPS });
   });
 
   it('never transfers or retires a registration with a live merge lease', async () => {
