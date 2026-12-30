@@ -52,7 +52,9 @@ Informational messaging accepts `delivery_timing: immediate | after_turn` (defau
 correlated actor event for explicit immediate updates. It never substitutes
 `sendNow: true`, cancellation, or an external parallel turn. If the original turn
 ends in the race, Grok may queue its own sequential fallback. Admission is not
-proof of consumption or reading. See [the shared timing contract](agent-messaging-timing.md)
+proof of consumption or reading. At the end of the turn the receiver finishes an
+insertion that `updates.jsonl` shows was given to the model; without that record it
+stays held, and ordinary mail waits behind it. See [the shared timing contract](agent-messaging-timing.md)
 for capability, uncertainty, ordering and work-admission limits.
 
 ## Native agent transport selection

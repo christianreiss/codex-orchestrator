@@ -444,6 +444,10 @@ func (t *channelTracker) markNativeDelivered(p *channelPending, at time.Time) {
 // it, the model has read the message and ended its turn. Held informational
 // deliveries submitted before that spell are then released exactly as
 // agent_listen would. Work and Portal ownership are untouched.
+//
+// An insertion into a running turn is no such submission: the turn may have
+// ended before its next safe point. An idle thread therefore finishes it only on
+// the native transcript's proof, however the turn ended (feedback 7f0b594e).
 func (r *autoReceiver) releaseAfterNativeTurn(ctx context.Context, status string, now time.Time) {
 	if status != "idle" {
 		if r.turnBusyAt.IsZero() {
@@ -452,6 +456,7 @@ func (r *autoReceiver) releaseAfterNativeTurn(ctx context.Context, status string
 		r.turnIdleSince = time.Time{}
 		return
 	}
+	r.releaseConsumedImmediate(ctx, now)
 	if r.turnBusyAt.IsZero() {
 		return
 	}

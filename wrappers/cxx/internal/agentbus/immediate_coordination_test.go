@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -307,6 +308,248 @@ func TestGrokAndClaudeFinishAReadInsertionFromTheirOwnTranscript(t *testing.T) {
 			}
 			if r.immediateClaimAllowed("thread_working") {
 				t.Fatal("ordinary immediate mail got a second insertion")
+			}
+			if r.tracker.get("work") != work {
+				t.Fatal("accepted work was released")
+			}
+		})
+	}
+}
+
+// fakeGrokLeader answers the receiver's calls on Grok's private leader socket
+// and reports every message handed to the session, inserted or as a prompt.
+func fakeGrokLeader(t *testing.T, native string, activity *atomic.Value, given chan<- string) string {
+	t.Helper()
+	socket := filepath.Join(socketFixtureDir(t), "grok.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	serve := func(conn net.Conn) {
+		defer conn.Close()
+		q := &grokQueue{conn: conn}
+		if _, err := q.read(); err != nil || q.write(map[string]any{"type": "registered", "ready": true}) != nil {
+			return
+		}
+		for {
+			frame, err := q.read()
+			if err != nil {
+				return
+			}
+			var rpc map[string]any
+			_ = json.Unmarshal([]byte(stringArg(frame, "payload")), &rpc)
+			params, _ := rpc["params"].(map[string]any)
+			answer := map[string]any{"id": rpc["id"], "result": map[string]any{}}
+			switch stringArg(rpc, "method") {
+			case "_x.ai/sessions/list":
+				answer["result"] = map[string]any{"sessions": []any{map[string]any{"sessionId": native, "resident": true, "activity": activity.Load()}}}
+			case "_x.ai/interject":
+				if len(params) == 0 {
+					answer = map[string]any{"id": rpc["id"], "error": map[string]any{"code": -32602}}
+					break
+				}
+				given <- "inserted " + stringArg(params, "interjectionId")
+				answer = map[string]any{"method": "_x.ai/session/interjection", "params": map[string]any{"sessionId": native, "interjectionId": params["interjectionId"]}}
+			case "session/prompt":
+				meta, _ := params["_meta"].(map[string]any)
+				given <- "prompted " + stringArg(meta, "promptId")
+				answer = map[string]any{"method": "_x.ai/queue/changed", "params": map[string]any{"sessionId": native, "runningPromptId": meta["promptId"]}}
+			}
+			raw, _ := json.Marshal(answer)
+			if q.write(map[string]any{"type": "acp", "payload": string(raw)}) != nil {
+				return
+			}
+		}
+	}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go serve(conn)
+		}
+	}()
+	return socket
+}
+
+// A Grok turn that ends soon after an insertion left it held until agent_listen
+// or a reply, and ordinary mail waited behind it (feedback 7f0b594e). The end of
+// the turn finishes it on the transcript's proof, never without.
+func TestGrokTurnEndFinishesAReadInsertion(t *testing.T) {
+	const native = "44444444-4444-4444-8444-444444444444"
+	for _, tc := range []struct {
+		name string
+		// The transcript names the insertion before the turn ends, only after
+		// it, or never: Grok drops what it had not drained when the operator
+		// interrupts the turn.
+		before, after bool
+	}{
+		{name: "read during the turn", before: true},
+		{name: "transcript written after the turn end", after: true},
+		{name: "never given to the model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CXX_AGENT_PORTAL_ENGINE", "grok")
+			root := t.TempDir()
+			t.Setenv("GROK_HOME", root)
+			transcript := filepath.Join(root, "sessions", "p", native, "updates.jsonl")
+			if err := os.MkdirAll(filepath.Dir(transcript), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			write := func(read bool) {
+				records := []map[string]any{queued(firstUpdate)}
+				if read {
+					records = append(records, grokUserRecord(firstUpdate))
+				}
+				copyFixture(t, writeTranscript(t, records...), transcript)
+			}
+			write(tc.before)
+			var activity atomic.Value
+			activity.Store("working")
+			given := make(chan string, 8)
+			t.Setenv("CXX_GROK_SOCKET", fakeGrokLeader(t, native, &activity, given))
+			var insertion, ordinary atomic.Bool
+			completed := make(chan string, 8)
+			state, changed, gates := receiverSourceStream(t, []string{"peer"})
+			go func() {
+				for {
+					select {
+					case <-gates:
+					case <-t.Context().Done():
+						return
+					}
+				}
+			}()
+			client := &sessionClient{id: "session", socket: state, http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				var request map[string]any
+				_ = json.NewDecoder(req.Body).Decode(&request)
+				body := `{}`
+				switch {
+				case strings.HasSuffix(req.URL.Path, "/receiver/native"):
+					body = `{"native_session_id":"` + native + `"}`
+				case strings.HasSuffix(req.URL.Path, "/register"):
+					body = `{"sources":["peer"],"capabilities":{"control_state_protocol":1,"delivery_timing_v1":true,"queue_delivery_v1":true,"immediate_coordination_v1":true}}`
+				case strings.HasSuffix(req.URL.Path, "/receiver/claim"):
+					if request["immediate_only"] == true {
+						if insertion.CompareAndSwap(false, true) {
+							body = `{"delivery":{"message_id":"` + firstUpdate + `","kind":"message","delivery_timing":"immediate","content":"first"}}`
+						}
+					} else if ordinary.CompareAndSwap(false, true) {
+						body = `{"delivery":{"message_id":"` + stopOrder + `","kind":"message","content":"ordinary"}}`
+					}
+				case strings.HasSuffix(req.URL.Path, "/ack"):
+					if outcome := stringArg(request, "outcome"); outcome != "accepted" {
+						completed <- outcome + " " + filepath.Base(filepath.Dir(req.URL.Path))
+					}
+					body = `{"message":{"status":"accepted"}}`
+					changed([]string{"peer"}) // every status change moves the owner's revision
+				}
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			tracker := newChannelTracker(client)
+			work := tracker.track(ctx, "work", "original-work-claim", map[string]any{"kind": "request"})
+			// Only a pace well above the length of this turn keeps the check
+			// for later coordination out of it.
+			r := &autoReceiver{client: client, tracker: tracker, boundNativeID: native, immediateBudgetInitialized: true, queuePolicyV1: true,
+				pace: receiverPace{poll: 10 * time.Millisecond, immediate: 400 * time.Millisecond}}
+			tracker.receiver = r
+			done := make(chan error, 1)
+			go func() { done <- r.connection(ctx) }()
+			next := func(from <-chan string, what string, limit time.Duration) string {
+				t.Helper()
+				select {
+				case got := <-from:
+					return got
+				case err := <-done:
+					t.Fatalf("connection ended before %s: %v", what, err)
+				case <-time.After(limit):
+				}
+				return ""
+			}
+			if got := next(given, "the insertion", 3*time.Second); got != "inserted "+firstUpdate {
+				t.Fatalf("busy turn was given %q", got)
+			}
+			activity.Store("idle")
+			if !tc.before {
+				if got := next(completed, "the check without proof", 600*time.Millisecond); got != "" {
+					t.Fatalf("finished without the transcript's proof: %s", got)
+				}
+				if len(given) != 0 || tracker.get(firstUpdate) == nil {
+					t.Fatal("an unread insertion no longer holds reception")
+				}
+				write(tc.after)
+			}
+			want := map[bool]string{true: "completed " + firstUpdate}[tc.before || tc.after]
+			if got := next(completed, "the turn-end receipt", 1200*time.Millisecond); got != want {
+				t.Fatalf("receipt after the turn = %q, want %q", got, want)
+			}
+			if want != "" {
+				want = "prompted " + stopOrder
+			}
+			if got := next(given, "the ordinary message", 1200*time.Millisecond); got != want {
+				t.Fatalf("after the turn the session was given %q, want %q", got, want)
+			}
+			if tracker.get("work") != work {
+				t.Fatal("the end of the turn released accepted work")
+			}
+			cancel()
+			<-done
+		})
+	}
+}
+
+// Codex names the steered turn only while it is the latest one, and only a
+// completed turn finishes the insertion. After an interrupt or an error the
+// rollout decides, as Grok's transcript does; one that has not grown since it
+// proved nothing is not read again.
+func TestCodexInterruptedTurnFinishesOnlyAReadInsertion(t *testing.T) {
+	for _, status := range []string{"interrupted", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			rollout := filepath.Join(t.TempDir(), "rollout-2026-12-30T00-00-00-"+codexTestThread+".jsonl")
+			socket, _ := fakeCodexAppServer(t, func(method string, _ map[string]any) nativeAnswer {
+				if method == "thread/turns/list" {
+					return nativeAnswer{result: map[string]any{"data": []any{map[string]any{"id": "long-turn", "status": status}}}}
+				}
+				return nativeAnswer{result: map[string]any{"thread": map[string]any{"id": codexTestThread, "path": rollout, "source": "cli", "status": map[string]any{"type": "idle"}}}}
+			})
+			q, err := openNativeQueue(context.Background(), socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer q.close()
+			q.thread = codexTestThread
+			var calls []string
+			client := heldDeliveryServer(t, &calls)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r := &autoReceiver{client: client, tracker: newChannelTracker(client), queue: q}
+			held := r.tracker.track(ctx, firstUpdate, "claim", map[string]any{"kind": "message", "delivery_timing": "immediate"})
+			held.nativeAt, held.nativeTurn = time.Now(), "long-turn"
+			work := r.tracker.track(ctx, "work", "work-claim", map[string]any{"kind": "request"})
+			work.immediate, work.nativeAt = true, time.Now() // not even a malformed one
+			now := time.Now()
+			idle := func(step int) {
+				t.Helper()
+				if err := r.releaseCompletedImmediate(ctx); err != nil {
+					t.Fatal(err)
+				}
+				r.releaseAfterNativeTurn(ctx, "idle", now.Add(time.Duration(step)*immediateConsumedCheckEvery))
+			}
+			copyFixture(t, writeTranscript(t, codexUserRecord(stopOrder)), rollout)
+			idle(0)
+			copyFixture(t, writeTranscript(t, codexUserRecord(firstUpdate)), rollout) // same size
+			idle(1)
+			if len(calls) != 0 || r.tracker.get(firstUpdate) != held {
+				t.Fatalf("finished without a new record: %v", calls)
+			}
+			copyFixture(t, writeTranscript(t, codexUserRecord(stopOrder), codexUserRecord(firstUpdate)), rollout)
+			idle(2)
+			if strings.Join(calls, ",") != "deliveries/"+firstUpdate+"/ack" || r.tracker.get(firstUpdate) != nil {
+				t.Fatalf("calls = %v; want only the read insertion finished", calls)
 			}
 			if r.tracker.get("work") != work {
 				t.Fatal("accepted work was released")

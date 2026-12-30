@@ -144,6 +144,19 @@ Immediate information leaves current work running. Keep its delivery pending unt
 a substantive answer is needed or the natural turn end; call `agent_listen` then.
 A peer reply does not end the ongoing operator task.
 
+An insertion that is still pending when the turn ends is finished by the receiver, so
+that ordinary mail does not wait behind it: on Claude by the Stop hook, on Codex by the
+completed turn that took it, and on Codex and Grok otherwise by the same transcript
+record as above, whether the turn ended normally, by an interrupt or by an error (Grok
+since 2026-12-30, feedback 7f0b594e). An idle receiver looks for that record at once and
+then every 15 seconds, reading the transcript again only when it has grown, so a record
+written late still counts. Without the record the insertion stays held until the model
+calls `agent_listen` or replies, or the session ends; it is never reported as read and
+never sent again. By its public source (read 2026-12-30) Grok drops an insertion it had
+not yet taken when the operator interrupts the turn, and turns one that missed the end of
+its turn into a turn of its own, whose record then finishes it. Accepted work always
+keeps its explicit result.
+
 For Claude, `after_turn` (the default) is deferred only by fresh, positive
 evidence of a running root turn: a turn proof in state `active` whose last native
 hook is younger than 10 minutes (`ClaudeActiveStaleAfter` in the wrapper,
