@@ -125,9 +125,11 @@ earlier versions and **Restore** one, edit and save, copy and download (text
 documents also as Word or PDF). If the document changed while you were editing,
 your text stays and you can load the new version.
 
-A page or app runs in a closed frame that reaches neither Iris nor the network.
-After a web page, a search or an agent had a say in the conversation it starts
-only when you press **Start preview**.
+A page or app runs in a closed frame that does not reach Iris. Chrome and Edge
+also keep it from the network; in Firefox and Safari it can still open a
+connection and send out what is written in it. After a web page, a search or an
+agent had a say in the conversation it starts only when you press **Start
+preview**, and the text there says what your browser cannot prevent.
 
 The files button at the top lists all documents and files of the conversation.
 

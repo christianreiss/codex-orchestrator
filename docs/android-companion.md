@@ -217,7 +217,7 @@ server. It is one and the same chat: a conversation begun on one side goes on at
   for a tap; a dangerous change wants its name typed. The server decides, also when somebody was faster elsewhere.
 - **Pages a model wrote** are shown in a WebView without storage, network and access to the app (`IsolatedPreview`): under the
   server's policy, with WebRTC removed in every frame before the page's first script and every connection sent to a proxy that
-  is not there, because no policy covers WebRTC and `preconnect`. A WebView from before 2020 shows no preview.
+  is not there, because that policy covers neither WebRTC nor `preconnect`. A WebView from before 2020 shows no preview.
 - **Edit** puts a question back into the field and asks it anew, which makes a second branch; the arrows under a message
   switch between them. **Ask again** answers anew, with the same model or another one.
   What stood in the field waits meanwhile and comes back.

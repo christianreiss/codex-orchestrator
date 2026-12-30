@@ -1010,7 +1010,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       const view = await app.inject({ url: `/admin/chat/documents/${site.id}/view`, headers: { 'sec-fetch-dest': 'iframe' } });
       expect(view.body).toContain('<h1>Hi</h1><script>1</script>');
       expect(view.headers['content-security-policy']).toMatch(/^sandbox allow-scripts; default-src 'none'/);
-      expect(view.headers).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' });
+      expect(view.headers).toMatchObject({ 'connection-allowlist': '()', 'x-dns-prefetch-control': 'off', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' });
       expect((await app.inject({ url: `/admin/chat/documents/${site.id}/view`, headers: { 'sec-fetch-dest': 'document' } })).statusCode).toBe(404);
       expect((await app.inject(`/admin/chat/documents/${tool.id}/view`)).body).toContain('export default 1');
       expect((await app.inject(`/admin/chat/documents/${letter.id}/view`)).statusCode).toBe(404);

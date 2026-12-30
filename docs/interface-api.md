@@ -7242,7 +7242,7 @@ answers 503 `chat_disabled`. A conversation, message, file or memory of somebody
 | `GET /admin/chat/documents/:id`, `PUT /admin/chat/documents/:id` | A document beside the chat, `?version=`; the user's change is a new version, 409 `chat_document_changed` when somebody was faster. |
 | `GET /admin/chat/agents` | Who can take work: `agents` that are there, and `hosts` that can start one, with `recent` directories. Needs `agent_messaging.manage`. |
 | `POST /admin/chat/documents/:id/handover` | `{id, version, task, to}` for a running agent, or `start: {host_id, engine, title, directory?}` instead of `to`: sends the document word for word and returns the card, already carried out. The same `id` sends nothing twice. Needs `agent_messaging.manage`; 409 `chat_handover_long`, `chat_run_active`, `chat_host_unavailable`. |
-| `GET /admin/chat/documents/:id/view` | Its isolated preview, for the console's own frame only: opaque origin, no network, no cookie. |
+| `GET /admin/chat/documents/:id/view` | Its isolated preview, for the console's own frame only: opaque origin, no cookie, no request, and `Connection-Allowlist: ()` for browsers that obey it ([chat.md](chat.md#documents)). |
 | `GET /admin/chat/documents/:id/download` | `?format=source`, for a text also `docx` and `pdf`. |
 | `GET /admin/chat/conversations/:id/export` | The branch on show: `?format=md`, `docx` or `pdf`. |
 | `GET /admin/chat/search` | `?query=`, `?project=`: messages that hold every word, one per conversation, at most 40; `complete` is false when the 15 seconds were over. |

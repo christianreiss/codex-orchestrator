@@ -220,7 +220,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
   });
   const PNG = readFileSync("static/chat-icon-180.png");
   // The isolated preview is a navigation of the frame, not an API read.
-  await page.route("**/admin/chat/documents/*/view*", (route) => route.fulfill({ contentType: "text/html", headers: { "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'" }, body: "<!doctype html><html><body style='font-family:sans-serif'><h1>Preview runs</h1><button onclick=\"this.textContent='clicked'\">Press</button></body></html>" }));
+  await page.route("**/admin/chat/documents/*/view*", (route) => route.fulfill({ contentType: "text/html", headers: { "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'", "connection-allowlist": "()" }, body: "<!doctype html><html><body style='font-family:sans-serif'><h1>Preview runs</h1><button onclick=\"this.textContent='clicked'\">Press</button></body></html>" }));
   await page.route("**/admin/chat/files/*/pages/*", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
   await page.route("**/admin/chat/files/*", (route) => (route.request().method() === "DELETE" ? route.fallback() : route.fulfill({ contentType: "image/png", body: PNG })));
   await page.route("**/admin/chat/conversations/*/export*", (route) => route.fulfill({ contentType: "text/markdown", body: "# Export\n" }));

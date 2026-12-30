@@ -34,3 +34,10 @@ export function documentLanguage(kind: DocumentKind, language: string | null): s
 
 /** Kinds that run or draw in the isolated preview; the others are drawn by the page itself. */
 export const isolated = (kind: DocumentKind) => kind !== "markdown" && kind !== "code";
+/**
+ * Whether this browser obeys the `Connection-Allowlist` a preview comes with; without it a page can still open a connection (docs/chat.md).
+ * Chromium does from version 152 and shows it nowhere but in its version; Firefox has the interface only while its switch is on.
+ */
+export const sealsPreview = (scope: object = globalThis) =>
+  "ConnectionAllowlistViolationReportBody" in scope ||
+  !!(scope as { navigator?: { userAgentData?: { brands: { brand: string; version: string }[] } } }).navigator?.userAgentData?.brands.some((b) => b.brand === "Chromium" && Number(b.version) >= 152);

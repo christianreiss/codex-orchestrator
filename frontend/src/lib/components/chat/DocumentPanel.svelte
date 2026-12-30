@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * A document beside the conversation: its preview or source, its versions, and editing. A page or app a model
-   * wrote is never put into this page: it runs in a frame with an opaque origin and no network.
+   * wrote is never put into this page: it runs in a frame with an opaque origin, kept from the network as far as the browser can.
    */
   import Copy from "@lucide/svelte/icons/copy";
   import Check from "@lucide/svelte/icons/check";
@@ -22,7 +22,7 @@
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import { ApiError } from "#lib/api/client.ts";
   import { chatApi, chatKeys, downloadUrl, viewUrl } from "#lib/api/chat.ts";
-  import { DOCUMENT_LABELS, documentLanguage, isolated } from "#lib/chat/files.ts";
+  import { DOCUMENT_LABELS, documentLanguage, isolated, sealsPreview } from "#lib/chat/files.ts";
   import { PANEL_MIN, panelWidth } from "#lib/chat/parts.ts";
   import { askDiscard } from "#lib/utils/discard.svelte.ts";
   import { copyTextToClipboard } from "#lib/utils/copy-text.ts";
@@ -242,7 +242,7 @@
     {:else if isolated(doc.kind)}
       {#if !doc.trusted && started !== frameKey}
         <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <p class="max-w-sm text-body text-muted-foreground">A web page, a search or an agent had a say in this conversation, so this preview starts only when you do it.</p>
+          <p class="max-w-sm text-body text-muted-foreground">A web page, a search or an agent had a say in this conversation, so this preview starts only when you do it.{sealsPreview() ? "" : " This browser cannot keep it offline: it may open a connection and send out what is written in it."}</p>
           <Button onclick={() => (started = frameKey)}>Start preview</Button>
         </div>
       {:else}
