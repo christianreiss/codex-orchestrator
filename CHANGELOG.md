@@ -4,6 +4,8 @@
 - **The preview of a page in Iris Chat is sealed in Chrome and Edge.** A page or app the chat wrote could still open a connection through WebRTC or a link hint and carry out what is written in it. Chrome and Edge now prevent that. Firefox and Safari cannot yet: there the text beside **Start preview** says so when a web page, a search or an agent had a say in the conversation.
 - **A message put into a running turn no longer blocks later mail (cxx 1.1.28).** On Grok, and on Codex after an interrupt or an error, such a message counted as unfinished after the turn had ended, and ordinary mail waited behind it. It is now finished as soon as the session's own transcript shows that the agent was given it.
 - **Agents know how to report that they wait for you (cxx 1.1.28).** The instruction asked for another agent or a message to name, which often does not exist. The name of the task is enough.
+- **Advice on a saved-up reset now belongs to the right account.** When two Claude accounts held the same reset, one could show the usage or the "use it now" of the other, and the app could announce it for the wrong account. Each account now gets advice from its own usage and reset time.
+- **An agent that waits for you is no longer reminded by the supervisor.** When another agent waited on its handoff, it still got a reminder although it could do nothing before your answer. The ten minutes now start again with its next report. If its session ends, the waiting agent's task is still stopped and flagged.
 
 # 2026-12-29
 
