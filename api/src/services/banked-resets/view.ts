@@ -1,5 +1,5 @@
 import type { Database } from '../../db/client.js';
-import type { BankedResetAdvice } from './advice.js';
+import { bankedAdviceKey, type BankedResetAdvice } from './advice.js';
 import type { BankedResetKind } from './claude.js';
 import { readBankedResets, type BankedResetReadState, type BankedResetRow } from './store.js';
 
@@ -168,11 +168,12 @@ export async function bankedResetViews(
   return buildBankedResetViews(poolAccountIds, rows, reads, now);
 }
 
-/** The view with each live grant's advice attached (`EnginePace.banked.advice`). */
+/** The account's view with each live grant's advice attached (`EnginePace.banked.advice`). */
 export function withBankedAdvice(
+  accountId: number,
   view: BankedResetsView | null,
   advice: Readonly<Record<string, BankedResetAdvice>>,
 ): BankedResetsView | null {
   if (!view) return null;
-  return { ...view, grants: view.grants.map((g) => ({ ...g, advice: LIVE.has(g.state) ? (advice[g.grant_key] ?? null) : null })) };
+  return { ...view, grants: view.grants.map((g) => ({ ...g, advice: LIVE.has(g.state) ? (advice[bankedAdviceKey(accountId, g.grant_key)] ?? null) : null })) };
 }

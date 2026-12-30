@@ -722,7 +722,7 @@ export class ProviderAccountsService {
             quota_exhausted: await readQuotaExhaustion(this.db, a.id),
             // A reset before the window's schedule, detected within the last day (quota-reset-early.ts).
             early_reset: await readEarlyReset(this.db, a.id),
-            ...(a.engine === 'claude' ? { banked_resets: withBankedAdvice(banked.get(a.id) ?? null, bankedAdvice) } : {}),
+            ...(a.engine === 'claude' ? { banked_resets: withBankedAdvice(a.id, banked.get(a.id) ?? null, bankedAdvice) } : {}),
             plan,
             sessions: (sessionsByAccount.get(a.id) ?? [])
               .map((s) => ({

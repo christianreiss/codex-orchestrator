@@ -203,7 +203,7 @@ export interface BankedResetAdvice {
   text: string;
 }
 
-/** `EnginePace.banked`: advice per grant key, and the pool's one-line recommendation. */
+/** `EnginePace.banked`: advice per account and grant (`<account id>:<grant key>`), and the pool's one-line recommendation. */
 export interface PaceBankedAdvice {
   advice: Record<string, BankedResetAdvice>;
   line: string | null;
