@@ -74,7 +74,7 @@ const LABEL_MAX = 255;
 const KEY_MIN = 16;
 const KEY_MAX = 1024;
 /** This orchestrator's own gateway keys (`openai-keys.ts` layout). */
-const GATEWAY_KEY_SHAPE = /^sk-(?:cdx|ant|cgx|ckx)-[0-9a-f]{64}$/;
+export const GATEWAY_KEY_SHAPE = /^sk-(?:cdx|ant|cgx|ckx)-[0-9a-f]{64}$/;
 
 function invalid(message: string, param?: string, code = 'invalid_request'): ApiError {
   return new ApiError(message, { status: 400, code, type: 'invalid_request_error', param });

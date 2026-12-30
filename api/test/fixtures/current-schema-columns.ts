@@ -434,5 +434,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!requestTable)
     throw new Error('Migration 0243 must create api_key_requests; cannot project the bootstrap schema');
   tables.set('api_key_requests', new Set([...requestTable[1]!.matchAll(/^\s+([a-z0-9_]+)\s+(?:char|varchar|bigint|text)\b/gm)].map((m) => m[1]!)));
+  // Migration 0245 names the key a request exchanges.
+  const exchange = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0245_api_key_replace.sql'), 'utf8');
+  if (!exchange.includes("'ALTER TABLE api_key_requests ADD COLUMN replaces_key_id BIGINT UNSIGNED NULL'"))
+    throw new Error('Migration 0245 must declare api_key_requests.replaces_key_id; cannot project the bootstrap schema');
+  tables.get('api_key_requests')!.add('replaces_key_id');
   return tables;
 }

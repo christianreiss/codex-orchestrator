@@ -145,8 +145,9 @@ export const CURATION_TOOLS = [
   'slop_job_describe',
   'slop_job_run',
   'slop_job_close',
-  // Asking the operator for an app key: the operator's answer is the prompt.
+  // Asking the operator for an app key or its exchange: the operator's answer is the prompt.
   'api_key_request',
+  'api_key_replace',
   // Calling the operator: whoever has to be asked at the terminal cannot be reached there.
   'call_start',
   'call_say',

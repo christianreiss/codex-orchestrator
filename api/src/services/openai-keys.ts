@@ -121,12 +121,14 @@ export function mintKey(input: CreateKeyInput): MintedKey {
   };
 }
 
+const prefixOf = (key: string): string => `${key.slice(0, 16)}...`;
+
 /** Stage the row of a minted key and its audit in the running command; the record exists once the writes ran. */
 export function stageIssuedKey(ctx: OwnerMutationContext, minted: MintedKey, now: string): () => OpenaiApiKey {
   let record: OpenaiApiKey;
   const row = {
     ...minted.payload,
-    keyPrefix: `${minted.key.slice(0, 16)}...`,
+    keyPrefix: prefixOf(minted.key),
     adminUserId: minted.adminUserId,
     isActive: 1,
     useCount: 0,
@@ -142,6 +144,26 @@ export function stageIssuedKey(ctx: OwnerMutationContext, minted: MintedKey, now
   });
   adminAudit(ctx, 'gateway.key.issued', () => ({ key_id: record.id, name: row.name, engine: row.engine }));
   return () => record;
+}
+
+/**
+ * Stage a new value for an existing key: the row keeps its id, name, route and
+ * counters, the old value stops working with this commit (open responses of it
+ * included) and the new one works, also when the key was switched off.
+ */
+export function stageReplacedKey(ctx: OwnerMutationContext, keyId: number, minted: MintedKey, now: string): OpenaiApiKey {
+  const old = ctx.snapshot.table('openaiApiKeys').get(keyId)!;
+  const keyPrefix = prefixOf(minted.key);
+  const record = stageUpdate(ctx, 'openaiApiKeys', keyId, {
+    keyHash: minted.payload.keyHash,
+    keyPrefix,
+    expiresAt: minted.payload.expiresAt,
+    isActive: 1,
+    lastRefusal: null,
+    updatedAt: now,
+  });
+  adminAudit(ctx, 'gateway.key.replaced', { key_id: keyId, name: old.name, engine: old.engine, old_prefix: old.keyPrefix, new_prefix: keyPrefix });
+  return record as OpenaiApiKey;
 }
 
 /**

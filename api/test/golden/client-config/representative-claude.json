@@ -39,6 +39,7 @@
             "mcp__clx__slop_job_run",
             "mcp__clx__slop_job_close",
             "mcp__clx__api_key_request",
+            "mcp__clx__api_key_replace",
             "mcp__clx__call_start",
             "mcp__clx__call_say",
             "mcp__clx__plan_create",
@@ -75,6 +76,7 @@
             "mcp__srv__slop_job_run",
             "mcp__srv__slop_job_close",
             "mcp__srv__api_key_request",
+            "mcp__srv__api_key_replace",
             "mcp__srv__call_start",
             "mcp__srv__call_say",
             "mcp__srv__plan_create",
@@ -111,6 +113,7 @@
             "mcp__stdio__slop_job_run",
             "mcp__stdio__slop_job_close",
             "mcp__stdio__api_key_request",
+            "mcp__stdio__api_key_replace",
             "mcp__stdio__call_start",
             "mcp__stdio__call_say",
             "mcp__stdio__plan_create",
@@ -271,7 +274,7 @@
         "permissions.deny",
         "advisorModel"
       ],
-      "sha256": "b14beed85f1b460fff3ce54b8f7abf8b362e27fda7fa5558e587bc8bad887796",
+      "sha256": "a0e897187d73c651e4de459dbf22f6fdf17cb84b96a30a6267419c9823a3f537",
       "clamped": null
     }
   },

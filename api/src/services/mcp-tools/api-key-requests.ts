@@ -13,12 +13,19 @@ const requestInput = z.strictObject({
   expires_at: z.string().max(100).nullable().optional().describe('RFC3339 time the key stops working. Omit for a tool that keeps running.'),
   request_id: z.string().regex(/^[A-Za-z0-9._:-]{8,64}$/).describe('Retry with the same id returns the same request.'),
 });
+const replaceInput = z.strictObject({
+  replaces: z.string().min(1).max(255).describe('The old key: the slug of the fleet secret that holds it. Pass the key itself (sk-cdx-, sk-ant-, sk-cgx- or sk-ckx-) only when you found it outside Secrets.'),
+  reason: z.string().min(1).max(2000).describe('Where the key got out or where you found it, in one or two sentences the operator can decide on. Never the key itself.'),
+  secret_slug: z.string().min(1).max(96).optional().describe('Used only when no secret you can read holds the old key: where the new one goes. Default: api-key.<name of the key>.'),
+  expires_at: z.string().max(100).nullable().optional().describe('RFC3339 time the new key stops working, or null for never. Omit to keep the old key\'s.'),
+  request_id: z.string().regex(/^[A-Za-z0-9._:-]{8,64}$/).describe('Retry with the same id returns the same request.'),
+});
 const statusInput = z.strictObject({
   id: z.guid().optional().describe('One request; omit for all of yours, newest first.'),
 });
 
 /**
- * App keys on request: `api_key_request*`. Identity comes from the native
+ * App keys on request: `api_key_request*` and `api_key_replace`. Identity comes from the native
  * principal, never from arguments; one handler set serves all four engines.
  */
 export function apiKeyRequestTools(deps: Pick<ToolDeps, 'apiKeyRequests'>): RegistrationInput[] {
@@ -36,9 +43,18 @@ export function apiKeyRequestTools(deps: Pick<ToolDeps, 'apiKeyRequests'>): Regi
     },
     {
       definition: {
+        name: 'api_key_replace',
+        description:
+          'Ask the operator to exchange an app key of this server that leaked or that you found lying around, instead of asking for a second one. Until the operator allows it the old key keeps working; then it stops at once and the new one takes over its name, its settings and every fleet secret that held it. You keep working and receive an APIKEY/1 message with the decision; then restart what still runs with the old key. Only for keys of this server: a key of OpenAI, Anthropic or another vendor is revoked with that vendor.',
+        inputSchema: workflowToolSchema(replaceInput),
+      },
+      handler: async (args, host) => service.replace(parseInput(replaceInput, args), host),
+    },
+    {
+      definition: {
         name: 'api_key_request_status',
         description:
-          'Your own app key requests: status (pending, approved, denied, expired after 7 days without an answer), the reason of a refusal, secret_slug and the addresses to use. Never contains the key. Read-only.',
+          'Your own app key requests, exchanges included (kind replacement): status (pending, approved, denied, expired after 7 days without an answer), the reason of a refusal, secret_slug and the addresses to use. Never contains the key. Read-only.',
         inputSchema: workflowToolSchema(statusInput),
       },
       handler: async (args, host) => service.status(parseInput(statusInput, args).id, host),

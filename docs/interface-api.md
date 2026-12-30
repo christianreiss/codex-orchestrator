@@ -718,6 +718,40 @@ same request. Refused at once: the secrets module is off (`secrets_disabled`), t
 Stored in `api_key_requests`; changes publish `api_key_request.changed` and are audited as
 `api_key_request.created|approved|denied`. All four engines behave the same.
 
+#### Exchanging an app key
+
+A key that leaked, or that an agent found lying around, is exchanged instead of joined by a second
+one. The MCP tool `api_key_replace` takes `replaces`, `reason`, `request_id` and optionally
+`expires_at` and `secret_slug`. It is a request like the one above: same list, answers, limits,
+seven days and `APIKEY/1` notice. Until it is allowed, and when it is declined, the old key keeps
+working.
+
+- **Which key.** `replaces` is the slug of the secret that holds the key or, for one found outside
+  Secrets, the key itself. The server stores the key's row id (`replaces_key_id`), never its value;
+  no payload, audit row, answer or error repeats what was passed. API and name are the old key's own.
+- **Allowing it** gives the row in `openai_api_keys` a new value, in one commit with the secrets and
+  the decision. Id, name, who answers and the counters stay, a key that was off is on again, and its
+  last refusal is cleared. The old value stops at once, open responses included; there is no grace
+  period. Every live secret whose value is exactly the old key gets the new one and keeps its slug,
+  owner, description and tags, also one the asking host may not read (the agent is not told of it).
+  If no secret the host may read holds the old key, the new one goes into a new secret, `secret_slug`
+  or `api-key.<name>`.
+- **Expiry.** An omitted `expires_at` keeps the old key's, null never expires. A key that has already
+  expired needs one of the two.
+- **Revoked meanwhile.** If an operator revoked the old key before answering, allowing the request
+  issues a new key of that name, which follows its API. A secret still holding the dead key is renewed,
+  one that got another value since is not touched (`409 secret_slug_taken`).
+- **Refused at once:** no key of this server (`404 api_key_unknown`), a secret outside the host's scope
+  (`403 secret_out_of_scope`), a waiting exchange of the same key, whoever asked
+  (`409 api_key_replace_pending`).
+- **The operator's side.** Rows of `GET /admin/api-key-requests` carry `replaces`: null for a further
+  key, else `{key_prefix, last_used_at}`, with `key_prefix` null once the old key is revoked.
+  `approve` takes only `expires_at` here; any other field is `400 invalid_request`. On the phone the
+  buttons are Austauschen and Ablehnen. The exchange is audited as `gateway.key.replaced` with both
+  prefixes and publishes `apikey.updated` and `secret.updated`.
+
+`api_key_request_status` tells the two apart by `kind`: `new` or `replacement`.
+
 #### Provider API key admin
 
 Admin session routes (`api/src/routes/admin/provider-keys/index.ts`). A key

@@ -24,15 +24,34 @@ import {
   type KeyDecider, type KeyRequestRow,
 } from '../api-key-requests.js';
 import { SecretsService } from '../secrets.js';
+import type { ReplacedKey } from './replacement.js';
 
 export const KEY_REQUEST_CHOICES = [
   { label: 'Erlauben', value: 'approve' },
   { label: 'Ablehnen', value: 'deny' },
 ] as const;
+const EXCHANGE_CHOICES = [
+  { label: 'Austauschen', value: 'approve' },
+  { label: 'Ablehnen', value: 'deny' },
+] as const;
+export const choicesOf = (row: Pick<KeyRequestRow, 'replacesKeyId'>) => (row.replacesKeyId === null ? KEY_REQUEST_CHOICES : EXCHANGE_CHOICES);
 
 /** What the operator reads. The agent's own words are quoted as such, each on one line. */
-export function keyRequestQuestion(row: KeyRequestRow): string {
+export function keyRequestQuestion(row: KeyRequestRow, old: ReplacedKey | null = null): string {
   const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+  if (row.replacesKeyId !== null)
+    return [
+      `${row.agentName ?? 'Ein Agent'} möchte einen API-Schlüssel austauschen.`,
+      '',
+      `Schlüssel: „${flat(row.name)}“${old?.key_prefix ? ` (${old.key_prefix})` : ''}`,
+      `Grund (Angabe des Agenten): „${flat(row.purpose)}“`,
+      `Schnittstelle: ${API_SURFACES[surfaceOfRequest(row)].label}`,
+      `Zuletzt benutzt: ${old?.last_used_at ?? 'nie'}`,
+      `Neuer Schlüssel gültig: ${row.keyExpiresAt ? `bis ${row.keyExpiresAt}` : 'unbegrenzt'}`,
+      `Ablage: Secret ${row.secretSlug}`,
+      '',
+      'Mit „Austauschen“ gilt der alte Schlüssel sofort nicht mehr, auch nicht für Programme, die ihn noch benutzen.',
+    ].join('\n');
   return [
     `${row.agentName ?? 'Ein Agent'} möchte einen API-Schlüssel.`,
     '',
@@ -46,9 +65,9 @@ export function keyRequestQuestion(row: KeyRequestRow): string {
   ].join('\n');
 }
 
-const decisionOf = (input: PortalAnswerInput): 'approve' | 'deny' | null => {
+const decisionOf = (input: PortalAnswerInput, row: KeyRequestRow): 'approve' | 'deny' | null => {
   const wanted = (input.choiceValue ?? input.text).trim().toLowerCase();
-  return KEY_REQUEST_CHOICES.find((choice) => choice.value === wanted || choice.label.toLowerCase() === wanted)?.value ?? null;
+  return choicesOf(row).find((choice) => choice.value === wanted || choice.label.toLowerCase() === wanted)?.value ?? null;
 };
 
 function answer(input: PortalAnswerInput): (() => void) | void {
@@ -56,7 +75,7 @@ function answer(input: PortalAnswerInput): (() => void) | void {
   const row = ctx.draft.table('apiKeyRequests').by('promptId', prompt.id)[0];
   // An answer whose delivery failed reopens its question; the decision already stands.
   if (!row || keyRequestStatus(row, Date.now()) !== 'pending') return;
-  const decision = decisionOf(input);
+  const decision = decisionOf(input, row);
   if (!decision) return;
   if (!roleHasCapability(input.user.accessLevel, 'keys.manage'))
     throw new ForbiddenError('Only an operator who manages API keys can answer a key request');
@@ -89,6 +108,7 @@ export async function sendKeyRequestQuestion(
   snapshot: OwnerStateSnapshot,
   bridge: { sessionId: string; token: string; hostId: number } | undefined,
   row: KeyRequestRow,
+  old: ReplacedKey | null = null,
 ): Promise<boolean> {
   if (!send || !bridge || !row.promptId) return false;
   const now = new Date().toISOString();
@@ -96,7 +116,7 @@ export async function sendKeyRequestQuestion(
   try {
     await send(bridge.sessionId, { token: bridge.token, hostId: bridge.hostId }, {
       clientEventId: `api-key-request:${row.id}`,
-      payload: { question: keyRequestQuestion(row), answer_mode: 'both', choices: KEY_REQUEST_CHOICES.map((choice) => ({ ...choice })), prompt_id: row.promptId, important: true },
+      payload: { question: keyRequestQuestion(row, old), answer_mode: 'both', choices: choicesOf(row).map((choice) => ({ ...choice })), prompt_id: row.promptId, important: true },
     });
     return true;
   } catch {

@@ -45,6 +45,8 @@ App keys are this server's own keys, not keys of the providers. They are stored 
 
 Agents can ask for an app key themselves. The request stands above the list on the **App keys** tab, under **Needs you** on the Overview and as a question with two buttons on your phone. **Allow…** opens the key as asked for; you can change its name, its expiry and, under **More options**, who answers. The key goes straight into **Secrets**, and the agent is told the name of the secret. **Decline…** takes an optional reason the agent reads. A request nobody answers expires after seven days. Revoking the key removes its secret too, unless you replaced its value.
 
+When a key leaked or an agent found one lying around, it asks to **exchange** it. The request stands in the same places and names the key, its first characters, when it was last used and the reason. **Replace…** ends the old key at once and puts the new one in its place: name, who answers and every secret that held it stay. There is no overlap, so an app that still runs with the old key fails until it is restarted. Until you answer, and if you decline, the old key keeps working. If you revoke it yourself first, you can still allow the request; the agent then gets a new key of the same name.
+
 > **Critical:** The plaintext key is returned **once only**, in the `{ key, record }` response body at creation time. It is never retrievable again. If you lose it, revoke the key and issue a new one.
 
 ### The API keys page

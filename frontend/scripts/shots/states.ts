@@ -189,8 +189,9 @@ const SETUP_STEPS = ["infrastructure", "owner", "engines", "auth", "defaults", "
 
 export /** Two agents wait for an app key, one of them with an expiry. */
 const keyRequests: Variant["respond"] = (path, method) => (method === "GET" && path === "/admin/api-key-requests" ? { body: { requests: [
-  { id: "5b2f7a10-3c1d-4e8a-9a55-0c4b6f0d2a31", api: "anthropic", name: "Kitchen assistant", purpose: "Answers spoken questions in the kitchen. Runs all day on the home server.", secret_slug: "api-key.kitchen-assistant", expires_at: null, agent_name: "Hanna", host_id: 1, fqdn: "ws01.example.org", created_at: ago(240), answer_by: ahead(6 * 86_400) },
-  { id: "6c3f8b21-4d2e-4f9b-8b66-1d5c7a1e3b42", api: "openai", name: "Release notes", purpose: "Writes a draft of the release notes from the merged changes.", secret_slug: "api-key.release-notes", expires_at: ahead(30 * 86_400), agent_name: "Karl", host_id: 2, fqdn: "build02.example.org", created_at: ago(7200), answer_by: ahead(6 * 86_400) },
+  { id: "5b2f7a10-3c1d-4e8a-9a55-0c4b6f0d2a31", api: "anthropic", name: "Kitchen assistant", purpose: "Answers spoken questions in the kitchen. Runs all day on the home server.", secret_slug: "api-key.kitchen-assistant", expires_at: null, replaces: null, agent_name: "Hanna", host_id: 1, fqdn: "ws01.example.org", created_at: ago(240), answer_by: ahead(6 * 86_400) },
+  { id: "6c3f8b21-4d2e-4f9b-8b66-1d5c7a1e3b42", api: "openai", name: "Release notes", purpose: "Writes a draft of the release notes from the merged changes.", secret_slug: "api-key.release-notes", expires_at: ahead(30 * 86_400), replaces: null, agent_name: "Karl", host_id: 2, fqdn: "build02.example.org", created_at: ago(7200), answer_by: ahead(6 * 86_400) },
+  { id: "7d4a9c32-5e3f-4a0c-9c77-2e6d8b2f4c53", api: "openai", name: "Invoice reader", purpose: "The key stands in a commit of the public repository since yesterday.", secret_slug: "invoice-reader.key", expires_at: null, replaces: { key_prefix: "sk-cdx-4f19c02ab...", last_used_at: ago(300) }, agent_name: "Magda", host_id: 1, fqdn: "ws01.example.org", created_at: ago(120), answer_by: ahead(6 * 86_400) },
 ] } } : undefined);
 
 const VARIANTS: Variant[] = [
@@ -258,6 +259,10 @@ const VARIANTS: Variant[] = [
   { id: "key-request-allow", only: ["/admin/api-keys"], respond: keyRequests, act: async (page) => {
     await page.getByRole("button", { name: "Allow…" }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: "Create key" }).waitFor({ timeout: 5000 });
+  } },
+  { id: "key-request-replace", only: ["/admin/api-keys"], respond: keyRequests, act: async (page) => {
+    await page.getByRole("button", { name: "Replace…" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Replace key" }).waitFor({ timeout: 5000 });
   } },
   { id: "key-request-decline", only: ["/admin/api-keys"], respond: keyRequests, act: async (page) => {
     await page.getByRole("button", { name: "Decline…" }).first().click();

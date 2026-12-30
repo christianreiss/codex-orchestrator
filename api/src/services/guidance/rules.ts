@@ -143,6 +143,7 @@ export const GUIDANCE_RULES: readonly GuidanceRule[] = [
   c('SEC-LOOKUP', 'secret store first', 'before asking the human'),
   c('SEC-STORE', 'store/rotate/delete under posture', '`secret_store` saves'),
   c('SEC-KEYREQUEST', 'ask for an AI API key with api_key_request', 'When a tool you build needs an AI API key, ask with `api_key_request`, not in chat.', 'operator request 2026-12-29'),
+  c('SEC-KEYREPLACE', 'exchange a leaked app key with api_key_replace', 'Exchange one that leaked with `api_key_replace`.', 'operator request 2026-12-30: agents asked for a second key and the leaked one kept working'),
   c('SEC-PASSVALUE', 'how to pass a secret value (secret_get description)', 'Prefer a tool-native secret parameter; otherwise use stdin, an inherited file descriptor, or a process-scoped environment variable.', 'proposal §9 M4 (card #6, 2026-12-16): stated where it is used, so the core no longer repeats it', {
     place: 'source:api/src/services/mcp-tools/secrets.ts',
     released: 'Pass a value by tool-native secret parameter, stdin, an inherited file descriptor, or a process-scoped environment variable.',
@@ -415,4 +416,5 @@ export const GUIDANCE_SCENARIOS: ReadonlyArray<{ n: number; task: string; rules:
   { n: 45, task: 'Fill a form on a website that needs a login', rules: ['BR-SKILL', 'BR-LOGINS', 'SEC-LOOKUP', 'M-TRUST'] },
   { n: 46, task: 'Build a tool that calls an AI API', rules: ['SEC-LOOKUP', 'SEC-KEYREQUEST', 'P-OLDSESSION'] },
   { n: 47, task: 'Production is down and only the operator may decide', rules: ['AM-CALL', 'AM-PORTAL-ASK'] },
+  { n: 48, task: 'Find an app key of this server in a repository or a log', rules: ['SEC-KEYREPLACE', 'P-OLDSESSION'] },
 ];

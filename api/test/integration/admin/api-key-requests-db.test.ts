@@ -1,4 +1,4 @@
-/** Key requests on real MySQL: migration 0243 twice, one commit for key, secret and decision, and its rollback. */
+/** Key requests on real MySQL: migrations 0243 and 0245 twice, one commit for key, secret and decision, and its rollback. */
 import { randomUUID } from 'node:crypto';
 import type { RowDataPacket } from 'mysql2/promise';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -23,8 +23,11 @@ describe.skipIf(!handle)('api key requests (MySQL)', () => {
     service.request({ api: 'openai', name: `${tag} ${name}`, purpose: 'Test.', secretSlug: slug(name), requestId: randomUUID() }, { host: { id: hostId }, agent: null });
 
   beforeAll(async () => {
-    const migration = (await loadMigrations()).find((entry) => entry.version === '0243')!;
-    for (let run = 0; run < 2; run++) for (const statement of migration.statements) await handle!.pool.query(statement);
+    const migrations = (await loadMigrations()).filter((entry) => ['0243', '0245'].includes(entry.version));
+    // User variables and PREPARE live in one session, so the statements share a connection.
+    const connection = await handle!.pool.getConnection();
+    for (let run = 0; run < 2; run++) for (const { statements } of migrations) for (const statement of statements) await connection.query(statement);
+    connection.release();
     const now = new Date().toISOString();
     const insert = async (sql: string, args: unknown[]) => ((await handle!.pool.query(sql, args))[0] as unknown as { insertId: number }).insertId;
     hostId = await insert('INSERT INTO hosts (fqdn, api_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', [`${tag}.example.org`, `${tag}${'0'.repeat(56)}`, 'active', now, now]);
@@ -64,6 +67,32 @@ describe.skipIf(!handle)('api key requests (MySQL)', () => {
     await expect(service.approve(row.id, { id: adminId, via: 'console' })).rejects.toThrow();
     expect(await rows('SELECT id FROM openai_api_keys WHERE name = ?', [`${tag} taken`])).toHaveLength(0);
     expect((await rows('SELECT status FROM api_key_requests WHERE id = ?', [row.id]))[0]).toMatchObject({ status: 'pending' });
+  });
+
+  it('exchanges a key in its row and its secret, and leaves the old one working when that fails', async () => {
+    const first = await service.approve((await ask('swap')).row.id, { id: adminId, via: 'console' });
+    const secrets = new SecretsService({ db: owner.db, keyring: testKeyring() });
+    const keys = new OpenAiKeyService({ db: owner.db });
+    const old = (await secrets.revealById(first.secretId!)).value;
+    const swap = async () => (await service.replace({ replaces: slug('swap'), reason: 'Leaked.', requestId: randomUUID() }, { host: { id: hostId }, agent: null })).row;
+    const hashOf = async () => (await rows('SELECT key_hash FROM openai_api_keys WHERE id = ?', [first.keyId]))[0]!.key_hash as string;
+
+    const blocked = await swap();
+    const before = await hashOf();
+    // The decision cannot be written, so key and secret stay as they were.
+    await handle!.pool.query("ALTER TABLE api_key_requests ADD CONSTRAINT chk_swap_test CHECK (status <> 'approved' OR replaces_key_id IS NULL)");
+    await expect(service.approve(blocked.id, { id: adminId, via: 'console' })).rejects.toThrow();
+    await handle!.pool.query('ALTER TABLE api_key_requests DROP CHECK chk_swap_test');
+    expect(await hashOf()).toBe(before);
+    expect(await keys.findActiveByBearer(old)).toMatchObject({ id: first.keyId });
+
+    const done = await service.approve(blocked.id, { id: adminId, via: 'console' });
+    expect(done).toMatchObject({ keyId: first.keyId, secretId: first.secretId });
+    expect((await rows('SELECT replaces_key_id, key_id FROM api_key_requests WHERE id = ?', [blocked.id]))[0]).toMatchObject({ replaces_key_id: first.keyId, key_id: first.keyId });
+    const fresh = (await secrets.revealById(first.secretId!)).value;
+    expect(await keys.findActiveByBearer(old)).toBeNull();
+    expect(await keys.findActiveByBearer(fresh)).toMatchObject({ id: first.keyId });
+    expect(await hashOf()).not.toBe(before);
   });
 
   it('goes with its host', async () => {

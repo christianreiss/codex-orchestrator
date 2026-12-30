@@ -1931,6 +1931,8 @@ export const apiKeyRequests = mysqlTable(
     secretId: bigint('secret_id', { mode: 'number', unsigned: true }),
     createdAt: varchar('created_at', { length: 100 }).notNull(),
     updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+    /** The key whose value this request exchanges (0245); NULL asks for a further key. No FK: it may be revoked meanwhile. */
+    replacesKeyId: bigint('replaces_key_id', { mode: 'number', unsigned: true }),
   },
   (t) => ({
     requestUnique: uniqueIndex('uq_api_key_requests_request').on(t.principal, t.requestId),

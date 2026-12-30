@@ -1,5 +1,6 @@
 # 2026-12-30
 
+- **A leaked API key is exchanged, not doubled.** An agent whose key got out, or that found one lying around, now asks to exchange it. You allow it on the phone or under **API keys**, and in one step the old key stops and the new one takes its place: same name, same settings, same secret. Until you answer, and if you decline, nothing changes. There is no overlap: what still runs with the old key needs a restart, and the agent is told so. Migration 0245.
 - **Claude no longer asks for feedback.** "How is Claude doing this session?" and "Can Anthropic look at your session transcript?", which also came after a conversation was shortened, are off for the whole fleet. **Engines → Claude → Feedback questions from Claude** brings them back. It counts from the next start of Claude.
 - **Claude's own memory has a switch.** Until now it took a line of JSON; now it is **Engines → Claude → Claude's own memory**. If you had switched it off, it stays off.
 - **Expert settings are out of the way.** Native settings, Codex profiles and Claude's environment variables, hooks, status line and settings.json preview stand folded under **Expert** at the end of each engine's page. The line says what is set in there; old links still open the right row.

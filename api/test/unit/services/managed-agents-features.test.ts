@@ -523,16 +523,17 @@ describe('served document byte invariance', () => {
     // wrapper prompt states were removed (Secrets 2, reception 2, Advisor 2).
     // 2026-12-28: the Browser section replaces the Codex-only BrowserOS sentence (operator decision).
     // 2026-12-29: the Secrets section names api_key_request (rule SEC-KEYREQUEST, operator request).
+    // 2026-12-30: it also names api_key_replace for a leaked key (rule SEC-KEYREPLACE, operator request).
     // 2026-12-29: the fallbacks of quota_get and agent_work_state gave way to the one in the scope clause (rule P-OLDSESSION).
     // 2026-12-29: the Memory section says that it wins over a runtime prompt to save facts locally, and what the
     // local notes are still for (rules MEM-LOCAL*, feedback 6973891d).
     // 2026-12-29: situational text moved to the `messaging` and `claims` Skills or was left to the tool or delivery that
     // states it (feedback b7c4c3fb; guidance/budget.ts lists it). The policy block and the base are unchanged.
-    expect(out.features_sha256).toBe('2e7b775ec596f7a13e83ba8981d6cd745714d1953b255d930af415617c661c1b');
-    expect(out.managed_sha256).toBe('7733642f6342fade8ce1888eecc112255fac66b51bff58c4079735142633b032');
+    expect(out.features_sha256).toBe('46dc9108b2eb2717e9da67a7e0988c31965a3c4404e0506118d2ff26929b7966');
+    expect(out.managed_sha256).toBe('6d89de2d4709b0862945532609a9cd4727564ee6281cb98851a4e0dcf7f5fb68');
     // 2026-12-18/20: the whole body follows the base digest above (time-estimate and shell-command paragraphs, M-ESTIMATE, M-SHELL);
     // the policy, feature and managed blocks are unchanged.
-    expect(sha256(out.body)).toBe('11f30edcb7c8a8bdaef31e288f695a0dfe06324d7c218100b6caf5dfc52af338');
+    expect(sha256(out.body)).toBe('0908c2a9ba8c6094860c7f2703ea9d2d83a8254078b9840af82f164c031d3065');
   });
 });
 

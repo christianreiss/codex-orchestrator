@@ -91,12 +91,16 @@
  * sentences, the sentence on the Skill gate, and how to merge, which every granted lease now answers as `next_step`.
  * What stayed although it looks movable has no tool call before it, or a delivery that some engine gets without the
  * prompt (AM-DIGEST on Kimi). fleet/claude 31,289 → 26,724 B.
+ * 2026-12-30: +49 B everywhere, and +100 B on Kimi's ceiling in `fleet`, `fleet-vip` and `all-on`, where they did not fit,
+ * for the sentence that a leaked app key is exchanged with `api_key_replace` (rule SEC-KEYREPLACE, operator request).
+ * Core because an agent that finds a leaked key asks for a second one and leaves the first working; no tool response
+ * tells it otherwise unless it happens to pick the same slug. Served only while the secrets module is on.
  */
 export const GUIDANCE_FLOOR_BYTES = 300;
 
 export const GUIDANCE_CEILINGS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  fleet: { codex: 26_900, claude: 26_800, grok: 26_400, kimi: 26_300 },
-  'fleet-vip': { codex: 27_000, claude: 26_900, grok: 26_500, kimi: 26_400 },
-  'all-on': { codex: 28_400, claude: 28_300, grok: 27_900, kimi: 27_800 },
+  fleet: { codex: 26_900, claude: 26_800, grok: 26_400, kimi: 26_400 },
+  'fleet-vip': { codex: 27_000, claude: 26_900, grok: 26_500, kimi: 26_500 },
+  'all-on': { codex: 28_400, claude: 28_300, grok: 27_900, kimi: 27_900 },
   'all-on-standard': { codex: 29_300, claude: 29_200, grok: 28_800, kimi: 28_700 },
 };

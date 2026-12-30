@@ -13,6 +13,7 @@ import { objectBody, parseExpiresAt, parseName, parseNewKeyRoute, providerOfKeys
  *   POST /admin/api-key-requests/:id/approve  {name?, expires_at?, backend_engine?, source?, fallback?, provider_key_id?}
  *   POST /admin/api-key-requests/:id/deny     {reason?}
  *
+ * A row whose `replaces` is set exchanges an existing key: approve takes only `expires_at`.
  * An omitted field keeps what the agent asked for; the route fields are those of
  * `POST /admin/<surface>/keys`. No response carries the key: it is in the fleet
  * secret the answer names. A second answer is `409 api_key_request_decided`.
@@ -31,6 +32,10 @@ export async function registerAdminKeyRequestRoutes(app: FastifyInstance, ctx: R
   app.post('/admin/api-key-requests/:id/approve', { preHandler: [app.requireAdmin] }, async (req) => {
     const body = objectBody(req.body);
     const row = requests.find(idOf(req));
+    // An exchange keeps the key's name and who answers it; both are changed on the key itself.
+    const fixed = row.replacesKeyId === null ? undefined : Object.keys(body).find((field) => field !== 'expires_at');
+    if (fixed !== undefined)
+      throw new ApiError('An exchanged key keeps its name and who answers it; only expires_at can be set here', { status: 400, code: 'invalid_request', type: 'invalid_request_error', param: fixed });
     const approval: KeyApproval = await parseNewKeyRoute(ctx.db, body, providerOfKeys(row.engine));
     if (body.name !== undefined) approval.name = parseName(body.name);
     if (body.expires_at !== undefined) approval.expiresAt = parseExpiresAt(body.expires_at);

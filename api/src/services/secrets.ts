@@ -24,6 +24,7 @@ import type { Database } from '../db/client.js';
 import { secrets, versions, type Host, type Secret } from '../db/schema.js';
 import type { Keyring } from '../security/keyring.js';
 import { encrypt as encryptSecret, decryptOrNull } from '../security/secret-box.js';
+import { sha256Hex } from '../security/hash.js';
 import { parseTags, sortedLowercase } from './memory-tags.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../http/errors.js';
 import { nowIso } from '../util/timestamp.js';
@@ -543,7 +544,7 @@ export class SecretsService {
     return { values, rotated };
   }
 
-  // ── the ONLY two methods that decrypt ─────────────────────────────────────
+  // ── the ONLY two methods that hand out a value ────────────────────────────
 
   private async readOwnedSecret(
     selector: { id?: number; slug?: string },
@@ -680,6 +681,37 @@ export class SecretsService {
     return () => saved!;
   }
 
+  /**
+   * The sha256 of a live secret's value, for telling whether it holds a certain
+   * app key; null when it cannot be decrypted. The value itself never leaves.
+   */
+  private valueDigest(snapshot: OwnerStateSnapshot, id: number): string | null {
+    const envelope = snapshot.content('secrets', id, 'valueEnc');
+    const value = typeof envelope === 'string' ? decryptOrNull(envelope, this.requireKeyring()) : null;
+    return value === null ? null : sha256Hex(value.trim());
+  }
+
+  /** The digest of the value under a slug, or null when no readable live secret has it. */
+  digestOfSlug(snapshot: OwnerStateSnapshot, raw: string): { slug: string; digest: string | null } {
+    const slug = this.normalizeSlug(raw);
+    const row = snapshot.table('secrets').by('slug', slug)[0];
+    return { slug, digest: row && !row.deletedAt ? this.valueDigest(snapshot, row.id) : null };
+  }
+
+  /** Every live secret whose value has this sha256, by slug. */
+  holding(snapshot: OwnerStateSnapshot, digest: string): Array<{ id: number; slug: string }> {
+    return snapshot.table('secrets').all()
+      .filter((row) => !row.deletedAt && this.valueDigest(snapshot, row.id) === digest)
+      .map((row) => ({ id: row.id, slug: row.slug }))
+      .sort((a, b) => a.slug.localeCompare(b.slug));
+  }
+
+  /** Stage a new value for an existing secret; its name, owner, description and tags stay. */
+  stageRotate(ctx: OwnerMutationContext, id: number, value: string, now: string): void {
+    stageUpdate(ctx, 'secrets', id, { valueEnc: encryptSecret(value, this.requireKeyring()), lastRotatedAt: now, updatedAt: now });
+    adminAudit(ctx, 'secret.updated', { id, rotated: true });
+  }
+
   async create(input: CreateSecretInput): Promise<SecretMetadata> {
     const owner = ownerRuntimeFor(this.deps.db);
     let saved: (() => SecretMetadata) | undefined;
@@ -776,9 +808,9 @@ export class SecretsService {
   // ── private ───────────────────────────────────────────────────────────────
 
   /**
-   * The ONLY place `valueEnc` is selected. Keep the call sites countable: two
-   * decrypting methods plus `update`, which needs the old envelope to decide
-   * whether the value really changed.
+   * Where `valueEnc` is selected, beside `valueDigest`, which compares and returns
+   * only a hash. Keep the call sites countable: two revealing methods plus
+   * `update`, which needs the old envelope to decide whether the value really changed.
    */
   private async loadEnvelope(match: (row: Secret) => boolean): Promise<Secret | null> {
     const owner = ownerRuntimeFor(this.deps.db);

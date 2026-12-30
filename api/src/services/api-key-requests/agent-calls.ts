@@ -2,7 +2,7 @@
 import type { Host } from '../../db/schema.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { currentNativePrincipal } from '../../control-plane/state/native-principal.js';
-import { ApiKeyRequestsService, type ApiKeyRequestsDeps, type KeyRequestCaller } from '../api-key-requests.js';
+import { ApiKeyRequestsService, type ApiKeyRequestsDeps, type FiledRequest, type KeyRequestCaller } from '../api-key-requests.js';
 import type { ApiSurfaceId } from '../api-surfaces.js';
 import { nativePlanCaller } from '../plans.js';
 import { sendKeyRequestQuestion, type KeyRequestPortalSender } from './portal.js';
@@ -27,13 +27,28 @@ export class ApiKeyRequestCalls {
     host: Pick<Host, 'id'>,
   ): Promise<Record<string, unknown>> {
     const caller = this.caller(host);
-    const { row, created } = await this.service.request(
+    return this.asked(caller, await this.service.request(
       { api: args.api as ApiSurfaceId, name: args.name, purpose: args.purpose, secretSlug: args.secret_slug, expiresAt: args.expires_at, requestId: args.request_id },
       caller,
-    );
+    ));
+  }
+
+  async replace(
+    args: { replaces: string; reason: string; secret_slug?: string; expires_at?: string | null; request_id: string },
+    host: Pick<Host, 'id'>,
+  ): Promise<Record<string, unknown>> {
+    const caller = this.caller(host);
+    return this.asked(caller, await this.service.replace(
+      { replaces: args.replaces, reason: args.reason, secretSlug: args.secret_slug, expiresAt: args.expires_at, requestId: args.request_id },
+      caller,
+    ));
+  }
+
+  /** The operator's question for a new request, and the answer to the agent. */
+  private async asked(caller: KeyRequestCaller, { row, created }: FiledRequest): Promise<Record<string, unknown>> {
     const native = currentNativePrincipal();
     if (created && caller.agent && native)
-      await sendKeyRequestQuestion(this.deps.portal, this.snapshot(), { sessionId: native.sessionId, token: native.bridgeToken, hostId: caller.agent.hostId }, row);
+      await sendKeyRequestQuestion(this.deps.portal, this.snapshot(), { sessionId: native.sessionId, token: native.bridgeToken, hostId: caller.agent.hostId }, row, this.service.replacedKey(row));
     return {
       ...this.service.agentView(row),
       replayed: !created,
