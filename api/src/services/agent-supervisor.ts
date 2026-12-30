@@ -53,6 +53,7 @@ import {
   supervisorEnabled,
   supervisorCanMonitor,
   waitCycle,
+  waitsForOperator,
   type Work,
   observedNativeTask,
   supervisorHasOutstandingWork,
@@ -603,11 +604,9 @@ export class AgentSupervisor {
             }
             // The worker already sent the outcome the refusal asks for; nothing is left to chase.
             if (refused?.reported) continue;
+            // Neither the reminder nor its escalation is due; the next report restarts the quiet clock.
+            if (waitsForOperator(ctx.draft.view(), work.waitingForAddressId)) continue;
             if (work.reminderAt && now.getTime() - Date.parse(work.reminderAt) >= 300000) {
-              const peer = work.waitingForAddressId
-                ? ctx.draft.table('agentWorkStates').get(work.waitingForAddressId)
-                : undefined;
-              if (peer?.state === 'waiting_user') continue;
               const peerProgress = progressOf(work.waitingForAddressId);
               if (peerProgress && peerProgress > work.reminderAt)
                 stageUpdate(ctx, 'agentWorkStates', work.addressId, {

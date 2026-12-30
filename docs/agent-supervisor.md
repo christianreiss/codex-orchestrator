@@ -80,6 +80,15 @@ result notice is completed as `recipient_processed`, and its dependency edge
 becomes `notified`, so neither the edge scan nor an explicit `waiting_agent` wait
 sends one later (feedback b42fd40d). Workflow task results are unchanged.
 
+An agent that reported `waiting_user` is not chased for a handoff either: neither the
+reminder nor its escalation is due, for accepted work and for an explicit
+`waiting_agent` wait alike (2026-12-30, feedback 1d23ea6b). Its next report restarts the
+ten minutes. For an explicit wait, a dropped connection of that agent changes nothing;
+once its session has ended, the waiter's task stops with `receiver_unavailable`, and the
+report of a replaced native session no longer holds anything back. Only the awaited
+agent itself counts: an agent that waits on another agent which waits for the operator
+is still reminded.
+
 There is no state for waiting on native subagents. Their work reaches the
 supervisor only as native turn activity or as the parent's own report; a parent
 whose subagents run for hours answers a reminder by reporting `working` again,

@@ -397,6 +397,109 @@ describe('supervisor reminders reach one agent once per interval', () => {
   });
 });
 
+// Feedback 1d23ea6b: an agent that waited for the operator was asked for a handoff it
+// could not make, and only the escalation after that reminder was held back.
+describe('a wait for an agent that itself waits for the operator', () => {
+  /** Agent 0 waits on agent 1 by address or by a work message nobody accepted yet. */
+  async function waitOn(f: Fixture, by: 'address' | 'message') {
+    await f.service.report(f.agents[0]!.id, f.token, {
+      task_key: 'wait',
+      state: 'waiting_agent',
+      ...(by === 'address'
+        ? { waiting_for: `agent:${f.agents[1]!.addressId}` }
+        : { message_id: await workRequest(f, 0, 1, 'queued') }),
+    });
+  }
+  const askOperator = (f: Fixture) =>
+    f.service.report(f.agents[1]!.id, f.token, { task_key: 'verdict', state: 'waiting_user' });
+  const scan = async (f: Fixture, ...seconds: number[]) => {
+    for (const second of seconds) {
+      at(second);
+      await f.service.tick();
+    }
+  };
+  const endSession = async (f: Fixture, index: number) => {
+    await patch(f, 'agentSessions', f.agents[index]!.id, { endedAt: new Date().toISOString() });
+    await patch(f, 'agentBusAddresses', f.agents[index]!.addressId, { currentSessionId: null });
+  };
+
+  it.each(['address', 'message'] as const)(
+    'holds the reminder until ten quiet minutes after the operator wait ended (wait by %s)',
+    async (by) => {
+      const f = fixture();
+      await askOperator(f);
+      await waitOn(f, by);
+      await scan(f, 0, 601, 902, 7300);
+      expect(notices(f, 1)).toEqual([]);
+      expect(work(f, 0)).toMatchObject({ reminderAt: null, escalation: null });
+
+      at(7310);
+      await f.service.report(f.agents[1]!.id, f.token, { task_key: 'verdict', state: 'working' });
+      await scan(f, 7311, 7909);
+      expect(notices(f, 1)).toEqual([]);
+      await scan(f, 7911);
+      expect(notices(f, 1).map((n) => n.text)).toEqual([expect.stringContaining('is waiting for your handoff')]);
+      await scan(f, 8212);
+      expect(work(f, 0).escalation).toBe('handoff_unanswered');
+    },
+  );
+
+  it('still finds a cycle once the awaited agent waits for the waiter instead', async () => {
+    const f = fixture();
+    await askOperator(f);
+    await waitOn(f, 'address');
+    await scan(f, 0, 601);
+    await f.service.report(f.agents[1]!.id, f.token, {
+      task_key: 'verdict',
+      state: 'waiting_agent',
+      waiting_for: `agent:${f.agents[0]!.addressId}`,
+    });
+    await scan(f, 602);
+    expect(work(f, 0).escalation).toBe('dependency_cycle');
+  });
+
+  it('keeps holding over a dropped connection and stops once the session has ended', async () => {
+    const f = fixture();
+    await askOperator(f);
+    await waitOn(f, 'address');
+    for (const { connectionId } of f.presence.session(f.agents[1]!.id, 1)) f.presence.disconnect(connectionId);
+    await scan(f, 0, 601, 902);
+    expect(work(f, 0).escalation).toBeNull();
+    await endSession(f, 1);
+    await scan(f, 903);
+    expect(work(f, 0).escalation).toBe('receiver_unavailable');
+    expect(notices(f, 1)).toEqual([]);
+  });
+
+  it('stops for an ended session also when the operator wait answered an earlier reminder', async () => {
+    const f = fixture();
+    await waitOn(f, 'address');
+    await scan(f, 0, 601);
+    expect(notices(f, 1)).toHaveLength(1);
+    at(610);
+    await askOperator(f);
+    await scan(f, 902, 3000);
+    expect(work(f, 0).escalation).toBeNull();
+    await endSession(f, 1);
+    await scan(f, 3001, 3002);
+    expect(work(f, 0).escalation).toBe('receiver_unavailable');
+    expect(notices(f, 1)).toHaveLength(1);
+  });
+
+  it('does not let the report of a replaced native session hold the wait', async () => {
+    const f = fixture(),
+      b = f.agents[1]!,
+      native = randomUUID();
+    await askOperator(f);
+    await waitOn(f, 'address');
+    await scan(f, 0);
+    await patch(f, 'agentSessions', b.id, { upstreamSessionId: native, activeTurnId: null });
+    await patch(f, 'agentBusAddresses', b.addressId, { lastUpstreamSessionId: native });
+    await scan(f, 601);
+    expect(notices(f, 1).map((n) => n.text)).toEqual([expect.stringContaining('is waiting for your handoff')]);
+  });
+});
+
 // Feedback 43d6e48a: after a reboot the accepted work became ambiguous, agent_task_result
 // refused its result for good, and the worker sent the outcome with agent_send as told.
 // The reminder still demanded the result under its original work ID.

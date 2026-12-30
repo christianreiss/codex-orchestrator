@@ -56,6 +56,18 @@ export function waitCycle(s: OwnerStateSnapshot, start: string): boolean {
   }
   return false;
 }
+/**
+ * The agent reported that it waits for the operator, so it has nothing to hand over yet.
+ * The report counts while the native session that made it is current: a dropped connection
+ * comes back or ends the session, and an ended or replaced session answers nobody.
+ */
+export function waitsForOperator(s: OwnerStateSnapshot, addressId: string | null): boolean {
+  const work = addressId ? s.table('agentWorkStates').get(addressId) : undefined;
+  if (work?.state !== 'waiting_user') return false;
+  const sessionId = s.addresses.get(work.addressId)?.currentSessionId;
+  const session = sessionId ? s.sessions.get(sessionId) : undefined;
+  return !!session && !session.endedAt && session.upstreamSessionId === work.nativeSessionId;
+}
 /** Missing observer evidence never authorizes termination of an interactive idle session. */
 export function supervisorCanMonitor(s: OwnerStateSnapshot, session: StateRow<'agentSessions'>) {
   if (!supervisorEnabled(s) || session.endedAt || session.closeRequestedAt) return false;
