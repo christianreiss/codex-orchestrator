@@ -75,10 +75,12 @@ type autoReceiver struct {
 	// immediateCoordination: the server offers coordination-only claims, so a
 	// busy spell takes further coordination immediateCoordinationEvery apart.
 	// immediateAt is its last insertion; consumedCheckAt paces the proof that
-	// the model was given it (immediate_coordination.go; connection goroutine).
+	// the model was given it, and unproven is the transcript as last read
+	// without one (immediate_coordination.go; connection goroutine).
 	immediateCoordination bool
 	immediateAt           time.Time
 	consumedCheckAt       time.Time
+	unproven              os.FileInfo
 	pace                  receiverPace
 }
 

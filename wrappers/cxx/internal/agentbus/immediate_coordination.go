@@ -76,15 +76,29 @@ func (r *autoReceiver) consumedInsertions(held []heldDelivery) map[string]bool {
 	r.mu.Lock()
 	queue := r.queue
 	r.mu.Unlock()
+	var path string
+	var userText func([]byte) string
 	switch q := queue.(type) {
 	case nil:
 		return seenInTranscript(claudeTranscriptPath(r.boundNativeID), held)
 	case *nativeQueue:
-		return consumedInRecords(q.rolloutPath(), held, codexUserText)
+		path, userText = q.rolloutPath(), codexUserText
 	case *grokQueue:
-		return consumedInRecords(grokUpdatesPath(r.boundNativeID), held, grokUserText)
+		path, userText = grokUpdatesPath(r.boundNativeID), grokUserText
 	}
-	return nil
+	// An idle session can hold an insertion its engine dropped with the
+	// interrupted turn. A transcript that proved nothing is read again only
+	// once it has changed.
+	info, err := os.Stat(path)
+	if err != nil || r.unproven != nil && os.SameFile(r.unproven, info) && r.unproven.Size() == info.Size() {
+		return nil
+	}
+	seen := consumedInRecords(path, held, userText)
+	r.unproven = nil
+	if len(seen) == 0 {
+		r.unproven = info
+	}
+	return seen
 }
 
 // consumedInRecords looks through the newest part of a native JSONL transcript
