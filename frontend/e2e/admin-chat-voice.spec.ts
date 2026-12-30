@@ -98,6 +98,22 @@ test("talking in a new chat creates it, shows what is heard and said, and ends i
   await expect.poll(() => tracks(page)).toEqual(["ended"]);
 });
 
+test("talking in a chat that is still loading takes the chat's own model", async ({ page }) => {
+  const { server, all } = await serve(page);
+  const own = { engine: "codex", model: "gpt-terra", effort: null } as const;
+  server.details[CHAT_ID]!.conversation.selection = own;
+  let arrive!: () => void;
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route(`**/admin/chat/conversations/${CHAT_ID}`, async (route) => { await held; await route.fallback(); });
+  await page.goto(`/admin/chat/${CHAT_ID}`);
+  await page.getByRole("button", { name: "Talk" }).click();
+  await expect(page.getByRole("region", { name: "Talk" })).toBeVisible();
+  await expect.poll(() => tracks(page)).toEqual(["live"]);
+  expect(all).toHaveLength(0);
+  arrive();
+  await expect.poll(() => all[0]?.sent[0]).toMatchObject({ type: "start", conversation_id: CHAT_ID, selection: own });
+});
+
 test("Interrupt drops the voice, a broken connection is said and tried again, Escape ends", async ({ page }) => {
   const { all } = await serve(page);
   await page.goto(`/admin/chat/${CHAT_ID}`);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installFixtures } from "./admin-fixtures";
-import { ANSWER_TEXT, CHAT_ID, DETAIL, STATUS, answerMessage, chatServer, conversation, sse, userMessage } from "./chat-fixtures";
+import { ANSWER_TEXT, CHAT_ID, DETAIL, STATUS, answerMessage, chatServer, conversation, sse, userMessage, type ChatServer } from "./chat-fixtures";
 
 const field = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const answers = (page: Page) => page.getByRole("article", { name: "Answer" });
@@ -32,6 +32,95 @@ test("sends a message, shows the answer as it arrives and reconnects where it wa
   expect(send.path).toBe(`/conversations/${create.body.id}/messages`);
   expect(send.body).toMatchObject({ parent_id: null, text: "Say hello", files: [], web_search: true, selection: STATUS.default });
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("iris.chat.draft")))).toEqual([]);
+});
+
+/** Holds or refuses the reading of the conversation until it is let through. */
+async function reading(page: Page, how: "slow" | "failed") {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  let through = false;
+  await page.route(`**/admin/chat/conversations/${CHAT_ID}`, async (route) => {
+    if (route.request().method() !== "GET" || through) return route.fallback();
+    if (how === "failed") return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", code: "unavailable", message: "The server is starting" }) });
+    await opened;
+    return route.fallback();
+  });
+  return () => { through = true; open(); };
+}
+const sends = (server: ChatServer) => server.calls.filter((c) => c.path.endsWith("/messages"));
+
+test("a message sent before the conversation is there waits and follows its newest message", async ({ page }) => {
+  // The conversation's own model, not the one a new chat would take.
+  const own = { engine: "codex", model: "gpt-terra", effort: null } as const;
+  const server = await chatServer(page, { details: { [CHAT_ID]: { ...DETAIL, conversation: conversation(CHAT_ID, "Nightly backups with systemd", { selection: own }) } } });
+  const arrive = await reading(page, "slow");
+  await page.goto(`/admin/chat/${CHAT_ID}`);
+  await field(page).fill("And every week?");
+  await field(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Sending…" })).toBeVisible();
+  await expect(field(page)).toHaveValue("And every week?");
+  expect(sends(server)).toEqual([]);
+  arrive();
+  await expect.poll(() => sends(server).length).toBe(1);
+  expect(sends(server)[0]!.body).toMatchObject({ parent_id: "m2", text: "And every week?", selection: own });
+  await expect(page.getByRole("article", { name: "You" })).toHaveText([/every night/, /And every week\?/]);
+  await expect(field(page)).toHaveValue("");
+});
+
+test("a message is not sent into a conversation that could not be read, and stays in the field", async ({ page }) => {
+  const server = await chatServer(page);
+  const recover = await reading(page, "failed");
+  await page.goto(`/admin/chat/${CHAT_ID}`);
+  await expect(page.getByText("Could not load this conversation")).toBeVisible();
+  await field(page).fill("And every week?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Not sent: The server is starting")).toBeVisible();
+  await expect(field(page)).toHaveValue("And every week?");
+  expect(sends(server)).toEqual([]);
+  recover();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect.poll(() => sends(server).map((c) => c.body.parent_id)).toEqual(["m2"]);
+  await expect(page.getByRole("article", { name: "You" })).toHaveCount(2);
+});
+
+test("a message follows what another device wrote while this page was not told", async ({ page }) => {
+  await page.clock.install();
+  const server = await chatServer(page);
+  await page.goto(`/admin/chat/${CHAT_ID}`);
+  await expect(answers(page)).toHaveCount(1);
+  server.details[CHAT_ID]!.messages.push(userMessage("m3", "m2", "From the phone"), final("m4", "m3", "An answer there."));
+  await page.clock.fastForward(60_000);
+  await field(page).fill("And every week?");
+  await field(page).press("Enter");
+  await expect.poll(() => sends(server).map((c) => c.body.parent_id)).toEqual(["m4"]);
+  await expect(page.getByRole("article", { name: "You" })).toHaveText([/every night/, /From the phone/, /And every week\?/]);
+});
+
+test("a message whose receipt was lost is not sent a second time", async ({ page }) => {
+  await page.clock.install();
+  const broken: string[] = [];
+  page.on("pageerror", (error) => broken.push(error.message));
+  const server = await chatServer(page);
+  const ids: string[] = [];
+  const stored = { message: userMessage("u-9", "m2", "And every week?"), answer: final("a-9", "u-9", "OnCalendar=weekly."), run: null };
+  // Like the server: the message is stored once, and its id gets the same receipt again.
+  await page.route(`**/admin/chat/conversations/${CHAT_ID}/messages`, async (route) => {
+    ids.push(route.request().postDataJSON().client_message_id);
+    if (ids.length > 1) return route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(stored) });
+    server.details[CHAT_ID]!.messages.push(stored.message, stored.answer);
+    return route.abort();
+  });
+  await page.goto(`/admin/chat/${CHAT_ID}`);
+  await expect(answers(page)).toHaveCount(1);
+  await field(page).fill("And every week?");
+  await field(page).press("Enter");
+  await expect(page.getByText(/^Not sent:/)).toBeVisible();
+  await page.clock.fastForward(60_000);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(field(page)).toHaveValue("");
+  expect(ids).toEqual([ids[0], ids[0]]);
+  await expect(page.getByRole("article", { name: "You" })).toHaveText([/every night/, /And every week\?/]);
+  expect(broken).toEqual([]);
 });
 
 test("stops an answer, keeps what was written and offers to try again", async ({ page }) => {
