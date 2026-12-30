@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
    * One engine as a settings page: whether it is on, what new sessions start with, its CLI version, its
-   * own options and, while it is off, its removal. A switched-off engine stays editable.
+   * own options, the folded "Expert" part and, while it is off, its removal. A switched-off engine stays
+   * editable.
    */
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { resolve } from "$app/paths";
   import { accountsQuery } from "#lib/api/accounts.ts";
@@ -16,6 +17,7 @@
   import ClaudeAutoCompactSection from "#lib/components/settings/ClaudeAutoCompactSection.svelte";
   import ClaudeFleetSettings from "#lib/components/settings/ClaudeFleetSettings.svelte";
   import CodexCompactionSection from "#lib/components/settings/CodexCompactionSection.svelte";
+  import { expertSummary } from "#lib/components/settings/config-edit.ts";
   import EngineDestroyPanel from "#lib/components/settings/EngineDestroyPanel.svelte";
   import EngineMasterSwitches from "#lib/components/settings/EngineMasterSwitches.svelte";
   import EngineVersionSection from "#lib/components/settings/EngineVersionSection.svelte";
@@ -27,6 +29,7 @@
   import { useFleetEngines } from "#lib/engines/fleet-engines.ts";
   import { authStore } from "#lib/stores/auth.ts";
   import { scrollToAnchor } from "#lib/utils/anchor.ts";
+  import ExpertSettings from "./ExpertSettings.svelte";
 
   let { engine }: { engine: Engine } = $props();
 
@@ -41,12 +44,24 @@
   const mine = $derived(accounts.data?.accounts?.filter((account) => account.engine === engine));
   const broken = $derived(mine?.filter((account) => needsAttention(account)).length ?? 0);
 
+  let expertOpen = $state(false);
   let nativeOpen = $state(false);
+  let nativeUnsaved = $state(false);
+  let profilesUnsaved = $state(false);
+  const expertFacts = $derived(!config.data ? undefined : config.data.validation_error ? "Needs correction" : expertSummary(engine, config.data.settings));
   function review() {
-    nativeOpen = true;
+    expertOpen = nativeOpen = true;
     scrollToAnchor(`${engine}-native-settings`);
   }
 </script>
+
+{#snippet expert(rows?: Snippet, unsaved = false)}
+  <ExpertSettings {engine} bind:open={expertOpen} summary={unsaved || nativeUnsaved || profilesUnsaved ? "Unsaved changes" : expertFacts}>
+    {@render rows?.()}
+    {#if engine === "codex"}<NativeSettingsEditor {engine} profiles bind:unsaved={profilesUnsaved} />{/if}
+    <NativeSettingsEditor {engine} bind:open={nativeOpen} bind:unsaved={nativeUnsaved} />
+  </ExpertSettings>
+{/snippet}
 
 <section id="{engine}-defaults" aria-label={label} class="scroll-mt-20 space-y-8">
   {#if config.data?.validation_error}
@@ -71,21 +86,23 @@
 
     <EngineVersionSection {engine} />
 
-    <SettingsGroup id="{engine}-advanced" title="{label} options">
-      {#if engine === "codex"}
+    {#if engine === "claude"}
+      <ClaudeFleetSettings {expert}>
+        <ClaudeAutoCompactSection />
+        <TogglePolicy id="claude-account-dialog" />
+        <TogglePolicy id="claude-own-memory" />
+        <TogglePolicy id="claude-feedback-survey" />
+      </ClaudeFleetSettings>
+    {:else if engine === "codex"}
+      <SettingsGroup id="codex-advanced" title="Codex options">
         <CdxSilentSection />
         <CodexCompactionSection />
-        <NativeSettingsEditor {engine} profiles />
-      {:else if engine === "claude"}
-        <div id="claude-client" class="scroll-mt-20 divide-y">
-          <ClaudeFleetSettings>
-            <ClaudeAutoCompactSection />
-            <TogglePolicy id="claude-account-dialog" />
-          </ClaudeFleetSettings>
-        </div>
-      {/if}
-      <NativeSettingsEditor {engine} bind:open={nativeOpen} />
-    </SettingsGroup>
+      </SettingsGroup>
+      {@render expert()}
+    {:else}
+      <!-- These two have no options of their own; the old address of that group leads here. -->
+      <div id="{engine}-advanced" class="scroll-mt-20">{@render expert()}</div>
+    {/if}
 
     {#if $fleet.known && $fleet.disabled.includes(engine)}<EngineDestroyPanel {engine} />{/if}
   </ReadGate>

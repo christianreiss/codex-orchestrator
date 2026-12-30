@@ -20,7 +20,8 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { mergeNativeSettings, nativeSettingsOf, parseNativeSettings, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes, settingsCount } from "./config-edit";
 
-  let { engine, profiles = false, open = $bindable(false) }: { engine: Engine; profiles?: boolean; open?: boolean } = $props();
+  /** `unsaved` tells the page that a draft is waiting here, for the line that folds this row away. */
+  let { engine, profiles = false, open = $bindable(false), unsaved = $bindable(false) }: { engine: Engine; profiles?: boolean; open?: boolean; unsaved?: boolean } = $props();
   const policy = modelPolicyQuery(untrack(() => engine));
   const currentModels = $derived(filterModelOptions(CODEX_MODELS, policy.data));
   const sectionId = $derived(`${engine}-${profiles ? "profile" : "native"}-settings`);
@@ -56,6 +57,7 @@
   const dirty = $derived(baseline !== null && (parsed.error
     ? draft !== JSON.stringify(readSettings(baseline.settings), null, 2)
     : !sameSettings(parsed.value, readSettings(baseline.settings))));
+  $effect(() => { unsaved = dirty; });
   const conflict = $derived(baseline !== null && query.data !== undefined
     && !sameSettings(readSettings(baseline.settings), readSettings(query.data.settings)) && dirty);
   const value = $derived.by(() => {

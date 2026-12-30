@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * What the fleet writes into Claude Code's settings.json: permission mode and rules, environment,
-   * hooks and status line, one row each with its own draft. A save changes only the values edited in
-   * that row and keeps everything else in the document, also what somebody else saved meanwhile.
+   * What the fleet writes into Claude Code's settings.json: permission mode and rules in the options
+   * everybody sees; environment, hooks, status line and the preview in the "Expert" part. One row each
+   * with its own draft. A save changes only the values edited in that row and keeps everything else in
+   * the document, also what somebody else saved meanwhile.
    */
   import { untrack, type Snippet } from "svelte";
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
@@ -12,7 +13,7 @@
   import KeyValueList, { type KeyValueRow } from "#lib/components/authoring/KeyValueList.svelte";
   import MdPreview from "#lib/components/authoring/MdPreview.svelte";
   import RepeatableList from "#lib/components/authoring/RepeatableList.svelte";
-  import { DraftGuard, EditorForm, ReadOnly, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
+  import { DraftGuard, EditorForm, ReadOnly, SettingsGroup, SettingsRow, StateBlock } from "#lib/components/page/index.ts";
   import { FormField } from "#lib/components/ui/form-field/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { SimpleSelect } from "#lib/components/ui/select/index.ts";
@@ -20,11 +21,12 @@
   import { authStore } from "#lib/stores/auth.ts";
   import { mergeFormSettings, sameSettings, hasAdvancedHooks } from "./config-edit";
 
-  /** `children`: rows that belong between these and the preview of the whole document. */
-  let { children }: { children?: Snippet } = $props();
+  /** `children`: more rows of the options. `expert`: draws the "Expert" part around the rows it is given, which hold a draft when `unsaved`. */
+  let { children, expert }: { children?: Snippet; expert: Snippet<[rows?: Snippet, unsaved?: boolean]> } = $props();
 
   type Part = "permissionMode" | "permissions" | "env" | "hooks" | "statusLine";
-  const PARTS: Part[] = ["permissionMode", "permissions", "env", "hooks", "statusLine"];
+  const EXPERT_PARTS: Part[] = ["env", "hooks", "statusLine"];
+  const PARTS: Part[] = ["permissionMode", "permissions", ...EXPERT_PARTS];
   const MODE_MEANING: Record<string, string> = {
     auto: "Tool calls run without asking, after a safety check in the background.",
     manual: "Claude asks before it uses a tool.",
@@ -179,26 +181,32 @@
   </FormField>
 {/snippet}
 
-{#if !$authStore.can("content.read")}
-  <StateBlock state="denied" message="No access to the Claude client settings" capability="content.read" />
-  {@render children?.()}
-{:else if !query.data}
-  <div class="px-4 py-1">
-    {#if query.isError}<StateBlock state="error" cause={query.error} message={`Could not load Claude settings: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" />
-    {:else}<StateBlock state="loading" rows={5} message="Loading Claude settings" />{/if}
-  </div>
-  {@render children?.()}
-{:else}
-  <DraftGuard dirty={PARTS.some(isDirty)} preserveOnSamePath />
-  {#if query.isError}<div class="px-4 py-3"><StateBlock state="stale" cause={query.error} message={`Could not refresh Claude settings: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" /></div>{/if}
-  {@render row("permissionMode", "claude-permission-mode", "Permission mode", modeName, modeFields, modeInfo)}
-  {@render row("permissions", "claude-permissions", "Permission rules", ruleCount, ruleFields, ruleInfo)}
+{#snippet expertRows()}
   {@render row("env", "claude-env", "Environment variables", variables ? `${variables} set` : "None", envFields)}
   {@render row("hooks", "claude-hooks", "Hooks", events ? `On ${events} ${events === 1 ? "event" : "events"}` : "None", hookFields, hookInfo, hasAdvancedHooks(stored.hooks))}
   {@render row("statusLine", "claude-status-line", "Status line", statusLine.length > 40 ? `${statusLine.slice(0, 39)}…` : statusLine || "None", statusFields)}
-  {@render children?.()}
-  <SettingsRow id="claude-settings-json" label="settings.json preview" value={query.data.revision ? `Revision ${query.data.revision}` : "Not saved yet"}>
+  <SettingsRow id="claude-settings-json" label="settings.json preview" value={query.data?.revision ? `Revision ${query.data.revision}` : "Not saved yet"}>
     <MdPreview json={preview} />
-    {#if query.data.sha256}<p class="break-all font-mono text-caption text-muted-foreground">SHA-256 {query.data.sha256}</p>{/if}
+    {#if query.data?.sha256}<p class="break-all font-mono text-caption text-muted-foreground">SHA-256 {query.data.sha256}</p>{/if}
   </SettingsRow>
-{/if}
+{/snippet}
+
+<DraftGuard dirty={PARTS.some(isDirty)} preserveOnSamePath />
+<SettingsGroup id="claude-advanced" title="Claude options">
+  <div id="claude-client" class="scroll-mt-20 divide-y">
+    {#if !$authStore.can("content.read")}
+      <StateBlock state="denied" message="No access to the Claude client settings" capability="content.read" />
+    {:else if !query.data}
+      <div class="px-4 py-1">
+        {#if query.isError}<StateBlock state="error" cause={query.error} message={`Could not load Claude settings: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" />
+        {:else}<StateBlock state="loading" rows={2} message="Loading Claude settings" />{/if}
+      </div>
+    {:else}
+      {#if query.isError}<div class="px-4 py-3"><StateBlock state="stale" cause={query.error} message={`Could not refresh Claude settings: ${query.error.message}`} onRetry={() => void query.refetch()} retryLabel="Retry Claude settings" /></div>{/if}
+      {@render row("permissionMode", "claude-permission-mode", "Permission mode", modeName, modeFields, modeInfo)}
+      {@render row("permissions", "claude-permissions", "Permission rules", ruleCount, ruleFields, ruleInfo)}
+    {/if}
+    {@render children?.()}
+  </div>
+</SettingsGroup>
+{@render expert(query.data ? expertRows : undefined, EXPERT_PARTS.some(isDirty))}

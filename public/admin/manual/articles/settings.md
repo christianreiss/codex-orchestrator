@@ -106,22 +106,40 @@ A pin is set with `POST /admin/codex-version`, `POST /admin/claude/version`, `PO
 |---|---|---|
 | **Silent start** | `cdx` shows no start screen and prints only errors. Takes effect once a host has fetched its next configuration. | `GET/POST /admin/cdx-silent` |
 | **Async compaction** | Codex shortens a long conversation in the background. | `POST /admin/config/store` |
+
+### Codex under Expert
+
+**Expert** at the end of the page is folded; its line says what is set in there.
+
+| Row | What it does | API |
+|---|---|---|
 | **Profiles** | Named sets of settings, started with `cdx <name>`. | `POST /admin/config/store` |
 | **Native settings** | Any other `config.toml` value, as JSON. | `GET /admin/config`, `POST /admin/config/render`, `POST /admin/config/store` |
 
 ### Claude options
 
-These rows make up the part of `settings.json` that Claude hosts receive. The wrapper merges only the fleet's own keys into each user's file and leaves everything else alone. Every row saves by itself; the fleet's model and effort are kept, and a change somebody else stored meanwhile is reported instead of overwritten. API: `GET /admin/claude/config`, `POST /admin/claude/config/store`.
+These rows and the ones under Expert make up the part of `settings.json` that Claude hosts receive. The wrapper merges only the fleet's own keys into each user's file and leaves everything else alone. Every row saves by itself; the fleet's model and effort are kept, and a change somebody else stored meanwhile is reported instead of overwritten. API: `GET /admin/claude/config`, `POST /admin/claude/config/store`.
 
 | Row | What it does |
 |---|---|
 | **Permission mode** | The mode new sessions start in (`permissions.defaultMode`). The default is *Auto*: Claude approves tool calls by itself on every managed host until you choose another mode. |
 | **Permission rules** | Calls that are allowed, asked about or denied. |
+| **Auto-compact** | When Claude Code shortens a conversation: *Auto*, *Per model* or *Up to the user* (`GET/POST /admin/claude-auto-compact`). |
+| **Account moves without asking** | Sessions go on when the fleet moves a host to another Claude account; the conversation so far is then sent with the new account. Off: Claude Code asks on every move, and an unattended resume stops (`GET/POST /admin/claude-account-dialog`). |
+| **Claude's own memory** | Claude keeps notes of its own on each host, beside the fleet's memory. Off: it writes none and no longer sees the ones it has; the files stay (`GET/POST /admin/claude-own-memory`). |
+| **Feedback questions from Claude** | Off by default: Claude Code does not ask how the session went, nor whether Anthropic may look at the transcript, also not after it has shortened a conversation (`GET/POST /admin/claude-feedback-survey`). |
+
+Both reach a host with its next sync and count from the next start of Claude. A repository's own settings can still decide otherwise.
+
+### Claude under Expert
+
+**Expert** at the end of the page is folded; its line says what is set in there.
+
+| Row | What it does |
+|---|---|
 | **Environment variables** | Variables for every Claude session (`env`). |
 | **Hooks** | Commands Claude Code runs at certain moments, for example before it uses a tool. |
 | **Status line** | A command of your own. It replaces the fleet's `cxx claude-quota-statusline`, which is what reports Claude usage from the hosts. |
-| **Auto-compact** | When Claude Code shortens a conversation: *Auto*, *Per model* or *Up to the user* (`GET/POST /admin/claude-auto-compact`). |
-| **Account moves without asking** | Sessions go on when the fleet moves a host to another Claude account; the conversation so far is then sent with the new account. Off: Claude Code asks on every move, and an unattended resume stops (`GET/POST /admin/claude-account-dialog`). |
 | **settings.json preview** | The result, read-only. |
 | **Native settings** | Any other `settings.json` value, as JSON. |
 
@@ -129,7 +147,7 @@ Claude Code's own advisor (`advisorModel`) is off fleet-wide: every sync removes
 
 ### Grok and Kimi Code options
 
-Both have **Native settings** for any other value of their `config.toml` (`GET /admin/grok/config`, `GET /admin/kimi/config`). Codex lanes and profiles and the Claude client settings do not exist for them.
+Both have **Native settings** under **Expert** for any other value of their `config.toml` (`GET /admin/grok/config`, `GET /admin/kimi/config`). Codex lanes and profiles and the Claude client settings do not exist for them.
 
 ### Remove an engine from every host
 

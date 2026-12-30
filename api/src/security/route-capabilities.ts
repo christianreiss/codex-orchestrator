@@ -405,6 +405,10 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/claude-auto-compact': cap('settings.manage'),
   'GET /admin/claude-account-dialog': cap('settings.read'),
   'POST /admin/claude-account-dialog': cap('settings.manage'),
+  'GET /admin/claude-own-memory': cap('settings.read'),
+  'POST /admin/claude-own-memory': cap('settings.manage'),
+  'GET /admin/claude-feedback-survey': cap('settings.read'),
+  'POST /admin/claude-feedback-survey': cap('settings.manage'),
   // The posture itself, and the dry-run record of what `strict` would refuse.
   // Not `settings.*`: compatibility mode grants those to every role, and a
   // posture every account can change — including changing it back — is not a

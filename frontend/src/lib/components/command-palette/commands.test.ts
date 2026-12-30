@@ -331,7 +331,7 @@ describe("engine settings are searchable", () => {
 
   it("targets ids that exist in the page source", () => {
     const source = readSvelte(componentsDir);
-    for (const id of ["codex-async-compaction", "cdx-silent", "claude-client"]) {
+    for (const id of ["codex-async-compaction", "cdx-silent", "claude-client", "claude-own-memory", "claude-feedback-survey"]) {
       assert.ok(source.includes(`id="${id}"`), `no element with id="${id}"`);
     }
     assert.ok(readFileSync(enginesPage, "utf8").includes('id="engine-state"'));
@@ -433,7 +433,9 @@ describe("listCommands", () => {
   });
 
   it("finds words that stand in different parts of a row, and a piece of a word", () => {
-    assert.deepEqual(rows("claude permissions"), ["Claude client settings"]);
+    assert.deepEqual(rows("claude permissions"), ["Claude options"]);
+    assert.equal(rows("survey")[0], "Feedback questions from Claude");
+    assert.equal(rows("auto memory")[0], "Claude's own memory");
     assert.deepEqual(rows("oauth"), ["Connectors"]);
     assert.equal(rows("ssagi")[0], "Messaging");
   });

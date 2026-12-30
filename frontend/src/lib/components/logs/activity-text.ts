@@ -43,6 +43,8 @@ const SWITCHES: Record<string, readonly [name: string, href: string, field: stri
   "admin.model_tier_check": ["Model check against the task", "/settings#model-tier-check", "enabled"],
   "admin.subagent_model_selection": ["Model choice for delegated work", "/settings#subagent-model-selection", "enabled"],
   "admin.claude_account_dialog": ["Claude account moves without asking", "/engines#claude-account-dialog", "enabled"],
+  "admin.claude_own_memory": ["Claude's own memory", "/engines#claude-own-memory", "enabled"],
+  "admin.claude_feedback_survey": ["Feedback questions from Claude", "/engines#claude-feedback-survey", "enabled"],
   "admin.wrapper_rollout_enabled": ["Staged releases", "/settings#wrapper-rollout", "enabled"],
   "admin.guidance_messaging_inline": ["Full messaging rules for agents", "/library/agent-rules", "inline"],
   "admin.guidance_claims_inline": ["Full claim rules for agents", "/library/agent-rules", "inline"],

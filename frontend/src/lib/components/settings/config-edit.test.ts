@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 const modulePath = "./config-edit.ts";
-const { parseNativeSettings, mergeNativeSettings, mergeFormSettings, hasAdvancedHooks, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes, settingsCount } = await import(modulePath) as typeof import("./config-edit");
+const { parseNativeSettings, mergeNativeSettings, mergeFormSettings, hasAdvancedHooks, sameSettings, editableProfilesOf, parseNativeProfiles, mergeNativeProfiles, kimiPoolNotes, settingsCount, expertSummary } = await import(modulePath) as typeof import("./config-edit");
 
 describe("Codex profile editing", () => {
   it("creates, edits and removes profiles without touching root or unrelated legacy fields", () => {
@@ -21,6 +21,18 @@ describe("Codex profile editing", () => {
   });
   it("rejects invalid names, duplicate names and misplaced fields", () => {
     for (const value of ['{}', '[{"name":"../bad"}]', '[{"name":"ok"},{"name":"ok"}]', '[{"name":"ok","hooks":{}}]', '[{"name":"ok","native_settings":[]}]']) assert.throws(() => parseNativeProfiles(value));
+  });
+});
+
+describe("the folded Expert part", () => {
+  it("says what is set in there, for the rows the engine has", () => {
+    const settings = { model: "x", env: { A: "1", B: "2" }, hooks: { Stop: [] }, statusLine: { type: "command", command: "x" }, profiles: [{ name: "review" }], native_settings: { language: "en" } };
+    assert.equal(expertSummary("claude", settings), "2 variables, hooks, status line, 1 native setting");
+    assert.equal(expertSummary("codex", settings), "1 profile, 1 native setting");
+    assert.equal(expertSummary("grok", settings), "1 native setting");
+  });
+  it("says so when nothing is set", () => {
+    for (const settings of [null, undefined, {}, { native_settings: {}, env: {}, hooks: {}, statusLine: {} }]) assert.equal(expertSummary("claude", settings), "Nothing set");
   });
 });
 

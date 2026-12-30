@@ -4,6 +4,7 @@ import type { ModelPolicy } from '../model-policy.js';
 import type { NormalizedSettings } from '../config-normalizer.js';
 import type { ResponseVerbosityLevel } from '../agent-response-style.js';
 import type { SecurityLevels } from '../agent-security-levels.js';
+import type { ClaudeSessionSwitches } from '../claude-session-switches.js';
 
 export interface HostRenderOptions {
   settings: unknown;
@@ -21,6 +22,8 @@ export interface HostRenderOptions {
   securityLevels?: SecurityLevels | null;
   /** Fleet response-verbosity level (Claude only). 0/omitted leaves `outputStyle` untouched. */
   responseVerbosityLevel?: ResponseVerbosityLevel;
+  /** Fleet switches for Claude's own memory and its feedback questions (Claude only). Omitted sends neither. */
+  claudeSwitches?: ClaudeSessionSwitches;
 }
 
 /** A Codex profile shipped as its own `<name>.config.toml`. */

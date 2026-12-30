@@ -609,6 +609,36 @@ export function claudeAccountDialogMutation(opts: MutationOpts<ApiKeysInChatValu
   return toggleMutation(claudeAccountDialogQueryKey, "/admin/claude-account-dialog", "enabled", opts);
 }
 
+/* ─────────── Claude's own memory and its feedback questions ─────────── */
+
+/** `enabled`: Claude keeps notes of its own on the hosts, beside the fleet's memory. */
+export const claudeOwnMemoryQueryKey = ["settings", "claude-own-memory"] as const;
+
+export function claudeOwnMemoryQuery() {
+  return createQuery<ApiKeysInChatValue>(() => ({
+    queryKey: claudeOwnMemoryQueryKey,
+    queryFn: () => api.get<ApiKeysInChatValue>("/admin/claude-own-memory"),
+  }));
+}
+
+export function claudeOwnMemoryMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
+  return toggleMutation(claudeOwnMemoryQueryKey, "/admin/claude-own-memory", "enabled", opts);
+}
+
+/** `enabled`: Claude Code asks how a session went and whether Anthropic may look at it. */
+export const claudeFeedbackSurveyQueryKey = ["settings", "claude-feedback-survey"] as const;
+
+export function claudeFeedbackSurveyQuery() {
+  return createQuery<ApiKeysInChatValue>(() => ({
+    queryKey: claudeFeedbackSurveyQueryKey,
+    queryFn: () => api.get<ApiKeysInChatValue>("/admin/claude-feedback-survey"),
+  }));
+}
+
+export function claudeFeedbackSurveyMutation(opts: MutationOpts<ApiKeysInChatValue, boolean> = {}) {
+  return toggleMutation(claudeFeedbackSurveyQueryKey, "/admin/claude-feedback-survey", "enabled", opts);
+}
+
 /* ─────────────────────── Claude auto-compact ─────────────────────── */
 
 export type ClaudeAutoCompactWindow = "auto" | number;

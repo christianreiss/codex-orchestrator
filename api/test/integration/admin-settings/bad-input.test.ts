@@ -33,6 +33,8 @@ const BAD: Array<{ method: 'POST' | 'PUT'; url: string; payload: unknown; param:
   { method: 'POST', url: '/admin/auto-update', payload: { enabled: 'x' }, param: 'enabled' },
   { method: 'POST', url: '/admin/insecure-approval', payload: { enabled: 'x' }, param: 'enabled' },
   { method: 'POST', url: '/admin/claude-account-dialog', payload: { enabled: 'yes' }, param: 'enabled' },
+  { method: 'POST', url: '/admin/claude-own-memory', payload: { enabled: 'yes' }, param: 'enabled' },
+  { method: 'POST', url: '/admin/claude-feedback-survey', payload: {}, param: 'enabled' },
   { method: 'PUT', url: '/admin/model-policy/codex', payload: { latest_only: 'x' }, param: 'latest_only' },
   { method: 'POST', url: '/admin/codex-version', payload: { selection: 5 }, param: 'selection' },
   { method: 'POST', url: '/admin/claude/version', payload: { selection: 5 }, param: 'selection' },

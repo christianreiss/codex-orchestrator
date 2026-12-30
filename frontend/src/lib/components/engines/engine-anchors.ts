@@ -14,6 +14,14 @@ export function tabEngineForHash(hash: string): Engine | null {
   return (ENGINE_ANCHOR.exec(id)?.[1] as Engine | undefined) ?? null;
 }
 
+/** Rows inside the folded "Expert" part of an engine's page. */
+const EXPERT_ANCHOR = /^(?:(?:codex|claude|grok|kimi)-(?:expert|native-settings)|codex-profile-settings|(?:grok|kimi)-advanced|claude-(?:env|hooks|status-line|settings-json))$/;
+
+/** Whether `#hash` names a row of the "Expert" part, which then has to be open. */
+export function isExpertAnchor(hash: string): boolean {
+  return EXPERT_ANCHOR.test(hash.replace(/^#/, ""));
+}
+
 /** Sections that used to live on /engines and moved; the hash keeps its name on the new page. */
 const MOVED_ANCHORS: Record<string, string> = {
   "quota-enforcement": "/limits",

@@ -107,7 +107,7 @@ Everything is exported from [components/page](frontend/src/lib/components/page/i
 | rows that belong together | `Panel`; settings: `SettingsGroup` + `SettingsRow`; plain list: `RowList` + `ListRow`; comparison: `DataTable` |
 | one setting | `SettingsRow`: `value` says what is set, its content is the editor that opens in place (`expandable` when the row also has a switch), `engine` puts the logo in front. Saves at once: `Switch` or `SimpleSelect` in the row; such a select reads like the other values, without a frame |
 | fields with Save and Undo | `EditorForm` around `FormField`s |
-| the rare rest of a form | `MoreOptions` |
+| the rare rest of a form, or of a settings page (**Expert** on Engines) | `MoreOptions` |
 | one thing to know or do above the content | `Notice`; one at a time |
 | names and values | `Facts` + `Fact` |
 | loading, failed, stale, denied, empty, no match, disabled | `StateBlock`, never an own text |
@@ -172,6 +172,8 @@ Everything is exported from [components/page](frontend/src/lib/components/page/i
 **Accounts and quota.** "Near quota" is 80 %. A bar is pine while another account of the engine has room, amber or red only when none has. A sign-in is a problem only after a check or renewal failed: then it is red in its row and its sheet and counts in the amber sentence under the title. One that is being checked is plain text.
 
 **API keys.** The page says API and "Answered by", never frontend or backend, and says what a choice costs. A warning appears only when requests get no answer or not the intended one. A key whose requests the server refused stands first in red, with when and why, until one is answered again; the Overview lists it. Keys agents ask for stand above the list and vanish when none waits; allowing opens the key as asked for, and who answers it waits under More options.
+
+**Engines.** What an operator decides is a switch or a choice in the options of the engine. What belongs to the configuration file of its CLI (native settings, profiles, environment, hooks, status line, preview) stands folded under Expert, the last part before the removal; the closed line says what is set in there. A value people ask for moves out of the JSON into a row of its own.
 
 **Library and agent rules.** The document first; modules, versions and options beside it.
 

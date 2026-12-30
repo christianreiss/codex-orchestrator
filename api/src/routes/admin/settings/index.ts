@@ -20,6 +20,12 @@ import { AUTO_UPDATE_ENABLED_KEY, LAUNCH_PICKER_ENABLED_KEY, SettingsService } f
 import { CLAUDE_AUTO_COMPACT_KEY, loadClaudeAutoCompact, parseClaudeAutoCompact } from '../../../services/claude-auto-compact.js';
 import { CLAUDE_SKIP_ACCOUNT_DIALOG_KEY, loadClaudeSkipAccountDialog } from '../../../services/claude-account-dialog.js';
 import {
+  CLAUDE_FEEDBACK_SURVEY_KEY,
+  CLAUDE_OWN_MEMORY_KEY,
+  loadClaudeFeedbackSurvey,
+  loadClaudeOwnMemory,
+} from '../../../services/claude-session-switches.js';
+import {
   ClientVersionsService,
   coerceCodexVersionToMinimum,
   GROK_MIN_CLIENT_VERSION,
@@ -428,6 +434,26 @@ export async function registerAdminSettingsRoutes(
     await recordLog(ctx, 'admin.claude_account_dialog', { enabled });
     return ok({ enabled });
   });
+
+  // ── claude-own-memory, claude-feedback-survey ─────────────────────────────
+  // enabled: Claude keeps its own notes / asks for feedback; off reaches the hosts in settings.json.
+  const storeClaudeSwitch = async (body: unknown, key: string, audit: string) => {
+    const { enabled } = parseZod(
+      bodyOf({ enabled: checked('enabled must be a boolean', (value) => (typeof value === 'boolean' ? value : null)) }),
+      body,
+    );
+    await settings.set(key, enabled ? '1' : '0');
+    await recordLog(ctx, audit, { enabled });
+    return ok({ enabled });
+  };
+  app.get('/admin/claude-own-memory', { preHandler: app.requireAdmin }, async () =>
+    ok({ enabled: await loadClaudeOwnMemory(settings) }));
+  app.post('/admin/claude-own-memory', { preHandler: app.requireAdmin }, async (req) =>
+    storeClaudeSwitch(req.body, CLAUDE_OWN_MEMORY_KEY, 'admin.claude_own_memory'));
+  app.get('/admin/claude-feedback-survey', { preHandler: app.requireAdmin }, async () =>
+    ok({ enabled: await loadClaudeFeedbackSurvey(settings) }));
+  app.post('/admin/claude-feedback-survey', { preHandler: app.requireAdmin }, async (req) =>
+    storeClaudeSwitch(req.body, CLAUDE_FEEDBACK_SURVEY_KEY, 'admin.claude_feedback_survey'));
 
   app.get<{ Params: { engine: string } }>('/admin/model-policy/:engine', { preHandler: app.requireAdmin }, async (req) =>
     ok(await readModelPolicy(ctx.db, requireEngine(req.params.engine))));

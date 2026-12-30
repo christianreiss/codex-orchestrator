@@ -145,6 +145,8 @@ GET /admin/chatty/starters
 GET /admin/chatty/status
 GET /admin/claude-account-dialog
 GET /admin/claude-auto-compact
+GET /admin/claude-feedback-survey
+GET /admin/claude-own-memory
 GET /admin/claude/:kind
 GET /admin/claude/:kind/:slug
 GET /admin/claude/config
@@ -465,6 +467,8 @@ HEAD /admin/chatty/starters
 HEAD /admin/chatty/status
 HEAD /admin/claude-account-dialog
 HEAD /admin/claude-auto-compact
+HEAD /admin/claude-feedback-survey
+HEAD /admin/claude-own-memory
 HEAD /admin/claude/:kind
 HEAD /admin/claude/:kind/:slug
 HEAD /admin/claude/config
@@ -839,6 +843,8 @@ POST /admin/chatty/runs/:id/answer
 POST /admin/chatty/runs/:id/cancel
 POST /admin/claude-account-dialog
 POST /admin/claude-auto-compact
+POST /admin/claude-feedback-survey
+POST /admin/claude-own-memory
 POST /admin/claude/:kind/store
 POST /admin/claude/config/render
 POST /admin/claude/config/store

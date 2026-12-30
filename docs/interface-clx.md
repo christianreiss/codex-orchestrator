@@ -3373,12 +3373,34 @@ against a local mock API, with `--print` and in a terminal session: without the 
 same effect. A project's `.claude/settings.json` and `--settings` each beat the user's file in both
 directions, so a repository can switch the memory on again.
 
-The fleet sends no value, because `false` also stops loading the notes a user already has. An
-operator sets it for the whole fleet under **Engines → Claude → Native settings** as
-`{"autoMemoryEnabled": false}`. It is then an owned path like every other native setting: clx
-merges it into each user's `~/.claude/settings.json`, and removes it on the next sync after the
-operator removes it. The console has no such value for one host or one user. As long as the fleet does
-not set the key, a user's own `autoMemoryEnabled` is left alone.
+The switch is **Engines → Claude → Claude's own memory** (`GET|POST /admin/claude-own-memory`,
+`versions` row `claude_own_memory`, `api/src/services/claude-session-switches.ts`). It is on unless
+somebody turns it off, because `false` also stops loading the notes a user already has. Off, the
+rendered `settings.json` carries `autoMemoryEnabled: false` as an owned path: clx merges it into each
+user's `~/.claude/settings.json` and removes it with the next sync after the switch is back on. On,
+the fleet sends nothing and a user's own `autoMemoryEnabled` is left alone. There is no such value for
+one host or one user. Until 2026-12-30 it was a native setting; migration 0244 took a stored `false`
+over, new input with the key in `native_settings` is refused with the name of the switch.
+
+### Claude's feedback questions
+
+Claude Code asks now and then "How is Claude doing this session?", with a variant right after a
+conversation was compacted, and may follow up with "Can Anthropic look at your session transcript to
+help us improve Claude Code?" ([session quality surveys](https://code.claude.com/docs/en/data-usage)).
+The rating alone sends no conversation; the transcript is uploaded only after a yes.
+
+**Engines → Claude → Feedback questions from Claude** (`GET|POST /admin/claude-feedback-survey`,
+`versions` row `claude_feedback_survey`) decides for the fleet and is off by default. Off, the rendered
+`settings.json` carries `env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY = "1"`, Claude Code's documented
+switch, as an owned path of its own; other variables of the user stay. It wins over the same name under
+Environment variables. On, the fleet sends nothing.
+
+What is known: the documentation says that the variable disables the surveys. In the readable code of
+2.1.110 both the session survey and the one after compacting check it; `feedbackSurveyRate` is read only
+by the first, so it is not enough. 2.1.358 ships no readable code, and because the question appears at
+random its absence was not measured there. `DISABLE_TELEMETRY` and
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` would silence it too but also take away feature flags and
+Remote Control, so the fleet does not use them.
 
 The additive bootstrap contract, marker ownership, cleanup and failure behavior are
 documented in [interface-api.md](interface-api.md#native-memory-reminders).

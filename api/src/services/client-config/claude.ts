@@ -7,6 +7,7 @@ import { claudeSettingsFastModeDeprecated } from '../claude-fast-mode.js';
 import { claudeSupportsLegacyUserEffort } from '../claude-effort.js';
 import { claudeCanonicalModelId } from '../claude-models.js';
 import { claudeNativeOwnedPaths, normalizeClaudeNativeSettings } from '../claude-native-settings.js';
+import { applyClaudeSessionSwitches } from '../claude-session-switches.js';
 import {
   DEFAULT_CLAUDE_PERMISSION_MODE,
   normalizeSettings,
@@ -408,6 +409,7 @@ export function renderClaudeSettingsPartialForHost(opts: HostRenderOptions): {
     partial['outputStyle'] = outputStyleName;
     owned_paths.push('outputStyle');
   }
+  if (opts.claudeSwitches) applyClaudeSessionSwitches({ partial, owned_paths }, opts.claudeSwitches);
   // Fleet default: Claude Code hands its own computed rate-limit reading
   // (Pro/Max 5-hour + 7-day quota) to whatever statusLine command is
   // configured, on every render. Capturing and reporting that is how this

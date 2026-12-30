@@ -14,19 +14,10 @@ const normalize = (native: Record<string, unknown>, structured: Record<string, u
   normalizeSettings({ native_settings: native, ...structured }, { applyCodexDefaults: false, engine: 'claude' });
 
 describe('Claude native user settings', () => {
-  // Feedback 6973891d: switching Claude's file memory off also stops loading the notes that exist, so
-  // it stays the operator's choice (Engines -> Claude -> Native settings); the fleet sends no default.
-  it('leaves autoMemoryEnabled to the user until the operator sets it for the fleet', () => {
-    const forHost = (native: Record<string, unknown>) => renderClaudeSettingsPartialForHost({
-      host: { claudeClientVersion: '2.1.358', claudeWrapperVersion: '1.1.26' } as never,
-      settings: normalize(native), baseUrl: null, apiKey: null,
-    });
-    const unset = forHost({});
-    expect(unset.partial).not.toHaveProperty('autoMemoryEnabled');
-    expect(unset.owned_paths).not.toContain('autoMemoryEnabled');
-    const off = forHost({ autoMemoryEnabled: false });
-    expect(off.partial).toMatchObject({ autoMemoryEnabled: false });
-    expect(off.owned_paths).toContain('autoMemoryEnabled');
+  // It has a switch of its own (claude-session-switches.ts); a document stored before that still renders.
+  it('refuses autoMemoryEnabled in new input and drops a stored one', () => {
+    expect(() => normalizeClaudeNativeSettings({ autoMemoryEnabled: false })).toThrow(/Use the switch Claude's own memory/);
+    expect(normalize({ autoMemoryEnabled: false, language: 'german' }).native_settings).toEqual({ language: 'german' });
   });
 
   it.each([false, true])('preserves denyInsteadOfPrompting=%s without owning permission siblings', denyInsteadOfPrompting => {

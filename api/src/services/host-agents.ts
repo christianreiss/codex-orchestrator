@@ -1,6 +1,7 @@
 import { hostHoldsPlanRole, plansEnabled } from './plans/module.js';
 import { versionCompare } from './wrapper-bin-registry.js';
 import { speechInputPolicy } from './speech-input.js';
+import { loadClaudeSessionSwitches } from './claude-session-switches.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { servedAgentDocument } from '../control-plane/state/agent-documents.js';
 import { appendHostAgentsExtra } from './host-agents-extra.js';
@@ -451,6 +452,7 @@ export class HostAgentsService {
       agentMessagingEnabled,
       securityLevels: await this.resolvePosture(host),
       responseVerbosityLevel: await this.resolveResponseVerbosity(),
+      claudeSwitches: await loadClaudeSessionSwitches(this.settings),
     });
     // Project only on versions with the voice object; do not raise the native-settings floor.
     if (host.claudeClientVersion && versionCompare(host.claudeClientVersion, '2.1.92') >= 0) {

@@ -76,7 +76,7 @@ test("a failed auto-compact load names what failed and retries in place", async 
     if (route.request().method() !== "GET" || !fail) return route.fallback();
     return route.fulfill({ status: 500, json: { status: "error", message: "boom" } });
   });
-  // #claude-client opens the Claude tab and its advanced settings, where auto-compact lives.
+  // #claude-client opens the Claude tab at its options, where auto-compact lives.
   await page.goto("/admin/engines?engine=claude#claude-client");
   const section = page.locator("#claude-auto-compact");
   await expect(section.getByRole("alert")).toContainText("Could not load the auto-compact setting.");

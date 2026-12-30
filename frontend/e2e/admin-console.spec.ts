@@ -1928,9 +1928,12 @@ test("Claude client settings are rows that show their value and open their edito
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/engines#claude-client");
   await expect(page.getByRole("heading", { name: "Engines", level: 1 })).toBeVisible();
-  const client = page.locator("#claude-client");
+  // Permissions stand in the options; what belongs to the file itself is folded into "Expert" at the end.
+  const options = page.locator("#claude-client"), client = page.locator("#claude-expert");
+  for (const name of ["Permission mode", "Permission rules"]) await expect(options.getByRole("button", { name, exact: true })).toHaveAttribute("aria-expanded", "false");
+  await client.getByRole("button", { name: /^Expert/ }).click();
   const row = (name: string) => client.getByRole("button", { name, exact: true });
-  for (const name of ["Permission mode", "Permission rules", "Environment variables", "Hooks", "Status line", "settings.json preview"]) {
+  for (const name of ["Environment variables", "Hooks", "Status line", "settings.json preview"]) {
     await expect(row(name)).toHaveAttribute("aria-expanded", "false");
   }
   // Closed, a row says what is stored; its editor is only there once it is open.
@@ -1945,6 +1948,7 @@ test("Claude client settings are rows that show their value and open their edito
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
+  await client.getByRole("button", { name: /^Expert/ }).click();
   await row("Environment variables").click();
   await expect(client.getByRole("textbox", { name: "Name" })).toHaveValue("OPERATIONS_MODE");
   await expect(client.getByRole("button", { name: "Save", exact: true })).toBeVisible();
@@ -2920,7 +2924,8 @@ test("engine deep links open the owning tab and row and scroll to the anchor", a
   await expect(page.locator("#claude-status-line")).toBeInViewport();
   await page.goto("/admin/engines?engine=grok");
   await expect(page.getByRole("tab", { name: "Grok" })).toHaveAttribute("aria-selected", "true");
-  // The old address of an engine's collapsed Advanced block is the group of its options now.
+  // The old address of an engine's collapsed Advanced block is the group of its options now, or
+  // the "Expert" part of an engine that has no other.
   await page.goto("/admin/engines#kimi-advanced");
   await expect(page.getByRole("tab", { name: "Kimi Code" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#kimi-advanced")).toBeInViewport();

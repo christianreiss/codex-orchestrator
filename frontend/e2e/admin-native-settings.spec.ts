@@ -21,13 +21,21 @@ async function openRow(row: Locator, name: string) {
   if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
   await expect(button).toHaveAttribute("aria-expanded", "true");
 }
+/** Unfolds the "Expert" part at the end of an engine's page. */
+async function openExpert(page: Page, engine: Engine) {
+  const button = page.locator(`#${engine}-expert`).getByRole("button", { name: /^Expert/ });
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+}
 /**
- * The native settings are the last row of an engine's options.
+ * The native settings are the last row of an engine's "Expert" part.
  * Opens each listed engine's editor and leaves the first one's tab selected.
  */
 async function openNative(page: Page, engines: Engine[] = ["codex"]) {
   for (const engine of [...engines.slice(1), engines[0]!]) {
     await selectEngine(page, engine);
+    await openExpert(page, engine);
     await openRow(page.locator(`#${engine}-native-settings`), "Native settings");
   }
 }
@@ -384,7 +392,7 @@ test("Claude form preserves richer hooks and native settings while saving a chan
   await openRow(page.locator("#claude-hooks"), "Hooks");
   await expect(page.locator("#claude-hooks")).toContainText("These hooks contain additional types or options");
   await expect(page.locator("#claude-hooks").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
-  const form = page.locator("#claude-client #claude-status-line");
+  const form = page.locator("#claude-status-line");
   await openRow(form, "Status line");
   await form.getByLabel("Command", { exact: true }).fill("new-status");
   shared.configs.claude.settings.model = "newer-model";
@@ -394,6 +402,45 @@ test("Claude form preserves richer hooks and native settings while saving a chan
   await expect.poll(() => shared.writes.length).toBe(1);
   expect(shared.configs.claude.settings).toMatchObject({ model: "newer-model", native_settings: { language: "fr" }, statusLine: { command: "new-status", padding: 2 }, hooks: { Stop: [{ hooks: [{ type: "http", url: "https://example.test/hook" }] }] } });
   expect(shared.writes[0].body.expected_revision).toBe("3");
+});
+
+test("the Expert part is folded, says what is in it and keeps a draft while folded", async ({ page }) => {
+  const shared = state(); await fixture(page, shared); await page.goto("/admin/engines?engine=claude");
+  const expert = page.locator("#claude-expert"), fold = expert.getByRole("button", { name: /^Expert/ });
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await expect(fold).toContainText("hooks, status line, 1 native setting");
+  for (const id of ["claude-env", "claude-hooks", "claude-status-line", "claude-settings-json", "claude-native-settings"]) await expect(page.locator(`#${id}`)).toBeHidden();
+  await expect(page.locator("#claude-client").getByRole("button", { name: "Permission mode", exact: true })).toBeVisible();
+  await openNative(page, ["claude"]);
+  const editor = page.locator("#claude-native-settings").getByRole("textbox");
+  await editor.fill('{"language":"de"}');
+  await fold.click();
+  await expect(editor).toBeHidden();
+  await expect(fold).toContainText("Unsaved changes");
+  await fold.click();
+  await expect(editor).toHaveValue('{"language":"de"}');
+  expect(shared.writes).toEqual([]);
+});
+
+test("Claude's memory and its questions are switches that save at once", async ({ page }) => {
+  const stored: Record<string, boolean> = { "claude-own-memory": true, "claude-feedback-survey": false };
+  const writes: [string, unknown][] = [];
+  await installFixtures(page, (path, body) => {
+    const id = path.replace("/admin/", "");
+    if (!Object.hasOwn(stored, id)) return undefined;
+    if (body) { writes.push([id, body]); stored[id] = (body as { enabled: boolean }).enabled; }
+    return { enabled: stored[id] };
+  });
+  await page.goto("/admin/engines#claude-own-memory");
+  const memory = page.getByRole("switch", { name: "Claude's own memory" }), questions = page.getByRole("switch", { name: "Feedback questions from Claude" });
+  await expect(memory).toBeInViewport();
+  await expect(memory).toBeChecked();
+  await expect(questions).not.toBeChecked();
+  await memory.click();
+  await expect(memory).not.toBeChecked();
+  await questions.click();
+  await expect(questions).toBeChecked();
+  expect(writes).toEqual([["claude-own-memory", { enabled: false }], ["claude-feedback-survey", { enabled: true }]]);
 });
 
 test("read-only operators can view native settings but cannot edit or save", async ({ page }) => {
@@ -412,7 +459,7 @@ test("read-only operators can view native settings but cannot edit or save", asy
   await expect(fleet.getByRole("button", { name: "Pinned", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
   for (const [id, name] of [["claude-permission-mode", "Permission mode"], ["claude-permissions", "Permission rules"], ["claude-env", "Environment variables"], ["claude-status-line", "Status line"]] as const) {
-    const row = page.locator(`#claude-client #${id}`);
+    const row = page.locator(`#${id}`);
     await openRow(row, name);
     await expect(row).toContainText("content.manage");
     await expect(row.getByRole("button", { name: "Save", exact: true })).toBeDisabled();

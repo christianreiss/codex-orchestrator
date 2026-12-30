@@ -617,9 +617,9 @@ Admin routes:
 
 ### Native engine configuration
 
-Each engine on **Engines** has the row **Native settings**, a JSON editor under
-"*Engine* options". Use it for current client settings that have no control of their
-own. **Validate and preview** checks the complete candidate through the engine
+Each engine on **Engines** has the row **Native settings**, a JSON editor in the folded
+part **Expert** at the end of its page. Use it for current client settings that have no
+control of their own. **Validate and preview** checks the complete candidate through the engine
 renderer; **Save native settings** also validates before storing. Default model, effort
 and the other fleet controls remain authoritative where they own the same setting.
 Deprecated or unsupported values produce an actionable validation error instead of

@@ -14,6 +14,17 @@ export function sameSettings(a: unknown, b: unknown): boolean {
 export function settingsCount(settings: Settings): number {
   return Object.values(settings).reduce((sum: number, item) => sum + (object(item) && Object.keys(item).length ? settingsCount(item) : 1), 0);
 }
+/** What the folded "Expert" part of an engine's page holds, in a few words. */
+export function expertSummary(engine: string, settings: Settings | null | undefined): string {
+  const some = (n: number, one: string) => n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : [];
+  const entries = (value: unknown) => object(value) ? Object.keys(value).length : 0;
+  const command = object(settings?.statusLine) && typeof settings.statusLine.command === "string" && settings.statusLine.command;
+  return [
+    ...(engine === "claude" ? [...some(entries(settings?.env), "variable"), ...(entries(settings?.hooks) ? ["hooks"] : []), ...(command ? ["status line"] : [])] : []),
+    ...(engine === "codex" ? some(editableProfilesOf(settings).length, "profile") : []),
+    ...some(settingsCount(nativeSettingsOf(settings)), "native setting"),
+  ].join(", ") || "Nothing set";
+}
 export function parseNativeSettings(text: string): Settings {
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch (error) {

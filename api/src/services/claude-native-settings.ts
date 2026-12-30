@@ -40,6 +40,7 @@ const deprecated: Readonly<Record<string, string>> = {
 const reserved: Readonly<Record<string, string>> = {
   model: 'Use the model control.',
   effortLevel: 'Use the reasoning effort control, or modelSettings for per-model defaults.',
+  autoMemoryEnabled: "Use the switch Claude's own memory on Engines (POST /admin/claude-own-memory).",
   apiKeyHelper: 'Authentication is owned by the managed launch and overrides apiKeyHelper.',
   customHeadersHelper: 'Model request routing and authentication are owned by the managed launch; a header helper on every model request is not offered.',
   autoUpdatesChannel: 'Native updates are disabled; use the fleet Claude version control.',
@@ -315,10 +316,13 @@ function migrateModelReferences(out: Record<string, unknown>): void {
   }
 }
 
-/** Root keys verified removed or without effect upstream: historical reads drop them, authoring rejects them. */
-const HEALED_ROOT_KEYS = ['subagentStatusLine', 'skipAutoPermissionPrompt', 'advisorModel'] as const;
+/**
+ * Root keys verified removed or without effect upstream, or with a switch of their own
+ * (`autoMemoryEnabled`, migration 0244): historical reads drop them, authoring rejects them.
+ */
+const HEALED_ROOT_KEYS = ['subagentStatusLine', 'skipAutoPermissionPrompt', 'advisorModel', 'autoMemoryEnabled'] as const;
 
-/** Heal only the verified removed keys on historical reads; authoring stays strict. */
+/** Heal only the keys above on historical reads; authoring stays strict. */
 export function normalizeStoredClaudeNativeSettings(value: unknown): Record<string, unknown> {
   if (!record(value)) return normalizeClaudeNativeSettings(value);
   const env = value.env;

@@ -15,7 +15,8 @@
     apiKeysInChatQuery, apiKeysInChatMutation, modelTierCheckQuery, modelTierCheckMutation,
     subagentModelSelectionQuery, subagentModelSelectionMutation,
     hostSpawnQuery, hostSpawnMutation, hostOverridesQuery,
-    claudeAccountDialogQuery, claudeAccountDialogMutation } from "#lib/api/settings.ts";
+    claudeAccountDialogQuery, claudeAccountDialogMutation, claudeOwnMemoryQuery, claudeOwnMemoryMutation,
+    claudeFeedbackSurveyQuery, claudeFeedbackSurveyMutation } from "#lib/api/settings.ts";
 
   // One line in the row; the finer print behind its info mark. The canonical name that docs and the CLI use is in `policy-terms.ts`.
   const policies = {
@@ -54,6 +55,14 @@
       label: "Account moves without asking",
       help: "Sessions go on when the fleet moves a host to another Claude account.",
       details: ["The conversation so far is then sent with the new account, which may belong to another organization.", "Off: Claude Code asks on every move, and an unattended resume stops. Takes effect with the next start (cxx 0.9.242)."] },
+    "claude-own-memory": { query: claudeOwnMemoryQuery, mutation: claudeOwnMemoryMutation,
+      label: "Claude's own memory",
+      help: "Claude keeps notes on each host, beside the fleet's memory.",
+      details: ["Off: Claude writes no notes there and no longer sees the ones it has. The files stay, and so does the fleet's memory.", "On: each user's own setting counts. A repository can decide otherwise for itself. Takes effect with the next start."] },
+    "claude-feedback-survey": { query: claudeFeedbackSurveyQuery, mutation: claudeFeedbackSurveyMutation,
+      label: "Feedback questions from Claude",
+      help: "Asks how a session went and whether Anthropic may look at it.",
+      details: ["Claude Code asks now and then, also after it has shortened a conversation. A transcript leaves the host only after a yes.", "Off: it does not ask. Takes effect with the next start."] },
   };
   /** Settings an individual host may override; the count comes from /admin/settings/host-overrides. */
   const overridable = { "auto-update": "auto_update", "launch-picker": "launch_picker", "reverse-dns": "reverse_dns" } as const;

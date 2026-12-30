@@ -62,6 +62,7 @@ const NON_API_VARS: Record<string, string> = {
   CODEX_HOME: 'wrappers/cxx/internal/codex/auth_writer.go',
   CLAUDE_CONFIG_DIR: 'wrappers/cxx/internal/homeowner/homeowner.go (repair root of the Claude config dir)',
   CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: 'wrappers/cxx/internal/claude/runtime_auth.go (set in the Claude --settings overlay, read by Claude Code)',
+  CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: 'api/src/services/claude-session-switches.ts (sent in the managed settings.json, read by Claude Code)',
   CLAUDE_CODE_DISABLE_ADVISOR_TOOL: 'wrappers/cxx/internal/claude/runtime_auth.go (set in the Claude --settings overlay, read by Claude Code)',
   CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR: 'wrappers/cxx/internal/claude/env.go (blanked in the Claude --settings overlay, read by Claude Code)',
   CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL: 'wrappers/cxx/internal/claude/env.go (blanked in the Claude --settings overlay, read by Claude Code)',
