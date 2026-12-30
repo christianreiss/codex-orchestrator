@@ -1,4 +1,6 @@
 /** Iris Chat with files, programs and documents beside the conversation. */
+import { createSocket } from "node:dgram";
+import { networkInterfaces } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installFixtures } from "./admin-fixtures";
@@ -165,9 +167,51 @@ test("starts an untrusted preview only after a click", async ({ page }) => {
   await open(page, [{ type: "document", document: refOf(APP) }], [{ ...APP, trusted: false }]);
   await card(page, "Cost calculator").click();
   await expect(panel(page, "Cost calculator")).toContainText("starts only when you do it");
+  await expect(panel(page, "Cost calculator")).not.toContainText("open a connection");
   await expect(page.locator("iframe")).toHaveCount(0);
   await page.getByRole("button", { name: "Start preview" }).click();
   await expect(page.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
+});
+
+test("says before the click that a page may open a connection where the browser cannot prevent it", async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, "userAgentData", { value: undefined }); });
+  await open(page, [{ type: "document", document: refOf(APP) }], [{ ...APP, trusted: false }]);
+  await card(page, "Cost calculator").click();
+  await expect(panel(page, "Cost calculator")).toContainText("This browser cannot keep it offline: it may open a connection and send out what is written in it.");
+});
+
+/**
+ * WebRTC is what no Content-Security-Policy covers, also in a frame the page makes inside itself. Only the header the server sends
+ * with a preview closes it, so this measures at a socket whether the browser still obeys. (`preconnect` is closed by the same
+ * header; the headless shell has no such hint to measure.)
+ */
+test("lets no page of a preview out through WebRTC", async ({ page }) => {
+  const heard = new Set<string>();
+  const listen = async (name: string) => {
+    const socket = createSocket("udp4").on("message", () => heard.add(name));
+    await new Promise<void>((ready) => socket.bind(0, "0.0.0.0", ready));
+    return socket;
+  };
+  const host = Object.values(networkInterfaces()).flat().find((address) => address?.family === "IPv4" && !address.internal)?.address ?? "127.0.0.1";
+  const sockets = { open: await listen("open"), sealed: await listen("sealed") };
+  const show = async (name: keyof typeof sockets, headers: Record<string, string>) => {
+    const call = `const p=new RTCPeerConnection({iceServers:[{urls:"stun:${host}:${sockets[name].address().port}"}]});p.createDataChannel("x");p.createOffer().then((o)=>p.setLocalDescription(o))`;
+    const body = `<h1>${name}</h1><script>${call}</script><iframe srcdoc='<script>${call}</script>'></iframe>`;
+    await page.route("**/admin/chat/documents/*/view*", (route) => route.fulfill({ contentType: "text/html", headers: { "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'", ...headers }, body }));
+    await page.goto(`/admin/chat/${CHAT_ID}`);
+    await card(page, "Cost calculator").click();
+    await expect(page.locator("iframe").contentFrame().getByRole("heading", { name })).toBeVisible();
+  };
+  try {
+    await open(page, [{ type: "document", document: refOf(APP) }], [APP]);
+    await show("sealed", { "connection-allowlist": "()" });
+    await page.waitForTimeout(1500);
+    // The same page without the header is heard, so silence above means something.
+    await show("open", {});
+    await expect.poll(() => [...heard]).toEqual(["open"]);
+  } finally {
+    for (const socket of Object.values(sockets)) socket.close();
+  }
 });
 
 test("lists documents and files from the header, and remembers the panel's width", async ({ page }) => {

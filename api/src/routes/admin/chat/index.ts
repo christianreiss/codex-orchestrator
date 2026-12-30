@@ -428,6 +428,9 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     return raw(reply)
       .header('content-type', 'text/html; charset=utf-8')
       .header('content-security-policy', policy)
+      // The policy has no word for WebRTC, `preconnect` and name lookups. Which browser obeys these two: docs/chat.md, "Documents".
+      .header('connection-allowlist', '()')
+      .header('x-dns-prefetch-control', 'off')
       .header('referrer-policy', 'no-referrer')
       .header('x-content-type-options', 'nosniff')
       .header('cache-control', 'private, no-store')

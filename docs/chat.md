@@ -105,12 +105,26 @@ app, a drawing. The model writes it with `write_document` and changes it with
 
 **The preview is kept from the network.** `GET /documents/:id/view` answers with
 `Content-Security-Policy: sandbox allow-scripts; default-src 'none'` plus inline script,
-inline style and `data:` images: an opaque origin without cookies and network. The console
-sends `frame-src 'self'`, so the frame cannot carry data out by navigating either. Two ways stay
-open in a browser, because no policy covers them: WebRTC, and a `preconnect` hint, whose host
-name alone can carry what is written in the page. The app closes both. When a
-page, a search or an agent had a say in the conversation, `trusted` is false and the page
-starts the preview only after a click.
+inline style and `data:` images: an opaque origin without cookies and requests. The console
+sends `frame-src 'self'`, so the frame cannot load another address either. That policy has no
+word for WebRTC, `preconnect` and name lookups, and a host name alone can carry what is written
+in the page; Chrome even connects ahead of a navigation that `frame-src` then refuses.
+
+`Connection-Allowlist: ()` closes all of these, also in frames that the page makes inside itself.
+Only a browser that obeys the header is closed (measured 2026-12-30 at a socket and in the
+browser's log of name lookups):
+
+| Browser | Still open |
+| --- | --- |
+| Chromium from 152 (Chrome, Edge; measured 158 to 160) | nothing found |
+| Firefox 162 | WebRTC, and `preconnect` (seen as a lookup of its name); both closed with `security.connection_allowlists.enabled`, which is off by default. `X-DNS-Prefetch-Control: off` closes `dns-prefetch` |
+| WebKitGTK 2.54 (Safari itself is not measured) | `preconnect`, and a `target=_blank` link; that build has no WebRTC |
+
+A script put in front of the page would not close the rest: a frame with `srcdoc` brings a new
+`RTCPeerConnection`, and a script can add a hint at any time. So the page says it instead. When a
+page, a search or an agent had a say in the conversation, `trusted` is false and the preview
+starts only after a click; in a browser that does not obey the header (`sealsPreview`), the text
+beside the button says that it may open a connection. The app closes both ways itself.
 
 ## Research
 

@@ -4,7 +4,7 @@ import type { Message, Part } from "../api/chat";
 
 const files = "./files.ts";
 const parts = "./parts.ts";
-const { documentLanguage, guessKind, isolated, languageOf } = (await import(files)) as typeof import("./files");
+const { documentLanguage, guessKind, isolated, languageOf, sealsPreview } = (await import(files)) as typeof import("./files");
 const markdown = "./markdown.ts";
 const { renderBlock } = (await import(markdown)) as typeof import("./markdown");
 const { codeLabel, conversationFiles, groupParts, modeOf, newDocument, panelWidth, questionLine, researchLine } = (await import(parts)) as typeof import("./parts");
@@ -91,5 +91,10 @@ describe("files", () => {
     assert.equal(documentLanguage("code", "Python"), "python");
     assert.equal(documentLanguage("react", null), "javascript");
     assert.deepEqual(["markdown", "code", "html", "svg", "react", "mermaid"].map((k) => isolated(k as never)), [false, false, true, true, true, true]);
+  });
+
+  it("knows which browser keeps a preview from the network", () => {
+    const chromium = (version: string) => ({ navigator: { userAgentData: { brands: [{ brand: "Not_A Brand", version: "999" }, { brand: "Chromium", version }] } } });
+    assert.deepEqual([{}, { navigator: {} }, chromium("151"), chromium("152"), { ConnectionAllowlistViolationReportBody: 1 }].map((scope) => sealsPreview(scope)), [false, false, false, true, true]);
   });
 });

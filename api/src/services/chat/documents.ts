@@ -45,7 +45,7 @@ export function applyEdits(content: string, edits: readonly Edit[]): string {
   return text;
 }
 
-/** No network, no cookie, no form; scripts only where the kind needs them. */
+/** No request, no cookie, no form; scripts only where the kind needs them. */
 export const previewPolicy = (scripts: boolean) =>
   [
     scripts ? 'sandbox allow-scripts' : 'sandbox', "default-src 'none'", ...(scripts ? ["script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:", 'worker-src blob:'] : []),
