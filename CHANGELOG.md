@@ -1,3 +1,10 @@
+# 2026-12-30
+
+- **Iris Chat sends only behind the newest message.** A message you sent while a conversation was still loading, or after it had moved on elsewhere, could start a second branch and hide the history. Send now waits until the conversation is there. If it cannot be read, nothing is sent and your text stays in the field.
+- **The preview of a page in Iris Chat is sealed in Chrome and Edge.** A page or app the chat wrote could still open a connection through WebRTC or a link hint and carry out what is written in it. Chrome and Edge now prevent that. Firefox and Safari cannot yet: there the text beside **Start preview** says so when a web page, a search or an agent had a say in the conversation.
+- **A message put into a running turn no longer blocks later mail (cxx 1.1.28).** On Grok, and on Codex after an interrupt or an error, such a message counted as unfinished after the turn had ended, and ordinary mail waited behind it. It is now finished as soon as the session's own transcript shows that the agent was given it.
+- **Agents know how to report that they wait for you (cxx 1.1.28).** The instruction asked for another agent or a message to name, which often does not exist. The name of the task is enough.
+
 # 2026-12-29
 
 - **Iris Chat is in the Android app (app 1.3.0).** Tap **Chat** and ask, as in the apps of Claude or ChatGPT: answers appear while they are written, you choose the model, switch web search or a research on, attach photos and files, and approve what the chat wants to do with a tap. It is the same chat as in the console, so a conversation begun on one goes on at the other. Documents, projects, scheduled tasks and speaking are there too. A push tells you when an answer is ready and you were not looking; it names the conversation, never the answer. **Share** in other apps offers Iris Chat. On a phone the settings moved to the gear at the top of Overview. Importing old chats and sharing a project with agents stay in the console.
