@@ -286,7 +286,7 @@
     "name": "advisor_status"
    },
    {
-    "description": "Read your supervisor state with empty arguments. To report, send state (working, waiting_agent, waiting_user, completed or canceled) for your current authorized task plus task_key or message_id: task_key is a stable name for this task (keep it across recovery, new key for new work); when omitted it derives from message_id (the accepted work message, as message:\u003cid\u003e) and a wait without task_key continues the current task. A wait needs waiting_for or message_id. Register dependencies before waiting and notify dependents using original work IDs. Does not authorize new work.",
+    "description": "Read your supervisor state with empty arguments. To report, send state (working, waiting_agent, waiting_user, completed or canceled) for your current authorized task plus task_key or message_id: task_key is a stable name for this task (keep it across recovery, new key for new work); when omitted it derives from message_id (the accepted work message, as message:\u003cid\u003e), except that waiting_agent then continues the current task. waiting_agent needs waiting_for or message_id. waiting_user waits for the operator: task_key is enough, name the open point in reason; it does not ask the operator for you. Register dependencies before waiting and notify dependents using original work IDs. Does not authorize new work.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -323,7 +323,7 @@
        "type": "integer"
       },
       "waiting_for": {
-       "description": "agent:UUID awaited by waiting_agent.",
+       "description": "agent:UUID awaited by waiting_agent; omit it for waiting_user.",
        "type": "string"
       }
      },
@@ -4753,7 +4753,7 @@
     "name": "advisor_status"
    },
    {
-    "description": "Read your supervisor state with empty arguments. To report, send state (working, waiting_agent, waiting_user, completed or canceled) for your current authorized task plus task_key or message_id: task_key is a stable name for this task (keep it across recovery, new key for new work); when omitted it derives from message_id (the accepted work message, as message:\u003cid\u003e) and a wait without task_key continues the current task. A wait needs waiting_for or message_id. Register dependencies before waiting and notify dependents using original work IDs. Does not authorize new work.",
+    "description": "Read your supervisor state with empty arguments. To report, send state (working, waiting_agent, waiting_user, completed or canceled) for your current authorized task plus task_key or message_id: task_key is a stable name for this task (keep it across recovery, new key for new work); when omitted it derives from message_id (the accepted work message, as message:\u003cid\u003e), except that waiting_agent then continues the current task. waiting_agent needs waiting_for or message_id. waiting_user waits for the operator: task_key is enough, name the open point in reason; it does not ask the operator for you. Register dependencies before waiting and notify dependents using original work IDs. Does not authorize new work.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -4790,7 +4790,7 @@
        "type": "integer"
       },
       "waiting_for": {
-       "description": "agent:UUID awaited by waiting_agent.",
+       "description": "agent:UUID awaited by waiting_agent; omit it for waiting_user.",
        "type": "string"
       }
      },
@@ -9180,7 +9180,7 @@
     "name": "advisor_status"
    },
    {
-    "description": "Read your supervisor state with empty arguments. To report, send state (working, waiting_agent, waiting_user, completed or canceled) for your current authorized task plus task_key or message_id: task_key is a stable name for this task (keep it across recovery, new key for new work); when omitted it derives from message_id (the accepted work message, as message:\u003cid\u003e) and a wait without task_key continues the current task. A wait needs waiting_for or message_id. Register dependencies before waiting and notify dependents using original work IDs. Does not authorize new work.",
+    "description": "Read your supervisor state with empty arguments. To report, send state (working, waiting_agent, waiting_user, completed or canceled) for your current authorized task plus task_key or message_id: task_key is a stable name for this task (keep it across recovery, new key for new work); when omitted it derives from message_id (the accepted work message, as message:\u003cid\u003e), except that waiting_agent then continues the current task. waiting_agent needs waiting_for or message_id. waiting_user waits for the operator: task_key is enough, name the open point in reason; it does not ask the operator for you. Register dependencies before waiting and notify dependents using original work IDs. Does not authorize new work.",
     "inputSchema": {
      "additionalProperties": false,
      "properties": {
@@ -9217,7 +9217,7 @@
        "type": "integer"
       },
       "waiting_for": {
-       "description": "agent:UUID awaited by waiting_agent.",
+       "description": "agent:UUID awaited by waiting_agent; omit it for waiting_user.",
        "type": "string"
       }
      },
