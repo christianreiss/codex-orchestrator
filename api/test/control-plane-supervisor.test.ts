@@ -416,6 +416,37 @@ describe('external fleet task supervisor', () => {
     await f.service.report(a.id, f.token, { task_key: 'one', state: 'waiting_user', version: live });
     expect(f.service.list().states[0]).toMatchObject({ state: 'waiting_user', version: live + 1 });
   });
+  // Feedback d96522bb: the tool text asked for waiting_for or message_id on every wait,
+  // but waiting_user has no agent to name, and a task the operator gave has no work message.
+  it.each(['codex', 'claude', 'grok', 'kimi'])(
+    'records a %s wait for the operator with only task_key and reason, and does not remind it',
+    async (engine) => {
+      const f = fixture(engine),
+        a = f.agents[0]!,
+        sent = () => f.state.snapshot().messages.by('targetAddressId', a.addressId).length;
+      await f.service.report(a.id, f.token, { task_key: 'one', state: 'waiting_user', reason: 'Which host?' });
+      expect(f.service.list(`agent:${a.addressId}`).states[0]).toMatchObject({
+        state: 'waiting_user',
+        reason: 'Which host?',
+        waitingForAddressId: null,
+        waitingForMessageId: null,
+      });
+      const before = sent();
+      for (const seconds of [601, 1202, 7300]) await f.service.tick(new Date(Date.parse(f.now) + seconds * 1000));
+      expect(sent()).toBe(before);
+      expect(f.service.list(`agent:${a.addressId}`).states[0]).toMatchObject({
+        state: 'waiting_user',
+        escalation: null,
+        reminderAt: null,
+      });
+      await f.service.report(a.id, f.token, { task_key: 'one', state: 'working' });
+      expect(f.service.list(`agent:${a.addressId}`).states[0]).toMatchObject({ state: 'working', taskKey: 'one' });
+      // A wait for an agent still has to name what it waits for.
+      await expect(f.service.report(a.id, f.token, { task_key: 'one', state: 'waiting_agent' })).rejects.toThrow(
+        /agent or work message/,
+      );
+    },
+  );
   // Feedback ec11d65f: the report stored a null native session id, which the
   // NOT NULL column refused at commit as a generic server error.
   it('refuses a report by name while the session has no native session id yet', async () => {
@@ -461,6 +492,17 @@ describe('external fleet task supervisor', () => {
       await f.service.report(a.id, f.token, { task_key: 'stable', state: 'working' });
       await f.service.report(a.id, f.token, { state: 'waiting_agent', message_id: message.id });
       expect(f.state.snapshot().table('agentWorkStates').get(a.addressId)!.taskKey).toBe('stable');
+    });
+    // Feedback d96522bb: only waiting_agent continues the current task; the tool text said "a wait".
+    it('derives the task key from the work message for waiting_user too', async () => {
+      const f = fixture(),
+        a = f.agents[0]!,
+        message = await ownedMessage(f, a.addressId);
+      await f.service.report(a.id, f.token, { task_key: 'stable', state: 'working' });
+      await f.service.report(a.id, f.token, { state: 'waiting_user', message_id: message.id });
+      expect(f.state.snapshot().table('agentWorkStates').get(a.addressId)!.taskKey).toBe(
+        `message:${message.id}`,
+      );
     });
     it('names both task_key and message_id when neither is supplied', async () => {
       const f = fixture(),

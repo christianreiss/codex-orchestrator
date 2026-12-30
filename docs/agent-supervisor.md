@@ -20,8 +20,12 @@ the next one. A report whose `version` no longer matches returns
 `409 agent_work_state_version_conflict` with `current_version` (null while no state
 is recorded) and the current version in its message. A report without `task_key`
 derives it from `message_id` as `message:<id>`; a `waiting_agent` report without
-`task_key` continues the current task of the same native session. A wait needs an
-agent or a work message. Only participants can reference a work message. Task keys
+`task_key` continues the current task of the same native session. `waiting_agent`
+needs an agent (`waiting_for`) or a work message. `waiting_user`, the wait for the
+operator, needs neither: `task_key` is enough, with the open point in `reason`.
+It records the wait and asks nobody: the agent's details show it, Needs you does not.
+Put the question itself with `agent_portal_ask` or `question_ask`.
+Only participants can reference a work message. Task keys
 identify actual tasks; keep them stable during recovery and use a new key for new work.
 Reporting a live state for the currently completed task key returns
 `409 agent_work_state_task_completed` and leaves the completed state intact.
