@@ -546,6 +546,12 @@ the standard envelope. While the module is off, everything except `status` answe
 null for the first message. **Editing** an earlier question sends the new text with the
 `parent_id` of the edited one, which makes a second branch; nothing is lost.
 
+A client sends into a conversation only behind a message it knows to be the newest: the
+page reads the conversation first when it does not have it yet, or when what it has was
+invalidated or is older than 30 seconds, and keeps the draft in the field until then. The
+server does not refuse null for a conversation that has messages: an edit of the first
+question looks the same.
+
 A second message while an answer runs is 409 `chat_run_active`. Repeating a
 `client_message_id` returns the stored result.
 

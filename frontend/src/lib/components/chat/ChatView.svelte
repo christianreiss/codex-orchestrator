@@ -191,7 +191,9 @@
 
   // --- who answers -------------------------------------------------------
   let picked = $state<Selection | null>(null);
-  const selection = $derived(status.data ? resolveSelection(status.data, picked, conversation?.selection, messages.findLast((m) => m.selection)?.selection, id ? null : settings.data?.selection) : null);
+  /** Who answers next in this conversation; null is a new one. */
+  const selectionIn = (at: ConversationDetail | null | undefined) => (status.data ? resolveSelection(status.data, picked, at?.conversation.selection, at?.messages.findLast((m) => m.selection)?.selection, at === null ? settings.data?.selection : null) : null);
+  const selection = $derived(selectionIn(id ? detail.data : null));
   async function select(next: Selection) {
     picked = next;
     if (!id) return;
@@ -309,24 +311,38 @@
   let pending: { signature: string; conversation: string; message: string } | null = null;
   const words = (cause: unknown) => (cause instanceof ApiError && cause.code === "chat_run_active" ? "An answer is still running." : cause instanceof Error ? cause.message : "Could not send");
 
-  async function post(text: string, files: FileRef[], parent: string | null, mode: Mode): Promise<boolean> {
-    if (!selection || busy) return false;
-    const chosen = selection;
-    const signature = JSON.stringify([id, parent, text, files.map((f) => f.id), mode]);
-    if (pending?.signature !== signature) pending = { signature, conversation: id ?? crypto.randomUUID(), message: crypto.randomUUID() };
+  /** The conversation as it stands: read first when it is not here yet or may have moved on. Offline that fails instead of waiting. */
+  const latest = (at: string) => qc.fetchQuery({ ...conversationQuery(at), networkMode: "always" });
+
+  /** `edited` is the question these words replace; without it they follow the newest message. */
+  async function post(text: string, files: FileRef[], mode: Mode, edited?: Message): Promise<boolean> {
+    // The page may show another conversation before this is through.
+    const to = id;
+    let chosen = selection;
+    if (!chosen || busy) return false;
+    const signature = JSON.stringify([to, edited?.id ?? null, text, files.map((f) => f.id), mode]);
+    if (pending?.signature !== signature) pending = { signature, conversation: to ?? crypto.randomUUID(), message: crypto.randomUUID() };
     const { conversation: at, message: clientId } = pending;
     busy = true;
     failure = "";
     try {
       await savingAdmin;
-      if (!id) await chatApi.create(at, chosen, { project_id: wanted, temporary, fleet_admin: freshAdmin });
+      let parent = edited?.parent_id ?? null;
+      if (!to) await chatApi.create(at, chosen, { project_id: wanted, temporary, fleet_admin: freshAdmin });
+      else if (!edited) {
+        // Behind anything but the newest message the words would begin a second branch and hide the rest.
+        const read = await latest(to);
+        parent = read.messages.at(-1)?.id ?? null;
+        chosen = selectionIn(read) ?? chosen;
+      }
       const sent = await chatApi.send(at, { client_message_id: clientId, parent_id: parent, text, files: files.map((f) => f.id), selection: chosen, web_search: mode === "research" || searching(chosen.engine), mode });
       pending = null;
       atEnd = true;
       const now = new Date().toISOString();
       qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => {
         const kept = old?.messages ?? [];
-        const cut = kept.findIndex((m) => m.parent_id === parent);
+        // Where the server put it: words that had arrived before are in there already.
+        const cut = kept.findIndex((m) => m.parent_id === sent.message.parent_id);
         return {
           conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [], project_id: wanted, temporary_until: temporary ? new Date(Date.now() + 86_400_000).toISOString() : null, fleet_admin: admin },
           messages: [...(cut < 0 ? kept : kept.slice(0, cut)), sent.message, sent.answer],
@@ -335,7 +351,7 @@
         };
       });
       void qc.invalidateQueries({ queryKey: chatKeys.all });
-      if (!id) await goto(resolve(`chat/${at}`), { reset: false });
+      if (!to) await goto(resolve(`chat/${at}`), { reset: false });
       return true;
     } catch (cause) {
       failure = `Not sent: ${words(cause)}`;
@@ -344,8 +360,7 @@
       busy = false;
     }
   }
-  const onsend = (text: string, files: FileRef[], mode: Mode) => post(text, files, messages.at(-1)?.id ?? null, mode);
-  const onEdit = (message: Message, text: string) => post(text, message.files, message.parent_id, modeOf(messages[messages.indexOf(message) + 1]));
+  const onEdit = (message: Message, text: string) => post(text, message.files, modeOf(messages[messages.indexOf(message) + 1]), message);
 
   async function retry(message: Message, other?: Selection) {
     const chosen = other ?? selection;
@@ -405,11 +420,11 @@
   /** Called in the click. The messages arrive in the conversation as always; this only starts and ends. */
   function talk() {
     if (!selection) return;
-    const chosen = selection;
-    const web = searching(chosen.engine);
+    const here = id;
+    let chosen = selection;
     const options = { project_id: wanted, temporary, fleet_admin: freshAdmin };
-    let at = id;
-    let made = !!id;
+    let at = here;
+    let made = !!here;
     failure = "";
     startVoice({
       mode: "talk", path: page.url.pathname,
@@ -421,8 +436,10 @@
           void qc.invalidateQueries({ queryKey: chatKeys.all });
           const to = resolve(`chat/${at}`);
           if (move(to)) await goto(to, { reset: false });
+        } else if (here) {
+          chosen = selectionIn(await latest(here)) ?? chosen;
         }
-        return { type: "start", mode: "talk", conversation_id: at, selection: chosen, web_search: web, ...voicePrefs() };
+        return { type: "start", mode: "talk", conversation_id: at, selection: chosen, web_search: searching(chosen.engine), ...voicePrefs() };
       },
       answer: () => void qc.invalidateQueries({ queryKey: chatKeys.all }),
     });
@@ -544,7 +561,7 @@
         <Button variant="outline" size="icon" class="absolute -top-11 left-1/2 -translate-x-1/2 rounded-full shadow-pop pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Scroll to the latest message" onclick={() => { atEnd = true; toEnd(); }}><ArrowDown class="h-4 w-4" aria-hidden="true" /></Button>
       {/if}
       {#if ready}
-        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} {admin} onAdmin={setAdmin} onstop={run ? stop : undefined} {busy} {onsend} error={failure} ontalk={talk} project={fresh && project ? { name: project.name, onleave: () => void goto(resolve("chat"), { reset: false }) } : null} />
+        <ChatComposer bind:this={composer} bind:input={field} conversation={id} status={status.data} {selection} onSelect={select} {webSearch} onWebSearch={setWebSearch} {admin} onAdmin={setAdmin} onstop={run ? stop : undefined} {busy} onsend={post} error={failure} ontalk={talk} project={fresh && project ? { name: project.name, onleave: () => void goto(resolve("chat"), { reset: false }) } : null} />
       {:else}
         <div class="mb-4 flex flex-wrap items-center justify-center gap-3 rounded-lg bg-muted px-4 py-3 text-body" role="status">
           <span>{reasonText(status.data.reason)}</span>

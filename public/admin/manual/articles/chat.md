@@ -30,7 +30,8 @@ what was written.
 - **Model:** choose engine, model and effort next to the field. You can change
   them in the middle of a conversation.
 
-A draft stays with its conversation in this browser until you send it.
+A draft stays with its conversation in this browser until you send it. While a
+conversation still loads, **Send** waits for it.
 
 ## Speaking
 
